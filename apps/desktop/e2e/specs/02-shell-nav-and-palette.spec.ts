@@ -52,7 +52,7 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     // A narrow rail stays visible instead of the sidebar disappearing.
     await expect.poll(railWidth).toBe(52);
     await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
-    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'Tasks', 'Settings']) {
+    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'Earlier tasks', 'New bot', 'Settings']) {
       await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
     }
 
@@ -128,7 +128,7 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     const searchTrigger = page.getByRole('button', { name: 'Search', exact: true });
     await searchTrigger.focus();
     await page.keyboard.press('Enter');
-    const searchInput = page.getByPlaceholder('Search tasks, worktrees, projects, and pages');
+    const searchInput = page.getByPlaceholder('Search bots, worktrees, projects, and pages');
     await expect(searchInput).toBeVisible();
     const palette = page.getByRole('dialog', { name: 'Search', exact: true });
     await expect(searchInput).toBeFocused();

@@ -4,7 +4,7 @@ import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.j
 import { on } from '../../../platform/tauri/events.js';
 import type { VoiceTranscriptPayload } from '../../../platform/tauri/event-contract.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
-import { interruptHarnessSession, steerHarnessSession } from '../../../platform/tauri/harness/sessions.js';
+import { interruptHarnessSession } from '../../../platform/tauri/harness/sessions.js';
 import { voiceDelegationUpdate, type DelegationUpdateKind } from '../../../platform/tauri/voice.js';
 import {
   SEND_FAILURE_FALLBACK,
@@ -12,11 +12,12 @@ import {
 } from '../../conversations/composer/context/public.js';
 import type { SessionTargetRequest } from '../../conversations/session-target-public.js';
 import { drawingNote } from '../model/brief.js';
-import { COULDNT_STEER, NOTHING_TO_STEER, STILL_STARTING, steerOutput } from '../model/voice-steer.js';
+import { useSpokenRequestControls, type SpokenEntry } from './useSpokenRequestControls.js';
 import type { TeachingPort } from './teaching-hold.js';
 import { runAdmittedTurn, type VoiceAdmission } from './voice-admission.js';
 
 interface UseVoiceTranscriptDeliveryOptions<Ready> {
+  accountId?: string | null;
   /** Whether a call is live. The conversation a request went to is forgotten when it is not. */
   callLive: boolean;
   /** Prepares the conversation for a spoken request: Tasks or the open project. */
@@ -56,25 +57,13 @@ export interface VoiceTranscriptDelivery {
   steerRequest: (idea: string) => Promise<Record<string, unknown>>;
 }
 
-type SpokenEntry = {
-  epoch: number;
-  request: string;
-  delegationId: string;
-  state: 'admitting' | 'running' | 'terminal';
-  conversationId: string | null;
-  cancelled: boolean;
-  stoppedByVoice: boolean;
-};
-
-const NOTHING_RUNNING = 'Nothing asked for on this call is still running.';
-const COULDNT_STOP = "I couldn't stop it. The stop button in the chat can.";
-
 /**
  * Delivers each finalized Voice transcript once to its visible chat target. A transcript that carries a
  * delegation id came from the spoken conversation: its turn is followed and reported back.
  */
 export function useVoiceTranscriptDelivery<Ready>({
   callLive,
+  accountId,
   admit,
   composerOwnerTab,
   ensureHarnessSession,
@@ -90,10 +79,20 @@ export function useVoiceTranscriptDelivery<Ready>({
   const callLiveRef = useRef(callLive);
   callLiveRef.current = callLive;
   const callEpoch = useRef(0);
+  const account = useRef(accountId);
+  const sequence = useRef(0);
+  const ownerSequence = useRef(0);
   // Set when a request has a home, not when it finishes, so a slow old answer never moves the target.
   const requestConversation = useRef<string | null>(null);
   // Spoken requests on this call, newest last. Typed work never enters this list.
   const requests = useRef<SpokenEntry[]>([]);
+  if (account.current !== accountId) {
+    account.current = accountId;
+    callEpoch.current += 1;
+    requestConversation.current = null;
+    requests.current = [];
+    deliveredVoiceTranscriptIds.current.clear();
+  }
 
   useEffect(() => {
     if (!callLive) {
@@ -103,50 +102,8 @@ export function useVoiceTranscriptDelivery<Ready>({
     }
   }, [callLive]);
 
-  const stopRequest = useCallback(async (): Promise<Record<string, unknown>> => {
-    const newest = requests.current.at(-1);
-    if (!newest || newest.state === 'terminal') return { ok: false, error: NOTHING_RUNNING };
-    if (newest.state === 'admitting') {
-      newest.cancelled = true;
-      requests.current = requests.current.filter((entry) => entry !== newest);
-      reportToVoice(newest.delegationId)('done', '');
-      return {
-        ok: true,
-        stopped: newest.request,
-        stillRunning: requests.current.filter((item) => item.state !== 'terminal').length,
-      };
-    }
-    if (newest.conversationId === null) return { ok: false, error: NOTHING_RUNNING };
-    newest.stoppedByVoice = true;
-    try {
-      await interruptHarnessSession(newest.conversationId);
-    } catch {
-      newest.stoppedByVoice = false;
-      return { ok: false, error: COULDNT_STOP };
-    }
-    requests.current = requests.current.filter((entry) => entry !== newest);
-    return {
-      ok: true,
-      stopped: newest.request,
-      stillRunning: requests.current.filter((item) => item.state !== 'terminal').length,
-    };
-  }, []);
-
-  const steerRequest = useCallback(async (idea: string): Promise<Record<string, unknown>> => {
-    const newest = requests.current.at(-1);
-    if (!newest) return { ok: false, error: NOTHING_TO_STEER };
-    if (newest.state === 'terminal') {
-      return steerOutput({ delivered: false, reason: 'unsupported' }, newest.request);
-    }
-    if (newest.state === 'admitting' || newest.conversationId === null) {
-      return { ok: false, error: STILL_STARTING };
-    }
-    try {
-      return steerOutput(await steerHarnessSession(newest.conversationId, idea), newest.request);
-    } catch {
-      return { ok: false, error: COULDNT_STEER };
-    }
-  }, []);
+  const reportStopped = useCallback((id: string) => reportToVoice(id)('done', ''), []);
+  const { stopRequest, steerRequest } = useSpokenRequestControls(requests, reportStopped);
 
   const openRequest = useCallback((): boolean => {
     const conversationId = requestConversation.current;
@@ -183,6 +140,7 @@ export function useVoiceTranscriptDelivery<Ready>({
       if (!markDelivered(messageId)) return;
       const entry: SpokenEntry = {
         epoch: callEpoch.current,
+        sequence: ++sequence.current,
         request: text,
         delegationId,
         state: 'admitting',
@@ -200,7 +158,10 @@ export function useVoiceTranscriptDelivery<Ready>({
         admit: async () => {
           const admission = await admit(text, drawingNote(drawing));
           if (entry.cancelled) throw new Error('cancelled');
-          if (isCurrentCall()) requestConversation.current = admission.sessionId;
+          if (isCurrentCall() && entry.sequence >= ownerSequence.current) {
+            ownerSequence.current = entry.sequence;
+            requestConversation.current = admission.sessionId;
+          }
           if (admission.kind === 'terminal') {
             return {
               ...admission,
@@ -238,10 +199,10 @@ export function useVoiceTranscriptDelivery<Ready>({
         onTurnEnd: retire,
         stoppedByVoice: () => entry.stoppedByVoice,
         report: (kind, message) => {
-          if (!entry.cancelled) sendReport(kind, message);
+          if (!entry.cancelled && isCurrentCall()) sendReport(kind, message);
         },
         ...(teaching ? { teaching } : {}),
-        ...(onLesson ? { onLesson } : {}),
+        ...(onLesson ? { onLesson: (id: string) => { if (isCurrentCall()) return onLesson(id); } } : {}),
       }).finally(() => {
         if (entry.state !== 'terminal') retire();
       });
@@ -274,6 +235,9 @@ export function useVoiceTranscriptDelivery<Ready>({
     });
     return () => {
       disposed = true;
+      callEpoch.current += 1;
+      requests.current = [];
+      requestConversation.current = null;
       unlisten?.();
     };
   }, []);

@@ -21,7 +21,7 @@ const (
 	maxPCMBytes     = pcmRate * 2 * 20
 	maxFrameBytes   = 1 << 20
 	maxGeminiActive = 2
-	geminiPrompt    = "Please say exactly this sentence aloud, in a friendly, upbeat, warm Baymax voice, and say nothing else: " + sample
+	geminiPrompt    = "Please say exactly this sentence aloud, in a friendly, upbeat, warm voice, and say nothing else: " + sample
 )
 
 // geminiTimeout bounds one whole preview request, including any wait for a slot. It is a var only

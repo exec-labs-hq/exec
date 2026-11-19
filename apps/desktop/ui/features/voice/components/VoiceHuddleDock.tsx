@@ -3,20 +3,22 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { ChevronDownGlyph, MicGlyph, MuteGlyph, StopGlyph, XGlyph } from '../../../components/icons/index.js';
-import type { CompanionChoice, CompanionModel, CompanionPick } from '../../../platform/tauri/companion.js';
+import type { CompanionChoice, CompanionDestination, CompanionModel, CompanionPick } from '../../../platform/tauri/companion.js';
 import type { SessionState } from '../../../platform/tauri/event-contract.js';
 import { modelEffortLabel } from '../../conversations/model-effort-public.js';
 import type { PillAgent } from '../model/agent-identity.js';
 import { callStateText } from '../model/call-state.js';
 import { splitDestinationLabel } from '../model/destination.js';
-import { useVoiceName } from '../runtime/useVoiceName.js';
+import { VOICE_LABELS } from '../model/voice-labels.js';
 import { talkKeysLabel } from '../runtime/useTalkKeyCues.js';
 import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { VoiceAgentIcons } from './VoiceAgentIcons.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
 import { VoiceDestinationMenu } from './VoiceDestinationMenu.js';
-import { VoiceModelTrigger } from './VoiceModelTrigger.js';
+import { VoiceDockMenu } from './VoiceDockMenu.js';
+import { destinationKind } from './VoiceDestinationIcon.js';
+import { VoiceModelLabel, VoiceModelTrigger } from './VoiceModelTrigger.js';
 import { VoiceAgentMenu, VoiceModelMenu, type ModelMenuView } from './VoicePickerPanels.js';
 
 export interface VoiceHuddleDockProps {
@@ -26,9 +28,11 @@ export interface VoiceHuddleDockProps {
   agent?: PillAgent | null;
   lesson?: { step: number; total: number } | null;
   endFailed?: boolean;
+  configurationPending?: boolean;
+  configurationError?: string;
   /** Hands-free is locked, or what was just said was not heard. */
   talk?: TalkKeyCues;
-  choices?: readonly CompanionChoice[];
+  choices?: readonly CompanionDestination[];
   selectedPlaceId?: string | null;
   agents?: readonly CompanionChoice[];
   models?: readonly CompanionModel[];
@@ -37,6 +41,7 @@ export interface VoiceHuddleDockProps {
   collapsed?: boolean;
   onExpandSidebar?: () => void;
   onChoose: (pick: CompanionPick) => void;
+  onCreateBot?: () => void;
   onStopLesson?: () => void;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
@@ -63,9 +68,9 @@ const NO_CUES: TalkKeyCues = { handsFree: false, unheard: false };
  * collapsed sidebar rail it renders a compact vertical mini-totem.
  */
 export function VoiceHuddleDock({
-  state, muted, destinationLabel, agent = null, lesson = null, endFailed = false, talk = NO_CUES,
+  state, muted, destinationLabel, agent = null, lesson = null, endFailed = false, configurationPending = false, configurationError, talk = NO_CUES,
   choices = [], selectedPlaceId = null, agents = [], models = [], selectedModelId = null,
-  effort = null, collapsed = false, onExpandSidebar, onChoose, onStopLesson, onMuteChange, onEnd,
+  effort = null, collapsed = false, onExpandSidebar, onChoose, onCreateBot, onStopLesson, onMuteChange, onEnd,
 }: VoiceHuddleDockProps): React.JSX.Element {
   const [openMenu, setOpenMenu] = useState<DockMenuKind | null>(null);
   const [modelView, setModelView] = useState<ModelMenuView>('effort');
@@ -73,17 +78,22 @@ export function VoiceHuddleDock({
 
   const teaching = lesson !== null && !muted;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
-  const text = endFailed ? 'End failed' : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
+  const feedback = configurationPending ? 'Changing agent...' : configurationError ? `Couldn't change agent. ${configurationError}` : '';
+  const text = endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
+  const statusDetail = `${text}${configurationError && !configurationPending ? `. ${configurationError}` : ''}${lines.detail ? `. ${lines.detail}` : ''}`;
   const endLabel = endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
-  const { labels } = useVoiceName();
-  const { place, agent: agentLabel } = splitDestinationLabel(destinationLabel);
+  const destinationChoice = choices.find(choice => choice.id === selectedPlaceId);
+  const parsedLabel = splitDestinationLabel(destinationLabel);
+  const { place, agent: agentLabel } = destinationChoice && destinationKind(destinationChoice) !== 'project'
+    ? { place: destinationLabel, agent: null } : parsedLabel;
   const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
-  const mark = { bars, arming: lines.arming, locked: lines.locked, unheard: lines.unheard };
-  const hasPlacePicker = choices.length > 1;
+  const mark = { bars, arming: lines.arming, locked: lines.locked, unheard: lines.unheard,
+    botPreset: destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined };
+  const hasPlacePicker = choices.length > 0;
   const showDestination = hasPlacePicker || !(place === 'Tasks' && agentLabel === null);
   const currentModel = models.find((model) => model.id === selectedModelId)
     ?? (agent?.modelId ? models.find((model) => model.id === agent.modelId) : undefined);
-  const groupLabel = `${labels.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}`;
+  const groupLabel = `${VOICE_LABELS.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}${feedback ? ` ${feedback}` : ''}`;
 
   useEffect(() => {
     if (
@@ -95,22 +105,6 @@ export function VoiceHuddleDock({
       setOpenMenu(null);
     }
   }, [collapsed, openMenu, hasPlacePicker, agents.length, currentModel]);
-
-  useEffect(() => {
-    if (openMenu === null || typeof document === 'undefined') return undefined;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (rootRef.current && event.target instanceof Node && !rootRef.current.contains(event.target)) setOpenMenu(null);
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpenMenu(null);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [openMenu]);
 
   const toggleMenu = (kind: DockMenuKind): void => {
     setModelView('effort');
@@ -152,16 +146,17 @@ export function VoiceHuddleDock({
 
   if (collapsed) {
     return (
-      <div role="group" aria-label={groupLabel} data-testid="voice-huddle-collapsed" className="flex w-full select-none flex-col items-center gap-2 px-2">
+      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} title={configurationError} data-testid="voice-huddle-collapsed" className="flex w-full select-none flex-col items-center gap-2 px-2">
         {onExpandSidebar !== undefined ? (
-          <Tooltip content={`${text}${lines.detail ? `. ${lines.detail}` : ''} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
-            <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" onClick={onExpandSidebar} className={`rounded-pill ${focusRing}`}>
+          <Tooltip content={`${statusDetail} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
+            <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" title={`${statusDetail} - ${destinationLabel}. Expand sidebar`} onClick={onExpandSidebar} className={`rounded-pill ${focusRing}`}>
               <VoiceStatusMark {...mark} size="md" className="transition-colors duration-(--duration-fast) hover:bg-primary/25 motion-reduce:transition-none" />
             </button>
           </Tooltip>
         ) : (
           <VoiceStatusMark {...mark} size="md" />
         )}
+        <span className="sr-only" role="status">{statusDetail}{lines.arming ? '. Keep holding to lock' : ''}{lines.locked ? '. Hands-free' : ''}</span>
         {renderControls('end')}
       </div>
     );
@@ -172,29 +167,26 @@ export function VoiceHuddleDock({
   return (
     <div ref={rootRef} className="relative w-full select-none">
       {openMenu !== null ? (
-        <div
-          data-testid="voice-huddle-menu"
-          className={`menu-pop absolute bottom-full left-0 right-0 z-40 mb-2 flex ${openMenu === 'place' ? 'justify-start' : 'justify-end'}`}
-        >
+        <VoiceDockMenu anchor={rootRef} onClose={() => setOpenMenu(null)}>
           {openMenu === 'place' && hasPlacePicker ? (
-            <VoiceDestinationMenu choices={choices} selectedId={selectedPlaceId} onChoose={(id) => pickAndClose('place', id)} />
+            <VoiceDestinationMenu choices={choices} selectedId={selectedPlaceId} onChoose={(id) => pickAndClose('place', id)} onCreateBot={onCreateBot ? () => { setOpenMenu(null); onCreateBot(); } : undefined} />
           ) : openMenu === 'agent' && agents.length > 0 ? (
             <VoiceAgentMenu agents={agents} selectedId={agent?.harnessId ?? null} onChoose={(id) => pickAndClose('agent', id)} />
           ) : openMenu === 'model' && currentModel !== undefined ? (
             <VoiceModelMenu models={models} selectedId={currentModel.id} effort={effort} view={modelView} onViewChange={setModelView} onChooseModel={(id) => pickAndClose('model', id)} onChooseEffort={(id) => onChoose({ kind: 'effort', id })} />
           ) : null}
-        </div>
+        </VoiceDockMenu>
       ) : null}
-      <div role="group" aria-label={groupLabel} data-testid="voice-huddle-dock" className="flex w-full flex-col gap-1.5">
+      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} title={configurationError} data-testid="voice-huddle-dock" className="flex w-full flex-col gap-1.5">
         <div className="flex min-w-0 items-center gap-2">
           <VoiceStatusMark {...mark} size="sm" />
-          <VoiceStatusLine text={text} arming={lines.arming && !endFailed} className={`flex-1 ${endFailed ? 'text-danger' : 'text-foreground'}`} />
+          <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={`flex-1 ${endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'}`} />
           <div className="flex shrink-0 items-center gap-1">{renderControls()}</div>
         </div>
         {showBottomRow ? (
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center whitespace-nowrap type-micro text-muted-foreground">
-              {lines.detail !== null ? (
+              {lines.detail !== null && !hasPlacePicker ? (
                 <span className="truncate" data-testid="talk-key-hint">{lines.detail}</span>
               ) : hasPlacePicker ? (
                 <button
@@ -202,29 +194,29 @@ export function VoiceHuddleDock({
                   aria-haspopup="listbox"
                   aria-expanded={openMenu === 'place'}
                   aria-label={`Change where work goes. Now ${destinationLabel}.`}
-                  title={`${destinationLabel}. Change where work goes.`}
+                  title={`${destinationLabel}. Change where work goes.${lines.detail ? ` ${lines.detail}` : ''}`}
                   data-testid="destination-picker"
                   onClick={() => toggleMenu('place')}
                   className={`-ml-1.5 flex h-7 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${openMenu === 'place' ? 'bg-muted text-foreground' : ''} ${focusRing}`}
                 >
                   <span className="truncate">{place}</span>
-                  <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={openMenu === 'place' ? 'rotate-180' : ''} />
+                  <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={`shrink-0 ${openMenu === 'place' ? 'rotate-180' : ''}`} />
+                  {lines.detail ? <span className="sr-only" data-testid="talk-key-hint">{lines.detail}</span> : null}
                 </button>
               ) : showDestination ? (
                 <span className="flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden" title={destinationLabel} data-testid="destination">
                   <span className="truncate">{place}</span>
-                  {agentLabel === null ? null : <span className="max-w-full shrink-0 truncate">{agentLabel}</span>}
                 </span>
               ) : null}
             </div>
             {showTools ? (
               <div className="flex shrink-0 items-center gap-1" data-testid="pill-tools">
                 <div className="flex shrink-0 items-center gap-1" data-testid="pill-config">
-                  <VoiceAgentIcons agent={agent} picker={agents.length > 0 ? { open: openMenu === 'agent', onToggle: () => toggleMenu('agent') } : null} />
+                  <VoiceAgentIcons agent={agent} compact picker={agents.length > 0 ? { open: openMenu === 'agent', onToggle: () => toggleMenu('agent') } : null} />
                 </div>
                 {currentModel !== undefined ? (
                   <VoiceModelTrigger open={openMenu === 'model'} onToggle={() => toggleMenu('model')} modelName={currentModel.name} efforts={currentModel.efforts ?? []} effort={effort} effortLabel={effort ? modelEffortLabel(effort) : null} />
-                ) : null}
+                ) : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} /> : null}
               </div>
             ) : null}
           </div>

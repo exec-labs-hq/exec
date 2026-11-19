@@ -18,7 +18,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
 import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
-import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerSwarmChoice, ComposerSwarmPort } from './composer-ports.js';
+import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerWorkspaceSelector, ComposerSwarmChoice, ComposerSwarmPort } from './composer-ports.js';
 
 export interface RepositoryOption {
   id: string;
@@ -48,6 +48,8 @@ export interface HarnessComposerProps {
   draftContextId?: string | null;
   /** Neutral extra picker rendered after the agent and model picker. */
   selectorAccessory?: ComposerSelectorAccessory | null;
+  /** Cross-workspace destination selection, using the same exclusive menu state as Projects. */
+  workspaceSelector?: ComposerWorkspaceSelector | undefined;
   /** Enables the `@` palette; absent, `@` stays literal text. */
   mentionSource?: ComposerMentionSource | null;
   /** One-shot prefill for the scoped target's draft; answered once through `onDraftRequestHandled`. */
@@ -148,6 +150,10 @@ export interface HarnessComposerProps {
   onInterrupt: (conversationId: string) => Promise<void>;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   onModelChange?: (modelId: string | null) => void;
+  /** Native-owned engine changes that preserve a personal bot's conversation and history. */
+  onEngineChange?: (conversationId: string, selection: { harnessId: string; modelId: string | null }) => Promise<void>;
+  /** Invalidates pending engine UI when its account or other owning scope changes. */
+  engineChangeScope?: string | null;
   /** The talk button, named for the voice in use. Absent when voice is off, which hides it. */
   voice?: { live: boolean; onToggle: () => void; labels: { talk: string; end: string } };
   onOpenAgentSettings: () => void;

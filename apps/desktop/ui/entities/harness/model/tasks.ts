@@ -7,6 +7,7 @@ export interface TaskSummary {
   scopeId: string;
   title: string;
   purpose?: 'personal' | null;
+  appearance?: { preset: string; isDefault: boolean };
   harnessDisplayName: string | null;
   modelDisplayName: string | null;
   state: TaskState;

@@ -39,7 +39,7 @@ export const sendHarnessText = (
   displayText?: string,
   continuationTicket?: string,
   effort?: string | null,
-  options?: { requestId: string },
+  options?: { requestId: string; expectedHarnessId?: string; expectedModelId?: string | null; expectedBindingGeneration?: number },
 ): Promise<AcknowledgedResult> =>
   isBrowserPreview
     ? unavailable()
@@ -51,6 +51,10 @@ export const sendHarnessText = (
       continuation_ticket: continuationTicket,
       effort: effort ?? null,
       ...(options?.requestId === undefined ? {} : { request_id: options.requestId }),
+      ...(options?.expectedHarnessId === undefined ? {} : {
+        expected_harness_id: options.expectedHarnessId, expected_model_id: options.expectedModelId ?? null,
+        ...(options.expectedBindingGeneration === undefined ? {} : { expected_binding_generation: options.expectedBindingGeneration }),
+      }),
     });
 
 export const interruptHarnessSession = (conversationId: string): Promise<AcknowledgedResult> =>
@@ -80,6 +84,7 @@ export const invokeHarnessCommand = (
   commandId: string,
   commandSlash: string,
   argumentText?: string | null,
+  expected?: { expectedHarnessId: string; expectedModelId: string | null; expectedBindingGeneration: number },
 ): Promise<AcknowledgedResult> =>
   isBrowserPreview
     ? unavailable()
@@ -88,6 +93,8 @@ export const invokeHarnessCommand = (
       command_id: commandId,
       command_slash: commandSlash,
       argument_text: argumentText ?? null,
+      ...(expected ? { expected_harness_id: expected.expectedHarnessId, expected_model_id: expected.expectedModelId,
+        expected_binding_generation: expected.expectedBindingGeneration } : {}),
     });
 
 export const respondToHarnessRequest = (

@@ -115,7 +115,7 @@ use ipc::ErrorEvent;
 use reliability::ServiceError;
 use state::{AppState, Mode, SessionState};
 use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
-use voice_keys::{spawn_voice_key_source, voice_microphone_granted};
+use voice_keys::{spawn_tray_voice_action, spawn_voice_key_source, voice_microphone_granted};
 use voice_settings::voice_input_enabled;
 
 // --- tuning constants ----------------------------------------------------------
@@ -574,10 +574,8 @@ fn finish_application_setup(
     // root owns the bounded recovery cycle so transient runtime failures never
     // become user-visible technical errors.
     if voice_input_enabled() {
-        let focus_rx = context::spawn_focused_app_watcher();
         let tracker: Arc<Mutex<VoiceKeyTracker>> = Arc::default();
-        spawn_voice_key_source(app.clone(), slot.clone(), tracker, focus_rx);
-
+        spawn_voice_key_source(app.clone(), slot.clone(), tracker);
         let recovery_app = app.clone();
         let recovery_slot = slot.clone();
         app.listen("exec:voice-input-runtime-failed", move |_| {
@@ -795,11 +793,7 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
         MenuItemBuilder::with_id("open_exec_console", "Open Exec Console…")
             .accelerator("CmdOrCtrl+,")
             .build(app)?;
-    // Permission health deliberately has NO tray entry: the only honest
-    // snapshot lives on the independent perms:changed stream (permissions.rs),
-    // rendered in the console PermsPage.
-    // A tray submenu would need that same live feed wired in; hardcoded
-    // rows here previously claimed ✓ regardless of the real TCC state.
+    // Permission health lives on `perms:changed` in Settings, never as a static tray row.
     let menu = if voice_input_enabled() {
         let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
         let handsfree_item =
@@ -844,12 +838,12 @@ fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
                 // legacy toggle path: click once to open capture, again to send.
                 "wake" => {
                     if let Some(s) = s("tray wake") {
-                        tauri::async_runtime::spawn(async move { s.wake_tap().await });
+                        spawn_tray_voice_action(app, s, false);
                     }
                 }
                 "handsfree" => {
                     if let Some(s) = s("tray handsfree") {
-                        tauri::async_runtime::spawn(async move { s.lock_handsfree().await });
+                        spawn_tray_voice_action(app, s, true);
                     }
                 }
                 "snooze_15" => {

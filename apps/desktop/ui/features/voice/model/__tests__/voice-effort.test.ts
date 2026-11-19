@@ -79,7 +79,7 @@ test('an agent whose models are not known yet says so instead of guessing an eff
 test('an open Task keeps its agent and model, but its effort can change', () => {
   const { context, chooseAgent, setEffort } = setup({ agentFixed: true, destination: { kind: 'tasks' } });
   expect(choose({ model: 'opus' }, context)).toMatchObject({ ok: false, error: expect.stringMatching(/keeps its own/) });
-  expect(choose({ effort: 'low' }, context)).toMatchObject({ ok: true, workGoesTo: 'Tasks', effort: 'Low' });
+  expect(choose({ effort: 'low' }, context)).toMatchObject({ ok: true, workGoesTo: 'New bot', effort: 'Low' });
   expect(chooseAgent).not.toHaveBeenCalled();
   expect(setEffort).toHaveBeenCalledWith('sonnet-4', 'low');
 });

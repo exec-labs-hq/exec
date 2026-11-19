@@ -614,6 +614,11 @@
         "harness_item_content_blocks",
         "harness_models",
         "harness_open_configuration",
+        "harness_personal_bot_create",
+        "harness_personal_destination_page",
+        "harness_personal_engine_update",
+        "harness_personal_identity_get",
+        "harness_personal_identity_update",
         "harness_set_api_key",
         "harness_set_enabled",
         "harness_set_executable_path",
@@ -890,6 +895,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "71bc3b8a2ccdefe64c4e25172a5e30b9d19c176c0d0cc16ed8be8c91130151df",
-  "x-protocol-version": 1908161418
+  "x-protocol-hash": "27636a3bf227e60fd6edeeeb97c5becde9d69f803e14b0c8e7a15bbfb3d00dac",
+  "x-protocol-version": 660826683
 }

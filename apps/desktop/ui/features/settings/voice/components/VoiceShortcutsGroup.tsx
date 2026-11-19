@@ -6,9 +6,7 @@ import { handsFreeKeycaps, TALK_KEYS_OPTIONS, talkKeycaps } from '../model/prefe
 import { ShortcutKeys } from './ShortcutKeys.js';
 
 /** The keys that talk to Exec. The key is shown as a keycap, and Change offers the other side. */
-export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
-  /** The name of the voice in use, as the voice answers to it. */
-  name: string;
+export function VoiceShortcutsGroup({ talkKeys, onChange }: {
   talkKeys: TalkKeys;
   onChange: (talkKeys: TalkKeys) => void;
 }): React.JSX.Element {
@@ -17,7 +15,7 @@ export function VoiceShortcutsGroup({ name, talkKeys, onChange }: {
     <SettingsGroup title="Shortcuts" labelledBy="voice-shortcut-heading">
       <SettingsRow
         title="Push to talk"
-        description={`Hold this key to talk to ${name} from any app. Release to send.`}
+        description="Hold this key to speak from any app. Release to send."
         control={(
           <>
             <ShortcutKeys keys={talkKeycaps(talkKeys)} />

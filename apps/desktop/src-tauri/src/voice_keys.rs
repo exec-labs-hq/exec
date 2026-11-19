@@ -2,9 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
-use tokio::sync::watch;
 
-use crate::context::FocusedApp;
 use crate::hotkey::{self, VoiceKeyTracker};
 use crate::ipc::{self, ErrorEvent};
 use crate::permissions;
@@ -18,17 +16,15 @@ pub(crate) fn spawn_voice_key_source(
     app: AppHandle,
     slot: Arc<BridgeSlot>,
     tracker: Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: watch::Receiver<Option<FocusedApp>>,
 ) {
     let ptt_down = {
         let app = app.clone();
         let slot = slot.clone();
         let tracker = tracker.clone();
-        let focus_rx = focus_rx.clone();
         move || {
             eprintln!("[hotkey] ptt down");
             if let Some(session) = slot.get("voice key") {
-                on_ptt_down(&app, &session, &tracker, &focus_rx);
+                on_ptt_down(&app, &session, &tracker);
             }
         }
     };
@@ -82,13 +78,13 @@ fn on_ptt_down(
     app: &AppHandle,
     session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
-    focus_rx: &watch::Receiver<Option<FocusedApp>>,
 ) {
     // Before anything of this press is written, so a release held back for the last picture cannot cancel it.
     crate::screen::ink::on_ptt_down(app);
+    let focused = crate::context::current_focused_app();
     let press = {
         let mut tracker = tracker.lock().unwrap();
-        let Some(press) = tracker.begin(&focus_rx.borrow()) else {
+        let Some(press) = tracker.begin(&focused) else {
             return;
         };
         press
@@ -171,6 +167,23 @@ fn on_ptt_up(
 /// healthy, and an engine failure cannot change the macOS permission row.
 pub(crate) async fn voice_microphone_granted(app: &AppHandle) -> bool {
     report_microphone_permission(app, voice_microphone_state().await)
+}
+
+pub(crate) fn spawn_tray_voice_action(
+    app: &AppHandle,
+    session: Arc<VoiceInputBridge>,
+    handsfree: bool,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if voice_microphone_granted(&app).await {
+            if handsfree {
+                let _ = session.lock_handsfree().await;
+            } else {
+                let _ = session.wake_tap().await;
+            }
+        }
+    });
 }
 
 async fn voice_microphone_state() -> permissions::PermissionState {

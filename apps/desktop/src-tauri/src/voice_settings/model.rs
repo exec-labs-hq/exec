@@ -29,7 +29,7 @@ pub const VOICES: [&str; 10] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoicePreferences {
-    /// Voice is off until the person turns it on, so nothing listens by surprise.
+    /// Voice is available by default. Capture still requires a talk-key or call action.
     pub enabled: bool,
     /// The two right-hand modifiers held together to talk. A file from an older build that
     /// stored a single key has no such field, so the default applies.
@@ -44,7 +44,7 @@ pub struct VoicePreferences {
 impl Default for VoicePreferences {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             talk_keys: TalkKeys::default(),
             voice: None,
             spoken_replies: true,

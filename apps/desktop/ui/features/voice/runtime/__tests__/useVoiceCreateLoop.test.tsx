@@ -3,7 +3,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type * as TauriClient from '../../../../platform/tauri/client.js';
+import { useVoiceDestination } from '../useVoiceDestination.js';
 import { TASKS_DESTINATION, type ProjectOption } from '../../model/destination.js';
+import type { HarnessModel } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import { useVoiceTools } from '../useVoiceTools.js';
 
 const bus = vi.hoisted(() => {
@@ -13,6 +15,7 @@ const bus = vi.hoisted(() => {
     invoke: vi.fn(),
     toolResult: vi.fn(async (_callId: string, _output: unknown) => undefined),
     rejectCreate: false,
+    coldHarness: null as string | null,
   };
 });
 
@@ -45,7 +48,8 @@ vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({
     items: [
       { harnessId: 'codex', displayName: 'Codex', models: [{ id: 'gpt-5-codex' }] },
-      { harnessId: 'claude_code', displayName: 'Claude Code', models: [{ id: 'claude-sonnet-4-5' }, { id: 'claude-opus-4-1' }] },
+      { harnessId: bus.coldHarness ?? 'claude_code', displayName: 'Claude Code', capabilities: { modelSelection: 'dynamic' },
+        models: bus.coldHarness ? [] : [{ id: 'claude-sonnet-4-5' }, { id: 'claude-opus-4-1' }] },
     ],
   }),
   formatHarnessName: (id: string) => (id === 'claude_code' ? 'Claude Code' : 'Codex'),
@@ -70,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   bus.handlers.clear();
   bus.rejectCreate = false;
+  bus.coldHarness = null;
   root = createRoot(document.createElement('div'));
 });
 
@@ -83,6 +88,8 @@ const flush = async () => {
     for (let i = 0; i < 20; i += 1) await Promise.resolve();
   });
 };
+const emit = (callId: string, name: string, args: Record<string, unknown>) =>
+  bus.handlers.get('voice:tool_call')?.({ callId, name, arguments: JSON.stringify(args) });
 
 test('chains switch_project -> choose_agent -> create_loop in one voice turn and starts Run when run_now is true', async () => {
   bus.invoke.mockImplementation(async (cmd: string) => {
@@ -92,12 +99,10 @@ test('chains switch_project -> choose_agent -> create_loop in one voice turn and
   });
 
   function Probe() {
+    const selection = useVoiceDestination(null, projects);
     useVoiceTools({
-      destination: TASKS_DESTINATION,
+      ...selection,
       projects,
-      agentPick: null,
-      chooseDestination: vi.fn(),
-      chooseAgent: vi.fn(),
       pickAgent: vi.fn(),
       loadModels: vi.fn(async () => []),
       ...screenPorts,
@@ -108,19 +113,18 @@ test('chains switch_project -> choose_agent -> create_loop in one voice turn and
   await act(async () => root.render(<Probe />));
   await flush();
 
-  const emitCall = (callId: string, name: string, args: Record<string, unknown>) =>
-    bus.handlers.get('voice:tool_call')?.({ callId, name, arguments: JSON.stringify(args) });
-
   // ASR homophone "exact" -> switches to "Exec", selects Claude Code + Sonnet, and creates + starts Loop before React re-renders!
-  emitCall('c1', 'switch_project', { project: 'exact' });
-  emitCall('c2', 'choose_agent', { agent: 'Claude Code', model: 'sonnet' });
-  emitCall('c3', 'create_loop', {
-    goal: 'Check flaky desktop tests and report regressions.',
-    name: 'Voice flaky audit',
-    times: ['09:00', '17:00'],
-    weekdays: ['mon', 'wed', 'fri'],
-    timezone: 'UTC',
-    run_now: true,
+  await act(async () => {
+    emit('c1', 'switch_project', { project: 'exact' });
+    emit('c2', 'choose_agent', { agent: 'Claude Code', model: 'sonnet' });
+    emit('c3', 'create_loop', {
+      goal: 'Check flaky desktop tests and report regressions.',
+      name: 'Voice flaky audit',
+      times: ['09:00', '17:00'],
+      weekdays: ['mon', 'wed', 'fri'],
+      timezone: 'UTC',
+      run_now: true,
+    });
   });
   await flush();
 
@@ -146,6 +150,60 @@ test('chains switch_project -> choose_agent -> create_loop in one voice turn and
   }));
 });
 
+async function deferProjectAgentChoice(harnessId: string) {
+  bus.coldHarness = harnessId;
+  bus.invoke.mockImplementation(async (command: string) => command === 'loop_save' ? { loopId: 'deferred-loop' } : {});
+  let finish!: (models: readonly HarnessModel[]) => void;
+  const loadModels = vi.fn(() => new Promise<readonly HarnessModel[]>(resolve => { finish = resolve; }));
+  function Probe({ revision }: { revision: number }) {
+    useVoiceTools({
+      destination: { kind: 'project', repositoryId: 'repo-exec', repositoryName: 'Exec' },
+      accountId: 'account', callSessionId: 'call', selectionRevision: revision,
+      projects, agentPick: null, chooseDestination: vi.fn(), chooseAgent: vi.fn(),
+      pickAgent: vi.fn(), loadModels, ...screenPorts,
+    });
+    return null;
+  }
+  const render = (revision: number) => act(async () => root.render(<Probe revision={revision} />));
+  await render(0);
+  emit('deferred-agent', 'choose_agent', { agent: 'Claude Code', model: 'sonnet' });
+  expect(loadModels).toHaveBeenCalledExactlyOnceWith(harnessId);
+  emit('deferred-loop', 'create_loop', { goal: 'Audit dependencies.', scheduled: false });
+  await flush();
+  expect(bus.invoke).not.toHaveBeenCalled();
+  return { render, finish };
+}
+
+const sonnet = { id: 'claude-sonnet-4-5', displayName: 'Sonnet', isDefault: true };
+
+test('Loop creation waits for a cold catalog before using the requested model', async () => {
+  const { finish } = await deferProjectAgentChoice('claude-cold-success');
+  finish([sonnet]);
+  await flush();
+  expect(bus.invoke).toHaveBeenCalledExactlyOnceWith('loop_save', expect.objectContaining({
+    repository_id: 'repo-exec', settings: expect.objectContaining({ harnessId: 'claude-cold-success', modelId: sonnet.id }),
+  }));
+});
+
+test.each(['unavailable model', 'changed selection'])('a dependent Loop is refused after an %s', async (reason) => {
+  const { render, finish } = await deferProjectAgentChoice(`claude-cold-${reason.replaceAll(' ', '-')}`);
+  if (reason === 'changed selection') await render(1);
+  finish(reason === 'changed selection' ? [sonnet] : []);
+  await flush();
+  expect(bus.invoke).not.toHaveBeenCalled();
+  expect(bus.toolResult).toHaveBeenCalledWith('deferred-loop', { ok: false, error: expect.stringContaining('could not be confirmed') });
+});
+
+test('a newer agent choice on the same project cannot revive the older dependent Loop', async () => {
+  const { finish } = await deferProjectAgentChoice('claude-cold-superseded');
+  emit('newer-choice', 'choose_agent', { agent: 'Codex' });
+  finish([sonnet]);
+  await flush();
+  expect(bus.invoke).not.toHaveBeenCalled();
+  expect(bus.toolResult).toHaveBeenCalledWith('newer-choice', expect.objectContaining({ ok: true, agent: 'Codex' }));
+  expect(bus.toolResult).toHaveBeenCalledWith('deferred-loop', { ok: false, error: expect.stringContaining('call changed') });
+});
+
 test('asks which project when spoken on Tasks with multiple projects, and refuses terminal-only shells for Loops', async () => {
   function Probe() {
     useVoiceTools({
@@ -164,22 +222,14 @@ test('asks which project when spoken on Tasks with multiple projects, and refuse
   await act(async () => root.render(<Probe />));
   await flush();
 
-  bus.handlers.get('voice:tool_call')?.({
-    callId: 'ambig-proj',
-    name: 'create_loop',
-    arguments: JSON.stringify({ goal: 'Audit dependencies daily at 9am.' }),
-  });
+  emit('ambig-proj', 'create_loop', { goal: 'Audit dependencies daily at 9am.' });
   expect(bus.toolResult).toHaveBeenCalledWith('ambig-proj', {
     ok: false,
     error: 'Which project should this Loop run in?',
     projects: ['Exec', 'Vox'],
   });
 
-  bus.handlers.get('voice:tool_call')?.({
-    callId: 'term-agent',
-    name: 'create_loop',
-    arguments: JSON.stringify({ project: 'Vox', agent: 'AGY', goal: 'Audit dependencies daily at 9am.' }),
-  });
+  emit('term-agent', 'create_loop', { project: 'Vox', agent: 'AGY', goal: 'Audit dependencies daily at 9am.' });
   expect(bus.toolResult).toHaveBeenCalledWith('term-agent', {
     ok: false,
     error: 'There is no ready coding agent called "AGY".',

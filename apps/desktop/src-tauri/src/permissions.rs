@@ -162,9 +162,6 @@ pub fn microphone_state() -> PermissionState {
 }
 
 /// Start the app-lifetime, non-prompting permission monitor.
-///
-/// Its event is an update hint. Initial rendering and admission decisions use
-/// [`snapshot`] directly, so late event listeners never remain in `Checking`.
 #[cfg(target_os = "macos")]
 pub fn spawn_monitor(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -177,6 +174,9 @@ pub fn spawn_monitor(app: tauri::AppHandle) {
             let current = tauri::async_runtime::spawn_blocking(snapshot)
                 .await
                 .unwrap_or_else(|_| PermissionSnapshot::unknown());
+            crate::hotkey::note_input_monitoring(
+                current.input_monitoring == PermissionState::Granted,
+            );
             if previous.as_ref() != Some(&current) {
                 crate::ipc::emit_all(&app, crate::ipc::EV_PERMS_CHANGED, current.clone());
                 previous = Some(current);
@@ -207,14 +207,9 @@ pub fn request_setup(
         }
         PermissionKind::ScreenRecording => {
             if ScreenCaptureAccess.preflight() {
-                // A granted row deliberately says "Open", so preserve that
-                // contract instead of issuing a no-op second request.
                 open_settings(kind)?;
             } else {
-                // `request` is the documented, person-initiated Screen
-                // Recording consent path. Its immediate return value is only
-                // a current read, so the fresh snapshot below remains the
-                // truth until macOS has settled the person's decision.
+                // Person-initiated consent path; `snapshot()` below reads current OS state.
                 let _ = ScreenCaptureAccess.request();
             }
         }
@@ -222,8 +217,6 @@ pub fn request_setup(
             if is_input_monitoring_granted() {
                 open_settings(kind)?;
             } else {
-                // The documented, person-initiated consent path. A denied request leaves the
-                // row on "Fix", which opens the pane, so the person is never stuck.
                 request_input_monitoring();
             }
         }
@@ -395,9 +388,14 @@ fn request_microphone() {
 
 /// Read Input Monitoring without prompting.
 #[cfg(target_os = "macos")]
-fn is_input_monitoring_granted() -> bool {
+pub(crate) fn is_input_monitoring_granted() -> bool {
     // SAFETY: a pure current-process read with no arguments and no ownership transfer.
     unsafe { CGPreflightListenEventAccess() }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn is_input_monitoring_granted() -> bool {
+    false
 }
 
 /// Ask macOS to register Exec for Input Monitoring and show its own prompt.

@@ -12,11 +12,17 @@ export const ADMISSION_HOLD_MS = 30_000;
  * `holdMs`, so a request that is never sent cannot block the ones behind it.
  */
 export function inOrder(
-  admit: (text: string, note?: string) => Promise<VoiceAdmission>,
+  admit: (text: string, note?: string) => Promise<VoiceAdmission>, holdMs?: number,
+): (text: string, note?: string) => Promise<VoiceAdmission>;
+export function inOrder<Args extends unknown[]>(
+  admit: (...args: Args) => Promise<VoiceAdmission>, holdMs?: number,
+): (...args: Args) => Promise<VoiceAdmission>;
+export function inOrder<Args extends unknown[]>(
+  admit: (...args: Args) => Promise<VoiceAdmission>,
   holdMs: number = ADMISSION_HOLD_MS,
-): (text: string, note?: string) => Promise<VoiceAdmission> {
+): (...args: Args) => Promise<VoiceAdmission> {
   let tail: Promise<void> = Promise.resolve();
-  return async (text, note) => {
+  return async (...args) => {
     const before = tail;
     let release: () => void = () => undefined;
     tail = new Promise<void>((resolve) => { release = resolve; });
@@ -24,7 +30,7 @@ export function inOrder(
     const timer = setTimeout(release, holdMs);
     const done = (): void => { clearTimeout(timer); release(); };
     try {
-      const admission = await admit(text, note);
+      const admission = await admit(...args);
       return {
         ...admission,
         submit: () => admission.submit().finally(done),

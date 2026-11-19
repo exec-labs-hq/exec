@@ -4,9 +4,8 @@ export type { VoiceAdmission } from './runtime/voice-admission.js';
 export { withBrief } from './model/brief.js';
 export { useVoiceDestination } from './runtime/useVoiceDestination.js';
 export type { TeachingPort } from './runtime/teaching-hold.js';
-export { useVoiceName } from './runtime/useVoiceName.js';
 export { useVoiceLauncherPreference } from './runtime/useVoiceLauncherPreference.js';
-export { voiceLabels } from './model/voice-labels.js';
+export { VOICE_LABELS } from './model/voice-labels.js';
 export { useVoiceTools } from './runtime/useVoiceTools.js';
 export { useVoiceTranscriptDelivery } from './runtime/useVoiceTranscriptDelivery.js';
 export { isLiveVoiceState, useVoiceRuntime } from './hooks/useVoiceRuntime.js';
@@ -23,5 +22,8 @@ export {
   resolveProjectAgent,
   startingDestination,
   TASKS_DESTINATION,
+  voiceDestinationKey,
 } from './model/destination.js';
 export type { AgentChoice, ProjectOption, ReadyAgent, VoiceDestination } from './model/destination.js';
+export { readEffectiveAgent } from './runtime/voice-effective-agent.js';
+export { readLastPersonalBot, rememberLastPersonalBot, resolveDefaultPersonalBotId } from './model/last-personal-bot.js';

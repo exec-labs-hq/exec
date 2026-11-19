@@ -957,6 +957,36 @@
       "area": "harness"
     },
     {
+      "name": "harness_personal_bot_create",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_personal_destination_page",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_personal_identity_get",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_personal_engine_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
+      "name": "harness_personal_identity_update",
+      "scope": "core",
+      "lane": "unary",
+      "area": "harness"
+    },
+    {
       "name": "harness_session_close",
       "scope": "core",
       "lane": "stream",

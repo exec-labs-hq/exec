@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { PromptAttachment, PromptPastedTextAttachment } from '../attachments/public.js';
+import type { ComposerSelectorAccessory, ComposerWorkspaceDraft, ComposerWorkspaceSelector } from '../model/composer-ports.js';
 
 interface UseComposerDraftStateOptions {
   initialPastedTextAttachments: readonly PromptPastedTextAttachment[];
@@ -43,4 +44,16 @@ export function useComposerDraftState({
   };
 
   return { attachments, clearDraft, setAttachments, setText, text };
+}
+
+/** A pending destination lookup reads the latest draft even if its source composer unmounts. */
+export function useComposerWorkspaceSelector(
+  selector: ComposerWorkspaceSelector | undefined,
+  draft: ComposerWorkspaceDraft,
+  agent: { harnessId: string; modelId: string | null } | null,
+): ComposerSelectorAccessory | undefined {
+  const latest = useRef(draft);
+  latest.current = draft;
+  const read = useRef(() => latest.current);
+  return selector ? context => selector({ ...context, draft, agent, getDraft: read.current }) : undefined;
 }

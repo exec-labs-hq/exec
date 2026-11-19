@@ -9,6 +9,7 @@ import { voiceProjectAgentGet, type ProjectVoiceAgent } from '../../../platform/
 import {
   destinationLabel,
   resolveProjectAgent,
+  voiceDestinationKey,
   type AgentChoice,
   type ProjectOption,
   type ReadyAgent,
@@ -24,8 +25,13 @@ import { useVoiceDockMode } from '../runtime/useVoiceDockMode.js';
 import { useTalkKeyCues } from '../runtime/useTalkKeyCues.js';
 import { useVoiceLauncherPreference } from '../runtime/useVoiceLauncherPreference.js';
 import { VoiceHuddleDock } from './VoiceHuddleDock.js';
+import { usePersonalDestinations } from '../runtime/usePersonalDestinations.js';
+import { useVoiceEngineChange } from '../runtime/useVoiceEngineChange.js';
 
 export interface VoiceCallPillContainerProps {
+  accountId?: string | null;
+  callSessionId?: string | null;
+  personalRevision?: unknown;
   sessionState: SessionState;
   muted: boolean;
   destination: VoiceDestination;
@@ -55,11 +61,12 @@ export interface VoiceCallPillContainerProps {
   /** A place picked on the pill. It is always one this component offered. */
   onChooseDestination: (destination: VoiceDestination) => void;
   /** A model picked on the pill: the agent and model that do the work from now on. */
-  onChooseAgent: (agent: AgentChoice) => void;
+  onChooseAgent: (agent: AgentChoice) => void | Promise<void>;
   /** Read one agent's model catalog, as the Composer does when that agent is selected. */
   loadModels: (harnessId: string) => Promise<readonly HarnessModel[]>;
   /** Open Exec was pressed on the pill: show the conversation the spoken request went to. */
   onOpenConsole: () => void;
+  onCreateBot?: () => void;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
   launcherAvailable?: boolean;
@@ -69,6 +76,10 @@ export interface VoiceCallPillContainerProps {
 /** Coordinates the native corner widget and live controls, including the optional sidebar mode. */
 export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): React.JSX.Element | null {
   const { destination, open, openChatAgent, agentPick, tasksAgent, sessionState } = props;
+  const live = isLiveVoiceState(sessionState);
+  const configuration = useVoiceEngineChange(JSON.stringify([props.accountId, props.callSessionId, voiceDestinationKey(destination), live]), props.onChooseAgent);
+  const personalId = destination.kind === 'tasks' ? destination.conversationId ?? null : null;
+  const personal = usePersonalDestinations(props.accountId ?? null, personalId, live, props.personalRevision);
   const { items } = useReadyHarnesses();
   const launcher = useVoiceLauncherPreference();
   const ready = useMemo<ReadyAgent[]>(() => items.map((item) => ({
@@ -110,12 +121,12 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     last: lastHarness ? { harnessId: lastHarness, modelId: lastModel ?? null } : null,
     ready,
   }), [pick, chatAgent, savedFor, lastHarness, lastModel, ready]);
-  const currentTask = tasks ? tasksAgent.openTask : null;
+  const currentTask = tasks && personalId && personal.selected
+    ? { harnessId: personal.selected.harnessId, modelId: personal.selected.modelId } : null;
   const keepTask = currentTask && (!agentPick || (agentPick.harnessId === currentTask.harnessId
     && (agentPick.modelId === null || agentPick.modelId === currentTask.modelId)));
-  const agent = pick?.kind === 'terminal' ? pick : keepTask ? currentTask
+  const agent: AgentChoice | null = personalId ? keepTask ? currentTask : agentPick ?? currentTask : pick?.kind === 'terminal' ? pick : keepTask ? currentTask
     : awaitingSaved ? null : resolution.kind === 'agent' ? resolution.agent : null;
-  const live = isLiveVoiceState(sessionState);
   const agentKind = agent?.kind;
   const agentHarness = agent?.harnessId;
   const agentModel = agent?.modelId;
@@ -123,31 +134,32 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
   useEffect(() => {
     publishEffectiveAgent({ agent: agentHarness ? { ...(agentKind ? { kind: agentKind } : {}), harnessId: agentHarness, modelId: agentModel ?? null } : null, fixed: false });
     return () => publishEffectiveAgent({ agent: null, fixed: false });
-  }, [agentKind, agentHarness, agentModel]);
-  const models = useVoiceAgentPicker(items, agent, props.onChooseAgent, props.loadModels, live);
+  }, [agentKind, agentHarness, agentModel, personalId]);
+  const models = useVoiceAgentPicker(items, agent, configuration.choose, props.loadModels, live, personalId !== null);
+  const offer = configuration.pending ? null : models.offer;
   const agentName = agent?.kind === 'terminal' ? models.terminalName : (agent
     ? ready.find((item) => item.harnessId === agent.harnessId)?.name ?? formatHarnessName(agent.harnessId)
     : null);
 
   // One dedicated window stays visible above the Console, Settings and other applications.
   const endFailed = live && props.errorKind === 'voice_end_failed';
-  const label = destinationLabel(destination, agentName);
+  const label = personalId ? personal.selected?.title ?? (personal.status === 'loading' ? 'Loading bot' : 'Unavailable bot') : destinationLabel(destination, agentName);
   // What the pill offers is decided here, and a pick is turned back into a destination here, so a
   // place the pill was never sent can never be chosen.
-  const places = useMemo(() => placeChoices(props.projects, open, destination), [props.projects, open, destination]);
+  const places = useMemo(() => placeChoices(props.projects, open, destination, personal.items), [props.projects, open, destination, personal.items]);
   const selected = selectedPlaceId(places, destination);
   const { onChooseDestination } = props;
   const choosePlace = useCallback((id: string): void => {
     const place = places.find((candidate) => candidate.id === id);
     if (place) onChooseDestination(place.destination);
   }, [places, onChooseDestination]);
-  const choices = useMemo(() => places.map(({ id, name }) => ({ id, name })), [places]);
+  const choices = useMemo(() => places.map(({ destination: _destination, ...choice }) => choice), [places]);
   // An explicit agent or model pick applies to the next request; admitted work keeps its own owner.
   const identity = pillAgent(agent?.kind === 'terminal' && models.terminalName === null ? null : agent, agentName, models.modelName);
   const onChoose = useCallback((pick: CompanionPick): void => {
     if (pick.kind === 'place') choosePlace(pick.id);
-    else models.choose(pick);
-  }, [choosePlace, models.choose]);
+    else if (!configuration.pending) models.choose(pick);
+  }, [choosePlace, models.choose, configuration.pending]);
   const talk = useTalkKeyCues();
   const { docked, portalTarget, handleOpenConsole } = useVoiceDockMode({
     live,
@@ -160,14 +172,17 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     live && !docked
       ? {
         sessionState, muted: props.muted, destination: label,
+        ...(configuration.pending ? { configurationPending: true } : {}),
+        ...(configuration.error ? { configurationError: configuration.error } : {}),
         ...(endFailed ? { endFailed } : {}), ...(identity ? { agent: identity } : {}), ...(props.lesson ? { lesson: props.lesson } : {}),
-        ...(choices.length > 1 ? { choices, ...(selected === undefined ? {} : { selected }) } : {}),
-        ...(models.offer ?? {}),
+        choices, ...(selected === undefined ? {} : { selected }),
+        ...(offer ?? {}),
       }
       : null,
     {
       onMuteChange: props.onMuteChange, onEnd: props.onEnd, onStopLesson: props.onStopLesson,
       onOpenConsole: handleOpenConsole, onChoose,
+      ...(props.onCreateBot ? { onOpenBots: props.onCreateBot } : {}),
       ...(props.onStart ? { onStart: props.onStart } : {}),
     },
     !live && props.launcherAvailable === true && launcher.enabled,
@@ -183,16 +198,19 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         agent={identity}
         lesson={props.lesson}
         endFailed={endFailed}
+        configurationPending={configuration.pending}
+        configurationError={configuration.error ?? undefined}
         talk={talk}
         choices={choices}
         selectedPlaceId={selected ?? null}
-        agents={models.offer?.agents ?? []}
-        models={models.offer?.models ?? []}
-        selectedModelId={models.offer?.model ?? null}
-        effort={models.offer?.effort ?? null}
+        agents={offer && 'agents' in offer ? offer.agents ?? [] : []}
+        models={offer?.models ?? []}
+        selectedModelId={offer?.model ?? null}
+        effort={offer?.effort ?? null}
         collapsed={props.sidebarOpen === false}
         {...(props.onExpandSidebar ? { onExpandSidebar: props.onExpandSidebar } : {})}
         onChoose={onChoose}
+        {...(props.onCreateBot ? { onCreateBot: props.onCreateBot } : {})}
         onStopLesson={props.onStopLesson}
         onMuteChange={props.onMuteChange}
         onEnd={props.onEnd}

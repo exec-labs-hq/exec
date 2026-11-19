@@ -3,7 +3,7 @@ import type { MouseEventHandler } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
-import { useVoiceName } from '../../../features/voice/public.js';
+import { VOICE_LABELS as voiceText } from '../../../features/voice/public.js';
 import { NotificationBell } from '../../../features/notifications/public.js';
 import { KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
 import {
@@ -78,7 +78,6 @@ export function ConsoleTitleBar({
   onMouseDown,
   onDoubleClick,
 }: ConsoleTitleBarProps): React.JSX.Element {
-  const { labels: voiceText } = useVoiceName();
   return (
     /* First chrome row. On macOS the native traffic lights are overlaid on
        the webview and own their own hit area, so the left controls start

@@ -1,4 +1,4 @@
-import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS } from '../../../../../../../packages/core/src/voice/characters.js';
+import { DEFAULT_VOICE, VOICE_CHARACTERS } from '../../../../../../../packages/core/src/voice/characters.js';
 import type { TalkKeys, VoicePreferences, VoiceSettingsView } from '../../../../platform/tauri/voice-settings.js';
 
 export { DEFAULT_VOICE };
@@ -40,11 +40,6 @@ export function voiceName(voice: string): string {
 /** A few words on how a voice sounds. */
 export function voiceTrait(voice: string): string {
   return Object.hasOwn(VOICE_CHARACTERS, voice) ? VOICE_CHARACTERS[voice]?.trait ?? '' : '';
-}
-
-/** Spoken identity stays Baymax when the person chooses a different sound. */
-export function activeVoiceName(saved: string | null): string {
-  return characterName(saved) ?? 'Baymax';
 }
 
 /** The same preferences with some fields changed. */

@@ -34,29 +34,30 @@ test('with an agent picker the agent mark is the button, and it is independent o
   ]);
 });
 
-test('the model button sits beside the agent as a circular button with effort bars and no chevron, and toggles on its own', async () => {
+test('the floating model button shows the effort as signal bars and toggles on its own', async () => {
   const agent = { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' };
   const toggleModel = vi.fn();
   const toggleAgent = vi.fn();
-  await show({
+  const props = {
+    movesWindow: true,
     agent,
     agentPicker: { open: false, onToggle: toggleAgent },
     modelPicker: { open: true, onToggle: toggleModel, modelName: 'GPT-5', efforts: [{ id: 'low' }, { id: 'high' }], effort: 'high', effortLabel: 'High' },
-  });
+  };
+  await show(props);
   const model = host.querySelector<HTMLButtonElement>('[data-testid=model-picker]');
   expect(model?.getAttribute('aria-label')).toBe('Change model and effort. Now GPT-5, High effort.');
   expect(model?.getAttribute('aria-haspopup')).toBe('dialog');
   expect(model?.getAttribute('aria-expanded')).toBe('true');
-  expect(model?.className).toContain('size-8');
-  expect(model?.className).toContain('rounded-pill');
-  // The effort as bars inside the circular button, with no chevron.
-  expect(model?.querySelector('[data-lit]')?.getAttribute('data-lit')).toBe('2');
-  expect(model?.querySelector('svg')).toBeNull();
+  expect(model?.querySelector('[data-bars="2"][data-lit="2"]')).not.toBeNull();
   const order = [...host.querySelectorAll('button')].map((button) => button.getAttribute('data-testid'));
   expect(order.indexOf('agent-picker')).toBeLessThan(order.indexOf('model-picker'));
   await act(async () => { model?.click(); });
   expect(toggleModel).toHaveBeenCalledTimes(1);
   expect(toggleAgent).not.toHaveBeenCalled();
+
+  await show({ ...props, modelPicker: { ...props.modelPicker, effort: 'low', effortLabel: 'Low' } });
+  expect(host.querySelector('[data-testid=model-picker] [data-bars="2"][data-lit="1"]')).not.toBeNull();
 });
 
 test('without a model picker there is no model button', async () => {

@@ -42,7 +42,7 @@ func GeminiConfig(model string, voices []string) (string, []string, error) {
 		model = GeminiModel
 	}
 	if model != GeminiModel {
-		return "", nil, fmt.Errorf("EXEC_LIVE_MODEL=%q is not supported: Baymax speech is pinned to %s on the Google key; unset EXEC_LIVE_MODEL (a legacy GPT-Live value cannot be used here)", model, GeminiModel)
+		return "", nil, fmt.Errorf("EXEC_LIVE_MODEL=%q is not supported: Voice is pinned to %s on the Google key; unset EXEC_LIVE_MODEL (a legacy GPT-Live value cannot be used here)", model, GeminiModel)
 	}
 	if len(voices) == 0 {
 		return model, slices.Clone(GeminiVoices), nil

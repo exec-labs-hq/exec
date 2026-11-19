@@ -5,14 +5,18 @@ import type { TaskSessionPorts, TaskSessionTicket } from './task-session-ports.j
 export function useTaskSessionLifetime({ userId, navigationKey, captureNavigation }: TaskSessionPorts) {
   const mounted = useRef(true);
   const scope = useRef({ userId, navigationKey });
+  const account = useRef({ userId });
+  if (account.current.userId !== userId) account.current = { userId };
   if (scope.current.userId !== userId || scope.current.navigationKey !== navigationKey) {
     scope.current = { userId, navigationKey };
   }
   const renderedScope = scope.current;
+  const renderedAccount = account.current;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  return useCallback((): TaskSessionTicket => {
-    const intent = captureNavigation();
-    const current = () => mounted.current && scope.current === renderedScope && intent.current();
+  return useCallback((background = false): TaskSessionTicket => {
+    const intent = background ? null : captureNavigation();
+    const current = () => mounted.current && account.current === renderedAccount
+      && (background || (scope.current === renderedScope && intent?.current() === true));
     return {
       current,
       assertCurrent: () => {
@@ -23,5 +27,5 @@ export function useTaskSessionLifetime({ userId, navigationKey, captureNavigatio
         }
       },
     };
-  }, [captureNavigation, renderedScope]);
+  }, [captureNavigation, renderedScope, renderedAccount]);
 }

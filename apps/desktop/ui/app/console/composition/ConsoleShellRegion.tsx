@@ -34,7 +34,7 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         showFilesPanelToggle={taskSidebar !== null || (routeState.isLive && workspace.activeThread !== null)}
         filesPanelOpen={taskSidebar ? taskSidebar.open : workspace.showRight}
         onToggleFilesPanel={taskSidebar ? taskSidebar.toggle : () => workspace.showSidePanel('right', !workspace.rightPanel)}
-        filesPanelLabel={taskSidebar ? 'Toggle task sidebar' : 'Toggle files panel'}
+        filesPanelLabel={taskSidebar ? 'Toggle bot sidebar' : 'Toggle files panel'}
         workingAgents={countWorkingAgents(root.harnessConversationStates)}
         notificationsActive={route === 'notifications'
           || (routeState.isSettingsRoute && settingsTabForRoute(route) === 'notifications')}
@@ -55,6 +55,8 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onDoubleClick={onTitleBarDoubleClick}
       />
       <ConsoleSidebarRegion sidebar={{
+        accountId: root.currentUser?.id ?? null,
+        onBotIdentitySaved: () => { void taskRuntimeState.refreshTasks(); },
         workspace: root.workspace,
         activeThreadId: workspace.activeThreadId,
         selectedRepositoryId: root.homeDraft.homeRepositoryId,

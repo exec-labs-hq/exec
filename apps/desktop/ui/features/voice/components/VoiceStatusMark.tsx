@@ -1,4 +1,5 @@
 import { PillLoader } from '../../../components/PillLoader.js';
+import { BotAvatar } from '../../../components/BotAvatar.js';
 import { HOLD_TO_LOCK_MS } from '../../../../../../packages/core/src/voice-input/talkKeys.js';
 import { KEEP_HOLDING } from '../model/talk-key-lines.js';
 import type { BarsState } from './VoiceBars.js';
@@ -15,6 +16,7 @@ const LOCK_TIMING = {
 
 const SIZES = { lg: 'size-10', md: 'size-8', sm: 'size-7' } as const;
 const PILL_SIZES = { lg: 16, md: 13, sm: 12 } as const;
+const BOT_SIZES = { lg: 'lg', md: 'md', sm: 'sm' } as const;
 
 /**
  * Shared 100x100 SVG ring track so the hold-to-lock sweep and the locked ring share one radius and
@@ -77,17 +79,20 @@ export interface VoiceStatusMarkProps {
   /** What was just said was not heard: the circle turns to a warning. */
   unheard?: boolean;
   className?: string;
+  /** Only an explicit bot destination replaces the shared Voice mascot. */
+  botPreset?: string;
 }
 
-/** The call's status circle: the animated Baymax pill, the hold-to-lock ring, and the sealed lock clasp. */
+/** The call's animated bot or shared mascot, with the existing hold-to-lock ring and clasp. */
 export function VoiceStatusMark({
-  bars, size, arming = false, locked = false, unheard = false, className = '',
+  bars, size, arming = false, locked = false, unheard = false, className = '', botPreset,
 }: VoiceStatusMarkProps): React.JSX.Element {
   const tone = unheard ? 'bg-warning/15 text-warning' : bars === 'resting' ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary';
   const strokeWidth = RING_STROKE[size];
   return (
     <span className={`relative flex shrink-0 items-center justify-center rounded-pill ${SIZES[size]} ${tone} ${className}`} style={LOCK_TIMING}>
-      <PillLoader size={PILL_SIZES[size]} />
+      {botPreset === undefined ? <PillLoader size={PILL_SIZES[size]} />
+        : <BotAvatar preset={botPreset} size={BOT_SIZES[size]} animated />}
       {arming && !locked ? (
         <svg className="voice-lock-ring pointer-events-none absolute inset-0 -rotate-90" viewBox="0 0 100 100" aria-hidden="true" data-testid="voice-lock-ring">
           <circle cx={RING_CENTER} cy={RING_CENTER} r={RING_RADIUS} fill="none" strokeWidth={strokeWidth} className="stroke-primary/20" />

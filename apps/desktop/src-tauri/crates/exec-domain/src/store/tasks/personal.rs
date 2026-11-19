@@ -4,6 +4,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use super::super::ledger::NewConversationBinding;
 use super::super::{db_error, thread_from_row, Store, Thread, ThreadKind};
 use super::sql::PERSONAL_TASK_THREAD_SQL;
+use super::PersonalBotProfile;
 
 const THREAD_COLUMNS: &str = "id,repository_id,title,branch,worktree_path,last_active,pinned, \
      created_at,updated_at,state,archive_commit,archived_at,kind";
@@ -30,6 +31,29 @@ impl Store {
         existing_creation(&connection, binding)
     }
 
+    /// Setup retries compare the original profile, rather than mutable current metadata.
+    pub fn personal_bot_creation_retry(
+        &self,
+        binding: &NewConversationBinding<'_>,
+        profile: &PersonalBotProfile,
+    ) -> Result<Option<Thread>, String> {
+        let connection = self.lock_connection()?;
+        let existing = existing_creation(&connection, binding)?;
+        if existing.is_some() {
+            let saved: Option<String> = connection
+                .query_row(
+                    "SELECT bot_creation_hash FROM conversations WHERE id=?1 AND user_id=?2",
+                    params![binding.id, binding.user_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
+            if saved.as_deref() != Some(profile.fingerprint().as_str()) {
+                return Err(CREATION_REQUEST_CONFLICT.to_string());
+            }
+        }
+        Ok(existing)
+    }
+
     /// Create a personal chat in one transaction: its own Task thread
     /// (`binding.thread_id`, folder `candidate.worktree_path`) and its
     /// conversation with `purpose = 'personal'`. A thread therefore never
@@ -40,6 +64,15 @@ impl Store {
         &self,
         binding: NewConversationBinding<'_>,
         candidate: &Thread,
+    ) -> Result<(Thread, bool), String> {
+        self.create_personal_task_with_profile(binding, candidate, None)
+    }
+
+    pub fn create_personal_task_with_profile(
+        &self,
+        binding: NewConversationBinding<'_>,
+        candidate: &Thread,
+        profile: Option<&PersonalBotProfile>,
     ) -> Result<(Thread, bool), String> {
         if candidate.id != binding.thread_id
             || candidate.kind != ThreadKind::Task
@@ -55,6 +88,18 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
         if let Some(thread) = existing_creation(&transaction, &binding)? {
+            if let Some(profile) = profile {
+                let saved: Option<String> = transaction
+                    .query_row(
+                        "SELECT bot_creation_hash FROM conversations WHERE id=?1 AND user_id=?2",
+                        params![binding.id, binding.user_id],
+                        |row| row.get(0),
+                    )
+                    .map_err(db_error)?;
+                if saved.as_deref() != Some(profile.fingerprint().as_str()) {
+                    return Err(CREATION_REQUEST_CONFLICT.to_string());
+                }
+            }
             return Ok((thread, false));
         }
         transaction
@@ -96,6 +141,22 @@ impl Store {
                 ],
             )
             .map_err(db_error)?;
+        if let Some(profile) = profile {
+            transaction
+                .execute(
+                    "UPDATE conversations SET title=?1,title_source='user',bot_description=?2, \
+                 bot_appearance=?3,bot_creation_hash=?4,state='idle' WHERE id=?5 AND user_id=?6",
+                    params![
+                        profile.title,
+                        profile.description,
+                        profile.appearance,
+                        profile.fingerprint(),
+                        binding.id,
+                        binding.user_id
+                    ],
+                )
+                .map_err(db_error)?;
+        }
         let thread = select_personal(&transaction, binding.user_id, binding.thread_id)?
             .ok_or_else(|| "invalid Task scope".to_string())?;
         transaction.commit().map_err(db_error)?;

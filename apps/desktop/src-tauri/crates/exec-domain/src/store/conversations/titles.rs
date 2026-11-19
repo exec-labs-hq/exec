@@ -106,7 +106,7 @@ pub fn heal_attached_placeholder_titles(connection: &Connection) -> rusqlite::Re
     let stale_conversations: Vec<String> = connection
         .prepare(
             "SELECT id FROM conversations \
-             WHERE deleted_at IS NULL AND (title LIKE 'Attached %' OR title = 'New chat')",
+             WHERE deleted_at IS NULL AND title_source <> 'user' AND (title LIKE 'Attached %' OR title = 'New chat')",
         )?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;

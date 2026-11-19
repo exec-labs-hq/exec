@@ -1,4 +1,5 @@
 /** Engine startup/device subscriptions, independent of live-call composition. */
+import { spawn as nodeSpawn } from 'node:child_process';
 import { EngineClient } from '../audio/engineClient.js';
 import { ensureModels } from '../audio/models.js';
 import { applyEnv, loadConfig } from '../config.js';
@@ -22,6 +23,7 @@ interface BootPorts {
   publishSnapshot(): void;
   checkCaptureLimit?(): void;
   onSpeechStart(): void;
+  onEngineUnavailable?(): void;
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -29,9 +31,13 @@ const errorMessage = (error: unknown): string => error instanceof Error ? error.
 export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
   loadRepoDotenv();
   const cfg = applyEnv(loadConfig());
-  const engine = new EngineClient(
-    process.env.EXEC_AUDIO_ENGINE_LOOPBACK === '1' ? { args: ['--loopback'] } : undefined,
-  );
+  const engine = new EngineClient({
+    ...(process.env.EXEC_AUDIO_ENGINE_LOOPBACK === '1' ? { args: ['--loopback'] } : {}),
+    spawnFn: (command, args) => nodeSpawn(command, args, {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      env: { ...process.env, EXEC_OPT_CAPTURE_PARK: process.env.EXEC_OPT_CAPTURE_PARK ?? '1' },
+    }),
+  });
   let noiseReduction: NoiseReduction = 'near_field';
   const engineUnsubscribers: Array<() => void> = [];
   engineUnsubscribers.push(engine.onDevices(({ output }) => {
@@ -59,26 +65,20 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     ports.send({ t: 'level', v: frameRms(pcm) });
   }));
 
-  let engineOk = true;
-  try {
-    await engine.start();
-  } catch (error) {
-    engineOk = false;
-    ports.diag(`audio engine unavailable (${errorMessage(error)})`);
-  }
-
   const apiBaseUrl = process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080';
+  const ensureEngineStarted = createLazyEngineStarter(engine, ports, (ok) => { active.engineOk = ok; });
   const active: Runtime = {
     cfg,
     apiBaseUrl,
     engine,
-    substrate: new EngineSubstrate(engine),
+    substrate: new EngineSubstrate(engine, 'pcm24k', ensureEngineStarted),
     credentials: new RealtimeCredentials({
       baseURL: apiBaseUrl,
       tokens: ports.accessToken,
     }),
-    engineOk,
+    engineOk: engine.available,
     noiseReduction,
+    ensureEngineStarted,
     unsubscribeEngineEvents: () => {
       for (const unsubscribe of engineUnsubscribers.splice(0)) unsubscribe();
     },
@@ -89,7 +89,7 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     t: 'ready',
     v: VOICE_INPUT_PROTOCOL_VERSION,
     voice_ok: ports.accessToken.get(0) !== null,
-    engine_ok: engineOk,
+    engine_ok: active.engineOk,
     realtime_model: cfg.realtimeModel,
   });
   ports.publishSnapshot();
@@ -101,6 +101,36 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     (error: unknown) => ports.diag(`voice perception model unavailable (${errorMessage(error)})`),
   );
   return active;
+}
+
+function createLazyEngineStarter(
+  engine: EngineClient,
+  ports: Pick<BootPorts, 'diag' | 'isShuttingDown' | 'onEngineUnavailable'>,
+  setOk: (ok: boolean) => void,
+): () => Promise<boolean> {
+  let starting: Promise<boolean> | null = null;
+  return () => {
+    if (ports.isShuttingDown() || !engine.available) {
+      setOk(false);
+      return Promise.resolve(false);
+    }
+    if (starting) return starting;
+    const attempt = engine.start().then(
+      () => {
+        setOk(true);
+        return true;
+      },
+      (error: unknown) => {
+        starting = null;
+        setOk(false);
+        ports.diag(`audio engine unavailable (${errorMessage(error)})`);
+        ports.onEngineUnavailable?.();
+        return false;
+      },
+    );
+    starting = attempt;
+    return attempt;
+  };
 }
 
 function frameRms(pcm: Buffer): number {

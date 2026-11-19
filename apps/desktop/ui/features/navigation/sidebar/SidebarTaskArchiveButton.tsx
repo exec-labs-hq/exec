@@ -8,9 +8,11 @@ export function SidebarTaskArchiveButton({
   title,
   onArchive,
   stopsWork,
+  personal = false,
 }: {
   id: string;
   title: string;
+  personal?: boolean;
   onArchive: (id: string) => void | Promise<void>;
   /** Read only while the dialog is open, so rows never subscribe to live work. */
   stopsWork?: () => boolean;
@@ -45,11 +47,11 @@ export function SidebarTaskArchiveButton({
       <AlertDialog
         isOpen={confirming}
         onOpenChange={setConfirming}
-        title="Archive task?"
+        title={personal ? 'Archive bot?' : 'Archive task?'}
         description={stopping
-          ? 'This stops the work still running in this task and keeps its chat history in Settings > Archive.'
-          : 'Keep this task and its chat history in Settings > Archive.'}
-        actionLabel={stopping ? 'Archive and stop' : 'Archive task'}
+          ? `This stops the work still running in this ${personal ? 'bot' : 'task'} and keeps its chat history in Settings > Archive.`
+          : `Keep this ${personal ? 'bot' : 'task'} and its chat history in Settings > Archive.`}
+        actionLabel={stopping ? 'Archive and stop' : personal ? 'Archive bot' : 'Archive task'}
         cancelLabel="Cancel"
         onAction={() => {
           void archive();

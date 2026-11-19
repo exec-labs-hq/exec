@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
-import { VOICE_FACES } from '../../../../components/icons/index.js';
 import { DEFAULT_VOICE, voiceName, voiceTrait } from '../model/preferences.js';
 import { defaultConfig } from '../../../../../../../packages/core/src/config.js';
 import { characterName, VOICE_CHARACTERS } from '../../../../../../../packages/core/src/voice/characters.js';
@@ -24,14 +23,13 @@ test('the desktop and the API offer exactly the same voices', () => {
   expect(Object.keys(VOICE_CHARACTERS).sort()).toEqual([...rust].sort());
 });
 
-test('every offered voice has its own name, trait and face, and the default is offered', () => {
+test('every offered voice has its own sound name and trait, and the default is offered', () => {
   expect(rust).toContain(DEFAULT_VOICE);
   for (const voice of rust) {
     expect(voiceName(voice), voice).not.toBe('Another voice');
-    expect(voiceName(voice), voice).toMatch(/^Baymax(?: [A-Z][a-z]+)?$/);
-    expect(characterName(voice), voice).toBe('Baymax');
+    expect(voiceName(voice), voice).not.toMatch(/Baymax/);
+    expect(characterName(voice), voice).toBe('Exec');
     expect(voiceTrait(voice), voice).not.toBe('');
-    expect(VOICE_FACES[voice], voice).toBeDefined();
   }
   expect(new Set(rust.map(voiceName)).size).toBe(rust.length);
 });
@@ -41,10 +39,10 @@ test('no shown name is a provider voice name', () => {
   for (const voice of rust) expect(shown).not.toContain(voice.toLowerCase());
 });
 
-test('every layer defaults to the same voice the picker shows as Baymax', () => {
+test('every layer defaults to the same voice the picker shows as Default', () => {
   expect(defaultConfig().realtimeVoice).toBe(DEFAULT_VOICE);
   expect(/DefaultGeminiVoice\s*=\s*"([^"]+)"/.exec(relay)?.[1]).toBe(DEFAULT_VOICE);
   expect(source('.env.example')).toContain(`EXEC_LIVE_VOICE=${DEFAULT_VOICE}`);
-  expect(characterName(null)).toBe('Baymax');
+  expect(characterName(null)).toBe('Exec');
   expect(voiceTrait(DEFAULT_VOICE)).toContain('Friendly and energetic');
 });

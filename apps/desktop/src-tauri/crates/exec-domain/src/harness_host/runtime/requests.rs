@@ -48,6 +48,20 @@ impl HarnessHostRuntime {
         user_id: String,
         request: HarnessRequest,
     ) -> Result<(HarnessResponse, Arc<HarnessHostBridge>), ServiceError> {
+        let request = if matches!(
+            &request,
+            HarnessRequest::SessionSendRequest(_) | HarnessRequest::SessionInjectRequest(_)
+        ) {
+            let store = self.store.clone();
+            let user = user_id.clone();
+            tokio::task::spawn_blocking(move || {
+                super::personal_prompt::apply(&store, &user, request)
+            })
+            .await
+            .map_err(|_| ServiceError::internal())??
+        } else {
+            request
+        };
         let bridge = tokio::task::spawn_blocking(move || self.bridge(&user_id))
             .await
             .map_err(|_| {

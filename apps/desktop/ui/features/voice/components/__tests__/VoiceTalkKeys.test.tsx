@@ -33,22 +33,25 @@ const hint = () => host.querySelector('[data-testid=talk-key-hint]')?.textConten
 const status = () => host.querySelector('[role=status]')?.textContent ?? '';
 
 for (const surface of ['pill', 'dock', 'rail'] as const) {
-  test(`${surface}: holding in silence fills the ring, and speaking or a quick press shows none`, async () => {
+  test(`${surface}: arming restores the main hold-to-lock status cue`, async () => {
     await render(surface, 'ptt_arming');
     expect(ring()).not.toBeNull();
+    expect(status()).toContain('Keep holding to lock');
     await render(surface, 'ptt_capture');
     expect(ring()).toBeNull();
   });
 
   test(`${surface}: the sealed lock stays while hands-free across speaking and resting states, and hides when muted or unheard`, async () => {
     await render(surface, 'speaking', { handsFree: true, unheard: false });
-    expect(lock()?.getAttribute('role')).toBe('img');
-    expect(lock()?.getAttribute('aria-label')).toBe('Hands-free');
+    if (surface === 'rail') expect(status()).toContain('Hands-free');
+    else expect(lock()?.getAttribute('aria-label')).toBe('Hands-free');
     expect(ring()).toBeNull();
     await render(surface, 'on_call', { handsFree: true, unheard: false });
-    expect(lock()?.getAttribute('class')).toContain('text-primary');
+    if (surface === 'rail') expect(status()).toContain('Hands-free');
+    else expect(lock()?.getAttribute('class')).toContain('text-primary');
     await render(surface, 'on_call', { handsFree: true, unheard: true });
     expect(lock()).toBeNull();
+    expect(status()).not.toContain('Hands-free');
     await render(surface, 'speaking', { handsFree: true, unheard: false }, true);
     expect(lock()).toBeNull();
   });
@@ -69,11 +72,12 @@ for (const surface of ['pill', 'dock'] as const) {
   });
 }
 
-test('rail: the not-heard hint is in the tooltip and the circle turns to a warning', async () => {
+test('rail: unheard speech stays accessible without adding another status circle', async () => {
   await act(async () => {
     root.render(<VoiceHuddleDock {...common} state="on_call" talk={{ handsFree: false, unheard: true }} collapsed onExpandSidebar={() => undefined} onChoose={() => undefined} />);
   });
-  expect(host.querySelector('[data-testid=voice-huddle-expand] .text-warning')).not.toBeNull();
+  expect(status()).toContain('Not listening. Hold ⌥ to talk');
+  expect(host.querySelector('[data-testid=voice-huddle-expand]')?.getAttribute('title')).toContain('Not listening. Hold ⌥ to talk');
 });
 
 test('sealed lock takes precedence over the arming sweep so two perimeter rings never stack', async () => {

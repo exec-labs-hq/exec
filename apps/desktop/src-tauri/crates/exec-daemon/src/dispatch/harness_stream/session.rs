@@ -140,21 +140,17 @@ pub(super) fn dispatch(
                             effort: args.effort,
                             continuation_ticket: args.continuation_ticket,
                             request_id: args.request_id,
+                            expected_harness_id: args.expected_harness_id,
+                            expected_model_id: args.expected_model_id,
+                            expected_binding_generation: args.expected_binding_generation,
                         },
                     ))?,
             )
         }
         "harness_session_invoke_command" => {
-            let args: InvokeArgs = decode(payload)?;
+            let args: session_interaction::SessionCommandInput = decode(payload)?;
             to_json(&services.runtime.block_on(
-                session_interaction::harness_session_invoke_command(
-                    runtime,
-                    user_id,
-                    args.conversation_id,
-                    args.command_id,
-                    args.command_slash,
-                    args.argument_text,
-                ),
+                session_interaction::harness_session_invoke_command(runtime, user_id, args),
             )?)
         }
         "harness_session_steer" => {
@@ -211,15 +207,9 @@ struct SendArgs {
     effort: Option<String>,
     continuation_ticket: Option<String>,
     request_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct InvokeArgs {
-    conversation_id: String,
-    command_id: String,
-    command_slash: String,
-    argument_text: Option<String>,
+    expected_harness_id: Option<String>,
+    expected_model_id: Option<String>,
+    expected_binding_generation: Option<i64>,
 }
 
 #[derive(Deserialize)]

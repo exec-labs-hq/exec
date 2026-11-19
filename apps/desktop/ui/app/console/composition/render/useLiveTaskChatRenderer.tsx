@@ -20,10 +20,11 @@ interface LiveTaskChatRendererInput {
   workspaceCommands: ReturnType<typeof useConsoleWorkspaceCommands>;
   onTaskPanelPresentation: NonNullable<TaskPageProps['onPresentationChange']>;
   askAbout?: ReturnType<typeof useTaskAskAbout>;
+  onTalkToBot?: (conversationId: string) => void;
 }
 
 /** Keeps active task chat rendering aligned with the dock clearance. */
-export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation, askAbout }: LiveTaskChatRendererInput) {
+export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation, askAbout, onTalkToBot }: LiveTaskChatRendererInput) {
   const onCompose = (conversationId: string) => (text: string) => {
     // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
     conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
@@ -47,6 +48,9 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
     return (
     <TaskPage
       accountId={root.currentUser?.id ?? null}
+      identityRevision={task ? JSON.stringify([task.title, task.appearance]) : undefined}
+      onIdentitySaved={() => { void root.taskRuntimeState.refreshTasks(); }}
+      onTalk={onTalkToBot ? () => onTalkToBot(conversationId) : undefined}
       isVisible={root.routeState?.isLive ?? true}
       resolver={resolver}
       inventory={createPersonalResourceInventory({ list: listPersonalResources, browserList: browserTaskList }, taskThreadId, conversationId)}

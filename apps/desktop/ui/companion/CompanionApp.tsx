@@ -69,7 +69,7 @@ export function CompanionApp(): React.JSX.Element | null {
   // A list with one entry offers nothing to choose, unless that entry is not the one in use yet.
   const onlyAgentInUse = agents.length === 1 && state?.agent?.harnessId === agents[0]?.id;
   const available = useMemo(
-    () => ({ place: choices.length > 1, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
+    () => ({ place: choices.length > 0, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
     [choices.length, agents.length, onlyAgentInUse, models.length],
   );
   const menu = useCompanionMenu(available);
@@ -89,11 +89,14 @@ export function CompanionApp(): React.JSX.Element | null {
       state={state.sessionState as SessionState}
       muted={state.muted}
       destinationLabel={state.destination}
+      destinationChoice={choices.find(choice => choice.id === state.selected) ?? null}
       movesWindow
       dragging={dragging}
       agent={state.agent ?? null}
       lesson={state.lesson ?? null}
       endFailed={state.endFailed === true}
+      configurationPending={state.configurationPending === true}
+      configurationError={state.configurationError}
       talk={talk}
       picker={available.place ? toggle('place') : null}
       agentPicker={available.agent ? toggle('agent') : null}
@@ -115,7 +118,7 @@ export function CompanionApp(): React.JSX.Element | null {
   // is, the agent and model from the right, where their buttons are, so which one is open is plain.
   const { open, next } = menu;
   const content = (view: MenuView): React.JSX.Element => view === 'place' ? (
-    <VoiceDestinationMenu choices={choices} selectedId={state.selected ?? null} onChoose={(id) => menu.pick('place', id)} />
+    <VoiceDestinationMenu choices={choices} selectedId={state.selected ?? null} onChoose={(id) => menu.pick('place', id)} onCreateBot={act('open_bots')} />
   ) : view === 'agent' ? (
     <VoiceAgentMenu agents={agents} selectedId={state.agent?.harnessId ?? null} onChoose={(id) => menu.pick('agent', id)} />
   ) : (

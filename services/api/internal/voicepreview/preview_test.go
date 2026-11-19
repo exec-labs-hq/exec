@@ -30,6 +30,9 @@ func TestPreviewSynthesizesOncePerVoiceAndNeverForArbitraryInput(t *testing.T) {
 		hits.Add(1)
 		var in map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&in)
+		if text, ok := in["input"].(string); !ok || !strings.Contains(text, "Exec") || strings.Contains(text, "Baymax") || strings.Contains(text, "personal companion") {
+			t.Errorf("preview must describe the shared Voice capability: %v", in["input"])
+		}
 		if in["voice"] != "ash" || in["input"] != sample || r.Header.Get("Authorization") != "Bearer sk-x" {
 			t.Errorf("unexpected upstream request: %v", in)
 		}

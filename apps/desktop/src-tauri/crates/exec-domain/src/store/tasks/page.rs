@@ -69,7 +69,7 @@ impl Store {
                         agent_label.display_name,model_label.display_name, \
                         EXISTS(SELECT 1 FROM conversation_turns AS turn \
                                WHERE turn.conversation_id=conversation.id \
-                                 AND turn.terminal_state IS NULL),conversation.archived_at,conversation.purpose \
+                                 AND turn.terminal_state IS NULL),conversation.archived_at,conversation.purpose,conversation.bot_appearance \
                  FROM conversations AS conversation \
                  JOIN threads AS thread ON thread.id=conversation.thread_id \
                  LEFT JOIN harness_display_labels AS agent_label \
@@ -131,11 +131,23 @@ fn task_summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskSummar
     let state: String = row.get(3)?;
     let binding_state: String = row.get(4)?;
     let has_open_turn = row.get::<_, i64>(8)? == 1;
+    let id: String = row.get(0)?;
+    let purpose: Option<String> = row.get(10)?;
+    let appearance = if purpose.as_deref() == Some("personal") {
+        let stored: Option<String> = row.get(11)?;
+        Some(super::appearance::effective_appearance(
+            &id,
+            stored.as_deref(),
+        ))
+    } else {
+        None
+    };
     Ok(TaskSummary {
-        conversation_id: row.get(0)?,
+        conversation_id: id,
         scope_id: row.get(1)?,
         title: row.get(2)?,
-        purpose: row.get(10)?,
+        purpose,
+        appearance,
         harness_display_name: row.get(6)?,
         model_display_name: row.get(7)?,
         state: conversation_activity(&state, &binding_state, has_open_turn),

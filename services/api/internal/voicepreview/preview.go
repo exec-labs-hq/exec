@@ -21,11 +21,10 @@ import (
 )
 
 const (
-	defaultURL = "https://api.openai.com/v1/audio/speech"
-	model      = "gpt-4o-mini-tts"
-	sample     = "Hello. I am Baymax, your personal companion. I am here to help. How are you feeling today?"
-	style      = "Voice of a gentle, caring healthcare companion robot. Soft-spoken, slow and unhurried, " +
-		"with a mild, even, almost monotone warmth and simple, sincere, slightly naive phrasing. Never dramatic or excited."
+	defaultURL    = "https://api.openai.com/v1/audio/speech"
+	model         = "gpt-4o-mini-tts"
+	sample        = "Hello. This is a voice preview for Exec. Use this sound across your bots and projects."
+	style         = "Speak clearly and naturally, with a warm, conversational delivery."
 	maxAudioBytes = 1 << 20
 	openAITimeout = 12 * time.Second
 )

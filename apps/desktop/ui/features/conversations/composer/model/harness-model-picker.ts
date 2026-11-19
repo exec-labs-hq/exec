@@ -27,6 +27,9 @@ export interface HarnessModelPickerProps {
   onOpenAgentSettings: () => void;
   /** Icon-only triggers; the full text moves into a tooltip (contracts 4.7). */
   compact?: boolean;
+  /** Personal bot changes wait for the native binding instead of forking the chat. */
+  nativeDefault?: boolean;
+  disabled?: boolean;
 }
 
 /** A setup prompt is accurate only after the agent catalog has settled. */

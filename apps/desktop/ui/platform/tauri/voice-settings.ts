@@ -24,29 +24,17 @@ export interface VoiceSettingsView {
 
 const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
-  preferences: { enabled: false, talkKeys: 'left_option', voice: null, spokenReplies: true },
-  active: false,
+  preferences: { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true },
+  active: true,
   voices: PREVIEW_VOICES,
 };
 
 /** The last preferences seen, so a hot path can ask "are replies spoken?" without a round trip. */
 let lastSeen: VoicePreferences | null = null;
-const listeners = new Set<() => void>();
 const remember = (view: VoiceSettingsView): VoiceSettingsView => {
-  const changed = lastSeen?.voice !== view.preferences.voice;
   lastSeen = view.preferences;
-  if (changed) for (const listener of listeners) listener();
   return view;
 };
-
-/** The saved voice, `null` for the default, and for before preferences are first read. */
-export const savedVoice = (): string | null => lastSeen?.voice ?? null;
-
-/** Be told when the saved voice changes, so a name shown on screen follows a choice made in Settings. */
-export function subscribeSavedVoice(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
 
 /** The saved talk keys, and the default pair until preferences have been read. */
 export const savedTalkKeys = (): TalkKeys => lastSeen?.talkKeys ?? 'left_option';

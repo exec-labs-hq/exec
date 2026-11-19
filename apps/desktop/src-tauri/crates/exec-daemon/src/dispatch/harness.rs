@@ -9,6 +9,8 @@ mod artifacts;
 mod conversations;
 #[path = "harness/discovery.rs"]
 mod discovery;
+#[path = "harness/personal.rs"]
+mod personal;
 #[path = "harness/settings.rs"]
 mod settings;
 
@@ -24,6 +26,11 @@ pub(super) fn supports(name: &str) -> bool {
         "harness_artifact_read_range"
             | "harness_conversation_open"
             | "harness_conversation_rename"
+            | "harness_personal_identity_get"
+            | "harness_personal_identity_update"
+            | "harness_personal_engine_update"
+            | "harness_personal_destination_page"
+            | "harness_personal_bot_create"
             | "harness_conversation_snapshot"
             | "harness_install_agent"
             | "harness_inventory"
@@ -57,6 +64,11 @@ pub(super) fn dispatch(
         "harness_transcript_integrity" => discovery::transcript_integrity(services, user_id),
         "harness_thread_conversation_page" => conversations::page(services, user_id, payload),
         "harness_conversation_rename" => conversations::rename(services, user_id, payload),
+        "harness_personal_identity_get" => personal::get(services, user_id, payload),
+        "harness_personal_identity_update" => personal::update(services, user_id, payload),
+        "harness_personal_engine_update" => personal::engine(services, user_id, payload),
+        "harness_personal_destination_page" => personal::page(services, user_id, payload),
+        "harness_personal_bot_create" => personal::create(services, user_id, payload),
         "harness_thread_current_conversations" => {
             conversations::current(services, user_id, payload)
         }

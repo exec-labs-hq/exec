@@ -4,13 +4,15 @@ import type { Repository, Workspace } from '../../../entities/workspace/model/wo
 /** Temporary public contract while Console callers are migrated. */
 export interface SidebarProps {
   workspace: Workspace;
+  accountId?: string | null;
+  onBotIdentitySaved?: () => void;
   activeThreadId: string | null;
   selectedRepositoryId: string | null;
   activeTaskConversationId: string | null;
   activePage: string;
   /** Icon-only rail shown while the sidebar is toggled closed. */
   collapsed?: boolean;
-  /** Expands the sidebar; used by the collapsed rail's Projects and Tasks entries. */
+  /** Expands the sidebar; used by the collapsed rail's Projects and Earlier tasks entries. */
   onExpand?: () => void;
   width: number;
   onResizeWidth: (width: number) => void;
@@ -23,6 +25,8 @@ export interface SidebarProps {
   onOpenTask: (conversationId: string) => void;
   onArchiveTask?: (conversationId: string) => void | Promise<void>;
   onLoadMoreTasks?: () => void;
+  /** Opens identity editing for a personal bot. Absent hides the row edit entry. */
+  onEditBot?: (conversationId: string) => void;
   onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
 }

@@ -1,7 +1,7 @@
 //! SQL bodies of migrations too large to live inline in `migrations.rs`.
 //!
-//! Each file holds one `pub const`. The registry line and the frozen
-//! fingerprint stay in `migrations.rs`.
+//! Each file holds one `pub const`. Registration lives in `migrations/registry.rs`;
+//! released fingerprints stay in `migrations.rs`.
 
 pub(super) mod v61;
 pub(super) mod v62;
@@ -22,3 +22,6 @@ pub(super) mod v73;
 pub(super) mod v74;
 pub(super) mod v75;
 pub(super) mod v76;
+pub(super) mod v77;
+pub(super) mod v78;
+pub(super) mod v79;

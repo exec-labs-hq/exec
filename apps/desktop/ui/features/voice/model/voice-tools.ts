@@ -41,7 +41,7 @@ export function runVoiceTool(name: string, args: Record<string, unknown>, contex
 }
 
 /** Match call state: a pending Tasks terminal follows the first explicit project choice. */
-function moveTo(context: VoiceToolContext, destination: VoiceDestination): void {
+export function moveTo(context: VoiceToolContext, destination: VoiceDestination): void {
   const pending = context.destination.kind === 'tasks' && destination.kind === 'project'
     && context.agentPick?.kind === 'terminal' ? context.agentPick : null;
   context.chooseDestination(destination);
@@ -74,7 +74,7 @@ function switchProject(wanted: string, context: VoiceToolContext): VoiceToolOutp
   if (wanted === '') return { ok: false, error: 'Which project?', projects: names(projects) };
   if (squash(wanted) === 'tasks' || squash(wanted) === 'task') {
     moveTo(context, TASKS_DESTINATION);
-    return { ok: true, workGoesTo: 'Tasks' };
+    return { ok: true, workGoesTo: 'New bot' };
   }
   const match = matchName(wanted, projects, (project) => project.repositoryName);
   if (match.kind === 'many') {

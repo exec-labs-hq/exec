@@ -8,6 +8,7 @@ import type { TaskOpenOutcome } from '../../../../features/tasks/public.js';
 import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { useTaskHarnessSession } from '../../../../features/tasks/public.js';
 import { useConsoleVoiceDestination } from './useConsoleVoiceDestination.js';
+import { useConsolePromptDestination } from './useConsolePromptDestination.js';
 import { useLessonVoice } from '../../../../features/intelligent-ui/public.js';
 import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
 import { getHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
@@ -42,6 +43,7 @@ export function useConsoleComposerRuntime({
   workspace,
   terminalDelivery,
 }: ConsoleComposerRuntimeInput) {
+  const promptDestination = useConsolePromptDestination({ root, shell, workspace, openTask: openTaskConversation });
   const { ensureHarnessSession, startBackgroundChat, startFreshHarnessSession } = useEnsureHarnessSession({
     activeThread: workspace.activeThread,
     activeThreadIdRef: workspace.activeThreadIdRef,
@@ -61,6 +63,7 @@ export function useConsoleComposerRuntime({
     navigationKey: JSON.stringify([root.route, workspace.activeThreadId, root.taskRuntimeState.activeTaskConversationId]),
     captureNavigation: shell.captureExplicitThreadAction,
     activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,
+    activeTaskPurpose: conversation.activeTask ? conversation.activeTask.purpose ?? null : undefined,
     activeTaskConversationRef: root.taskRuntimeState.activeTaskConversationRef,
     activeTaskReady: conversation.activeTaskReady,
     activeTaskSnapshot: conversation.activeTaskSnapshot,
@@ -75,6 +78,8 @@ export function useConsoleComposerRuntime({
     taskPendingReadyRef: root.taskPendingReadyRef,
   });
   const taskComposerRuntime = {
+    workspaceSelector: promptDestination.workspaceSelector,
+    promptHandoff: promptDestination.handoff,
     accountId: root.currentUser?.id ?? null,
     activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,
     activeTaskSnapshot: conversation.activeTaskSnapshot,
@@ -82,12 +87,14 @@ export function useConsoleComposerRuntime({
     activeTaskConversationState: root.taskRuntimeState.activeTaskConversationId
       ? root.harnessConversationStates[root.taskRuntimeState.activeTaskConversationId]
       : undefined,
+    activeTaskPurpose: taskHarness.activeTaskPurpose,
     storageStalled: root.storageHealth === 'stalled',
     onLoadModels: async (scopeId: string | null, harnessId: string) => {
       if (!scopeId) throw new Error('Tasks are still loading. Try again in a moment.');
       return (await getHarnessModels(scopeId, harnessId)).models;
     },
     onEnsureTaskSession: taskHarness.ensureTaskHarnessSession,
+    onEngineChange: taskHarness.changeTaskEngine,
     onSubmitText: taskHarness.submitTaskHarnessText,
     onInvokeCommand: taskHarness.invokeTaskHarnessCommand,
     onInterrupt: async (conversationId: string) => {
@@ -104,7 +111,8 @@ export function useConsoleComposerRuntime({
     conversation,
     project: { ensure: ensureHarnessSession, startInThread: startBackgroundChat, submit: submitHarnessText },
     root,
-    tasks: { ensure: taskHarness.ensureTaskHarnessSession, submit: taskHarness.submitTaskHarnessText },
+    tasks: { ensure: taskHarness.ensureTaskHarnessSession, ensureVoice: taskHarness.ensureVoiceTaskSession, submit: taskHarness.submitTaskHarnessText,
+      changeEngine: taskHarness.changeTaskEngine },
     workspace,
   });
   const lesson = useLessonVoice(isLiveVoiceState(root.voice.status.sessionState));
@@ -129,6 +137,7 @@ export function useConsoleComposerRuntime({
     }
   }, [openTaskConversation, root, shell, workspace]);
   const delivery = useVoiceTranscriptDelivery({
+    accountId: root.currentUser?.id ?? null,
     callLive: isLiveVoiceState(root.voice.status.sessionState),
     admit: voice.admit,
     composerOwnerTab: conversation.composerOwnerTab,
@@ -142,6 +151,10 @@ export function useConsoleComposerRuntime({
     submitHarnessText,
   });
   useVoiceTools({
+    accountId: root.currentUser?.id ?? null,
+    callSessionId: root.voice.status.liveSessionId,
+    selectionRevision: voice.selectionRevision,
+    callLive: isLiveVoiceState(root.voice.status.sessionState),
     destination: voice.destination,
     projects: voice.projects,
     agentPick: voice.agentPick,
@@ -190,5 +203,6 @@ export function useConsoleComposerRuntime({
       tasksAgent: voice.tasksAgent,
     },
     workspaceTitle,
+    promptDestination,
   };
 }

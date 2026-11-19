@@ -34,10 +34,14 @@ export interface ReadyAgent {
 }
 
 export type VoiceDestination =
-  | { kind: 'tasks' }
+  | { kind: 'tasks'; conversationId?: string | null }
   | { kind: 'project'; repositoryId: string; repositoryName: string };
 
 export const TASKS_DESTINATION: VoiceDestination = { kind: 'tasks' };
+
+/** A missing id means New bot for compatibility, never whichever conversation is on screen. */
+export const voiceDestinationKey = (destination: VoiceDestination): string => destination.kind === 'project'
+  ? `project:${destination.repositoryId}` : destination.conversationId ? `personal:${destination.conversationId}` : 'tasks';
 
 /**
  * A project voice can send work to. `threadId` is the worktree that receives it: the most recently
@@ -139,8 +143,8 @@ export const unreadyAgentSentence = (name: string): string =>
 const LABEL_SEPARATOR = ' - ';
 
 /** What the call shows: `Tasks`, or `project - agent`. */
-export function destinationLabel(destination: VoiceDestination, agentName: string | null): string {
-  if (destination.kind === 'tasks') return 'Tasks';
+export function destinationLabel(destination: VoiceDestination, agentName: string | null, personalName?: string | null): string {
+  if (destination.kind === 'tasks') return personalName || (destination.conversationId ? 'Bot' : 'New bot');
   return agentName ? `${destination.repositoryName}${LABEL_SEPARATOR}${agentName}` : destination.repositoryName;
 }
 
@@ -165,6 +169,7 @@ export function startingDestination(
   open: { repositoryId: string; repositoryName: string; hasChat: boolean } | null,
   picked: VoiceDestination | null,
   projects: readonly ProjectOption[] = [],
+  defaultBotId: string | null = null,
 ): VoiceDestination {
   if (picked?.kind === 'tasks') return picked;
   if (picked?.kind === 'project') {
@@ -172,5 +177,5 @@ export function startingDestination(
       || projects.some((project) => project.repositoryId === picked.repositoryId);
     if (known) return picked;
   }
-  return TASKS_DESTINATION;
+  return defaultBotId ? { kind: 'tasks', conversationId: defaultBotId } : TASKS_DESTINATION;
 }

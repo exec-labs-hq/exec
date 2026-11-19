@@ -26,10 +26,12 @@ const button = (name: string): HTMLButtonElement => {
 
 test('it names where work goes and says what the call is doing to a screen reader', async () => {
   await show();
-  expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Baymax. Voice call. Work goes to Tasks.');
+  expect(host.querySelector('[role=group]')?.className).toContain('h-12');
+  expect(host.querySelector('[role=group]')?.className).toContain('rounded-pill');
+  expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Voice call. Work goes to Tasks.');
   expect(host.querySelector('[role=status]')?.textContent).toBe('Listening');
-  const mark = host.querySelector('.pill-loader-head')?.closest('span.rounded-pill');
-  expect(mark?.className).toContain('size-10');
+  expect(host.querySelector('[data-testid=voice-call-status]')).toBeNull();
+  expect(host.querySelector('.pill-loader-head')).not.toBeNull();
 });
 
 test('mute flips the current state and end ends the call', async () => {
@@ -81,13 +83,12 @@ test('in the floating window the explanatory text is hoverable and still drags t
   expect(host.querySelector('[data-testid=destination]')?.hasAttribute('data-tauri-drag-region')).toBe(false);
 });
 
-test('a project is named quietly, and a long name is the part that gives way, never the agent', async () => {
+test('a long project name appears once and its agent stays in the separate configuration controls', async () => {
   await show({ destinationLabel: 'a-very-long-project-name-20261024 - Codex' });
-  const parts = [...(host.querySelector('[data-testid=destination]')?.querySelectorAll('span') ?? [])];
-  expect(parts[0]?.className).toContain('truncate');
-  expect(parts[0]?.textContent).toBe('a-very-long-project-name-20261024');
-  expect(parts[1]?.className).toContain('shrink-0');
-  expect(parts[1]?.textContent).toBe('Codex');
+  const destination = host.querySelector('[data-testid=destination]');
+  expect(destination?.className).toContain('truncate');
+  expect(destination?.textContent).toBe('a-very-long-project-name-20261024');
+  expect(destination?.textContent).not.toContain('Codex');
 });
 
 test('a lesson shows its step and offers to stop it, and stays stoppable while the mic is muted', async () => {
@@ -111,7 +112,7 @@ test('thinking says Working, and the three-minute listening limit is never drawn
   for (const state of ['listening', 'ptt_capture', 'handsfree_locked'] as const) {
     await show({ state });
     expect(host.textContent, state).not.toMatch(/3m|three minutes/i);
-    expect(host.querySelector('[role=group]')?.getAttribute('aria-label'), state).toBe('Baymax. Voice call. Work goes to Tasks.');
+    expect(host.querySelector('[role=group]')?.getAttribute('aria-label'), state).toBe('Voice call. Work goes to Tasks.');
   }
 });
 
@@ -209,33 +210,19 @@ test('the picker does not appear without one, and it adds no control but the des
 test('the assistant name is never drawn on the pill, only said to a screen reader', async () => {
   await show({ destinationLabel: 'vox - Codex', picker: { open: false, onToggle: vi.fn() } });
   expect(host.textContent).not.toContain('Baymax');
-  expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toContain('Baymax');
+  expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toContain('Voice call.');
   await show();
   expect(host.textContent).not.toContain('Baymax');
 });
 
-test('the picker reads as plain text until it is hovered or open, and then as a quiet chip', async () => {
+test('the icon selector stays a named button as its disclosure opens', async () => {
   await show({ picker: { open: false, onToggle: vi.fn() } });
-  const chip = (): string => host.querySelector('[data-testid=destination-picker]')?.className ?? '';
-  expect(chip()).toContain('hover:bg-muted');
-  expect(chip()).not.toMatch(/(^| )bg-muted/);
+  const trigger = () => host.querySelector<HTMLButtonElement>('[data-testid=destination-picker]');
+  expect(trigger()?.type).toBe('button');
+  expect(trigger()?.getAttribute('aria-label')).toBe('Change where work goes. Now Tasks.');
+  expect(trigger()?.getAttribute('aria-expanded')).toBe('false');
   await show({ picker: { open: true, onToggle: vi.fn() } });
-  expect(chip()).toMatch(/(^| )bg-muted/);
-});
-
-test('the picker\'s highlight is not clipped: its column reaches left by the same amount the chip does, and only with a picker', async () => {
-  // The chip hangs 6 points left of the text so its text lines up with the state word. The column around it
-  // clips its children, so it must open up by the same amount and pad the text back, or the chip's left edge is cut flat.
-  await show({ picker: { open: false, onToggle: vi.fn() } });
-  const chip = host.querySelector('[data-testid=destination-picker]');
-  const column = chip?.parentElement?.parentElement;
-  expect(chip?.className).toContain('-ml-1.5');
-  expect(column?.className).toContain('overflow-hidden');
-  expect(column?.className).toContain('-ml-1.5');
-  expect(column?.className).toContain('pl-1.5');
-  await show({ destinationLabel: 'vox - Codex' });
-  const plain = host.querySelector('[data-testid=destination]')?.parentElement?.parentElement;
-  expect(plain?.className).not.toContain('-ml-1.5');
+  expect(trigger()?.getAttribute('aria-expanded')).toBe('true');
 });
 
 test('floating pill keeps agent, model, and stop controls available together while showing Teaching progress', async () => {

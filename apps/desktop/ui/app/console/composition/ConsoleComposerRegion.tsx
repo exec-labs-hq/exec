@@ -3,7 +3,7 @@ import { useConversationSwarm } from '../../../features/orchestration/public.js'
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
-import { useVoiceName } from '../../../features/voice/public.js';
+import { VOICE_LABELS as voiceLabels } from '../../../features/voice/public.js';
 import { documentComposerStatus, visibleWorkspaceTabIds } from './model/document-composer-status.js';
 import { canvasComposerStatus } from './model/canvas-composer-status.js';
 import { selectOperationStatus } from './model/canvas-composer-target.js';
@@ -36,7 +36,6 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
     onRestorePrompt: (instruction: string) => root.homeDraft.seedPendingComposerDraft(instruction, []),
   };
   // The same talk action as the title bar, offered in both composers and named for the voice in use.
-  const { labels: voiceLabels } = useVoiceName();
   const voice = root.voiceInputEnabled
     ? { live: root.voice.status.live, onToggle: () => void root.voice.actions.toggle(), labels: voiceLabels }
     : undefined;
@@ -57,7 +56,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
       hasTaskConversation={Boolean(root.taskRuntimeState.activeTaskConversationId)}
       hasActiveThread={workspace.activeThread !== null}
       task={{
-        scopeId: conversation.activeTask?.scopeId ?? root.taskRuntimeState.taskState.scopeId,
+        scopeId: conversation.activeTask?.scopeId ?? conversation.activeTaskSnapshot?.binding.threadId ?? root.taskRuntimeState.taskState.scopeId,
         runtime: {
           ...composer.taskComposerRuntime,
           voice,
@@ -69,6 +68,7 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         },
       }}
       conversation={{
+        workspaceSelector: composer.promptDestination.workspaceSelector,
         documentTarget: promptDocument ? {
           tabId: promptDocument.id,
           title: promptDocument.title,

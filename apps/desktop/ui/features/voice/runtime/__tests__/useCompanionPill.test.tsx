@@ -165,6 +165,28 @@ test('a failed end is synced to the floating pill and clears when it recovers', 
   expect(bus.sync.mock.calls.map(([state]) => state)).toEqual([{ ...live, endFailed: true }, live]);
 });
 
+test('configuration feedback is forwarded immediately and clears without changing the conversation', async () => {
+  const agent = {harnessId:'codex',harnessName:'Codex',modelId:'gpt-6.2',modelName:'GPT-6.2'};
+  const bound = {...live,destination:'Research partner',agent};
+  await render({...bound,configurationPending:true});
+  await render({...bound,configurationError:'Connect the agent in Settings and try again.'});
+  await render(bound);
+  expect(bus.sync.mock.calls.map(([state])=>state)).toEqual([
+    {...bound,configurationPending:true},
+    {...bound,configurationError:'Connect the agent in Settings and try again.'},bound,
+  ]);
+});
+
+test('configuration pending bypasses the old model-catalog grace period', async () => {
+  vi.useFakeTimers();
+  try {
+    await render({...live,models:[{id:'gpt-6.2',name:'GPT-6.2'}],model:'gpt-6.2'});
+    bus.sync.mockClear();
+    await act(async () => root.render(<Probe state={{...live,configurationPending:true}} pending />));
+    expect(bus.sync).toHaveBeenCalledExactlyOnceWith({...live,configurationPending:true});
+  } finally { vi.useRealTimers(); }
+});
+
 test('the agent identity is forwarded, resent when it changes and dropped when it is gone', async () => {
   const codex = { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' };
   await render({ ...live, agent: codex });

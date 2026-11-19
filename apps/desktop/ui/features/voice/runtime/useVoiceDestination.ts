@@ -1,75 +1,78 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  startingDestination,
-  type AgentChoice,
-  type ProjectOption,
-  type VoiceDestination,
+  startingDestination, voiceDestinationKey,
+  type AgentChoice, type ProjectOption, type VoiceDestination,
 } from '../model/destination.js';
+import { rememberLastPersonalBot } from '../model/last-personal-bot.js';
 
-/** The project that is open, if any, as far as voice needs to know. */
-export interface OpenProject {
-  repositoryId: string;
-  repositoryName: string;
-  hasChat: boolean;
-}
-
+export interface OpenProject { repositoryId: string; repositoryName: string; hasChat: boolean }
 export interface VoiceDestinationState {
   destination: VoiceDestination;
-  /** The project choice, or a terminal choice on Tasks waiting for an explicit project. */
   agentPick: AgentChoice | null;
+  selectionRevision: number;
+  newBotRequestId: string;
   chooseDestination: (destination: VoiceDestination) => void;
-  /** Scope the choice to `repositoryId`, or to Tasks while a terminal waits for a project. */
-  chooseAgent: (agent: AgentChoice | null, repositoryId: string) => void;
+  chooseAgent: (agent: AgentChoice | null, destinationId: string) => void;
+  promotePersonal: (conversationId: string, expectedRevision: number) => void;
 }
-
+interface Selection {
+  accountId: string | null;
+  destination: VoiceDestination | null;
+  pick: { scope: string; choice: AgentChoice } | null;
+  revision: number;
+  creationId: string;
+}
 const NO_PROJECTS: readonly ProjectOption[] = [];
+const initial = (accountId: string | null, revision: number): Selection => ({
+  accountId, destination: null, pick: null, revision, creationId: crypto.randomUUID(),
+});
 
-/**
- * Where spoken work goes right now. Tasks unless a project with a chat is open; the person can
- * override either on the call. A pick of an agent belongs to one project, so leaving that project
- * or switching to Tasks forgets it. A terminal selected on Tasks waits for an explicit project.
- */
+/** One explicit account-scoped selection. Browsing never participates in the selection transition. */
 export function useVoiceDestination(
   open: OpenProject | null,
   projects: readonly ProjectOption[] = NO_PROJECTS,
+  accountId: string | null = null,
+  defaultBotId: string | null = null,
 ): VoiceDestinationState {
-  const [picked, setPicked] = useState<VoiceDestination | null>(null);
-  const [agentPick, setAgentPick] = useState<{ repositoryId: string; choice: AgentChoice } | null>(null);
-  const repositoryId = open?.repositoryId;
-  const repositoryName = open?.repositoryName;
-  const hasChat = open?.hasChat;
-  // Keyed on the fields, so a caller that builds `open` inline does not recompute every render.
-  const destination = useMemo(
-    () => startingDestination(
-      repositoryId === undefined ? null : { repositoryId, repositoryName: repositoryName ?? '', hasChat: hasChat === true },
-      picked,
-      projects,
-    ),
-    [repositoryId, repositoryName, hasChat, picked, projects],
-  );
-  const projectId = destination.kind === 'project' ? destination.repositoryId : null;
-  const agentScope = projectId ?? 'tasks';
-
-  // Only a pick for some other project is dropped: one made for the project just moved to survives.
-  useEffect(() => {
-    setAgentPick((current) => {
-      if (!current || current.repositoryId === agentScope) return current;
-      if (current.repositoryId === 'tasks' && current.choice.kind === 'terminal' && projectId !== null) return { ...current, repositoryId: projectId };
-      return null;
+  const [selection, setSelection] = useState(() => initial(accountId, 0));
+  const latest = useRef(selection);
+  if (latest.current.accountId !== accountId) latest.current = initial(accountId, latest.current.revision + 1);
+  else if (selection.accountId === accountId) latest.current = selection;
+  const current = latest.current;
+  useEffect(() => { if (selection.accountId !== accountId) setSelection(latest.current); }, [accountId, selection.accountId]);
+  const update = useCallback((transition: (value: Selection) => Selection) => {
+    const value = transition(latest.current); latest.current = value; setSelection(value);
+  }, []);
+  const destination = startingDestination(open, current.destination, projects, defaultBotId);
+  const scope = voiceDestinationKey(destination);
+  const chooseDestination = useCallback((next: VoiceDestination) => {
+    if (next.kind === 'tasks' && next.conversationId) rememberLastPersonalBot(accountId, next.conversationId);
+    update(value => {
+      const pendingTerminal = value.destination?.kind !== 'project' && next.kind === 'project'
+        && value.pick?.scope === 'tasks' && value.pick.choice.kind === 'terminal' ? value.pick.choice : null;
+      return { ...value, destination: next, revision: value.revision + 1, creationId: crypto.randomUUID(),
+        pick: pendingTerminal ? { scope: voiceDestinationKey(next), choice: pendingTerminal } : null };
     });
-  }, [projectId, agentScope]);
-
-  const chooseDestination = useCallback((next: VoiceDestination) => setPicked(next), []);
-  const chooseAgent = useCallback(
-    (choice: AgentChoice | null, repositoryId: string) => setAgentPick(choice ? { repositoryId, choice } : null),
-    [],
-  );
-  return {
-    destination,
-    agentPick: agentPick && (agentPick.repositoryId === agentScope
-      || (agentPick.repositoryId === 'tasks' && agentPick.choice.kind === 'terminal' && projectId !== null)) ? agentPick.choice : null,
-    chooseDestination,
-    chooseAgent,
-  };
+  }, [accountId, update]);
+  const chooseAgent = useCallback((choice: AgentChoice | null, destinationId: string) => {
+    update(value => {
+      const target = value.destination ?? { kind: 'tasks' as const };
+      const targetScope = voiceDestinationKey(target);
+      const providedScope = target.kind === 'project' && destinationId === target.repositoryId ? targetScope : destinationId;
+      if (providedScope !== targetScope || (target.kind === 'tasks' && target.conversationId)) return value;
+      return { ...value, pick: choice ? { scope: targetScope, choice } : null,
+        revision: value.revision + 1, creationId: crypto.randomUUID() };
+    });
+  }, [update]);
+  const promotePersonal = useCallback((conversationId: string, expectedRevision: number) => {
+    update(value => {
+      if (value.revision !== expectedRevision || value.destination?.kind === 'project' || value.destination?.conversationId) {
+        return value;
+      }
+      rememberLastPersonalBot(accountId, conversationId);
+      return { ...value, destination: { kind: 'tasks', conversationId }, pick: null, revision: value.revision + 1 };
+    });
+  }, [accountId, update]);
+  return { destination, agentPick: current.pick?.scope === scope ? current.pick.choice : null,
+    selectionRevision: current.revision, newBotRequestId: current.creationId, chooseDestination, chooseAgent, promotePersonal };
 }

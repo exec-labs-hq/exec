@@ -18,14 +18,17 @@ function holdWindow(): { release: () => Promise<void> } {
 }
 
 test('swapping menus keeps the open one on screen until the next one has its room, then shows only the next', async () => {
-  native.initial = rich;
+  native.initial = {
+    ...rich,
+    choices: [{ id: 'personal:research', name: 'Research', kind: 'bot' }, ...(rich.choices ?? [])],
+  };
   await mount();
   await press('destination-picker');
   const window = holdWindow();
   setMenuHeight(MENU_HEIGHT + 40);
   await press('agent-picker');
   expect(shown()).toBe(true);
-  expect(rowsOnScreen()).toEqual(['Tasks', 'vox', 'api']);
+  expect(rowsOnScreen()).toEqual(['Research', 'vox', 'api']);
   await window.release();
   expect(ui.host.querySelectorAll('[data-companion-menu]')).toHaveLength(1);
   expect(listLabel()).toBe('Choose coding agent');

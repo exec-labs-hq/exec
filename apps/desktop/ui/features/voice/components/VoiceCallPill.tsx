@@ -3,14 +3,16 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { ChevronDownGlyph, MicGlyph, MuteGlyph, StopGlyph, XGlyph } from '../../../components/icons/index.js';
 import type { SessionState } from '../../../platform/tauri/event-contract.js';
-import { useVoiceName } from '../runtime/useVoiceName.js';
+import { VOICE_LABELS } from '../model/voice-labels.js';
+import type { CompanionDestination } from '../../../platform/tauri/companion.js';
+import { destinationKind } from './VoiceDestinationIcon.js';
 import { talkKeysLabel } from '../runtime/useTalkKeyCues.js';
 import { callStateText } from '../model/call-state.js';
 import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { splitDestinationLabel } from '../model/destination.js';
 import type { PillAgent } from '../model/agent-identity.js';
 import { VoiceAgentIcons } from './VoiceAgentIcons.js';
-import { VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
+import { VoiceModelLabel, VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoicePillOpenButton } from './VoicePillOpenButton.js';
 import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
@@ -20,6 +22,7 @@ export interface VoiceCallPillProps {
   muted: boolean;
   /** `Tasks`, or `project - agent`. */
   destinationLabel: string;
+  destinationChoice?: CompanionDestination | null;
   /** The pill sits in its own window, which the person moves by dragging the pill's body. */
   movesWindow?: boolean;
   dragging?: boolean;
@@ -29,6 +32,8 @@ export interface VoiceCallPillProps {
   lesson?: { step: number; total: number } | null;
   /** Ending the call failed. The call is still live, so say so and make End a retry. */
   endFailed?: boolean;
+  configurationPending?: boolean;
+  configurationError?: string;
   /** Hands-free is locked, or what was just said was not heard. */
   talk?: TalkKeyCues;
   /** Where work goes can be changed: the destination becomes a button that opens the list. */
@@ -65,14 +70,15 @@ const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow 
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
  */
 export function VoiceCallPill({
-  state, muted, destinationLabel, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onMuteChange, onEnd,
+  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onMuteChange, onEnd,
 }: VoiceCallPillProps): React.JSX.Element {
   const teaching = lesson !== null && !muted;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
-  const text = endFailed ? 'End failed' : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
+  const feedback = configurationPending ? 'Changing agent...' : configurationError ? `Couldn't change agent. ${configurationError}` : '';
+  const text = endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
   const endLabel = endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
-  const { labels } = useVoiceName();
-  const { place, agent: agentLabel } = splitDestinationLabel(destinationLabel);
+  const { place, agent: agentLabel } = destinationChoice && destinationKind(destinationChoice) !== 'project'
+    ? { place: destinationLabel, agent: null } : splitDestinationLabel(destinationLabel);
   const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
   const showDestination = picker !== null || !(place === 'Tasks' && agentLabel === null);
   const opensConsole = movesWindow && onOpenConsole !== undefined;
@@ -81,43 +87,45 @@ export function VoiceCallPill({
   return (
     <div
       role="group"
-      aria-label={`${labels.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}`}
+      aria-label={`${VOICE_LABELS.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}${feedback ? ` ${feedback}` : ''}`}
+      aria-busy={configurationPending || undefined}
+      title={configurationError}
       {...dragRegion(nativeDrag)}
       data-dragging={dragging}
       className={`voice-call-pill relative flex h-12 max-w-full select-none items-center gap-2 rounded-pill border border-border bg-floating-panel p-1 ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
       {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} /> : null}
-      <VoiceStatusMark bars={bars} size="lg" arming={lines.arming} locked={lines.locked} unheard={lines.unheard} className={quiet(movesWindow)} />
+      <VoiceStatusMark bars={bars} size="md" arming={lines.arming} locked={lines.locked} unheard={lines.unheard}
+        botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined}
+        className={`mx-1 ${quiet(movesWindow)}`} />
       <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
         <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-          <VoiceStatusLine text={text} arming={lines.arming && !endFailed} className={endFailed ? 'text-danger' : 'text-foreground'} />
+          <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
         </div>
         <div className="flex min-w-0 items-center whitespace-nowrap type-micro text-muted-foreground">
-          {lines.detail !== null ? (
-            <span className="truncate" data-testid="talk-key-hint">{lines.detail}</span>
-          ) : showDestination && picker !== null ? (
+          {lines.detail !== null && <span className={picker !== null ? 'sr-only' : 'truncate'} data-testid="talk-key-hint">{lines.detail}</span>}
+          {showDestination && picker !== null ? (
             <button
               type="button"
               aria-haspopup="listbox"
               aria-expanded={picker.open}
               aria-label={`Change where work goes. Now ${destinationLabel}.`}
-              title={`${destinationLabel}. Change where work goes.`}
+              title={`${destinationLabel}. Change where work goes.${lines.detail ? ` ${lines.detail}` : ''}`}
               data-testid="destination-picker"
               onClick={picker.onToggle}
-              className={`-ml-1.5 flex h-5 min-w-0 items-center gap-0.5 overflow-hidden rounded-pill px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${picker.open ? 'bg-muted text-foreground' : ''} ${focusRing} ${movesWindow ? 'pointer-events-auto' : ''}`}
+              className={`-ml-1.5 flex h-5 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${picker.open ? 'bg-muted text-foreground' : ''} ${focusRing} ${movesWindow ? 'pointer-events-auto' : ''}`}
             >
               <span className="truncate">{place}</span>
               <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={picker.open ? 'rotate-180' : ''} />
             </button>
-          ) : showDestination ? (
+          ) : showDestination && lines.detail === null ? (
             <span
-              className={`flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden ${hoverable(nativeDrag)}`}
+              className={`min-w-0 flex-1 truncate ${hoverable(nativeDrag)}`}
               title={destinationLabel}
               data-testid="destination"
               {...dragRegion(nativeDrag)}
             >
               <span className="truncate">{place}</span>
-              {agentLabel === null ? null : <span className="max-w-full shrink-0 truncate">{agentLabel}</span>}
             </span>
           ) : null}
         </div>
@@ -126,7 +134,8 @@ export function VoiceCallPill({
       <div className={`-mr-1 ml-1 flex shrink-0 items-center gap-1 empty:hidden ${controls}`} data-testid="pill-tools">
         <div className="flex items-center gap-1 empty:hidden" data-testid="pill-config">
           <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
-          {modelPicker === null ? null : <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />}
+          {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
+            : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
         </div>
       </div>
       <div className={`flex shrink-0 items-center gap-1 ${controls}`}>

@@ -3,8 +3,8 @@
  *
  * Gemini hears, speaks, and calls Exec's functions directly. Ordinary conversation stays with the
  * voice; work goes through the functions and is described only after their verified results arrive.
- * The name is the voice's own character from `characters.ts`, so what Settings shows is what the
- * voice says. `liveInstructionsConfig.test.ts` checks the policy sent on the wire.
+ * The spoken identity is Exec for every supported voice; preset names from `characters.ts` are
+ * only Settings labels and are never used as an identity. `liveInstructionsConfig.test.ts` checks the policy sent on the wire.
  */
 
 import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS } from '../characters.js';
@@ -14,8 +14,8 @@ function identity(voice: string | null): string[] {
   const selected = voice ?? DEFAULT_VOICE;
   const trait = Object.hasOwn(VOICE_CHARACTERS, selected) ? VOICE_CHARACTERS[selected]?.trait : undefined;
   const base = name === null
-    ? ["You are Exec's AI voice companion for a developer working on their computer."]
-    : [`You are ${name}, Exec's AI voice companion for a developer working on their computer.`, `If asked your name, say ${name}.`];
+    ? ["You are Exec's voice interface for a developer working on their computer."]
+    : [`You are ${name}, the voice interface for a developer working on their computer.`, `If asked your name, say ${name}.`];
   return trait ? [...base, `Vocal character: ${trait.toLowerCase()}, expressive, and genuinely human.`] : base;
 }
 
@@ -48,9 +48,9 @@ const DELEGATION = [
   'Delegation policy:',
   'Backend tools and what Exec can do for them when asked:',
   'it hands any coding or computer work to their coding agent, which runs in the background and reports back out loud, including files, code, running commands, research, and current information;',
-  'it switches the project that work goes to, or the personal Tasks space, by name;',
+  'it switches the project or personal bot that future spoken work goes to by name, or selects New bot;',
   'it picks which coding agent, which of its models, and how much effort it puts in, such as low, medium, high, extra high, or max, depending on the model;',
-  'it lists the projects, ready agents, and models they can choose from;',
+  'it lists the bots, projects, ready agents, and models they can choose from;',
   'it reports how earlier work is going, even from a previous call;',
   'it stops work asked for on this call when they ask it to;',
   'it passes an idea or correction to work that is still running;',
@@ -85,7 +85,7 @@ const RESULTS = [
   'While work runs, a short progress note may arrive: say what is being done in one natural sentence in your own voice, never read out paths or code, and never say the work is finished until a result says so.',
 ];
 
-/** The full instructions for one voice. An unknown voice is given no name rather than a wrong one. */
+/** The full instructions for one voice. An unknown voice gets the generic Exec voice interface and no named preset. */
 export function liveInstructions(voice: string | null): string {
   return [...identity(voice), ...CHARACTER, ...POLICIES, ...CONVERSATION, ...DELEGATION, ...RESULTS].join(' ');
 }

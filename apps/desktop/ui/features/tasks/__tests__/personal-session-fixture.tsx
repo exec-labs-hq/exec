@@ -35,7 +35,8 @@ export async function mountSession() {
   const options = {
     userId: 'account-a', navigationKey: 'home',
     captureNavigation: () => { const ticket = ++intent; return { current: () => ticket === intent }; },
-    activeTaskConversationId: null as string | null, activeTaskConversationRef: { current: null as string | null },
+    activeTaskConversationId: null as string | null, activeTaskPurpose: null as 'personal' | null,
+    activeTaskConversationRef: { current: null as string | null },
     activeTaskReady: undefined as SessionReadyResult | undefined, activeTaskSnapshot: undefined,
     harnessReadyByConversation: cache,
     refreshTasks: vi.fn(async () => undefined), resumeManagedConversation: vi.fn(),

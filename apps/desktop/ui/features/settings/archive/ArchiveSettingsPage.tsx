@@ -17,12 +17,13 @@ export function ArchiveSettingsPage(): React.JSX.Element {
   const count = archive.confirming.length;
   const noun = archive.confirming.every((item) => item.kind === 'project')
     ? 'work tree'
-    : archive.confirming.every((item) => item.kind === 'task')
-      ? 'task'
+    : archive.confirming.every((item) => item.kind === 'task' && item.subtitle === 'Bot')
+      ? 'bot'
+      : archive.confirming.every((item) => item.kind === 'task') ? 'task'
       : 'item';
   const emptyTitle =
     archive.filter === 'task'
-      ? 'No archived tasks'
+      ? 'No archived bots or earlier tasks'
       : archive.filter === 'project'
         ? 'No archived work trees'
         : 'No archived items';
@@ -31,7 +32,7 @@ export function ArchiveSettingsPage(): React.JSX.Element {
       <SettingsHeader
         id="settings-section-heading"
         title="Archive"
-        description="Manage archived tasks and project work trees."
+        description="Manage archived bots, earlier tasks and project work trees."
         icon={ArchiveGlyph}
       />
       <fieldset
@@ -45,7 +46,7 @@ export function ArchiveSettingsPage(): React.JSX.Element {
           options={[
             { value: 'all', label: 'All' },
             { value: 'project', label: 'Projects' },
-            { value: 'task', label: 'Tasks' },
+            { value: 'task', label: 'Bots' },
           ]}
           onChange={archive.changeFilter}
         />
@@ -65,7 +66,7 @@ export function ArchiveSettingsPage(): React.JSX.Element {
         <SettingsGroup>
           <SettingsEmpty
             title={emptyTitle}
-            description="Archive a task or work tree from the sidebar to see it here."
+            description="Archive a bot or work tree from the sidebar to see it here."
           />
         </SettingsGroup>
       ) : (
@@ -84,7 +85,7 @@ export function ArchiveSettingsPage(): React.JSX.Element {
       {archive.hasMore && (
         <div className="mt-3">
           <SettingsButton
-            label="Load more tasks"
+            label="Load more bots"
             busy={archive.loadingMore}
             disabled={archive.busy}
             onClick={() => {

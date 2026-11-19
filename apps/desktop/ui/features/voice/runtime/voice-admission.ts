@@ -27,6 +27,7 @@ import { runDelegatedTurn, type Report } from './delegated-turn.js';
 import { holdWhileTeaching, LESSON_OPEN_WAIT_MS, waitForLessonOpen, type TeachingPort } from './teaching-hold.js';
 import { admitTerminalVoiceRequest, type TerminalVoicePorts } from './terminal-voice-admission.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
+import { admitPersonalVoiceRequest } from './personal-voice-admission.js';
 export { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
 export { ADMISSION_HOLD_MS, inOrder } from './admission-order.js';
 
@@ -35,20 +36,26 @@ interface SessionReady {
 }
 
 export const COULDNT_START = "I couldn't send that to the agent.";
-export const TASKS_LOADING = 'Tasks are still loading. Try again in a moment.';
-export const NO_PROJECT_OPEN = 'Open a project first, or ask me to use Tasks.';
+export const TASKS_LOADING = 'Bots are still loading. Try again in a moment.';
+export const NO_PROJECT_OPEN = 'Open a project first, or ask me to use New bot.';
 
 type Send<Ready> = (text: string, pasted: readonly { text: string }[], display: string, ready: Ready) => Promise<void>;
 
 export interface TasksPorts<Ready extends SessionReady> {
   scopeId: string | null;
-  /** The Task on screen. It is continued rather than starting another. */
+  /** Legacy caller metadata. Explicit personal targeting never reads the conversation on screen. */
   openTask: { conversationId: string; agent: AgentChoice } | null;
   /** The agent Home would use for a new Task. */
   homeAgent: AgentChoice | null;
-  pick?: AgentChoice | null; // An explicit call selection overrides the open Task for the next request.
+  pick?: AgentChoice | null; // A New bot pick; a selected bot keeps its immutable binding.
   ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
   submit: Send<Ready>;
+  /** Native ownership lookup for an explicitly selected bot, independent of loaded sidebar pages. */
+  resolvePersonal?: (conversationId: string) => Promise<{ conversationId: string; scopeId: string; agent: AgentChoice }>;
+  ensurePersonal?: (scopeId: string | null, request: SessionTargetRequest, creationRequestId: string, deliveryId: string) => Promise<Ready>;
+  creationRequestId?: string;
+  pinNewAgent?: (agent: AgentChoice) => AgentChoice;
+  onAdmitted?: (conversationId: string) => void;
 }
 
 export interface ProjectPorts<Ready extends SessionReady> {
@@ -83,6 +90,7 @@ export interface AdmissionContext<Ready extends SessionReady> {
   project: ProjectPorts<Ready> | null;
   /** Null when there is nowhere else to send work. */
   other: OtherProjectPorts<Ready> | null;
+  isCurrent?: () => boolean;
 }
 
 /** The agent to use, or a refusal the voice can say. A chosen agent that is not ready is never replaced. */
@@ -105,30 +113,11 @@ export async function admitVoiceRequest<Ready extends SessionReady>(
 ): Promise<VoiceAdmission> {
   if (context.terminal?.choice?.kind === 'terminal') return admitTerminalVoiceRequest(context.terminal, context.destination, text, note);
   const { destination, ready, last } = context;
-  const selected = destination.kind === 'tasks' ? context.tasks.pick ?? context.tasks.openTask?.agent ?? context.tasks.homeAgent
+  const selected = destination.kind === 'tasks' ? context.tasks.pick ?? context.tasks.homeAgent
     : destination.repositoryId === context.project?.repositoryId ? context.project.pick ?? context.project.openChat?.agent : context.other?.pick;
   if (selected?.kind === 'terminal') throw new VoiceRefusal('The selected terminal agent is unavailable. Choose it again on the call.');
   if (destination.kind === 'tasks') {
-    const { tasks } = context;
-    if (tasks.scopeId === null) throw new VoiceRefusal(TASKS_LOADING);
-    const pick = tasks.pick;
-    const open = !pick || (pick.harnessId === tasks.openTask?.agent.harnessId && (pick.modelId === null || pick.modelId === tasks.openTask.agent.modelId)) ? tasks.openTask : null;
-    let request: SessionTargetRequest;
-    if (open) {
-      request = { conversationId: open.conversationId, ...open.agent };
-    } else {
-      const agent = agentOrRefuse(
-        resolveProjectAgent({ pick: pick ?? tasks.homeAgent, openChat: null, saved: null, last, ready }),
-        displayName,
-      );
-      request = { conversationId: null, ...agent };
-    }
-    const prepared = await tasks.ensure(tasks.scopeId, request, open !== null);
-    return {
-      sessionId: prepared.binding.sessionId,
-      // The agent is told the request was spoken; the chat shows only the person's words.
-      submit: () => tasks.submit(withBrief(text, note), [], text, prepared),
-    };
+    return admitPersonalVoiceRequest(context, destination.conversationId ?? null, text, displayName, note);
   }
   const { project } = context;
   if (destination.repositoryId !== project?.repositoryId) {

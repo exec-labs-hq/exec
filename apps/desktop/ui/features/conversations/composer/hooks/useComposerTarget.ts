@@ -8,6 +8,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { defaultModel, resolveHarnessId, selectionKey } from '../model/selection.js';
 import { composerTargetActions, type ComposerTargetSwitch } from './composer-target-actions.js';
 import { useComposerChatSelectionSync } from './useComposerChatSelectionSync.js';
+import { useComposerEngineChange, type ComposerEngineChange } from './useComposerEngineChange.js';
 
 interface UseComposerTargetOptions {
   activeConversationId: string | null;
@@ -19,6 +20,7 @@ interface UseComposerTargetOptions {
   onClearCommands: () => void;
   onLoadModels: (harnessId: string) => Promise<HarnessModel[]>;
   onModelChange?: (modelId: string | null) => void;
+  engineChange?: ComposerEngineChange;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   onTerminalAgentChange?: (agent: TerminalPromptAgent | null) => void;
   releaseTerminalAgent: boolean;
@@ -49,6 +51,7 @@ export function useComposerTarget({
   onClearCommands,
   onLoadModels,
   onModelChange,
+  engineChange,
   onSelectionChange,
   onTerminalAgentChange,
   releaseTerminalAgent,
@@ -69,12 +72,13 @@ export function useComposerTarget({
   const [pendingSwitch, setPendingSwitch] = useState<ComposerTargetSwitch | null>(null);
   const [armedSwitch, setArmedSwitch] = useState<ComposerTargetSwitch | null>(null);
   const boundConversation = activeConversationId !== null && !scopedTarget;
+  const inPlace = engineChange !== undefined && boundConversation;
   const offeredTerminalAgents = terminalAgents;
   const terminalAgent = !scopedTarget && pickedTerminalAgentId
     ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
     : null;
   const harnessId = terminalAgent ? null : resolveHarnessId({
-    picked: pickedHarnessId,
+    picked: inPlace ? activeHarnessId : pickedHarnessId,
     conversationHarnessId: activeHarnessId,
     lastUsedHarnessId: lastUsed?.harnessId ?? null,
     boundToConversation: boundConversation,
@@ -85,7 +89,7 @@ export function useComposerTarget({
   const models = harnessId
     ? modelsByHarness[harnessId] ?? (harness?.models?.length ? harness.models : rememberedModels)
     : [];
-  const selectedModel = modelId
+  const selectedModel = inPlace ? activeModelId : modelId
     ?? models.find((model) => model.isDefault)?.id
     ?? models[0]?.id
     ?? defaultModel(harness)
@@ -188,13 +192,21 @@ export function useComposerTarget({
     onSelectionChange, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
     setPickedTerminalAgentId, syncedHarnessRef, syncedModelRef,
   });
+  const engine = useComposerEngineChange({ config: inPlace ? engineChange : undefined,
+    conversationId: activeConversationId, harnessId: activeHarnessId, modelId: activeModelId,
+    dismissPicker, clearCommands: onClearCommands });
 
   return {
-    aimedTerminalAgent, armedSwitch, boundConversation, ...actions, clearPendingSwitch: () => setPendingSwitch(null), harness, harnessId,
-    inventory, inventoryStatus, loadModels, modelId, models,
+    aimedTerminalAgent, armedSwitch: inPlace ? null : armedSwitch, boundConversation, ...actions,
+    chooseHarness: inPlace ? engine.chooseHarness : actions.chooseHarness,
+    chooseModel: inPlace ? engine.chooseModel : actions.chooseModel,
+    clearPendingSwitch: () => setPendingSwitch(null), harness, harnessId,
+    engineChanging: engine.changing, engineChangeDisabled: engine.disabled,
+    engineError: engine.error, clearEngineError: engine.clearError, nativeDefault: inPlace,
+    inventory, inventoryStatus, loadModels, modelId: inPlace ? activeModelId : modelId, models,
     modelsLoadError: harnessId ? (modelsLoadErrors[harnessId] ?? null) : null,
     modelsLoadFailed: modelsLoadFailedFor === harnessId,
-    modelsLoading: modelsLoadingFor === harnessId, offeredTerminalAgents, pendingSwitch, recordPreparedSession: (forHarnessId: string, loaded: HarnessModel[]) => {
+    modelsLoading: modelsLoadingFor === harnessId, offeredTerminalAgents, pendingSwitch: inPlace ? null : pendingSwitch, recordPreparedSession: (forHarnessId: string, loaded: HarnessModel[]) => {
       rememberModelCatalog(forHarnessId, loaded);
       rememberLastChatAgent(forHarnessId, selectedModel);
     }, selectedModel, terminalAgent, terminalDestination,
