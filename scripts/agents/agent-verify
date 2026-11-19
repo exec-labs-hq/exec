@@ -203,6 +203,10 @@ gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/lo
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test
+gate video-typecheck    npm --prefix packages/video run typecheck
+gate video-lint         npm --prefix packages/video run lint
+gate video-vendor       npm --prefix packages/video run vendor:check
+gate video-test         npm --prefix packages/video test
 gate core-typecheck     npm --prefix packages/core run typecheck
 gate core-lint          npm --prefix packages/core run lint
 gate core-protocol      in_dir packages/core 'npm run protocol:check && npm run exec-protocol:check'

@@ -20,6 +20,7 @@ const services = [
   { id: 'desktop-ui', path: 'apps/desktop/ui', layer: 'presentation', runtime: 'react-19' },
   { id: 'desktop-host', path: 'apps/desktop/src-tauri', layer: 'host', runtime: 'tauri-rust' },
   { id: 'core', path: 'packages/core', layer: 'shared-logic', runtime: 'node-ts' },
+  { id: 'video', path: 'packages/video', layer: 'shared-logic', runtime: 'pure-ts' },
   { id: 'engine', path: 'packages/engine', layer: 'audio-daemon', runtime: 'rust' },
   { id: 'api', path: 'services/api', layer: 'gateway', runtime: 'go' },
 ];
@@ -32,7 +33,8 @@ const serviceGraph = {
     { from: 'desktop-ui', to: 'desktop-host', type: 'ipc-watchdog-45s' },
     { from: 'desktop-host', to: 'core', type: 'harness-protocol' },
     { from: 'desktop-host', to: 'engine', type: 'named-pipe-ndjson' },
-    { from: 'desktop-ui', to: 'api', type: 'http-websocket-json' }
+    { from: 'desktop-ui', to: 'api', type: 'http-websocket-json' },
+    { from: 'desktop-ui', to: 'video', type: 'lazy-ts-import' }
   ]
 };
 

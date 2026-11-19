@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -70,6 +71,38 @@ test('a provenance entry cannot exempt files outside forked packages', () => {
     assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
     const result = spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 1, result.stdout + result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('exempts only sha256-verified packages/video/vendor files, still checks packages/video/src', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-video-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    const video = join(root, 'packages/video');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(join(video, 'vendor'), { recursive: true });
+    mkdirSync(join(video, 'src'), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    const vendoredBody = 'export const v = 1;\n'.repeat(305);
+    const vendoredPath = join(video, 'vendor/runtime.js');
+    writeFileSync(vendoredPath, vendoredBody);
+    const sha256 = createHash('sha256').update(vendoredBody).digest('hex');
+    writeFileSync(join(video, 'vendor.lock.json'), JSON.stringify({
+      files: [
+        { file: 'vendor/runtime.js', source: '@hyperframes/core/dist/r.js', version: '0.9.46', sha256, license: 'Apache-2.0' },
+        { file: 'src/authored.ts', source: 'spoof', version: '0.0.0', sha256, license: 'none' },
+      ],
+    }));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const run = () => spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    const allowed = run();
+    assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+    writeFileSync(join(video, 'src/authored.ts'), vendoredBody);
+    const denied = run();
+    assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+    assert.match(denied.stderr, /packages\/video\/src\/authored\.ts has 305 lines/u);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

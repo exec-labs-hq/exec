@@ -61,8 +61,10 @@ test('the owning browser declaration graph excludes privileged packages and shar
   assert.equal(engine.options.emitDeclarationOnly, true);
   assert.equal(engine.options.outDir, path.join(studio, 'dist/declarations'));
   assert.equal(engine.options.tsBuildInfoFile, path.join(studio, 'dist/declarations/.tsbuildinfo'));
-  assert.equal(ui.projectReferences.length, 1);
-  assert.equal(ui.projectReferences[0].path, path.join(studio, 'tsconfig.build.json'));
+  assert.deepEqual(
+    ui.projectReferences.map(ref => ref.path),
+    [path.join(studio, 'tsconfig.build.json'), path.join(repository, 'packages/video/tsconfig.build.json')],
+  );
   const aliases = studioAliases(repository);
   for (const [name, locations] of Object.entries(ui.options.paths)) {
     const sample = name.replace('*', 'fixture');

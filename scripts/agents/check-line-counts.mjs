@@ -8,6 +8,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,8 +21,8 @@ const LINE_LIMIT = 300;
 
 // Only files copied from the pinned engine are exempt. New Studio code retains
 // the normal budget, including new files inside an upstream package.
-function upstreamFiles() {
-  const manifest = join(ROOT, 'packages/studio/fork-files.json');
+function upstreamFiles(root = ROOT) {
+  const manifest = join(root, 'packages/studio/fork-files.json');
   if (!existsSync(manifest)) return new Set();
   const provenance = JSON.parse(readFileSync(manifest, 'utf8'));
   if (provenance.upstreamCommit !== '1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c'
@@ -34,12 +35,35 @@ function upstreamFiles() {
     && !file.split('/').some((segment) => segment === '..' || segment === '.')
   ).map((file) => `packages/studio/${file}`));
 }
-const copiedFiles = upstreamFiles();
+
+// Only locked upstream runtime bundles under packages/video/vendor/ are exempt.
+// Authored packages/video/{src,test,scripts} files retain the 300-line budget.
+function vendoredVideoFiles(root = ROOT) {
+  const lockPath = join(root, 'packages/video/vendor.lock.json');
+  if (!existsSync(lockPath)) return new Set();
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  if (!Array.isArray(lock.files)) {
+    throw new Error('Invalid Video vendor lockfile');
+  }
+  const allowed = /^vendor\/[^/]+$/;
+  const exempt = new Set();
+  for (const entry of lock.files) {
+    if (typeof entry?.file !== 'string' || !allowed.test(entry.file)) continue;
+    if (typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(entry.sha256)) continue;
+    const full = join(root, 'packages/video', entry.file);
+    if (!existsSync(full)) continue;
+    const actual = createHash('sha256').update(readFileSync(full)).digest('hex');
+    if (actual === entry.sha256) {
+      exempt.add(`packages/video/${entry.file}`);
+    }
+  }
+  return exempt;
+}
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|rs|go)$/;
 const countLines = (content) => content.split('\n').length - Number(content.endsWith('\n'));
-const isEligible = (file) =>
-  CODE_EXT.test(file) && !copiedFiles.has(file) && !file.includes('node_modules') && !file.includes('target');
+const isEligible = (file, exemptFiles) =>
+  CODE_EXT.test(file) && !exemptFiles.has(file) && !file.includes('node_modules') && !file.includes('target');
 
 function resolveBaseRef(argv, root = ROOT) {
   const idx = argv.indexOf('--base');
@@ -69,6 +93,7 @@ function baseLineCount(root, baseRef, relPath) {
 }
 
 export function checkLineBudgets({ root = ROOT, baseRef = resolveBaseRef(process.argv, root) } = {}) {
+  const exemptFiles = new Set([...upstreamFiles(root), ...vendoredVideoFiles(root)]);
   const added = new Set([
     ...gitLines(root, ['ls-files', '--others', '--exclude-standard', '-z']),
     ...gitLines(root, ['diff', '--cached', '--name-only', '--diff-filter=A', '-z']),
@@ -80,7 +105,7 @@ export function checkLineBudgets({ root = ROOT, baseRef = resolveBaseRef(process
   ]);
 
   const violations = [];
-  for (const rel of [...added].filter(isEligible)) {
+  for (const rel of [...added].filter((f) => isEligible(f, exemptFiles))) {
     const full = join(root, rel);
     if (!existsSync(full)) continue;
     const lines = countLines(readFileSync(full, 'utf8'));
@@ -88,7 +113,7 @@ export function checkLineBudgets({ root = ROOT, baseRef = resolveBaseRef(process
       violations.push(`  [NEW >= ${LINE_LIMIT}] ${rel} has ${lines} lines (budget is <${LINE_LIMIT})`);
     }
   }
-  for (const rel of [...modified].filter((f) => !added.has(f) && isEligible(f))) {
+  for (const rel of [...modified].filter((f) => !added.has(f) && isEligible(f, exemptFiles))) {
     const full = join(root, rel);
     if (!existsSync(full)) continue;
     const lines = countLines(readFileSync(full, 'utf8'));

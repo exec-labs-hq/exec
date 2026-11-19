@@ -17,6 +17,7 @@ export function devAllowedFsRoots(repositoryRoot: string): string[] {
     path.join(repositoryRoot, 'apps/desktop/node_modules'),
     path.join(repositoryRoot, 'packages/core/node_modules'),
     path.join(repositoryRoot, 'packages/studio/node_modules'),
+    path.join(repositoryRoot, 'packages/video/node_modules'),
   ];
   return Array.from(
     new Set(

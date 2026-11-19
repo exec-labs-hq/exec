@@ -1,0 +1,28 @@
+# Exec Video Upstream Provenance
+
+Pinned upstream browser runtimes vendored locally so Exec never depends on a CDN
+(rules R6 and R11, decision D9). Copied files keep their original headers verbatim.
+Rows are appended as additional upstream code or fonts are copied in later slices.
+
+## Upstream Packages
+
+- `@hyperframes/core@0.9.46`
+  - Repository: `https://github.com/heygen-com/hyperframes` (`packages/core`)
+  - License: Apache-2.0 (`LICENSE` in published package)
+  - Published npm integrity (gitHead not published in tarball): `sha512-Ur4GhGMPy7Zstij94FQAtxRIFSV7N5zpdqVMv+E7fq0Dcb8Te2Y9X9SMf5OzaSv4MmH2wdoVtC+NxpXVRf51lA==`
+- `@hyperframes/player@0.9.46`
+  - Repository: `https://github.com/heygen-com/hyperframes` (`packages/player`)
+  - License: Apache-2.0 (`LICENSE` in published package)
+  - Published npm integrity (gitHead not published in tarball): `sha512-R2p6ihGE6pfwrI+k4ajJBwkFkgm7gCZVY2BE6el3Zp/KbVqiJ2ElE5ZSSsJD1aL0VDfj8zXSGjQEDKyzI2dymw==`
+- `gsap@3.15.0`
+  - Repository: `https://github.com/greensock/GSAP`
+  - License: Standard 'no charge' license (`https://gsap.com/standard-license.`)
+  - Published npm integrity (gitHead not published in tarball): `sha512-dMW4CWBTUK1AEEDeZc1g4xpPGIrSf9fJF960qbTZmN/QwZIWY5wgliS6JWl9/25fpTGJrMRtSjGtOmPnfjZB+A==`
+
+## Vendored Files
+
+| Our Path | Source Path | Source Version / Commit | SHA-256 | What Changed |
+| --- | --- | --- | --- | --- |
+| `vendor/hf-runtime.iife.js` | `@hyperframes/core/dist/hyperframe.runtime.iife.js` | `0.9.46` (npm release; gitHead omitted by publisher) | `e5702a93408abbbca0bf52f923c5ef015eb627607f4966a67189611d3ae6e732` | None - copied verbatim from `@hyperframes/core@0.9.46`. |
+| `vendor/gsap.min.js` | `gsap/dist/gsap.min.js` | `3.15.0` (npm release; gitHead omitted by publisher) | `92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb` | None - copied verbatim from `gsap@3.15.0`, original GreenSock license header intact. |
+| `vendor/player.js` | `@hyperframes/player/dist/hyperframes-player.global.js` | `0.9.46` (npm release; gitHead omitted by publisher) | `87f2ea5ee1cbbed3e967c440ae117e828f07b819c23c7b300c59736dd00c6828` | None - copied verbatim from `@hyperframes/player@0.9.46` (`exports["."].script` self-contained global bundle; `dist/hyperframes-player.js` requires a sibling chunk file). |

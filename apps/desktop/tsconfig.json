@@ -124,6 +124,30 @@
       ],
       "@exec-core/exec-ui/*": [
         "../../packages/core/src/exec-ui/*"
+      ],
+      "exec-video": [
+        "../../packages/video/src/index.ts"
+      ],
+      "exec-video/model": [
+        "../../packages/video/src/model/index.ts"
+      ],
+      "exec-video/compile": [
+        "../../packages/video/src/compile/index.ts"
+      ],
+      "exec-video/export": [
+        "../../packages/video/src/export/index.ts"
+      ],
+      "exec-video/motion": [
+        "../../packages/video/src/motion/index.ts"
+      ],
+      "exec-video/blocks": [
+        "../../packages/video/src/blocks/index.ts"
+      ],
+      "exec-video/lint": [
+        "../../packages/video/src/lint/index.ts"
+      ],
+      "exec-video/*": [
+        "../../packages/video/src/*"
       ]
     }
   },
@@ -140,6 +164,9 @@
   "references": [
     {
       "path": "../../packages/studio/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/video/tsconfig.build.json"
     }
   ]
 }

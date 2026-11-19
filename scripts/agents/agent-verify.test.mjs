@@ -199,3 +199,10 @@ test('native verification prepares runtime inputs once before scheduling test ga
   assert.ok(prepare < runner.indexOf('gate tauri-test'), 'native tests only start after preparation');
   assert.match(runner, /if selected tauri-test \|\| selected reliability-faults; then/u);
 });
+
+test('video package verification gates cover typecheck, lint, vendor checksums, and tests', () => {
+  assert.match(runner, /^gate video-typecheck\s+npm --prefix packages\/video run typecheck$/mu);
+  assert.match(runner, /^gate video-lint\s+npm --prefix packages\/video run lint$/mu);
+  assert.match(runner, /^gate video-vendor\s+npm --prefix packages\/video run vendor:check$/mu);
+  assert.match(runner, /^gate video-test\s+npm --prefix packages\/video test$/mu);
+});

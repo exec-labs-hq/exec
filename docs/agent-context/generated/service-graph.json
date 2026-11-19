@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updatedAt": "2026-10-21T08:15:51.637Z",
+  "updatedAt": "2026-11-19T19:20:02.460Z",
   "services": [
     {
       "id": "desktop-ui",
@@ -19,6 +19,12 @@
       "path": "packages/core",
       "layer": "shared-logic",
       "runtime": "node-ts"
+    },
+    {
+      "id": "video",
+      "path": "packages/video",
+      "layer": "shared-logic",
+      "runtime": "pure-ts"
     },
     {
       "id": "engine",
@@ -53,6 +59,11 @@
       "from": "desktop-ui",
       "to": "api",
       "type": "http-websocket-json"
+    },
+    {
+      "from": "desktop-ui",
+      "to": "video",
+      "type": "lazy-ts-import"
     }
   ]
 }
