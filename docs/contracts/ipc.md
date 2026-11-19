@@ -22,6 +22,9 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Voice** | `voice_*` | `src-tauri/src/voice_input/` | `ui/platform/tauri/voice.ts` |
 | **Companion** | `companion_*` | `src-tauri/src/companion/` | `ui/platform/tauri/companion.ts` |
 
+The project sidebar's local Git and hosted pull request commands follow the
+[source control contract](source-control.md).
+
 ### Spoken replies
 
 With spoken replies on, `voice:transcript` carries `delegationId` for a request the person made by voice.

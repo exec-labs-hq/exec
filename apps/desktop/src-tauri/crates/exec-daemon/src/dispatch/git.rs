@@ -1,5 +1,7 @@
 //! Registered-worktree Git inspection.
 
+mod source_control;
+
 use std::path::{Path, PathBuf};
 
 use exec_domain::fs::ensure_registered_path;
@@ -14,10 +16,11 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 
 pub(super) fn supports(name: &str) -> bool {
-    matches!(
-        name,
-        "git_status" | "git_review_status" | "git_file_head" | "git_file_base"
-    )
+    source_control::supports(name)
+        || matches!(
+            name,
+            "git_status" | "git_review_status" | "git_file_head" | "git_file_base"
+        )
 }
 
 pub(super) fn dispatch(
@@ -26,6 +29,9 @@ pub(super) fn dispatch(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    if source_control::supports(name) {
+        return source_control::dispatch(services, context, name, payload);
+    }
     let principal = &context.principal;
     match name {
         "git_status" => {

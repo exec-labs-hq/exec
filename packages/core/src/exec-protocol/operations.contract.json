@@ -789,6 +789,48 @@
       "area": "git"
     },
     {
+      "name": "git_pr_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_advanced_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_check_log",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_file_patch",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_page",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_snapshot",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
       "name": "git_review_status",
       "scope": "core",
       "lane": "unary",
@@ -796,6 +838,42 @@
     },
     {
       "name": "git_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_commit_diff",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_compare",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_diff",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_history",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_snapshot",
       "scope": "core",
       "lane": "unary",
       "area": "git"
@@ -2343,7 +2421,7 @@
       "area": "shell"
     },
     {
-      "name": "voice_stop_speaking",
+      "name": "voice_preview",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
@@ -2373,12 +2451,6 @@
       "area": "store"
     },
     {
-      "name": "voice_preview",
-      "scope": "shell",
-      "lane": "shell",
-      "area": "shell"
-    },
-    {
       "name": "voice_settings_get",
       "scope": "shell",
       "lane": "shell",
@@ -2386,6 +2458,12 @@
     },
     {
       "name": "voice_settings_set",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_stop_speaking",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

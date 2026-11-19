@@ -28,11 +28,9 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
         activeConversationId={props.activeConversationId} onNewConversation={props.onNewConversation}
         onResumeAgentSession={props.onResumeAgentSession} onContinueAgentSession={props.onContinueAgentSession}
         onManageAgents={props.onManageAgents} />}
-      changes={<WorkspaceRightPanelChanges rootPath={props.rootPath} rootLabel={rootLabel}
-        unsavedChanges={props.unsavedChanges} fileTree={controller.fileTree} gitChanges={controller.gitChanges}
-        entryActions={controller.entryActions} collapsedChangeFolders={controller.collapsedChangeFolders} sectionCollapsed={controller.sectionCollapsed}
-        tabIsChanges={controller.tab === 'changes'} toggleSection={controller.toggleSection}
-        toggleChangeFolder={controller.toggleChangeFolder}
+      changes={<WorkspaceRightPanelChanges key={props.rootPath} rootPath={props.rootPath}
+        unsavedChanges={props.unsavedChanges}
+        onWorkspaceFilesChanged={props.onWorkspaceFilesChanged} changesVersion={props.changesVersion}
         onOpenChange={props.onOpenChange} onOpenUnsavedChange={props.onOpenUnsavedChange}
         onRequestReview={props.onRequestReview} repository={props.repository} thread={props.thread}
         onOpenWorkspacePath={props.onOpenWorkspacePath} />}

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 401,
-  "core_command_count": 236,
+  "command_count": 414,
+  "core_command_count": 249,
   "shell_command_count": 165,
   "commands": [
     {
@@ -791,6 +791,48 @@
       "area": "git"
     },
     {
+      "name": "git_pr_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_advanced_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_check_log",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_file_patch",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_page",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_pr_snapshot",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
       "name": "git_review_status",
       "scope": "core",
       "lane": "unary",
@@ -798,6 +840,42 @@
     },
     {
       "name": "git_status",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_commit_diff",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_compare",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_diff",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_history",
+      "scope": "core",
+      "lane": "unary",
+      "area": "git"
+    },
+    {
+      "name": "git_workspace_snapshot",
       "scope": "core",
       "lane": "unary",
       "area": "git"

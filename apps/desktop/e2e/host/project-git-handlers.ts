@@ -1,10 +1,12 @@
 import { searchLargeFile } from './workspace-large-file.js';
 import { registerProjectNavigationHandlers } from './project-navigation-handlers.js';
+import { registerSourceControlHandlers } from './source-control-handlers.js';
 import type { OperationKind, OperationSnapshot } from '../../ui/platform/tauri/operations.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
 export function registerProjectAndGitHandlers(host: PlaywrightTauriHost): void {
   registerProjectNavigationHandlers(host);
+  registerSourceControlHandlers(host);
   const { workspace } = host.state;
   const operations = new Map<string, OperationSnapshot<any>>();
   let opSeq = 1;

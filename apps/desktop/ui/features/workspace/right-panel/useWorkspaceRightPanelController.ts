@@ -4,32 +4,27 @@ import type { WorkspaceRailTab } from '../rail/model.js';
 import { useWorkspaceFileTree, type WorkspaceFileTree } from '../files/useWorkspaceFileTree.js';
 import { useWorkspaceFileSearch, type WorkspaceFileSearch } from '../files/useWorkspaceFileSearch.js';
 import { useWorkspaceEntryActions, type WorkspaceEntryActions } from '../files/useWorkspaceEntryActions.js';
-import { useWorkspaceGitChanges, type WorkspaceGitChanges } from '../changes/useWorkspaceGitChanges.js';
 import { loadIconManifest, type IconManifest } from '../files/model/material-icons.js';
 import type { RightPanelProps } from './model.js';
 
 type UseWorkspaceRightPanelControllerOptions = Pick<RightPanelProps,
   'filesVersion' | 'getWorkspaceEntryStatus' | 'gitChangesRequest' | 'onOpenFile'
   | 'onOpenTerminal' | 'onWorkspaceEntryRenamed' | 'onWorkspaceEntryTrashed' | 'onWorkspaceFilesChanged'
-  | 'rootPath' | 'thread' | 'changesVersion'
+  | 'rootPath' | 'thread'
 >;
 
 export interface WorkspaceRightPanelController {
-  collapsedChangeFolders: Record<string, boolean>;
   entryActions: WorkspaceEntryActions;
   fileTree: WorkspaceFileTree<IconManifest>;
   fileSearch: WorkspaceFileSearch;
-  gitChanges: WorkspaceGitChanges;
   sectionCollapsed: boolean;
   tab: WorkspaceRailTab;
-  toggleChangeFolder: (folder: string) => void;
   toggleSection: () => void;
   selectRailDestination: (id: WorkspaceRailTab) => void;
 }
 
 /** Coordinates right-rail destinations and one-shot requests without owning a global workspace store. */
 export function useWorkspaceRightPanelController({
-  changesVersion,
   filesVersion,
   getWorkspaceEntryStatus,
   gitChangesRequest = 0,
@@ -45,7 +40,6 @@ export function useWorkspaceRightPanelController({
   const [collapsedSections, setCollapsedSections] = useState<Record<WorkspaceRailTab, boolean>>({
     all: false, changes: false, sessions: false,
   });
-  const [collapsedChangeFolders, setCollapsedChangeFolders] = useState<Record<string, boolean>>({});
   const handledGitChangesRequest = useRef(0);
 
   const fileSearch = useWorkspaceFileSearch({ enabled: tab === 'all', filesVersion, rootPath });
@@ -55,11 +49,6 @@ export function useWorkspaceRightPanelController({
     handledGitChangesRequest.current = gitChangesRequest;
     setTab('changes');
   }, [gitChangesRequest]);
-  useEffect(() => {
-    setCollapsedChangeFolders({});
-  }, [thread?.id]);
-  const gitChanges = useWorkspaceGitChanges({ changesVersion, enabled: tab === 'changes', rootPath });
-  useEffect(() => { setCollapsedChangeFolders({}); }, [rootPath, tab]);
   const entryActions = useWorkspaceEntryActions({
     activeThread: thread, filesVersion, getWorkspaceEntryStatus, onOpenFile, onOpenTerminal,
     onWorkspaceEntryRenamed, onWorkspaceEntryTrashed, onWorkspaceFilesChanged, rootPath,
@@ -70,13 +59,10 @@ export function useWorkspaceRightPanelController({
   const toggleSection = (): void => {
     setCollapsedSections((current) => ({ ...current, [tab]: !current[tab] }));
   };
-  const toggleChangeFolder = (folder: string): void => {
-    setCollapsedChangeFolders((current) => ({ ...current, [folder]: !current[folder] }));
-  };
 
   return {
-    collapsedChangeFolders, entryActions, fileSearch, fileTree, gitChanges,
+    entryActions, fileSearch, fileTree,
     sectionCollapsed: collapsedSections[tab], tab,
-    toggleChangeFolder, toggleSection, selectRailDestination,
+    toggleSection, selectRailDestination,
   };
 }
