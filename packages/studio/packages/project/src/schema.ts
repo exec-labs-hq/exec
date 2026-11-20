@@ -42,7 +42,7 @@ const mediaSchema = v.pipe(
       typeof media.height === 'number' && media.height >= 1;
   }, 'Invalid project media record'),
 );
-const manifestSchema = v.object({
+const manifestSchema = v.looseObject({
   schema: v.literal(1),
   id: v.pipe(v.string(), v.regex(/^cp_[a-f0-9-]+$/)),
   title: name,
@@ -53,6 +53,7 @@ const manifestSchema = v.object({
   variables: v.object({ collections: v.array(record), variables: v.array(record) }),
   settings: record,
   media: v.array(mediaSchema),
+  timeline: v.optional(record),
 });
 export type Manifest = v.InferOutput<typeof manifestSchema>;
 

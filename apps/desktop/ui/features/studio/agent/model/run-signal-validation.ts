@@ -2,12 +2,16 @@ import type { StudioCanvasTool, StudioGenerationEvent, StudioRunActivityEvent } 
 
 const effects: Record<StudioCanvasTool, StudioRunActivityEvent['effect']> = {
   canvas_list: 'read', canvas_open: 'write', canvas_read: 'read',
-  canvas_describe: 'read', canvas_get_jsx: 'read', canvas_screenshot: 'read',
-  canvas_render_jsx: 'write', canvas_create_frame: 'write', canvas_update: 'write',
-  canvas_set_layout: 'write', canvas_set_text: 'write', canvas_set_fill: 'write',
-  canvas_structure: 'write', canvas_query: 'read', canvas_variables: 'write',
-  canvas_export_code: 'read', canvas_models: 'read',
+  canvas_describe: 'read', canvas_selection: 'read', canvas_get_jsx: 'read',
+  canvas_screenshot: 'read', canvas_render_jsx: 'write', canvas_create_frame: 'write',
+  canvas_update: 'write', canvas_set_layout: 'write', canvas_set_text: 'write',
+  canvas_set_fill: 'write', canvas_structure: 'write', canvas_query: 'read',
+  canvas_variables: 'write', canvas_export_code: 'read', canvas_models: 'read',
   canvas_generate_image: 'external', canvas_generation_status: 'read',
+  canvas_tools: 'read', canvas_tool_schema: 'read',
+  canvas_call: 'read', canvas_apply: 'write',
+  canvas_media_probe: 'read', canvas_media_frame: 'write',
+  canvas_timeline_read: 'read', canvas_timeline_edit: 'write',
 };
 const encoder = new TextEncoder();
 const identity = (value: unknown, limit = 512): value is string =>

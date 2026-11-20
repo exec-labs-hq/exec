@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { StudioGenerationEvent, StudioRunActivityEvent } from '../../../platform/tauri/studio/activity.js';
+import type { StudioCanvasTool, StudioGenerationEvent, StudioRunActivityEvent } from '../../../platform/tauri/studio/activity.js';
+import { isRunActivity } from '../agent/model/run-signal-validation.js';
 import { createCanvasRunSignals } from '../agent/model/run-signals.js';
 
 const flags = { blocked: false, settling: false, waiting: false };
@@ -108,5 +111,55 @@ describe('canvas run signals', () => {
     expect(s.activity(call({ callId: 'late' }))).toBe(false);
     expect(s.generation(gen())).toBe(false);
     expect(s.snapshot(flags).phase).toBe('starting');
+  });
+
+  it('admits run-activity for every tool in CANVAS_TOOLS including timeline, media, and discovery doors', () => {
+    const rustSource = readFileSync(
+      resolve(__dirname, '../../../../src-tauri/crates/exec-mcp-protocol/src/canvas.rs'),
+      'utf8',
+    );
+    const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
+    const rustTools = [...block.matchAll(/"(canvas_[a-z_]+)"/gu)].map((m) => m[1]);
+    expect(rustTools).toHaveLength(28);
+
+    const expectedEffects: Record<string, StudioRunActivityEvent['effect']> = {
+      canvas_selection: 'read',
+      canvas_tools: 'read',
+      canvas_tool_schema: 'read',
+      canvas_call: 'read',
+      canvas_apply: 'write',
+      canvas_media_probe: 'read',
+      canvas_media_frame: 'write',
+      canvas_timeline_read: 'read',
+      canvas_timeline_edit: 'write',
+    };
+
+    const s = fresh();
+    for (const [index, [tool, effect]] of Object.entries(expectedEffects).entries()) {
+      const event = {
+        projectId: 'cp_1',
+        runId: 'run-1',
+        callId: `door-${index}`,
+        tool: tool as StudioCanvasTool,
+        effect,
+        state: 'started' as const,
+      };
+      expect(isRunActivity(event), `${tool} (${effect})`).toBe(true);
+      expect(s.activity(event), `${tool} admitted`).toBe(true);
+    }
+
+    for (const tool of rustTools) {
+      const anyEffect = (['read', 'write', 'external'] as const).some((effect) =>
+        isRunActivity({
+          projectId: 'cp_1',
+          runId: 'run-1',
+          callId: `check-${tool}`,
+          tool,
+          effect,
+          state: 'started',
+        }),
+      );
+      expect(anyEffect, `missing ${tool} in run-signal-validation.ts`).toBe(true);
+    }
   });
 });

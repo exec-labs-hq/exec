@@ -23,6 +23,12 @@ export class UndoHistory {
 
   constructor(private readonly project: ProjectDoc, private readonly options: UndoHistoryOptions = {}) {
     this.beforeTransaction = (transaction) => {
+      if (this.project.doc.share.has('timeline')) {
+        const tl = this.project.doc.getMap('timeline')
+        for (const existing of [...this.actors.values(), ...this.runs.values()]) {
+          existing.addToScope(tl)
+        }
+      }
       const origin = transaction.origin
       if (!(origin instanceof StudioOrigin) || origin.actor.startsWith('system:') ||
         !this.acceptOrigin(origin)) return
@@ -95,7 +101,8 @@ export class UndoHistory {
     let manager: Y.UndoManager
     manager = new Y.UndoManager([
       this.project.meta, this.project.nodes, this.project.pages, this.project.variables,
-      this.project.collections, this.project.settings, this.project.generations
+      this.project.collections, this.project.settings, this.project.generations,
+      ...(this.project.doc.share.has('timeline') ? [this.project.doc.getMap('timeline')] : [])
     ], {
       trackedOrigins: new Set([StudioOrigin]),
       captureTimeout: 500,

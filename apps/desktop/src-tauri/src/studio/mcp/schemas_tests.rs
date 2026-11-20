@@ -92,11 +92,14 @@ fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
         .filter(|tool| {
             matches!(
                 tool.name.as_str(),
-                "canvas_media_probe" | "canvas_media_frame"
+                "canvas_media_probe"
+                    | "canvas_media_frame"
+                    | "canvas_timeline_read"
+                    | "canvas_timeline_edit"
             )
         })
         .collect();
-    assert_eq!(video.len(), 2);
+    assert_eq!(video.len(), 4);
     let encoded = serde_json::to_vec(&video).unwrap();
     assert!(
         encoded.len() <= 24 * 1024,

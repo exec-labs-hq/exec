@@ -16,6 +16,7 @@ export const CATEGORIES = {
   Variables: "Design variables and collections, and binding them.",
   Export: "Render a node as an image.",
   Analyze: "Lint and measure colors, typography, spacing and overlaps.",
+  timeline: "Inspect and check the project timeline.",
 } as const;
 
 export type ToolCategory = keyof typeof CATEGORIES;
@@ -39,4 +40,5 @@ export const TOOL_CATEGORIES: ReadonlyMap<string, ToolCategory> = new Map([
   ...names("Export", "export_image"),
   ...names("Analyze", `lint lint_fix analyze_colors analyze_typography analyze_spacing analyze_clusters
     analyze_overlaps design_to_tokens design_to_component_map`),
+  ...names("timeline", "timeline_verify"),
 ]);

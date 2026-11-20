@@ -13,6 +13,7 @@ import { DuplicateStage } from "../duplicate-stage";
 import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
 import { writePreview } from "../preview";
 import { forEachNodeImageHash, mediaKindOf } from "./media";
+import { copyTimelineBlobsOnDuplicate } from "./timeline";
 
 export async function duplicateProject(
   session: ProjectSession,
@@ -86,6 +87,7 @@ export async function duplicateProject(
         );
       await stage.writeMedia(file, bytes);
     }
+    await copyTimelineBlobsOnDuplicate(session, snapshot, stage);
     await writeProject(stage.dir, snapshot, {
       beforeWrite: () => stage.check(),
     });

@@ -6,6 +6,8 @@ import * as Y from 'yjs';
 import { decodeCanonical } from './canonical';
 import { hashBytes, hasConflict, MANIFEST_FILE, MAX_LOG_BYTES, MAX_MANIFEST_BYTES, readText } from './files';
 import { jsonRecord, parseManifest, requiredOrderKey, requiredString, type Manifest } from './schema';
+import { applyTimelineState } from './timeline';
+import { validate, type Timeline } from 'exec-video/model';
 
 export interface ProjectRead {
   project: ProjectDoc;
@@ -60,6 +62,18 @@ function initialize(manifest: Manifest): ProjectDoc {
         media.hash,
         new Y.Map(Object.entries(media).filter(([, value]) => value !== undefined)),
       );
+    }
+    if (manifest.timeline !== undefined) {
+      const decoded = decodeCanonical(manifest.timeline) as Timeline;
+      if (
+        !decoded?.settings ||
+        !Array.isArray(decoded.tracks) ||
+        !Array.isArray(decoded.clips) ||
+        validate(decoded).length > 0
+      ) {
+        throw new Error('Invalid project timeline');
+      }
+      applyTimelineState(project.doc, decoded);
     }
   });
   return project;

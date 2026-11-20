@@ -251,6 +251,8 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_tools" => tool_call("tool_catalog", false),
         "canvas_tool_schema" => tool_call("tool_schema", false),
         "canvas_call" | "canvas_apply" => named(arguments, page, tool == "canvas_apply")?,
+        "canvas_timeline_read" => route_timeline::timeline_read(arguments)?,
+        "canvas_timeline_edit" => route_timeline::timeline_edit(arguments)?,
         _ => return Err(errors::invalid()),
     })
 }
@@ -258,6 +260,8 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
 #[path = "route_doors.rs"]
 mod route_doors;
 use route_doors::named;
+#[path = "route_timeline.rs"]
+mod route_timeline;
 #[path = "route_variables.rs"]
 mod route_variables;
 pub(super) use route_variables::combine_variables;

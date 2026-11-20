@@ -1,0 +1,124 @@
+import {
+  isClipKindAllowedOnTrack,
+  type CaptionClip,
+  type Clip,
+  type MediaClip,
+  type MotionClip,
+  type NewClip,
+  type SourceRef,
+  type TimelineEditErrorCode,
+  type Track,
+} from "exec-video/model";
+import type { ProjectSession } from "../session";
+import { resolveDirectMediaSource, resolveNodeMediaSource, type ResolvedMediaSource } from "./timeline-validate";
+
+export class OpFailure extends Error {
+  constructor(readonly code: TimelineEditErrorCode, message: string) {
+    super(message);
+  }
+}
+
+export function failOp(code: TimelineEditErrorCode, message: string): never {
+  throw new OpFailure(code, message);
+}
+
+export function requireTrack(tracks: Track[], id: string, checkLocked = false): Track {
+  const track = tracks.find((t) => t.id === id);
+  if (!track) failOp("not_found", `Track "${id}" was not found.`);
+  if (checkLocked && track.locked) failOp("locked", `Track "${id}" is locked.`);
+  return track;
+}
+
+export function resolveOpSource(
+  session: ProjectSession,
+  src: SourceRef | { node: string },
+): ResolvedMediaSource {
+  const res =
+    "node" in src && !("hash" in src)
+      ? resolveNodeMediaSource(session, src.node)
+      : resolveDirectMediaSource(session, src as SourceRef);
+  if (!res.ok) failOp(res.code, res.message);
+  return res.value;
+}
+
+export function buildPlacedClip(
+  session: ProjectSession,
+  allocId: (requested?: string) => string,
+  track: Track,
+  startFrame: number,
+  raw: NewClip,
+): Clip {
+  if (!raw || typeof raw !== "object" || (raw as { failed?: unknown }).failed === true) {
+    failOp("invalid_op", "New clip definition is invalid.");
+  }
+  const base = {
+    id: allocId(raw.id),
+    track: track.id,
+    start: startFrame,
+    dur: raw.dur,
+    ...(raw.name !== undefined ? { name: raw.name } : {}),
+    ...(raw.pending !== undefined ? { pending: raw.pending } : {}),
+  };
+  if (raw.type === "media") {
+    let mediaKind = raw.mediaKind;
+    let resolvedSrc: SourceRef | null = null;
+    if (raw.src && typeof raw.src === "object") {
+      const resolved = resolveOpSource(session, raw.src);
+      if (mediaKind && mediaKind !== resolved.mediaKind) {
+        failOp("invalid_op", `Clip mediaKind "${mediaKind}" does not match source kind "${resolved.mediaKind}".`);
+      }
+      mediaKind = resolved.mediaKind;
+      resolvedSrc = resolved.src;
+    } else if (!raw.pending) {
+      failOp("violation", "Media clip requires src or pending generation id.");
+    }
+    const built: MediaClip = {
+      ...base,
+      type: "media",
+      mediaKind,
+      src: resolvedSrc,
+      inMs: raw.inMs ?? 0,
+      speed: raw.speed ?? 1,
+      gain: raw.gain ?? 1,
+      fadeInF: raw.fadeInF ?? 0,
+      fadeOutF: raw.fadeOutF ?? 0,
+      fit: raw.fit ?? "cover",
+      muteSource: raw.muteSource ?? false,
+      ...(raw.stillMotion !== undefined ? { stillMotion: raw.stillMotion } : {}),
+      ...(raw.transition !== undefined ? { transition: structuredClone(raw.transition) } : {}),
+    };
+    if (!isClipKindAllowedOnTrack(built, track.kind)) {
+      failOp("track_kind", `Cannot place ${built.mediaKind} clip on ${track.kind} track.`);
+    }
+    return built;
+  }
+  if (raw.type === "motion") {
+    const built: MotionClip = {
+      ...base,
+      type: "motion",
+      blockId: raw.blockId ?? null,
+      source: structuredClone(raw.source),
+      revision: raw.revision ?? 1,
+      params: structuredClone(raw.params ?? {}),
+      paramDefs: structuredClone(raw.paramDefs ?? []),
+      assets: structuredClone(raw.assets ?? {}),
+      scope: raw.scope ?? "overlay",
+    };
+    if (!isClipKindAllowedOnTrack(built, track.kind)) failOp("track_kind", "Motion clip requires a motion track.");
+    return built;
+  }
+  if (raw.type === "caption") {
+    const built: CaptionClip = {
+      ...base,
+      type: "caption",
+      words: structuredClone(raw.words ?? []),
+      style: raw.style ?? "pop",
+      position: raw.position ?? "bottom",
+      scale: raw.scale ?? 1,
+      colorToken: raw.colorToken ?? "text-primary",
+    };
+    if (!isClipKindAllowedOnTrack(built, track.kind)) failOp("track_kind", "Caption clip requires a caption track.");
+    return built;
+  }
+  failOp("invalid_op", "Unsupported clip type.");
+}

@@ -121,7 +121,10 @@ async fn execute(
         return shape(&plan, value).map_err(|error| Failure::Late(error.into()));
     }
     let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
+    super::host_timeline::require_writable_grant(plan.mutating, &opened.grant, &opened.project)?;
     let (project, authority, recheck) = (opened.project, opened.authority, opened.recheck);
+    let _timeline_write =
+        super::host_timeline::acquire_timeline_write_if_needed(tool, &project, deadline).await?;
     if let Some(run) = authority.run_id.as_deref().filter(|_| plan.mutating) {
         verify_run(&project, run, &authority)?;
     }

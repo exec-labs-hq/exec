@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        26,
-        "twenty original tools, four discovery doors, and two media tools"
+        28,
+        "twenty original tools, four discovery doors, two media tools, and two timeline tools"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(
@@ -26,7 +26,7 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     for tool in &tools {
         tool.validate().unwrap();
         let expected_timeout = match tool.name.as_str() {
-            "canvas_media_probe" => Some(15_000),
+            "canvas_media_probe" | "canvas_timeline_read" | "canvas_timeline_edit" => Some(15_000),
             "canvas_media_frame" => Some(20_000),
             _ => Some(30_000),
         };

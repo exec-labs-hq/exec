@@ -10,6 +10,7 @@ import { HostError } from "./errors";
 import { readOrderKey } from "@exec-studio/sync/tree/fields";
 import { encodeNodeForYjs } from "@exec-studio/sync/codec";
 import { validateRenderingField } from "./field-validation";
+import { validateTimelineDocument } from "./ops/timeline-validate";
 const TYPES = new Set([
   "CANVAS",
   "FRAME",
@@ -45,6 +46,7 @@ const sections = new Set([
   "media",
   "generations",
   "settings",
+  "timeline",
 ]);
 function bad(): never {
   throw new HostError("invalid_arguments", "Canvas changes are invalid.");
@@ -165,6 +167,7 @@ export function validateDocument(project: ProjectDoc) {
     project.generations,
   ])
     bounded(table);
+  validateTimelineDocument(project);
   const graph = createProjectGraph(project);
   const root = graph.getNode(graph.rootId);
   const defaultRoot = createDefaultNode(() => graph.rootId, "FRAME", {

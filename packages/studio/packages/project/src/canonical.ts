@@ -68,6 +68,18 @@ export function canonicalJSON(value: unknown, pretty = false): string {
   return JSON.stringify(normalized(value), null, pretty ? 2 : undefined);
 }
 
+export function preservedManifestFields(
+  previous: Record<string, unknown> | undefined,
+  knownKeys: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (!previous) return {};
+  const preserved: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(previous)) {
+    if (!knownKeys.has(key) && value !== undefined) preserved[key] = value;
+  }
+  return preserved;
+}
+
 export function decodeCanonical(value: unknown, depth = 0): unknown {
   if (depth > 64) throw new Error('Project values exceed the nesting limit');
   if (Array.isArray(value)) return value.map((item) => decodeCanonical(item, depth + 1));

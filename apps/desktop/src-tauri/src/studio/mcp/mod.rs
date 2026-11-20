@@ -8,6 +8,7 @@ mod discovery;
 mod errors;
 mod generation_call;
 mod host_call;
+mod host_timeline;
 mod identity;
 mod native;
 mod open_args;
@@ -42,6 +43,7 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "An invalid call names its reason and field: fix the call once, never repeat it unchanged. ",
     "If a call returns busy, another run holds that part of the canvas or the canvas is full: wait one second, then continue. ",
     "To implement a design as code in a project, read build-as-code.md in the exec-canvas-guide skill first. ",
+    "For video, motion graphics, music or export read the exec-video-guide skill first; read the timeline with canvas_timeline_read and edit it in batches with canvas_timeline_edit. ",
     "For anything else, canvas_tools lists more tools by category, canvas_tool_schema shows one tool's arguments ",
     "(a canvas_* tool by its full name, a tool behind canvas_call or canvas_apply by its short name), ",
     "canvas_call runs a listed tool that only reads and canvas_apply runs one that changes the canvas."
@@ -49,5 +51,11 @@ pub(super) const INSTRUCTIONS: &str = concat!(
 
 #[cfg(test)]
 mod guide_tests;
+#[cfg(test)]
+mod timeline_concurrency_tests;
+#[cfg(test)]
+mod timeline_tests;
+#[cfg(test)]
+mod video_guide_tests;
 
 pub(in crate::studio) mod work;

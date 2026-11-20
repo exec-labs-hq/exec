@@ -9,6 +9,7 @@ import {
 import { beginRetry, retrySource } from "./generation-retry";
 import { generationSettings } from "./generation-settings";
 import { generationStatus, progressGeneration } from "./generation-state";
+import { failPendingTimelineClips, settlePendingTimelineClips } from "./timeline";
 
 /**
  * The generation.* operation branch moved out of runtime.ts (297 lines) unchanged,
@@ -58,22 +59,29 @@ export function dispatchGeneration(
       origin,
     );
   }
-  if (op === "generation.complete")
-    return completeGeneration(
+  if (op === "generation.complete") {
+    const outputs = args.outputs as Parameters<typeof completeGeneration>[2];
+    const done = completeGeneration(
       session,
       args.generationId as string,
-      args.outputs as Parameters<typeof completeGeneration>[2],
+      outputs,
       args.costUsd as string | undefined,
       args.partial as true | undefined,
     );
-  if (op === "generation.fail")
-    return failGeneration(
+    settlePendingTimelineClips(session, args.generationId as string, outputs[0], done.nodeIds[0]);
+    return done;
+  }
+  if (op === "generation.fail") {
+    const failed = failGeneration(
       session,
       args.generationId as string,
       args.code as string,
       args.message as string,
       args.costUsd as string | undefined,
     );
+    failPendingTimelineClips(session, args.generationId as string);
+    return failed;
+  }
   if (op === "generation.progress")
     return progressGeneration(
       session,

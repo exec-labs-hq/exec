@@ -33,6 +33,7 @@ For several screens, render every skeleton first (use `x` to place them, with 80
 Read `jsx-cheatsheet.md` before your first `canvas_render_jsx`.
 Read `design-recipes.md` for a website, a mobile flow or a slide deck.
 Read `build-as-code.md` when the person asks you to implement a design in their project.
+For video, motion graphics, music or export read exec-video-guide.
 
 ## Exact calls
 

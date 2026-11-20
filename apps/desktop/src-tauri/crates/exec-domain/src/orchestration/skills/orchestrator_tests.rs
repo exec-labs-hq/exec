@@ -117,7 +117,7 @@ fn rust_sources(dir: &Path, out: &mut String) {
 
 #[test]
 fn swarm_orchestrator_skill_files_snapshot() {
-    assert_eq!(skills().len(), 9);
+    assert_eq!(skills().len(), 10);
     let declared: Vec<&str> = files().iter().map(|f| f.path).collect();
     assert_eq!(declared, FILE_NAMES);
     for f in files() {

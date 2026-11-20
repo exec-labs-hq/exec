@@ -1,0 +1,14 @@
+//! Immutable documents that teach an agent to make and edit videos on an Exec Canvas.
+
+use super::catalog::SkillFile;
+
+pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
+    SkillFile {
+        path: "SKILL.md",
+        contents: include_str!("video_guide/SKILL.md"),
+    },
+    SkillFile {
+        path: "timeline.md",
+        contents: include_str!("video_guide/timeline.md"),
+    },
+];

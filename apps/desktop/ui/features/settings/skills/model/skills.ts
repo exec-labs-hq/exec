@@ -8,6 +8,7 @@ export const BUILTIN_SKILLS = [
   { name: 'exec-memory-guide', label: 'Memory guide', description: 'Retrieve and remember checked notes in this checkout and personal memory.' },
   { name: 'exec-artifacts-guide', label: 'Artifacts guide', description: 'Explain or visualize something with an Exec Artifact and check it before handing it over.' },
   { name: 'exec-canvas-guide', label: 'Canvas guide', description: 'Design and edit an Exec Canvas with the canvas tools, and discover the rest of them.' },
+  { name: 'exec-video-guide', label: 'Video guide', description: 'Make videos on an Exec Canvas: cut clips and images, generate music and voice, write motion graphics, cut a timeline, check it and export.' },
   { name: 'exec-computer-use', label: 'Computer Use', description: 'Operate macOS desktop GUI applications with edge-to-edge mirror view.' },
 ] as const;
 

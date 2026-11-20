@@ -71,6 +71,7 @@ fn make_project(
         saved_hashes: Mutex::new(HashMap::new()),
         media: Mutex::new(media_map),
         active_generations: AtomicUsize::new(0),
+        timeline_write: Arc::new(tokio::sync::Semaphore::new(1)),
         runs: Mutex::new(HashMap::new()),
         touched: Mutex::new(Instant::now()),
         watcher: Mutex::new(None),

@@ -16,6 +16,7 @@ import {
 import { HostError } from "./errors";
 import { fontSet } from "./font-schema";
 import { mediaRegisterArgs } from "./media-schema";
+import { timelineProtocolArgs } from "./ops/timeline";
 import { figBase64, syncBase64 } from "./protocol-base64";
 import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 const object = v.record(v.string(), v.unknown());
@@ -235,6 +236,7 @@ const args = {
   }),
   "import.fig": v.strictObject({ ...base, fig: figBase64 }),
   "fonts.set": fontSet,
+  ...timelineProtocolArgs,
 } as const;
 export type Op = keyof typeof args;
 export function parseArgs(op: string, value: unknown): Record<string, unknown> {

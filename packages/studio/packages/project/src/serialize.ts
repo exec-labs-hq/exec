@@ -2,10 +2,15 @@ import { type SceneNode } from '@exec-studio/scene-graph';
 import { type ProjectDoc } from '@exec-studio/sync';
 import { LayerTree } from '@exec-studio/sync/layer-tree';
 import { readOrderKey, readRoot, readParentEntries, readPage } from '@exec-studio/sync/tree/fields';
-import { canonicalJSON, nonDefaultFields } from './canonical';
+import { canonicalJSON, nonDefaultFields, preservedManifestFields } from './canonical';
 import { parseManifest, type Manifest } from './schema';
 import { pageFilename } from './page-files';
 import { MANIFEST_FILE } from './files';
+import { hasTimeline, readTimeline, TIMELINE_ROOT_KEY } from './timeline';
+
+const KNOWN_MANIFEST_KEYS = new Set([
+  'schema', 'id', 'title', 'createdAt', 'engine', 'root', 'pages', 'variables', 'settings', 'media', 'timeline',
+]);
 
 type NodeHeader = Pick<SceneNode, 'id' | 'type' | 'name' | 'source'>;
 
@@ -46,11 +51,21 @@ export function serializeProject(project: ProjectDoc, old: Manifest | undefined,
     const file = conflicts.has(id) && prior ? prior.file : pageFilename(index, id, page.name, old, occupied);
     return { id, name: page.name, file };
   });
-  const manifest = { schema: 1, id: project.meta.get('id'), title: project.meta.get('title'),
+  const timelineValue = hasTimeline(project.doc)
+    ? readTimeline(project.doc)
+    : !project.doc.share.has(TIMELINE_ROOT_KEY) && old?.timeline !== undefined
+      ? old.timeline
+      : undefined;
+  const manifest = {
+    ...preservedManifestFields(old as Record<string, unknown> | undefined, KNOWN_MANIFEST_KEYS),
+    schema: 1, id: project.meta.get('id'), title: project.meta.get('title'),
     createdAt: project.meta.get('createdAt'), engine: 'exec-studio@1', root, pages,
     variables: { collections: sortedRecords(project.collections), variables: sortedRecords(project.variables) },
-    settings: project.settings.toJSON(), media: [...project.media.values()].map((value) => value.toJSON())
-      .sort((a, b) => String(a.hash) < String(b.hash) ? -1 : String(a.hash) > String(b.hash) ? 1 : 0) };
+    settings: project.settings.toJSON(),
+    media: [...project.media.values()].map((value) => value.toJSON())
+      .sort((a, b) => String(a.hash) < String(b.hash) ? -1 : String(a.hash) > String(b.hash) ? 1 : 0),
+    ...(timelineValue !== undefined ? { timeline: timelineValue } : {}),
+  };
   const text = canonicalJSON(manifest, true) + '\n';
   parseManifest(text);
   const files = new Map<string, string>();

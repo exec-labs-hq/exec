@@ -16,3 +16,15 @@ export {
   type MediaKind,
 } from './media';
 export { GENERATIONS_DIR, mergeGenerations, PENDING_FILE, readGenerations, writeGenerations } from './generations';
+export {
+  DEFAULT_TIMELINE_SETTINGS,
+  TIMELINE_ROOT_KEY,
+  applyTimelineState,
+  ensureTimeline,
+  ensureTimelineRoot,
+  hasTimeline,
+  readTimeline,
+  timelineReferencedHashes,
+  timelineReferencedSources,
+  writeOps,
+} from './timeline';

@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { readProject } from "@exec-studio/project";
+import { applyTimelineState, hasTimeline, readProject, readTimeline, TIMELINE_ROOT_KEY } from "@exec-studio/project";
 import { createOrigin, transact } from "@exec-studio/sync";
 import type { ProjectSession } from "../session";
 import { validateDocument } from "../document-validation";
@@ -45,6 +45,11 @@ async function loadFromDisk(session: ProjectSession) {
           copyMap(session.project[key], loaded.project[key]);
         session.project.pages.delete(0, session.project.pages.length);
         session.project.pages.insert(0, loaded.project.pages.toArray());
+        if (hasTimeline(loaded.project.doc)) {
+          applyTimelineState(session.project.doc, readTimeline(loaded.project.doc));
+        } else if (session.project.doc.share.has(TIMELINE_ROOT_KEY)) {
+          session.project.doc.getMap(TIMELINE_ROOT_KEY).clear();
+        }
       },
     );
     session.fileHashes = loaded.fileHashes;

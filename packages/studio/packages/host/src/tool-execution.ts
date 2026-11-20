@@ -20,6 +20,7 @@ import { HostError } from "./errors";
 import type { ProjectSession } from "./session";
 import { admitCandidate } from "./admission";
 import { mediaPathsFor } from "./ops/media-path";
+import { executeTimelineTool, isTimelineToolName } from "./ops/timeline";
 import { renderCandidate } from "./render";
 import { trackCandidate } from "./run-changes";
 /** The agent-facing reason a call was invalid: a closed reason and a short field path, never raw text. */
@@ -76,6 +77,13 @@ export async function executeTools(
   const run = runId ? session.runs.get(runId) : undefined;
   if (runId && (!run || run.actor !== actor || run.phase !== "running"))
     throw new HostError("busy", "This canvas run is not active.");
+  if (calls.every((call) => isTimelineToolName(call.tool))) {
+    const out: unknown[] = [];
+    for (const call of calls) {
+      out.push(await executeTimelineTool(session, call.tool, call.args, actor, runId, expect));
+    }
+    return out;
+  }
   const prepared = calls.map((call) => {
     try {
       const tool = getCuratedTool(call.tool);

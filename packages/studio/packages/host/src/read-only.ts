@@ -4,7 +4,7 @@ import type { ProjectSession } from './session';
 const READS = new Set([
   'project.close', 'sync.stateVector', 'viewport.report', 'selection.report', 'selection.read',
   'files.changed', 'media.missing', 'clipboard.copy', 'screenshot', 'export.png', 'export.code',
-  'export.fig', 'preview.render',
+  'export.fig', 'preview.render', 'timeline.read', 'timeline.plan', 'timeline.verify',
 ]);
 
 /** The Host enforces the captured native grant even when an internal command bypasses UI controls. */

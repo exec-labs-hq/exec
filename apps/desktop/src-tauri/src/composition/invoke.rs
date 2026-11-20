@@ -145,6 +145,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::studio::commands::studio_run_undo,
             crate::studio::commands::studio_selection_report,
             crate::studio::commands::studio_sync_push,
+            crate::studio::video::commands::studio_timeline_edit,
             crate::studio::commands::studio_undo,
             crate::studio::commands::studio_viewport_report,
             crate::artifacts::commands::artifact_project_create,

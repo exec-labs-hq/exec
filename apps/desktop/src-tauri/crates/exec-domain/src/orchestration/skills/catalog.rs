@@ -20,7 +20,7 @@ pub struct Skill {
     pub files: &'static [SkillFile],
 }
 
-pub fn skills() -> [Skill; 9] {
+pub fn skills() -> [Skill; 10] {
     [
         Skill {
             name: "exec-reviewer-guide",
@@ -45,6 +45,10 @@ pub fn skills() -> [Skill; 9] {
         Skill {
             name: "exec-canvas-guide",
             files: super::canvas_guide::CANVAS_GUIDE_FILES,
+        },
+        Skill {
+            name: "exec-video-guide",
+            files: super::video_guide::VIDEO_GUIDE_FILES,
         },
         Skill {
             name: "exec-artifacts-guide",

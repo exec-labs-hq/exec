@@ -34,6 +34,7 @@ pub(crate) struct Project {
     pub(crate) saved_hashes: Mutex<HashMap<String, String>>,
     pub(crate) media: Mutex<HashMap<String, super::manifest::Media>>,
     pub(crate) active_generations: AtomicUsize,
+    pub(crate) timeline_write: Arc<tokio::sync::Semaphore>,
     pub(crate) runs: Mutex<HashMap<String, RunBinding>>,
     pub(crate) touched: Mutex<Instant>,
     pub(crate) watcher: Mutex<Option<super::watcher::ProjectWatcher>>,
@@ -208,6 +209,7 @@ impl Project {
                 .lock()
                 .is_ok_and(|runs| !runs.values().any(RunBinding::blocks_replacement))
             && self.active_generations.load(Ordering::Acquire) == 0
+            && self.timeline_write.available_permits() == 1
     }
 }
 

@@ -1,8 +1,8 @@
-//! Tool descriptors for video/media MCP tools (`Kind::Video`), kept under 24 KB total JSON.
+//! Tool descriptors for video, media, and timeline MCP tools, kept under 24 KB total JSON.
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
-use super::schema_fields::{id, object};
+use super::schema_fields::{array, choices, id, integer, name, number, object, string};
 
 pub(super) fn descriptors() -> Vec<ToolDescriptor> {
     vec![
@@ -34,7 +34,90 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             Effect::Write,
             20_000,
         ),
+        video_entry(
+            "canvas_timeline_read",
+            "Read the canvas timeline settings, tracks, clips, duration in frames, and pending clips.",
+            object(
+                json!({
+                    "canvas": id(),
+                    "include": include_sections(),
+                    "from_f": {"type": "integer", "minimum": 0},
+                    "to_f": {"type": "integer", "minimum": 0},
+                    "limit": integer(1, 400)
+                }),
+                &["canvas"],
+            ),
+            Effect::Read,
+            15_000,
+        ),
+        video_entry(
+            "canvas_timeline_edit",
+            "Apply an atomic batch of 1 to 64 timeline operations as one undoable step.",
+            object(
+                json!({
+                    "canvas": id(),
+                    "ops": array(timeline_op(), 1, Some(64)),
+                    "run_id": id()
+                }),
+                &["canvas", "ops"],
+            ),
+            Effect::Write,
+            15_000,
+        ),
     ]
+}
+
+fn include_sections() -> Value {
+    let mut schema = array(choices(&["settings", "tracks", "clips"]), 1, Some(3));
+    schema["uniqueItems"] = json!(true);
+    schema
+}
+
+fn timeline_op() -> Value {
+    object(
+        json!({
+            "op": choices(&[
+                "track_add",
+                "track_set",
+                "track_move",
+                "track_remove",
+                "settings",
+                "place",
+                "move",
+                "trim",
+                "split",
+                "remove",
+                "duplicate",
+                "set",
+                "replace_source"
+            ]),
+            "id": string(64, true),
+            "kind": choices(&["video", "overlay", "motion", "music", "voice", "sfx", "caption"]),
+            "name": name(),
+            "at": {"type": "integer", "minimum": 0},
+            "to": {"type": "integer", "minimum": 0},
+            "muted": {"type": "boolean"},
+            "locked": {"type": "boolean"},
+            "gainDb": number(Some(-60.0), Some(12.0)),
+            "width": integer(240, 3840),
+            "height": integer(240, 3840),
+            "fps": {"type": "integer", "enum": [24, 25, 30, 60]},
+            "track": string(64, true),
+            "start": {
+                "anyOf": [
+                    {"type": "integer", "minimum": 0},
+                    {"type": "string", "enum": ["end"]}
+                ]
+            },
+            "edge": choices(&["start", "end"]),
+            "ripple": {"type": "boolean"},
+            "keepTrim": {"type": "boolean"},
+            "clip": {"type": "object"},
+            "patch": {"type": "object"},
+            "src": {"type": "object"}
+        }),
+        &["op"],
+    )
 }
 
 fn video_entry(

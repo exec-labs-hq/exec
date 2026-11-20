@@ -128,3 +128,45 @@ fn retained_call_gate_admits_canvas_media_probe_and_canvas_media_frame() {
         assert_eq!(out["thread_id"], "thread-1");
     }
 }
+
+#[test]
+fn retained_call_gate_admits_timeline_tools_and_refuses_wrong_project_or_foreign_worktree() {
+    let lab = lab();
+    let _read = lab.hold(
+        "tl-read",
+        "canvas_timeline_read",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test"}),
+    );
+    let _edit = lab.hold(
+        "tl-edit",
+        "canvas_timeline_edit",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "ops": [{"op": "track_add", "kind": "video"}]}),
+    );
+    for call_id in ["tl-read", "tl-edit"] {
+        let out = lab
+            .authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.worktree}),
+            )
+            .expect("retained timeline tool call must be admitted");
+        assert_eq!(out["thread_id"], "thread-1");
+        assert!(
+            lab.authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_other", "worktree": lab.worktree}),
+            )
+            .is_err(),
+            "wrong project id must be refused"
+        );
+        assert!(
+            lab.authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.foreign}),
+            )
+            .is_err(),
+            "foreign worktree must be refused"
+        );
+    }
+}

@@ -1,0 +1,207 @@
+import * as v from "valibot";
+import { applyTimelineState, ensureTimelineRoot, readTimeline } from "@exec-studio/project";
+import { createOrigin, transact, type Origin } from "@exec-studio/sync";
+import { timelineDurationFrames, type TimelineEditOutcome } from "exec-video/model";
+import { HostError } from "../errors";
+import { actor as actorSchema, finite, id } from "../schema";
+import type { ProjectSession } from "../session";
+import { prepareTimelineBatch } from "./timeline-ops";
+import { planTimelineOp } from "./timeline-plan";
+import { verifyTimelineOp } from "./timeline-verify";
+
+export {
+  copyTimelineBlobsOnDuplicate,
+  failPendingTimelineClips,
+  settlePendingTimelineClips,
+} from "./timeline-pending";
+
+const frameInt = v.pipe(finite, v.integer(), v.minValue(0));
+const includeSection = v.picklist(["settings", "tracks", "clips"]);
+
+export const timelineProtocolArgs = {
+  "timeline.read": v.strictObject({
+    projectId: id,
+    include: v.optional(v.pipe(v.array(includeSection), v.maxLength(3))),
+    fromF: v.optional(frameInt),
+    toF: v.optional(frameInt),
+    limit: v.optional(v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(2000))),
+  }),
+  "timeline.edit": v.strictObject({
+    projectId: id,
+    ops: v.pipe(v.array(v.record(v.string(), v.unknown())), v.maxLength(1024)),
+    actor: actorSchema,
+    runId: v.optional(id),
+    clientId: v.optional(id),
+  }),
+  "timeline.plan": v.strictObject({ projectId: id }),
+  "timeline.verify": v.strictObject({ projectId: id }),
+} as const;
+
+const mcpReadSchema = v.strictObject({
+  include: v.optional(v.pipe(v.array(includeSection), v.maxLength(3))),
+  from_f: v.optional(frameInt),
+  to_f: v.optional(frameInt),
+  limit: v.optional(v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(400))),
+});
+
+const mcpEditSchema = v.strictObject({
+  ops: v.pipe(v.array(v.record(v.string(), v.unknown())), v.minLength(1), v.maxLength(1024)),
+});
+
+export function readTimelineOp(
+  session: ProjectSession,
+  args: {
+    include?: Array<"settings" | "tracks" | "clips">;
+    fromF?: number;
+    toF?: number;
+    limit?: number;
+  },
+) {
+  const timeline = readTimeline(session.project.doc);
+  const durationF = timelineDurationFrames(timeline.clips);
+  const pending = timeline.clips
+    .filter((c) => typeof c.pending === "string" && c.pending.length > 0)
+    .map((c) => ({ clip: c.id, generation: c.pending! }));
+  const includeSet = new Set(args.include ?? ["settings", "tracks", "clips"]);
+
+  let clips = timeline.clips;
+  if (args.fromF !== undefined || args.toF !== undefined) {
+    const from = args.fromF ?? 0;
+    const to = args.toF ?? Infinity;
+    clips = clips.filter((c) =>
+      from === to ? c.start <= from && c.start + c.dur > from : c.start + c.dur > from && c.start < to,
+    );
+  }
+  let truncated: true | undefined;
+  if (args.limit !== undefined && clips.length > args.limit) {
+    clips = clips.slice(0, args.limit);
+    truncated = true;
+  }
+  return {
+    ...(includeSet.has("settings") ? { settings: timeline.settings } : {}),
+    ...(includeSet.has("tracks") ? { tracks: timeline.tracks } : {}),
+    ...(includeSet.has("clips") ? { clips } : {}),
+    durationF,
+    pending,
+    ...(truncated ? { truncated: true } : {}),
+  };
+}
+
+export function editTimelineOp(
+  session: ProjectSession,
+  args: {
+    ops: readonly unknown[];
+    actor: string;
+    runId?: string;
+    clientId?: string;
+  },
+): TimelineEditOutcome {
+  let origin: Origin;
+  if (args.actor.startsWith("person:")) {
+    if (!args.clientId || args.runId) {
+      throw new HostError("invalid_arguments", "Timeline actor is invalid.");
+    }
+    const person = session.person(args.clientId, args.actor);
+    origin = createOrigin({ actor: person.actor, clientId: person.clientId, label: "Edit timeline" });
+  } else if (args.actor.startsWith("agent:")) {
+    if (args.clientId) {
+      throw new HostError("invalid_arguments", "Timeline actor is invalid.");
+    }
+    if (args.runId) {
+      const run = session.runs.get(args.runId);
+      if (!run || run.actor !== args.actor || run.phase !== "running") {
+        throw new HostError("busy", "This canvas run is not active.");
+      }
+    }
+    origin = createOrigin({ actor: args.actor, runId: args.runId, label: "Edit timeline" });
+  } else {
+    throw new HostError("invalid_arguments", "Timeline actor is invalid.");
+  }
+
+  const prepared = prepareTimelineBatch(session, args.ops);
+  if (!prepared.ok) return { error: prepared.error };
+
+  ensureTimelineRoot(session.project.doc);
+  const commit = () =>
+    transact(session.project, origin, () => {
+      applyTimelineState(session.project.doc, prepared.timeline);
+    });
+
+  if (args.clientId) {
+    session.personHistory.boundary(args.clientId, commit);
+  } else {
+    const manager = session.history.forActor(args.actor, { runId: args.runId });
+    manager.stopCapturing();
+    try {
+      commit();
+    } finally {
+      manager.stopCapturing();
+    }
+  }
+  return {
+    applied: args.ops.length,
+    created: prepared.created,
+    changed: prepared.changed,
+    durationF: prepared.durationF,
+    warnings: prepared.warnings,
+  };
+}
+
+export function isTimelineToolName(name: string): boolean {
+  return name === "canvas_timeline_read" || name === "canvas_timeline_edit" || name === "timeline_verify";
+}
+
+export async function executeTimelineTool(
+  session: ProjectSession,
+  name: string,
+  rawArgs: Record<string, unknown>,
+  actor: string,
+  runId?: string,
+  expectDoor?: "read" | "write",
+): Promise<unknown> {
+  const mutates = name === "canvas_timeline_edit";
+  if (expectDoor !== undefined && mutates !== (expectDoor === "write")) {
+    throw new HostError(
+      "invalid_arguments",
+      expectDoor === "write"
+        ? "This tool only reads. Use canvas_call."
+        : "This tool changes the canvas. Use canvas_apply.",
+    );
+  }
+  if (name === "timeline_verify") {
+    if (Object.keys(rawArgs).length > 0) {
+      throw new HostError("invalid_arguments", "Canvas tool arguments are invalid. Use canvas_tool_schema to see them.");
+    }
+    return verifyTimelineOp(session);
+  }
+  if (name === "canvas_timeline_read") {
+    const parsed = v.safeParse(mcpReadSchema, rawArgs);
+    if (!parsed.success) throw new HostError("invalid_arguments", "Canvas tool arguments are invalid.");
+    const res = readTimelineOp(session, {
+      include: parsed.output.include,
+      fromF: parsed.output.from_f,
+      toF: parsed.output.to_f,
+      limit: parsed.output.limit ?? 400,
+    });
+    const { durationF, ...rest } = res;
+    return { ...rest, duration_f: durationF };
+  }
+  const parsed = v.safeParse(mcpEditSchema, rawArgs);
+  if (!parsed.success) throw new HostError("invalid_arguments", "Canvas tool arguments are invalid.");
+  const outcome = editTimelineOp(session, { ops: parsed.output.ops, actor, runId });
+  if ("error" in outcome) return outcome;
+  const { durationF, ...rest } = outcome;
+  return { ...rest, duration_f: durationF };
+}
+
+export async function dispatchTimeline(
+  session: ProjectSession,
+  op: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  if (op === "timeline.read") return readTimelineOp(session, args as Parameters<typeof readTimelineOp>[1]);
+  if (op === "timeline.edit") return editTimelineOp(session, args as unknown as Parameters<typeof editTimelineOp>[1]);
+  if (op === "timeline.plan") return planTimelineOp(session);
+  if (op === "timeline.verify") return verifyTimelineOp(session);
+  throw new HostError("invalid_arguments", "Unknown canvas operation.");
+}

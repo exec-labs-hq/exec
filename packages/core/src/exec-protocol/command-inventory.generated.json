@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 423,
+  "command_count": 424,
   "core_command_count": 255,
-  "shell_command_count": 168,
+  "shell_command_count": 169,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2340,6 +2340,12 @@
     },
     {
       "name": "studio_sync_push",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_timeline_edit",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
