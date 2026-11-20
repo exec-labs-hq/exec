@@ -197,6 +197,7 @@ export function computeVisualBounds(
     width: number
     height: number
     rotation?: number
+    type?: string
     strokes?: Stroke[]
     strokeCap?: StrokeCap
     vectorNetwork?: VectorNetwork | null
@@ -208,7 +209,10 @@ export function computeVisualBounds(
 
   for (const n of nodes) {
     const abs = getAbsolutePosition(n.id)
-    const bbox = rotatedBBox(abs.x, abs.y, n.width, n.height, n.rotation ?? 0)
+    const rotation = n.rotation ?? 0
+    const pivot = n.type === 'LINE' ? rotatePoint(n.width / 2, n.height / 2, 0, 0, degToRad(rotation)) : null
+    const bbox = rotatedBBox(abs.x + (pivot ? pivot.x - n.width / 2 : 0),
+      abs.y + (pivot ? pivot.y - n.height / 2 : 0), n.width, n.height, rotation)
     const stroke = strokeOverflow(n.strokes, n.strokeCap, n.vectorNetwork)
     const effects = effectOverflow(n.effects)
     includePoint(bounds, bbox.left - stroke - effects.left, bbox.top - stroke - effects.top)
@@ -330,10 +334,17 @@ function transformedLocalBounds(node: VisualBoundsNode, local: Rect, abs: Vector
 
 export function nodeVisualBounds(
   node: VisualBoundsNode,
-  getAbsolutePosition: (id: string) => Vector
+  getAbsolutePosition: (id: string) => Vector,
+  world?: Rect
 ): VisualBounds {
   const abs = getAbsolutePosition(node.id)
-  const base = computeVisualBounds([node], getAbsolutePosition)
+  const overflow = strokeOverflow(node.strokes, node.strokeCap, node.vectorNetwork)
+  const effects = effectOverflow(node.effects)
+  const base = world ? {
+    x: world.x - overflow - effects.left, y: world.y - overflow - effects.top,
+    width: world.width + 2 * overflow + effects.left + effects.right,
+    height: world.height + 2 * overflow + effects.top + effects.bottom
+  } : computeVisualBounds([node], getAbsolutePosition)
   let bounds: VisualBounds = {
     minX: base.x,
     minY: base.y,
@@ -366,24 +377,26 @@ function collectDescendantVisualBounds(
   nodeId: string,
   getNode: (id: string) => VisualBoundsNode | undefined,
   getAbsolutePosition: (id: string) => Vector,
+  getWorldBounds: ((id: string) => Rect | undefined) | undefined,
   clip: VisualBounds | null = null
 ): VisualBounds | null {
   const node = getNode(nodeId)
   if (!node?.visible) return null
 
-  const own = nodeVisualBounds(node, getAbsolutePosition)
+  const world = getWorldBounds?.(node.id)
+  const own = nodeVisualBounds(node, getAbsolutePosition, world)
   let bounds = clip ? intersectVisualBounds(own, clip) : own
 
   const isClippableContainer =
     node.type === 'FRAME' || node.type === 'COMPONENT' || node.type === 'INSTANCE'
   let childClip = clip
   if (isClippableContainer && node.clipsContent) {
-    const abs = getAbsolutePosition(node.id)
+    const box = world ?? { ...getAbsolutePosition(node.id), width: node.width, height: node.height }
     const nodeClip = {
-      minX: abs.x,
-      minY: abs.y,
-      maxX: abs.x + node.width,
-      maxY: abs.y + node.height
+      minX: box.x,
+      minY: box.y,
+      maxX: box.x + box.width,
+      maxY: box.y + box.height
     }
     childClip = childClip ? intersectVisualBounds(childClip, nodeClip) : nodeClip
     if (!childClip) return bounds
@@ -392,7 +405,7 @@ function collectDescendantVisualBounds(
   for (const childId of node.childIds ?? []) {
     bounds = unionVisualBounds(
       bounds,
-      collectDescendantVisualBounds(childId, getNode, getAbsolutePosition, childClip)
+      collectDescendantVisualBounds(childId, getNode, getAbsolutePosition, getWorldBounds, childClip)
     )
   }
 
@@ -400,131 +413,19 @@ function collectDescendantVisualBounds(
 }
 
 export function computeDescendantVisualBounds(
-  nodeIds: string[],
+  nodeIds: readonly string[],
   getNode: (id: string) => VisualBoundsNode | undefined,
-  getAbsolutePosition: (id: string) => Vector
+  getAbsolutePosition: (id: string) => Vector,
+  getWorldBounds?: (id: string) => Rect | undefined
 ): VisualBounds | null {
   let bounds: VisualBounds | null = null
   for (const nodeId of nodeIds) {
     bounds = unionVisualBounds(
       bounds,
-      collectDescendantVisualBounds(nodeId, getNode, getAbsolutePosition)
+      collectDescendantVisualBounds(nodeId, getNode, getAbsolutePosition, getWorldBounds)
     )
   }
   return bounds
 }
 
-// ── Rotated-rectangle clipping ──
-
-function crossProduct(a: Vector, b: Vector, p: Vector): number {
-  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
-}
-
-function lineSegmentIntersect(p1: Vector, p2: Vector, p3: Vector, p4: Vector): Vector {
-  const dx1 = p2.x - p1.x
-  const dy1 = p2.y - p1.y
-  const dx2 = p4.x - p3.x
-  const dy2 = p4.y - p3.y
-  const denom = dx1 * dy2 - dy1 * dx2
-  if (denom === 0) return p1
-  const t = ((p3.x - p1.x) * dy2 - (p3.y - p1.y) * dx2) / denom
-  return { x: p1.x + t * dx1, y: p1.y + t * dy1 }
-}
-
-function clipHalfPlane(polygon: Vector[], a: Vector, b: Vector, wantPositive: boolean): Vector[] {
-  const output: Vector[] = []
-  const isInside = (p: Vector): boolean => {
-    const cross = crossProduct(a, b, p)
-    return wantPositive ? cross >= 0 : cross <= 0
-  }
-  for (let i = 0; i < polygon.length; i++) {
-    const curr = polygon[i]
-    const prev = polygon[i === 0 ? polygon.length - 1 : i - 1]
-    const currInside = isInside(curr)
-    const prevInside = isInside(prev)
-    if (currInside) {
-      if (!prevInside) output.push(lineSegmentIntersect(prev, curr, a, b))
-      output.push(curr)
-    } else if (prevInside) {
-      output.push(lineSegmentIntersect(prev, curr, a, b))
-    }
-  }
-  return output
-}
-
-/**
- * Clip a subject polygon against a convex polygon (e.g. the 4 canvas-space
- * corners of a rotated clipping ancestor).
- *
- * Uses Sutherland–Hodgman polygon clipping with centroid-based interior
- * detection, making it robust to either winding order of the clip polygon.
- * Returns the clipped polygon, or null if the subject is fully outside the
- * clip polygon. When `clipCorners` has fewer than 3 points the subject is
- * returned unchanged (no clipping).
- *
- * Preserving the polygon (rather than collapsing to an AABB) lets callers
- * chain multiple clips without reintroducing corners removed by an inner clip.
- */
-export function clipPolygon(subject: Vector[], clipCorners: Vector[]): Vector[] | null {
-  if (clipCorners.length < 3) return subject
-
-  let cx = 0
-  let cy = 0
-  for (const c of clipCorners) {
-    cx += c.x
-    cy += c.y
-  }
-  cx /= clipCorners.length
-  cy /= clipCorners.length
-
-  let polygon: Vector[] = subject
-
-  for (let i = 0; i < clipCorners.length; i++) {
-    if (polygon.length === 0) return null
-    const a = clipCorners[i]
-    const b = clipCorners[(i + 1) % clipCorners.length]
-    const centroidCross = crossProduct(a, b, { x: cx, y: cy })
-    polygon = clipHalfPlane(polygon, a, b, centroidCross >= 0)
-  }
-
-  return polygon.length === 0 ? null : polygon
-}
-
-/**
- * Clip an axis-aligned VisualBounds rectangle against a convex polygon
- * (e.g. the 4 canvas-space corners of a rotated clipping ancestor).
- *
- * Returns the AABB of the intersection, or null if the bounds are fully
- * outside the clip polygon. Delegates to {@link clipPolygon}.
- *
- * For a non-rotated clip (axis-aligned corners) the result is identical
- * to `intersectVisualBounds`.
- */
-export function clipBoundsToPolygon(
-  bounds: VisualBounds,
-  clipCorners: Vector[]
-): VisualBounds | null {
-  if (clipCorners.length < 3) return bounds
-
-  const subject: Vector[] = [
-    { x: bounds.minX, y: bounds.minY },
-    { x: bounds.maxX, y: bounds.minY },
-    { x: bounds.maxX, y: bounds.maxY },
-    { x: bounds.minX, y: bounds.maxY }
-  ]
-
-  const polygon = clipPolygon(subject, clipCorners)
-  if (!polygon) return null
-
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const p of polygon) {
-    if (p.x < minX) minX = p.x
-    if (p.y < minY) minY = p.y
-    if (p.x > maxX) maxX = p.x
-    if (p.y > maxY) maxY = p.y
-  }
-  return minX < maxX && minY < maxY ? { minX, minY, maxX, maxY } : null
-}
+export { clipBoundsToPolygon, clipPolygon } from './polygon-clip'

@@ -45,6 +45,43 @@ pub struct BrowserTabAdmission {
     pub agent_owned: bool,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskBrowserCreated {
+    pub thread_id: String,
+    pub resource_id: String,
+    pub tab: BrowserTabAdmission,
+}
+
+/// Reserve a blank person tab in its own Task. No page or saved receipt exists yet.
+pub(crate) fn create(
+    state: &BrowserState,
+    task: &TaskBrowserPages,
+    fence: Option<AccountFence>,
+) -> Result<TaskBrowserCreated, PageUnavailable> {
+    if !task.writable {
+        return Err(PageUnavailable);
+    }
+    let label = format!("browser-{}", Uuid::new_v4());
+    let mut tab = tab_for(&label, "", false);
+    tab.title = "New tab".to_owned();
+    let owner = PersonalOwner {
+        user_id: task.user_id.clone(),
+        thread_id: task.thread_id.clone(),
+        task_id: task.task_id.clone(),
+        source_conversation_id: task.task_id.clone(),
+        run_id: None,
+        worker_id: None,
+        generation: None,
+    };
+    state.admit_person_page(&label, &tab.id, owner, fence, true)?;
+    Ok(TaskBrowserCreated {
+        thread_id: task.thread_id.clone(),
+        resource_id: tab.id.clone(),
+        tab,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TaskBrowserOpen {
@@ -180,7 +217,7 @@ pub(crate) fn open(
         worker_id: saved.owner.worker_id.clone(),
         generation: saved.owner.generation,
     };
-    state.admit_person_page(&label, resource_id, history, fence)?;
+    state.admit_person_page(&label, resource_id, history, fence, false)?;
     Ok(opened_saved(saved, &label))
 }
 

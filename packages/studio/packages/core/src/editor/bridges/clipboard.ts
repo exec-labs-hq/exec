@@ -12,6 +12,7 @@ export function createClipboardBridge(clipboard: ClipboardActions, selection: Se
     pasteSnapshot: clipboard.pasteSnapshot,
     pasteFromHTML: clipboard.pasteFromHTML,
     deleteSelected: clipboard.deleteSelected,
+    deleteNodes: clipboard.deleteNodes,
     storeImage: clipboard.storeImage,
     placeFiles: clipboard.placeFiles,
     placeImageFiles: clipboard.placeImageFiles,

@@ -74,9 +74,23 @@ pub(crate) async fn studio_project_list(
     state: State<'_, Arc<StudioState>>,
     thread_id: String,
     draft: Option<bool>,
+    allow_read_only: Option<bool>,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
-    let grant = authority::authorize(&state, &thread_id, deadline).await?;
+    let authorize = || async {
+        if allow_read_only == Some(true) {
+            authority::authorize_readable_observed(
+                &state,
+                &thread_id,
+                deadline,
+                crate::studio::authority_observation::AuthorityClock::inert(),
+            )
+            .await
+        } else {
+            authority::authorize(&state, &thread_id, deadline).await
+        }
+    };
+    let grant = authorize().await?;
     let checked = grant.clone();
     let root = files::Root::from_draft_flag(draft);
     let projects = state
@@ -84,7 +98,7 @@ pub(crate) async fn studio_project_list(
             list_in(&checked, root)
         })
         .await?;
-    let latest = authority::authorize(&state, &thread_id, deadline).await?;
+    let latest = authorize().await?;
     authority::same_grant(&grant, &latest)?;
     state.require_epoch(grant.local_epoch)?;
     Ok(json!({"projects":projects}))
@@ -97,7 +111,10 @@ pub(crate) fn list(grant: &authority::Grant) -> Result<Vec<Value>, ServiceError>
 }
 
 /// The canvases in one root: the worktree's saved ones, or the worktree's drafts.
-fn list_in(grant: &authority::Grant, root_kind: files::Root) -> Result<Vec<Value>, ServiceError> {
+pub(crate) fn list_in(
+    grant: &authority::Grant,
+    root_kind: files::Root,
+) -> Result<Vec<Value>, ServiceError> {
     let expected = files::location(grant, root_kind)?;
     if expected
         .symlink_metadata()

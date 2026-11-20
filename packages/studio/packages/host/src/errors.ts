@@ -4,6 +4,7 @@ export type ErrorCode =
   | "invalid_arguments"
   | "busy"
   | "conflict"
+  | "stale_revision"
   | "too_large"
   | "timeout"
   | "internal"

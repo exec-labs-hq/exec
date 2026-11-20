@@ -1,7 +1,10 @@
+import type { ResourceCreateActions } from '../../../components/menu/ResourceCreateRows.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { useEffect, useRef, useState } from 'react';
 
+import { TaskResourceCreateMenu } from './TaskResourceCreateMenu.js';
 import { IconAction } from '../../../components/IconAction.js';
+import { usePendingCanvasTitles } from '../../studio/public.js';
 import { WorkspaceTabItem, WorkspaceTabListFrame, WorkspaceTabStripFrame, WorkspaceTabStripIcon, loadIconManifest, type IconManifest } from '../../workspace/tabs/public.js';
 import { PopoverMenu, PopoverMenuRow } from '../../../components/menu/PopoverMenu.js';
 import {
@@ -17,15 +20,21 @@ const KIND_ICON = { file: FileGlyph, document: DocumentGlyph, artifact: Artifact
  * The viewer's one compact top row, styled like the workspace tab strip: a Back to chat control when the
  * viewer replaces the chat, one tab per resource, All for tabs that scroll out of view, and a viewer close.
  */
-export function ResourceTabStrip({ entries, activeKey, mode, onSelect, onClose, onHide }: {
+export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect, onClose, onHide, createActions }: {
   entries: readonly PanelEntry[];
   activeKey: string | null;
   mode: 'docked' | 'replace';
   onSelect: (key: string) => void;
   onClose: (key: string) => void;
+  createActions?: ResourceCreateActions;
   /** Leaves the viewer for the sidebar. Never closes a resource. */
   onHide: () => void;
 }): React.JSX.Element {
+  const pendingTitles = usePendingCanvasTitles();
+  const entries = pendingTitles.size ? resources.map((entry) => {
+    const pending = entry.tab?.kind === 'canvas' ? pendingTitles.get(entry.tab.id) : undefined;
+    return pending ? { ...entry, title: pending.title } : entry;
+  }) : resources;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const containers = useRef(new Map<string, HTMLDivElement>());
@@ -94,6 +103,7 @@ export function ResourceTabStrip({ entries, activeKey, mode, onSelect, onClose, 
           </PopoverMenu>
         </>
       )}
+      {createActions && <TaskResourceCreateMenu actions={createActions} />}
       {mode === 'docked' && <IconAction label="Close viewer" icon={XGlyph} onClick={onHide} />}
     </WorkspaceTabStripFrame>
   );

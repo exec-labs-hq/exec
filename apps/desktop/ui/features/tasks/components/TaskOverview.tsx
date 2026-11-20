@@ -1,3 +1,5 @@
+import type { ResourceCreateActions } from '../../../components/menu/ResourceCreateRows.js';
+import { TaskResourceCreateMenu } from './TaskResourceCreateMenu.js';
 import { IconAction } from '../../../components/IconAction.js';
 import { ChevronLeftGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
@@ -18,11 +20,12 @@ function indent(depth: number): React.CSSProperties {
  * The task's own sidebar: what needs you, what is being worked on, and what has been made.
  * It reads the same projection as the chat and only ever points back into it.
  */
-export function TaskOverview({ overview, inventory, mode, onFocusWork, onOpenInventoryItem, onHide }: {
+export function TaskOverview({ overview, inventory, mode, onFocusWork, onOpenInventoryItem, onHide, createActions }: {
   overview: PersonalOverview;
   inventory?: ResourceInventory;
   mode: 'docked' | 'replace';
   onFocusWork: (workerId: string) => void;
+  createActions?: ResourceCreateActions;
   onOpenInventoryItem?: (item: PanelInventoryItem) => void;
   /** Hides the sidebar. Only the replace layout needs it, because the title bar toggle owns it otherwise. */
   onHide: () => void;
@@ -34,7 +37,10 @@ export function TaskOverview({ overview, inventory, mode, onFocusWork, onOpenInv
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
       {mode === 'replace' && (
-        <div className="flex shrink-0 items-center"><IconAction label="Back to chat" icon={ChevronLeftGlyph} onClick={onHide} /></div>
+        <div className="pointer-events-auto flex shrink-0 items-center justify-between">
+          <IconAction label="Back to chat" icon={ChevronLeftGlyph} onClick={onHide} />
+          {createActions && <TaskResourceCreateMenu actions={createActions} />}
+        </div>
       )}
       {/* One quiet card, like the reference: rounded, hairline border, only as tall as its content. */}
       <div className="pointer-events-auto flex max-h-full min-h-0 flex-col overflow-hidden rounded-card border border-border bg-card">

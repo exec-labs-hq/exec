@@ -8,6 +8,7 @@ import { serializeProject } from './serialize';
 export interface ProjectWrite {
   changedPaths: string[];
   fileHashes: Record<string, string>;
+  titleChanged: boolean;
 }
 
 export async function writeProject(dir: string, project: ProjectDoc,
@@ -53,5 +54,5 @@ export async function writeProject(dir: string, project: ProjectDoc,
     await unlink(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
     changedPaths.push(page.file);
   }
-  return { changedPaths, fileHashes };
+  return { changedPaths, fileHashes, titleChanged: old?.title !== next.title };
 }

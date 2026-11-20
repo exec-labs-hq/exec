@@ -1,4 +1,5 @@
 import type { Editor } from '@exec-studio/core/editor'
+import { hasBoundSketchEndpoints } from '@exec-studio/core/sketch'
 
 import {
   buildResizeCursor,
@@ -12,7 +13,7 @@ import { getNodeEditState } from '#input/gestures/vector'
 function getResizeCursorForSelection(cx: number, cy: number, editor: Editor): string | null {
   for (const id of editor.state.selectedIds) {
     const node = editor.graph.getNode(id)
-    if (!node) continue
+    if (!node || hasBoundSketchEndpoints(node)) continue
 
     const handleHit = getHitHandleByMatrix(
       cx,
@@ -32,7 +33,7 @@ function getRotationCursorForSelection(cx: number, cy: number, editor: Editor): 
 
   const id = [...editor.state.selectedIds][0]
   const node = editor.graph.getNode(id)
-  if (!node) return null
+  if (!node || hasBoundSketchEndpoints(node)) return null
 
   const corner = hitTestCornerRotationByMatrix(
     cx,

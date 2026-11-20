@@ -1,6 +1,5 @@
 use super::*;
 
-/// Caller owns publication authorization and retains the global native admission permit.
 pub(crate) async fn create_checked<F, Fut>(
     state: &Arc<StudioState>,
     owner: &Grant,
@@ -58,7 +57,8 @@ where
     state
         .blocking(deadline, Duration::from_secs(42), move || {
             let directory = files::project(&checked, root, &checked_slug)?;
-            if manifest::read(&directory)?.id != expected_id {
+            let manifest = manifest::read(&directory)?;
+            if manifest.id != expected_id || manifest.schema != 1 {
                 return Err(errors::unavailable());
             }
             Ok(())

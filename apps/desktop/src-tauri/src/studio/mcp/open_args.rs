@@ -17,6 +17,7 @@ pub(super) enum OpenRequest {
     Create {
         title: String,
         worktree: Option<String>,
+        draft: bool,
     },
 }
 
@@ -45,7 +46,10 @@ pub(super) fn parse_open(
     match (canvas, create) {
         (Some(canvas), None) if bounded(&canvas, 512) => Ok(OpenRequest::Existing { canvas }),
         (None, Some(create)) => {
-            if create.keys().any(|key| key != "title" && key != "worktree") {
+            if create
+                .keys()
+                .any(|key| key != "title" && key != "worktree" && key != "draft")
+            {
                 return Err(bad_open("create"));
             }
             let title = create
@@ -55,14 +59,29 @@ pub(super) fn parse_open(
                 .ok_or_else(|| bad_open("create.title"))?;
             // Explicit create.worktree wins; only an ABSENT key uses the admitted hello workspace, and a present
             // value of any other type or shape never falls back. The daemon requires the result to be owned.
+            let draft = match create.get("draft") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(bad_open("create")),
+            };
+            if draft && create.contains_key("worktree") {
+                return Err(bad_open("create.worktree"));
+            }
             let worktree = match create.get("worktree") {
-                None => hello_workspace.map(str::to_owned),
+                None => {
+                    if draft {
+                        None
+                    } else {
+                        hello_workspace.map(str::to_owned)
+                    }
+                }
                 Some(Value::String(path)) if bounded(path, 4096) => Some(path.clone()),
                 Some(_) => return Err(bad_open("create.worktree")),
             };
             Ok(OpenRequest::Create {
                 title: title.to_owned(),
                 worktree,
+                draft,
             })
         }
         _ => Err(bad_open("canvas")),

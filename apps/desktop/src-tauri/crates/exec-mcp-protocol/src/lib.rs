@@ -11,6 +11,7 @@
 //! variant, and an unknown one is read as `internal`.
 
 pub mod canvas;
+pub mod canvas_drawing;
 pub mod external;
 pub mod framing;
 pub mod hello;

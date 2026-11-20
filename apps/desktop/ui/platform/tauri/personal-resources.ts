@@ -95,6 +95,11 @@ export const listPersonalResources = (
       ...(page.limit ? { limit: page.limit } : {}),
     });
 
+/** Creates an empty Markdown document in the owned Bot and returns an editable resource admission. */
+export const createPersonalMarkdown = (threadId: string): Promise<PersonalResourceOpened> => isBrowserPreview
+  ? unavailable()
+  : invokeFinite('personal_resource_create_markdown', { thread_id: threadId });
+
 export const openPersonalResource = (args: {
   threadId: string;
   resourceId: string;

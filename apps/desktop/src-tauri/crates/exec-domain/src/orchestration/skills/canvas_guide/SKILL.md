@@ -75,6 +75,14 @@ A `designVar` name that does not exist fails the render.
 - `canvas_render_jsx` with `replace_id` clears everything inside that node, image fills included. Finish layout first, then generate.
 - If the message says generation is not available, do not call `canvas_generate_image`.
 
+## Draw on a Canvas
+
+- Discover supported drawing actions with `canvas_tools` for the `Drawing` category, then use `canvas_tool_schema` for an exact action schema.
+- Read the target page with `canvas_call` and `name: "read_drawing"`. Pass the Canvas and page IDs explicitly. Use `ids`, a `region`, or paginated results to scope what you inspect.
+- Apply one atomic batch with `canvas_apply`, `name: "edit_drawing"`, and `args: {base_revision, operations}`. Use the revision you read. Reference an earlier alias with `@alias`. On a `conflict`, read again before planning another edit.
+- Inspect the drawing with `canvas_screenshot`. An explicit page supports a `region` or multiple node `ids`. Use `checkpoint` through `canvas_apply` when you need to flush pending edits.
+- In a managed Project or Bot conversation, create a private draft with `canvas_open {create:{title,draft:true}}` and carry its returned ID. Use `canvas_list {include_drafts:true}` to find existing drafts in that scope. The person can publish them with Save.
+
 ## More tools
 
 `canvas_tools` lists categories, and with `category` the tools in it.

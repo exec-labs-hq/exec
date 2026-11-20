@@ -1,17 +1,18 @@
 import type { CanvasKit, Canvas } from 'canvaskit-wasm'
 
-import {
-  getWorldMatrix,
-  type Mat3,
-  type SceneGraph,
-  type SceneNode
-} from '@exec-studio/scene-graph'
+import type { SceneGraph } from '@exec-studio/scene-graph'
+import type { Rect } from '@exec-studio/scene-graph/primitives'
 import type { RenderColorSpace } from '@exec-studio/scene-graph/color'
-import { computeDescendantVisualBounds, type VisualBounds } from '@exec-studio/scene-graph/geometry'
+import type { VisualBounds } from '@exec-studio/scene-graph/geometry'
 
 import type { SkiaRenderer } from '#core/canvas'
-import { extractExportGraph, findPageId } from '#core/io/subgraph'
+import { drawingPageBackground } from '#core/sketch/page'
 
+import { computeContentBounds } from './bounds'
+import { isSinglePageSelection, resolveSelectionRenderGraph } from './selection-graph'
+
+export { computeContentBounds } from './bounds'
+export { nodeNeedsSceneBackdrop, prepareSelectionRenderGraph } from './selection-graph'
 export type RasterExportFormat = 'PNG' | 'JPG' | 'WEBP'
 export type ExportFormat = RasterExportFormat | 'SVG'
 
@@ -21,28 +22,8 @@ interface RenderOptions {
   quality?: number
   colorSpace?: RenderColorSpace
   trimTransparent?: boolean
-}
-
-function ensureSinglePageSelection(graph: SceneGraph, pageId: string, nodeIds: string[]): boolean {
-  return nodeIds.every((nodeId) => findPageId(graph, nodeId) === pageId)
-}
-
-export function nodeNeedsSceneBackdrop(graph: SceneGraph, nodeId: string): boolean {
-  const node = graph.getNode(nodeId)
-  if (!node) return false
-  if (node.blendMode !== 'NORMAL' && node.blendMode !== 'PASS_THROUGH') return true
-  if (node.effects.some((effect) => effect.visible && effect.type === 'BACKGROUND_BLUR')) {
-    return true
-  }
-  return node.childIds.some((childId) => nodeNeedsSceneBackdrop(graph, childId))
-}
-
-export function computeContentBounds(graph: SceneGraph, nodeIds: string[]) {
-  return computeDescendantVisualBounds(
-    nodeIds,
-    (id) => graph.getNode(id),
-    (id) => graph.getAbsolutePosition(id)
-  )
+  region?: Rect
+  includePageBackground?: boolean
 }
 
 function ckImageFormat(ck: CanvasKit, format: ExportFormat) {
@@ -228,48 +209,6 @@ function renderToSurface(
   }
 }
 
-export function prepareSelectionRenderGraph(
-  source: SceneGraph,
-  renderGraph: SceneGraph,
-  pageId: string,
-  nodeIds: string[]
-): void {
-  const page = renderGraph.getNode(pageId)
-  if (!page) return
-
-  page.childIds = nodeIds.filter((nodeId) => renderGraph.getNode(nodeId) !== undefined)
-  for (const nodeId of page.childIds) {
-    const node = renderGraph.getNode(nodeId)
-    const sourceNode = source.getNode(nodeId)
-    if (!node || !sourceNode) continue
-    if (sourceNode.parentId === pageId) continue
-    const world = getWorldMatrix(sourceNode, source)
-    node.parentId = pageId
-    applyWorldTransform(node, world)
-  }
-  renderGraph.clearAbsPosCache()
-}
-
-function applyWorldTransform(node: SceneNode, matrix: Mat3): void {
-  const determinant = matrix[0] * matrix[4] - matrix[1] * matrix[3]
-  const flipX = determinant < 0
-  const rotation = Math.atan2(matrix[3], flipX ? matrix[4] : matrix[0])
-  const cos = Math.cos(rotation)
-  const sin = Math.sin(rotation)
-  const centerX = node.width / 2
-  const centerY = node.height / 2
-  const m00 = flipX ? -cos : cos
-  const m01 = flipX ? sin : -sin
-  const m10 = sin
-  const m11 = cos
-
-  node.x = matrix[2] - centerX + m00 * centerX + m01 * centerY
-  node.y = matrix[5] - centerY + m10 * centerX + m11 * centerY
-  node.rotation = rotation * (180 / Math.PI)
-  node.flipX = flipX
-  node.flipY = false
-}
-
 export function renderNodesToImage(
   ck: CanvasKit,
   renderer: SkiaRenderer,
@@ -278,11 +217,14 @@ export function renderNodesToImage(
   nodeIds: string[],
   options: RenderOptions
 ): Uint8Array | null {
-  if (!ensureSinglePageSelection(graph, pageId, nodeIds)) {
+  if (!isSinglePageSelection(graph, pageId, nodeIds)) {
     throw new Error('Raster export selection must stay on a single page')
   }
 
-  const bounds = computeContentBounds(graph, nodeIds)
+  const region = options.region
+  const bounds = region
+    ? { minX: region.x, minY: region.y, maxX: region.x + region.width, maxY: region.y + region.height }
+    : computeContentBounds(graph, nodeIds)
   if (!bounds) return null
 
   const contentW = bounds.maxX - bounds.minX
@@ -293,29 +235,22 @@ export function renderNodesToImage(
   const pixelH = Math.ceil(contentH * options.scale)
   if (pixelW <= 0 || pixelH <= 0) return null
 
-  const extracted = extractExportGraph(graph, { scope: 'selection', nodeIds })
-  if (!extracted.pageId) return null
-
-  const renderGraph = nodeIds.some((nodeId) => nodeNeedsSceneBackdrop(graph, nodeId))
-    ? graph
-    : extracted.graph
-  const renderPageId = renderGraph === graph ? pageId : extracted.pageId
-  if (renderGraph !== graph) {
-    prepareSelectionRenderGraph(graph, renderGraph, renderPageId, nodeIds)
-  }
+  const selection = resolveSelectionRenderGraph(graph, pageId, nodeIds)
+  if (!selection) return null
 
   const quality = options.quality ?? (options.format === 'PNG' ? 100 : 90)
+  const background = options.includePageBackground && drawingPageBackground(graph.getNode(pageId))
   return renderToSurface(
     ck,
     renderer,
-    renderGraph,
-    renderPageId,
+    selection.graph,
+    selection.pageId,
     pixelW,
     pixelH,
     options.format,
     quality,
     (canvas) => {
-      canvas.clear(ck.TRANSPARENT)
+      canvas.clear(background ? ck.Color4f(background.r, background.g, background.b, background.a) : ck.TRANSPARENT)
       canvas.scale(options.scale, options.scale)
       canvas.translate(-bounds.minX, -bounds.minY)
     },

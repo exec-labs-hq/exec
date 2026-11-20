@@ -31,8 +31,10 @@ function CanvasChromeBody(props: CanvasChromeProps) {
   const getCanEdit = useCanEdit(props.tab); // render-only lookup, read at call time
   useEditorRevision(props.view.editor);
   const [width, setWidth] = useState(960);
+  const [toolsOpen, setToolsOpen] = useState(false);
   // The preference lives in the window-wide store (default: hidden); the pane width decides what actually fits.
   const shown = visiblePanels(props.panels, width);
+  const compact = width < 580;
   const report = useRef(props.onObstaclesChange);
   report.current = props.onObstaclesChange;
   useLayoutEffect(() => {
@@ -66,7 +68,7 @@ function CanvasChromeBody(props: CanvasChromeProps) {
       observer.disconnect();
       report.current([]);
     };
-  }, [props.hidden, shown.left, shown.inspector, width, props.view.editor]);
+  }, [props.hidden, shown.left, shown.inspector, width, toolsOpen, props.view.editor]);
   const editor = props.view.editor;
   return (
     <div
@@ -87,6 +89,7 @@ function CanvasChromeBody(props: CanvasChromeProps) {
             data-canvas-obstacle
             className={`pointer-events-auto absolute right-3 top-3 ${CHROME_BAR}`}
           >
+            {compact && <CanvasZoom view={props.view} compact />}
             {props.onOpenWindow && (
               <ChromeButton
                 size="barIcon"
@@ -127,19 +130,18 @@ function CanvasChromeBody(props: CanvasChromeProps) {
             </div>
           )}
           <div
-            data-canvas-obstacle
-            className="pointer-events-auto absolute left-1/2 -translate-x-1/2"
+            className="pointer-events-none absolute inset-x-3 top-13"
             style={{ bottom: props.bottomInset + 12 }}
           >
-            <CanvasToolbar {...props} getCanEdit={getCanEdit} />
+            <CanvasToolbar {...props} getCanEdit={getCanEdit} narrow={width < 350} onOptionsVisibilityChange={setToolsOpen} />
           </div>
-          <div
+          {!compact && <div
             data-canvas-obstacle
             className="pointer-events-auto absolute right-3"
             style={{ bottom: props.bottomInset + 12 }}
           >
-            <CanvasZoom {...props} />
-          </div>
+            <CanvasZoom view={props.view} />
+          </div>}
           <div className="pointer-events-auto">
             <CanvasPresets {...props} getCanEdit={getCanEdit} />
             <CanvasContextMenu {...props} getCanEdit={getCanEdit} />

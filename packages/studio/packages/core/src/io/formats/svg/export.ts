@@ -1,7 +1,8 @@
-import type { SceneGraph, SceneNode } from '@exec-studio/scene-graph'
+import { getWorldMatrix, localTransformFromWorld, type SceneGraph, type SceneNode } from '@exec-studio/scene-graph'
+import Matrix from '@exec-studio/scene-graph/matrix'
 import type { RenderColorSpace } from '@exec-studio/scene-graph/color'
 
-import { computeContentBounds } from '#core/io/formats/raster'
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 
 import type { SVGExportContext } from './defs'
 import { svg, renderSVGNode, type SVGNode } from './node'
@@ -23,7 +24,7 @@ export function renderNodesToSVG(
   nodeIds: string[],
   options: SVGExportOptions = {}
 ): string | null {
-  const bounds = computeContentBounds(graph, nodeIds)
+  const bounds = worldVisualBounds(graph, nodeIds)
   if (!bounds) return null
 
   const { minX, minY, maxX, maxY } = bounds
@@ -43,14 +44,8 @@ export function renderNodesToSVG(
     const node = graph.getNode(id)
     if (!node?.visible) continue
 
-    const abs = graph.getAbsolutePosition(id)
-    const offsetX = abs.x - minX
-    const offsetY = abs.y - minY
-
-    const needsOffset = offsetX !== node.x || offsetY !== node.y
-    const clone = needsOffset ? { ...node, x: round(offsetX), y: round(offsetY) } : node
-
-    const rendered = renderNode(clone, ctx)
+    const transform = localTransformFromWorld(node, getWorldMatrix(node, graph), Matrix.translated(minX, minY))
+    const rendered = renderNode(transform ? { ...node, ...transform } : node, ctx)
     if (rendered) contentNodes.push(rendered)
   }
 

@@ -54,7 +54,7 @@ export function CanvasOpenPicker(props: CanvasOpenPickerProps) {
       {picker.state === 'ready' && picker.count > 0 && picker.rows.length === 0 && <p className={note}>No matching canvases.</p>}
       {picker.state === 'ready' && picker.rows.length > 0 && <CanvasPickerRows label={copy.label} rows={picker.rows}
         openingSlug={picker.openingSlug} onOpen={project => void picker.open(project)}
-        deletion={picker.scope === 'drafts' ? { confirming: picker.confirming, onAsk: picker.confirm, onConfirm: project => void picker.remove(project) } : undefined} />}
+        deletion={picker.scope === 'drafts' && !props.tab.readOnly ? { confirming: picker.confirming, onAsk: picker.confirm, onConfirm: project => void picker.remove(project) } : undefined} />}
       </div>
       {picker.deleteError && <div role="alert" className={retryRow + ' border-t border-border'}>This draft could not be deleted. Try again.</div>}
       {picker.openError && <div role="alert" className={retryRow + ' border-t border-border'}>

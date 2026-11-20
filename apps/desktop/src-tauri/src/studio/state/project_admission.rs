@@ -15,7 +15,9 @@ pub(super) fn admit(
                 false,
             ));
         }
-        let changed = existing.grant.read_only != project.grant.read_only
+        let changed = (existing.root == super::super::files::Root::Drafts
+            && existing.grant.thread_id != project.grant.thread_id)
+            || existing.grant.read_only != project.grant.read_only
             || existing.grant.worktree != project.grant.worktree
             || existing.grant.roots != project.grant.roots
             || existing.wiring_dir != project.wiring_dir

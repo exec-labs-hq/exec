@@ -1,4 +1,7 @@
+import { join } from 'node:path';
+import type { FakePersonalChat } from '../host/personal-resource-handlers.js';
 import { expect, test } from '../fixtures/test.js';
+import { appendInMonaco, pressSave } from './helpers/workspace-files.js';
 
 test('keeps the same Bot conversation through setup edits, an agent change, and Voice delivery', async ({ page, tauriHost }) => {
   await page.goto('/console.html');
@@ -64,4 +67,98 @@ test('keeps the same Bot conversation through setup edits, an agent change, and 
   expect(tauriHost.getInvocations('harness_personal_bot_create')).toHaveLength(1);
   await call.getByRole('button', { name: 'End call', exact: true }).click();
   await expect(call).toBeHidden();
+});
+
+test('aligns Bot actions and the divider across the Files overview', async ({ page, tauriHost }) => {
+  await page.goto('/console.html');
+  await page.getByRole('button', { name: 'New bot', exact: true }).click();
+  const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
+  await setup.getByLabel('Name', { exact: true }).fill('Layout Bot');
+  await setup.getByRole('button', { name: 'Create bot', exact: true }).click();
+  await expect(setup).toBeHidden();
+
+  const bot = tauriHost.state.tasks.find(task => task.title === 'Layout Bot')!;
+  (tauriHost as unknown as { seedPersonalChat: (id: string, chat: FakePersonalChat) => void }).seedPersonalChat(bot.scopeId, {
+    access: 'edit', files: [{ resourceId: 'doc-layout', kind: 'file', title: 'Research notes', content: 'Notes', modifiedAt: 1 }],
+  });
+
+  const header = page.getByLabel('Bot header', { exact: true });
+  const panel = page.getByRole('complementary', { name: 'Bot viewer' });
+  const sidebar = page.getByRole('button', { name: 'Toggle bot sidebar', exact: true });
+  // An already-open overview may have fetched its empty inventory before the fixture seeded it.
+  if (await panel.isVisible()) await sidebar.click();
+  await sidebar.click();
+  const files = panel.getByRole('region', { name: 'Files' });
+  await expect(files.getByRole('button', { name: 'Research notes' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'New resource' })).toHaveCount(0);
+
+  const talk = header.getByRole('button', { name: 'Talk to Layout Bot' });
+  const edit = header.getByRole('button', { name: 'Edit Layout Bot' });
+  const create = header.getByRole('button', { name: 'New resource' });
+  await expect(talk).toBeVisible();
+  await expect(edit).toBeVisible();
+  await expect(create).toBeVisible();
+  const [bar, mic, pencil, plus, aside] = await Promise.all([
+    header.boundingBox(), talk.boundingBox(), edit.boundingBox(), create.boundingBox(), panel.boundingBox(),
+  ]);
+  if (!bar || !mic || !pencil || !plus || !aside) throw new Error('Bot overview layout is incomplete.');
+  expect(mic.x + mic.width).toBeLessThan(pencil.x);
+  expect(pencil.x + pencil.width).toBeLessThan(plus.x);
+  expect(Math.abs(bar.x + bar.width - aside.x - aside.width)).toBeLessThan(2);
+  expect(bar.x + bar.width - plus.x - plus.width).toBeLessThan(24);
+  expect(aside.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  expect(await header.evaluate(node => getComputedStyle(node).borderBottomWidth)).toBe('1px');
+
+  const captures = process.env.EXEC_BOT_HEADER_QA_CAPTURE_DIR;
+  if (captures) {
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await page.screenshot({ path: join(captures, 'bot-overview-header.png'), scale: 'css' });
+  }
+  await create.click();
+  const menu = page.getByRole('menu', { name: 'New resource' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['New markdown', 'New browser', 'New canvas', 'New artifact']);
+  if (captures) await page.screenshot({ path: join(captures, 'bot-create-menu.png'), scale: 'css' });
+});
+
+test('creates and saves Bot Markdown, opens a private draft artifact, and browses in the Bot panel', async ({ page, tauriHost }) => {
+  await page.goto('/console.html');
+  await page.getByRole('button', { name: 'New bot', exact: true }).click();
+  const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
+  await setup.getByLabel('Name', { exact: true }).fill('Workspace Bot');
+  await setup.getByRole('button', { name: 'Create bot', exact: true }).click();
+  await expect(setup).toBeHidden();
+  const bot = tauriHost.state.tasks.find((task) => task.title === 'Workspace Bot')!;
+  const panel = page.getByRole('complementary', { name: 'Bot viewer' });
+  const create = async (action: string) => {
+    await page.getByRole('button', { name: 'New resource', exact: true }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
+  };
+
+  await create('New markdown');
+  await expect(panel.getByRole('tab', { name: 'Document: Untitled.md', exact: true })).toBeVisible();
+  expect(tauriHost.getInvocations('personal_resource_create_markdown').at(-1)?.args).toEqual({ thread_id: bot.scopeId });
+  await appendInMonaco(page, '# Private Bot notes');
+  await pressSave(page);
+  await expect.poll(() => tauriHost.getInvocations('personal_resource_save').at(-1)?.args).toMatchObject({
+    thread_id: bot.scopeId, content: '# Private Bot notes', resource_id: expect.stringMatching(/^file_/),
+  });
+  await expect(panel.getByRole('tab', { name: 'Document: Untitled.md', exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close Untitled.md', exact: true }).click();
+  await panel.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'Untitled.md', exact: true }).click();
+  await expect(panel.locator('.monaco-editor')).toContainText('Private Bot notes');
+
+  await create('New artifact');
+  await expect(panel.getByRole('tab', { name: 'Artifact: Untitled artifact, unsaved changes', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Artifact actions', exact: true })).toBeVisible();
+  expect(tauriHost.getInvocations('artifact_project_create').at(-1)?.args).toMatchObject({ thread_id: bot.scopeId, draft: true });
+
+  await create('New browser');
+  const address = panel.getByRole('textbox', { name: 'Address', exact: true });
+  await expect(address).toBeVisible();
+  await address.fill('https://example.com/');
+  await address.press('Enter');
+  await expect.poll(() => tauriHost.getInvocations('browser_create').at(-1)?.args).toMatchObject({
+    url: 'https://example.com/', task: true,
+  });
+  expect(tauriHost.getInvocations('create_markdown_file')).toHaveLength(0);
 });

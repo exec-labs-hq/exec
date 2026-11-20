@@ -15,6 +15,13 @@ export type HandlePosition = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
 export type CornerPosition = 'nw' | 'ne' | 'se' | 'sw'
 
+export interface DragSketch {
+  type: 'sketch'
+  update: (x: number, y: number, constrain: boolean, pressure?: number) => void
+  commit: () => void
+  cancel: () => void
+}
+
 export interface DragDraw {
   type: 'draw'
   /** Start point in the parent's axes. */
@@ -176,6 +183,7 @@ export interface DragGradient {
 }
 
 export type DragState =
+  | DragSketch
   | DragDraw
   | DragGradient
   | DragMove
@@ -197,6 +205,7 @@ export const TOOL_TO_NODE: Partial<Record<Tool, NodeType>> = {
   ELLIPSE: 'ELLIPSE',
   LINE: 'LINE',
   POLYGON: 'POLYGON',
+  DIAMOND: 'POLYGON',
   STAR: 'STAR',
   TEXT: 'TEXT'
 }

@@ -1,8 +1,9 @@
 import { getAxisAlignedWorldBounds } from '@exec-studio/scene-graph/coordinate'
-import { computeBounds, computeAbsoluteBounds } from '@exec-studio/scene-graph/geometry'
+import { computeBounds } from '@exec-studio/scene-graph/geometry'
 
 import { ZOOM_DIVISOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN } from '#core/constants'
 import { emitNavigationTrace } from '#core/profiler'
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 
 import type { EditorContext } from './types'
 
@@ -34,6 +35,11 @@ export function createViewportActions(ctx: EditorContext) {
       x: (sx - ctx.state.panX) / ctx.state.zoom,
       y: (sy - ctx.state.panY) / ctx.state.zoom
     }
+  }
+
+  function viewportCenter() {
+    const { width, height } = ctx.getViewportSize()
+    return screenToCanvas(width / 2, height / 2)
   }
 
   function setZoomAroundPoint(level: number, centerX: number, centerY: number) {
@@ -95,11 +101,9 @@ export function createViewportActions(ctx: EditorContext) {
   }
 
   function zoomToFit() {
-    const nodes = ctx.graph.getChildren(ctx.state.currentPageId)
-    if (nodes.length === 0) return
-
-    const b = computeBounds(nodes)
-    zoomToBounds(b.x, b.y, b.x + b.width, b.y + b.height)
+    const page = ctx.graph.getNode(ctx.state.currentPageId)
+    const bounds = page && worldVisualBounds(ctx.graph, page.childIds)
+    if (bounds) zoomToBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY)
   }
 
   function zoomToLevel(level: number) {
@@ -123,13 +127,8 @@ export function createViewportActions(ctx: EditorContext) {
   function zoomToSelection() {
     if (ctx.state.selectedIds.size === 0) return
 
-    const nodes = [...ctx.state.selectedIds]
-      .map((id) => ctx.graph.getNode(id))
-      .filter((n): n is NonNullable<typeof n> => n != null)
-    if (nodes.length === 0) return
-
-    const b = computeAbsoluteBounds(nodes, (id) => ctx.graph.getAbsolutePosition(id))
-    zoomToBounds(b.x, b.y, b.x + b.width, b.y + b.height)
+    const bounds = worldVisualBounds(ctx.graph, [...ctx.state.selectedIds])
+    if (bounds) zoomToBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY)
   }
 
   /**
@@ -161,6 +160,7 @@ export function createViewportActions(ctx: EditorContext) {
   return {
     revealNodes,
     screenToCanvas,
+    viewportCenter,
     setZoomAroundPoint,
     applyZoom,
     pan,

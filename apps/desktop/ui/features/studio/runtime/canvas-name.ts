@@ -1,7 +1,7 @@
 /** What stops a canvas from being saved under its current title, and what to offer instead. */
 export type NameIssue = { kind: 'untitled' } | { kind: 'taken'; suggestion: string };
 
-const PLACEHOLDER = /^untitled canvas(?: \d+)?$/i;
+const PLACEHOLDER = /^untitled (?:canvas|sketch)(?: \d+)?$/i;
 const MAX_TITLE = 256;
 
 const key = (title: string) => title.trim().toLowerCase();

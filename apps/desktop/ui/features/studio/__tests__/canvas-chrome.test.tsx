@@ -95,8 +95,8 @@ test("a new canvas shows the empty-state card without a preset picker", async ()
   await mount();
   expect(fixture.container.textContent).toContain("Start creating");
   expect(fixture.container.querySelector('[aria-label="Empty canvas"]')).not.toBeNull();
-  expect(fixture.container.textContent).toContain("Describe your idea in chat.");
-  expect(fixture.container.querySelector("kbd")?.textContent).toBe("F");
+  expect(fixture.container.textContent).toContain("Draw on the canvas or describe your idea in chat.");
+  expect(fixture.container.querySelector("kbd")?.textContent).toBe("D");
   expect(fixture.container.textContent).not.toContain("preset");
 });
 
@@ -152,8 +152,8 @@ test("the inspector is design only, names the selection in sentence case and scr
 test("the armed tool keeps its highlight, because no hover colour competes with it", async () => {
   fixture = createChromeFixture();
   await mount();
-  await act(async () => fixture.editor.setTool("RECTANGLE"));
-  const armed = fixture.container.querySelector<HTMLElement>('button[aria-label="Rectangle (R)"]')!;
+  await act(async () => fixture.editor.setTool("FRAME"));
+  const armed = fixture.container.querySelector<HTMLElement>('button[aria-label="Frame (F)"]')!;
   expect(armed.getAttribute("aria-pressed")).toBe("true");
   expect(armed.className).toContain("bg-canvas-selection");
   expect(armed.className).not.toContain("interactive-surface");

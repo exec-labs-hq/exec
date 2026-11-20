@@ -257,7 +257,7 @@ Common rules:
 - Optional `run_id` on every mutating tool. A verified Canvas principal derives its bound run when omitted and supplied values must match that grant. A Conversation principal may claim only its verified run; an unscoped LocalUser cannot claim a caller-named run. Ordinary unscoped omission uses `agent:mcp:<sessionId>` and requires no conflicting run lease. The host enforces the admitted lease and tags the origin `agent:<runId>` when present.
 - Node ids are engine ids (`"12:3"` style).
 - Descriptor deadline is 30 seconds with at most 8 calls in flight per tool, retaining the global/per-session admission limits.
-- Canvas principals see and call only the 19 curated tools below, restricted to their granted project/thread/run. They cannot create another project through `canvas_open`.
+- Canvas principals are restricted to their granted project, thread, and active run. The existing discovery and named tool doors also use that scope. A Canvas principal cannot create another project through `canvas_open`.
 - PNG image content is limited to 480 KiB decoded / 640 KiB base64. The host bounds encoding/downscales or returns `too_large`, mapped to MCP `tool_failed` with `{reason:"too_large"}`.
 - Errors use the codes in `docs/contracts/mcp.md` (`not_found`, `invalid_arguments`, `busy` with `details: {holder, scope}`, `timeout`, `provider_unavailable`).
 
@@ -269,7 +269,7 @@ Common rules:
 | `canvas_describe` | read | `{canvas, ids?: string[], page?}` | upstream `describe` result; a layer with an image adds `media` (file paths relative to `folder`) and, while its image is not ready, `generation: "pending" \| "failed"` |
 | `canvas_selection` | read | `{canvas}` | `{count, truncated?, nodes: [{id, name, type}]}`: the layers the person has selected (at most 50; `count` is the full total). Empty selection is `{count: 0, nodes: []}`, never an error. Host operation `selection.read`, not a curated tool |
 | `canvas_get_jsx` | read | `{canvas, id}` | `{jsx}` (upstream `get_jsx`) |
-| `canvas_screenshot` | read | `{canvas, id?, page?, max_side? (<=2048)}` | PNG image content + `{width, height}` |
+| `canvas_screenshot` | read | `{canvas, id?, page?, max_side? (<=2048), ids?, region?}` | PNG image content and `{width, height, revision?}`. Choose at most one of `id` and `ids`. `ids` and `region` require a managed conversation or an active Canvas run and an explicit `page`. |
 | `canvas_render_jsx` | write | `{canvas, jsx, parent_id?, replace_id?, x?, y?, run_id?}` | `{id, name, type, children, warnings?}` |
 | `canvas_create_frame` | write | `{canvas, name, preset? ("desktop-1440"\|"laptop-1280"\|"tablet-834"\|"iphone-393"\|"android-412"), width?, height?, x?, y?, run_id?}` | `{id}` |
 | `canvas_update` | write | `{canvas, updates: [{id, props: CanvasNodeProps}] (1..100), run_id?}` (section 3.5) | `{updated}` |
@@ -295,6 +295,36 @@ A failed status with partial:true retains the paid images listed in node_ids. Re
 With nothing selected, omit target; images are placed in a new group in view. Pass target to fill a frame or shape.
 If a call returns busy, another run holds that part of the canvas; work elsewhere or wait.
 ```
+
+### Drawing and private drafts
+
+Drawing objects live in the same Canvas scene as design layers. Discover the
+`Drawing` category with `canvas_tools` and call `canvas_tool_schema` with the
+short action name to see its current input schema. All drawing actions take an
+explicit outer `canvas` and `page`. Write actions also accept the existing
+optional `run_id`. The discovery result reflects the caller's current scope.
+
+| Door and action | `args` | Result |
+|---|---|---|
+| `canvas_call` `read_drawing` | `{ids?, region?, cursor?, limit?}` | `{revision, page, title, background, elements, nextCursor}`. Keep query filters when following a cursor. Drawing geometry is parent-local, and `bounds` are in page coordinates. |
+| `canvas_apply` `edit_drawing` | `{base_revision, operations}` | `{revision, created}`. A batch commits atomically against the revision from `read_drawing`. Create common shapes, text, arrows, or freehand paths, then edit, group, ungroup, duplicate, reorder, assign title or background, or clear drawing objects. Use a create or group `id` alias and `@alias` to refer to an earlier batch result. |
+| `canvas_apply` `drawing_history` | `{base_revision, direction: "undo" \| "redo"}` | `{revision}`. Undo or redo the current managed MCP actor's drawing edits on this page. Dedicated Canvas runs retain their existing run rollback. |
+| `canvas_apply` `checkpoint` | `{}` | `{revision}`. Flush the current Canvas, including a private draft. Publication stays with the person who saves it. |
+
+A stale base revision or pagination cursor returns `conflict`. Read the page
+again before preparing another edit. `canvas_screenshot` can also inspect a
+page-coordinate `{x, y, width, height}` rectangle or the bounds of explicit
+layer IDs. For a dedicated run the page must match its admitted scope.
+
+A managed Project or Bot conversation can use
+`canvas_list {include_drafts:true, cursor?, limit?}` to list its accessible saved
+Canvases and private drafts. The response adds `draft` per entry and `nextCursor`
+for pagination. To create a draft, call
+`canvas_open {create:{title,draft:true}}`; the native scope supplies its location.
+Use the returned ID in subsequent Canvas calls. The renderer offers Save or
+Discard through the usual Canvas lifecycle. These forms preserve the default
+saved Canvas list and create behavior. Terminal and external sessions use their
+existing Canvas capabilities.
 
 ### 3.1 Strict field schemas
 

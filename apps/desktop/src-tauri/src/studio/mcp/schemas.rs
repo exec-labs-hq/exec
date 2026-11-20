@@ -15,7 +15,7 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         entry(
             "canvas_list",
             "List canvases in your authorized repository worktrees.",
-            object(json!({}), &[]),
+            object(json!({"include_drafts":{"type":"boolean"},"limit":integer(1,50),"cursor":id()}), &[]),
             Effect::Read,
         ),
         entry(
@@ -54,8 +54,8 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         canvas(
             "canvas_screenshot",
-            "Render a canvas page or node as a bounded PNG image.",
-            json!({"id":id(),"page":id(),"max_side":integer(1,2048)}),
+            "Render a canvas page or node as a bounded PNG image. Managed sessions can select multiple IDs or crop to a region and must specify the page.",
+            json!({"id":id(),"ids":ids(1),"region":screenshot_region(),"page":id(),"max_side":integer(1,2048)}),
             &[],
             Effect::Read,
         ),
@@ -187,11 +187,23 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
     ]
 }
 
+fn screenshot_region() -> Value {
+    object(
+        json!({
+            "x":number(Some(-1_000_000.0),Some(1_000_000.0)),
+            "y":number(Some(-1_000_000.0),Some(1_000_000.0)),
+            "width":number(Some(0.001),Some(2_000_000.0)),
+            "height":number(Some(0.001),Some(2_000_000.0)),
+        }),
+        &["x", "y", "width", "height"],
+    )
+}
+
 fn open_schema() -> Value {
     // Keep argument types at the root for clients that only inspect properties.
     let mut schema = object(
         json!({"canvas":id(),
-            "create":object(json!({"title":name(),"worktree":string(4096,true)}), &["title"])}),
+            "create":object(json!({"title":name(),"worktree":string(4096,true),"draft":{"type":"boolean"}}), &["title"])}),
         &[],
     );
     schema["oneOf"] = json!([{"required":["canvas"]},{"required":["create"]}]);

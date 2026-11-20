@@ -1,5 +1,8 @@
 import * as Y from "yjs";
 import { createDefaultNode, type NodeType } from "@exec-studio/scene-graph";
+import { isPluginDataEntry } from "@exec-studio/scene-graph/plugin-data/field";
+import { OPEN_PENCIL_PLUGIN_DATA } from "@exec-studio/scene-graph/plugin-data/fields";
+import type { PluginDataEntry } from "@exec-studio/scene-graph/types";
 import {
   createProjectGraph,
   projectDocFrom,
@@ -49,6 +52,18 @@ const sections = new Set([
 function bad(): never {
   throw new HostError("invalid_arguments", "Canvas changes are invalid.");
 }
+function validateBindings(type: unknown, id: string, entries: PluginDataEntry[]) {
+  const field = OPEN_PENCIL_PLUGIN_DATA.sketchBindings;
+  let found = false;
+  for (const entry of entries) {
+    if (!isPluginDataEntry(entry, field)) continue;
+    const anchors = field.decode(entry.value);
+    if (found || type !== "LINE" || !anchors || (anchors.start !== null && anchors.start === anchors.end) ||
+        [anchors.start, anchors.end].some(anchor => anchor !== null && (anchor === id || !NODE_ID.test(anchor))))
+      bad();
+    found = true;
+  }
+}
 function bounded(value: unknown, depth = 0): void {
   if (depth > 32) bad();
   if (typeof value === "number" && !Number.isFinite(value)) bad();
@@ -81,7 +96,7 @@ function bounded(value: unknown, depth = 0): void {
 export function validateDocument(project: ProjectDoc) {
   if ([...project.doc.share.keys()].some((key) => !sections.has(key))) bad();
   if (
-    project.meta.get("schema") !== 1 ||
+    project.meta.get("schema") !== 1 || project.meta.has("presentation") ||
     (project.meta.has("clock") &&
       (!Number.isSafeInteger(project.meta.get("clock")) ||
         Number(project.meta.get("clock")) < 0)) ||
@@ -123,6 +138,7 @@ export function validateDocument(project: ProjectDoc) {
       if (Array.isArray(fallback) && !Array.isArray(value)) bad();
       bounded(value);
       validateRenderingField(key, value);
+      if (key === "pluginData") validateBindings(node.get("type"), id, value as PluginDataEntry[]);
     }
     if (
       typeof node.get("name") !== "string" ||
@@ -221,7 +237,7 @@ export function candidateUpdate(
     Y.applyUpdate(candidate.doc, Y.encodeStateAsUpdate(project.doc));
     Y.applyUpdate(candidate.doc, bytes);
     if (person) {
-      for (const key of ["id", "schema", "createdAt", "root", "treeFormat"])
+      for (const key of ["id", "schema", "presentation", "createdAt", "root", "treeFormat"])
         if (candidate.meta.get(key) !== project.meta.get(key)) bad();
       if (
         canonicalJSON(candidate.media.toJSON()) !==

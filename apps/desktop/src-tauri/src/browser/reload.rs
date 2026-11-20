@@ -36,6 +36,7 @@ pub(super) fn close_page_for_reload(
 /// restarts Exec if bounded retries cannot remove it.
 pub(crate) fn release_all_tabs(app: &AppHandle) {
     let state = app.state::<BrowserState>();
+    state.forget_console_admissions();
     let labels: Vec<String> = match state.tabs.lock() {
         Ok(tabs) => tabs.keys().cloned().collect(),
         Err(_) => return,

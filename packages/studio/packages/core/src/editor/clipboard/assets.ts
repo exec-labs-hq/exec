@@ -133,11 +133,10 @@ export function createClipboardAssetActions(
     }).id
   }
 
-  function placeAssets(prepared: PreparedAsset[], cx: number, cy: number, label: string): boolean {
+  function placeAssets(prepared: PreparedAsset[], cx: number, cy: number, label: string, parentId = resolvePasteTarget(ctx)): boolean {
     if (prepared.length === 0) return false
 
     const previousSelection = new Set(ctx.state.selectedIds)
-    const parentId = resolvePasteTarget(ctx)
     const center = parentLocalPoint(parentId, cx, cy)
     const totalWidth =
       prepared.reduce((total, asset) => total + asset.width, 0) + ASSET_GAP * (prepared.length - 1)
@@ -180,14 +179,15 @@ export function createClipboardAssetActions(
   }
 
   /** Paste SVG markup as layers, as Figma does; false when the text is not SVG. */
-  function pasteSVG(markup: string, cx: number, cy: number): boolean {
+  function pasteSVG(markup: string, cx: number, cy: number, pageId?: string): boolean {
     const data = isSVGMarkup(markup) ? prepareSVGImport(markup) : null
     if (!data) return false
     return placeAssets(
       [{ kind: 'svg', data, width: data.width, height: data.height }],
       cx,
       cy,
-      'Paste SVG'
+      'Paste SVG',
+      pageId
     )
   }
 

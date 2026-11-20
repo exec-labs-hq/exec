@@ -44,7 +44,13 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
         worktreePath={input.worktreePath}
         bottomInset={0}
         agentOwnedDocumentId={null}
-        onCompose={input.onCompose}
+        onCompose={(text) => {
+          if (tab.kind === 'canvas') {
+            if (tab.readOnly) return;
+            context.focusCanvasComposer?.(tab.projectId);
+          }
+          input.onCompose(text);
+        }}
         onNavigate={input.navigate}
         onOpenBrowserUrl={input.openBrowserUrl}
         onBrowserPageChange={(_id, page) => merge({ url: page.url, title: page.title })}
@@ -56,7 +62,10 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
         onIsCanvasFocused={canvas.isFocused}
         onPopOutCanvas={canvas.popOut}
         onReturnCanvas={canvas.returnHere}
-        onOpenCanvas={async (_slug, projectId) => { if (!projectId) return null; context.openLinked('canvas', projectId, 'Canvas'); return projectId; }}
+        onOpenCanvas={async (_slug, projectId, isCurrent, draft) => {
+          if (!projectId || !isCurrent || !context.openCanvas) return null;
+          return context.openCanvas(projectId, isCurrent, Boolean(draft));
+        }}
         onOpenArtifact={async (_slug, artifactId) => { if (!artifactId) return null; context.openLinked('artifact', artifactId, 'Artifact'); return artifactId; }}
         onRenameArtifact={artifact.rename}
         onSaveArtifactDraft={artifact.saveDraft}

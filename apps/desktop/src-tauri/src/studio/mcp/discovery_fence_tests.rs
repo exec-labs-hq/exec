@@ -45,6 +45,7 @@ fn found() -> Found {
     Found {
         thread_id: "thread-1".into(),
         worktree: "/tmp/wt".into(),
+        root: crate::studio::files::Root::Saved,
         entry: json!({"projectId": "cp_1", "slug": "s"}),
     }
 }

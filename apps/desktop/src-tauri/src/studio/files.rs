@@ -261,7 +261,7 @@ pub(crate) fn project_missing() -> ServiceError {
 }
 
 mod drafts;
-pub(crate) use drafts::{discard_draft, publish_draft};
+pub(crate) use drafts::{discard_draft, publish_draft, require_empty_canvas};
 mod wiring;
 pub(crate) use wiring::{move_wiring, open_directory};
 
@@ -277,3 +277,7 @@ mod tests;
 #[cfg(test)]
 #[path = "files/wiring_tests.rs"]
 mod wiring_tests;
+
+#[cfg(test)]
+#[path = "files/canvas_empty_draft_tests.rs"]
+mod canvas_empty_draft_tests;

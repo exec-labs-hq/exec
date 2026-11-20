@@ -4,6 +4,7 @@ mod archive;
 mod load;
 mod personal_list;
 mod personal_manifests;
+mod personal_markdown;
 mod personal_open;
 mod personal_open_types;
 mod personal_open_view;

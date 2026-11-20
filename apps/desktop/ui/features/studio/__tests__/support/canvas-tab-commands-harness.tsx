@@ -46,14 +46,14 @@ export function project(slug: string, missing = false) {
     pages: missing ? [] : [{ id: '0:1', name: 'Page 1', file: 'pages/0_1.jsonl' }],
     updatedAt: missing ? null : '2026-10-10T00:00:00.000Z' };
 }
-export function Harness({ threadId = 'thread' }: { threadId?: string }) {
+export function Harness({ threadId = 'thread', allowReveal }: { threadId?: string; allowReveal?: boolean }) {
   const [tabs, setTabs] = useState(initial);
   queueTabs = setTabs;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   state = tabs;
   commands = useCanvasTabCommands({
-    activeThreadId: threadId, workspaceTabsRef: tabsRef, setWorkspaceTabs: setTabs,
+    activeThreadId: threadId, allowReveal, workspaceTabsRef: tabsRef, setWorkspaceTabs: setTabs,
     setRouteDirect: vi.fn(), setWorkspaceRailVisibility: vi.fn(),
     setWorkspaceSplit: setSplit, pinCanvas: pin, releaseCanvasPin: releasePin, onError,
   });

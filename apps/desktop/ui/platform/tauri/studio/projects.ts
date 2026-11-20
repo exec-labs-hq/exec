@@ -10,7 +10,7 @@ function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
 export const studioProjectCreate = (args: { thread_id: string; title: string; draft?: boolean }) =>
   call<{ projectId: string; slug: string; dirLabel: string; draft: boolean }>('studio_project_create', args);
 /** Saved canvases of the worktree, or with `draft` the worktree's unsaved ones (contracts 11.11). */
-export const studioProjectList = (args: { thread_id: string; draft?: boolean }) =>
+export const studioProjectList = (args: { thread_id: string; draft?: boolean; allow_read_only?: boolean }) =>
   call<{ projects: StudioProjectListEntry[] }>('studio_project_list', args);
 export const studioProjectOpen = (args: { thread_id: string; slug: string; client_id: string; state_vector?: string; draft?: boolean }) =>
   call<StudioProjectOpenResult>('studio_project_open', args);
@@ -18,7 +18,7 @@ export const studioProjectOpen = (args: { thread_id: string; slug: string; clien
 export const studioProjectPublishDraft = (args: { thread_id: string; project_id: string; slug: string }) =>
   call<{ slug: string; dirLabel: string }>('studio_project_publish_draft', args);
 /** Removes a closed draft the person chose not to save. */
-export const studioProjectDiscardDraft = (args: { thread_id: string; project_id: string; slug: string }) =>
+export const studioProjectDiscardDraft = (args: { thread_id: string; project_id: string; slug: string; only_if_empty?: boolean }) =>
   call<Record<string, never>>('studio_project_discard_draft', args);
 export const studioProjectClose = (args: { project_id: string; client_id: string }) =>
   call<Record<string, never>>('studio_project_close', args);

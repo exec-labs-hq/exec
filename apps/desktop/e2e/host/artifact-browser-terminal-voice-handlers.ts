@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { registerArtifactProjectHandlers } from './artifact-project-handlers.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
@@ -25,12 +26,21 @@ export function registerArtifactBrowserTerminalAndVoiceHandlers(host: Playwright
   let passwordRows = [{ id: 'pwd-1', origin: 'https://staging.exec.test', username: 'ada@exec.test', lastUsedMs: host.state.nowMs - 3600_000 }];
   host.registerHandler('browser_agent_capacity', async () => ({ active: 0, limit: 4 }));
   host.registerHandler('browser_agent_tabs', async () => []);
+  host.registerHandler('browser_task_create', (args) => {
+    const task = host.state.tasks.find((candidate) => candidate.scopeId === args.threadId);
+    if (!task || task.archivedAt != null) throw new Error('That page is not available.');
+    const uuid = randomUUID();
+    const resourceId = `browser:${uuid}`;
+    return { threadId: task.scopeId, resourceId, tab: {
+      id: resourceId, kind: 'browser', title: 'New tab', webviewLabel: `browser-${uuid}`, url: '', agentOwned: false,
+    } };
+  });
   host.registerHandler('browser_task_list', async (args) => ({ threadId: String(args.threadId ?? ''), taskId: String(args.threadId ?? ''), resources: [] }));
   host.registerHandler('browser_task_open', async (args) => ({
     type: 'unavailable', resourceId: String(args.resourceId ?? ''), message: 'That page is not available.', reopenUrl: null,
   }));
   host.registerHandler('personal_browser_pages', async (args) => ({
-    userId: 'user-ada', threadId: String(args.thread_id ?? ''), taskId: String(args.thread_id ?? ''), pages: [],
+    userId: 'user-ada', threadId: String(args.thread_id ?? ''), taskId: String(args.thread_id ?? ''), writable: true, pages: [],
   }));
   host.registerHandler('browser_mcp_status', async () => ({ available: true, terminalCursorAvailable: true }));
   host.registerHandler('browser_create', async (args) => {

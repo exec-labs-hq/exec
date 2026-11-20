@@ -56,10 +56,13 @@ export function lazyWithRetry<P extends object>(
   return RetryableLazySurface;
 }
 
-export function PaneLoadingFallback({ label }: { label: string }): React.JSX.Element {
+export function PaneLoadingFallback({ label, visuallyHidden = false }: {
+  label: string;
+  visuallyHidden?: boolean;
+}): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 w-full items-center justify-center bg-background text-muted-foreground">
-      <LoadingIndicator size="sm" label={label} />
+      <LoadingIndicator size="sm" label={label} visuallyHidden={visuallyHidden} />
     </div>
   );
 }

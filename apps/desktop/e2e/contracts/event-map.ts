@@ -18,6 +18,7 @@ export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   'studio://history',
   'studio://conflict',
   'studio://saved',
+  'studio://catalog-changed',
   'studio://save-failed',
   'studio://project-state',
   'studio://host',

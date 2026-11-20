@@ -17,6 +17,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./plugin-data/*": {
+      "types": "./dist/plugin-data/*.d.ts",
+      "import": "./dist/plugin-data/*.js",
+      "default": "./dist/plugin-data/*.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "bun": "./src/index.ts",

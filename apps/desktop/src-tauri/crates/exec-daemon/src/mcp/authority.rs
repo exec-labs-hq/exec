@@ -190,6 +190,10 @@ impl CapabilityAuthority for StoreAuthority {
                 .conversation_capability_valid(&stored_scope(scope), self.clock.now_millis())
     }
 
+    fn permits_canvas_extension(&self, scope: &ConversationScope, writes: bool) -> bool {
+        super::canvas_extension_scope::permits(&self.store, scope, writes)
+    }
+
     fn permits_loop_run(&self, scope: &ConversationScope) -> bool {
         self.accounts.permits(&scope.user_id)
             && self

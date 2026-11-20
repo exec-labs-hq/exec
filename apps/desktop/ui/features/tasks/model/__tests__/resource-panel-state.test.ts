@@ -56,6 +56,15 @@ describe('resource panel state', () => {
     expect(next.entries[0]!.title).toBe('Renamed');
   });
 
+  test('an older Bot result cannot restore the previous title of an open Canvas', () => {
+    const canvasRef = { ...ref('a'), kind: 'canvas' as const };
+    const key = resourceKey(canvasRef);
+    const state = reduce(initialPanelState, { type: 'open', ref: canvasRef, title: 'Old', claim: null, isProtected: () => false });
+    const canvas: WorkspaceTab = { id: 'canvas', kind: 'canvas', title: 'New', projectId: 'a', slug: 'a', threadId: 't', pageId: null };
+    const ready = reduce(state, { type: 'resolved', key, status: 'ready', tab: canvas, title: canvas.title });
+    expect(reduce(ready, { type: 'metadata', key, title: 'Old' })).toBe(ready);
+  });
+
   test('at 30 tabs the oldest clean inactive tab is evicted and dirty tabs are protected', () => {
     let s = initialPanelState;
     for (let i = 0; i < MAX_RESOURCE_TABS; i += 1) s = open(s, `r${i}`);
@@ -87,6 +96,20 @@ describe('resource panel state', () => {
 });
 
 describe('resource panel persistence', () => {
+  test('does not restore person-created Browser tabs without a saved receipt', () => {
+    const session = { ...ref('browser:current'), kind: 'browser' as const };
+    const saved = { ...ref('browser:saved'), kind: 'browser' as const };
+    const existing = reduce(initialPanelState, {
+      type: 'open', ref: saved, title: 'Saved page', claim: null, isProtected: () => false,
+    });
+    const state = reduce(existing, {
+      type: 'open', ref: session, title: 'New tab', claim: null, sessionOnly: true, isProtected: () => false,
+    });
+    const raw = serializePanelState(state);
+    expect(raw).not.toContain('browser:current');
+    expect(parsePanelState(raw)).toMatchObject({ open: true, activeKey: null, entries: [{ resourceId: saved.resourceId }] });
+  });
+
   test('round trip keeps references only and restores unverified', () => {
     let s = open(open(initialPanelState, 'a'), 'b', [], 'w1');
     s = reduce(reduce(s, { type: 'resolved', key: resourceKey(ref('a')), status: 'ready', tab: dirty }), { type: 'width', width: 480 });

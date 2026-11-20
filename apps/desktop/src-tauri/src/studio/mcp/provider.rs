@@ -8,12 +8,13 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use exec_daemon::wire::WireToolContext;
+use exec_daemon::wire::{WireToolContext, WireToolPrincipal};
 use exec_mcp_protocol::tool::{ErrorCode, ToolDescriptor, ToolError, ToolOutcome};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager};
 
 use super::activity::{publish_activity, ActivityState};
+use super::drawing_retirement::Actors;
 use super::identity::{call_deadline, hidden_client_id};
 use super::route::{declared_keys, kind, Kind};
 use super::{builtin_schema, generation_call, host_call, native, schemas};
@@ -21,20 +22,23 @@ use crate::studio::{deadline::Deadline, state::StudioState};
 
 pub struct StudioTools {
     app: AppHandle,
+    drawing_actors: Arc<Actors>,
 }
 
 impl StudioTools {
     pub fn new(app: AppHandle) -> Self {
-        Self { app }
+        Self {
+            app,
+            drawing_actors: Arc::default(),
+        }
     }
 
-    /// Exactly the contracted descriptors: the twenty original tools and the four discovery doors.
     pub fn catalog(&self) -> Vec<ToolDescriptor> {
         schemas::descriptors()
     }
 
     pub fn instructions(&self) -> Option<String> {
-        Some(super::INSTRUCTIONS.to_owned())
+        Some(super::INSTRUCTIONS.into())
     }
 
     /// `context` is the daemon-retained call context. A `canvas_` call without it is never served.
@@ -71,11 +75,28 @@ impl StudioTools {
             None
         };
         let until = call_deadline(timeout, None, 0).map_err(|error| super::errors::tool(&error))?;
+        let drawing = if tool == "canvas_apply"
+            && arguments.get("name").and_then(Value::as_str) == Some("edit_drawing")
+            && !arguments.contains_key("run_id")
+            && matches!(context.principal, WireToolPrincipal::Conversation { .. })
+        {
+            let permit = crate::mcp_effect::capture();
+            Some(
+                self.drawing_actors
+                    .admit(&state, session, || {
+                        permit.as_ref().is_some_and(|permit| permit.live())
+                    })
+                    .map_err(|error| super::errors::tool(&error))?,
+            )
+        } else {
+            None
+        };
         let (reply, outcome) = mpsc::sync_channel(1);
         let (session, tool) = (session.to_owned(), tool.to_owned());
         let app = self.app.clone();
         tauri::async_runtime::spawn(super::work::scope(receipt, async move {
             let _permit = permit; // held until the real work settles, not until the waiter leaves
+            let _drawing = drawing;
             let deadline = Deadline(until);
             let emit = move |name: &str, value: Value| {
                 crate::studio::popout::emit_studio(&app, name, value);
@@ -116,11 +137,15 @@ impl StudioTools {
     pub fn session_ended(&self, session: &str) {
         if let Ok(state) = self.state() {
             let _ = state.retire_session_clients(&hidden_client_id(session));
+            self.drawing_actors.end(&state, session);
         }
     }
 
-    /// Clients live in StudioState and retire with its account/host epoch; there is no per-connection registry.
-    pub fn connection_ended(&self) {}
+    pub fn connection_ended(&self) {
+        if let Ok(state) = self.state() {
+            self.drawing_actors.close(&state);
+        }
+    }
 
     fn state(&self) -> Result<Arc<StudioState>, ToolError> {
         self.app

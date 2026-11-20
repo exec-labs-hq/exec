@@ -80,18 +80,24 @@ export async function recoverCache(
         return;
     candidate = projectDocFrom(new Y.Doc());
     Y.applyUpdate(candidate.doc, payload);
-    // Saved history only grows, from this machine or a pull, so the copy takes what it lacks.
-    mergeGenerations(candidate, text);
-    const admission = new ValidatedSessionDocument(candidate);
-    if (
-      ["id", "schema", "root"].some(
-        (key) => candidate!.meta.get(key) !== text.meta.get(key),
-      )
-    ) {
-      admission.destroy();
+    const matches = ["id", "root", "createdAt"].every(key => candidate!.meta.get(key) === text.meta.get(key));
+    const schema = candidate.meta.get("schema");
+    const legacy = schema === 2 && candidate.meta.get("presentation") === "sketch" && candidate.pages.length === 1;
+    if (!matches || (!legacy && (schema !== 1 || candidate.meta.has("presentation")))) {
+      candidate.doc.destroy();
       return;
     }
-    return admission;
+    if (legacy) {
+      // This disk-only transition follows exact identity and file-hash checks.
+      const recovered = candidate;
+      recovered.doc.transact(() => {
+        recovered.meta.set("schema", 1);
+        recovered.meta.delete("presentation");
+      });
+    }
+    // Saved history only grows, from this machine or a pull, so the copy takes what it lacks.
+    mergeGenerations(candidate, text);
+    return new ValidatedSessionDocument(candidate);
   } catch {
     candidate?.doc.destroy();
     return;

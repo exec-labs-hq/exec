@@ -33,6 +33,7 @@ export interface PresenceCursor {
 }
 
 export interface RenderOverlays {
+  sketchPreview?: import('#core/sketch/preview').SketchPreview | null
   /** Whether the canvas previews: it draws the design without labels or editing outlines. */
   playing?: boolean
   /** Nodes a previewing canvas draws from its preview session instead of the document. */

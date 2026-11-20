@@ -1,3 +1,4 @@
+import { startPanDrag } from '../gestures/pan'
 import type { Editor } from '@exec-studio/core/editor'
 import { createCanvasHitTests } from '../surface/overlays'
 import { createGuideInput } from '../guides/input'
@@ -125,7 +126,11 @@ export function createControllerSession(
 
   function onMouseDown(e: MouseEvent) {
     onActivate?.()
-    if (!isEnabled()) return
+    if (!isEnabled()) {
+      if (hooks.canNavigate?.() && (e.button === 1 || (e.button === 0 && editor.state.activeTool === 'HAND')))
+        startPanDrag(e, setDrag, editor)
+      return
+    }
     // Preview: controls live in islands above the canvas; the canvas itself only pans.
     if (editor.state.play && e.button === 0 && editor.state.activeTool !== 'HAND') {
       e.preventDefault()
@@ -163,7 +168,9 @@ export function createControllerSession(
       cursorOverride,
       setDrag,
       tryStartRotation,
-      handleTextEditClick
+      handleTextEditClick,
+      sketchStyle: hooks.sketchStyle,
+      getToolLocked: hooks.getToolLocked
     })
   }
 
@@ -178,6 +185,7 @@ export function createControllerSession(
     guideInput,
     hitFns,
     isEnabled,
+    canNavigate: hooks.canNavigate,
     onCursorMove,
     hoverDeep,
     refreshMeasurement,
@@ -204,7 +212,7 @@ export function createControllerSession(
       drag.value = null
       if (editor.state.rotationPreview?.nodeId === rotation.nodeId) editor.setRotationPreview(null)
     }
-    if (drag.value?.type === 'draw' || drag.value?.type === 'gradient') {
+    if (drag.value?.type === 'draw' || drag.value?.type === 'gradient' || drag.value?.type === 'sketch') {
       const drawing = drag.value
       drag.value = null
       drawing.cancel()
@@ -254,6 +262,11 @@ export function createControllerSession(
     commitAutoLayoutPaddingEdit,
     cancelAutoLayoutPaddingEdit,
     settleInteractions() {
+      const gesture = drag.value
+      if (gesture?.type === 'sketch') {
+        drag.value = null
+        gesture.commit()
+      }
       cancelPointerInteraction()
       releasePointerCaptures()
       if (editor.state.penState) editor.penCancel()

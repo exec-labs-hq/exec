@@ -9,6 +9,7 @@
 
 use exec_domain::orchestration::service::PersonalOwner;
 use serde::Serialize;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use super::access::AccountFence;
@@ -46,11 +47,12 @@ pub(super) struct OwnedPage {
     owner: PersonalOwner,
     resource_id: String,
     person: bool,
+    session_tab: bool,
     admitted: Instant,
     pub(super) fence: Option<AccountFence>,
 }
 
-/// A page admitted for a person but not yet created by the pane. Bounded, and dropped when stale.
+/// Unclaimed saved-page admissions expire, while explicit blank tabs wait for first navigation.
 const MAX_PENDING_ADMISSIONS: usize = 16;
 const PENDING_ADMISSION_TTL: Duration = Duration::from_secs(120);
 
@@ -89,6 +91,7 @@ impl BrowserState {
                 owner,
                 resource_id,
                 person: false,
+                session_tab: false,
                 admitted: Instant::now(),
                 fence,
             },
@@ -103,6 +106,7 @@ impl BrowserState {
         resource_id: &str,
         owner: PersonalOwner,
         fence: Option<AccountFence>,
+        session_tab: bool,
     ) -> Result<(), PageUnavailable> {
         let Ok(tabs) = self.tabs.lock() else {
             return Err(PageUnavailable);
@@ -111,9 +115,7 @@ impl BrowserState {
             return Err(PageUnavailable);
         };
         let pending = |label: &str, page: &OwnedPage| page.person && !tabs.contains_key(label);
-        owners.retain(|label, page| {
-            !pending(label, page) || page.admitted.elapsed() < PENDING_ADMISSION_TTL
-        });
+        owners.retain(|label, page| !pending(label, page) || page.pending_is_live());
         if owners
             .iter()
             .filter(|(label, page)| pending(label, page))
@@ -128,6 +130,7 @@ impl BrowserState {
                 owner,
                 resource_id: resource_id.to_owned(),
                 person: true,
+                session_tab,
                 admitted: Instant::now(),
                 fence,
             },
@@ -158,15 +161,19 @@ impl BrowserState {
     /// Live pages captured for `task_id` and owned by `user_id`. A page of any other account or Task
     /// is absent, not merely filtered later.
     pub fn task_pages(&self, user_id: &str, task_id: &str) -> Vec<TaskBrowserPage> {
-        let Ok(owners) = self.owners.lock() else {
+        let Ok(tabs) = self.tabs.lock() else {
             return Vec::new();
         };
-        let Ok(tabs) = self.tabs.lock() else {
+        let Ok(owners) = self.owners.lock() else {
             return Vec::new();
         };
         let mut pages: Vec<TaskBrowserPage> = owners
             .iter()
-            .filter(|(_, page)| page.owner.user_id == user_id && page.owner.task_id == task_id)
+            .filter(|(_, page)| {
+                page.owner.user_id == user_id
+                    && page.owner.task_id == task_id
+                    && page.fence.as_ref().is_none_or(AccountFence::live)
+            })
             .filter_map(|(label, page)| {
                 let nav = tabs.get(label)?;
                 Some(TaskBrowserPage {
@@ -187,12 +194,24 @@ impl BrowserState {
         let (Ok(tabs), Ok(owners)) = (self.tabs.lock(), self.owners.lock()) else {
             return false;
         };
-        !tabs.contains_key(label)
-            && owners.get(label).is_some_and(|page| {
-                page.person
-                    && page.admitted.elapsed() < PENDING_ADMISSION_TTL
-                    && page.fence.as_ref().is_none_or(AccountFence::live)
-            })
+        !tabs.contains_key(label) && owners.get(label).is_some_and(OwnedPage::pending_is_live)
+    }
+
+    /// Retire a reservation when its tab goes away before navigating anywhere.
+    pub(super) fn cancel_pending_person_page(&self, label: &str) {
+        if let (Ok(tabs), Ok(mut owners)) = (self.tabs.lock(), self.owners.lock()) {
+            if !tabs.contains_key(label) && owners.get(label).is_some_and(|page| page.person) {
+                owners.remove(label);
+            }
+        }
+    }
+
+    /// Drop old Console reservations and reject in-flight admissions issued under the old UI.
+    pub(super) fn forget_console_admissions(&self) {
+        self.console_epoch.fetch_add(1, Ordering::AcqRel);
+        if let (Ok(tabs), Ok(mut owners)) = (self.tabs.lock(), self.owners.lock()) {
+            owners.retain(|label, page| !page.person || tabs.contains_key(label));
+        }
     }
 
     /// The label of a person page admitted for `resource_id` that its pane has not created yet.
@@ -207,12 +226,11 @@ impl BrowserState {
         owners
             .iter()
             .find(|(label, page)| {
-                page.person
+                page.pending_is_live()
                     && page.resource_id == resource_id
                     && page.owner.user_id == user_id
                     && page.owner.task_id == task_id
                     && !tabs.contains_key(*label)
-                    && page.admitted.elapsed() < PENDING_ADMISSION_TTL
             })
             .map(|(label, _)| label.clone())
     }
@@ -238,6 +256,14 @@ impl BrowserState {
             None => true,
             Some(owner) => account == Some(owner.user_id.as_str()),
         }
+    }
+}
+
+impl OwnedPage {
+    fn pending_is_live(&self) -> bool {
+        self.person
+            && (self.session_tab || self.admitted.elapsed() < PENDING_ADMISSION_TTL)
+            && self.fence.as_ref().is_none_or(AccountFence::live)
     }
 }
 

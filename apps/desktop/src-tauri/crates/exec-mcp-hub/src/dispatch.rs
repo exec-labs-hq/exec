@@ -93,6 +93,12 @@ impl Calls {
             return self.fail(&id, code::INVALID_PARAMS, &format!("Unknown tool: {name}"));
         };
         if !permits_with_authority(&self.principal, &tool, self.authority.as_deref())
+            || !crate::dispatch_policy::permits_canvas_extension(
+                &self.principal,
+                name,
+                &arguments,
+                self.authority.as_deref(),
+            )
             || !self.still_authorized()
         {
             return self.reply(&id, &Err(refused(ErrorCode::NotAllowed)));

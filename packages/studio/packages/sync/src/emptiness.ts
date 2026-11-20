@@ -1,5 +1,7 @@
 import { createProjectGraph } from './project-graph'
 import type { ProjectDoc } from './project-doc'
+import { readPluginData } from '@exec-studio/scene-graph/plugin-data/field'
+import { OPEN_PENCIL_PLUGIN_DATA } from '@exec-studio/scene-graph/plugin-data/fields'
 
 /**
  * True when a project holds nothing a person made: no layer on any page, no media and no image generation
@@ -11,6 +13,7 @@ export function isProjectEmpty(project: ProjectDoc): boolean {
   const graph = createProjectGraph(project)
   for (const node of graph.getAllNodes()) {
     if (node.type !== 'CANVAS' && node.id !== graph.rootId) return false
+    if (node.type === 'CANVAS' && readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.drawingPageBackground)) return false
   }
   return true
 }

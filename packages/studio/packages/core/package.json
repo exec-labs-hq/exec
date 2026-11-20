@@ -32,6 +32,11 @@
       "import": "./dist/geometry/index.js",
       "default": "./dist/geometry/index.js"
     },
+    "./sketch": {
+      "types": "./dist/sketch/index.d.ts",
+      "import": "./dist/sketch/index.js",
+      "default": "./dist/sketch/index.js"
+    },
     "./exec-frame-presets": {
       "types": "./dist/exec-frame-presets.d.ts",
       "import": "./dist/exec-frame-presets.js",

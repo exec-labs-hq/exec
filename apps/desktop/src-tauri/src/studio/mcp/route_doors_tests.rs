@@ -105,3 +105,19 @@ fn a_door_refuses_a_name_that_is_not_a_plain_tool_name_and_args_that_are_not_an_
         "a name is required"
     );
 }
+
+#[test]
+fn drawing_named_actions_require_their_declared_door_and_explicit_page() {
+    let target = |name| args(json!({"canvas":"cp_1", "page":"0:1", "name":name}));
+    assert!(route("canvas_call", &target("read_drawing")).is_ok());
+    assert!(route("canvas_apply", &target("read_drawing")).is_err());
+    for name in ["edit_drawing", "drawing_history", "checkpoint"] {
+        assert!(route("canvas_apply", &target(name)).is_ok());
+        assert!(route("canvas_call", &target(name)).is_err());
+    }
+    assert!(route(
+        "canvas_call",
+        &args(json!({"canvas":"cp_1", "name":"read_drawing"}))
+    )
+    .is_err());
+}

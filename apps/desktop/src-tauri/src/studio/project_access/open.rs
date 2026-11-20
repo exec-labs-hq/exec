@@ -14,6 +14,64 @@ where
     F: Fn(Deadline) -> Fut,
     Fut: Future<Output = Result<(), ServiceError>> + Send,
 {
+    open_impl(
+        state,
+        owner,
+        target,
+        None,
+        client_id,
+        state_vector,
+        deadline,
+        before_effect,
+    )
+    .await
+}
+
+/// Resolve the identity in the same checked read that admits the native project.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn open_checked_with_identity<F, Fut>(
+    state: &Arc<StudioState>,
+    owner: &Grant,
+    target: OpenTarget<'_>,
+    expected: &str,
+    client_id: &str,
+    deadline: Deadline,
+    before_effect: F,
+) -> Result<OpenedProject, ServiceError>
+where
+    F: Fn(Deadline) -> Fut,
+    Fut: Future<Output = Result<(), ServiceError>> + Send,
+{
+    open_impl(
+        state,
+        owner,
+        target,
+        Some(expected),
+        client_id,
+        None,
+        deadline,
+        before_effect,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn open_impl<F, Fut>(
+    state: &Arc<StudioState>,
+    owner: &Grant,
+    target: OpenTarget<'_>,
+    expected: Option<&str>,
+    client_id: &str,
+    state_vector: Option<&str>,
+    deadline: Deadline,
+    before_effect: F,
+) -> Result<OpenedProject, ServiceError>
+where
+    F: Fn(Deadline) -> Fut,
+    Fut: Future<Output = Result<(), ServiceError>> + Send,
+{
+    let expected = expected.map(str::to_owned);
+    let native_target = expected.clone();
     let OpenTarget {
         root,
         slug,
@@ -33,12 +91,22 @@ where
     .await
     .map_err(|_| errors::timeout())?;
     state.require_epoch(grant.local_epoch)?;
+    if native_target.is_some() {
+        before_effect(deadline).await?;
+    }
     let checked_grant = grant.clone();
     let checked_slug = slug.to_owned();
     let (directory, manifest, wiring_dir, blob_dir) = state
         .blocking(deadline, Duration::from_secs(42), move || {
             let directory = files::project(&checked_grant, root, &checked_slug)?;
             let manifest = manifest::read(&directory)?;
+            if expected.is_some_and(|id| manifest.id != id) {
+                return Err(ServiceError::new(
+                    "not_found",
+                    "This Canvas is unavailable.",
+                    false,
+                ));
+            }
             let wiring_dir = files::wiring(&checked_grant, root, &checked_slug)?;
             let blob_dir = files::blobs(&checked_grant)?;
             Ok::<_, ServiceError>((directory, manifest, wiring_dir, blob_dir))
@@ -87,6 +155,9 @@ where
         watcher: Mutex::new(None),
     });
     let project = state.admit(candidate)?;
+    if native_target.is_some() {
+        crate::studio::authority::same_grant(&grant, &project.grant)?;
+    }
     before_effect(deadline).await?;
     require_owner(state, owner)?;
     let acquired = project.bind_client(client_id, generation, host.clone())?;
@@ -95,6 +166,12 @@ where
     let mut args=json!({"projectDir":project.directory,
         "wiringDir":project.wiring_dir,"blobDir":project.blob_dir,"clientId":client_id,"actor":grant.actor,"readOnly":grant.read_only,
     });
+    if let Some(id) = native_target {
+        args["nativeTarget"] = json!({
+            "id": id,
+            "metadataOnly": true,
+        });
+    }
     if let Some(vector)=state_vector {args["stateVector"]=Value::String(vector.to_owned());}
     let request_id=state.host.next_request_id()?;
     let result=host.call(request_id,"project.open",args,deadline.remaining(Duration::from_secs(30))?).await;

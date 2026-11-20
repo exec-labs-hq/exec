@@ -6,11 +6,10 @@ import { CANVAS_CONTEXT_ID, type CanvasComposerSnapshot } from './composer-chip.
 export interface CanvasChatContextInput {
   title: string;
   projectId: string;
-  /** An unsaved draft: it is saved into the project when the message is sent, so agents can open it. */
   draft: boolean;
   snapshot: CanvasComposerSnapshot | null;
-  /** The resolved generate model ref, or null when generation is unavailable. */
-  generateModel: string | null;
+  /** The selected model ref, or null when generation is unavailable in this composer. */
+  generateModel?: string | null;
   generateModelLabel?: string;
 }
 
@@ -24,20 +23,22 @@ export function canvasChatContext(input: CanvasChatContextInput): ComposerContex
   const selected = snapshot?.chips.length
     ? `Selected: ${snapshot.chips.map((chip) => `${oneLine(chip.label, 80)} (${chip.kind}, id ${oneLine(chip.nodeId, 80)})`).join(', ')}`
     : 'Selected: nothing';
-  const generate = input.generateModel === null
+  const title = oneLine(input.title, 120);
+  const generate = input.generateModel === undefined ? [] : [input.generateModel === null
     ? 'Generation is not available right now. Do not call canvas_generate_image.'
-    : `Generate model: ${input.generateModelLabel ? `${oneLine(input.generateModelLabel, 80)} (${oneLine(input.generateModel, 120)})` : oneLine(input.generateModel, 120)}. Use it for canvas_generate_image unless the person names another.`;
+    : `Generate model: ${input.generateModelLabel ? `${oneLine(input.generateModelLabel, 80)} (${oneLine(input.generateModel, 120)})` : oneLine(input.generateModel, 120)}. Use it for canvas_generate_image unless the person names another.`];
   const place = snapshot?.placement
     ? [`Place new content near x ${snapshot.placement.at.x}, y ${snapshot.placement.at.y} on the current page.`] : [];
-  const title = oneLine(input.title, 120);
   return {
     id: CANVAS_CONTEXT_ID,
     label: oneLine(input.title, 40),
-    detail: input.draft ? `Canvas: ${title} (draft - saved when you send)` : `Canvas: ${title}`,
+    detail: input.draft ? `Canvas: ${title} (private draft)` : `Canvas: ${title}`,
     glyph: 'frame',
     text: [
       `The person is looking at the Exec Canvas "${title}" (canvas id ${oneLine(input.projectId, 80)}). Edit it with the canvas_* tools, and read the exec-canvas-guide skill first; if you have no canvas tools, say so.`,
-      selected, generate, ...place,
+      ...(input.draft ? ['This is a private draft in the current workspace. Use this ID to work on the draft and leave it unpublished.'] : []),
+      'For drawing, read it with canvas_call name "read_drawing" and send drawing operations with canvas_apply name "edit_drawing" using the current revision. Use canvas_screenshot to check the result.',
+      selected, ...generate, ...place,
     ].join('\n'),
   };
 }

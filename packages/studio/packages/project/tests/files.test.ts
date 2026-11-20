@@ -62,10 +62,11 @@ test('binary geometry, variables and media survive reload', async () => {
 test('page rename removes only the previously indexed file', async () => {
   const f = await fixture();
   try {
-    await writeProject(f.dir, f.project);
+    expect((await writeProject(f.dir, f.project)).titleChanged).toBe(true);
     await writeFile(join(f.dir, 'pages/notes.txt'), 'keep');
     f.project.nodes.get('0:1')!.set('name', 'Final Screens');
     const saved = await writeProject(f.dir, f.project);
+    expect(saved.titleChanged).toBe(false);
     expect(saved.changedPaths).toContain('pages/001-screens.jsonl');
     await expect(stat(join(f.dir, 'pages/001-screens.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(join(f.dir, 'pages/notes.txt'), 'utf8')).toBe('keep');
@@ -86,7 +87,7 @@ test('conflicted pages stay indexed and saves preserve their original bytes', as
       expect(loaded.conflicts).toEqual([{ pageId: '0:1', file: 'pages/001-screens.jsonl' }]);
       expect(createProjectGraph(loaded.project).getNode('0:1')!.childIds).toEqual([]);
       loaded.project.meta.set('title', 'Renamed canvas');
-      await writeProject(f.dir, loaded.project);
+      expect((await writeProject(f.dir, loaded.project)).titleChanged).toBe(true);
       expect(await readFile(join(f.dir, 'pages/001-screens.jsonl'), 'utf8')).toBe(conflict);
     } finally { loaded.project.doc.destroy(); }
   } finally { await f.cleanup(); }

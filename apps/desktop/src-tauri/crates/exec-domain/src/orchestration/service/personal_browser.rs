@@ -50,6 +50,8 @@ pub struct TaskBrowserPages {
     pub user_id: String,
     pub thread_id: String,
     pub task_id: String,
+    #[serde(default)]
+    pub writable: bool,
     pub pages: Vec<SavedBrowserPage>,
 }
 
@@ -77,7 +79,7 @@ impl OrchestrationService {
         thread_id: &str,
     ) -> Option<TaskBrowserPages> {
         let connection = self.store.lock_connection().ok()?;
-        let task_id = task_root(&connection, user_id, thread_id)?;
+        let (task_id, writable) = task_root(&connection, user_id, thread_id)?;
         let sources = chats(&connection, user_id, &task_id)?;
         let mut pages: Vec<SavedBrowserPage> = Vec::new();
         for (chat, source) in &sources {
@@ -101,15 +103,16 @@ impl OrchestrationService {
             user_id: user_id.to_owned(),
             thread_id: thread_id.to_owned(),
             task_id,
+            writable,
             pages,
         })
     }
 }
 
-fn task_root(connection: &Connection, user_id: &str, thread_id: &str) -> Option<String> {
+fn task_root(connection: &Connection, user_id: &str, thread_id: &str) -> Option<(String, bool)> {
     connection
         .query_row(
-            "SELECT c.id FROM conversations c JOIN threads t ON t.id=c.thread_id \
+            "SELECT c.id, c.archived_at IS NULL AND t.state='active' FROM conversations c JOIN threads t ON t.id=c.thread_id \
               WHERE c.thread_id=?1 AND c.user_id=?2 AND t.user_id=?2 AND c.purpose='personal' \
                 AND t.kind='task' AND t.repository_id IS NULL AND t.loop_id IS NULL \
                 AND c.deleted_at IS NULL AND t.deleted_at IS NULL \
@@ -117,7 +120,7 @@ fn task_root(connection: &Connection, user_id: &str, thread_id: &str) -> Option<
                   JOIN orchestration_workers w ON w.id=a.worker_id \
                  WHERE a.child_conversation_id=c.id AND w.parent_worker_id IS NOT NULL)",
             params![thread_id, user_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .ok()
 }

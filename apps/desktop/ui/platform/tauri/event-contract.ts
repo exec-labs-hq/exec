@@ -237,7 +237,7 @@ export interface EventPayloadMap {
   'window:close-cancelled': EmptyPayload;
   'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};
   'studio://retired': EmptyPayload;
-  'studio://agent-opened': { projectId: string; slug: string; threadId: string };
+  'studio://agent-opened': { projectId: string; slug: string; threadId: string; draft?: boolean };
   'studio://popout-returned': { tabId: string };
   'studio://popout-close-requested': EmptyPayload;
   'studio://popout-tab-change': import('./studio/popout.js').StudioPopoutTabChange;
@@ -254,6 +254,7 @@ export interface EventPayloadMap {
     projectId: string; conflict: import('./studio/contracts.js').StudioConflictState;
   };
   'studio://saved': { projectId: string; at: string };
+  'studio://catalog-changed': { threadId: string };
   'studio://save-failed': { projectId: string; message: string };
   'studio://project-state': { projectId: string; state: 'missing' };
   'studio://host': { state: 'starting' | 'ready' | 'restarting' | 'failed' };

@@ -95,6 +95,10 @@ impl CapabilityAuthority for ComposedAuthority {
         }
     }
 
+    fn permits_canvas_extension(&self, scope: &ConversationScope, writes: bool) -> bool {
+        self.store.permits_canvas_extension(scope, writes)
+    }
+
     fn permits_loop_run(&self, scope: &ConversationScope) -> bool {
         self.store.permits_loop_run(scope)
     }

@@ -127,6 +127,7 @@ fn a_task_page_is_created_only_for_a_pending_person_admission() {
             "browser:r",
             owner("u1", "task-1", None),
             None,
+            false,
         )
         .unwrap();
     assert!(state.has_pending_person_page("browser-fresh"));

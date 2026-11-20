@@ -44,6 +44,7 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
     const task = conversation.activeTask?.conversationId === conversationId ? conversation.activeTask : null;
     const snapshot = conversation.activeTaskSnapshot?.binding.id === conversationId ? conversation.activeTaskSnapshot : undefined;
     const taskThreadId = () => taskThreadIdFor(conversationId);
+    const threadId = taskThreadId();
     const resolver = createPersonalResourceResolver({ open: openPersonalResource, browserOpen: browserTaskOpen, releaseBrowser: releaseTaskBrowserAdmissions }, taskThreadId);
     return (
     <TaskPage
@@ -53,6 +54,7 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
       onTalk={onTalkToBot ? () => onTalkToBot(conversationId) : undefined}
       isVisible={root.routeState?.isLive ?? true}
       resolver={resolver}
+      canvasScope={threadId ? { threadId, writable: !snapshot?.readOnly && task?.archivedAt == null } : undefined}
       inventory={createPersonalResourceInventory({ list: listPersonalResources, browserList: browserTaskList }, taskThreadId, conversationId)}
       closeGuard={(tab) => dismissWorkspaceTabViews([tab])}
       onPresentationChange={onTaskPanelPresentation}

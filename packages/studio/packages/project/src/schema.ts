@@ -12,7 +12,8 @@ const mediaSchema = v.object({ hash: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/
   width: v.pipe(v.number(), v.integer(), v.minValue(1)),
   height: v.pipe(v.number(), v.integer(), v.minValue(1)), source: v.picklist(['imported', 'generated']) });
 const manifestSchema = v.object({
-  schema: v.literal(1), id: v.pipe(v.string(), v.regex(/^cp_[a-f0-9-]+$/)),
+  schema: v.picklist([1, 2]), presentation: v.optional(v.literal('sketch')),
+  id: v.pipe(v.string(), v.regex(/^cp_[a-f0-9-]+$/)),
   title: name, createdAt: v.pipe(v.string(), v.isoTimestamp()), engine: v.literal('exec-studio@1'), root: id,
   pages: v.pipe(v.array(v.object({ id, name, file: v.pipe(v.string(), v.regex(PAGE_FILE)) })), v.minLength(1), v.maxLength(1_000)),
   variables: v.object({ collections: v.array(record), variables: v.array(record) }),
@@ -22,6 +23,8 @@ export type Manifest = v.InferOutput<typeof manifestSchema>;
 
 export function parseManifest(text: string): Manifest {
   const manifest = v.parse(manifestSchema, JSON.parse(text));
+  if (manifest.schema === 2 ? manifest.presentation !== 'sketch' || manifest.pages.length !== 1
+    : manifest.presentation !== undefined) throw new Error('Invalid project presentation');
   const ids = new Set([manifest.root]);
   const files = new Set<string>();
   for (const page of manifest.pages) {

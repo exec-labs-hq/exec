@@ -12,7 +12,6 @@ use serde_json::{json, Map, Value};
 
 use super::authority_call::Recheck;
 use super::host_call::{finalize, open_canvas, sign_in, verify_run, Failure};
-use super::identity::hidden_client_id;
 use crate::studio::{
     deadline::Deadline,
     generation::{
@@ -166,9 +165,21 @@ async fn generate(
             Capability::Run { run_id }
         }
         None => Capability::Person {
-            client_id: hidden_client_id(session),
+            client_id: opened.client_id.clone(),
         },
     };
+    // The accepted generation keeps its exact draft client until its native job settles.
+    // A temporary MCP client otherwise retires as soon as this initial call returns.
+    let lease = Arc::new(opened.lease);
+    let checked = opened.recheck;
+    let recheck: Recheck = Arc::new(move |deadline| {
+        let lease = lease.clone();
+        let checked = checked(deadline);
+        Box::pin(async move {
+            let _lease = lease;
+            checked.await
+        })
+    });
     let reply = begin_and_spawn(
         state,
         BeginInput {
@@ -176,7 +187,7 @@ async fn generate(
             grant: opened.grant,
             capability,
             start: Start::Fresh(request_from(args)),
-            recheck: Some(opened.recheck),
+            recheck: Some(recheck),
             deadline,
         },
     )

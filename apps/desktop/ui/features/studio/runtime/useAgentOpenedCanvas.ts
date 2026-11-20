@@ -5,6 +5,7 @@ import type { CanvasTabCommands } from '../model/contracts.js';
 
 interface Options {
   activeThreadId: string | null;
+  allowReveal?: boolean;
   workspaceTabsRef: { current: WorkspaceTabsState };
   openCanvasTab: CanvasTabCommands['openCanvasTab'];
 }
@@ -18,17 +19,21 @@ export function useAgentOpenedCanvas(options: Options): void {
   const latest = useRef(options);
   latest.current = options;
 
+  const { activeThreadId, allowReveal } = options;
   useEffect(() => {
+    if (!activeThreadId || allowReveal === false) return;
     let mounted = true;
     let stop: (() => void) | undefined;
-    void on('studio://agent-opened', ({ projectId, slug, threadId }) => {
-      const { activeThreadId, workspaceTabsRef, openCanvasTab } = latest.current;
-      if (threadId !== activeThreadId) return;
+    const canReveal = () => mounted && latest.current.activeThreadId === activeThreadId
+      && latest.current.allowReveal !== false;
+    void on('studio://agent-opened', ({ projectId, slug, threadId, draft }) => {
+      if (threadId !== activeThreadId || !canReveal()) return;
+      const { workspaceTabsRef, openCanvasTab } = latest.current;
       const shown = workspaceTabsRef.current.tabs.some(
         (tab) => tab.kind === 'canvas' && tab.threadId === threadId && tab.projectId === projectId,
       );
-      if (!shown) void openCanvasTab(slug, projectId);
-    }).then((unlisten) => { if (mounted) stop = unlisten; else unlisten(); });
+      if (!shown) void openCanvasTab(slug, projectId, canReveal, draft === true);
+    }).then((unlisten) => { if (mounted) stop = unlisten; else unlisten(); }, () => undefined);
     return () => { mounted = false; stop?.(); };
-  }, []);
+  }, [activeThreadId, allowReveal]);
 }

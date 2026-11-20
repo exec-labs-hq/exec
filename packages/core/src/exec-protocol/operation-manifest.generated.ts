@@ -189,6 +189,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'organization_update', area: 'cloud', lane: 'unary' },
   { name: 'organization_usage_get', area: 'cloud', lane: 'unary' },
   { name: 'personal_browser_pages', area: 'filesystem', lane: 'unary' },
+  { name: 'personal_resource_create_markdown', area: 'filesystem', lane: 'unary' },
   { name: 'personal_resource_list', area: 'filesystem', lane: 'unary' },
   { name: 'personal_resource_open', area: 'filesystem', lane: 'unary' },
   { name: 'personal_resource_save', area: 'filesystem', lane: 'unary' },

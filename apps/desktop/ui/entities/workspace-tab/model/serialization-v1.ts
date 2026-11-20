@@ -43,6 +43,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             slug: tab.slug,
             threadId: tab.threadId,
             pageId: tab.pageId,
+            ...(tab.readOnly ? { readOnly: true } : {}),
             ...(tab.draft ? { draft: true } : {}),
           };
         case 'artifact':

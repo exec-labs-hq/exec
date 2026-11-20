@@ -40,6 +40,11 @@ pub(crate) fn response(error: &Value) -> ServiceError {
             super::invalid_reason::from_details(error.get("details")).unwrap_or_else(invalid)
         }
         "busy" => busy(),
+        "stale_revision" => ServiceError::new(
+            code,
+            "This Canvas changed. Read the drawing again before editing.",
+            false,
+        ),
         "conflict" => ServiceError::new(
             code,
             "This canvas changed on disk. Choose which version to keep.",

@@ -20,6 +20,7 @@ import { useCanvasDrop } from '../runtime/useCanvasDrop.js';
 import { useCanvasPanels } from '../runtime/useCanvasPanels.js';
 import { useViewportMemory } from '../runtime/useViewportMemory.js';
 import { CanvasChrome } from './chrome/CanvasChrome.js';
+import { useCanvasDrawingStyle } from '../runtime/useCanvasDrawingStyle.js';
 import { CanvasSurfacePane } from './CanvasSurfacePane.js';
 import { CanvasViewStatus } from './CanvasViewStatus.js';
 import { CanvasPerformanceQa } from './CanvasPerformanceQa.js';
@@ -70,6 +71,7 @@ export function CanvasView(props: CanvasViewProps) {
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
   const pane = useRef<HTMLElement>(null);
+  const drawing = useCanvasDrawingStyle(pane);
   const [dragOver, setDragOver] = useState(false);
   useCanvasDrop({
     pane,
@@ -121,11 +123,21 @@ export function CanvasView(props: CanvasViewProps) {
         setPresetsOpen, setShowRulers, setChromeHidden, fail,
       });
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const owner = pane.current?.ownerDocument.defaultView;
+    owner?.addEventListener('keydown', onKeyDown);
+    return () => owner?.removeEventListener('keydown', onKeyDown);
   }, [session]);
 
-  return <section ref={pane} className="relative h-full min-h-0 min-w-0 overflow-hidden bg-canvas-floor"
+  const chrome = {
+    tab: props.tab, view, bottomInset: props.bottomInset, hidden: chromeHidden, contextMenu,
+    onDismissContextMenu: () => setContextMenu(null), panels, onTogglePanel: togglePanel,
+    onSettle: async () => { await latest.current.session?.settle(); },
+    isCurrent: () => session === latest.current.session && (session?.isCurrent() ?? false),
+    onOpenCanvas: props.onOpenCanvas, onCompose: props.onCompose, onOpenWindow: props.onOpenWindow,
+    onClose: () => props.onClose(props.tab.id), onObstaclesChange: setObstacles,
+  };
+  return <section ref={pane}
+    className="relative h-full min-h-0 min-w-0 overflow-hidden bg-canvas-floor"
     style={qaWidth === null ? undefined : { width: qaWidth }}
     aria-label={props.tab.title} onPointerDownCapture={() => props.onActivate(props.tab.id)}>
     {props.isVisible !== false && session && view.editor && canvasKit && <CanvasSurfacePane key={attempt} options={{
@@ -135,6 +147,8 @@ export function CanvasView(props: CanvasViewProps) {
       colorSpace: view.editor.graph.documentColorSpace,
       theme,
       getCanEdit: editable,
+      sketchStyle: () => drawing.getStyle(latest.current.view.editor?.state.activeTool),
+      getToolLocked: () => drawing.locked,
       isFocused: props.isFocused,
       showRulers,
       generation,
@@ -151,12 +165,10 @@ export function CanvasView(props: CanvasViewProps) {
     }} />}
     {session && view.editor && generation && <GenerationRetryLayer editor={view.editor} owner={generation} pane={pane}
       retry={generationRetry} canEdit={editable} />}
-    {view.state === 'ready' && <CanvasChrome // Only a ready pane has editable chrome; loading/failed stay CanvasViewStatus
-      tab={props.tab} view={view} input={input} bottomInset={props.bottomInset}
-      hidden={chromeHidden} showRulers={showRulers}
-      presetsOpen={presetsOpen} contextMenu={contextMenu}
-      onDismissContextMenu={() => setContextMenu(null)}
-      panels={panels} onTogglePanel={togglePanel}
+    {view.state === 'ready' && <CanvasChrome {...chrome} getDrawingStyle={drawing.getStyle} toolLocked={drawing.locked}
+      onDrawingStyleChange={patch => {
+        if (editable()) drawing.update(latest.current.view.editor?.state.activeTool, patch);
+      }} onToggleToolLock={drawing.toggleLocked} input={input} showRulers={showRulers} presetsOpen={presetsOpen}
       onToggleChrome={() => setChromeHidden(value => !value)}
       onToggleRulers={() => setShowRulers(value => !value)}
       onOpenPresets={() => setPresetsOpen(true)} onDismissPresets={() => setPresetsOpen(false)}
@@ -168,13 +180,7 @@ export function CanvasView(props: CanvasViewProps) {
       importToast={importToast}
       onDismissImportToast={dismissImportToast}
       onCopySelection={clipboard.copySelection} onPasteAt={clipboard.pasteAt}
-      onSettle={async () => { await latest.current.session?.settle(); }}
-      onFocusPrompt={props.onFocusPrompt}
-      onOpenCanvas={props.onOpenCanvas}
-      onCompose={props.onCompose}
-      onOpenWindow={props.onOpenWindow}
-      onClose={() => props.onClose(props.tab.id)}
-      onObstaclesChange={setObstacles} />}
+      onFocusPrompt={props.onFocusPrompt} />}
     {dragOver && editable() && (
       <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex items-start justify-center rounded-card border border-dashed border-primary/40 bg-primary/[0.04] pt-14 transition-opacity duration-(--duration-fast)">
         <span className="rounded-card border border-border bg-floating-panel px-3 py-1.5 type-caption text-foreground shadow-floating">
@@ -182,7 +188,7 @@ export function CanvasView(props: CanvasViewProps) {
         </span>
       </div>
     )}
-    <CanvasViewStatus view={view} title={props.tab.title} refusal={refusal}
+    <CanvasViewStatus view={view} refusal={refusal}
       opening={view.state === 'ready' && !input} failure={failure} retry={retry}
       onClose={() => props.onClose(props.tab.id)} />
     {performanceQa.probe && performanceQa.snapshot && <CanvasPerformanceQa

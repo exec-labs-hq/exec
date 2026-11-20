@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { createEditor, type Editor } from "@exec-studio/core/editor/create";
 import type { FigmaAPI } from "@exec-studio/core/figma-api";
-import { ViewportMemory, type ViewportSnapshot } from "./ops/viewport-memory";
+import { ViewportMemory } from "./ops/viewport-memory";
 import { writeGenerations, writeProject } from "@exec-studio/project";
 import { hashBytes, readBytes } from "@exec-studio/project/files";
 import {
@@ -24,20 +25,10 @@ import { PreviewJob } from "./preview-job";
 import { renderPreview } from "./preview-render";
 import { ValidatedSessionDocument } from "./validated-session-document";
 import { fitStaleGroups } from "./fit-stale-groups";
-import type { Run } from "./session-types";
+import type { Client, HostEvent, Run } from "./session-types";
 import { beginCloseSession, type CloseSettlement } from "./session-close";
-export type { Run } from "./session-types";
+export type { HostEvent, Run } from "./session-types";
 export { loadSession } from "./session-load";
-export interface HostEvent {
-  t: "evt";
-  name: string;
-  data: Record<string, unknown>;
-}
-export interface Client {
-  actor?: string;
-  viewport?: ViewportSnapshot & { pageId: string };
-  selection: string[];
-}
 export class ProjectSession {
   readonly project: ProjectDoc;
   readonly id: string;
@@ -58,6 +49,8 @@ export class ProjectSession {
   lastAccess = Date.now();
   activeOperations = 0;
   docRevision = 0;
+  private drawingEditCount = 0;
+  private readonly drawingLoadId = randomUUID();
   committedPreviewRevision = 0;
   fileHashes: Record<string, string>;
   conflicts: string[] = [];
@@ -104,6 +97,8 @@ export class ProjectSession {
           );
         }
         return (
+          (origin.drawingPageId !== undefined && this.project.pages.toArray().includes(origin.drawingPageId)
+            && origin.actor.startsWith("agent:") && origin.runId === undefined) ||
           origin.runId !== undefined &&
           this.runs.get(origin.runId)?.actor === origin.actor
         );
@@ -141,6 +136,7 @@ export class ProjectSession {
           ? (rawOrigin as Origin)
           : createOrigin({ actor: "system:history", label: "Update history" });
       this.docRevision += 1;
+      this.drawingEditCount += 1;
       this.autosave.changed();
       this.preview.deferIdle();
       this.lastAccess = Date.now();
@@ -165,6 +161,9 @@ export class ProjectSession {
   }
   event(name: string, data: Record<string, unknown>) {
     this.emit({ t: "evt", name, data: { projectId: this.id, ...data } });
+  }
+  get drawingRevision() {
+    return `${this.drawingLoadId}:${this.drawingEditCount}`;
   }
   withSyncEcho(origin: Origin, effect: () => void): void {
     const previous = this.syncEcho;
@@ -245,6 +244,8 @@ export class ProjectSession {
     const savedRevision = Math.max(this.docRevision, this.committedPreviewRevision + 1);
     this.docRevision = savedRevision;
     this.committedPreviewRevision = savedRevision;
+    // The catalogue reads the manifest, which is already committed even if a secondary write fails.
+    if (result.titleChanged) this.event("project.catalogChanged", {});
     // After the content, which is the canvas itself; a failure here still reports the save as failed.
     await writeGenerations(this.wiringDir, this.project);
     await this.cache();

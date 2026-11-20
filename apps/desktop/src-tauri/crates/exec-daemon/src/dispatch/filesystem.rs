@@ -46,9 +46,6 @@ pub(super) fn supports(name: &str) -> bool {
             | "resolve_workspace_file_link"
             | "authorize_document_path"
             | "authorize_studio_worktree"
-            | "personal_resource_list"
-            | "personal_resource_open"
-            | "personal_resource_save"
             | "retain_mcp_work"
             | "finish_mcp_work"
             | "authorize_mcp_tool"
@@ -60,7 +57,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "create_markdown_file"
             | "rename_markdown_file"
             | "restore_markdown_file"
-    )
+    ) || personal_resources::supports(name)
 }
 
 pub(super) fn dispatch(
@@ -75,9 +72,6 @@ pub(super) fn dispatch(
         "library_list_files" => library::list(services, context, payload),
         "library_list_generations" => library::generations(services, context, payload),
         "authorize_studio_worktree" => studio::authorize(services, context, payload),
-        "personal_resource_list" | "personal_resource_open" | "personal_resource_save" => {
-            personal_resources::dispatch(services, context, name, payload)
-        }
         "retain_mcp_work" => mcp_work::retain(services, context, payload),
         "finish_mcp_work" => mcp_work::finish(services, context, payload),
         "authorize_mcp_tool" => mcp_tool::authorize(services, context, payload),
@@ -195,6 +189,9 @@ pub(super) fn dispatch(
                 &args.path,
                 &args.content,
             )?)
+        }
+        other if personal_resources::supports(other) => {
+            personal_resources::dispatch(services, context, other, payload)
         }
         other => Err(unsupported(other)),
     }

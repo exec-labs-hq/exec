@@ -133,3 +133,46 @@ fn a_linked_draft_folder_is_ignored() {
     std::os::unix::fs::symlink(elsewhere.path(), &chat.drafts).unwrap();
     assert!(list(&chat)["resources"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn a_sketch_reopens_by_id_beyond_the_inventory_cutoff() {
+    let chat = chat();
+    for index in 0..10 {
+        let slug = format!("canvas-{index:02}");
+        write_canvas(&chat.drafts, &slug, &slug);
+        let path = chat.drafts.join("canvases").join(&slug).join("canvas.json");
+        let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let id = format!("cp_{index:02}");
+        manifest["id"] = json!(id);
+        std::fs::write(path, manifest.to_string()).unwrap();
+    }
+    write_canvas(&chat.drafts, "sketch", "A kept sketch");
+    let path = chat.drafts.join("canvases/sketch/canvas.json");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["schema"] = json!(2);
+    manifest["presentation"] = json!("sketch");
+    std::fs::write(path, manifest.to_string()).unwrap();
+    assert!(!list(&chat)["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["resourceId"] == CANVAS_ID));
+    let opened = chat
+        .tasks
+        .open_personal_resource(
+            &chat.store,
+            &PersonalTarget {
+                user: "user-1",
+                thread: &chat.thread,
+                resource_id: CANVAS_ID,
+                claim: None,
+                now_ms: NOW,
+            },
+        )
+        .unwrap();
+    let opened = serde_json::to_value(opened).unwrap();
+    assert!(opened.get("presentation").is_none());
+    assert_eq!(opened["admission"]["draft"], true);
+    assert_eq!(opened["admission"]["slug"], "sketch");
+    assert_eq!(opened["admission"]["projectId"], CANVAS_ID);
+}

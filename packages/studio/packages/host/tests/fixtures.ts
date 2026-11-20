@@ -8,7 +8,9 @@ const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-export async function hostFixture(beforeOpen?: (dir: string) => Promise<void>) {
+export async function hostFixture(
+  beforeOpen?: (dir: string) => Promise<void>,
+) {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), "exec-studio-host-")),
   );

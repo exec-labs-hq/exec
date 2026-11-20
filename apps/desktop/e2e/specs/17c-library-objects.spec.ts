@@ -92,6 +92,24 @@ test.describe('Library artifacts and canvases use workspace viewers', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'This file could not be read.' })).toHaveCount(0);
   });
 
+  test('refreshes the Project Library when Studio saves a Canvas title', async ({ page, tauriHost }) => {
+    const client = 'catalogue-check';
+    const created = await tauriHost.invoke('console', 'studio_project_create', {
+      thread_id: 'wt-main', title: 'Original canvas', draft: false,
+    }) as { projectId: string; slug: string };
+    await tauriHost.invoke('console', 'studio_project_open', { thread_id: 'wt-main', slug: created.slug, client_id: client });
+    await openMainWorktree(page);
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await page.getByRole('tab', { name: /^Canvases/ }).click();
+    const original = page.getByRole('button', { name: 'Open canvas: Original canvas, saved', exact: true });
+    await expect(original).toBeVisible();
+    await tauriHost.invoke('console', 'studio_project_edit', {
+      project_id: created.projectId, client_id: client, edit: { kind: 'title', title: 'Renamed project canvas' },
+    });
+    await expect(page.getByRole('button', { name: 'Open canvas: Renamed project canvas, saved', exact: true })).toBeVisible();
+    await expect(original).toHaveCount(0);
+  });
+
   test('a draft removed after catalogue loading leaves Library and the existing chat intact', async ({ page, tauriHost }) => {
     const artifact = await tauriHost.invoke('console', 'artifact_project_create', {
       thread_id: 'wt-main', title: 'Vanishing artifact', draft: true,

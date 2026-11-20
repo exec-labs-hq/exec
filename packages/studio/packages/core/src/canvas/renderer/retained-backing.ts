@@ -1,9 +1,9 @@
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 /* eslint-disable max-lines -- retained backing allocation, coverage, and incremental construction share renderer state */
 import type { Canvas, Image as CKImage, Surface } from 'canvaskit-wasm'
 
 import { type SceneGraph } from '@exec-studio/scene-graph'
 import {
-  computeDescendantVisualBounds,
   unionVisualBounds,
   type VisualBounds
 } from '@exec-studio/scene-graph/geometry'
@@ -217,11 +217,7 @@ export function computeRetainedSubtreeBounds(
   graph: SceneGraph,
   childId: string
 ): VisualBounds | null {
-  const visualBounds = computeDescendantVisualBounds(
-    [childId],
-    (id) => graph.getNode(id),
-    (id) => graph.getAbsolutePosition(id)
-  )
+  const visualBounds = worldVisualBounds(graph, [childId])
   let transformedBounds: VisualBounds | null = null
   const pending = [childId]
 

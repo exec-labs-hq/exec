@@ -11,7 +11,12 @@ use serde_json::Value;
 
 use super::authority_call::{worktrees, Listed, Recheck};
 use crate::studio::{
-    authority, commands::list, deadline::Deadline, files, host::errors, state::StudioState,
+    authority,
+    commands::{list, list_in},
+    deadline::Deadline,
+    files,
+    host::errors,
+    state::StudioState,
 };
 
 pub(super) const MAX_CANVASES: usize = 200;
@@ -19,6 +24,7 @@ pub(super) const MAX_CANVASES: usize = 200;
 pub(super) struct Found {
     pub(super) thread_id: String,
     pub(super) worktree: String,
+    pub(super) root: files::Root,
     /// The scan row: `{projectId,slug,title,pages:[{id,name,file}],updatedAt,missing}`.
     pub(super) entry: Value,
 }
@@ -28,6 +34,7 @@ pub(super) async fn scan(
     state: &Arc<StudioState>,
     owned: &[Listed],
     only: Option<&str>,
+    drafts: bool,
     deadline: Deadline,
 ) -> Result<Vec<Found>, ServiceError> {
     let mut found = Vec::new();
@@ -37,23 +44,53 @@ pub(super) async fn scan(
             continue; // the daemon's canonical path and the person grant must agree, else skip
         }
         let checked = grant.clone();
+        let wanted = only.map(str::to_owned);
         let rows = state
-            .blocking(deadline, Duration::from_secs(42), move || list(&checked))
+            .blocking(deadline, Duration::from_secs(12), move || {
+                let mut rows = list(&checked)?
+                    .into_iter()
+                    .map(|row| (files::Root::Saved, row))
+                    .collect::<Vec<_>>();
+                if drafts && files::location(&checked, files::Root::Drafts).is_ok() {
+                    match list_in(&checked, files::Root::Drafts) {
+                        Ok(drafts) => {
+                            rows.extend(drafts.into_iter().map(|row| (files::Root::Drafts, row)))
+                        }
+                        Err(_)
+                            if wanted.as_deref().is_some_and(|id| {
+                                rows.iter().any(|(_, row)| row["projectId"] == id)
+                            }) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(rows)
+            })
             .await?;
-        for entry in rows {
-            let usable = entry.get("missing") == Some(&Value::Bool(false))
-                && entry.get("projectId").and_then(Value::as_str).is_some();
-            let wanted =
-                only.is_none_or(|id| entry.get("projectId").and_then(Value::as_str) == Some(id));
-            if !usable || !wanted {
+        for (root, entry) in rows {
+            let id = entry.get("projectId").and_then(Value::as_str);
+            if entry.get("missing") != Some(&Value::Bool(false))
+                || id.is_none()
+                || only.is_some_and(|wanted| id != Some(wanted))
+            {
                 continue;
             }
             if found.len() >= MAX_CANVASES {
                 return Err(errors::too_large());
             }
+            if found
+                .iter()
+                .any(|row: &Found| row.entry["projectId"] == entry["projectId"])
+            {
+                return Err(ServiceError::new(
+                    "conflict",
+                    "Two folders use the same canvas identity.",
+                    false,
+                ));
+            }
             found.push(Found {
                 thread_id: item.thread_id.clone(),
                 worktree: item.worktree_path.clone(),
+                root,
                 entry,
             });
         }
@@ -62,8 +99,8 @@ pub(super) async fn scan(
     Ok(found)
 }
 
-/// The worktree holding `canvas`. An already open project answers without a disk scan; the answer is still
-/// only a candidate until `authorize_studio_mcp` accepts it.
+/// The worktree holding `canvas`. An active exact project can answer under the same grant.
+/// Disk discovery checks both roots for duplicate identities when private drafts are admitted.
 pub(super) async fn locate(
     state: &Arc<StudioState>,
     call_id: &str,
@@ -71,19 +108,33 @@ pub(super) async fn locate(
     epoch: u64,
     deadline: Deadline,
 ) -> Result<Found, ServiceError> {
-    if let Ok(project) = state.project(canvas, None) {
-        return Ok(Found {
-            thread_id: project.grant.thread_id.clone(),
-            worktree: project.grant.worktree.to_string_lossy().into_owned(),
-            entry: serde_json::json!({"projectId": project.id, "slug": project.slug}),
-        });
-    }
     let owned = worktrees(state, call_id, deadline, epoch).await?;
-    scan(state, &owned, Some(canvas), deadline)
-        .await?
-        .into_iter()
-        .next()
-        .ok_or_else(|| ServiceError::new("not_found", "That canvas was not found.", false))
+    if let Ok(project) = state.project(canvas, None) {
+        let worktree = project.grant.worktree.to_string_lossy();
+        if (project.root == files::Root::Saved || owned.allow_drafts)
+            && owned.worktrees.iter().any(|entry| {
+                entry.worktree_path == worktree && entry.thread_id == project.grant.thread_id
+            })
+        {
+            return Ok(Found {
+                thread_id: project.grant.thread_id.clone(),
+                worktree: worktree.into_owned(),
+                root: project.root,
+                entry: serde_json::json!({"projectId":project.id,"slug":project.slug}),
+            });
+        }
+    }
+    scan(
+        state,
+        &owned.worktrees,
+        Some(canvas),
+        owned.allow_drafts,
+        deadline,
+    )
+    .await?
+    .into_iter()
+    .next()
+    .ok_or_else(|| ServiceError::new("not_found", "That canvas was not found.", false))
 }
 
 /// Caller fence around `locate`. `locate` obtains daemon worktree authority (`authorize_studio_worktrees`) and then scans
@@ -109,11 +160,14 @@ pub(super) async fn entry(
     state: &Arc<StudioState>,
     grant: &authority::Grant,
     canvas: &str,
+    root: files::Root,
     deadline: Deadline,
 ) -> Result<Value, ServiceError> {
     let checked = grant.clone();
     let rows = state
-        .blocking(deadline, Duration::from_secs(42), move || list(&checked))
+        .blocking(deadline, Duration::from_secs(42), move || {
+            list_in(&checked, root)
+        })
         .await?;
     rows.into_iter()
         .find(|row| row.get("projectId").and_then(Value::as_str) == Some(canvas))
@@ -121,14 +175,13 @@ pub(super) async fn entry(
 }
 
 /// Public `canvas_list`/`canvas_open` page summary: engine ids and names only (no file names).
-/// The canvas's folder inside its worktree, such as `canvases/landing-page`. Discovery scans the saved
-/// folder only, so this is where an agent finds the canvas's media; it joins it with `worktree`.
-pub(super) fn folder(entry: &Value) -> Value {
+/// The directory label. The saved label is relative to `worktree`; a private draft label is logical.
+pub(super) fn folder(entry: &Value, root: files::Root) -> Value {
     entry
         .get("slug")
         .and_then(Value::as_str)
         .map_or(Value::Null, |slug| {
-            Value::String(files::dir_label(files::Root::Saved, slug))
+            Value::String(files::dir_label(root, slug))
         })
 }
 

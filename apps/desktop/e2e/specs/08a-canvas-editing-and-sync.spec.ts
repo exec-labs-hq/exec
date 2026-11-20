@@ -55,22 +55,23 @@ test.describe('Exec Canvas Editing, Real Bundled Studio Host Child Sync, Undo/Re
 
     await createCanvas(page);
 
-    await page.getByRole('button', { name: 'Canvas actions' }).click();
-    await page.getByRole('menuitem', { name: 'Rename' }).click();
-
-    const titleInput = page.getByRole('textbox', { name: 'Canvas title' });
-    await expect(titleInput).toBeVisible();
-    await titleInput.fill('Marketing Landing Page');
-    await titleInput.press('Enter');
-
-    await expect.poll(() => tauriHost.getInvocations('studio_project_edit').length).toBe(1);
-
     await drawFrame(page, tauriHost);
+    await page.getByRole('button', { name: 'Untitled canvas', exact: true }).click();
+    const titleInput = page.getByRole('textbox', { name: 'Canvas title' });
+    await titleInput.fill('Marketing Landing Page');
+    const edit = tauriHost.holdCommand('studio_project_edit');
     const record = [...tauriHost.studio.projectsById.values()][0]!;
     const draftDir = record.projectDir;
     const saveBtn = page.getByRole('button', { name: 'Save canvas' });
-    await expect(saveBtn).toBeVisible();
-    await saveBtn.click();
+    try {
+      await saveBtn.click(); // Blur commits the name. Save can race the native title edit.
+      await edit.waitForCall;
+      await expect(page.getByRole('button', { name: 'Marketing Landing Page', exact: true })).toBeVisible({ timeout: 2_000 });
+      await expect(page.getByRole('tab', { name: 'Marketing Landing Page, canvas', exact: true })).toBeVisible({ timeout: 2_000 });
+      expect(tauriHost.getInvocations('studio_project_publish_draft')).toHaveLength(0);
+    } finally {
+      edit.release();
+    }
 
     await expect.poll(() => tauriHost.getInvocations('studio_project_publish_draft').length).toBe(1);
     await expect(page.getByRole('button', { name: 'Canvas saved' })).toBeVisible();
@@ -88,6 +89,53 @@ test.describe('Exec Canvas Editing, Real Bundled Studio Host Child Sync, Undo/Re
     await expect(page.getByRole('region', { name: 'Marketing Landing Page', exact: true })).toBeVisible();
     await showLayers(page);
     await expect(page.getByRole('treeitem').filter({ hasText: 'Frame' })).toHaveCount(1);
+  });
+
+  test('restores the confirmed Canvas tab title when a rename fails', async ({ page, tauriHost }) => {
+    await openMainWorktree(page);
+    await createCanvas(page);
+    await page.getByRole('button', { name: 'Untitled canvas', exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'Canvas title' });
+    await input.fill('Refused title');
+    const edit = tauriHost.holdCommand('studio_project_edit');
+    tauriHost.failNext('studio_project_edit', { code: 'studio_unavailable', message: 'Canvas could not be renamed.', retryable: true });
+    try {
+      await input.press('Enter');
+      await edit.waitForCall;
+      await expect(page.getByRole('tab', { name: 'Refused title, canvas', exact: true })).toBeVisible();
+    } finally {
+      edit.release();
+    }
+    await expect(page.getByRole('tab', { name: 'Untitled canvas, canvas', exact: true })).toBeVisible();
+    expect([...tauriHost.studio.projectsById.values()][0]!.title).toBe('Untitled canvas');
+  });
+
+  test('updates the Bot Canvas tab while a rename is still pending', async ({ page, tauriHost }) => {
+    await page.goto('/console.html');
+    await page.getByRole('button', { name: 'New bot', exact: true }).click();
+    const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
+    await setup.getByLabel('Name', { exact: true }).fill('Diagram Bot');
+    await setup.getByRole('button', { name: 'Create bot', exact: true }).click();
+    await expect(setup).toBeHidden();
+    const add = page.getByRole('button', { name: 'New resource', exact: true });
+    const sidebar = page.getByRole('button', { name: 'Toggle bot sidebar', exact: true });
+    await expect(sidebar).toBeVisible();
+    if (!await add.isVisible()) await sidebar.click();
+    await add.click();
+    await page.getByRole('menuitem', { name: 'New canvas', exact: true }).click();
+    await page.getByRole('button', { name: 'Untitled canvas', exact: true }).click();
+    const input = page.getByRole('textbox', { name: 'Canvas title' });
+    await input.fill('Bot diagrams');
+    const edit = tauriHost.holdCommand('studio_project_edit');
+    try {
+      await input.press('Enter');
+      await edit.waitForCall;
+      await expect(page.getByRole('tab', { name: 'Canvas: Bot diagrams, unsaved changes', exact: true })).toBeVisible();
+    } finally {
+      edit.release();
+    }
+    expect(await edit.waitForSettlement).toMatchObject({ ok: true });
+    await expect(page.getByRole('region', { name: 'Bot diagrams', exact: true })).toBeVisible();
   });
 
   test('keeps two live Canvas window faces synchronized with separate client histories', async ({ page, tauriHost }) => {
@@ -113,6 +161,60 @@ test.describe('Exec Canvas Editing, Real Bundled Studio Host Child Sync, Undo/Re
       await expect(page.getByRole('treeitem').filter({ hasText: 'Frame' })).toHaveCount(1);
       await expect(peer.getByRole('treeitem').filter({ hasText: 'Frame' })).toHaveCount(1);
     } finally { await peer.close(); }
+  });
+
+  test('refreshes Bot Files and the result card after a closed Canvas title is saved', async ({ page, tauriHost }) => {
+    await page.goto('/console.html');
+    await page.getByRole('button', { name: 'New bot', exact: true }).click();
+    const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
+    await setup.getByLabel('Name', { exact: true }).fill('Launch Bot');
+    await setup.getByRole('button', { name: 'Create bot', exact: true }).click();
+    await expect(setup).toBeHidden();
+    const bot = tauriHost.state.tasks.find((task) => task.title === 'Launch Bot')!;
+    const add = page.getByRole('button', { name: 'New resource', exact: true });
+    if (!await add.isVisible()) await page.getByRole('button', { name: 'Toggle bot sidebar', exact: true }).click();
+    await add.click();
+    await page.getByRole('menuitem', { name: 'New canvas', exact: true }).click();
+    const rename = async (current: string, next: string) => {
+      await page.getByRole('button', { name: current, exact: true }).click();
+      const input = page.getByRole('textbox', { name: 'Canvas title' });
+      await input.fill(next);
+      await input.press('Enter');
+      await expect(page.getByRole('region', { name: next, exact: true })).toBeVisible();
+    };
+    await rename('Untitled canvas', 'Launch poster');
+    await page.getByRole('button', { name: 'Save canvas' }).click();
+    await expect(page.getByRole('button', { name: 'Canvas saved' })).toBeVisible();
+
+    const record = [...tauriHost.studio.projectsById.values()][0]!;
+    let catalogTitle = 'Launch poster';
+    const resource = () => ({ resourceId: record.projectId, kind: 'canvas', title: catalogTitle, state: 'saved', version: catalogTitle });
+    tauriHost.overrideCommand('personal_resource_list', ({ thread_id }) => ({
+      threadId: thread_id, access: 'edit', resources: [{ ...resource(), claim: null }], truncated: false, nextCursor: null,
+    }));
+    tauriHost.overrideCommand('orchestration_list_active', () => [{ ...tauriHost.state.orchestration.threadRun,
+      threadId: record.threadId, parentConversationId: bot.conversationId, receipts: [], personalResources: [resource()],
+    }]);
+    await tauriHost.emit('exec://orchestration-changed', { threadId: record.threadId });
+    const catalog = tauriHost.studio.holdCatalogChange();
+    try {
+      await rename('Launch poster', 'Updated poster');
+      await page.getByRole('button', { name: 'Close Updated poster', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Launch poster', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Open Launch poster', exact: true })).toBeVisible();
+      await expect.poll(async () => JSON.parse(await readFile(join(record.projectDir, 'canvas.json'), 'utf8')).title).toBe('Updated poster');
+
+      catalogTitle = 'Updated poster';
+      await tauriHost.emit('studio://catalog-changed', { threadId: 'wt-main' });
+      await expect(page.getByRole('button', { name: 'Launch poster', exact: true })).toBeVisible();
+    } finally {
+      catalog.release();
+    }
+    await expect(page.getByRole('button', { name: 'Updated poster', exact: true })).toBeVisible({ timeout: 2_000 });
+    await catalog.delivered;
+    await expect(page.getByRole('button', { name: 'Open Updated poster', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Updated poster', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Updated poster', exact: true })).toBeVisible();
   });
 
   test('Keep mine and Load from disk choose different real persisted Canvas content', async ({ page, tauriHost }) => {

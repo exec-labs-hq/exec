@@ -16,7 +16,7 @@ use crate::dispatch::RequestContext;
 use crate::wire::{ServerTransportFrame, WireShellEffect};
 
 pub(super) const NATIVE: &str = "test-subscriber";
-const TOOLS: [&str; 22] = [
+const TOOLS: [&str; 23] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -39,6 +39,7 @@ const TOOLS: [&str; 22] = [
     "canvas_generate_image",
     "canvas_generation_status",
     "browser_read",
+    "canvas_apply",
 ];
 
 struct NoEffects;

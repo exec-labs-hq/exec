@@ -23,6 +23,7 @@ import {
   type RotationPreview
 } from '#core/geometry'
 import { pathTextSelectionBand, pointAtArc } from '#core/text/path'
+import { hasBoundSketchEndpoints } from '#core/sketch/connectors'
 
 import { inNodeSpace, outlineNode, withScreenStroke } from './outline'
 
@@ -82,8 +83,7 @@ export function drawEnteredContainer(
   outlineNode(r, canvas, graph, enteredContainerId, stroke, preview)
 }
 
-/** Single-node selection overlay: path-text curve/band for imported TEXT_PATH,
- *  the standard rect+handles otherwise. */
+/** Selection draws the path-text band or the layer bounds. */
 function drawSingleSelection(
   r: SkiaRenderer,
   canvas: Canvas,
@@ -346,7 +346,7 @@ export function drawNodeSelection(
     node,
     rotation,
     graph,
-    (x1, y1, x2, y2) => {
+    hasBoundSketchEndpoints(node) ? undefined : (x1, y1, x2, y2) => {
       drawBoundsHandles(
         r,
         canvas,
@@ -445,7 +445,7 @@ export function drawGroupBounds(
   r.auxStroke.setColor(r.selColor(SELECTION_DASH_ALPHA))
   r.auxStroke.setPathEffect(null)
   canvas.drawRect(r.ck.LTRBRect(minX, minY, maxX, maxY), r.auxStroke)
-  drawBoundsHandlesScreenSpace(r, canvas, minX, minY, maxX, maxY)
+  if (!nodes.some(hasBoundSketchEndpoints)) drawBoundsHandlesScreenSpace(r, canvas, minX, minY, maxX, maxY)
 }
 
 export function getRotatedCorners(r: SkiaRenderer, n: SceneNode, abs: Vector): Vector[] {

@@ -9,6 +9,9 @@ import { handleSelectDown } from '#input/gestures/select'
 import { isContextPress, selectForContextMenu } from '#input/gestures/select/context-press'
 import type { HitTestFns } from '#input/gestures/select'
 import type { DragState } from '#input/gestures/types'
+import type { SketchStyle } from '@exec-studio/core/sketch'
+import { penPressure } from '#input/gestures/pen-pressure'
+import { isDrawingTool, startSketchGesture } from '#input/gestures/sketch'
 
 type ToolMouseDownOptions = {
   event: MouseEvent
@@ -22,6 +25,8 @@ type ToolMouseDownOptions = {
   setDrag: (d: DragState) => void
   tryStartRotation: (cx: number, cy: number) => boolean
   handleTextEditClick: (cx: number, cy: number, shiftKey: boolean) => boolean
+  sketchStyle?: () => SketchStyle
+  getToolLocked?: () => boolean
 }
 
 export { startPanDrag }
@@ -37,7 +42,9 @@ export function handleToolMouseDown({
   cursorOverride,
   setDrag,
   tryStartRotation,
-  handleTextEditClick
+  handleTextEditClick,
+  sketchStyle,
+  getToolLocked
 }: ToolMouseDownOptions) {
   const tool = editor.state.activeTool
 
@@ -67,6 +74,12 @@ export function handleToolMouseDown({
     return
   }
 
+  if (isDrawingTool(tool) && event.button === 0) {
+    const gesture = startSketchGesture(editor, { x: cx, y: cy, pressure: penPressure(event) }, sketchStyle?.(), getToolLocked)
+    if (gesture) setDrag(gesture)
+    return
+  }
+
   if (tool === 'PEN') {
     startPenInput(event, cx, cy, editor, setDrag, cursorOverride)
     return
@@ -77,5 +90,6 @@ export function handleToolMouseDown({
     return
   }
 
-  startShapeDraw(cx, cy, editor, setDrag)
+  const style = tool === 'RECTANGLE' || tool === 'ELLIPSE' || tool === 'DIAMOND' ? sketchStyle?.() : undefined
+  startShapeDraw(cx, cy, editor, setDrag, getToolLocked, style)
 }

@@ -24,7 +24,7 @@ test('same-thread Open shares its exact promise and only places one tab after th
 
 test('a restored Canvas-only layout receives one primary chat and retains every Canvas page', async () => {
   setInitial({ tabs: [{ ...original, pinned: true }], activeId: original.id });
-  native.create.mockResolvedValue({ projectId: 'cp_new', slug: 'new' });
+  native.create.mockResolvedValue({ projectId: 'cp_new', slug: 'new', draft: true });
   await act(async () => root.render(<Harness />));
   await act(async () => commands.createCanvasTab());
   expect(state.tabs.find((tab) => tab.id === original.id)).toEqual({ ...original, pinned: true });
@@ -46,6 +46,18 @@ test('a canvas created from the New canvas menu is an unsaved draft, asked for a
   expect(created).toMatchObject({ projectId: 'cp_new', slug: 'untitled-canvas', draft: true });
 });
 
+test('opening the native draft again reuses the existing Canvas tab', async () => {
+  native.create.mockResolvedValue({ projectId: 'cp_new', slug: 'untitled-canvas', draft: true });
+  native.list.mockResolvedValue({ projects: [{ ...project('untitled-canvas'), projectId: 'cp_new' }] });
+  await act(async () => root.render(<Harness />));
+  let created: string | null = null;
+  await act(async () => { created = await commands.createCanvasTab(); });
+  expect(state.tabs.find(tab => tab.id === created)).toMatchObject({ kind: 'canvas', draft: true });
+  expect(setSplit).toHaveBeenCalledWith({ tabId: created, side: 'right', group: 'canvas' });
+  await act(async () => { expect(await commands.openCanvasTab('untitled-canvas', 'cp_new', undefined, true)).toBe(created); });
+  expect(state.tabs.filter(tab => tab.kind === 'canvas')).toHaveLength(1);
+});
+
 test('opening an existing project preserves durable title, page and pin instead of replacing its tab', async () => {
   setInitial({ tabs: [{ ...original, pinned: true }], activeId: original.id });
   native.list.mockResolvedValue({ projects: [project('existing')] });
@@ -58,7 +70,7 @@ test('twelve distinct create/Open requests hold their slots until each exact ope
   const pending = Array.from({ length: 12 }, () => deferred<{ projects: ReturnType<typeof project>[] }>());
   let index = 0;
   native.list.mockImplementation(() => at(pending, index++).promise);
-  native.create.mockResolvedValue({ projectId: 'cp_created', slug: 'created' });
+  native.create.mockResolvedValue({ projectId: 'cp_created', slug: 'created', draft: true });
   await act(async () => root.render(<Harness />));
   await act(async () => {
     for (let i = 0; i < 12; i++) void commands.openCanvasTab(`item-${i}`);
