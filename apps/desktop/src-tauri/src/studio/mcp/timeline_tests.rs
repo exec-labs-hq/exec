@@ -25,16 +25,17 @@ fn test_authority(run: Option<&str>) -> Authority {
 }
 
 #[test]
-fn catalog_has_30_tools_and_video_descriptors_stay_within_24_kb() {
-    assert_eq!(TOOLS.len(), 30);
+fn catalog_has_31_tools_and_video_descriptors_stay_within_24_kb() {
+    assert_eq!(TOOLS.len(), 31);
     assert!(TOOLS.contains(&"canvas_timeline_read"));
     assert!(TOOLS.contains(&"canvas_timeline_edit"));
     assert!(TOOLS.contains(&"canvas_generate_audio"));
     assert!(TOOLS.contains(&"canvas_media_transcribe"));
+    assert!(TOOLS.contains(&"canvas_motion_write"));
     assert!(!TOOLS.contains(&"timeline_verify"));
 
     let catalog = descriptors();
-    assert_eq!(catalog.len(), 30);
+    assert_eq!(catalog.len(), 31);
     assert!(catalog.iter().all(|d| d.name != "timeline_verify"));
 
     let read = catalog
@@ -62,10 +63,11 @@ fn catalog_has_30_tools_and_video_descriptors_stay_within_24_kb() {
                     | "canvas_timeline_edit"
                     | "canvas_generate_audio"
                     | "canvas_media_transcribe"
+                    | "canvas_motion_write"
             )
         })
         .collect();
-    assert_eq!(video_tools.len(), 6);
+    assert_eq!(video_tools.len(), 7);
     let bytes = serde_json::to_vec(&video_tools).unwrap();
     assert!(
         bytes.len() <= 24 * 1024,

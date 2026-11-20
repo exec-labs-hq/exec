@@ -10,6 +10,7 @@
 import { canonicalJson } from '../model/plan.js';
 import type { MotionClip, ParamValue } from '../model/types.js';
 import { escapeHtmlAttr, escapeSingleQuotedAttr } from './brand.js';
+import { rewriteJsSelectors } from './motion-script.js';
 import {
   escapeCssAttributeValue,
   escapeCssIdentifier,
@@ -17,6 +18,7 @@ import {
 } from './selector-id-tokens.js';
 
 const URL_HASH_REF_RE = /(url\(\s*)(["']?)#([^"')\s]+)\2(\s*\))/gi;
+const SAFE_CSS_VAR_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
 
 export function jsonScriptLiteral(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
@@ -71,9 +73,11 @@ function scopeSingleSelector(selector: string, scope: string, idMap: ReadonlyMap
       : selector;
   const trimmed = withIds.trim();
   if (!trimmed || trimmed === '*') return withIds;
-  if (/^(html|body|:root)$/i.test(trimmed)) return scope;
   const leading = /^\s*/.exec(withIds)?.[0] ?? '';
   const trailing = /\s*$/.exec(withIds)?.[0] ?? '';
+  if (/^(html|body|:root|#root)$/i.test(trimmed)) return `${leading}${scope}${trailing}`;
+  const withRootHost = replaceSelectorIdTokens(withIds, ['root'], () => scope);
+  if (withRootHost !== withIds) return withRootHost;
   return `${leading}${scope} ${trimmed}${trailing}`;
 }
 
@@ -97,20 +101,34 @@ export function scopeCssToComposition(
     const selTrim = rawSel.trim();
     const parts = splitTopLevelCommas(rawSel);
     if (!selTrim || parts.every((s) => /^(?:from|to|\d+(?:\.\d+)?%)$/i.test(s.trim()))) return full;
-    const scoped = parts
-      .map((s) => scopeSingleSelector(s, scope, idMap))
-      .join(',');
+    const scoped = parts.map((s) => scopeSingleSelector(s, scope, idMap)).join(',');
     return `${scoped}{${body}}`;
   });
+}
+
+function substituteFragmentTokens(rawHtml: string, compId: string, width: number, height: number): string {
+  return rawHtml
+    .replace(/\$ID(?![A-Za-z0-9_])/g, compId)
+    .replace(/\$W(?![A-Za-z0-9_])/g, String(width))
+    .replace(/\$H(?![A-Za-z0-9_])/g, String(height));
 }
 
 function rewriteFragmentMarkupAndCollectIds(
   rawHtml: string,
   compId: string,
+  width: number,
+  height: number,
 ): { bodyHtml: string; declaredCompId: string | null; styles: string[]; scripts: string[]; idMap: Map<string, string> } {
   const styles: string[] = [];
   const scripts: string[] = [];
-  let stripped = rawHtml.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
+  let stripped = substituteFragmentTokens(rawHtml, compId, width, height)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!--[\s\S]*$/g, '');
+  const tplMatch = /^\s*<template\b[^>]*>([\s\S]*?)<\/template>\s*$/i.exec(stripped);
+  if (tplMatch) {
+    stripped = tplMatch[1] ?? '';
+  }
+  stripped = stripped.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_m, css: string) => {
     if (css.trim()) styles.push(css.trim());
     return '';
   });
@@ -120,12 +138,15 @@ function rewriteFragmentMarkupAndCollectIds(
   });
 
   let declaredCompId: string | null = null;
-  const outerMatch = /^\s*<div\b([^>]*\bdata-composition-id\s*=\s*(?:"([^"]+)"|'([^']+)'))[^>]*>([\s\S]*)<\/div>\s*$/i.exec(
+  const outerCompMatch = /^\s*<div\b([^>]*\bdata-composition-id\s*=\s*(?:"([^"]+)"|'([^']+)'))[^>]*>([\s\S]*)<\/div>\s*$/i.exec(
     stripped,
   );
-  if (outerMatch) {
-    declaredCompId = (outerMatch[2] ?? outerMatch[3] ?? '').trim() || null;
-    stripped = outerMatch[4] ?? '';
+  if (outerCompMatch) {
+    declaredCompId = (outerCompMatch[2] ?? outerCompMatch[3] ?? '').trim() || null;
+    stripped = outerCompMatch[4] ?? '';
+  } else {
+    const outerRootMatch = /^\s*<div\b[^>]*\bid\s*=\s*(?:"root"|'root')[^>]*>([\s\S]*)<\/div>\s*$/i.exec(stripped);
+    if (outerRootMatch) stripped = outerRootMatch[1] ?? '';
   }
 
   const idMap = new Map<string, string>();
@@ -147,6 +168,10 @@ function rewriteFragmentMarkupAndCollectIds(
         const mapped = idMap.get(dId ?? sId ?? '');
         return mapped ? `${attr}="#${escapeHtmlAttr(mapped)}"` : full;
       })
+      .replace(/\b(for|aria-labelledby|aria-describedby)\s*=\s*("([^"]+)"|'([^']+)')/g, (_full, attr: string, _v, dVal?: string, sVal?: string) => {
+        const tokens = (dVal ?? sVal ?? '').split(/\s+/).map((tok) => idMap.get(tok) ?? tok);
+        return `${attr}="${escapeHtmlAttr(tokens.join(' '))}"`;
+      })
       .replace(URL_HASH_REF_RE, (full, pre: string, q: string, id: string, post: string) => {
         const mapped = idMap.get(id);
         return mapped ? `${pre}${q}#${mapped}${q}${post}` : full;
@@ -161,11 +186,7 @@ function rewriteMotionScript(
   declaredCompId: string | null,
   idMap: ReadonlyMap<string, string>,
 ): string {
-  let rewritten = script;
-  for (const [origId, mappedId] of idMap) {
-    const escapedOrig = origId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    rewritten = rewritten.replace(new RegExp(`(["'])#${escapedOrig}\\1`, 'g'), `$1#${mappedId}$1`);
-  }
+  let rewritten = rewriteJsSelectors(script, compId, idMap);
   if (declaredCompId && declaredCompId !== compId) {
     const escapedDecl = declaredCompId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     rewritten = rewritten.replace(
@@ -173,7 +194,19 @@ function rewriteMotionScript(
       `$1"${compId}"$3`,
     );
   }
-  return `(function() {\n      var __hyperframes = Object.assign({}, window.__hyperframes || {}, { getVariables: function() { var m = window.__hfVariablesByComp; return (m && m[${jsonScriptLiteral(compId)}]) ? Object.assign({}, m[${jsonScriptLiteral(compId)}]) : {}; } });\n      ${escapeInlineScriptSource(rewritten)}\n    })();`;
+  const lit = jsonScriptLiteral(compId);
+  return `/*__exec_motion:${compId}__*/(function() {\n      window.__execActiveComp = ${lit};\n      var __hyperframes = Object.assign({}, window.__hyperframes || {}, { getVariables: function() { var m = window.__hfVariablesByComp; return (m && m[${lit}]) ? Object.assign({}, m[${lit}]) : {}; } });\n      ${escapeInlineScriptSource(rewritten)}\n      if (window.ExecKit && typeof window.ExecKit._flush === "function") { window.ExecKit._flush(${lit}); }\n      window.__execActiveComp = null;\n    })();/*__exec_motion_end__*/`;
+}
+
+function buildInlineParamCssVars(variables: Record<string, ParamValue>): string {
+  const parts: string[] = [];
+  for (const key of Object.keys(variables).sort()) {
+    if (!SAFE_CSS_VAR_KEY_RE.test(key)) continue;
+    const raw = String(variables[key]);
+    if (raw.length > 160 || /[;{}<>\\\r\n]|url\s*\(/i.test(raw)) continue;
+    parts.push(`--p-${key}:${raw}`);
+  }
+  return parts.length > 0 ? ` style="${escapeHtmlAttr(parts.join(';'))}"` : '';
 }
 
 export function resolveMotionVariables(clip: MotionClip): Record<string, ParamValue> {
@@ -211,19 +244,21 @@ export function renderMotionClip(params: {
   const hasVars = Object.keys(variables).length > 0;
   const varAttr = hasVars ? ` data-variable-values='${escapeSingleQuotedAttr(canonicalJson(variables))}'` : '';
   const mediaStartAttr = mediaStartSec > 0 ? ` data-media-start="${mediaStartSec}"` : '';
-  const openTag = `    <div id="${compId}" class="clip motion-host" data-composition-id="${compId}" data-start="${startSec}" data-duration="${durSec}"${mediaStartAttr} data-track-index="${trackIndex}" data-width="${width}" data-height="${height}"${varAttr}>`;
 
   if (fragmentHtml && fragmentHtml.trim().length > 0) {
-    const parsed = rewriteFragmentMarkupAndCollectIds(fragmentHtml, compId);
+    const cssVarAttr = buildInlineParamCssVars(variables);
+    const openTag = `    <div id="${compId}" class="clip motion-host" data-composition-id="${compId}" data-start="${startSec}" data-duration="${durSec}"${mediaStartAttr} data-track-index="${trackIndex}" data-width="${width}" data-height="${height}"${varAttr}${cssVarAttr}>`;
+    const parsed = rewriteFragmentMarkupAndCollectIds(fragmentHtml, compId, width, height);
     const scopedCss = parsed.styles.map((css) => scopeCssToComposition(css, compId, parsed.idMap));
     const scripts =
       parsed.scripts.length > 0
         ? parsed.scripts.map((s) => rewriteMotionScript(s, compId, parsed.declaredCompId, parsed.idMap))
-        : [`(function() {\n      var mtl = gsap.timeline({ paused: true });\n      mtl.to({}, { duration: ${durSec} }, 0);\n      window.__timelines[${jsonScriptLiteral(compId)}] = mtl;\n    })();`];
+        : [`/*__exec_motion:${compId}__*/(function() {\n      var mtl = gsap.timeline({ paused: true });\n      mtl.to({}, { duration: ${durSec} }, 0);\n      window.__timelines[${jsonScriptLiteral(compId)}] = mtl;\n    })();/*__exec_motion_end__*/`];
     const inner = parsed.bodyHtml ? `\n      ${parsed.bodyHtml}\n    ` : '';
     return { html: `${openTag}${inner}</div>`, scopedCss, scripts, compId, variables };
   }
 
+  const openTag = `    <div id="${compId}" class="clip motion-host" data-composition-id="${compId}" data-start="${startSec}" data-duration="${durSec}"${mediaStartAttr} data-track-index="${trackIndex}" data-width="${width}" data-height="${height}"${varAttr}>`;
   const blockAttr = clip.blockId ? ` data-motion-block="${escapeHtmlAttr(clip.blockId)}"` : '';
   const placeholder = `      <div id="${compId}_placeholder" class="motion-placeholder" data-motion-source="${escapeHtmlAttr(clip.source.hash)}"${blockAttr}></div>`;
   const script = `(function() {\n      var mtl = gsap.timeline({ paused: true });\n      mtl.to({}, { duration: ${durSec} }, 0);\n      window.__timelines[${jsonScriptLiteral(compId)}] = mtl;\n    })();`;

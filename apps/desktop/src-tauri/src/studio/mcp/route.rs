@@ -240,6 +240,7 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_call" | "canvas_apply" => named(arguments, page, tool == "canvas_apply")?,
         "canvas_timeline_read" => route_timeline::timeline_read(arguments)?,
         "canvas_timeline_edit" => route_timeline::timeline_edit(arguments)?,
+        "canvas_motion_write" => route_timeline::motion_write(arguments)?,
         _ => return Err(errors::invalid()),
     })
 }

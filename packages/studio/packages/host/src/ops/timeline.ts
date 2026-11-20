@@ -8,6 +8,8 @@ import type { ProjectSession } from "../session";
 import { prepareTimelineBatch } from "./timeline-ops";
 import { planTimelineOp } from "./timeline-plan";
 import { verifyTimelineOp } from "./timeline-verify";
+import { executeMotionParamsTool } from "./motion-params";
+import { executeMotionWriteTool } from "./motion-write";
 
 export {
   copyTimelineBlobsOnDuplicate,
@@ -148,7 +150,13 @@ export function editTimelineOp(
 }
 
 export function isTimelineToolName(name: string): boolean {
-  return name === "canvas_timeline_read" || name === "canvas_timeline_edit" || name === "timeline_verify";
+  return (
+    name === "canvas_timeline_read" ||
+    name === "canvas_timeline_edit" ||
+    name === "timeline_verify" ||
+    name === "canvas_motion_write" ||
+    name === "motion_params"
+  );
 }
 
 export async function executeTimelineTool(
@@ -159,6 +167,12 @@ export async function executeTimelineTool(
   runId?: string,
   expectDoor?: "read" | "write",
 ): Promise<unknown> {
+  if (name === "canvas_motion_write") {
+    return executeMotionWriteTool(session, rawArgs, actor, runId, expectDoor);
+  }
+  if (name === "motion_params") {
+    return executeMotionParamsTool(session, rawArgs, actor, runId, expectDoor);
+  }
   const mutates = name === "canvas_timeline_edit";
   if (expectDoor !== undefined && mutates !== (expectDoor === "write")) {
     throw new HostError(

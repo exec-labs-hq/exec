@@ -20,6 +20,13 @@
       "version": "0.9.46",
       "sha256": "87f2ea5ee1cbbed3e967c440ae117e828f07b819c23c7b300c59736dd00c6828",
       "license": "Apache-2.0"
+    },
+    {
+      "file": "vendor/exec-kit.iife.js",
+      "source": "packages/video/src/motion/kit",
+      "version": "0.0.1",
+      "sha256": "68470fc04d13e33b8e81d3420201633cbe572f8382225f728a39d91cba486102",
+      "license": "original"
     }
   ]
 }

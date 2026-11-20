@@ -23,8 +23,8 @@ If you have no `canvas_timeline_read` or `canvas_timeline_edit` tools, say so an
    Skip anything the canvas context already answers. If they say "just do it", use: vertical 9:16 (`1080x1920`) for social, else 16:9 (`1920x1080`), `30` fps, 15 seconds, music on, voice off, captions off.
 2. Plan. Read the timeline with `canvas_timeline_read`. Set `settings` and add tracks in one `canvas_timeline_edit` batch. Place a pending clip for every planned shot with its frame length so the structure is visible at once.
 3. Gather and generate. Inspect existing video or audio layers with `canvas_media_probe` and extract reference stills with `canvas_media_frame` when needed. Generate stills with `canvas_generate_image` and music or voice with `canvas_generate_audio`; wait with `canvas_generation_status`, never by polling other tools. Video clips come from what the person already has on the canvas, because Exec does not generate video yet.
-4. Assemble. Place clips from canvas nodes, set order, trims, transitions, gain and fades in atomic `canvas_timeline_edit` batches (1 to 64 ops per call).
-5. Check. Run `timeline_verify` through `canvas_call` (discoverable under `canvas_tools` category `timeline`) and inspect canvas frames with `canvas_screenshot`. Fix every error finding before you report.
+4. Assemble. Place clips from canvas nodes, set order, trims, transitions, gain and fades in atomic `canvas_timeline_edit` batches (1 to 64 ops per call), and write editable code-driven motion graphics with `canvas_motion_write`.
+5. Check. Inspect `findings` from `canvas_motion_write`, run `timeline_verify` through `canvas_call` (discoverable under `canvas_tools` category `timeline`), and inspect canvas frames with `canvas_screenshot`. Fix every error finding before you report.
 6. Hand over. One short sentence: what it is, its length, what to review. Offer export only when ready; never export unless asked.
 
 ## Never
@@ -65,4 +65,4 @@ canvas_media_probe {"canvas":"<canvas>","node":"<media node>"}
 canvas_call {"canvas":"<canvas>","name":"timeline_verify","args":{}}
 ```
 
-Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, and `music-voice.md` before generating music, voice, or sound effects.
+Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, `music-voice.md` before generating music, voice, or sound effects, and `motion.md` before writing or parameterizing motion graphics.

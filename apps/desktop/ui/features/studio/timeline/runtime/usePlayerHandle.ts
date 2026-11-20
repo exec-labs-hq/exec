@@ -73,12 +73,14 @@ export function resolveTimelineMedia({
 
 export function buildPlayerSrcdoc(compiledHtml: string, origin: string): string {
   const cleanOrigin = origin && origin !== 'null' ? origin.replace(/\/$/, '') : '';
+  const vmSrc = `${cleanOrigin}/studio/video/player-motion-vm.js`;
   const bridgeSrc = `${cleanOrigin}/studio/video/player-bridge.js`;
   const { strippedHtml, spec } = extractInlineTimelineSpec(compiledHtml);
   const specJson = JSON.stringify(spec).replace(/</g, '\\u003c');
   const specTag = `<script type="application/json" id="exec-timeline-spec">${specJson}</script>`;
+  const vmTag = strippedHtml.includes(vmSrc) ? '' : `<script src="${vmSrc}"></script>`;
   const bridgeTag = strippedHtml.includes(bridgeSrc) ? '' : `<script src="${bridgeSrc}"></script>`;
-  const injection = `${specTag}${bridgeTag}`;
+  const injection = `${specTag}${vmTag}${bridgeTag}`;
   return /<\/body>/i.test(strippedHtml)
     ? strippedHtml.replace(/<\/body>/i, `${injection}</body>`)
     : `${strippedHtml}${injection}`;

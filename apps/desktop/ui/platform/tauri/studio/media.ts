@@ -67,3 +67,11 @@ export {
   type StudioMediaLease,
   type StudioMediaLeasedTarget,
 } from './media-lease.js';
+export {
+  BoundedMotionHtmlCache,
+  DEFAULT_MOTION_CACHE_MAX_BYTES,
+  MAX_MOTION_BLOB_BYTES,
+  fetchMotionBlobHtml,
+  studioMotionBlobSource,
+  type FetchMotionBlobArgs,
+} from './media-motion.js';

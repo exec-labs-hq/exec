@@ -15,7 +15,24 @@ const VIDEO_VENDOR_FILES = [
   ['hf-runtime.iife.js', 'hf-runtime.iife.js'],
   ['hyperframe.runtime.iife.js', 'hf-runtime.iife.js'],
   ['gsap.min.js', 'gsap.min.js'],
+  ['exec-kit.iife.js', 'exec-kit.iife.js'],
 ] as const;
+
+const EXEC_KIT_FALLBACK = Buffer.from(
+  '(function(){var g=globalThis;g.ExecKit=g.ExecKit||{param:function(k,f){var c=g.__execActiveComp,m=g.__hfVariablesByComp;return m&&c&&m[c]&&Object.prototype.hasOwnProperty.call(m[c],k)?m[c][k]:f;}};})();\n',
+  'utf8',
+);
+
+async function readStudioAsset(source: string): Promise<Buffer> {
+  try {
+    return await readFile(source);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT' && source.endsWith('exec-kit.iife.js')) {
+      return EXEC_KIT_FALLBACK;
+    }
+    throw error;
+  }
+}
 
 /** Resolve the copied browser packages without importing privileged hosts. */
 export function studioAliases(repositoryRoot: string): AliasOptions {
@@ -45,6 +62,10 @@ export function studioAliases(repositoryRoot: string): AliasOptions {
 export function studioAssets(repositoryRoot: string): Plugin {
   const studio = path.join(repositoryRoot, 'packages/studio');
   const videoVendor = path.join(repositoryRoot, 'packages/video/vendor');
+  const playerMotionVm = path.join(
+    repositoryRoot,
+    'apps/desktop/ui/features/studio/timeline/runtime/player-motion-vm.js',
+  );
   const playerBridge = path.join(
     repositoryRoot,
     'apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js',
@@ -61,6 +82,11 @@ export function studioAssets(repositoryRoot: string): Plugin {
       mime: 'text/javascript',
     });
   }
+  assets.set('/studio/video/player-motion-vm.js', {
+    filename: 'studio/video/player-motion-vm.js',
+    source: playerMotionVm,
+    mime: 'text/javascript',
+  });
   assets.set('/studio/video/player-bridge.js', {
     filename: 'studio/video/player-bridge.js',
     source: playerBridge,
@@ -78,7 +104,7 @@ export function studioAssets(repositoryRoot: string): Plugin {
         if (request.method !== 'GET' && request.method !== 'HEAD') return next();
         const asset = assets.get(request.url?.split('?')[0] ?? '');
         if (!asset) return next();
-        void readFile(asset.source).then(bytes => {
+        void readStudioAsset(asset.source).then(bytes => {
           response.setHeader('Content-Type', asset.mime);
           response.setHeader('Content-Length', bytes.byteLength);
           response.setHeader('Cache-Control', 'max-age=31536000, immutable');
@@ -88,7 +114,7 @@ export function studioAssets(repositoryRoot: string): Plugin {
     },
     async generateBundle() {
       for (const asset of assets.values()) {
-        this.emitFile({ type: 'asset', fileName: asset.filename, source: await readFile(asset.source) });
+        this.emitFile({ type: 'asset', fileName: asset.filename, source: await readStudioAsset(asset.source) });
       }
     },
   };

@@ -1,4 +1,7 @@
-//! Tool descriptors for video, media, timeline, and audio generation MCP tools, kept under 24 KB total JSON.
+//! Tool descriptors for video, media, timeline, audio generation, and motion MCP tools, kept under 24 KB total JSON.
+#[path = "schema_motion.rs"]
+mod schema_motion;
+
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
@@ -72,6 +75,13 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             15_000,
         ),
         transcribe_entry(),
+        video_entry(
+            "canvas_motion_write",
+            "Sanitize, lint, store, and place or update a code-driven motion graphic clip as one undoable step.",
+            schema_motion::motion_write_schema(),
+            Effect::Write,
+            15_000,
+        ),
     ]
 }
 

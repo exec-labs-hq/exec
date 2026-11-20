@@ -1,0 +1,93 @@
+# Motion graphics
+
+## Fragment contract
+
+A motion clip is an immutable `<template>` fragment (at most `128` KiB) containing scoped CSS, `#root` markup, and one deterministic script that builds a paused GSAP timeline registered on `window.__timelines["$ID"]`. The compiler substitutes `$ID`, `$W`, and `$H`, scopes CSS to `[data-composition-id="..."]`, and namespaces inner element IDs.
+
+Minimal fragment:
+
+```html
+<template>
+  <style>#root { position:absolute; inset:0; display:grid; place-items:center; } .t { color:#fff; font:700 72px Inter,sans-serif; }</style>
+  <div id="root" data-composition-id="$ID" data-width="$W" data-height="$H"><h1 class="t" id="t">Launch</h1></div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.from('#t', { y: 36, opacity: 0, duration: 0.45, ease: 'power3.out' }, 0);
+    window.__timelines["$ID"] = tl;
+  </script>
+</template>
+```
+
+Fragment with declared parameters:
+
+```html
+<template>
+  <style>#root { position:absolute; inset:0; padding:8%; } .h { color:var(--p-accent, var(--brand-primary, #ff5a1f)); max-width:18ch; }</style>
+  <div id="root" data-composition-id="$ID" data-width="$W" data-height="$H"><h1 class="h" id="h">Launch</h1></div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const text = ExecKit.param('headline', 'Launch');
+    const el = document.querySelector('#h');
+    el.textContent = text;
+    ExecKit.words(el, { mode: 'words' }).forEach((w, i) => tl.from(w, { y: 32, opacity: 0, duration: 0.4, ease: 'power3.out' }, i * 0.07));
+    window.__timelines["$ID"] = tl;
+  </script>
+</template>
+```
+
+## ExecKit reference
+
+Every helper is a pure function of timeline time so frame seeking is exact:
+- `ExecKit.id` - active sub-composition id (`"m_<clip>"`).
+- `ExecKit.param('headline', 'Launch')` - reads declared parameter or fallback.
+- `ExecKit.brand('primary')` - reads canvas brand CSS variable (`primary`, `text`, `bg`).
+- `const rand = ExecKit.rng(42); rand()` - deterministic mulberry32 PRNG in `[0, 1)`.
+- `ExecKit.words(el, { mode: 'words' })` - wraps `words`, `chars`, or `lines` into spans.
+- `ExecKit.fit(el, { maxWidth: 900, maxHeight: 240, min: 24, max: 96 })` - shrinks font size to fit without layout loops.
+- `ExecKit.countUp(tl, el, { from: 0, to: 1200, at: 0.2, dur: 1.2, decimals: 0, prefix: '$' })` - deterministic numeric counter.
+- `ExecKit.typewriter(tl, el, 'Ship faster', { at: 0, cps: 16, caret: true })` - character slice reveal.
+- `ExecKit.draw(tl, svgPath, { at: 0, dur: 0.8, ease: 'power2.out' })` - SVG stroke draw-on.
+- `ExecKit.stagger(5, 0.08, 'start')` - deterministic offset array.
+- `ExecKit.canvasLoop(canvasEl, (ctx, t) => { /* draw at t */ })` - pure `t`-driven 2D canvas redraw.
+- `ExecKit.uiDemo.run(tl, { root, steps, cursor: 'arrow', at: 0 })` - deterministic cursor/click/type/zoom choreography.
+
+## Determinism, sanitizer, and lint rules
+
+The preview player and export renderer seek arbitrary frames out of order. Any error finding blocks `canvas_motion_write` and leaves the timeline untouched:
+- `exec_timeline_missing`: register one `gsap.timeline({ paused: true })` on `window.__timelines["$ID"]`; never call `.play()` or `repeat: -1`.
+- `exec_nondeterministic`: never call `Date.now`, `performance.now`, `Math.random`, `setTimeout`, `setInterval`, or `requestAnimationFrame`; use `ExecKit.rng(seed)`.
+- `exec_no_network`: no `fetch`, `XMLHttpRequest`, `WebSocket`, `import()`, `<link href>`, `@import url(...)`, or remote URLs.
+- Forbidden markup: no `<iframe>`, `<object>`, `<embed>`, `<form>`, `<base>`, inline `on*=` attributes, or `javascript:` URLs.
+- `exec_webkit_unsupported`: never use `backdrop-filter`, `mix-blend-mode`, `<video>`, `<audio>`, WebGL, or WebGPU inside a motion fragment.
+- `exec_param_undeclared` / `exec_param_unused` / `exec_size`: keep fragments within `128` KiB, declare every parameter read, and land end states slightly before `dur` ends.
+
+## Parameters, brand, and workflow
+
+1. Read brand tokens first with `canvas_variables` (`action: "list"`), then pass colors/fonts as `params` or read `ExecKit.brand(...)`.
+2. Keep `params_def` small (`text`, `color`, `number`, `enum`, `image`, `font`, `bool`) with clear labels and defaults.
+3. Call `canvas_motion_write` (`place` creates a clip and auto-creates a `motion` track when none exists; `clip` updates code and increments `revision`). Read `findings`, fix every `error` finding, and re-run `timeline_verify` (plus frame checks once capture is enabled) before reporting done.
+4. To update parameter values or `paramDefs` without rewriting HTML, discover `motion` tools via `canvas_tools` and call `motion_params` through `canvas_apply`.
+
+## Anti-patterns to avoid
+
+- Overflowing titles: set `max-width`, allow wrapping, and call `ExecKit.fit`.
+- Tweening `display`, `visibility`, `width`, `height`, or `autoAlpha` on `#root`: animate `opacity` and `transform` (`x`, `y`, `scale`) on child elements instead.
+- Clipped overshoot or huge `blur(...)` filters: keep text at least `8%` inside frame edges (`18%` above bottom on `9:16`) and draw 2D `<canvas>` only inside `ExecKit.canvasLoop`.
+
+## Exact calls
+
+```call
+canvas_variables {"canvas":"<canvas>","action":"list"}
+```
+```call
+canvas_motion_write {"canvas":"<canvas>","html":"<template><style>#root{position:absolute;inset:0;display:grid;place-items:center}#t{color:var(--p-accent,#ff5a1f);font:700 72px Inter,sans-serif}</style><div id=\"root\" data-composition-id=\"$ID\" data-width=\"$W\" data-height=\"$H\"><h1 id=\"t\">Launch</h1></div><script>const tl=gsap.timeline({paused:true});const copy=ExecKit.param('headline','Launch');const accent=ExecKit.param('accent','#ff5a1f');document.querySelector('#t').textContent=copy;document.querySelector('#t').style.color=accent;tl.from('#t',{y:36,opacity:0,duration:0.45,ease:'power3.out'},0);window.__timelines[\"$ID\"]=tl;</script></template>","params":{"headline":"Run faster","accent":"#ff5a1f"},"place":{"start":0,"dur":90},"name":"Hero Title"}
+```
+```call
+canvas_motion_write {"canvas":"<canvas>","clip":"<motion clip>","html":"<template><div id=\"root\" data-composition-id=\"$ID\" data-width=\"$W\" data-height=\"$H\"><h1 id=\"t\">Updated</h1></div><script>const tl=gsap.timeline({paused:true});document.querySelector('#t').textContent=ExecKit.param('headline','Updated');tl.from('#t',{opacity:0,duration:0.3},0);window.__timelines[\"$ID\"]=tl;</script></template>","params":{"headline":"Ship today"}}
+```
+```call
+canvas_tools {"canvas":"<canvas>","category":"motion"}
+```
+```call
+canvas_apply {"canvas":"<canvas>","name":"motion_params","args":{"clip":"<motion clip>","values":{"headline":"Final Cut"}}}
+```

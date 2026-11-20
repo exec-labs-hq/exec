@@ -22,6 +22,16 @@ fn validate_against_schema(schema: &Value, value: &Value, path: &str) {
 }
 
 fn matches_schema(schema: &Value, value: &Value) -> bool {
+    if let Some(all) = schema.get("allOf").and_then(Value::as_array) {
+        if !all.iter().all(|v| matches_schema(v, value)) {
+            return false;
+        }
+    }
+    if let Some(one) = schema.get("oneOf").and_then(Value::as_array) {
+        if one.iter().filter(|v| matches_schema(v, value)).count() != 1 {
+            return false;
+        }
+    }
     if let Some(variants) = schema.get("anyOf") {
         let list = variants.as_array().unwrap();
         if !list.iter().any(|v| matches_schema(v, value)) {
@@ -147,12 +157,14 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
     assert!(files.iter().any(|f| f.path == "timeline.md"));
     assert!(files.iter().any(|f| f.path == "broll.md"));
     assert!(files.iter().any(|f| f.path == "music-voice.md"));
+    assert!(files.iter().any(|f| f.path == "motion.md"));
 
     let entry = skill_body("exec-video-guide").expect("SKILL.md body");
     assert!(entry.starts_with("---\nname: exec-video-guide\ndescription: "));
     assert!(entry.contains("timeline.md"));
     assert!(entry.contains("broll.md"));
     assert!(entry.contains("music-voice.md"));
+    assert!(entry.contains("motion.md"));
 
     let banned = [
         "\u{2014}",

@@ -6,4 +6,9 @@ export * from './compile/index.js';
 export * from './export/index.js';
 export * from './motion/index.js';
 export * from './blocks/index.js';
-export * from './lint/index.js';
+export {
+  lintMotionFragment,
+  MOTION_LINT_CODES,
+  type LintMotionContext,
+  type MotionLintCode,
+} from './lint/index.js';

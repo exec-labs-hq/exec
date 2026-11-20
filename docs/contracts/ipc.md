@@ -903,10 +903,11 @@ metadata and coordinate validation.
 
 ### 2.2 Media scheme
 
-`exec-studio://<projectId>/<hash>.<ext>` and `exec-studio://<projectId>/derived/<hash>/<file>` served by `src-tauri/src/studio/media_scheme.rs`:
+`exec-studio://<projectId>/<hash>.<ext>`, `exec-studio://<projectId>/derived/<hash>/<file>`, and `exec-studio://<projectId>/motion/<hash>.html` served by `src-tauri/src/studio/media_scheme.rs`:
 - Console webview only; GET and OPTIONS only; `hash` must be 40 lowercase hex; project must be open; else 403.
 - Originals: images (`png|jpg|jpeg|webp|gif`) keep the unleased path and 8 MiB response cap; audio (`m4a|mp3|wav|aac|aiff`) and video (`mp4|mov|m4v`) require a valid `studio_media_lease` token via `?lease=<token>` or `x-studio-lease` header.
 - Derived assets (`exec-studio://<projectId>/derived/<hash>/<file>`): read-only, strict filename allow-list (`poster-v1.jpg`, `sprite-v1.jpg`, `sprite-v1.json`, `peaks-v1.bin`, `peaks-v1.png`, `proxy-v1.mp4`), returns 404 when not yet generated, and never serves `.part` or `.failed` files. `proxy-v1.mp4` uses the leased A/V fast path (`?lease=<token>` or `x-studio-lease`).
+- Motion fragments (`exec-studio://<projectId>/motion/<hash>.html`, 45 s command deadline): read-only `media/<hash[..2]>/<hash>.html`, strictly capped at 128 KiB (`131_072` UTF-8 bytes), no-symlink descriptor check plus SHA-1 content verification, returned with `Content-Type: text/plain; charset=utf-8` and `X-Content-Type-Options: nosniff` so HTML never enters Yjs or executes on the `exec-studio://` origin.
 - Range requests: images and non-video derived files cap at 8 MiB per response (`state.media.workers`, 8 permits). Audio and video (`Original` A/V and `proxy-v1.mp4`) use the leased fast path: atomic lease/epoch/generation verification with zero daemon round trips per range read, 2 MiB max per `206 Partial Content` response, and a dedicated 4-permit worker semaphore with a bounded 32-waiter queue (2 s timeout, returning 503 only on queue overflow or timeout).
 - CSP: `img-src`, `media-src` and `connect-src` gain `exec-studio:`.
 

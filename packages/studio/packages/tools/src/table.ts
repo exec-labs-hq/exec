@@ -4,12 +4,14 @@ import { adapterTools } from "./adapters";
 import { TOOL_CATEGORIES } from "./catalog";
 import { createDiscoveryTools } from "./discovery";
 import { CanvasInputError, fieldPath } from "./invalid-input";
+import { motionTools } from "./motion-tools";
 import { timelineTools } from "./timeline-tools";
 const table = new Map(
   [
     ...ALL_TOOLS.filter((tool) => TOOL_CATEGORIES.has(tool.name)),
     ...adapterTools,
     ...timelineTools,
+    ...motionTools,
   ].map((tool) => [tool.name, tool]),
 );
 for (const tool of createDiscoveryTools((name) => table.get(name)))

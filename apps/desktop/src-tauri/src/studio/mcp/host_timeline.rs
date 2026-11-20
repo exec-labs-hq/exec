@@ -1,4 +1,4 @@
-//! Per-canvas 1-in-flight write serialization and read-only fence for `canvas_timeline_edit`.
+//! Per-canvas 1-in-flight write serialization and read-only fence for timeline and motion writes.
 use std::time::Duration;
 
 use exec_domain::reliability::ServiceError;
@@ -28,7 +28,7 @@ pub(in crate::studio::mcp) async fn acquire_timeline_write_if_needed(
     project: &Project,
     deadline: Deadline,
 ) -> Result<Option<OwnedSemaphorePermit>, ServiceError> {
-    if tool != "canvas_timeline_edit" {
+    if !matches!(tool, "canvas_timeline_edit" | "canvas_motion_write") {
         return Ok(None);
     }
     let permit = tokio::time::timeout(

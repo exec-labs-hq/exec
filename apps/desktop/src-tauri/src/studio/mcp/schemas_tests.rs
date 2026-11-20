@@ -98,10 +98,11 @@ fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
                     | "canvas_timeline_edit"
                     | "canvas_generate_audio"
                     | "canvas_media_transcribe"
+                    | "canvas_motion_write"
             )
         })
         .collect();
-    assert_eq!(video.len(), 6);
+    assert_eq!(video.len(), 7);
     let encoded = serde_json::to_vec(&video).unwrap();
     assert!(
         encoded.len() <= 24 * 1024,

@@ -2,11 +2,11 @@
 
 /**
  * vendor.mjs
- * Copies pinned browser runtime files from node_modules into packages/video/vendor/
- * verbatim and writes/verifies packages/video/vendor.lock.json.
+ * Copies pinned browser runtime files from node_modules and builds ExecKit into
+ * packages/video/vendor/ and writes/verifies packages/video/vendor.lock.json.
  *
  * Usage:
- *   node scripts/vendor.mjs           # copy vendored runtimes and write vendor.lock.json
+ *   node scripts/vendor.mjs           # emit vendored runtimes and write vendor.lock.json
  *   node scripts/vendor.mjs --check   # verify vendor/ files match vendor.lock.json sha256
  */
 
@@ -49,6 +49,14 @@ const VENDOR_MANIFEST = [
   },
 ];
 
+const EXEC_KIT_LOCK_SPEC = {
+  file: 'vendor/exec-kit.iife.js',
+  source: 'packages/video/src/motion/kit',
+  version: '0.0.1',
+  license: 'original',
+  parts: ['core-js.ts', 'timeline-js.ts', 'uidemo-js.ts'],
+};
+
 function parseArgs(argv) {
   let check = false;
   let root = DEFAULT_ROOT;
@@ -68,8 +76,55 @@ function parseArgs(argv) {
   return { check, root };
 }
 
+function sha256Bytes(buf) {
+  return createHash('sha256').update(buf).digest('hex');
+}
+
 function sha256File(filePath) {
-  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+  return sha256Bytes(readFileSync(filePath));
+}
+
+function buildExecKitBundleFromSource(root) {
+  const kitDir = join(root, 'src', 'motion', 'kit');
+  const extracted = EXEC_KIT_LOCK_SPEC.parts.map((partFile) => {
+    const full = join(kitDir, partFile);
+    if (!existsSync(full)) {
+      throw new Error(`Missing ExecKit source part: ${full}`);
+    }
+    const raw = readFileSync(full, 'utf8');
+    const match = /\/\*__EXEC_KIT_PART__\*\/\n?([\s\S]*?)\n?\/\*__EXEC_KIT_PART_END__\*\//.exec(raw);
+    if (!match) {
+      throw new Error(`ExecKit part markers missing in ${full}`);
+    }
+    return match[1];
+  });
+
+  return [
+    '/* ExecKit v0.0.1 - deterministic motion kit for Exec Video */',
+    '(function () {',
+    '  "use strict";',
+    ...extracted,
+    '  var kit = {',
+    '    get id() { return resolveCompId(); },',
+    '    _flush: flushCanvasLoops,',
+    '    withComp: withComp,',
+    '    param: param,',
+    '    brand: brand,',
+    '    rng: rng,',
+    '    words: words,',
+    '    fit: fit,',
+    '    countUp: countUp,',
+    '    typewriter: typewriter,',
+    '    draw: draw,',
+    '    stagger: stagger,',
+    '    canvasLoop: canvasLoop,',
+    '    uiDemo: { run: runUiDemo }',
+    '  };',
+    '  win.ExecKit = kit;',
+    '  globalThis.ExecKit = kit;',
+    '})();',
+    '',
+  ].join('\n');
 }
 
 function readPackageMeta(root, item) {
@@ -119,9 +174,20 @@ function writeVendorFiles(root) {
     });
   }
 
+  const kitSource = buildExecKitBundleFromSource(root);
+  const kitDest = resolve(root, EXEC_KIT_LOCK_SPEC.file);
+  writeFileSync(kitDest, kitSource, 'utf8');
+  files.push({
+    file: EXEC_KIT_LOCK_SPEC.file,
+    source: EXEC_KIT_LOCK_SPEC.source,
+    version: EXEC_KIT_LOCK_SPEC.version,
+    sha256: sha256File(kitDest),
+    license: EXEC_KIT_LOCK_SPEC.license,
+  });
+
   const lockPath = join(root, 'vendor.lock.json');
   writeFileSync(lockPath, `${JSON.stringify({ files }, null, 2)}\n`);
-  console.log(`[vendor] Copied ${files.length} vendored runtime files and updated vendor.lock.json`);
+  console.log(`[vendor] Wrote ${files.length} vendored runtime files and updated vendor.lock.json`);
 }
 
 function checkVendorFiles(root) {
@@ -129,15 +195,9 @@ function checkVendorFiles(root) {
   const vendorDir = join(root, 'vendor');
   const errors = [];
 
-  if (!existsSync(lockPath)) {
-    errors.push(`Missing lockfile: ${lockPath}`);
-  }
-  if (!existsSync(vendorDir)) {
-    errors.push(`Missing vendor directory: ${vendorDir}`);
-  }
-  if (errors.length > 0) {
-    return errors;
-  }
+  if (!existsSync(lockPath)) errors.push(`Missing lockfile: ${lockPath}`);
+  if (!existsSync(vendorDir)) errors.push(`Missing vendor directory: ${vendorDir}`);
+  if (errors.length > 0) return errors;
 
   const parsed = JSON.parse(readFileSync(lockPath, 'utf8'));
   if (!Array.isArray(parsed.files) || parsed.files.length === 0) {
@@ -178,9 +238,7 @@ function checkVendorFiles(root) {
     .filter((name) => !name.startsWith('.'))
     .map((name) => `vendor/${name}`);
   for (const rel of actualFiles) {
-    if (!lockedNames.has(rel)) {
-      errors.push(`Unlisted file in vendor/: ${rel}`);
-    }
+    if (!lockedNames.has(rel)) errors.push(`Unlisted file in vendor/: ${rel}`);
   }
 
   if (existsSync(join(root, 'node_modules'))) {
@@ -195,12 +253,23 @@ function checkVendorFiles(root) {
         if (locked.version !== meta.version || locked.source !== meta.source) {
           errors.push(`Lock metadata mismatch for ${item.file} against installed ${item.packageName}`);
         }
-        const sourceHash = sha256File(meta.sourcePath);
-        if (locked.sha256 !== sourceHash) {
+        if (locked.sha256 !== sha256File(meta.sourcePath)) {
           errors.push(`SHA-256 mismatch between vendor.lock.json and installed ${meta.source}`);
         }
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+
+  if (existsSync(join(root, 'src', 'motion', 'kit'))) {
+    const kitLocked = parsed.files.find((entry) => entry.file === EXEC_KIT_LOCK_SPEC.file);
+    if (!kitLocked) {
+      errors.push(`Required manifest entry missing from vendor.lock.json: ${EXEC_KIT_LOCK_SPEC.file}`);
+    } else {
+      const expectedHash = sha256Bytes(Buffer.from(buildExecKitBundleFromSource(root), 'utf8'));
+      if (kitLocked.sha256 !== expectedHash) {
+        errors.push(`SHA-256 mismatch between vendor.lock.json and ${EXEC_KIT_LOCK_SPEC.source}`);
       }
     }
   }

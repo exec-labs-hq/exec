@@ -19,6 +19,16 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
     if !manifest::project_id(project) {
         return None;
     }
+    if let Some(rest) = tail.strip_prefix("motion/") {
+        let hash = rest.strip_suffix(".html")?;
+        if !manifest::sha1_hex(hash) {
+            return None;
+        }
+        return Some(SchemeTarget::Motion {
+            project: project.to_owned(),
+            hash: hash.to_owned(),
+        });
+    }
     if let Some(rest) = tail.strip_prefix("derived/") {
         let (hash, file) = rest.split_once('/')?;
         if !manifest::sha1_hex(hash) || allowed_derived_mime(file).is_none() {

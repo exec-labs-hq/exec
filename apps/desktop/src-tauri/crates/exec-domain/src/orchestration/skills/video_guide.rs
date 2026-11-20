@@ -19,4 +19,8 @@ pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
         path: "music-voice.md",
         contents: include_str!("video_guide/music-voice.md"),
     },
+    SkillFile {
+        path: "motion.md",
+        contents: include_str!("video_guide/motion.md"),
+    },
 ];
