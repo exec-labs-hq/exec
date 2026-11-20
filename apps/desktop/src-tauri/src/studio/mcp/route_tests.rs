@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        24,
-        "twenty original tools and four discovery doors"
+        26,
+        "twenty original tools, four discovery doors, and two media tools"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(
@@ -25,10 +25,15 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     );
     for tool in &tools {
         tool.validate().unwrap();
+        let expected_timeout = match tool.name.as_str() {
+            "canvas_media_probe" => Some(15_000),
+            "canvas_media_frame" => Some(20_000),
+            _ => Some(30_000),
+        };
         assert_eq!(
-            tool.timeout_ms,
-            Some(30_000),
-            "contracts 3: 30 s, not README 60 s"
+            tool.timeout_ms, expected_timeout,
+            "unexpected timeout for {}",
+            tool.name
         );
         assert_eq!(tool.max_in_flight, Some(8));
         assert!(
@@ -37,6 +42,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
         );
         assert!(kind(&tool.name).is_some());
     }
+    assert!(matches!(kind("canvas_media_probe"), Some(Kind::Video)));
+    assert!(matches!(kind("canvas_media_frame"), Some(Kind::Video)));
     assert_eq!(
         kind("browser_read").map(|_| ()),
         None,

@@ -1,6 +1,13 @@
 //! Verified immutable file descriptors, bounded independently of the media index.
 mod descriptor;
+mod kinds;
 use descriptor::read_exact_at;
+#[allow(unused_imports)]
+pub(crate) use kinds::{
+    has_supported_audio_extension, has_supported_image_extension, has_supported_video_extension,
+    is_icloud_image_placeholder, is_icloud_placeholder, is_unsupported_video_extension, mime,
+    ALL_IMPORT_EXTENSIONS, UNSUPPORTED_VIDEO_EXTENSIONS,
+};
 
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
@@ -16,6 +23,10 @@ use super::{checked_file::DirectoryChain, file_io, host::errors, manifest, state
 
 pub(crate) const MAX_FILE_MIB: u64 = 100;
 pub(crate) const MAX_FILE_BYTES: usize = (MAX_FILE_MIB as usize) * 1024 * 1024;
+pub(crate) const MAX_AUDIO_MIB: u64 = 512;
+pub(crate) const MAX_AUDIO_BYTES: u64 = MAX_AUDIO_MIB * 1024 * 1024;
+pub(crate) const MAX_VIDEO_MIB: u64 = 8_192;
+pub(crate) const MAX_VIDEO_BYTES: u64 = MAX_VIDEO_MIB * 1024 * 1024;
 pub(crate) const MAX_IMAGE_MP: u64 = 64;
 pub(crate) const MAX_IMAGE_PIXELS: u64 = MAX_IMAGE_MP * 1_000_000;
 pub(crate) const MAX_IMAGE_SIDE: u64 = 16_384;
@@ -26,6 +37,8 @@ pub(crate) const MAX_DISPLAY_NAME_CHARS: usize = 80;
 pub(crate) const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "hif", "avif", "tiff", "tif", "bmp",
 ];
+pub(crate) const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v"];
+pub(crate) const AUDIO_EXTENSIONS: &[&str] = &["m4a", "mp3", "wav", "aac", "aiff"];
 pub(crate) struct MediaRegistry {
     cached: Mutex<HashMap<Key, (Arc<CachedMedia>, Instant)>>,
     revision: Arc<AtomicU64>,
@@ -60,6 +73,7 @@ struct Key {
 
 impl Key {
     fn admit(project: &Project, hash: &str, ext: &str) -> Result<Self, ServiceError> {
+        let kind = manifest::media_reference(hash, ext).ok_or_else(errors::invalid)?;
         let media = project
             .media
             .lock()
@@ -67,12 +81,30 @@ impl Key {
             .get(hash)
             .cloned()
             .ok_or_else(errors::invalid)?;
+        let max_bytes = manifest::max_bytes_for_kind(kind);
+        let dims_invalid = match kind {
+            manifest::MediaKind::Image => {
+                media.width == 0
+                    || media.height == 0
+                    || media.width > MAX_IMAGE_SIDE
+                    || media.height > MAX_IMAGE_SIDE
+                    || media.width.saturating_mul(media.height) > MAX_IMAGE_PIXELS
+            }
+            manifest::MediaKind::Video => {
+                media.width == 0
+                    || media.height == 0
+                    || media.width > MAX_IMAGE_SIDE
+                    || media.height > MAX_IMAGE_SIDE
+            }
+            manifest::MediaKind::Audio => {
+                media.width > MAX_IMAGE_SIDE || media.height > MAX_IMAGE_SIDE
+            }
+        };
         if media.ext != ext
+            || media.resolved_kind() != kind
             || media.bytes == 0
-            || media.bytes > MAX_FILE_BYTES as u64
-            || media.width == 0
-            || media.height == 0
-            || media.width.saturating_mul(media.height) > MAX_IMAGE_PIXELS
+            || media.bytes > max_bytes
+            || dims_invalid
         {
             return Err(errors::invalid());
         }
@@ -132,6 +164,25 @@ impl MediaRegistry {
         self.resolve_with(project, hash, ext, || {})
     }
 
+    /// Validates an admitted project media blob on disk without reading the whole file into RAM.
+    pub(crate) fn resolve_media_path(
+        &self,
+        project: &Arc<Project>,
+        hash: &str,
+        ext: &str,
+    ) -> Result<PathBuf, ServiceError> {
+        let kind = manifest::media_reference(hash, ext).ok_or_else(errors::invalid)?;
+        let key = Key::admit(project, hash, ext)?;
+        let limit = usize::try_from(manifest::max_bytes_for_kind(kind)).unwrap_or(usize::MAX);
+        let relative = format!("media/{}/{hash}.{ext}", &hash[..2]);
+        let (_file, path, metadata) =
+            file_io::open_read(&project.directory, Path::new(&relative), limit)?;
+        if metadata.len() != key.bytes {
+            return Err(errors::invalid());
+        }
+        Ok(path)
+    }
+
     fn resolve_with<F: FnOnce()>(
         &self,
         project: &Arc<Project>,
@@ -139,9 +190,7 @@ impl MediaRegistry {
         ext: &str,
         after_hash: F,
     ) -> Result<Arc<CachedMedia>, ServiceError> {
-        if !manifest::image_reference(hash, ext) {
-            return Err(errors::invalid());
-        }
+        let kind = manifest::media_reference(hash, ext).ok_or_else(errors::invalid)?;
         let key = Key::admit(project, hash, ext)?;
         let revision = self.revision.load(Ordering::Acquire);
         if revision == u64::MAX {
@@ -179,29 +228,32 @@ impl MediaRegistry {
                 .parent()
                 .ok_or_else(errors::invalid)?,
         )?;
+        let limit = usize::try_from(manifest::max_bytes_for_kind(kind)).unwrap_or(usize::MAX);
         let (file, path, metadata) =
-            file_io::open_read(&project.directory, Path::new(&relative), MAX_FILE_BYTES)?;
+            file_io::open_read(&project.directory, Path::new(&relative), limit)?;
         if metadata.len() != key.bytes {
             return Err(errors::invalid());
         }
         let stamp = Stamp::of(&metadata)?;
-        let mut context = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
-        let mut block = [0_u8; 64 * 1024];
-        let mut offset = 0;
-        while offset < metadata.len() {
-            let count = (metadata.len() - offset).min(block.len() as u64) as usize;
-            read_exact_at(&file, &mut block[..count], offset).map_err(|_| errors::invalid())?;
-            context.update(&block[..count]);
-            offset += count as u64;
-        }
-        let digest = context.finish();
-        let actual = digest
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        if actual != hash {
-            return Err(errors::invalid());
+        if kind == manifest::MediaKind::Image {
+            let mut context = Context::new(&SHA1_FOR_LEGACY_USE_ONLY);
+            let mut block = [0_u8; 64 * 1024];
+            let mut offset = 0;
+            while offset < metadata.len() {
+                let count = (metadata.len() - offset).min(block.len() as u64) as usize;
+                read_exact_at(&file, &mut block[..count], offset).map_err(|_| errors::invalid())?;
+                context.update(&block[..count]);
+                offset += count as u64;
+            }
+            let digest = context.finish();
+            let actual = digest
+                .as_ref()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            if actual != hash {
+                return Err(errors::invalid());
+            }
         }
         let cached = Arc::new(CachedMedia {
             file,
@@ -233,40 +285,6 @@ impl MediaRegistry {
         entries.insert(key, (cached.clone(), Instant::now()));
         Ok(cached)
     }
-}
-
-pub(crate) fn mime(ext: &str) -> Option<&'static str> {
-    match ext {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"),
-        "gif" => Some("image/gif"),
-        _ => None,
-    }
-}
-
-pub(crate) fn has_supported_image_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            IMAGE_EXTENSIONS
-                .iter()
-                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-        })
-}
-
-pub(crate) fn is_icloud_placeholder(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("icloud"))
-}
-
-pub(crate) fn is_icloud_image_placeholder(path: &Path) -> bool {
-    is_icloud_placeholder(path)
-        && path
-            .file_stem()
-            .map(Path::new)
-            .is_some_and(has_supported_image_extension)
 }
 
 #[cfg(test)]

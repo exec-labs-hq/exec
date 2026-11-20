@@ -1,6 +1,10 @@
 import { invokeFinite } from '../client.js';
 import { isBrowserPreview } from '../runtime.js';
 import type { StudioFileOperationStart } from './file-operation.js';
+import {
+  STUDIO_MEDIA_DERIVE_STATUS_MAX_HASHES,
+  type StudioMediaDeriveStatusResult,
+} from './media-derived.js';
 import { studioMediaRangeSource } from './media-range.js';
 
 /** Local preview references belong to the platform driver, never the feature; they share the range source's validation. */
@@ -17,7 +21,7 @@ export const studioMediaReplace = (args: {
     project_id: args.project_id, client_id: args.client_id, source: 'dialog', replace: args.replace,
   });
 
-/** Starts the native image import. The dialog, clipboard and file reads stay native; no path crosses this boundary. */
+/** Starts the native media import (images, video, audio). File reads stay native; no path or media bytes cross this boundary. */
 export const studioMediaImport = (args: {
   project_id: string;
   client_id: string;
@@ -29,4 +33,31 @@ export const studioMediaImport = (args: {
   ? Promise.reject(new Error('Canvases are unavailable in the browser preview.'))
   : invokeFinite<StudioFileOperationStart>('studio_media_import', args);
 
+/** Queries derive readiness for up to 64 media hashes in one project. */
+export const studioMediaDeriveStatus = (args: {
+  project_id: string;
+  hashes: string[];
+}): Promise<StudioMediaDeriveStatusResult> => {
+  if (isBrowserPreview) {
+    return Promise.reject(new Error('Canvases are unavailable in the browser preview.'));
+  }
+  if (args.hashes.length > STUDIO_MEDIA_DERIVE_STATUS_MAX_HASHES) {
+    return Promise.reject(new Error('Too many media hashes requested at once.'));
+  }
+  return invokeFinite<StudioMediaDeriveStatusResult>('studio_media_derive_status', args);
+};
+
 export { mediaRangeFetch, studioMediaRangeSource, type MediaRange, type MediaRangeArgs } from './media-range.js';
+export {
+  STUDIO_MEDIA_DERIVE_STATUS_MAX_HASHES,
+  fetchDerivedMediaImage,
+  studioMediaDerivedSource,
+  type FetchDerivedImageArgs,
+  type StudioDeriveRecipe,
+  type StudioDeriveState,
+  type StudioDerivedEvent,
+  type StudioDerivedFile,
+  type StudioDerivedImageFile,
+  type StudioMediaDeriveEntry,
+  type StudioMediaDeriveStatusResult,
+} from './media-derived.js';

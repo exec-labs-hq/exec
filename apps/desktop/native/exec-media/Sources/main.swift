@@ -1,4 +1,4 @@
 import Darwin
 import Foundation
 
-exit(RequestParser.runCLI(CommandLine.arguments))
+exit(CLI.run(CommandLine.arguments))

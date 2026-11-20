@@ -95,6 +95,8 @@ pub(crate) struct StudioState {
     pub(crate) blobs: Arc<super::blobs::BlobExchange>,
     pub(crate) fonts: Arc<super::fonts::FontCatalog>,
     pub(crate) media: Arc<super::media_registry::MediaRegistry>,
+    pub(crate) derive: Arc<super::video::derive::LazyDeriveWorker>,
+    pub(crate) app_data_dir: PathBuf,
     pub(crate) generations: Arc<super::generation::GenerationRegistry>,
     pub(crate) file_operations: Arc<super::file_operations::Registry>,
     pub(crate) drops: super::file_operations::DropRegistry,

@@ -3,7 +3,7 @@ import {
   ClipboardLimitError,
   prefetchFigmaSchema,
 } from "@exec-studio/core/clipboard";
-import { computeImageHash } from "@exec-studio/scene-graph";
+import { computeImageHash, parseDerivedFillKey } from "@exec-studio/scene-graph";
 import { createOrigin, createProjectGraph, transact } from "@exec-studio/sync";
 import { admitCandidate, assertPageEditable } from "../admission";
 import { candidateUpdate } from "../document-validation";
@@ -160,7 +160,12 @@ function missingImages(
   const hashes = new Set<string>();
   for (const id of nodeIds)
     for (const fill of graph.getNode(id)?.fills ?? [])
-      if (fill.type === "IMAGE" && fill.imageHash && !session.project.media.has(fill.imageHash))
+      if (
+        fill.type === "IMAGE" &&
+        fill.imageHash &&
+        !parseDerivedFillKey(fill.imageHash) &&
+        !session.project.media.has(fill.imageHash)
+      )
         hashes.add(fill.imageHash);
   const items = [...hashes].map((hash) => {
     const bytes = graph.images.get(hash);
@@ -199,13 +204,13 @@ export function commitClipboard(
       )
         throw invalid("This can't be pasted.");
     for (const id of ids)
-      for (const fill of graph.getNode(id)?.fills ?? [])
-        if (
-          fill.type === "IMAGE" &&
-          fill.imageHash &&
-          !session.project.media.has(fill.imageHash)
-        )
+      for (const fill of graph.getNode(id)?.fills ?? []) {
+        if (fill.type !== "IMAGE" || !fill.imageHash) continue;
+        const derived = parseDerivedFillKey(fill.imageHash);
+        const expectedHash = derived ? derived.hash : fill.imageHash;
+        if (!session.project.media.has(expectedHash))
           throw invalid("Canvas image is missing.");
+      }
     session.assertLive();
     const paste = createOrigin({ ...origin, label: "Paste" });
     session.personHistory.boundary(args.clientId, () =>

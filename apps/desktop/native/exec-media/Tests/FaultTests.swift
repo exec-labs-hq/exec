@@ -82,7 +82,7 @@ func faultTests(fixtures: MediaFixtures) -> [(String, () throws -> Void)] {
         ("unimplemented modes write invalid_request result.json and exit 2", {
             let reqFile = fixtures.jobDir.appendingPathComponent("unimpl-req.json")
             try json(["v": 1, "roots": [rootPath], "jobDir": jobPath, "path": validPath]).write(to: reqFile)
-            for mode in ["derive", "frame", "audio-extract", "capture", "check", "export", "bounce"] {
+            for mode in ["audio-extract", "capture", "check", "export", "bounce"] {
                 let resFile = fixtures.jobDir.appendingPathComponent("res-\(mode).json")
                 try? FileManager.default.removeItem(at: resFile)
                 let code = RequestParser.runCLI(["exec-media", mode, "--request", reqFile.path, "--result", resFile.path])

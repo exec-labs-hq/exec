@@ -1,7 +1,6 @@
 import * as v from "valibot";
 import {
   actor,
-  bytes,
   dimension,
   edit,
   ext,
@@ -16,7 +15,7 @@ import {
 } from "./schema";
 import { HostError } from "./errors";
 import { fontSet } from "./font-schema";
-import { MAX_MEDIA_PIXELS } from "./media-limits";
+import { mediaRegisterArgs } from "./media-schema";
 import { figBase64, syncBase64 } from "./protocol-base64";
 import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 const object = v.record(v.string(), v.unknown());
@@ -121,22 +120,7 @@ const args = {
     actor,
     runId: v.optional(id),
   }),
-  "media.register": v.pipe(
-    v.strictObject({
-      ...base,
-      hash,
-      ext,
-      mime: text,
-      bytes,
-      width: dimension,
-      height: dimension,
-      source: v.picklist(["imported", "generated"]),
-    }),
-    v.check(
-      (value) => value.width * value.height <= MAX_MEDIA_PIXELS,
-      "Canvas image dimensions are invalid.",
-    ),
-  ),
+  "media.register": mediaRegisterArgs,
   "media.place": v.strictObject({
     ...base,
     clientId,

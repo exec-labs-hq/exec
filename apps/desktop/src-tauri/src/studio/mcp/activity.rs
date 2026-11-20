@@ -30,6 +30,15 @@ impl ActivityState {
     }
 }
 
+/// Human label for the Activity panel for video/media tools.
+pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
+    match tool {
+        "canvas_media_probe" => Some("Probing media"),
+        "canvas_media_frame" => Some("Extracting frame"),
+        _ => None,
+    }
+}
+
 /// The effect the existing descriptor table declares for this tool, or `None` for any other name.
 pub(crate) fn descriptor_effect(tool: &str) -> Option<Effect> {
     schemas::descriptors()

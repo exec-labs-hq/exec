@@ -8,6 +8,7 @@ import {
   type ProjectBinding,
   type ProjectDoc,
 } from "@exec-studio/sync";
+import { parseDerivedFillKey } from "@exec-studio/scene-graph";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { CLIPBOARD_IMAGES, CLIPBOARD_IMAGE_BYTES, CLIPBOARD_BYTES } from "./clipboard-limits";
@@ -92,7 +93,8 @@ export function imageHashes(
     const node = graph.getNode(stack.pop()!);
     if (!node) continue;
     for (const fill of node.fills)
-      if (fill.type === "IMAGE" && fill.imageHash) hashes.add(fill.imageHash);
+      if (fill.type === "IMAGE" && fill.imageHash && !parseDerivedFillKey(fill.imageHash))
+        hashes.add(fill.imageHash);
     stack.push(...node.childIds);
   }
   if (hashes.size > CLIPBOARD_IMAGES)

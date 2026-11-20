@@ -24,8 +24,12 @@ func expectHelperError(_ expected: HelperErrorCode, _ message: String, _ operati
 do {
     let fixtures = try MediaFixtures.create()
     defer { fixtures.cleanup() }
+    let deriveFixtures = try DeriveFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
 
-    let tests = probeTests(fixtures: fixtures) + faultTests(fixtures: fixtures)
+    let tests = probeTests(fixtures: fixtures)
+        + faultTests(fixtures: fixtures)
+        + deriveTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
+        + deriveEdgeTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
     var failed = 0
     for (name, body) in tests {
         Cancel.reset()

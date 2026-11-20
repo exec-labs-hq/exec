@@ -6,12 +6,14 @@ mod schema_paints;
 mod schema_structure;
 #[path = "schema_variables.rs"]
 mod schema_variables;
+#[path = "schema_video.rs"]
+mod schema_video;
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use schema_fields::{array, choices, id, ids, integer, name, number, object, string};
 use serde_json::{json, Value};
 
 pub(super) fn descriptors() -> Vec<ToolDescriptor> {
-    vec![
+    let mut list = vec![
         entry(
             "canvas_list",
             "List canvases in your authorized repository worktrees.",
@@ -184,7 +186,9 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             &["name"],
             Effect::Write,
         ),
-    ]
+    ];
+    list.extend(schema_video::descriptors());
+    list
 }
 
 fn open_schema() -> Value {

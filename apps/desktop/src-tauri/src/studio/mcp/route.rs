@@ -28,6 +28,8 @@ pub(super) enum Kind {
     Native,
     /// The three generation tools: `generation_call`, over the one shared runner.
     Generation,
+    /// Native media/video tools: `video_call` (`canvas_media_probe`, `canvas_media_frame`).
+    Video,
     Host,
 }
 
@@ -35,6 +37,7 @@ pub(super) fn kind(tool: &str) -> Option<Kind> {
     Some(match tool {
         "canvas_list" | "canvas_open" => Kind::Native,
         "canvas_models" | "canvas_generate_image" | "canvas_generation_status" => Kind::Generation,
+        "canvas_media_probe" | "canvas_media_frame" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,
     })

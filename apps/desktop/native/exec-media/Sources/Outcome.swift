@@ -153,7 +153,7 @@ enum Outcome {
         }
     }
 
-    private static func mapErrno(_ errNo: Int32, fallback: String) -> HelperError {
+    static func mapErrno(_ errNo: Int32, fallback: String) -> HelperError {
         if errNo == ENOSPC || errNo == EDQUOT {
             return HelperError(code: .diskFull, message: "Not enough free space to save the file.")
         }

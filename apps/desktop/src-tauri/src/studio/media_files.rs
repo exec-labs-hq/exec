@@ -35,6 +35,15 @@ pub(crate) fn install_generated(
     install_as(project, bytes, "generated", check)
 }
 
+/// Extracted frames or thumbnails stored as ordinary immutable image blobs with `source: "derived"`.
+pub(crate) fn install_derived(
+    project: &Project,
+    bytes: &[u8],
+    check: impl Fn() -> Result<(), ServiceError>,
+) -> Result<manifest::Media, ServiceError> {
+    install_as(project, bytes, "derived", check)
+}
+
 fn install_as(
     project: &Project,
     bytes: &[u8],
@@ -52,17 +61,17 @@ fn install_as(
     let parents = DirectoryChain::capture(&directory)?;
     let name = format!("{hash}.{}", image.ext);
     let destination = directory.join(&name);
-    let result = manifest::Media {
+    let result = manifest::Media::image(
         hash,
-        ext: image.ext.into(),
-        mime: media_registry::mime(image.ext)
+        image.ext.into(),
+        media_registry::mime(image.ext)
             .ok_or_else(errors::invalid)?
             .into(),
-        bytes: bytes.len() as u64,
-        width: image.width,
-        height: image.height,
-        source: source.into(),
-    };
+        bytes.len() as u64,
+        image.width,
+        image.height,
+        source.into(),
+    );
     match destination.symlink_metadata() {
         Ok(_) => {
             same_bytes(&directory, Path::new(&name), bytes, None)?;

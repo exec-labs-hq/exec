@@ -55,7 +55,12 @@ function initialize(manifest: Manifest): ProjectDoc {
     for (const [key, value] of Object.entries(decodeCanonical(manifest.settings) as object)) project.settings.set(key, value);
     populateRecords(project.variables, manifest.variables.variables);
     populateRecords(project.collections, manifest.variables.collections);
-    for (const media of manifest.media) project.media.set(media.hash, new Y.Map(Object.entries(media)));
+    for (const media of manifest.media) {
+      project.media.set(
+        media.hash,
+        new Y.Map(Object.entries(media).filter(([, value]) => value !== undefined)),
+      );
+    }
   });
   return project;
 }

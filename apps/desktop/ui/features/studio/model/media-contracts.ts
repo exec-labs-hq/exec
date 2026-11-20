@@ -1,14 +1,25 @@
 import { ENSURE_FAILED_LIST_MAX } from "./media-policy.js";
 
+export type MediaKind = "image" | "video" | "audio";
+export type MediaSource = "imported" | "generated" | "derived";
+
 /** A validated, immutable copy of one replica `project.media` record. */
 export interface MediaRecordSnapshot {
+  readonly kind: MediaKind;
   readonly hash: string;
   readonly ext: string;
   readonly mime: string;
   readonly bytes: number;
   readonly width: number;
   readonly height: number;
-  readonly source: string;
+  readonly source: MediaSource;
+  readonly durationMs?: number;
+  readonly fps?: number;
+  readonly hasAudio?: boolean;
+  readonly codec?: string;
+  readonly rotation?: number;
+  readonly vfr?: boolean;
+  readonly bitrateKbps?: number;
 }
 
 /** Everything one replica lends the owner; every member is read again after every await. */

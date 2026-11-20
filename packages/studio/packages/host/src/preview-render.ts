@@ -5,7 +5,7 @@ import { computeImageHash, type SceneGraph } from "@exec-studio/scene-graph";
 import { createProjectGraph, type ProjectDoc } from "@exec-studio/sync";
 import { screenshot } from "@exec-studio/tools";
 import { MAX_MEDIA_FILE_BYTES } from "./media-limits";
-import { forEachNodeImageHash } from "./ops/media";
+import { forEachNodeImageHash, mediaKindOf } from "./ops/media";
 import { writePreview } from "./preview";
 import type { ProjectSession } from "./session";
 
@@ -33,7 +33,7 @@ function collectSnapshotMedia(
       continue;
     }
     const record = project.media.get(hash);
-    if (!record) continue;
+    if (!record || mediaKindOf(record) !== "image") continue;
     missingMedia.set(hash, String(record.get("ext")));
   }
   return missingMedia;

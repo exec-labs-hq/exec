@@ -1,5 +1,5 @@
 import type { Editor } from "@exec-studio/core/editor";
-import type { ImageScaleMode } from "@exec-studio/scene-graph";
+import { parseDerivedFillKey, type ImageScaleMode } from "@exec-studio/scene-graph";
 import { fileOperationNotice } from "../../model/export-targets.js";
 import { formatImportToast } from "../../model/import-notice.js";
 import { imageProvenance, provenanceLine } from "../../model/image-provenance.js";
@@ -37,9 +37,11 @@ export function InspectorImage({
   const nodes = selectedNodes(editor);
   const node = nodes.length === 1 ? nodes[0] : undefined;
   const images = (node?.fills ?? []).flatMap((fill, index) =>
-    fill.type === "IMAGE" && fill.imageHash ? [{ fill, index, hash: fill.imageHash }] : [],
+    fill.type === "IMAGE" && fill.imageHash && !parseDerivedFillKey(fill.imageHash)
+      ? [{ fill, index, hash: fill.imageHash }]
+      : [],
   );
-  if (!node || !images.length) return null;
+  if (!node || node.media || !images.length) return null;
   const hasRichToast =
     scope?.action === "replace_image" && formatImportToast(scope.status, null, "replace") !== null;
   const notice = hasRichToast

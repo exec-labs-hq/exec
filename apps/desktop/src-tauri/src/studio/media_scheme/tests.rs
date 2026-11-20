@@ -100,3 +100,115 @@ fn host_generation_change_cannot_publish_bytes_after_io() {
     project.generation.store(2, Ordering::Release);
     assert!(require_current_project(&project, 1, Ok(project.clone())).is_err());
 }
+
+#[test]
+fn derived_scheme_route_accepts_strict_allow_list_and_blocks_part_failed_and_escape() {
+    for file in [
+        "poster-v1.jpg",
+        "sprite-v1.jpg",
+        "sprite-v1.json",
+        "peaks-v1.bin",
+        "peaks-v1.png",
+        "proxy-v1.mp4",
+    ] {
+        for uri in [
+            format!("exec-studio://cp_a/derived/{HASH}/{file}"),
+            format!("http://exec-studio.localhost/cp_a/derived/{HASH}/{file}"),
+        ] {
+            assert_eq!(
+                request_target("console", &request(&uri, "GET")).unwrap(),
+                SchemeTarget::Derived {
+                    project: "cp_a".into(),
+                    hash: HASH.into(),
+                    file: file.into(),
+                },
+                "{uri}"
+            );
+        }
+    }
+
+    for forbidden in [
+        format!("exec-studio://cp_a/derived/{HASH}/poster-v1.jpg.part"),
+        format!("exec-studio://cp_a/derived/{HASH}/poster-v1.failed"),
+        format!("exec-studio://cp_a/derived/{HASH}/proxy-v1.mp4.part"),
+        format!("exec-studio://cp_a/derived/{HASH}/../{HASH}.mp4"),
+        "exec-studio://cp_a/derived/notahash/poster-v1.jpg".into(),
+        format!("exec-studio://other/derived/{HASH}/poster-v1.jpg"),
+        format!("exec-studio://cp_a/derived/{HASH}/poster-v1.jpg/extra"),
+    ] {
+        assert_eq!(
+            request_target("console", &request(&forbidden, "GET")),
+            Err(StatusCode::FORBIDDEN),
+            "{forbidden}"
+        );
+    }
+
+    let valid_uri = format!("exec-studio://cp_a/derived/{HASH}/poster-v1.jpg");
+    assert_eq!(
+        request_target("auth", &request(&valid_uri, "GET")),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        request_target("console", &request(&valid_uri, "POST")),
+        Err(StatusCode::METHOD_NOT_ALLOWED)
+    );
+}
+
+#[test]
+fn read_derived_response_serves_200_206_404_and_blocks_part_failed_and_symlink() {
+    let dir = std::env::temp_dir().join(format!("studio-derived-serve-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let canonical = dir.canonicalize().unwrap();
+    let project = crate::studio::test_project::project(canonical.clone(), 1);
+    let hash_dir = canonical.join("media").join("derived").join(HASH);
+    std::fs::create_dir_all(&hash_dir).unwrap();
+
+    // Missing derived asset returns 404.
+    assert_eq!(
+        derived::read_derived_response(&project, HASH, "poster-v1.jpg", None).unwrap_err(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Plain GET on poster returns 200 OK with exact bytes and image/jpeg.
+    let poster_bytes = b"fake-jpeg-poster-bytes";
+    std::fs::write(hash_dir.join("poster-v1.jpg"), poster_bytes).unwrap();
+    let ok = derived::read_derived_response(&project, HASH, "poster-v1.jpg", None).unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(ok.headers()[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(ok.body().as_slice(), poster_bytes);
+
+    // Range GET on proxy returns 206 Partial Content with Content-Range.
+    std::fs::write(hash_dir.join("proxy-v1.mp4"), b"0123456789abcdef").unwrap();
+    let partial =
+        derived::read_derived_response(&project, HASH, "proxy-v1.mp4", Some("bytes=2-5")).unwrap();
+    assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(partial.headers()[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(partial.headers()[header::CONTENT_RANGE], "bytes 2-5/16");
+    assert_eq!(partial.body().as_slice(), b"2345");
+
+    // `.part` and `.failed` are ALWAYS forbidden even if present on disk.
+    std::fs::write(hash_dir.join("poster-v1.jpg.part"), b"partial").unwrap();
+    std::fs::write(hash_dir.join("poster-v1.failed"), b"stderr").unwrap();
+    assert_eq!(
+        derived::read_derived_response(&project, HASH, "poster-v1.jpg.part", None).unwrap_err(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        derived::read_derived_response(&project, HASH, "poster-v1.failed", None).unwrap_err(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Symlink derived asset is refused with 403.
+    #[cfg(unix)]
+    {
+        let outside = canonical.join("secret.txt");
+        std::fs::write(&outside, b"secret").unwrap();
+        std::os::unix::fs::symlink(&outside, hash_dir.join("peaks-v1.png")).unwrap();
+        assert_eq!(
+            derived::read_derived_response(&project, HASH, "peaks-v1.png", None).unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&canonical);
+}

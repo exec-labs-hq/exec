@@ -3,6 +3,7 @@ export type StudioImportIssueCode =
   | "converted_too_large"
   | "dimensions_too_large"
   | "unsupported_format"
+  | "unsupported_video_format"
   | "cloud_not_downloaded"
   | "too_many_files"
   | "unreadable_file"
@@ -16,6 +17,8 @@ export interface StudioImportIssue {
   width?: number;
   height?: number;
   failedCount?: number;
+  mediaKind?: "image" | "video" | "audio";
+  maxBytes?: number;
 }
 export type StudioFileOperationResult =
   | { kind: "import"; hashes: string[]; nodeIds: string[]; skipped?: StudioImportIssue[] }

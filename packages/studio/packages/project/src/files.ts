@@ -37,6 +37,23 @@ export async function safePath(root: string, file: string, createParents = false
   return target;
 }
 
+export async function statFile(root: string, file: string, optional = false): Promise<{ size: number } | undefined> {
+  const target = await safePath(root, file);
+  let handle;
+  try {
+    const expected = await lstat(target);
+    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stat = await handle.stat();
+    if (stat.dev !== expected.dev || stat.ino !== expected.ino) throw new Error('Project file changed while opening');
+    if (!stat.isFile()) throw new Error('Project files must be ordinary files');
+    await assertOpenedPath(root, file, stat);
+    return { size: stat.size };
+  } catch (error) {
+    if (optional && !handle && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  } finally { await handle?.close(); }
+}
+
 export async function readBytes(root: string, file: string, limit: number, optional = false): Promise<Uint8Array | undefined> {
   const target = await safePath(root, file);
   let handle;

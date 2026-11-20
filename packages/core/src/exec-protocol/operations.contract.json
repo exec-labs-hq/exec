@@ -2175,6 +2175,12 @@
       "area": "studio"
     },
     {
+      "name": "studio_media_derive_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_media_import",
       "scope": "shell",
       "lane": "shell",

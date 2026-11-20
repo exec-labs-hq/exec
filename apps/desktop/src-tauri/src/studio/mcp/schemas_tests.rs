@@ -84,3 +84,26 @@ fn static_discovery_tools_do_not_require_a_canvas_id() {
         .unwrap();
     assert_eq!(schema.input_schema["required"], json!(["name"]));
 }
+
+#[test]
+fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
+    let video: Vec<_> = descriptors()
+        .into_iter()
+        .filter(|tool| {
+            matches!(
+                tool.name.as_str(),
+                "canvas_media_probe" | "canvas_media_frame"
+            )
+        })
+        .collect();
+    assert_eq!(video.len(), 2);
+    let encoded = serde_json::to_vec(&video).unwrap();
+    assert!(
+        encoded.len() <= 24 * 1024,
+        "video descriptors exceeded 24 KB budget: {} bytes",
+        encoded.len()
+    );
+    for tool in &video {
+        assert_eq!(tool.input_schema["additionalProperties"], json!(false));
+    }
+}

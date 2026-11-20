@@ -17,6 +17,7 @@ mod route;
 // native-mcp/{schemas,schema_fields,schema_paints,schema_structure,schema_variables}.rs into this directory.
 // `schemas.rs` declares its four siblings itself with `#[path]`, so only `schemas` is declared here.
 mod schemas;
+mod video_call;
 
 pub(crate) use activity::descriptor_effect;
 pub use provider::StudioTools;

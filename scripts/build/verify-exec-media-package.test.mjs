@@ -64,7 +64,7 @@ test('ad hoc absent team and wrong identifiers fail the release gate', () => {
   );
 });
 
-test('built exec-media.app stays under 150 KB and passes sterile probe smoke', async (t) => {
+test('built exec-media.app stays under 250 KB and passes sterile probe smoke', async (t) => {
   if (process.platform !== 'darwin') return;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'exec-media-pkg-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -75,7 +75,7 @@ test('built exec-media.app stays under 150 KB and passes sterile probe smoke', a
   const binaryPath = path.join(appPath, 'Contents/MacOS/exec-media');
   const plistPath = path.join(appPath, 'Contents/Info.plist');
   const meta = await stat(binaryPath);
-  assert.ok(meta.size < 150 * 1024, `expected exec-media binary < 150 KB, got ${meta.size} bytes`);
+  assert.ok(meta.size < 250 * 1024, `expected exec-media binary < 250 KB, got ${meta.size} bytes`);
 
   await verifyMediaHelperMetadata(plistPath);
   const probe = await verifyPackagedExecMediaProbe(binaryPath);

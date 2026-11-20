@@ -4,6 +4,7 @@ import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/t
 import { formatImportToast, IMPORT_FAILED } from '../model/import-notice.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import { useCanvasFileOperation } from './useCanvasFileOperation.js';
+import { useDerivedMediaFills } from './useDerivedMediaFills.js';
 
 export { IMPORT_FAILED };
 
@@ -36,6 +37,7 @@ export function useCanvasImport(
   getSession: () => ImportSession | null,
 ) {
   const files = useCanvasFileOperation(tab.projectId);
+  useDerivedMediaFills(tab.projectId, view.project ?? null, view.editor ?? null);
   const inFlightRef = useRef(false);
   const [notice, setNotice] = useState<LocalImportNotice>({
     projectId: tab.projectId,

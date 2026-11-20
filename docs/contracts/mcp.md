@@ -283,6 +283,8 @@ Common rules:
 | `canvas_models` | read | `{kind?: "image", canvas?}` | catalog (section 5.2) + `{canvasDefault}`; null without an explicit authorized canvas |
 | `canvas_generate_image` | external | `{canvas, prompt (<=4000), count? (1..4, default 1), model?, params? {resolution?, aspect_ratio?, quality?, seed?}, refs? (node ids <=4), mode? ("create"\|"edit"), target?, near?, group?, run_id?}` | `{generation, placeholders: [id]}` immediately |
 | `canvas_generation_status` | read | `{canvas, generation, wait_s? (<=25)}` | `{state: "pending"\|"running"\|"done"\|"failed"\|"cancelled", done, total, node_ids?, partial?: true, error?}` |
+| `canvas_media_probe` | read | `{canvas, node}` (15 s deadline, `Kind::Video`) | `{kind, duration_ms, width, height, fps, has_audio, codec, size_bytes, proxy_ready}` |
+| `canvas_media_frame` | write | `{canvas, node, at: "first"\|"last"\|integer(ms >= 0), near?, run_id?}` (20 s deadline, `Kind::Video`) | `{node}` (new image node with `source: "derived"`) |
 
 Instructions text (provider `instructions()` and the `execMcpServer.ts` block):
 

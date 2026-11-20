@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 use super::activity::{publish_activity, ActivityState};
 use super::identity::{call_deadline, hidden_client_id};
 use super::route::{declared_keys, kind, Kind};
-use super::{builtin_schema, generation_call, host_call, native, schemas};
+use super::{builtin_schema, generation_call, host_call, native, schemas, video_call};
 use crate::studio::{deadline::Deadline, state::StudioState};
 
 pub struct StudioTools {
@@ -86,6 +86,9 @@ impl StudioTools {
                 Kind::Generation => {
                     generation_call::run(&state, &session, &context, &tool, arguments, deadline)
                         .await
+                }
+                Kind::Video => {
+                    video_call::run(&state, &session, &context, &tool, arguments, deadline).await
                 }
                 Kind::Native => {
                     native::run(&state, &session, &context, &tool, arguments, deadline).await

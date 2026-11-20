@@ -1,7 +1,7 @@
 //! The one list of Exec Canvas tool names. The provider, the hub's canvas principal gate and the
 //! daemon's retained-call gate all read this, so a tool cannot be advertised yet refused downstream.
 
-pub const CANVAS_TOOLS: [&str; 24] = [
+pub const CANVAS_TOOLS: [&str; 26] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -26,6 +26,8 @@ pub const CANVAS_TOOLS: [&str; 24] = [
     "canvas_tool_schema",
     "canvas_call",
     "canvas_apply",
+    "canvas_media_probe",
+    "canvas_media_frame",
 ];
 
 #[cfg(test)]

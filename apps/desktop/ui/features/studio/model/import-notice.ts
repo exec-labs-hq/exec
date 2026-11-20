@@ -2,11 +2,14 @@ import type { StudioFileOperationStatus, StudioImportIssue } from './file-operat
 import {
   MAX_DISPLAY_NAME_CHARS,
   MAX_IMPORT_FILES,
+  NATIVE_AUDIO_MAX_MIB,
   NATIVE_DIMENSION_MAX,
   NATIVE_FILE_MAX_BYTES,
   NATIVE_FILE_MAX_MIB,
   NATIVE_IMAGE_MAX_MP,
+  NATIVE_VIDEO_MAX_MIB,
   SUPPORTED_IMAGE_FORMATS_LABEL,
+  UNSUPPORTED_VIDEO_FORMAT_MESSAGE,
 } from './media-policy.js';
 
 export const IMPORT_FAILED =
@@ -65,16 +68,23 @@ type IssueFormatter = (ctx: {
   extraSuffix: string;
 }) => IssueCopy;
 
+function limitLabelFor(mediaKind: StudioImportIssue['mediaKind']): { noun: string; limit: string } {
+  if (mediaKind === 'audio') return { noun: 'audio', limit: `${NATIVE_AUDIO_MAX_MIB} MB` };
+  if (mediaKind === 'video') return { noun: 'video', limit: `${Math.round(NATIVE_VIDEO_MAX_MIB / 1024)} GB` };
+  return { noun: 'image', limit: `${NATIVE_FILE_MAX_MIB} MB` };
+}
+
 const ISSUE_FORMATTERS: Readonly<Record<string, IssueFormatter>> = {
   file_too_large: ({ issue, name, extraSuffix }) => {
+    const { noun, limit } = limitLabelFor(issue.mediaKind);
     const size = formatMegabytes(issue.bytes);
     const subject = name
       ? size ? `"${name}" is ${size}, which` : `"${name}"`
-      : size ? `This image is ${size}, which` : 'This image';
+      : size ? `This ${noun} is ${size}, which` : `This ${noun}`;
     return {
-      title: "Can't import image",
-      badge: `Max ${NATIVE_FILE_MAX_MIB} MB`,
-      description: `${subject} exceeds the ${NATIVE_FILE_MAX_MIB} MB maximum limit.${extraSuffix}`,
+      title: `Can't import ${noun}`,
+      badge: `Max ${limit}`,
+      description: `${subject} exceeds the ${limit} maximum limit.${extraSuffix}`,
     };
   },
   converted_too_large: ({ name, extraSuffix }) => ({
@@ -96,6 +106,11 @@ const ISSUE_FORMATTERS: Readonly<Record<string, IssueFormatter>> = {
     title: 'Unsupported image format',
     badge: 'Formats',
     description: `${name ? `"${name}" isn't supported.` : "This file format isn't supported."} Choose ${SUPPORTED_IMAGE_FORMATS_LABEL}.${extraSuffix}`,
+  }),
+  unsupported_video_format: () => ({
+    title: 'Unsupported video format',
+    badge: 'MP4 or MOV',
+    description: UNSUPPORTED_VIDEO_FORMAT_MESSAGE,
   }),
   cloud_not_downloaded: ({ name, extraSuffix }) => ({
     title: 'Image is still in iCloud',

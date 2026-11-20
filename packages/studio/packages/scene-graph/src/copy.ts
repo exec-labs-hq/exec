@@ -125,7 +125,7 @@ export function copyGeometryPaths(paths: GeometryPath[]): GeometryPath[] {
  * Affine-transform every coordinate pair in a path command blob (returns a
  * copy): (x, y) → (m00·x + m01·y + tx, m10·x + m11·y + ty).
  * Command layout: 1=move/2=line (1 pair), 3=quad (2 pairs), 4=cubic (3 pairs)
- * — font-glyph blobs are quad-heavy, so skipping command 3 desyncs the walk.
+ * - font-glyph blobs are quad-heavy, so skipping command 3 desyncs the walk.
  */
 export function transformGeometryBlob(
   blob: Uint8Array,
@@ -260,7 +260,6 @@ export function cloneNodeProps(
     variableModes: { ...src.variableModes },
     instanceOverrides: cloneInstanceOverrideState(src.instanceOverrides),
     fills: copyOpt(src.fills, (value) => markCopySource(value, copyFills(value))),
-
     strokes: copyOpt(src.strokes, (value) => markCopySource(value, copyStrokes(value))),
     effects: copyOpt(src.effects, (value) => markCopySource(value, copyEffects(value))),
     layoutGrids: copyOpt(src.layoutGrids, copyLayoutGrids),
@@ -295,6 +294,7 @@ export function cloneNodeProps(
       : null,
     textPathData: src.textPathData ? structuredClone(src.textPathData) : null,
     textPathBox: src.textPathBox ? { ...src.textPathBox } : null,
+    media: src.media ? { ...src.media } : null,
     gridPosition: src.gridPosition ? { ...src.gridPosition } : null
   }
 }

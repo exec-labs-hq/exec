@@ -27,6 +27,7 @@ import {
   rect,
   textPath,
 } from "./geometry-validation";
+import { nodeMediaSchema } from "./media-schema";
 
 const optional = v.optional;
 const nullable = v.nullable;
@@ -94,6 +95,7 @@ const schemas: Record<string, v.GenericSchema> = {
   derivedTextGlyphs: nullable(v.array(derivedGlyph)),
   textPathData: nullable(textPath),
   textPathBox: nullable(rect),
+  media: nullable(nodeMediaSchema),
   arcData: nullable(
     v.object({ startingAngle: finite, endingAngle: finite, innerRadius: unit }),
   ),

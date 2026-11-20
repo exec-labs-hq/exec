@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -91,5 +92,53 @@ export class DuplicateStage {
     } catch {
       console.error("Canvas copied image directory could not synchronize.");
     }
+  }
+
+  /** Streams large video/audio blobs in 1 MiB chunks with incremental SHA-1 verification (R5/R18). */
+  async copyMediaStream(
+    sourceDir: string,
+    file: string,
+    expectedBytes: number,
+    expectedHash: string,
+  ) {
+    await this.check();
+    const srcPath = await safePath(sourceDir, file);
+    const dstPath = await safePath(this.dir, file, true);
+    const srcExpected = await lstat(srcPath);
+    const reader = await open(srcPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const writer = await open(
+      dstPath,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o644,
+    );
+    try {
+      const srcStat = await reader.stat();
+      if (!sameFile(srcStat, srcExpected) || !srcStat.isFile() || srcStat.size !== expectedBytes) {
+        throw new HostError("invalid_arguments", "A canvas media file is missing or changed.");
+      }
+      const chunk = Buffer.allocUnsafe(1024 * 1024);
+      const digest = createHash("sha1");
+      let total = 0;
+      for (;;) {
+        await this.check();
+        const { bytesRead } = await reader.read(chunk, 0, chunk.length, null);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+        if (total > expectedBytes) {
+          throw new HostError("invalid_arguments", "A canvas media file is missing or changed.");
+        }
+        const view = chunk.subarray(0, bytesRead);
+        digest.update(view);
+        await writer.writeFile(view);
+      }
+      if (total !== expectedBytes || digest.digest("hex") !== expectedHash) {
+        throw new HostError("invalid_arguments", "A canvas media file is missing or changed.");
+      }
+      await writer.sync();
+    } finally {
+      await writer.close();
+      await reader.close();
+    }
+    await this.check();
   }
 }

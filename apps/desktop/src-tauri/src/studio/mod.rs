@@ -41,6 +41,7 @@ pub(crate) mod mcp;
 mod media_files;
 mod media_registry;
 pub(crate) mod media_scheme;
+mod media_stream;
 mod no_replace;
 pub(crate) mod popout;
 mod project_access;

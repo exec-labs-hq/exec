@@ -102,3 +102,29 @@ fn worktree_discovery_lists_only_owned_checkouts_and_refuses_untargeted_or_unkno
     );
     assert!(lab.worktrees("missing").is_err());
 }
+
+#[test]
+fn retained_call_gate_admits_canvas_media_probe_and_canvas_media_frame() {
+    let lab = lab();
+    let _probe = lab.hold(
+        "probe-call",
+        "canvas_media_probe",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "node": "1:2"}),
+    );
+    let _frame = lab.hold(
+        "frame-call",
+        "canvas_media_frame",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "node": "1:2", "at": "first"}),
+    );
+    for call_id in ["probe-call", "frame-call"] {
+        let out = lab
+            .authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.worktree}),
+            )
+            .expect("retained media tool call must be admitted");
+        assert_eq!(out["thread_id"], "thread-1");
+    }
+}

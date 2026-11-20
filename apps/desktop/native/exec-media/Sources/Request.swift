@@ -14,10 +14,23 @@ enum HelperMode: String {
     var qosClass: qos_class_t? {
         switch self {
         case .derive, .export, .bounce: return QOS_CLASS_BACKGROUND
-        case .capture, .check: return QOS_CLASS_UTILITY
-        case .probe, .frame, .audioExtract: return nil
+        case .frame, .capture, .check: return QOS_CLASS_UTILITY
+        case .probe, .audioExtract: return nil
         }
     }
+}
+
+enum DeriveRecipe: String {
+    case posterV1 = "poster-v1"
+    case spriteV1 = "sprite-v1"
+    case peaksV1 = "peaks-v1"
+    case proxyV1 = "proxy-v1"
+}
+
+enum FramePosition: Equatable {
+    case first
+    case last
+    case atMs(Int)
 }
 
 struct ProbeRequest {
@@ -28,17 +41,96 @@ struct ProbeRequest {
     let mode: String?
 }
 
-struct ParsedCLI {
-    let modeName: String
-    let requestPath: String
-    let resultPath: String
+struct DeriveRequest {
+    let v: Int
+    let roots: [String]
+    let jobDir: String
+    let outDir: String?
+    let recipe: DeriveRecipe
+    let path: String
+    let out: String
+    let mode: String?
+
+    var allowedOutputDirs: [String] {
+        outDir.map { [jobDir, $0] } ?? [jobDir]
+    }
+}
+
+struct FrameRequest {
+    let v: Int
+    let roots: [String]
+    let jobDir: String
+    let outDir: String?
+    let path: String
+    let position: FramePosition
+    let out: String
+    let maxWidth: Int?
+    let mode: String?
+
+    var allowedOutputDirs: [String] {
+        outDir.map { [jobDir, $0] } ?? [jobDir]
+    }
 }
 
 enum RequestParser {
     static let maxRequestBytes = 4 * 1024 * 1024
-    private static let probeAllowedKeys: Set<String> = ["v", "roots", "jobDir", "path", "mode"]
+    private static let probeKeys: Set<String> = ["v", "roots", "jobDir", "path", "mode"]
+    private static let deriveKeys: Set<String> = ["v", "roots", "jobDir", "outDir", "recipe", "path", "out", "mode"]
+    private static let frameKeys: Set<String> = ["v", "roots", "jobDir", "outDir", "path", "atMs", "at", "out", "maxWidth", "mode"]
 
     static func decodeProbe(_ data: Data) throws -> ProbeRequest {
+        let dict = try parseObject(data, allowedKeys: probeKeys)
+        let common = try parseCommon(dict, expectedMode: .probe)
+        let path = try requireNonEmptyString(dict["path"], field: "path")
+        return ProbeRequest(v: common.v, roots: common.roots, jobDir: common.jobDir, path: path, mode: common.mode)
+    }
+
+    static func decodeDerive(_ data: Data) throws -> DeriveRequest {
+        let dict = try parseObject(data, allowedKeys: deriveKeys)
+        let common = try parseCommon(dict, expectedMode: .derive)
+        let outDir = try optionalAbsoluteString(dict["outDir"], field: "outDir")
+        let recipeRaw = try requireNonEmptyString(dict["recipe"], field: "recipe")
+        guard let recipe = DeriveRecipe(rawValue: recipeRaw) else {
+            throw HelperError(code: .invalidRequest, message: "Unsupported derive recipe '\(recipeRaw)'.")
+        }
+        let path = try requireNonEmptyString(dict["path"], field: "path")
+        let out = try requireNonEmptyString(dict["out"], field: "out")
+        return DeriveRequest(
+            v: common.v, roots: common.roots, jobDir: common.jobDir, outDir: outDir,
+            recipe: recipe, path: path, out: out, mode: common.mode
+        )
+    }
+
+    static func decodeFrame(_ data: Data) throws -> FrameRequest {
+        let dict = try parseObject(data, allowedKeys: frameKeys)
+        let common = try parseCommon(dict, expectedMode: .frame)
+        let outDir = try optionalAbsoluteString(dict["outDir"], field: "outDir")
+        let path = try requireNonEmptyString(dict["path"], field: "path")
+        let out = try requireNonEmptyString(dict["out"], field: "out")
+        let position = try parseFramePosition(dict)
+        var maxWidth: Int? = nil
+        if let rawMax = dict["maxWidth"] {
+            let value = try requireExactInt(rawMax, field: "maxWidth")
+            guard value > 0 && value <= 16384 else {
+                throw HelperError(code: .invalidRequest, message: "Field 'maxWidth' must be between 1 and 16384.")
+            }
+            maxWidth = value
+        }
+        return FrameRequest(
+            v: common.v, roots: common.roots, jobDir: common.jobDir, outDir: outDir,
+            path: path, position: position, out: out, maxWidth: maxWidth, mode: common.mode
+        )
+    }
+
+    static func parseCLI(_ arguments: [String]) -> (cli: ParsedCLI?, resultPath: String?, error: HelperError?) {
+        CLI.parse(arguments)
+    }
+
+    static func runCLI(_ arguments: [String]) -> Int32 {
+        CLI.run(arguments)
+    }
+
+    private static func parseObject(_ data: Data, allowedKeys: Set<String>) throws -> [String: Any] {
         guard data.count <= maxRequestBytes else {
             throw HelperError(code: .invalidRequest, message: "Request file exceeds size limit.")
         }
@@ -51,141 +143,51 @@ enum RequestParser {
         guard let dict = parsed as? [String: Any] else {
             throw HelperError(code: .invalidRequest, message: "Request JSON must be an object.")
         }
-        for key in dict.keys.sorted() where !probeAllowedKeys.contains(key) {
+        for key in dict.keys.sorted() where !allowedKeys.contains(key) {
             throw HelperError(code: .invalidRequest, message: "Unknown field in request: \(key).")
         }
+        return dict
+    }
+
+    private static func parseCommon(_ dict: [String: Any], expectedMode: HelperMode) throws -> (v: Int, roots: [String], jobDir: String, mode: String?) {
         let version = try requireExactInt(dict["v"], field: "v")
         guard version == 1 else {
             throw HelperError(code: .invalidRequest, message: "Unsupported request version \(version).")
         }
         let roots = try requireAbsoluteStringArray(dict["roots"], field: "roots")
         let jobDir = try requireAbsoluteString(dict["jobDir"], field: "jobDir")
-        let path = try requireNonEmptyString(dict["path"], field: "path")
         var mode: String? = nil
         if let rawMode = dict["mode"] {
-            guard let modeStr = rawMode as? String, modeStr == HelperMode.probe.rawValue else {
-                throw HelperError(code: .invalidRequest, message: "Request mode does not match probe.")
+            guard let modeStr = rawMode as? String, modeStr == expectedMode.rawValue else {
+                throw HelperError(code: .invalidRequest, message: "Request mode does not match \(expectedMode.rawValue).")
             }
             mode = modeStr
         }
-        return ProbeRequest(v: version, roots: roots, jobDir: jobDir, path: path, mode: mode)
+        return (version, roots, jobDir, mode)
     }
 
-    static func parseCLI(_ arguments: [String]) -> (cli: ParsedCLI?, resultPath: String?, error: HelperError?) {
-        var modeName: String? = nil
-        var requestPath: String? = nil
-        var resultPath: String? = nil
-        var firstError: HelperError? = nil
-        var index = 1
-
-        func record(_ message: String) {
-            if firstError == nil { firstError = HelperError(code: .invalidRequest, message: message) }
+    private static func parseFramePosition(_ dict: [String: Any]) throws -> FramePosition {
+        let rawMs = dict["atMs"]
+        let rawAt = dict["at"]
+        if rawMs != nil && rawAt != nil {
+            throw HelperError(code: .invalidRequest, message: "Specify either 'atMs' or 'at', not both.")
         }
-
-        while index < arguments.count {
-            let arg = arguments[index]
-            if arg == "--request" || arg == "--result" {
-                guard index + 1 < arguments.count else {
-                    record("Missing value for \(arg).")
-                    break
-                }
-                let value = arguments[index + 1]
-                guard value.hasPrefix("/"), !value.contains("\0") else {
-                    record("\(arg) must be an absolute path.")
-                    index += 2
-                    continue
-                }
-                if arg == "--request" {
-                    if requestPath != nil { record("Duplicate --request option.") }
-                    requestPath = value
-                } else {
-                    if resultPath != nil { record("Duplicate --result option.") }
-                    resultPath = value
-                }
-                index += 2
-            } else if arg.hasPrefix("-") {
-                record("Unknown option \(arg).")
-                index += 1
-            } else if modeName == nil {
-                modeName = arg
-                index += 1
-            } else {
-                record("Unexpected argument \(arg).")
-                index += 1
+        if let msVal = rawMs {
+            let ms = try requireExactInt(msVal, field: "atMs")
+            guard ms >= 0 else {
+                throw HelperError(code: .invalidRequest, message: "Field 'atMs' must be non-negative.")
             }
+            return .atMs(ms)
         }
-
-        if let err = firstError { return (nil, resultPath, err) }
-        guard let mode = modeName else {
-            return (nil, resultPath, HelperError(code: .invalidRequest, message: "Missing mode argument."))
-        }
-        guard let req = requestPath else {
-            return (nil, resultPath, HelperError(code: .invalidRequest, message: "Missing --request path."))
-        }
-        guard let res = resultPath else {
-            return (nil, nil, HelperError(code: .invalidRequest, message: "Missing --result path."))
-        }
-        return (ParsedCLI(modeName: mode, requestPath: req, resultPath: res), res, nil)
-    }
-
-    static func runCLI(_ arguments: [String]) -> Int32 {
-        let signalSource = Cancel.installSignalHandler()
-        let pressure = PressureMonitor()
-        pressure.start()
-        defer {
-            pressure.stop()
-            signalSource.cancel()
-        }
-
-        let parsed = parseCLI(arguments)
-        if let err = parsed.error {
-            if let res = parsed.resultPath { try? Outcome.writeError(err, to: res) }
-            else { Outcome.writeDiagnostic(err.message) }
-            return err.exitCode
-        }
-        guard let cli = parsed.cli else { return 2 }
-
-        do {
-            guard let mode = HelperMode(rawValue: cli.modeName) else {
-                throw HelperError(code: .invalidRequest, message: "Unknown mode '\(cli.modeName)'.")
+        if let atVal = rawAt {
+            guard let atStr = atVal as? String else {
+                throw HelperError(code: .invalidRequest, message: "Field 'at' must be 'first' or 'last'.")
             }
-            if let qos = mode.qosClass {
-                pthread_set_qos_class_self_np(qos, 0)
-            }
-            switch mode {
-            case .probe:
-                let data = try loadRequestData(at: cli.requestPath)
-                let request = try decodeProbe(data)
-                let result = try Probe.run(request)
-                try Outcome.writeSuccess(result, to: cli.resultPath)
-                return 0
-            case .derive, .frame, .audioExtract, .capture, .check, .export, .bounce:
-                throw HelperError(code: .invalidRequest, message: "Mode '\(mode.rawValue)' is not implemented yet.")
-            }
-        } catch let helperError as HelperError {
-            try? Outcome.writeError(helperError, to: cli.resultPath)
-            return helperError.exitCode
-        } catch {
-            Outcome.writeDiagnostic("Unexpected error: \(error)")
-            let fallback = HelperError(code: .internalError, message: "Media operation failed.")
-            try? Outcome.writeError(fallback, to: cli.resultPath)
-            return fallback.exitCode
+            if atStr == "first" { return .first }
+            if atStr == "last" { return .last }
+            throw HelperError(code: .invalidRequest, message: "Field 'at' must be 'first' or 'last'.")
         }
-    }
-
-    private static func loadRequestData(at path: String) throws -> Data {
-        var st = stat()
-        guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
-            throw HelperError(code: .invalidRequest, message: "Request file does not exist.")
-        }
-        guard st.st_size <= Int64(maxRequestBytes) else {
-            throw HelperError(code: .invalidRequest, message: "Request file exceeds size limit.")
-        }
-        do {
-            return try Data(contentsOf: URL(fileURLWithPath: path))
-        } catch {
-            throw HelperError(code: .invalidRequest, message: "Request file could not be read.")
-        }
+        throw HelperError(code: .invalidRequest, message: "Missing 'atMs' or 'at'.")
     }
 
     private static func requireExactInt(_ raw: Any?, field: String) throws -> Int {
@@ -213,6 +215,11 @@ enum RequestParser {
             throw HelperError(code: .invalidRequest, message: "Field '\(field)' must be an absolute path.")
         }
         return str
+    }
+
+    private static func optionalAbsoluteString(_ raw: Any?, field: String) throws -> String? {
+        guard let raw else { return nil }
+        return try requireAbsoluteString(raw, field: field)
     }
 
     private static func requireAbsoluteStringArray(_ raw: Any?, field: String) throws -> [String] {

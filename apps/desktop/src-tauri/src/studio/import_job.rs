@@ -10,11 +10,14 @@ use serde_json::{json, Value};
 use super::{
     file_job::FileJob,
     host::errors,
-    import_diagnostics::{batch_failure, read_selected_for_import, ImportFailure, ImportIssue},
+    import_diagnostics::{
+        batch_failure, batch_service_failure, read_selected_for_import, ImportFailure, ImportIssue,
+    },
     media_files,
     media_registry::MAX_IMPORT_FILES,
     raster::{self, RasterError},
     validation,
+    video::commands::media::{classify_import_path, import_av_into_batch, ImportKind},
 };
 
 pub(super) type ImportOutcome = Result<Value, ImportFailure>;
@@ -91,7 +94,7 @@ pub(super) async fn import(
     job.check().await?;
     let single_only = !matches!(target, Target::Place { .. });
     let inputs = collect_inputs(&job, paths, single_only).await?;
-    let (hashes, issues) = prepare_and_register(&job, inputs).await?;
+    let (hashes, issues) = prepare_and_register(&job, inputs, single_only).await?;
     let ids = apply_target(&job, target, &hashes, single_only).await?;
     job.check().await?;
     let mut payload = json!({ "kind": "import", "hashes": hashes, "nodeIds": ids });
@@ -142,12 +145,24 @@ async fn acquire_transcode_permit(
 async fn prepare_and_register(
     job: &Arc<FileJob>,
     inputs: Vec<Option<PathBuf>>,
+    single_only: bool,
 ) -> Result<(Vec<String>, Vec<ImportIssue>), ImportFailure> {
     let mut hashes = Vec::new();
     let mut issues = Vec::new();
     let mut first_raster_err: Option<RasterError> = None;
+    let mut first_service_err: Option<ServiceError> = None;
 
     for input in inputs {
+        if !single_only {
+            if let Some(p) = input
+                .as_deref()
+                .filter(|p| classify_import_path(p) != ImportKind::Image)
+            {
+                import_av_into_batch(job, p, &mut hashes, &mut issues, &mut first_service_err)
+                    .await?;
+                continue;
+            }
+        }
         let issue_path = input.clone();
         let permit = acquire_transcode_permit(job).await?;
         let prepared = job
@@ -208,6 +223,9 @@ async fn prepare_and_register(
     }
 
     if hashes.is_empty() {
+        if let Some(error) = first_service_err {
+            return Err(batch_service_failure(error, &issues));
+        }
         let first = first_raster_err.unwrap_or(RasterError::UnreadableFile);
         return Err(batch_failure(first, &issues));
     }

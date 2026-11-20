@@ -7,8 +7,11 @@ use super::{file_io, host::errors};
 
 /// The content folder's index of pages, media and settings, written by the TypeScript project writer.
 pub(crate) use exec_domain::manifests::canvas::FILE;
+#[allow(unused_imports)]
 pub(crate) use exec_domain::manifests::canvas::{
-    image_reference, project_id, Manifest, Media, MANIFEST_LIMIT,
+    audio_reference, image_reference, max_bytes_for_kind, media_reference, project_id, sha1_hex,
+    video_reference, Manifest, Media, MediaKind, AUDIO_MAX_BYTES, IMAGE_MAX_BYTES, MANIFEST_LIMIT,
+    VIDEO_MAX_BYTES,
 };
 
 pub(crate) fn read(directory: &Path) -> Result<Manifest, ServiceError> {

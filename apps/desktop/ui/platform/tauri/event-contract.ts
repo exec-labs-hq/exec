@@ -1,6 +1,6 @@
 /**
  * TS mirror of the Rust IPC event contract (src-tauri/src/ipc.rs, report §9).
- * Why: this is the protocol seam — if a name or payload drifts from the Rust
+ * Why: this is the protocol seam - if a name or payload drifts from the Rust
  * side, windows silently render nothing. Change both sides in one commit.
  * How it fits: native hosts emit these events → ipc.ts wraps them in typed listeners
  * → the components/hooks (useCoreEvent/useAppState - the only
@@ -27,9 +27,9 @@ export type SessionState =
 /** Which summon gesture started the session: push-to-talk vs hands-free. */
 export type Mode = 'push_to_talk' | 'hands_free';
 
-// --- event names (literal strings — must match the Rust `emit` calls) -------
+// --- event names (literal strings - must match the Rust `emit` calls) -------
 // Separator is ':' not '.': tauri v2 validates event names and aborts with
-// `IllegalEventName` on anything outside [a-zA-Z0-9-/:_] — dots are forbidden.
+// `IllegalEventName` on anything outside [a-zA-Z0-9-/:_] - dots are forbidden.
 
 /** Every native event, as `as const` literals so keys stay checkable. */
 export const EVENTS = {
@@ -45,7 +45,7 @@ export const EVENTS = {
   error: 'error',
   /** macOS permission snapshot changed; the console re-renders its status. */
   permsChanged: 'perms:changed',
-  /** Exec Console finished mounting a session — only now may the pill collapse.
+  /** Exec Console finished mounting a session - only now may the pill collapse.
    * Emitted exactly once per page lifetime; the Rust side latches it. */
   consoleReady: 'console:ready',
   /** Core-driven deep link: route the Exec Console content pane (open_exec_console's `page`). */
@@ -54,7 +54,7 @@ export const EVENTS = {
    * voice capsule should dock into the IDE / undock back to the floating pill.
    * Emitted by the Tauri shell (main.rs), not a child process. */
   dockChanged: 'dock:changed',
-  /** RESERVED — chat tabs drive live session lifecycle directly; durable
+  /** RESERVED - chat tabs drive live session lifecycle directly; durable
    * conversation-list hydration uses the SQLite store. Do not subscribe. */
   sessionListUpdated: 'session:list_updated',
   /** Persistent capability health transition from the native host. */
@@ -145,7 +145,7 @@ export interface VoiceToolCallPayload {
 export interface AudioLevelPayload {
   rms: number;
   /** ≤16 peak bands (Rust ships `Vec<f32>`): a tick that drained fewer than
-   * 16 samples ships fewer bands, so consumers must pad — the shared
+   * 16 samples ships fewer bands, so consumers must pad - the shared
    * waveform pads missing bands with `rms`. Never index a fixed peaks[15]. */
   peaks: number[];
 }
@@ -196,7 +196,7 @@ export interface ServiceHealthPayload {
   retryable: boolean;
 }
 
-/** Events that carry no data — the name itself is the message. */
+/** Events that carry no data - the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
 // --- typed listener map --------------------------------------------------------
@@ -236,6 +236,7 @@ export interface EventPayloadMap {
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
   'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};
+  'studio://derived': import('./studio/media.js').StudioDerivedEvent;
   'studio://retired': EmptyPayload;
   'studio://agent-opened': { projectId: string; slug: string; threadId: string };
   'studio://popout-returned': { tabId: string };

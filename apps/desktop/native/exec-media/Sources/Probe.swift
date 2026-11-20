@@ -104,34 +104,7 @@ enum Probe {
     }
 
     private static func probeAVAsset(url: URL, fileSize: UInt64, container: ContainerCheck) throws -> ProbeResult {
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        var finished = false
-        defer { if !finished { asset.cancelLoading() } }
-
-        let keys = ["playable", "tracks", "duration"]
-        let sem = DispatchSemaphore(value: 0)
-        asset.loadValuesAsynchronously(forKeys: keys) { sem.signal() }
-
-        let deadline = Date().addingTimeInterval(loadTimeoutSeconds)
-        while sem.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
-            try Cancel.check()
-            if Date() >= deadline {
-                throw HelperError(code: .corruptMedia, message: "Timed out while inspecting \(url.lastPathComponent).")
-            }
-        }
-        finished = true
-        try Cancel.check()
-
-        for key in keys {
-            var loadError: NSError?
-            let status = asset.statusOfValue(forKey: key, error: &loadError)
-            if status != .loaded {
-                if container == .knownValid {
-                    throw HelperError(code: .corruptMedia, message: "Media file could not be parsed: \(url.lastPathComponent).")
-                }
-                throw HelperError.unsupportedFormat()
-            }
-        }
+        let asset = try loadAVAssetValues(url: url, container: container)
 
         let videoTracks = asset.tracks(withMediaType: .video)
         let audioTracks = asset.tracks(withMediaType: .audio)
@@ -180,7 +153,42 @@ enum Probe {
         )
     }
 
-    private static func codecFourCC(track: AVAssetTrack) -> String? {
+    static func loadAVAssetValues(url: URL, treatLoadFailAsCorrupt: Bool) throws -> AVURLAsset {
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        var finished = false
+        defer { if !finished { asset.cancelLoading() } }
+
+        let keys = ["playable", "tracks", "duration"]
+        let sem = DispatchSemaphore(value: 0)
+        asset.loadValuesAsynchronously(forKeys: keys) { sem.signal() }
+
+        let deadline = Date().addingTimeInterval(loadTimeoutSeconds)
+        while sem.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+            try Cancel.check()
+            if Date() >= deadline {
+                throw HelperError(code: .corruptMedia, message: "Timed out while inspecting \(url.lastPathComponent).")
+            }
+        }
+        finished = true
+        try Cancel.check()
+
+        for key in keys {
+            var loadError: NSError?
+            if asset.statusOfValue(forKey: key, error: &loadError) != .loaded {
+                if treatLoadFailAsCorrupt {
+                    throw HelperError(code: .corruptMedia, message: "Media file could not be parsed: \(url.lastPathComponent).")
+                }
+                throw HelperError.unsupportedFormat()
+            }
+        }
+        return asset
+    }
+
+    private static func loadAVAssetValues(url: URL, container: ContainerCheck) throws -> AVURLAsset {
+        try loadAVAssetValues(url: url, treatLoadFailAsCorrupt: container == .knownValid)
+    }
+
+    static func codecFourCC(track: AVAssetTrack) -> String? {
         guard let desc = track.formatDescriptions.first else { return nil }
         let cfDesc = desc as CFTypeRef
         guard CFGetTypeID(cfDesc) == CMFormatDescriptionGetTypeID() else { return nil }
@@ -195,7 +203,7 @@ enum Probe {
         return (raw?.isEmpty == false) ? raw : nil
     }
 
-    private static func rotationDegrees(from t: CGAffineTransform) -> Int {
+    static func rotationDegrees(from t: CGAffineTransform) -> Int {
         let deg = Int(round(atan2(t.b, t.a) * 180.0 / .pi))
         let normalized = ((deg % 360) + 360) % 360
         return ((normalized + 45) / 90 * 90) % 360

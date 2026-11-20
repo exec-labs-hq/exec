@@ -55,6 +55,14 @@ async fn admission(
     webview: &CallerWebview,
     state: &Arc<StudioState>,
 ) -> Result<(Deadline, tokio::sync::OwnedSemaphorePermit), ServiceError> {
+    admission_with_deadline(webview, state, Duration::from_secs(42)).await
+}
+
+pub(in crate::studio) async fn admission_with_deadline(
+    webview: &CallerWebview,
+    state: &Arc<StudioState>,
+    budget: Duration,
+) -> Result<(Deadline, tokio::sync::OwnedSemaphorePermit), ServiceError> {
     if !crate::ui_webview::is_primary(webview) || !super::popout::is_studio_window(webview.label())
     {
         return Err(ServiceError::new(
@@ -63,7 +71,7 @@ async fn admission(
             false,
         ));
     }
-    let deadline = Deadline::command();
+    let deadline = Deadline(std::time::Instant::now() + budget);
     let permit = state
         .admission
         .clone()
@@ -73,7 +81,7 @@ async fn admission(
     crate::auth::require_workspace_session(
         &state.app,
         &state.auth,
-        deadline.remaining(Duration::from_secs(20))?,
+        deadline.remaining(budget.min(Duration::from_secs(20)))?,
     )
     .await?;
     state.require_epoch(epoch)?;

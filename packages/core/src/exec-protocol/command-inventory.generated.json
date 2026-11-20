@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 416,
+  "command_count": 417,
   "core_command_count": 250,
-  "shell_command_count": 166,
+  "shell_command_count": 167,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2172,6 +2172,12 @@
     },
     {
       "name": "studio_import_fig",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_derive_status",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

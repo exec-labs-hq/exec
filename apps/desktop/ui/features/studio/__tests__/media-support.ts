@@ -55,9 +55,14 @@ export function replica(fetchImpl: typeof fetch = serve(), hashes: Array<[string
     projectId: PROJECT,
     media: (hash) => {
       const entry = project.media.get(hash);
-      return entry && {
-        hash, ext: String(entry.get("ext")), mime: String(entry.get("mime")), bytes: Number(entry.get("bytes")),
-        width: Number(entry.get("width")), height: Number(entry.get("height")), source: String(entry.get("source")),
+      if (!entry) return undefined;
+      const rawKind = entry.get("kind");
+      const kind = rawKind === "video" || rawKind === "audio" ? rawKind : "image";
+      const rawSource = String(entry.get("source"));
+      const source = rawSource === "generated" || rawSource === "derived" ? rawSource : "imported";
+      return {
+        kind, hash, ext: String(entry.get("ext")), mime: String(entry.get("mime")), bytes: Number(entry.get("bytes")),
+        width: Number(entry.get("width") ?? 0), height: Number(entry.get("height") ?? 0), source,
       };
     },
     images: () => editor.graph.images,

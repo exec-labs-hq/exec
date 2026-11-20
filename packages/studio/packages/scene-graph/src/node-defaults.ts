@@ -205,6 +205,7 @@ export function createDefaultNode(
     derivedTextGlyphs: null,
     textPathData: null,
     textPathBox: null,
+    media: null,
     booleanOperation: undefined,
     ...overrides
   } satisfies CompleteNodeFields

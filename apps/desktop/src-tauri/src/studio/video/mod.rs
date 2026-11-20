@@ -1,5 +1,7 @@
 //! Native media helper supervision and heavy video job lifecycle.
 
+pub mod commands;
+pub mod derive;
 pub mod helper;
 pub mod helper_fs;
 pub mod helper_io;

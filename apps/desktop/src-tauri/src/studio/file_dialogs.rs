@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 use super::{
     file_operations::Operation,
     host::errors,
-    media_registry::{IMAGE_EXTENSIONS, MAX_PICKER_PATHS},
+    media_registry::{ALL_IMPORT_EXTENSIONS, IMAGE_EXTENSIONS, MAX_PICKER_PATHS},
 };
 
 pub(super) type Selection = oneshot::Receiver<Result<Vec<PathBuf>, ServiceError>>;
@@ -58,18 +58,18 @@ pub(super) fn pick_images(
     operation: Arc<Operation>,
     mode: ImageDialog,
 ) -> Selection {
-    let (title, single) = match mode {
-        ImageDialog::Import => ("Import images", false),
-        ImageDialog::Replace => ("Replace image", true),
-        ImageDialog::Fill => ("Choose image fill", true),
+    let (title, filter, extensions, single) = match mode {
+        ImageDialog::Import => ("Import media", "Media", ALL_IMPORT_EXTENSIONS, false),
+        ImageDialog::Replace => ("Replace image", "Images", IMAGE_EXTENSIONS, true),
+        ImageDialog::Fill => ("Choose image fill", "Images", IMAGE_EXTENSIONS, true),
     };
     pick(
         app,
         operation,
         Pick {
             title,
-            filter: "Images",
-            extensions: IMAGE_EXTENSIONS,
+            filter,
+            extensions,
             single,
         },
     )

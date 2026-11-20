@@ -485,7 +485,8 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `studio_run_begin` | `{project_id, run_id}` | `{leaseId}` |
 | `studio_run_end` | `{project_id, run_id, outcome}` | `{summary}` |
 | `studio_run_undo` | `{project_id, run_id}` | `{undone}` |
-| `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}}` | `StudioFileOperationStart` (dialog: starts native file selection; clipboard/drop can complete immediately. The UI never passes paths.) |
+| `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}, fill_node_id?}` | `StudioFileOperationStart` (dialog/drop accept images up to 100 MiB, audio `m4a/mp3/wav/aac/aiff` up to 512 MiB, and video `mp4/mov/m4v` up to 8 GiB via streaming SHA-1 install and `exec-media probe`; unsupported video containers fail with `unsupported_video_format` and `"Exec can't read this video format. Convert it to MP4 or MOV and add it again."` creating nothing. Replace/fill remain image-only. The UI never passes paths.) |
+| `studio_media_derive_status` | `{project_id, hashes: string[<=64]}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{[hash]: {poster, sprite, peaks, proxy: "missing" \| "queued" \| "ready" \| "failed"}}` (read-only; never spawns the lazy derive worker while idle) |
 | `studio_generate_image` | `{project_id, client_id, request}` | `{generationId, placeholders}` |
 | `studio_image_default` | `{}` | `{model: string \| null}`: this device's default image model for new canvases |
 | `studio_image_default_set` | `{model: string \| null}` | `{model}`: saves a model the catalog offers, or clears the choice with null; refused with `model_not_allowed` otherwise. A new canvas is created with it as its saved model; an existing canvas keeps its own |
@@ -774,6 +775,7 @@ primitive or fixture-owned settlement tasks cannot prove coordinator lifetime.
 | `studio://retired` | `{}`; native account-epoch retirement, Console only |
 | `studio://agent-opened` | `{projectId, slug, threadId}` |
 | `studio://file-operation` | `{projectId, operationToken, kind: "import"|"export_png"|"export_fig"|"duplicate_canvas", status: StudioFileOperationStatus}` |
+| `studio://derived` | `{projectId, hash, recipe: "poster-v1"|"sprite-v1"|"peaks-v1"|"proxy-v1", state: "queued"|"ready"|"failed"}` |
 | `studio://drop` | `{dropToken, x, y}` (Console client coordinates in CSS pixels; paths stay native) |
 
 Native emits `studio://retired` directly to the Console after fencing the old
@@ -885,8 +887,10 @@ metadata and coordinate validation.
 
 ### 2.2 Media scheme
 
-`exec-studio://<projectId>/<hash>.<ext>` served by `src-tauri/src/studio/media_scheme.rs`:
-- Console webview only; `hash` must be 40 lowercase hex; `ext` in `png|jpg|jpeg|webp|gif`; project must be open; else 403.
+`exec-studio://<projectId>/<hash>.<ext>` and `exec-studio://<projectId>/derived/<hash>/<file>` served by `src-tauri/src/studio/media_scheme.rs`:
+- Console webview only; GET and OPTIONS only; `hash` must be 40 lowercase hex; project must be open; else 403.
+- Originals: `ext` in `png|jpg|jpeg|webp|gif`.
+- Derived assets (`exec-studio://<projectId>/derived/<hash>/<file>`): read-only, strict filename allow-list (`poster-v1.jpg`, `sprite-v1.jpg`, `sprite-v1.json`, `peaks-v1.bin`, `peaks-v1.png`, `proxy-v1.mp4`), returns 404 when not yet generated, and never serves `.part` or `.failed` files.
 - Range requests, 8 MiB max per response (copy `doc/protocol.rs`).
 - CSP: `img-src` and `connect-src` gain `exec-studio:`.
 
