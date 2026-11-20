@@ -140,7 +140,13 @@ fn retained_call_gate_admits_timeline_tools_and_refuses_wrong_project_or_foreign
         lab.principal.clone(),
         json!({"canvas": "cp_test", "html": "<template></template>", "place": {"start": 0, "dur": 60}}),
     );
-    for call_id in ["tl-read", "tl-edit", "tl-motion"] {
+    let _blocks = lab.hold(
+        "tl-blocks",
+        "canvas_motion_blocks",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test"}),
+    );
+    for call_id in ["tl-read", "tl-edit", "tl-motion", "tl-blocks"] {
         let out = lab
             .authorize(
                 NATIVE,

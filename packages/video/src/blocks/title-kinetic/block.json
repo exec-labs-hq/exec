@@ -1,0 +1,67 @@
+{
+  "id": "title-kinetic",
+  "name": "Kinetic Title",
+  "family": "title",
+  "blurb": "Word-staggered kinetic headline with an animated accent bar.",
+  "defaultMs": 3000,
+  "minMs": 1200,
+  "maxMs": 12000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "text",
+      "type": "text",
+      "label": "Headline",
+      "default": "Move at full speed"
+    },
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Text color",
+      "default": "#f8fafc"
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#ff5a1f"
+    },
+    {
+      "key": "size",
+      "type": "number",
+      "label": "Font size",
+      "default": 96,
+      "min": 32,
+      "max": 180
+    },
+    {
+      "key": "align",
+      "type": "enum",
+      "label": "Alignment",
+      "default": "center",
+      "options": [
+        "left",
+        "center",
+        "right"
+      ]
+    },
+    {
+      "key": "stagger",
+      "type": "number",
+      "label": "Word stagger",
+      "default": 0.08,
+      "min": 0.02,
+      "max": 0.3
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

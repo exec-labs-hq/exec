@@ -1,10 +1,12 @@
 import { readTimeline } from "@exec-studio/project";
-import { validate, type ParamDef } from "exec-video/model";
+import { validateUiDemoSteps } from "exec-video/blocks";
+import { framesToSec, validate, type ParamDef } from "exec-video/model";
 import * as v from "valibot";
 import { HostError } from "../errors";
 import { finite } from "../schema";
 import type { ProjectSession } from "../session";
 import { commitTimelineOrigin, validateMotionParams } from "./motion-contract";
+import { resolveMotionImageAssets } from "./motion-uidemo";
 import { hostParamDefSchema } from "./motion-write";
 import { mediaByteSizes } from "./timeline-validate";
 
@@ -86,8 +88,19 @@ export async function executeMotionParamsTool(
     );
   }
 
+  if (clip.blockId === "ui-demo" && input.values?.steps !== undefined) {
+    const stepCheck = validateUiDemoSteps(input.values.steps, {
+      durationSec: framesToSec(clip.dur, working.settings.fps),
+    });
+    if (!stepCheck.ok) {
+      throw new HostError("invalid_arguments", stepCheck.findings[0]?.message ?? "UI demo steps are invalid.");
+    }
+    check.params.steps = JSON.stringify(stepCheck.steps);
+  }
+
   clip.paramDefs = nextDefs;
   clip.params = check.params;
+  clip.assets = resolveMotionImageAssets(session, nextDefs, check.params, clip.assets);
 
   const violations = validate(working, { blobBytes: mediaByteSizes(session.project) });
   if (violations.length > 0) {

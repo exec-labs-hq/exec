@@ -241,6 +241,7 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_timeline_read" => route_timeline::timeline_read(arguments)?,
         "canvas_timeline_edit" => route_timeline::timeline_edit(arguments)?,
         "canvas_motion_write" => route_timeline::motion_write(arguments)?,
+        "canvas_motion_blocks" => route_timeline::motion_blocks(arguments)?,
         _ => return Err(errors::invalid()),
     })
 }

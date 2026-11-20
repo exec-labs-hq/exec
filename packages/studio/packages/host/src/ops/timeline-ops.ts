@@ -85,6 +85,7 @@ function applySingleOp(
   op: TimelineOp,
   created: string[],
   changed: Set<string>,
+  pendingBlobs: Map<string, string>,
 ): void {
   const allocId = (req?: string) => nextId(usedIds, req);
   switch (op.op) {
@@ -144,7 +145,7 @@ function applySingleOp(
       return;
     }
     default:
-      applyClipOp(session, working, usedIds, allocId, op, created, changed);
+      applyClipOp(session, working, usedIds, allocId, op, created, changed, pendingBlobs);
   }
 }
 
@@ -152,7 +153,7 @@ export function prepareTimelineBatch(
   session: ProjectSession,
   rawOps: readonly unknown[],
 ):
-  | { ok: true; timeline: Timeline; created: string[]; changed: string[]; durationF: number; warnings: string[] }
+  | { ok: true; timeline: Timeline; created: string[]; changed: string[]; durationF: number; warnings: string[]; pendingBlobs: Map<string, string> }
   | { ok: false; error: TimelineEditError } {
   if (!Array.isArray(rawOps) || rawOps.length === 0) {
     return { ok: false, error: { code: "invalid_op", op_index: 0, message: "At least one operation is required." } };
@@ -169,6 +170,7 @@ export function prepareTimelineBatch(
     ...working.clips.map((c) => c.id),
   ]);
   const blobBytes = mediaByteSizes(session.project);
+  const pendingBlobs = new Map<string, string>();
   const created: string[] = [];
   const changed = new Set<string>();
   const lastOpById = new Map<string, number>();
@@ -181,7 +183,7 @@ export function prepareTimelineBatch(
     const prevCreatedLen = created.length;
     const prevChanged = new Set(changed);
     try {
-      applySingleOp(session, working, usedIds, raw as TimelineOp, created, changed);
+      applySingleOp(session, working, usedIds, raw as TimelineOp, created, changed, pendingBlobs);
     } catch (err) {
       if (err instanceof OpFailure) {
         return { ok: false, error: { code: err.code, op_index: i, message: err.message } };
@@ -192,6 +194,9 @@ export function prepareTimelineBatch(
     if (typeof opId === "string") lastOpById.set(opId, i);
     for (let c = prevCreatedLen; c < created.length; c++) lastOpById.set(created[c]!, i);
     for (const id of changed) if (!prevChanged.has(id)) lastOpById.set(id, i);
+  }
+  for (const [hash, html] of pendingBlobs) {
+    blobBytes.set(hash, Buffer.byteLength(html, "utf8"));
   }
   const violations = validate(working, { blobBytes });
   if (violations.length > 0) {
@@ -210,5 +215,6 @@ export function prepareTimelineBatch(
     changed: [...changed].filter((id) => !createdSet.has(id)),
     durationF: timelineDurationFrames(working.clips),
     warnings: [],
+    pendingBlobs,
   };
 }

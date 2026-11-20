@@ -1,0 +1,50 @@
+{
+  "id": "lower-third-bar",
+  "name": "Lower Third Bar",
+  "family": "lower-third",
+  "blurb": "Architectural lower-third speaker card with side accent bar, name, and role.",
+  "defaultMs": 4000,
+  "minMs": 1500,
+  "maxMs": 15000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "name",
+      "type": "text",
+      "label": "Name",
+      "default": "Maya Lin"
+    },
+    {
+      "key": "role",
+      "type": "text",
+      "label": "Role",
+      "default": "Principal Product Designer"
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#ff5a1f"
+    },
+    {
+      "key": "side",
+      "type": "enum",
+      "label": "Side",
+      "default": "left",
+      "options": [
+        "left",
+        "right"
+      ]
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

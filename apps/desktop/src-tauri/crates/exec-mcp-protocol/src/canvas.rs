@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-pub const CANVAS_TOOLS: [&str; 31] = [
+pub const CANVAS_TOOLS: [&str; 32] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -35,6 +35,7 @@ pub const CANVAS_TOOLS: [&str; 31] = [
     "canvas_generate_audio",
     "canvas_media_transcribe",
     "canvas_motion_write",
+    "canvas_motion_blocks",
 ];
 
 #[derive(Default)]
@@ -109,10 +110,11 @@ mod tests {
         use crate::external::ExternalPolicy;
         use crate::tool::{Effect, ToolClass, ToolDescriptor};
 
-        assert_eq!(CANVAS_TOOLS.len(), 31);
+        assert_eq!(CANVAS_TOOLS.len(), 32);
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_read"));
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_edit"));
         assert!(CANVAS_TOOLS.contains(&"canvas_motion_write"));
+        assert!(CANVAS_TOOLS.contains(&"canvas_motion_blocks"));
         assert!(!CANVAS_TOOLS.contains(&"timeline_verify"));
         assert!(!CANVAS_TOOLS.contains(&"motion_params"));
 
@@ -134,6 +136,7 @@ mod tests {
             class: ToolClass::Call,
         };
         assert!(ro_policy.allows_tool(&desc("canvas_timeline_read", Effect::Read)));
+        assert!(ro_policy.allows_tool(&desc("canvas_motion_blocks", Effect::Read)));
         assert!(!ro_policy.allows_tool(&desc("canvas_timeline_edit", Effect::Write)));
         assert!(!ro_policy.allows_tool(&desc("canvas_motion_write", Effect::Write)));
     }

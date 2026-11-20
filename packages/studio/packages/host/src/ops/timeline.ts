@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import { applyTimelineState, ensureTimelineRoot, readTimeline } from "@exec-studio/project";
+import { writeOnce } from "@exec-studio/project/files";
 import { createOrigin, transact, type Origin } from "@exec-studio/sync";
 import { timelineDurationFrames, type TimelineEditOutcome } from "exec-video/model";
 import { HostError } from "../errors";
@@ -8,6 +9,7 @@ import type { ProjectSession } from "../session";
 import { prepareTimelineBatch } from "./timeline-ops";
 import { planTimelineOp } from "./timeline-plan";
 import { verifyTimelineOp } from "./timeline-verify";
+import { executeMotionBlocksTool } from "./motion-blocks";
 import { executeMotionParamsTool } from "./motion-params";
 import { executeMotionWriteTool } from "./motion-write";
 
@@ -89,7 +91,7 @@ export function readTimelineOp(
   };
 }
 
-export function editTimelineOp(
+export async function editTimelineOp(
   session: ProjectSession,
   args: {
     ops: readonly unknown[];
@@ -97,7 +99,7 @@ export function editTimelineOp(
     runId?: string;
     clientId?: string;
   },
-): TimelineEditOutcome {
+): Promise<TimelineEditOutcome> {
   let origin: Origin;
   if (args.actor.startsWith("person:")) {
     if (!args.clientId || args.runId) {
@@ -122,6 +124,14 @@ export function editTimelineOp(
 
   const prepared = prepareTimelineBatch(session, args.ops);
   if (!prepared.ok) return { error: prepared.error };
+
+  if (prepared.pendingBlobs.size > 0) {
+    session.assertLive();
+    for (const [hash, html] of prepared.pendingBlobs) {
+      await writeOnce(session.dir, `media/${hash.slice(0, 2)}/${hash}.html`, html);
+    }
+    session.assertLive();
+  }
 
   ensureTimelineRoot(session.project.doc);
   const commit = () =>
@@ -155,6 +165,7 @@ export function isTimelineToolName(name: string): boolean {
     name === "canvas_timeline_edit" ||
     name === "timeline_verify" ||
     name === "canvas_motion_write" ||
+    name === "canvas_motion_blocks" ||
     name === "motion_params"
   );
 }
@@ -169,6 +180,9 @@ export async function executeTimelineTool(
 ): Promise<unknown> {
   if (name === "canvas_motion_write") {
     return executeMotionWriteTool(session, rawArgs, actor, runId, expectDoor);
+  }
+  if (name === "canvas_motion_blocks") {
+    return executeMotionBlocksTool(rawArgs, expectDoor);
   }
   if (name === "motion_params") {
     return executeMotionParamsTool(session, rawArgs, actor, runId, expectDoor);
@@ -202,7 +216,7 @@ export async function executeTimelineTool(
   }
   const parsed = v.safeParse(mcpEditSchema, rawArgs);
   if (!parsed.success) throw new HostError("invalid_arguments", "Canvas tool arguments are invalid.");
-  const outcome = editTimelineOp(session, { ops: parsed.output.ops, actor, runId });
+  const outcome = await editTimelineOp(session, { ops: parsed.output.ops, actor, runId });
   if ("error" in outcome) return outcome;
   const { durationF, ...rest } = outcome;
   return { ...rest, duration_f: durationF };

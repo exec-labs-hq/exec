@@ -35,10 +35,11 @@ interface LintModuleShape {
 }
 
 interface BlocksModuleShape {
+  getBlock?: (id: string) => { id: string; scope: "full" | "overlay"; defaultMs: number } | undefined;
   instantiate?: (
     id: string,
     params: Record<string, ParamValue>,
-    opts: { width: number; height: number; brand?: { colors?: Record<string, string> } },
+    opts: { width: number; height: number; brand?: videoBlocks.BlockBrand; frameHtml?: string },
   ) => { html: string; paramDefs: ParamDef[]; params: Record<string, ParamValue> };
 }
 
@@ -215,10 +216,14 @@ export function lintMotionFragment(
   return findings;
 }
 
+export function getMotionBlockMeta(blockId: string): { id: string; scope: "full" | "overlay"; defaultMs: number } | undefined {
+  return typeof blocksMod.getBlock === "function" ? blocksMod.getBlock(blockId) : undefined;
+}
+
 export function instantiateMotionBlock(
   blockId: string,
   params: Record<string, ParamValue>,
-  opts: { width: number; height: number },
+  opts: { width: number; height: number; brand?: videoBlocks.BlockBrand; frameHtml?: string },
 ): { html: string; paramDefs: ParamDef[]; params: Record<string, ParamValue> } {
   if (typeof blocksMod.instantiate === "function") {
     try {

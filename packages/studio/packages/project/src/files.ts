@@ -112,10 +112,11 @@ export async function atomicWrite(root: string, file: string, text: string): Pro
  * Creates `file` with `text` unless it already exists, and never replaces it. Readers see the whole file
  * or none of it. Returns whether this call created it.
  */
-export async function writeOnce(root: string, file: string, text: string): Promise<boolean> {
+export async function writeOnce(root: string, file: string, content: string | Uint8Array): Promise<boolean> {
   const target = await safePath(root, file, true);
   let created = true;
-  await commitThroughTemp(root, file, Buffer.from(text, 'utf8'), undefined, (temp) =>
+  const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+  await commitThroughTemp(root, file, bytes, undefined, (temp) =>
     link(temp, target).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error;
       created = false;

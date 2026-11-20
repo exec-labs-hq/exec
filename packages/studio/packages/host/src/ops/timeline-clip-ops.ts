@@ -10,6 +10,8 @@ import {
   type Track,
 } from "exec-video/model";
 import type { ProjectSession } from "../session";
+import { validateMotionParams } from "./motion-contract";
+import { resolveMotionImageAssets } from "./motion-uidemo";
 import { buildPlacedClip, failOp, OpFailure, requireTrack, resolveOpSource } from "./timeline-place";
 import { applySequencePlaceOp } from "./timeline-sequence";
 
@@ -36,6 +38,7 @@ export function applyClipOp(
   op: Exclude<TimelineOp, { op: "track_add" | "track_set" | "track_move" | "track_remove" | "settings" }>,
   created: string[],
   changed: Set<string>,
+  pendingBlobs?: Map<string, string>,
 ): void {
   switch (op.op) {
     case "place": {
@@ -54,7 +57,7 @@ export function applyClipOp(
       } else if (typeof op.start === "number" && Number.isInteger(op.start) && op.start >= 0) {
         startF = op.start;
       } else failOp("invalid_op", "Clip start must be a non-negative integer frame or 'end'.");
-      const placed = buildPlacedClip(session, allocId, track, startF, op.clip);
+      const placed = buildPlacedClip(session, allocId, track, startF, op.clip, working.settings, pendingBlobs);
       working.clips.push(placed);
       created.push(placed.id);
       return;
@@ -159,7 +162,15 @@ export function applyClipOp(
       if (patch.name !== undefined) clip.name = patch.name;
       if (patch.params !== undefined) {
         if (clip.type !== "motion") failOp("invalid_op", "Only motion clips accept params.");
-        clip.params = { ...clip.params, ...patch.params };
+        const merged = { ...clip.params, ...patch.params };
+        if (clip.paramDefs.length > 0) {
+          const check = validateMotionParams(clip.paramDefs, merged);
+          if (!check.ok) failOp("violation", check.findings[0]?.message ?? "Motion parameters are invalid.");
+          clip.params = check.params;
+          clip.assets = resolveMotionImageAssets(session, clip.paramDefs, clip.params, clip.assets);
+        } else {
+          clip.params = merged;
+        }
       }
       const captionKeys = ["style", "position", "scale", "colorToken", "words"] as const;
       if (captionKeys.some((k) => patch[k] !== undefined)) {

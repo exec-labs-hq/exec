@@ -214,6 +214,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
         width,
         height,
         fragmentHtml: options.motionFragments?.[clip.source.hash],
+        resolveMedia: options.resolveMedia,
       });
       bodyElements.push(rendered.html);
       scopedStyles.push(...rendered.scopedCss);

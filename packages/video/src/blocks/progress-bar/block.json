@@ -1,0 +1,38 @@
+{
+  "id": "progress-bar",
+  "name": "Progress Bar",
+  "family": "overlay",
+  "blurb": "Linear playback or chapter progress rail pinned to the top or bottom edge.",
+  "defaultMs": 5000,
+  "minMs": 1000,
+  "maxMs": 60000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Bar color",
+      "default": "#ff5a1f"
+    },
+    {
+      "key": "position",
+      "type": "enum",
+      "label": "Position",
+      "default": "bottom",
+      "options": [
+        "top",
+        "bottom"
+      ]
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

@@ -1,0 +1,40 @@
+{
+  "id": "title-stack",
+  "name": "Stacked Title",
+  "family": "title",
+  "blurb": "Multi-line stacked display headline with masked row reveals and accent highlight.",
+  "defaultMs": 3500,
+  "minMs": 1500,
+  "maxMs": 12000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "lines",
+      "type": "text",
+      "label": "Lines",
+      "default": "DESIGN FAST\nCUT CLEAN\nSHIP TODAY"
+    },
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Text color",
+      "default": "#f8fafc"
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#38bdf8"
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

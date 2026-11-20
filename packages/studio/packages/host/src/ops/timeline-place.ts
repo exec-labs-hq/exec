@@ -1,3 +1,4 @@
+import { computeImageHash } from "@exec-studio/scene-graph";
 import {
   isClipKindAllowedOnTrack,
   type CaptionClip,
@@ -7,9 +8,12 @@ import {
   type NewClip,
   type SourceRef,
   type TimelineEditErrorCode,
+  type TimelineSettings,
   type Track,
 } from "exec-video/model";
 import type { ProjectSession } from "../session";
+import { getMotionBlockMeta, instantiateMotionBlock, sanitizeMotionHtml } from "./motion-contract";
+import { collectProjectBrand, resolveMotionImageAssets } from "./motion-uidemo";
 import { resolveDirectMediaSource, resolveNodeMediaSource, type ResolvedMediaSource } from "./timeline-validate";
 
 export class OpFailure extends Error {
@@ -47,6 +51,8 @@ export function buildPlacedClip(
   track: Track,
   startFrame: number,
   raw: NewClip,
+  settings?: TimelineSettings,
+  pendingBlobs?: Map<string, string>,
 ): Clip {
   if (!raw || typeof raw !== "object" || (raw as { failed?: unknown }).failed === true) {
     failOp("invalid_op", "New clip definition is invalid.");
@@ -93,16 +99,42 @@ export function buildPlacedClip(
     return built;
   }
   if (raw.type === "motion") {
+    let source = raw.source ? structuredClone(raw.source) : { hash: "", ext: "html" };
+    let paramDefs = structuredClone(raw.paramDefs ?? []);
+    let params = structuredClone(raw.params ?? {});
+    let scope = raw.scope;
+    if (raw.blockId && !source.hash) {
+      let inst: ReturnType<typeof instantiateMotionBlock>;
+      try {
+        inst = instantiateMotionBlock(raw.blockId, params, {
+          width: settings?.width ?? 1920,
+          height: settings?.height ?? 1080,
+          brand: collectProjectBrand(session),
+        });
+      } catch {
+        failOp("not_found", `Motion block "${raw.blockId}" was not found.`);
+      }
+      const sanitized = sanitizeMotionHtml(inst.html);
+      if (!sanitized.ok) failOp("violation", sanitized.findings[0]?.message ?? "Motion block is invalid.");
+      const bytes = Buffer.from(sanitized.html, "utf8");
+      const hash = computeImageHash(bytes);
+      source = { hash, ext: "html", bytes: bytes.length };
+      paramDefs = inst.paramDefs;
+      params = inst.params;
+      scope = scope ?? getMotionBlockMeta(raw.blockId)?.scope;
+      pendingBlobs?.set(hash, sanitized.html);
+    }
+    const assets = resolveMotionImageAssets(session, paramDefs, params, raw.assets ?? {});
     const built: MotionClip = {
       ...base,
       type: "motion",
       blockId: raw.blockId ?? null,
-      source: structuredClone(raw.source),
+      source,
       revision: raw.revision ?? 1,
-      params: structuredClone(raw.params ?? {}),
-      paramDefs: structuredClone(raw.paramDefs ?? []),
-      assets: structuredClone(raw.assets ?? {}),
-      scope: raw.scope ?? "overlay",
+      params,
+      paramDefs,
+      assets,
+      scope: scope ?? "overlay",
     };
     if (!isClipKindAllowedOnTrack(built, track.kind)) failOp("track_kind", "Motion clip requires a motion track.");
     return built;

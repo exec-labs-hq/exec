@@ -57,6 +57,7 @@ export function CanvasPostChromeOverlays({
   timelineDock,
   timelineBridge,
   onFocusPrompt,
+  onCompose,
   dragOver,
   performanceQa,
   qaWidth,
@@ -76,6 +77,7 @@ export function CanvasPostChromeOverlays({
   timelineDock: TimelineDockState;
   timelineBridge: ReturnType<typeof useCanvasTimelineBridge>;
   onFocusPrompt?: CanvasChromeProps['onFocusPrompt'];
+  onCompose?: CanvasChromeProps['onCompose'];
   dragOver: boolean;
   performanceQa: ReturnType<typeof useCanvasPerformanceProbe>;
   qaWidth: 680 | 440 | null;
@@ -103,6 +105,7 @@ export function CanvasPostChromeOverlays({
             onRevealNode={timelineBridge.revealNode}
             onImportMedia={timelineBridge.importForTimeline}
             onFocusPrompt={onFocusPrompt ? () => onFocusPrompt({ kind: 'timeline_audio' }) : undefined}
+            onCompose={onCompose}
             onHeightChange={timelineDock.setDockHeight}
             onClose={() => timelineDock.setOpen(false)}
           />

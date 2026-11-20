@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        31,
-        "twenty original tools, four discovery doors, three media tools, two timeline tools, audio generation, and canvas_motion_write"
+        32,
+        "twenty original tools, four discovery doors, three media tools, two timeline tools, audio generation, canvas_motion_write, and canvas_motion_blocks"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(
@@ -31,7 +31,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
             | "canvas_timeline_edit"
             | "canvas_generate_audio"
             | "canvas_media_transcribe"
-            | "canvas_motion_write" => Some(15_000),
+            | "canvas_motion_write"
+            | "canvas_motion_blocks" => Some(15_000),
             "canvas_media_frame" => Some(20_000),
             _ => Some(30_000),
         };

@@ -48,6 +48,7 @@ pub(super) fn authorize(
             | "canvas_tools"
             | "canvas_tool_schema"
             | "canvas_call"
+            | "canvas_motion_blocks"
     );
     if !allowed(services, call, writes)
         || run_id.is_some_and(|run| Some(run) != scope.run_id.as_deref())

@@ -1,14 +1,19 @@
 import { useState } from 'react';
+import type { Editor } from '@exec-studio/core/editor';
+import type { ProjectDoc } from '@exec-studio/sync';
 import type { Timeline } from 'exec-video/model';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
 import type { TimelineAssetItem } from '../model/asset-items.js';
 import { CaptionInspector } from './CaptionInspector.js';
 import { ClipInspector } from './ClipInspector.js';
+import { MotionInspector } from './MotionInspector.js';
 import { ProjectInspector } from './ProjectInspector.js';
 import { TrackInspector } from './TrackInspector.js';
 
 export interface TimelineInspectorPanelProps {
   readonly projectId: string;
+  readonly project?: ProjectDoc | null | undefined;
+  readonly editor?: Editor | null | undefined;
   readonly timeline: Timeline;
   readonly selection: ReadonlySet<string>;
   readonly selectedTrackId: string | null;
@@ -16,10 +21,13 @@ export interface TimelineInspectorPanelProps {
   readonly ripple: boolean;
   readonly onDispatchOps: (ops: readonly TimelineEditOp[]) => void;
   readonly onRevealNode?: (nodeId: string) => void;
+  readonly onCompose?: ((prompt: string) => void) | undefined;
 }
 
 export function TimelineInspectorPanel({
   projectId,
+  project = null,
+  editor = null,
   timeline,
   selection,
   selectedTrackId,
@@ -27,6 +35,7 @@ export function TimelineInspectorPanel({
   ripple,
   onDispatchOps,
   onRevealNode,
+  onCompose,
 }: TimelineInspectorPanelProps) {
   const [tab, setTab] = useState<'selection' | 'project'>('selection');
 
@@ -80,6 +89,15 @@ export function TimelineInspectorPanel({
           <ProjectInspector projectId={projectId} settings={timeline.settings} onDispatchOps={onDispatchOps} />
         ) : selectedClip?.type === 'caption' ? (
           <CaptionInspector clip={selectedClip} onDispatchOps={onDispatchOps} />
+        ) : selectedClip?.type === 'motion' ? (
+          <MotionInspector
+            clip={selectedClip}
+            project={project}
+            editor={editor}
+            assets={assets}
+            onDispatchOps={onDispatchOps}
+            onCompose={onCompose}
+          />
         ) : selectedClip ? (
           <ClipInspector
             projectId={projectId}

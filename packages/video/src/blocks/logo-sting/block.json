@@ -1,0 +1,40 @@
+{
+  "id": "logo-sting",
+  "name": "Logo Sting",
+  "family": "brand",
+  "blurb": "Brand logo sting with precision SVG ring draw-on and centered mark or logo image.",
+  "defaultMs": 2500,
+  "minMs": 1200,
+  "maxMs": 8000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "full",
+  "params": [
+    {
+      "key": "logo",
+      "type": "image",
+      "label": "Logo image",
+      "default": ""
+    },
+    {
+      "key": "bg",
+      "type": "color",
+      "label": "Background",
+      "default": "#0b0f19"
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#ff5a1f"
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

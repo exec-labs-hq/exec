@@ -59,6 +59,8 @@ pub(super) const INSTRUCTIONS: &str = concat!(
 #[cfg(test)]
 mod guide_tests;
 #[cfg(test)]
+mod motion_blocks_tests;
+#[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
 mod timeline_concurrency_tests;

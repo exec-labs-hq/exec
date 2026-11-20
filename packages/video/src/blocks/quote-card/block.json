@@ -1,0 +1,40 @@
+{
+  "id": "quote-card",
+  "name": "Quote Card",
+  "family": "brand",
+  "blurb": "Editorial pull-quote card with accent mark, staggered copy, and author attribution.",
+  "defaultMs": 5000,
+  "minMs": 2000,
+  "maxMs": 18000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "full",
+  "params": [
+    {
+      "key": "quote",
+      "type": "text",
+      "label": "Quote",
+      "default": "Clarity comes from removing everything that competes with the story."
+    },
+    {
+      "key": "author",
+      "type": "text",
+      "label": "Author",
+      "default": "Elena Rostova, Creative Director"
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#f59e0b"
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

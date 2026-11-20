@@ -1,0 +1,40 @@
+{
+  "id": "transition-wipe-bar",
+  "name": "Wipe Bar Transition",
+  "family": "transition",
+  "blurb": "Crisp full-frame geometric slab wipe in any cardinal direction.",
+  "defaultMs": 600,
+  "minMs": 500,
+  "maxMs": 2500,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Wipe color",
+      "default": "#ff5a1f"
+    },
+    {
+      "key": "direction",
+      "type": "enum",
+      "label": "Direction",
+      "default": "right",
+      "options": [
+        "right",
+        "left",
+        "up",
+        "down"
+      ]
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

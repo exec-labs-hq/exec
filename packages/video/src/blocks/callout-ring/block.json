@@ -1,0 +1,60 @@
+{
+  "id": "callout-ring",
+  "name": "Callout Ring",
+  "family": "ui",
+  "blurb": "Precision SVG focus ring and callout label highlighting a region on screen.",
+  "defaultMs": 3000,
+  "minMs": 1000,
+  "maxMs": 12000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "x",
+      "type": "number",
+      "label": "Center X (%)",
+      "default": 50,
+      "min": 0,
+      "max": 3840
+    },
+    {
+      "key": "y",
+      "type": "number",
+      "label": "Center Y (%)",
+      "default": 48,
+      "min": 0,
+      "max": 3840
+    },
+    {
+      "key": "w",
+      "type": "number",
+      "label": "Width (%)",
+      "default": 28,
+      "min": 4,
+      "max": 3840
+    },
+    {
+      "key": "h",
+      "type": "number",
+      "label": "Height (%)",
+      "default": 16,
+      "min": 4,
+      "max": 3840
+    },
+    {
+      "key": "label",
+      "type": "text",
+      "label": "Callout label",
+      "default": "Key workflow action"
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

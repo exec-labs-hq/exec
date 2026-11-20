@@ -207,3 +207,42 @@ pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, Servi
         Output::Value,
     ))
 }
+
+pub(super) fn motion_blocks(arguments: &Map<String, Value>) -> Result<Plan, ServiceError> {
+    let mut forwarded = Map::new();
+    if let Some(family) = bounded_str(arguments, "family", 32)? {
+        if !matches!(
+            family,
+            "title"
+                | "lower-third"
+                | "data"
+                | "brand"
+                | "ui"
+                | "transition"
+                | "background"
+                | "overlay"
+        ) {
+            return Err(errors::invalid());
+        }
+        forwarded.insert("family".into(), json!(family));
+    }
+    if let Some(query) = bounded_str(arguments, "query", 256)? {
+        forwarded.insert("query".into(), json!(query));
+    }
+    if let Some(limit_val) = arguments.get("limit") {
+        let limit = limit_val.as_u64().ok_or_else(errors::invalid)?;
+        if !(1..=50).contains(&limit) {
+            return Err(errors::invalid());
+        }
+        forwarded.insert("limit".into(), json!(limit));
+    }
+    Ok(plan(
+        Call::Tool {
+            tool: "canvas_motion_blocks",
+            args: Value::Object(forwarded),
+        },
+        None,
+        false,
+        Output::Value,
+    ))
+}

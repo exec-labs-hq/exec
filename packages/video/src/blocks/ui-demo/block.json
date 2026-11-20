@@ -1,0 +1,53 @@
+{
+  "id": "ui-demo",
+  "name": "UI Demo",
+  "family": "ui",
+  "blurb": "Interactive canvas frame showcase with deterministic cursor, typing, scroll, zoom, and highlights.",
+  "defaultMs": 8000,
+  "minMs": 2000,
+  "maxMs": 30000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "full",
+  "params": [
+    {
+      "key": "frame",
+      "type": "image",
+      "label": "Screen frame",
+      "default": ""
+    },
+    {
+      "key": "steps",
+      "type": "text",
+      "label": "Demo steps (JSON)",
+      "default": "[{\"t\":0.3,\"do\":\"move\",\"to\":{\"name\":\"Email\"},\"dur\":0.5},{\"t\":0.9,\"do\":\"type\",\"into\":{\"name\":\"Email\"},\"text\":\"team@exec.app\",\"cps\":18},{\"t\":2,\"do\":\"move\",\"to\":{\"name\":\"CTA\"},\"dur\":0.45},{\"t\":2.5,\"do\":\"click\",\"on\":{\"name\":\"CTA\"}},{\"t\":2.9,\"do\":\"highlight\",\"on\":{\"name\":\"Metric\"},\"dur\":0.9}]"
+    },
+    {
+      "key": "cursor",
+      "type": "enum",
+      "label": "Cursor style",
+      "default": "arrow",
+      "options": [
+        "arrow",
+        "dot",
+        "hand"
+      ]
+    },
+    {
+      "key": "zoom",
+      "type": "number",
+      "label": "Base zoom",
+      "default": 1,
+      "min": 0.5,
+      "max": 2.5
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

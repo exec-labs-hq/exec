@@ -9,6 +9,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -30,6 +31,7 @@ export interface TransportBarProps {
   readonly mode?: TimelineUiMode;
   readonly clipCount?: number;
   readonly verifyFindings?: readonly TimelineVerifyFinding[];
+  readonly motionOpen?: boolean;
   readonly inspectorOpen?: boolean;
   readonly canPopOutPlayer?: boolean;
   readonly playerPoppedOut?: boolean;
@@ -39,6 +41,7 @@ export interface TransportBarProps {
   readonly onToggleSnap?: () => void;
   readonly onToggleRipple?: () => void;
   readonly onModeChange?: (mode: TimelineUiMode) => void;
+  readonly onToggleMotion?: () => void;
   readonly onToggleInspector?: () => void;
   readonly onPopOutPlayer?: () => void;
   readonly onReturnPlayer?: () => void;
@@ -48,10 +51,10 @@ export interface TransportBarProps {
 
 export function TransportBar({
   playing, frame, durationF, fps, settings, muted, snap = true, ripple = false,
-  mode = 'dock', clipCount = 0, verifyFindings = [], inspectorOpen = false,
+  mode = 'dock', clipCount = 0, verifyFindings = [], motionOpen = false, inspectorOpen = false,
   canPopOutPlayer = false, playerPoppedOut = false,
   onTogglePlay, onStepFrames, onToggleMute, onToggleSnap, onToggleRipple,
-  onModeChange, onToggleInspector, onPopOutPlayer, onReturnPlayer, onZoomStep, onClose,
+  onModeChange, onToggleMotion, onToggleInspector, onPopOutPlayer, onReturnPlayer, onZoomStep, onClose,
 }: TransportBarProps) {
   const btnClass =
     'inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none';
@@ -83,6 +86,21 @@ export function TransportBar({
           {formatDurationReadout(frame, durationF, fps)}
         </span>
         <VerifyStatusBadge clipCount={clipCount} findings={verifyFindings} />
+        {onToggleMotion && (
+          <button
+            type="button"
+            aria-label="Motion blocks"
+            aria-expanded={motionOpen}
+            aria-pressed={motionOpen}
+            onClick={onToggleMotion}
+            className={`ml-1 inline-flex h-6 items-center gap-1 rounded-sm border border-border px-2 type-micro transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-primary focus-visible:outline-none ${
+              motionOpen ? 'bg-accent font-medium text-primary' : 'bg-control text-foreground hover:bg-accent'
+            }`}
+          >
+            <Sparkles size={11} />
+            <span>Motion</span>
+          </button>
+        )}
       </div>
 
       {onModeChange && (

@@ -1,0 +1,48 @@
+{
+  "id": "bar-chart",
+  "name": "Bar Chart",
+  "family": "data",
+  "blurb": "Horizontal comparison bar chart with animated fills and tabular numeric values.",
+  "defaultMs": 4000,
+  "minMs": 1800,
+  "maxMs": 15000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "full",
+  "params": [
+    {
+      "key": "title",
+      "type": "text",
+      "label": "Chart title",
+      "default": "Quarterly Throughput"
+    },
+    {
+      "key": "data",
+      "type": "text",
+      "label": "Data rows (label:value)",
+      "default": "Q1:42\nQ2:68\nQ3:84\nQ4:112"
+    },
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Bar color",
+      "default": "#3b82f6"
+    },
+    {
+      "key": "max",
+      "type": "number",
+      "label": "Max scale (0 = auto)",
+      "default": 0,
+      "min": 0,
+      "max": 1000000000
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

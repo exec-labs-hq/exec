@@ -82,6 +82,30 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             Effect::Write,
             15_000,
         ),
+        video_entry(
+            "canvas_motion_blocks",
+            "List or search built-in motion graphic blocks by family and query (metadata only, up to 50 rows).",
+            object(
+                json!({
+                    "canvas": id(),
+                    "family": choices(&[
+                        "title",
+                        "lower-third",
+                        "data",
+                        "brand",
+                        "ui",
+                        "transition",
+                        "background",
+                        "overlay"
+                    ]),
+                    "query": string(256, true),
+                    "limit": integer(1, 50)
+                }),
+                &["canvas"],
+            ),
+            Effect::Read,
+            15_000,
+        ),
     ]
 }
 

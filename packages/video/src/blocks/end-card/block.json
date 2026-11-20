@@ -1,0 +1,46 @@
+{
+  "id": "end-card",
+  "name": "End Card",
+  "family": "brand",
+  "blurb": "Closing brand call-to-action card with logo, headline, button pill, and URL.",
+  "defaultMs": 4000,
+  "minMs": 1800,
+  "maxMs": 15000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "full",
+  "params": [
+    {
+      "key": "headline",
+      "type": "text",
+      "label": "Headline",
+      "default": "Ready to build faster?"
+    },
+    {
+      "key": "cta",
+      "type": "text",
+      "label": "Call to action",
+      "default": "Start free today"
+    },
+    {
+      "key": "url",
+      "type": "text",
+      "label": "Display URL",
+      "default": "exec.app"
+    },
+    {
+      "key": "logo",
+      "type": "image",
+      "label": "Logo image",
+      "default": ""
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

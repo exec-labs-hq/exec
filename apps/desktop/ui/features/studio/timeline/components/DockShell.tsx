@@ -38,6 +38,7 @@ export interface DockShellProps {
   readonly onRevealNode?: ((nodeId: string) => void) | undefined;
   readonly onImportMedia?: ((target?: TimelineImportTarget) => void) | undefined;
   readonly onFocusPrompt?: (() => void) | undefined;
+  readonly onCompose?: ((prompt: string) => void) | undefined;
   readonly onHeightChange: (nextHeight: number, containerHeight?: number) => void;
   readonly onClose: () => void;
 }
@@ -46,7 +47,7 @@ export default function DockShell(props: DockShellProps) {
   const {
     projectId, clientId, project, editor = null, height, mode: controlledMode,
     containerHeight, surfaceVisible = true, popoutContext, externalHover = null,
-    initialSelection, initialSnapGuide, onModeChange, onRevealNode, onImportMedia, onFocusPrompt, onHeightChange, onClose,
+    initialSelection, initialSnapGuide, onModeChange, onRevealNode, onImportMedia, onFocusPrompt, onCompose, onHeightChange, onClose,
   } = props;
   const dockRef = useRef<HTMLElement | null>(null);
   const cleanupResizeRef = useRef<(() => void) | null>(null);
@@ -59,6 +60,7 @@ export default function DockShell(props: DockShellProps) {
   const [snap, setSnap] = useState(() => saved?.snap ?? true);
   const [ripple, setRipple] = useState(() => saved?.ripple ?? false);
   const [muted, setMuted] = useState(false);
+  const [motionOpen, setMotionOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => initialSelection ?? new Set());
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
@@ -156,15 +158,17 @@ export default function DockShell(props: DockShellProps) {
           className="w-full shrink-0 cursor-ns-resize bg-border/40 transition-colors duration-(--duration-fast) hover:bg-primary/40" />
       )}
       <TransportBar playing={playhead.playing} frame={playhead.frame} durationF={durationF} fps={fps} settings={timeline.settings} muted={muted} snap={snap} ripple={ripple}
-        mode={effectiveMode} clipCount={timeline.clips.length} verifyFindings={verifyFindings} inspectorOpen={inspectorOpen} canPopOutPlayer={popout.canPopOut} playerPoppedOut={popout.poppedOut}
+        mode={effectiveMode} clipCount={timeline.clips.length} verifyFindings={verifyFindings} motionOpen={motionOpen} inspectorOpen={inspectorOpen} canPopOutPlayer={popout.canPopOut} playerPoppedOut={popout.poppedOut}
         onTogglePlay={playhead.togglePlay} onStepFrames={playhead.stepFrames} onToggleMute={() => setMuted((v) => { popout.emitToPopout(playhead.frame, playhead.playing, !v); return !v; })}
-        onToggleSnap={toggleSnap} onToggleRipple={toggleRipple} onModeChange={setMode} onToggleInspector={() => setInspectorOpen((v) => !v)}
+        onToggleSnap={toggleSnap} onToggleRipple={toggleRipple} onModeChange={setMode} onToggleMotion={() => setMotionOpen((v) => !v)} onToggleInspector={() => setInspectorOpen((v) => !v)}
         onPopOutPlayer={() => { void popout.popOutPlayer(); }} onReturnPlayer={() => { void popout.returnPlayer(); }} onZoomStep={handleZoomStep} onClose={onClose} />
-      <TimelineBody projectId={projectId} mode={effectiveMode} timeline={timeline} html={compiled?.html ?? null} planHash={compiled?.planHash ?? 'empty'} compileError={compileError}
+      <TimelineBody projectId={projectId} project={project} editor={editor} mode={effectiveMode} timeline={timeline} html={compiled?.html ?? null} planHash={compiled?.planHash ?? 'empty'} compileError={compileError}
         playing={playhead.playing && playhead.rate === 1} frame={playhead.frame} fps={fps} muted={muted} surfaceVisible={surfaceVisible} playerPoppedOut={popout.poppedOut}
-        inspectorOpen={inspectorOpen} selection={selection} selectedTrackId={selectedTrackId} assets={assets} ripple={ripple}
-        onPlayerSeconds={playhead.syncFromPlayerSeconds} onPlayerEnded={playhead.pause} onReturnPlayer={() => { void popout.returnPlayer(); }}
-        onAddAsset={(item) => { void edit.dispatchOps(buildAddNodesToTimelineOps([item], timeline)); }} onDispatchOps={(ops) => { void edit.dispatchOps(ops); }} onRevealNode={onRevealNode}
+        motionOpen={motionOpen} inspectorOpen={inspectorOpen} selection={selection} selectedTrackId={selectedTrackId} assets={assets} ripple={ripple}
+        onPlayerSeconds={playhead.syncFromPlayerSeconds} onPlayerEnded={playhead.pause} onReturnPlayer={() => { void popout.returnPlayer(); }} onCloseMotion={() => setMotionOpen(false)}
+        onAddAsset={(item) => { void edit.dispatchOps(buildAddNodesToTimelineOps([item], timeline)); }}
+        onDispatchOps={(ops) => { void edit.dispatchOps(ops).then((res) => { if (res && 'created' in res && res.created[0]) setSelection(new Set([res.created[Math.max(0, res.created.length - 1)]!])); }); }}
+        onRevealNode={onRevealNode} onCompose={onCompose}
         trackListNode={
           <TrackList projectId={projectId} tracks={timeline.tracks} clipsByTrack={clipsByTrack} fps={fps} durationF={durationF} pxPerFrame={pxPerFrame} contentWidthPx={contentWidthPx}
             scrollX={scrollX} trackHeights={saved?.trackHeights ?? {}} visibleRange={visibleRange} derivedRevision={derivedRevision} drawScheduler={drawScheduler}

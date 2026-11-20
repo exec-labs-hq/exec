@@ -19,6 +19,7 @@ import { finite } from "../schema";
 import type { ProjectSession } from "../session";
 import {
   commitTimelineOrigin,
+  getMotionBlockMeta,
   inferParamDefs,
   instantiateMotionBlock,
   lintMotionFragment,
@@ -26,6 +27,12 @@ import {
   sanitizeMotionHtml,
   validateMotionParams,
 } from "./motion-contract";
+import {
+  collectProjectBrand,
+  prepareUiDemoWrite,
+  resolveMotionImageAssets,
+  type PreparedUiDemo,
+} from "./motion-uidemo";
 import { mediaByteSizes } from "./timeline-validate";
 
 const paramScalar = v.union([v.string(), finite, v.boolean()]);
@@ -167,14 +174,24 @@ export async function executeMotionWriteTool(
     durF = place.dur;
   }
 
+  const durSec = framesToSec(durF, working.settings.fps);
+  const brand = collectProjectBrand(session);
   let rawHtml: string;
   let explicitDefs: ParamDef[] | undefined = input.params_def as ParamDef[] | undefined;
   let initialParams: Record<string, ParamValue> = (input.params ?? {}) as Record<string, ParamValue>;
+  let uiDemo: PreparedUiDemo | undefined;
 
   if (input.from_block !== undefined) {
+    if (input.from_block === "ui-demo") {
+      uiDemo = await prepareUiDemoWrite(session, { ...(targetClip?.params ?? {}), ...initialParams }, durSec);
+      if (!uiDemo.ok) return { findings: uiDemo.findings, duration_f: initialDurationF };
+      if (uiDemo.normalizedSteps !== undefined) initialParams = { ...initialParams, steps: uiDemo.normalizedSteps };
+    }
     const inst = instantiateMotionBlock(input.from_block, initialParams, {
       width: working.settings.width,
       height: working.settings.height,
+      brand,
+      ...(uiDemo?.frameHtml !== undefined ? { frameHtml: uiDemo.frameHtml } : {}),
     });
     rawHtml = inst.html;
     explicitDefs = explicitDefs ?? inst.paramDefs;
@@ -199,10 +216,10 @@ export async function executeMotionWriteTool(
   const paramCheck = validateMotionParams(paramDefs, { ...baseExistingParams, ...initialParams });
   const lintFindings = lintMotionFragment(sanitized.html, {
     paramDefs,
-    durationSec: framesToSec(durF, working.settings.fps),
+    durationSec: durSec,
     fps: working.settings.fps,
   });
-  const findings = [...sanitized.findings, ...paramCheck.findings, ...lintFindings];
+  const findings = [...(uiDemo?.findings ?? []), ...sanitized.findings, ...paramCheck.findings, ...lintFindings];
   if (findings.some((f) => f.level === "error")) {
     return { findings, duration_f: initialDurationF };
   }
@@ -210,21 +227,22 @@ export async function executeMotionWriteTool(
   const utf8Bytes = Buffer.from(sanitized.html, "utf8");
   const sourceHash = computeImageHash(utf8Bytes);
   const sourceRef = { hash: sourceHash, ext: "html", bytes: utf8Bytes.length };
+  const nextAssets = resolveMotionImageAssets(session, paramDefs, paramCheck.params, targetClip?.assets);
+  if (uiDemo?.frameAsset) nextAssets.frame = uiDemo.frameAsset;
 
   let writtenClip: MotionClip;
   if (targetClip) {
-    targetClip.source = sourceRef;
-    targetClip.revision += 1;
-    targetClip.paramDefs = paramDefs;
-    targetClip.params = paramCheck.params;
-    if (input.from_block !== undefined) targetClip.blockId = input.from_block;
-    if (input.name !== undefined) targetClip.name = input.name;
-    if (input.scope !== undefined) targetClip.scope = input.scope;
+    Object.assign(targetClip, {
+      source: sourceRef, revision: targetClip.revision + 1, paramDefs, params: paramCheck.params, assets: nextAssets,
+      ...(input.from_block !== undefined ? { blockId: input.from_block } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+    });
     writtenClip = structuredClone(targetClip);
   } else {
-    const clipId = allocMotionId(usedIds, input.place!.id);
+    const defaultScope = input.from_block ? getMotionBlockMeta(input.from_block)?.scope : undefined;
     writtenClip = {
-      id: clipId,
+      id: allocMotionId(usedIds, input.place!.id),
       type: "motion",
       track: targetTrack.id,
       start: startF,
@@ -235,13 +253,14 @@ export async function executeMotionWriteTool(
       revision: 1,
       params: paramCheck.params,
       paramDefs,
-      assets: {},
-      scope: input.scope ?? "overlay",
+      assets: nextAssets,
+      scope: input.scope ?? defaultScope ?? "overlay",
     };
     working.clips.push(writtenClip);
   }
 
   const blobBytes = mediaByteSizes(session.project);
+  if (uiDemo?.frameAsset?.hash && !blobBytes.has(uiDemo.frameAsset.hash)) blobBytes.set(uiDemo.frameAsset.hash, 1024);
   blobBytes.set(sourceHash, utf8Bytes.length);
   const violations = validate(working, { blobBytes });
   if (violations.length > 0) {
@@ -249,6 +268,7 @@ export async function executeMotionWriteTool(
   }
 
   session.assertLive();
+  await uiDemo?.commitSideEffects?.();
   await writeOnce(session.dir, `media/${sourceHash.slice(0, 2)}/${sourceHash}.html`, sanitized.html);
   session.assertLive();
 

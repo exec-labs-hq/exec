@@ -21,7 +21,7 @@ fn obj(v: Value) -> Map<String, Value> {
 
 #[test]
 fn canvas_generate_audio_is_registered_with_15s_timeout_external_effect_and_activity_label() {
-    assert_eq!(CANVAS_TOOLS.len(), 31);
+    assert_eq!(CANVAS_TOOLS.len(), 32);
     assert!(CANVAS_TOOLS.contains(&"canvas_generate_audio"));
     let all = descriptors();
     let audio = all

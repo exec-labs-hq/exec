@@ -1,0 +1,62 @@
+{
+  "id": "stat-countup",
+  "name": "Stat Count-Up",
+  "family": "data",
+  "blurb": "Animated metric count-up with precision SVG progress arc and caption.",
+  "defaultMs": 3000,
+  "minMs": 1200,
+  "maxMs": 12000,
+  "aspects": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "any"
+  ],
+  "scope": "overlay",
+  "params": [
+    {
+      "key": "value",
+      "type": "number",
+      "label": "Target value",
+      "default": 98.4,
+      "min": -1000000000,
+      "max": 1000000000
+    },
+    {
+      "key": "prefix",
+      "type": "text",
+      "label": "Prefix",
+      "default": ""
+    },
+    {
+      "key": "suffix",
+      "type": "text",
+      "label": "Suffix",
+      "default": "%"
+    },
+    {
+      "key": "label",
+      "type": "text",
+      "label": "Label",
+      "default": "On-time delivery rate"
+    },
+    {
+      "key": "decimals",
+      "type": "number",
+      "label": "Decimals",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Accent color",
+      "default": "#22c55e"
+    }
+  ],
+  "assets": [],
+  "origin": "exec",
+  "license": "original",
+  "previewPending": true
+}

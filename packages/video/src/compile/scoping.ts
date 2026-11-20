@@ -8,7 +8,7 @@
  */
 
 import { canonicalJson } from '../model/plan.js';
-import type { MotionClip, ParamValue } from '../model/types.js';
+import type { MotionClip, ParamValue, SourceRef } from '../model/types.js';
 import { escapeHtmlAttr, escapeSingleQuotedAttr } from './brand.js';
 import { rewriteJsSelectors } from './motion-script.js';
 import {
@@ -209,13 +209,24 @@ function buildInlineParamCssVars(variables: Record<string, ParamValue>): string 
   return parts.length > 0 ? ` style="${escapeHtmlAttr(parts.join(';'))}"` : '';
 }
 
-export function resolveMotionVariables(clip: MotionClip): Record<string, ParamValue> {
+export function resolveMotionVariables(
+  clip: MotionClip,
+  resolveMedia?: (source: SourceRef, use: 'media' | 'proxy' | 'poster') => string,
+): Record<string, ParamValue> {
   const merged: Record<string, ParamValue> = {};
   for (const def of clip.paramDefs) {
     merged[def.key] = def.default;
   }
   for (const key of Object.keys(clip.params).sort()) {
     merged[key] = clip.params[key]!;
+  }
+  if (resolveMedia) {
+    for (const key of Object.keys(clip.assets).sort()) {
+      const asset = clip.assets[key]!;
+      if (!asset.hash || asset.ext.toLowerCase() === 'html') continue;
+      const url = resolveMedia(asset, 'media');
+      if (url) merged[key] = url;
+    }
   }
   return merged;
 }
@@ -237,10 +248,11 @@ export function renderMotionClip(params: {
   width: number;
   height: number;
   fragmentHtml?: string;
+  resolveMedia?: (source: SourceRef, use: 'media' | 'proxy' | 'poster') => string;
 }): RenderedMotionClip {
-  const { clip, startSec, durSec, mediaStartSec, trackIndex, width, height, fragmentHtml } = params;
+  const { clip, startSec, durSec, mediaStartSec, trackIndex, width, height, fragmentHtml, resolveMedia } = params;
   const compId = `m_${clip.id}`;
-  const variables = resolveMotionVariables(clip);
+  const variables = resolveMotionVariables(clip, resolveMedia);
   const hasVars = Object.keys(variables).length > 0;
   const varAttr = hasVars ? ` data-variable-values='${escapeSingleQuotedAttr(canonicalJson(variables))}'` : '';
   const mediaStartAttr = mediaStartSec > 0 ? ` data-media-start="${mediaStartSec}"` : '';
