@@ -8,6 +8,8 @@ const checks = [
   ['core process/audio/provider faults', 'npx', ['tsx', '--test', 'test/processSupervisor.test.ts', 'test/engineClient.test.ts', 'test/realtimeCredentials.test.ts'], 180_000, 'packages/core'],
   ['desktop finite IPC watchdog', 'npx', ['vitest', 'run', 'ui/platform/tauri/__tests__/finite-call.test.ts'], 60_000, 'apps/desktop'],
   ['desktop operation/transport/file faults', 'cargo', ['test'], 300_000, 'apps/desktop/src-tauri'],
+  ['canvas video export fault matrix and security lints', 'cargo', ['test', '--bins', '--', 'fault_matrix', 'security_lint'], 300_000, 'apps/desktop/src-tauri'],
+  ['canvas video audio gateway faults', 'go', ['test', './internal/media/', '-run', 'TestAudioSubmitUpstream|TestAudioMidStream|TestAudioHandlerClientDisconnect'], 120_000, 'services/api'],
   ['audio realtime saturation policy', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'output::tests::realtime_saturation_is_lossy_and_preserves_control_capacity'], 120_000],
   ['audio gated capture fail-closed', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'detect::tests::gating_without_vad_fails_closed_with_one_warning'], 120_000],
   ['audio stale playback cancellation', 'cargo', ['test', '--manifest-path', 'packages/engine/Cargo.toml', 'decode::tests::stale_queued_job_is_skipped_entirely'], 120_000],

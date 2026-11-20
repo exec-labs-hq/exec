@@ -32,10 +32,19 @@ export default function ExportViewer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const src = studioExportViewerSource(projectId, handle);
 
+  // The latest `onClose` is read at call time so an inline arrow in the parent never changes `handleClose`.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const handleClose = useCallback(() => {
     releaseVideoElement(videoRef.current);
-    onClose();
-  }, [onClose]);
+    onCloseRef.current();
+  }, []);
+
+  // The element is captured while mounted: React clears `videoRef` before this cleanup runs on unmount.
+  useEffect(() => {
+    const element = videoRef.current;
+    return () => releaseVideoElement(element);
+  }, [src]);
 
   useEffect(() => {
     const doc = dialogRef.current?.ownerDocument ?? document;
@@ -46,10 +55,7 @@ export default function ExportViewer({
       }
     };
     doc.addEventListener('keydown', onKeyDown);
-    return () => {
-      doc.removeEventListener('keydown', onKeyDown);
-      releaseVideoElement(videoRef.current);
-    };
+    return () => doc.removeEventListener('keydown', onKeyDown);
   }, [handleClose]);
 
   return (

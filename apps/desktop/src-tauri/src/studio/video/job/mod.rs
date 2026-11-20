@@ -15,6 +15,10 @@ pub mod state;
 #[cfg(test)]
 mod export_e2e_tests;
 #[cfg(test)]
+mod export_soak_tests;
+#[cfg(test)]
+mod fault_matrix_tests;
+#[cfg(test)]
 mod reaper_tests;
 #[cfg(test)]
 mod run_cancel_tests;

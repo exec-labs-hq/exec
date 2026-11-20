@@ -49,6 +49,21 @@ if ($sc eq 'ignore_sigterm') {
 } elsif ($sc eq 'line_cap') {
   print "x" x (1024 * 1024);
   sleep 5; exit 0;
+} elsif ($sc eq 'nonzero' && $mode eq 'export') {
+  print STDERR "encoder exploded\n";
+  exit 7;
+} elsif ($sc eq 'sigkill_self' && $mode eq 'export') {
+  my ($jdir) = $raw =~ /"jobDir"\s*:\s*"([^"]+)"/;
+  open my $pf, '>', "$jdir/half.mp4.part" or die $!; print $pf "HALF"; close $pf;
+  print qq({"event":"progress","phase":"encode","pct":40}\n);
+  kill 9, $$;
+  sleep 5; exit 0;
+} elsif ($sc eq 'result_oom' && $mode eq 'export') {
+  write_res(qq({"ok":false,"code":"not_enough_memory","message":"Memory is critical."}));
+  exit 3;
+} elsif ($sc eq 'result_disk_full' && $mode eq 'export') {
+  write_res(qq({"ok":false,"code":"disk_full","message":"No space left."}));
+  exit 3;
 } elsif ($sc eq 'corrupt_clip' && $mode eq 'export') {
   write_res(qq({"ok":false,"code":"corrupt_media","message":"Source video for clip 'c_hero' could not be parsed."}));
   exit 3;

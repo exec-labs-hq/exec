@@ -100,6 +100,16 @@ enum ExportVerify {
         }
     }
 
+    /// AVAssetWriter's network-optimization pass leaves `<part>.sb-<id>` siblings (about the size of the output).
+    /// They are removed on every exit; a SIGKILL leaves them for the job directory reaper.
+    static func removePartSiblings(of partURL: URL) {
+        let dir = partURL.deletingLastPathComponent()
+        let prefix = partURL.lastPathComponent + ".sb-"
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix(prefix) {
+            unlink(dir.appendingPathComponent(name).path)
+        }
+    }
+
     static func movePartNoReplace(from partURL: URL, to finalURL: URL) throws {
         if renamex_np(partURL.path, finalURL.path, UInt32(RENAME_EXCL)) == 0 {
             return

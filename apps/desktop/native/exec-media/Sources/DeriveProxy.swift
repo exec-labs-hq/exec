@@ -31,7 +31,10 @@ enum DeriveProxy {
         let partURL = URL(fileURLWithPath: outURL.path + ".part")
         unlink(partURL.path)
         var finalized = false
-        defer { if !finalized { unlink(partURL.path) } }
+        defer {
+            if !finalized { unlink(partURL.path) }
+            ExportVerify.removePartSiblings(of: partURL)
+        }
 
         let reader: AVAssetReader
         let writer: AVAssetWriter

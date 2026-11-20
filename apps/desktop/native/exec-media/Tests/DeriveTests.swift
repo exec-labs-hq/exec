@@ -166,6 +166,7 @@ func deriveTests(fixtures: MediaFixtures, deriveFixtures: DeriveFixtures) -> [(S
             ], tag: "proxy-4k")
             try require(k4Code == 0 && k4Res["ok"] as? Bool == true, "4K proxy failed: \(k4Res)")
             try require(!fm.fileExists(atPath: k4Proxy.path + ".part"), "leftover proxy .part")
+            try requireNoPartSiblings(prefix: "proxy-4k", in: outDirPath, "after a proxy derive")
             let k4Probe = try Probe.run(ProbeRequest(v: 1, roots: [outDirPath], jobDir: jobPath, path: k4Proxy.path, mode: nil))
             try require(k4Probe.kind == .video && k4Probe.vcodec == "avc1", "proxy must be H.264 video")
             try require(!k4Probe.hasAudio && k4Probe.acodec == nil, "proxy must have no audio")

@@ -10,6 +10,7 @@ set -m # every gate gets its own process group so cleanup can reap the whole tre
 #
 # Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs]
 #   --with-build also runs the single isolated fresh-package producer: package-smoke
+#   --only video-perf runs the opt-in Canvas Video budget measurement (never in the default list)
 # Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness),
 #        AGENT_VERIFY_HEAVY=<slots> (concurrent heavy gates; default max(2, cores/4))
 
@@ -226,6 +227,10 @@ if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",package-smoke,"* ]]; then
 fi
 if [[ "$ONLY" == *",native-inputs,"* ]]; then
   gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host --output-dir "$LOG_DIR/native-inputs"
+fi
+# Opt-in, nightly on the self-hosted Mac: real exports and footprint rows (planning/verification/canvas-video/perf).
+if [[ "$ONLY" == *",video-perf,"* ]]; then
+  gate video-perf       heavy node scripts/agents/video-perf.mjs
 fi
 if [[ "$ONLY" == *",desktop-build,"* ]]; then
   gate desktop-build    in_dir apps/desktop 'npx vite build --outDir "$LOG_DIR/desktop-dist" --emptyOutDir'

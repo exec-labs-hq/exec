@@ -44,6 +44,7 @@ enum Bounce {
         var finalized = false
         defer {
             if !finalized { unlink(partURL.path) }
+            ExportVerify.removePartSiblings(of: partURL)
             _ = retainedAssets.count
         }
 

@@ -23,10 +23,10 @@ use crate::studio::media_registry::MediaRegistry;
 use crate::studio::video::helper::{resolve_helper_binary, run_helper, HelperConfig, HelperMode};
 use crate::studio::video::video_tmp_root;
 
-const TINY_PNG_B64: &str =
+pub(super) const TINY_PNG_B64: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAADklEQVR4nGP4zwACTGQA/wH/l2u8sAAAAABJRU5ErkJggg==";
 
-fn write_stereo_wav(path: &Path, sample_rate: u32, duration_ms: u32) {
+pub(super) fn write_stereo_wav(path: &Path, sample_rate: u32, duration_ms: u32) {
     let frames = (u64::from(sample_rate) * u64::from(duration_ms) / 1000) as u32;
     let channels: u16 = 2;
     let bytes_per_sample: u16 = 2;
@@ -54,7 +54,7 @@ fn write_stereo_wav(path: &Path, sample_rate: u32, duration_ms: u32) {
     fs::write(path, out).unwrap();
 }
 
-fn build_e2e_capture_html(width: u32, height: u32, duration_sec: f64) -> String {
+pub(super) fn build_e2e_capture_html(width: u32, height: u32, duration_sec: f64) -> String {
     format!(
         r##"<!DOCTYPE html>
 <html lang="en">

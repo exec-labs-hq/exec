@@ -165,3 +165,9 @@ private func writeToneWav(url: URL, freq: Double, amp: Float, durSec: Double, sr
     }
     try file.write(from: buf)
 }
+
+/// AVAssetWriter's network-optimization pass writes `<name>.part.sb-<id>` beside the part file. None may survive.
+func requireNoPartSiblings(prefix: String, in dir: String, _ when: String) throws {
+    let stray = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasPrefix(prefix) && $0.contains(".part") }
+    try require(stray.isEmpty, "part siblings left \(when): \(stray)")
+}

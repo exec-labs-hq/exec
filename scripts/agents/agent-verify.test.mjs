@@ -165,6 +165,11 @@ test('packaging gates are opt-in with package-smoke as the single --with-build p
   assert.doesNotMatch(runner, /with_native_inputs/u);
 });
 
+test('video-perf is opt-in only, heavy, and never part of --with-build or the default gate list', () => {
+  assert.match(runner, /if \[\[ "\$ONLY" == \*",video-perf,"\* \]\]; then\n  gate video-perf\s+heavy node scripts\/agents\/video-perf\.mjs/u);
+  assert.doesNotMatch(runner, /WITH_BUILD.*video-perf/u);
+});
+
 test('heavy gates share a bounded number of slots and always release them', () => {
   const heavy = runner.match(/^heavy\(\) \{[\s\S]*?^\}/mu)?.[0];
   assert.ok(heavy, 'missing heavy helper');

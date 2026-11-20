@@ -19,6 +19,8 @@ mod helper_call_tests;
 mod helper_fault_tests;
 #[cfg(test)]
 mod helper_tests;
+#[cfg(test)]
+mod security_lint_tests;
 
 use std::path::{Path, PathBuf};
 

@@ -130,7 +130,8 @@ async fn dropping_future_mid_flight_kills_helper_and_removes_job_dir() {
         )
         .await;
     });
-    tokio::time::timeout(Duration::from_secs(2), ready_rx)
+    // Startup latency of a perl fixture under a loaded parallel run is not what this test proves.
+    tokio::time::timeout(Duration::from_secs(15), ready_rx)
         .await
         .expect("helper reached ready")
         .unwrap();

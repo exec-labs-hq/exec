@@ -41,7 +41,10 @@ enum Export {
         let partURL = URL(fileURLWithPath: finalURL.path + ".part")
         unlink(partURL.path)
         var finalized = false
-        defer { if !finalized { unlink(partURL.path) } }
+        defer {
+            if !finalized { unlink(partURL.path) }
+            ExportVerify.removePartSiblings(of: partURL)
+        }
 
         let (framesWritten, loudness) = try encodeComposition(
             composed: composed, spec: spec, partURL: partURL, progress: progress

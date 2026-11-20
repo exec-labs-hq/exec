@@ -86,6 +86,7 @@ func audioTests(fixtures: MediaFixtures, exportFixtures: ExportFixtures) -> [(St
             let (code, res) = try ExportFixtures.runCLI("bounce", payload: payload, jobDir: fixtures.jobDir, tag: "s6")
             try require(code == 0 && res["ok"] as? Bool == true, "S6 bounce failed: \(res)")
             try require(!fm.fileExists(atPath: outM4A.path + ".part"), "leftover .part on bounce")
+            try requireNoPartSiblings(prefix: outM4A.deletingPathExtension().lastPathComponent, in: outM4A.deletingLastPathComponent().path, "after a bounce")
             let loudness = res["loudness"] as? Double ?? .nan
             try require(loudness.isFinite && loudness < 0.0 && loudness > -40.0, "expected finite loudness dBFS, got \(loudness)")
 

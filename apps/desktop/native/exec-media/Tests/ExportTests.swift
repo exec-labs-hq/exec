@@ -46,6 +46,7 @@ func exportTests(fixtures: MediaFixtures, exportFixtures: ExportFixtures) -> [(S
             try require(code == 0 && res["ok"] as? Bool == true, "3-dissolve export failed: \(res)")
             try require(res["frames"] as? Int == 70, "expected result frames=70, got \(String(describing: res["frames"]))")
             try require(!fm.fileExists(atPath: outURL.path + ".part"), "leftover .part after export")
+            try requireNoPartSiblings(prefix: "three-dissolves", in: outDirPath, "after a successful export")
 
             let inspected = try ExportFixtures.inspectFrames(url: outURL, sampleIndices: [10, 25, 35, 45, 55])
             try require(inspected.count == 70, "expected 70 decoded frames, got \(inspected.count)")
@@ -237,6 +238,7 @@ func exportTests(fixtures: MediaFixtures, exportFixtures: ExportFixtures) -> [(S
             try require(Date().timeIntervalSince(subStart) < 2.0, "SIGTERM export cancel exceeded 2s")
             try require(proc.terminationStatus == 4, "SIGTERM export expected exit 4, got \(proc.terminationStatus)")
             try require(!fm.fileExists(atPath: subOut.path) && !fm.fileExists(atPath: subOut.path + ".part"), "SIGTERM export left file or .part")
+            try requireNoPartSiblings(prefix: "cancel-sigterm", in: outDirPath, "after SIGTERM cancel")
         }),
     ]
 }

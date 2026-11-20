@@ -20,6 +20,7 @@ import { useTimeline } from '../runtime/useTimeline.js';
 import { useTimelineDropTarget, type ExternalTimelineHover } from '../runtime/useTimelineDropTarget.js';
 import { useTimelineEdit } from '../runtime/useTimelineEdit.js';
 import { useTimelineKeys } from '../runtime/useTimelineKeys.js';
+import { useVideoProbeForQa } from '../runtime/useVideoProbeForQa.js';
 import { ClipContextMenu } from './ClipContextMenu.js';
 import { TimelineBody } from './TimelineBody.js';
 import type { TrackAudioAction } from './TrackHeader.js';
@@ -76,6 +77,7 @@ export default function DockShell(props: DockShellProps) {
 
   const drawScheduler = useMemo(() => createCanvasDrawScheduler(), []);
   useEffect(() => () => { drawScheduler.dispose(); cleanupResizeRef.current?.(); }, [drawScheduler]);
+  useVideoProbeForQa();
   useEffect(() => {
     let alive = true, stop: (() => void) | undefined;
     void on('studio://derived', (ev) => {

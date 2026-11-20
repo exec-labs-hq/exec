@@ -57,4 +57,58 @@ describe('SL16 ExportViewer lifecycle and deterministic <video> decoder release'
       loadSpy.mockRestore();
     }
   });
+
+  it('calls the latest onClose exactly once from the close button', async () => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    await act(async () => renderViewer(first));
+    await act(async () => renderViewer(latest));
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="export-viewer-close"]')!.click();
+    });
+    expect(latest).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  const renderViewer = (onClose: () => void) => root.render(
+    <ExportViewer projectId={PROJECT_ID} handle={HANDLE} fileName="launch.mp4" onReveal={() => {}} onClose={onClose} />,
+  );
+
+  it('keeps playing when the parent re-renders with a new onClose (an inline arrow must not release the decoder)', async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    try {
+      await act(async () => renderViewer(() => {}));
+      const video = host.querySelector('video')!;
+      const src = video.getAttribute('src');
+      for (let i = 0; i < 3; i += 1) await act(async () => renderViewer(() => {}));
+      expect(host.querySelector('video')).toBe(video);
+      expect(video.getAttribute('src')).toBe(src);
+      expect(pauseSpy).not.toHaveBeenCalled();
+      expect(loadSpy).not.toHaveBeenCalled();
+    } finally {
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('releases the decoder when the viewer unmounts without a close click', async () => {
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const first = vi.fn();
+    const latest = vi.fn();
+    try {
+      await act(async () => renderViewer(first));
+      await act(async () => renderViewer(latest));
+      const video = host.querySelector('video')!;
+      await act(async () => root.unmount());
+      expect(video.getAttribute('src')).toBeNull();
+      expect(pauseSpy).toHaveBeenCalled();
+      expect(loadSpy).toHaveBeenCalled();
+      root = createRoot(host);
+    } finally {
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
 });
