@@ -305,11 +305,17 @@ Instructions text (provider `instructions()` and the `execMcpServer.ts` block):
 canvas_* tools edit Exec Canvas, a design canvas shown to the person beside the chat. Files live in canvases/<slug>/.
 Call canvas_list or canvas_open first and pass the canvas id to every other tool.
 Design with canvas_render_jsx (design JSX: <Frame>, <Text>, <Rect>, auto layout props), then canvas_screenshot to check, then fix with canvas_update, canvas_set_layout, canvas_set_text, canvas_set_fill.
-Generate images with canvas_generate_image; it returns placeholders at once. Wait with canvas_generation_status, never by polling other tools.
+Generate images with canvas_generate_image; it returns placeholders at once, as does canvas_generate_audio for music, voice and sound effects. Wait with canvas_generation_status, never by polling other tools.
 A failed status with partial:true retains the paid images listed in node_ids. Report done/total accurately; never regenerate the whole batch. Ask the person before purchasing missing images in a separate request.
 With nothing selected, omit target; images are placed in a new group in view. Pass target to fill a frame or shape.
 If a call returns busy, another run holds that part of the canvas; work elsewhere or wait.
+For video, motion graphics, music or export read the exec-video-guide skill first; read the timeline with canvas_timeline_read, edit it in batches with canvas_timeline_edit, write motion graphics as code with canvas_motion_write then canvas_motion_check (fixing every error finding before moving on), look at frames with canvas_timeline_look before reporting, and export with canvas_render_start only when asked.
 ```
+
+The canonical text is `INSTRUCTIONS` in `src-tauri/src/studio/mcp/mod.rs`; `studio/mcp/video_surface_tests.rs` pins the video terms.
+Door-only tools appear under `canvas_tools` categories `timeline` (`timeline_verify`) and `motion` (`motion_params`). Media tools (`canvas_media_probe`, `canvas_media_frame`, `canvas_media_transcribe`) are first-class, so there is no door-only `media` category.
+The skill `exec-video-guide` ships `SKILL.md` and nine chapters (`timeline`, `broll`, `music-voice`, `motion`, `motion-blocks`, `ui-demo`, `export`, `recipes`, `troubleshooting`), each under 120 lines; every fenced `call` block is validated against the live descriptors by `guide_tests`.
+The video descriptors total at most 24 KB of JSON, `CANVAS_TOOLS` holds 37 unique `canvas_`-prefixed names, and the chat context sent with a Canvas lists timeline settings, track and clip counts, pending clips and the selection kinds (`composer/model/chat-context.ts`).
 
 ### Drawing and private drafts
 

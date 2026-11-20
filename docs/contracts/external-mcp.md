@@ -43,7 +43,10 @@ Existing path-only terminal registrations are no longer authorization for extern
 
 Effective permissions are the intersection of the approved grant, requested toolsets, effects and current account/domain policies. Existing organization delegation and isolated-swarm rules remain authoritative. No generic cloud per-domain permission API is introduced.
 
-Curated toolsets are `browser`, `computer`, `canvas`, `artifacts`, `memory` and `swarm`. Unknown future tool names deny until explicitly classified. Listing, invocation, inherited child capabilities and retained native calls share authorization. External initialization guidance must not advertise disabled domains.
+Curated toolsets are `browser`, `computer`, `canvas`, `video`, `artifacts`, `memory` and `swarm`.
+`video` lists exactly 15 first-class Canvas Video tools: `canvas_generate_audio`, `canvas_generation_status`, `canvas_models`, `canvas_timeline_read`, `canvas_timeline_edit`, `canvas_motion_write`, `canvas_motion_blocks`, `canvas_motion_check`, `canvas_timeline_look`, `canvas_render_start`, `canvas_render_status`, `canvas_render_cancel`, `canvas_media_probe`, `canvas_media_transcribe` and `canvas_media_frame`.
+It is additive to `canvas` (which still lists every Canvas tool), grants no discovery doors, drawing or design tools, and carries no listing or opening tool, so pair it with `canvas` when the client has to find or open a canvas.
+Read-only mode drops its write and external tools (`canvas_timeline_edit`, `canvas_motion_write`, `canvas_media_frame`, `canvas_render_cancel`, `canvas_generate_audio`, `canvas_media_transcribe`, `canvas_render_start`); external tools also need write permission. Unknown future tool names deny until explicitly classified. Listing, invocation, inherited child capabilities and retained native calls share authorization. External initialization guidance must not advertise disabled domains.
 
 Read-only is a server-enforced restriction, not an MCP annotation. It disables write and external effects, paid generation, delegation, messaging, stop and lease tools. Mixed-action tools remain conservatively unavailable. `memory_overview` is unavailable while it may repair generated indexes. Read-only status must not acknowledge the inbox. Internal authentication and read-reference bookkeeping do not authorize mutations to notes, indexes or documents.
 

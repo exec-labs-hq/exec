@@ -5,10 +5,14 @@ import {
   CHIP_VISIBLE, HERE_ID, HERE_ITEM, OVERFLOW_ID, chipItems, selectionChips,
   type CanvasComposerIdentity, type CanvasComposerSnapshot,
 } from '../model/composer-chip.js';
+import { selectTimelineSnapshot } from '../../timeline/model/timeline-selectors.js';
+import { summarizeTimeline, type TimelineContextSummary } from '../model/timeline-context.js';
 import { useCanvasComposerSession } from './useCanvasComposerSession.js';
 
 export interface CanvasComposerContext {
   snapshot: CanvasComposerSnapshot | null;
+  /** Timeline settings and counts for the chat context; null without timeline content. */
+  timeline: TimelineContextSummary | null;
   contextItems: readonly ComposerContextItem[];
   /** Hides one chip for the current selection revision; the selection itself is never changed. */
   remove: (itemId: string) => void;
@@ -26,7 +30,7 @@ export interface CanvasComposerContext {
 
 const EVENTS = ['selection:changed', 'page:changed', 'history:changed', 'graph:replaced', 'node:deleted'] as const;
 const INERT: CanvasComposerContext = {
-  snapshot: null, contextItems: [], remove: () => {}, consume: () => {}, verify: () => false, addMention: () => false, setExplicit: () => false,
+  snapshot: null, timeline: null, contextItems: [], remove: () => {}, consume: () => {}, verify: () => false, addMention: () => false, setExplicit: () => false,
 };
 
 /** The selection chips of the Canvas the composer is aimed at, derived from its live replica. */
@@ -49,6 +53,8 @@ export function useCanvasComposerContext(tab: CanvasWorkspaceTab | null): Canvas
     return () => stops.forEach((stop) => stop());
   }, [editor]);
 
+  // `view` is replaced on every committed change, so this cannot go stale and costs nothing while nothing changes.
+  const timeline = useMemo(() => (view?.project ? summarizeTimeline(selectTimelineSnapshot(view.project, null)) : null), [view]);
   const pageId = editor?.state.currentPageId ?? '';
   const mentionIds = mentions.editor === editor && mentions.pageId === pageId ? mentions.ids : [];
   const built = useMemo(() => {
@@ -77,6 +83,7 @@ export function useCanvasComposerContext(tab: CanvasWorkspaceTab | null): Canvas
   };
   return {
     snapshot,
+    timeline,
     contextItems: [...(heldPlacement ? [HERE_ITEM] : []), ...chipItems(chips, built.overLimit)],
     verify,
     remove: (itemId) => {

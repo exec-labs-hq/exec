@@ -46,7 +46,7 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "then canvas_screenshot of that node, then fix with canvas_update, canvas_set_layout, canvas_set_text, canvas_set_fill. ",
     "Icons are <Icon name=\"lucide:x\" /> with no layer name. ",
     "Images: add a <Rect> named for the image, then canvas_generate_image with target set to that id from `nodes`; icon-sized layers are refused. ",
-    "It returns placeholders at once. Wait with canvas_generation_status, never by polling other tools. ",
+    "It returns placeholders at once, as does canvas_generate_audio for music, voice and sound effects. Wait with canvas_generation_status, never by polling other tools. ",
     "canvas_render_jsx with replace_id clears everything inside that node, image fills included, so finish layout before images. ",
     "A failed status with partial:true retains the paid images listed in node_ids. Report done/total accurately; never regenerate the whole batch. Ask the person before purchasing missing images in a separate request. ",
     "With nothing selected, omit target; images are placed in a new group in view. ",
@@ -76,6 +76,12 @@ mod timeline_concurrency_tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
+mod video_flow_tests;
+#[cfg(test)]
 mod video_guide_tests;
+#[cfg(test)]
+mod video_recipe_tests;
+#[cfg(test)]
+mod video_surface_tests;
 
 pub(in crate::studio) mod work;

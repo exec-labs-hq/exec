@@ -86,6 +86,7 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
     ...(label ? { generateModelLabel: label } : {}),
     imageChips: chipSummaryFor(media.imageChips),
     audioModels,
+    timeline: chips.timeline,
   });
   return {
     canvasContextTabId: promptCanvas.id,

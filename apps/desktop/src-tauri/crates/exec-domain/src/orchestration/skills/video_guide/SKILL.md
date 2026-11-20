@@ -71,4 +71,4 @@ canvas_call {"canvas":"<canvas>","name":"timeline_verify","args":{}}
 canvas_timeline_look {"canvas":"<canvas>","times":[0,4,8,12,14.5]}
 ```
 
-Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, `music-voice.md` before generating music, voice, or sound effects, `motion.md` and `motion-blocks.md` before writing or parameterizing motion graphics, `ui-demo.md` for interactive product demos from canvas frames, and `export.md` before reviewing frames or starting an export.
+Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, `music-voice.md` before generating music, voice, or sound effects, `motion.md` and `motion-blocks.md` before writing or parameterizing motion graphics, `ui-demo.md` for interactive product demos from canvas frames, `export.md` before reviewing frames or starting an export, `recipes.md` for a teaser, explainer, UI demo, montage or logo sting, and `troubleshooting.md` when a tool returns an error or a finding.

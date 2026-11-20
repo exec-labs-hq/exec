@@ -6,13 +6,34 @@ use crate::{
     tool::{Effect, ToolDescriptor},
 };
 
-pub const TOOLSETS: [&str; 6] = [
+pub const TOOLSETS: [&str; 7] = [
     "browser",
     "canvas",
+    "video",
     "artifacts",
     "memory",
     "computer",
     "swarm",
+];
+/// The curated `video` toolset: the 15 first-class Canvas Video tools. It is additive to `canvas` (which keeps
+/// every Canvas tool) and carries no discovery doors, drawing or design tools. Read-only mode still drops the
+/// write and external ones through `allows_tool`.
+pub const VIDEO_TOOLS: [&str; 15] = [
+    "canvas_generate_audio",
+    "canvas_generation_status",
+    "canvas_models",
+    "canvas_timeline_read",
+    "canvas_timeline_edit",
+    "canvas_motion_write",
+    "canvas_motion_blocks",
+    "canvas_motion_check",
+    "canvas_timeline_look",
+    "canvas_render_start",
+    "canvas_render_status",
+    "canvas_render_cancel",
+    "canvas_media_probe",
+    "canvas_media_transcribe",
+    "canvas_media_frame",
 ];
 pub const CREDENTIAL_SERVICE: &str = "com.exec.mcp.clients";
 
@@ -78,7 +99,9 @@ impl ExternalPolicy {
     }
 
     pub fn allows_tool(&self, tool: &ToolDescriptor) -> bool {
-        if !self.valid() || !toolset(&tool.name).is_some_and(|set| self.has(set)) {
+        let granted = toolset(&tool.name).is_some_and(|set| self.has(set))
+            || (self.has("video") && VIDEO_TOOLS.contains(&tool.name.as_str()));
+        if !self.valid() || !granted {
             return false;
         }
         // Overview may repair generated indexes, despite its discovery annotation.

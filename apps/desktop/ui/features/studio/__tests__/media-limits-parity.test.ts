@@ -38,7 +38,7 @@ function rustExtSlice(source: string, name: string): string[] {
 }
 
 test('Rust media_registry, Studio Host media-limits, and Desktop UI media-policy stay in exact parity', () => {
-  const rustRegistry = readRepoFile('apps/desktop/src-tauri/src/studio/media_registry.rs');
+  const rustRegistry = readRepoFile('apps/desktop/src-tauri/src/studio/media_registry/kinds.rs');
   const rustRaster = readRepoFile('apps/desktop/src-tauri/src/studio/raster.rs');
   const rustDiag = readRepoFile('apps/desktop/src-tauri/src/studio/import_diagnostics.rs');
   const hostLimits = readRepoFile('packages/studio/packages/host/src/media-limits.ts');
