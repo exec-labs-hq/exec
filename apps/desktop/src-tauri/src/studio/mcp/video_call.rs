@@ -12,10 +12,10 @@ use serde_json::{json, Map, Value};
 mod args;
 #[path = "video_transcribe.rs"]
 mod transcribe;
+pub(super) use args::check_write_allowed;
 use args::{
-    build_frame_place_args, check_write_allowed, extract_frame_png, extract_near_placement,
-    extract_node_media_hash, map_get_node_failure, parse_frame_args, parse_probe_node,
-    resolve_probe_facts,
+    build_frame_place_args, extract_frame_png, extract_near_placement, extract_node_media_hash,
+    map_get_node_failure, parse_frame_args, parse_probe_node, resolve_probe_facts,
 };
 #[cfg(test)]
 use args::{FrameAt, TempOutDir, NEAR_GAP};
@@ -35,7 +35,6 @@ use crate::studio::{
 const PROBE_DEADLINE: Duration = Duration::from_secs(15);
 const FRAME_DEADLINE: Duration = Duration::from_secs(20);
 const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15);
-const MOTION_CHECK_DEADLINE: Duration = Duration::from_secs(60);
 
 pub(super) async fn run(
     state: &Arc<StudioState>,
@@ -47,7 +46,7 @@ pub(super) async fn run(
 ) -> ToolOutcome {
     let epoch = state.auth.transition_epoch();
     let mut recheck: Option<Recheck> = None;
-    let result = execute(
+    let res = execute(
         state,
         session,
         context,
@@ -58,7 +57,7 @@ pub(super) async fn run(
         &mut recheck,
     )
     .await;
-    finalize(result, deadline, recheck).await
+    finalize(res, deadline, recheck).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -86,14 +85,12 @@ async fn execute(
             let cap = Deadline(deadline.0.min(Instant::now() + TRANSCRIBE_DEADLINE));
             transcribe::transcribe(state, session, context, args, cap, epoch, slot).await
         }
-        "canvas_motion_check" => {
-            let cap = Deadline(deadline.0.min(Instant::now() + MOTION_CHECK_DEADLINE));
-            super::video_motion_check::run_motion_check(
-                state, session, context, args, cap, epoch, slot,
+        _ => {
+            super::video_render::dispatch_heavy_or_render(
+                tool, state, session, context, args, deadline, epoch, slot,
             )
             .await
         }
-        _ => Err(host_errors::invalid().into()),
     }
 }
 

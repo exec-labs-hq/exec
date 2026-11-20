@@ -149,6 +149,70 @@ export async function compileMotionCaptureOp(
   };
 }
 
+export interface CompiledTimelineLook {
+  html: string;
+  width: number;
+  height: number;
+  fps: Fps;
+  durationF: number;
+  assets: SourceRef[];
+  assetKeys: Record<string, SourceRef>;
+}
+
+export async function compileTimelineLookOp(
+  session: ProjectSession,
+): Promise<CompiledTimelineLook> {
+  const plan = await planTimelineOp(session);
+  const motionFragments: Record<string, string> = {};
+  const assetKeys: Record<string, SourceRef> = {};
+  const updatedClips = [];
+
+  for (const clip of plan.clips) {
+    if (clip.type !== "motion") {
+      updatedClips.push(clip);
+      continue;
+    }
+    const loaded = await loadMotionSourceFragment(
+      session,
+      clip,
+      plan.settings.fps,
+      "not_found",
+    );
+    if (loaded.sanitizedHtml) {
+      motionFragments[clip.source.hash] = loaded.sanitizedHtml;
+    }
+    for (const [k, src] of Object.entries(clip.assets)) {
+      assetKeys[k] = structuredClone(src);
+    }
+    updatedClips.push({ ...clip, params: loaded.params });
+  }
+
+  const normalizedPlan: TimelinePlan = { ...plan, clips: updatedClips };
+  const compiled = compile(normalizedPlan, {
+    mode: "export",
+    target: "player",
+    resolveMedia: (src) => `assets/${src.hash}.${src.ext}`,
+    resolveVendor: resolveCaptureVendor,
+    motionFragments,
+  });
+  if (compiled.durationF <= 0) {
+    throw new HostError(
+      "invalid_arguments",
+      "Add at least one clip to the timeline before inspecting frames.",
+    );
+  }
+
+  return {
+    html: compiled.html,
+    width: plan.settings.width,
+    height: plan.settings.height,
+    fps: plan.settings.fps,
+    durationF: compiled.durationF,
+    assets: compiled.media,
+    assetKeys,
+  };
+}
+
 export async function compileOverlayCaptureSpec(
   session: ProjectSession,
   plan: TimelinePlan,

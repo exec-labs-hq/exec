@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ExternalLink, SlidersHorizontal } from "lucide-react";
+import { Activity, ExternalLink, SlidersHorizontal } from "lucide-react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { visiblePanels } from "../../runtime/canvas-panels.js";
 import { useCanEdit } from "../../runtime/useLiveSession.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
+import { useExportActivity } from "../../runtime/useExportActivity.js";
+import { ActivityPanel } from "../panels/ActivityPanel.js";
 import { LayersPanel } from "../panels/LayersPanel.js";
 import { CanvasInspector } from "../panels/CanvasInspector.js";
 import { CanvasToolbar } from "./CanvasToolbar.js";
@@ -31,8 +33,10 @@ function CanvasChromeBody(props: CanvasChromeProps) {
   const root = useRef<HTMLDivElement>(null);
   const getCanEdit = useCanEdit(props.tab); // render-only lookup, read at call time
   useEditorRevision(props.view.editor);
+  useExportActivity(props.tab.projectId);
   const [width, setWidth] = useState(960);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   // The preference lives in the window-wide store (default: hidden); the pane width decides what actually fits.
   const shown = visiblePanels(props.panels, width);
   const compact = width < 580;
@@ -69,7 +73,7 @@ function CanvasChromeBody(props: CanvasChromeProps) {
       observer.disconnect();
       report.current([]);
     };
-  }, [props.hidden, shown.left, shown.inspector, width, toolsOpen, props.view.editor]);
+  }, [props.hidden, shown.left, shown.inspector, width, toolsOpen, activityOpen, props.view.editor]);
   const editor = props.view.editor;
   return (
     <div
@@ -103,6 +107,16 @@ function CanvasChromeBody(props: CanvasChromeProps) {
             )}
             <ChromeButton
               size="barIcon"
+              aria-label="Activity panel"
+              aria-pressed={activityOpen}
+              tooltip="Activity"
+              tone={activityOpen ? "pressed" : "quiet"}
+              onClick={() => setActivityOpen((v) => !v)}
+            >
+              <Activity size={16} />
+            </ChromeButton>
+            <ChromeButton
+              size="barIcon"
               aria-label="Inspector panel"
               aria-pressed={props.panels.inspector}
               tooltip="Inspector"
@@ -112,6 +126,14 @@ function CanvasChromeBody(props: CanvasChromeProps) {
               <SlidersHorizontal size={16} />
             </ChromeButton>
           </div>
+          {activityOpen && (
+            <div
+              data-canvas-obstacle
+              className="pointer-events-auto absolute right-3 top-13 z-20 flex flex-col"
+            >
+              <ActivityPanel projectId={props.tab.projectId} project={props.view.project} />
+            </div>
+          )}
           {editor && shown.left && (
             <div
               data-canvas-obstacle

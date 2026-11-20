@@ -42,6 +42,10 @@ pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
         "canvas_motion_write" => Some("Writing motion graphic"),
         "canvas_motion_blocks" => Some("Listing motion blocks"),
         "canvas_motion_check" => Some("Checking motion graphic"),
+        "canvas_timeline_look" => Some("Inspecting timeline frames"),
+        "canvas_render_start" => Some("Starting video export"),
+        "canvas_render_status" => Some("Checking video export"),
+        "canvas_render_cancel" => Some("Cancelling video export"),
         _ => None,
     }
 }

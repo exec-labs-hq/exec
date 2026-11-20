@@ -9,7 +9,8 @@ export type StudioCanvasTool =
   | 'canvas_media_probe' | 'canvas_media_frame'
   | 'canvas_timeline_read' | 'canvas_timeline_edit' | 'canvas_generate_audio'
   | 'canvas_media_transcribe' | 'canvas_motion_write' | 'canvas_motion_blocks'
-  | 'canvas_motion_check';
+  | 'canvas_motion_check' | 'canvas_timeline_look' | 'canvas_render_start'
+  | 'canvas_render_status' | 'canvas_render_cancel';
 
 export interface StudioRunActivityEvent {
   projectId: string;

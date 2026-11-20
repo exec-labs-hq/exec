@@ -158,6 +158,9 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
     assert!(files.iter().any(|f| f.path == "broll.md"));
     assert!(files.iter().any(|f| f.path == "music-voice.md"));
     assert!(files.iter().any(|f| f.path == "motion.md"));
+    assert!(files.iter().any(|f| f.path == "motion-blocks.md"));
+    assert!(files.iter().any(|f| f.path == "ui-demo.md"));
+    assert!(files.iter().any(|f| f.path == "export.md"));
 
     let entry = skill_body("exec-video-guide").expect("SKILL.md body");
     assert!(entry.starts_with("---\nname: exec-video-guide\ndescription: "));
@@ -165,6 +168,9 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
     assert!(entry.contains("broll.md"));
     assert!(entry.contains("music-voice.md"));
     assert!(entry.contains("motion.md"));
+    assert!(entry.contains("motion-blocks.md"));
+    assert!(entry.contains("ui-demo.md"));
+    assert!(entry.contains("export.md"));
 
     let banned = [
         "\u{2014}",

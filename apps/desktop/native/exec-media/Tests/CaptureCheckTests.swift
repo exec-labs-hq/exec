@@ -56,6 +56,15 @@ func captureCheckTests(fixtures: MediaFixtures, captureFixtures: CaptureFixtures
             let okHash = get("execmedia://\(tok)/\(hashKey).png")
             try require(okHash.status == 200 && okHash.data == expectedBytes, "bare hash asset lookup failed")
 
+            var rangeReq = URLRequest(url: URL(string: "execmedia://\(tok)/assets/badge.png")!)
+            rangeReq.setValue("bytes=0-3", forHTTPHeaderField: "Range")
+            let ranged = scheme.resolveRequestWithRange(rangeReq)
+            try require(
+                ranged.status == 206 && ranged.data == expectedBytes.prefix(4)
+                    && ranged.contentRange == "bytes 0-3/\(expectedBytes.count)",
+                "expected 206 Partial Content slice, got \(ranged)"
+            )
+
             for badMethod in ["POST", "HEAD", "PUT", "DELETE", "OPTIONS"] {
                 try require(get("execmedia://\(tok)/index.html", method: badMethod).status == 404, "\(badMethod) must return 404")
                 try require(get("execmedia://\(tok)/assets/badge.png", method: badMethod).status == 404, "\(badMethod) asset must return 404")

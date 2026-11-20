@@ -14,6 +14,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { Fps, TimelineSettings, TimelineVerifyFinding } from 'exec-video/model';
 import { formatDurationReadout } from '../model/time-format.js';
 import type { TimelineUiMode } from '../model/timeline-state.js';
@@ -35,6 +36,7 @@ export interface TransportBarProps {
   readonly inspectorOpen?: boolean;
   readonly canPopOutPlayer?: boolean;
   readonly playerPoppedOut?: boolean;
+  readonly exportSlot?: ReactNode;
   readonly onTogglePlay: () => void;
   readonly onStepFrames: (delta: number) => void;
   readonly onToggleMute: () => void;
@@ -52,7 +54,7 @@ export interface TransportBarProps {
 export function TransportBar({
   playing, frame, durationF, fps, settings, muted, snap = true, ripple = false,
   mode = 'dock', clipCount = 0, verifyFindings = [], motionOpen = false, inspectorOpen = false,
-  canPopOutPlayer = false, playerPoppedOut = false,
+  canPopOutPlayer = false, playerPoppedOut = false, exportSlot,
   onTogglePlay, onStepFrames, onToggleMute, onToggleSnap, onToggleRipple,
   onModeChange, onToggleMotion, onToggleInspector, onPopOutPlayer, onReturnPlayer, onZoomStep, onClose,
 }: TransportBarProps) {
@@ -165,6 +167,7 @@ export function TransportBar({
         <button type="button" aria-label="Zoom timeline in" onClick={() => onZoomStep(1.25)} className={btnClass}>
           <Plus size={13} />
         </button>
+        {exportSlot}
         <button type="button" aria-label="Close timeline" onClick={onClose} className={btnClass}>
           <X size={14} />
         </button>

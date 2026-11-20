@@ -52,6 +52,8 @@ pub(super) fn authorize(
             | "canvas_timeline_read"
             | "canvas_motion_blocks"
             | "canvas_motion_check"
+            | "canvas_timeline_look"
+            | "canvas_render_status"
     );
     if !allowed(services, call, writes)
         || run_id.is_some_and(|run| Some(run) != scope.run_id.as_deref())

@@ -25,6 +25,8 @@ mod schemas;
 mod screenshot;
 mod video_call;
 mod video_motion_check;
+mod video_render;
+mod video_timeline_look;
 
 pub(crate) use activity::descriptor_effect;
 pub use provider::StudioTools;
@@ -51,7 +53,7 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "An invalid call names its reason and field: fix the call once, never repeat it unchanged. ",
     "If a call returns busy, another run holds that part of the canvas or the canvas is full: wait one second, then continue. ",
     "To implement a design as code in a project, read build-as-code.md in the exec-canvas-guide skill first. ",
-    "For video, motion graphics, music or export read the exec-video-guide skill first; read the timeline with canvas_timeline_read, edit it in batches with canvas_timeline_edit, and write motion graphics as code with canvas_motion_write then canvas_motion_check (fixing every error finding before moving on). ",
+    "For video, motion graphics, music or export read the exec-video-guide skill first; read the timeline with canvas_timeline_read, edit it in batches with canvas_timeline_edit, write motion graphics as code with canvas_motion_write then canvas_motion_check (fixing every error finding before moving on), look at frames with canvas_timeline_look before reporting, and export with canvas_render_start only when asked. ",
     "For anything else, canvas_tools lists more tools by category, canvas_tool_schema shows one tool's arguments ",
     "(a canvas_* tool by its full name, a tool behind canvas_call or canvas_apply by its short name), ",
     "canvas_call runs a listed tool that only reads and canvas_apply runs one that changes the canvas."
@@ -65,6 +67,10 @@ mod motion_blocks_tests;
 mod motion_check_tests;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod render_job_tests;
+#[cfg(test)]
+mod render_look_tests;
 #[cfg(test)]
 mod timeline_concurrency_tests;
 #[cfg(test)]

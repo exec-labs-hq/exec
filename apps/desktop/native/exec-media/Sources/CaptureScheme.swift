@@ -5,6 +5,7 @@ import WebKit
 final class CaptureScheme: NSObject, WKURLSchemeHandler {
     private static let maxIndexBytes = 16 * 1024 * 1024
     private static let maxAssetBytes = 128 * 1024 * 1024
+    private static let maxRangeChunkBytes = 8 * 1024 * 1024
 
     let token: String
     private let indexFile: URL
@@ -47,6 +48,11 @@ final class CaptureScheme: NSObject, WKURLSchemeHandler {
     }
 
     func resolveRequest(_ request: URLRequest) -> (status: Int, mime: String, data: Data) {
+        let r = resolveRequestWithRange(request)
+        return (r.status, r.mime, r.data)
+    }
+
+    func resolveRequestWithRange(_ request: URLRequest) -> (status: Int, mime: String, data: Data, contentRange: String?) {
         let method = (request.httpMethod ?? "GET").uppercased()
         guard method == "GET",
               let url = request.url,
@@ -54,47 +60,65 @@ final class CaptureScheme: NSObject, WKURLSchemeHandler {
               url.host == token,
               let relKey = Self.extractSafeRelativeKey(from: url)
         else {
-            return (404, "text/plain", Data())
+            return (404, "text/plain", Data(), nil)
         }
 
         if relKey == "index.html" {
             guard let bytes = Self.readRegularFile(at: indexFile.path, maxBytes: Self.maxIndexBytes) else {
                 recordFailure(relKey)
-                return (404, "text/plain", Data())
+                return (404, "text/plain", Data(), nil)
             }
-            return (200, "text/html; charset=utf-8", bytes)
+            return (200, "text/html; charset=utf-8", bytes, nil)
         }
 
         guard let rawTarget = lookupMappedAssetPath(for: relKey),
-              let validatedURL = try? Roots.validateInputPath(rawTarget, roots: roots),
-              let bytes = Self.readRegularFile(at: validatedURL.path, maxBytes: Self.maxAssetBytes)
+              let validatedURL = try? Roots.validateInputPath(rawTarget, roots: roots)
         else {
             recordFailure(relKey)
-            return (404, "text/plain", Data())
+            return (404, "text/plain", Data(), nil)
         }
 
-        return (200, Self.mimeType(forExtension: validatedURL.pathExtension), bytes)
+        let mime = Self.mimeType(forExtension: validatedURL.pathExtension)
+        if let rangeHeader = request.value(forHTTPHeaderField: "Range") ?? request.value(forHTTPHeaderField: "range") {
+            guard let slice = Self.readRegularRange(at: validatedURL.path, rangeHeader: rangeHeader) else {
+                return (416, mime, Data(), nil)
+            }
+            return (206, mime, slice.data, "bytes \(slice.start)-\(slice.end)/\(slice.total)")
+        }
+
+        guard let bytes = Self.readRegularFile(at: validatedURL.path, maxBytes: Self.maxAssetBytes) else {
+            recordFailure(relKey)
+            return (404, "text/plain", Data(), nil)
+        }
+
+        return (200, mime, bytes, nil)
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let key = NSValue(nonretainedObject: urlSchemeTask)
-        let resolved = resolveRequest(urlSchemeTask.request)
+        let resolved = resolveRequestWithRange(urlSchemeTask.request)
         lock.lock()
         let wasStopped = stopped.contains(key)
         lock.unlock()
         if wasStopped { return }
+
+        var headers: [String: String] = [
+            "Content-Type": resolved.mime,
+            "Content-Length": "\(resolved.data.count)",
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        ]
+        if let cr = resolved.contentRange {
+            headers["Content-Range"] = cr
+        }
 
         guard let url = urlSchemeTask.request.url,
               let response = HTTPURLResponse(
                   url: url,
                   statusCode: resolved.status,
                   httpVersion: "HTTP/1.1",
-                  headerFields: [
-                      "Content-Type": resolved.mime,
-                      "Content-Length": "\(resolved.data.count)",
-                      "Cache-Control": "no-store",
-                      "X-Content-Type-Options": "nosniff",
-                  ]
+                  headerFields: headers
               )
         else { return }
 
@@ -180,6 +204,38 @@ final class CaptureScheme: NSObject, WKURLSchemeHandler {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: false).readDataToEndOfFile()
     }
 
+    private static func readRegularRange(
+        at path: String, rangeHeader: String
+    ) -> (data: Data, start: Int64, end: Int64, total: Int64)? {
+        guard rangeHeader.hasPrefix("bytes=") else { return nil }
+        let spec = rangeHeader.dropFirst("bytes=".count).split(separator: ",", maxSplits: 1).first ?? ""
+        let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, let reqStart = Int64(parts[0]), reqStart >= 0 else { return nil }
+
+        let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { return nil }
+        defer { _ = Darwin.close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size > reqStart else { return nil }
+        let maxEnd = min(st.st_size - 1, reqStart + Int64(maxRangeChunkBytes) - 1)
+        let end: Int64
+        if parts[1].isEmpty {
+            end = maxEnd
+        } else if let reqEnd = Int64(parts[1]), reqEnd >= reqStart {
+            end = min(reqEnd, maxEnd)
+        } else {
+            return nil
+        }
+        let len = Int(end - reqStart + 1)
+        var buf = Data(count: len)
+        let got = buf.withUnsafeMutableBytes { ptr -> Int in
+            guard let base = ptr.baseAddress else { return -1 }
+            return Darwin.pread(fd, base, len, reqStart)
+        }
+        guard got == len else { return nil }
+        return (buf, reqStart, end, st.st_size)
+    }
+
     private static func mimeType(forExtension ext: String) -> String {
         switch ext.lowercased() {
         case "html", "htm": return "text/html; charset=utf-8"
@@ -191,6 +247,13 @@ final class CaptureScheme: NSObject, WKURLSchemeHandler {
         case "jpg", "jpeg": return "image/jpeg"
         case "webp": return "image/webp"
         case "gif": return "image/gif"
+        case "mp4": return "video/mp4"
+        case "mov": return "video/quicktime"
+        case "m4v": return "video/x-m4v"
+        case "m4a": return "audio/mp4"
+        case "mp3": return "audio/mpeg"
+        case "wav": return "audio/wav"
+        case "aac": return "audio/aac"
         case "woff2": return "font/woff2"
         case "woff": return "font/woff"
         case "ttf": return "font/ttf"

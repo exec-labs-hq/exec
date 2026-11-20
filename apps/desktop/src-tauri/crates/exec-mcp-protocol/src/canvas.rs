@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-pub const CANVAS_TOOLS: [&str; 33] = [
+pub const CANVAS_TOOLS: [&str; 37] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -37,6 +37,10 @@ pub const CANVAS_TOOLS: [&str; 33] = [
     "canvas_motion_write",
     "canvas_motion_blocks",
     "canvas_motion_check",
+    "canvas_timeline_look",
+    "canvas_render_start",
+    "canvas_render_status",
+    "canvas_render_cancel",
 ];
 
 #[derive(Default)]
@@ -111,12 +115,16 @@ mod tests {
         use crate::external::ExternalPolicy;
         use crate::tool::{Effect, ToolClass, ToolDescriptor};
 
-        assert_eq!(CANVAS_TOOLS.len(), 33);
+        assert_eq!(CANVAS_TOOLS.len(), 37);
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_read"));
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_edit"));
         assert!(CANVAS_TOOLS.contains(&"canvas_motion_write"));
         assert!(CANVAS_TOOLS.contains(&"canvas_motion_blocks"));
         assert!(CANVAS_TOOLS.contains(&"canvas_motion_check"));
+        assert!(CANVAS_TOOLS.contains(&"canvas_timeline_look"));
+        assert!(CANVAS_TOOLS.contains(&"canvas_render_start"));
+        assert!(CANVAS_TOOLS.contains(&"canvas_render_status"));
+        assert!(CANVAS_TOOLS.contains(&"canvas_render_cancel"));
         assert!(!CANVAS_TOOLS.contains(&"timeline_verify"));
         assert!(!CANVAS_TOOLS.contains(&"motion_params"));
 

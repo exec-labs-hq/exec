@@ -34,6 +34,8 @@ pub(super) fn tool(error: &ServiceError) -> ToolError {
             ErrorCode::InvalidArguments,
             "That image model is not available. Call canvas_models to list available models.",
         ),
+        "agent_busy" => ToolError::new(ErrorCode::Busy, "The agent is still editing the timeline.")
+            .with_details(json!({"reason": "agent_busy"})),
         "busy" | "concurrency_limited" => {
             let msg = if error.message == crate::studio::video::helper_call::BUSY_RENDER_MESSAGE {
                 crate::studio::video::helper_call::BUSY_RENDER_MESSAGE

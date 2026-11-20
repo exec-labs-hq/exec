@@ -23,10 +23,11 @@ const PROVIDER_ID: &str = "app";
 /// A catalog larger than this is refused as malformed.
 const MAX_TOOLS: usize = 128;
 /// Tools that start work outliving their own call (contracts 13.9, background job authority).
-const BACKGROUND_TOOLS: [&str; 3] = [
+const BACKGROUND_TOOLS: [&str; 4] = [
     "canvas_generate_image",
     "canvas_generate_audio",
     "canvas_media_transcribe",
+    "canvas_render_start",
 ];
 /// The 240-second audio job deadline plus a 10-second margin, from the moment the call settles.
 const BACKGROUND_CALL_WINDOW: Duration = Duration::from_secs(250);

@@ -147,6 +147,19 @@ pub(crate) async fn studio_run_undo(
         deadline,
     )
     .await;
+    if result.is_ok() {
+        if let Some(snap) =
+            state
+                .jobs
+                .cancel_by_run(&project_id, &run_id, project.grant.local_epoch)
+        {
+            crate::studio::popout::emit_studio(
+                &state.app,
+                "studio://export",
+                snap.to_event_payload_for_project(Some(project_id.clone())),
+            );
+        }
+    }
     finish(
         &project,
         &run_id,

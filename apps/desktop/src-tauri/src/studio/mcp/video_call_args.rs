@@ -68,7 +68,7 @@ pub(super) fn parse_frame_args(args: &Map<String, Value>) -> Result<FrameArgs, S
     Ok(FrameArgs { node, at, near })
 }
 
-pub(super) fn check_write_allowed(read_only: bool) -> Result<(), ServiceError> {
+pub(in crate::studio::mcp) fn check_write_allowed(read_only: bool) -> Result<(), ServiceError> {
     if read_only {
         return Err(ServiceError::new(
             "not_allowed",

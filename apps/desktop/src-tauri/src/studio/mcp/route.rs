@@ -43,7 +43,11 @@ pub(super) fn kind(tool: &str) -> Option<Kind> {
         "canvas_media_probe"
         | "canvas_media_frame"
         | "canvas_media_transcribe"
-        | "canvas_motion_check" => Kind::Video,
+        | "canvas_motion_check"
+        | "canvas_timeline_look"
+        | "canvas_render_start"
+        | "canvas_render_status"
+        | "canvas_render_cancel" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,
     })

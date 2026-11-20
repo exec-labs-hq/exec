@@ -1,7 +1,7 @@
 //! Tauri IPC commands and native media import helpers for Canvas Video.
 pub mod derive;
 pub mod export;
-mod export_types;
+pub(in crate::studio) mod export_types;
 pub mod lease;
 pub mod media;
 pub mod probe;

@@ -24,7 +24,7 @@ fn map(v: Value) -> Map<String, Value> {
 
 #[test]
 fn canvas_motion_check_descriptor_routing_activity_and_24kb_budget_hold() {
-    assert_eq!(TOOLS.len(), 33);
+    assert_eq!(TOOLS.len(), 37);
     assert!(TOOLS.contains(&"canvas_motion_check"));
     assert!(matches!(kind("canvas_motion_check"), Some(Kind::Video)));
     assert_eq!(

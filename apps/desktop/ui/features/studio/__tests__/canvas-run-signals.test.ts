@@ -120,12 +120,16 @@ describe('canvas run signals', () => {
     );
     const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
     const rustTools = [...block.matchAll(/"(canvas_[a-z_]+)"/gu)].map((m) => m[1]);
-    expect(rustTools).toHaveLength(33);
+    expect(rustTools).toHaveLength(37);
     expect(rustTools).toContain('canvas_generate_audio');
     expect(rustTools).toContain('canvas_media_transcribe');
     expect(rustTools).toContain('canvas_motion_write');
     expect(rustTools).toContain('canvas_motion_blocks');
     expect(rustTools).toContain('canvas_motion_check');
+    expect(rustTools).toContain('canvas_timeline_look');
+    expect(rustTools).toContain('canvas_render_start');
+    expect(rustTools).toContain('canvas_render_status');
+    expect(rustTools).toContain('canvas_render_cancel');
 
     const expectedEffects: Record<string, StudioRunActivityEvent['effect']> = {
       canvas_selection: 'read',
@@ -140,6 +144,10 @@ describe('canvas run signals', () => {
       canvas_motion_write: 'write',
       canvas_motion_blocks: 'read',
       canvas_motion_check: 'read',
+      canvas_timeline_look: 'read',
+      canvas_render_start: 'external',
+      canvas_render_status: 'read',
+      canvas_render_cancel: 'write',
       canvas_generate_audio: 'external',
       canvas_media_transcribe: 'external',
     };

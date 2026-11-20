@@ -80,6 +80,7 @@ export interface StudioExportStatus {
 
 export interface StudioExportEvent extends StudioExportStatus {
   readonly jobId: string;
+  readonly projectId?: string;
 }
 
 const CANONICAL_ERROR_MESSAGES: Readonly<Record<string, string>> = {

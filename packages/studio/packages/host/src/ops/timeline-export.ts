@@ -52,17 +52,21 @@ export interface TimelineExportStartPlan {
 
 export interface PlanTimelineExportArgs {
   mode?: "estimate" | "start";
+  callerActor?: string;
   size?: ExportSizeOption;
   fps?: Fps;
   quality?: ExportQuality;
 }
 
-function hasActiveAgentRunLease(session: ProjectSession): boolean {
+function hasConflictingAgentRunLease(
+  session: ProjectSession,
+  callerActor?: string,
+): boolean {
   for (const run of session.runs.values()) {
-    if (run.phase === "running") return true;
+    if (run.phase === "running" && run.actor !== callerActor) return true;
   }
   for (const lease of session.leases.list()) {
-    if (lease.actor.startsWith("agent:")) return true;
+    if (lease.actor.startsWith("agent:") && lease.actor !== callerActor) return true;
   }
   return false;
 }
@@ -163,7 +167,7 @@ export async function planTimelineExportOp(
     });
   }
 
-  if (hasActiveAgentRunLease(session)) {
+  if (hasConflictingAgentRunLease(session, args.callerActor)) {
     throw new HostError("agent_busy", "The agent is still editing the timeline.");
   }
 

@@ -17,7 +17,7 @@ use crate::studio::video::helper::{resolve_helper_binary, HelperConfig};
 use crate::studio::video::job::{
     precheck::OsSystemProbe,
     registry::RegistryError,
-    run::{acquire_export_slot_for_epoch, run_export_job},
+    run::run_export_job,
     run_types::{ExportRunDeps, RevealMetaInput},
     save::reveal_in_finder,
 };
@@ -83,7 +83,22 @@ pub(crate) async fn studio_export_start(
     }
 
     let job_id = format!("exp_{}", uuid::Uuid::new_v4().simple());
-    let guard = acquire_export_slot_for_epoch(&state.jobs, &job_id, Some(grant.local_epoch))?;
+    let guard = state
+        .jobs
+        .start_heavy_scoped(
+            &job_id,
+            Some(grant.local_epoch),
+            Some(&args.project_id),
+            None,
+        )
+        .map_err(|err| match err {
+            RegistryError::Busy => ServiceError::new(
+                "busy",
+                crate::studio::video::job::state::BUSY_EXPORT_MESSAGE,
+                true,
+            ),
+            other => other.to_service_error(),
+        })?;
 
     let host_plan = match call(
         &state,
@@ -139,6 +154,7 @@ pub(crate) async fn studio_export_start(
     let proj_for_src = project.clone();
     let state_for_done = state.inner().clone();
     let state_for_ev = state.inner().clone();
+    let pid_for_ev = args.project_id.clone();
     let pid_for_done = args.project_id;
     let local_epoch = grant.local_epoch;
     let account_epoch = grant.account_epoch;
@@ -165,7 +181,10 @@ pub(crate) async fn studio_export_start(
                 .map_err(|_| errors::unavailable())?
             })
         }),
-        on_event: Arc::new(move |payload| {
+        on_event: Arc::new(move |mut payload| {
+            if payload.project_id.is_none() {
+                payload.project_id = Some(pid_for_ev.clone());
+            }
             if state_for_ev.require_epoch(local_epoch).is_ok() {
                 popout::emit_studio(&state_for_ev.app, "studio://export", payload);
             }

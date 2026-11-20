@@ -163,6 +163,14 @@ final class CaptureSession {
             const p = window.__player;
             if (p && typeof p.renderSeek === 'function') p.renderSeek(t);
             else if (p && typeof p.seek === 'function') await Promise.resolve(p.seek(t));
+            const videos = Array.from(document.querySelectorAll('video'));
+            if (videos.length > 0) {
+              const vDeadline = Date.now() + 2000;
+              while (Date.now() < vDeadline) {
+                if (videos.every(v => !v.seeking && (v.readyState >= 2 || v.error))) break;
+                await new Promise(r => setTimeout(r, 10));
+              }
+            }
             void (document.body && document.body.offsetHeight);
             return 1;
         """, arguments: args)

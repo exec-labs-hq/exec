@@ -25,6 +25,7 @@ import { TimelineBody } from './TimelineBody.js';
 import type { TrackAudioAction } from './TrackHeader.js';
 import { TrackList } from './TrackList.js';
 import { TransportBar } from './TransportBar.js';
+import { ExportButton } from './export/ExportButton.js';
 
 export interface TimelineImportTarget { readonly trackId?: string | undefined; readonly startFrame?: number | undefined }
 
@@ -159,6 +160,7 @@ export default function DockShell(props: DockShellProps) {
       )}
       <TransportBar playing={playhead.playing} frame={playhead.frame} durationF={durationF} fps={fps} settings={timeline.settings} muted={muted} snap={snap} ripple={ripple}
         mode={effectiveMode} clipCount={timeline.clips.length} verifyFindings={verifyFindings} motionOpen={motionOpen} inspectorOpen={inspectorOpen} canPopOutPlayer={popout.canPopOut} playerPoppedOut={popout.poppedOut}
+        exportSlot={<ExportButton projectId={projectId} clientId={clientId} projectTitle={String(project.meta.get('title') ?? 'video')} timeline={timeline} planHash={compiled?.planHash ?? 'empty'} />}
         onTogglePlay={playhead.togglePlay} onStepFrames={playhead.stepFrames} onToggleMute={() => setMuted((v) => { popout.emitToPopout(playhead.frame, playhead.playing, !v); return !v; })}
         onToggleSnap={toggleSnap} onToggleRipple={toggleRipple} onModeChange={setMode} onToggleMotion={() => setMotionOpen((v) => !v)} onToggleInspector={() => setInspectorOpen((v) => !v)}
         onPopOutPlayer={() => { void popout.popOutPlayer(); }} onReturnPlayer={() => { void popout.returnPlayer(); }} onZoomStep={handleZoomStep} onClose={onClose} />

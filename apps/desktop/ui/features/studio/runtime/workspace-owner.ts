@@ -11,6 +11,7 @@ import { createNamedSave } from "./workspace-naming.js";
 import { createWorkspaceTitles } from "./workspace-titles.js";
 import { studioProjectList } from "../../../platform/tauri/studio/projects.js";
 import { closeOwnedCanvasTab, createClosingMarks } from './workspace-tab-close.js';
+import { clearAllExportActivity } from "./export-activity-bus.js";
 import type { StudioWorkspaceOwner } from "./workspace-context.js";
 
 /** Active and cleanup entries share this one bound, like the host's loaded set. */
@@ -104,16 +105,13 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     const entry = entries.get(tab.projectId);
     return active() && entry?.state === 'active' && entry.threadId === tab.threadId ? entry : undefined;
   };
-  const cleanup = createEntryCleanup({
-    entries,
-    isRetired: () => retired,
-    notify,
-  });
+  const cleanup = createEntryCleanup({ entries, isRetired: () => retired, notify });
   const closing = createClosingMarks(() => options.getTabs());
   // Account or window teardown: fence first, never settle old-account input.
   const retire = () => {
     if (retired) return;
     retired = true;
+    clearAllExportActivity();
     uninstallFonts?.();
     uninstallFonts = null;
     retirement?.();

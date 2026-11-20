@@ -7,8 +7,11 @@ use serde_json::{json, Value};
 
 use super::schema_fields::{array, choices, id, integer, name, number, object, string};
 
+#[path = "schema_render.rs"]
+mod render;
+
 pub(super) fn descriptors() -> Vec<ToolDescriptor> {
-    vec![
+    let mut entries = vec![
         video_entry(
             "canvas_media_probe",
             "Inspect a canvas video or audio layer and return its kind, duration, size, fps, codec, bytes, and proxy readiness.",
@@ -84,7 +87,9 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         schema_motion::motion_blocks_entry(),
         schema_motion::motion_check_entry(),
-    ]
+    ];
+    entries.extend(render::descriptors());
+    entries
 }
 
 fn transcribe_entry() -> ToolDescriptor {

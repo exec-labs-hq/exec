@@ -11,7 +11,7 @@ import { planTimelineExportOp } from "./timeline-export";
 import { planTimelineOp } from "./timeline-plan";
 import { verifyTimelineOp } from "./timeline-verify";
 import { executeMotionBlocksTool } from "./motion-blocks";
-import { compileMotionCaptureOp } from "./motion-capture";
+import { compileMotionCaptureOp, compileTimelineLookOp } from "./motion-capture";
 import { executeMotionParamsTool } from "./motion-params";
 import { executeMotionWriteTool } from "./motion-write";
 
@@ -45,9 +45,11 @@ export const timelineProtocolArgs = {
     projectId: id,
     clipId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   }),
+  "timeline.compile_look": v.strictObject({ projectId: id }),
   "timeline.export_plan": v.strictObject({
     projectId: id,
     mode: v.optional(v.picklist(["estimate", "start"])),
+    callerActor: v.optional(actorSchema),
     size: v.optional(
       v.union([
         v.picklist(["project", "1080p", "4k", "720p"]),
@@ -254,6 +256,9 @@ export async function dispatchTimeline(
   if (op === "timeline.verify") return verifyTimelineOp(session);
   if (op === "timeline.compile_capture") {
     return compileMotionCaptureOp(session, args as unknown as { clipId: string });
+  }
+  if (op === "timeline.compile_look") {
+    return compileTimelineLookOp(session);
   }
   if (op === "timeline.export_plan") {
     return planTimelineExportOp(

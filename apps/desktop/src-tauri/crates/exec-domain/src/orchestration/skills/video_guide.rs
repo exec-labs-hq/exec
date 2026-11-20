@@ -31,4 +31,8 @@ pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
         path: "ui-demo.md",
         contents: include_str!("video_guide/ui-demo.md"),
     },
+    SkillFile {
+        path: "export.md",
+        contents: include_str!("video_guide/export.md"),
+    },
 ];

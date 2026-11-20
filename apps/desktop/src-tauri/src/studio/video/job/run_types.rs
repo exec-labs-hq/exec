@@ -150,6 +150,7 @@ impl ThrottledExportEmitter {
         }
         (self.sink)(ExportEventPayload {
             job_id: self.job_id.clone(),
+            project_id: None,
             state: state.wire_name(),
             pct,
             error: None,
@@ -181,6 +182,7 @@ impl ThrottledExportEmitter {
         if should_emit {
             (self.sink)(ExportEventPayload {
                 job_id: self.job_id.clone(),
+                project_id: None,
                 state: state.wire_name(),
                 pct: applied,
                 error: None,

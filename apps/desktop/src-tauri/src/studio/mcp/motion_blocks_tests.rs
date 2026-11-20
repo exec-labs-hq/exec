@@ -28,7 +28,7 @@ fn test_authority() -> Authority {
 
 #[test]
 fn canvas_motion_blocks_is_registered_read_only_bounded_to_50_and_within_24_kb_budget() {
-    assert_eq!(TOOLS.len(), 33);
+    assert_eq!(TOOLS.len(), 37);
     assert!(TOOLS.contains(&"canvas_motion_blocks"));
     assert!(matches!(kind("canvas_motion_blocks"), Some(Kind::Host)));
 

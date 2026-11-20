@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::Notify;
 
 use super::cancel::CancelToken;
 pub use super::keep_awake::{KeepAwakeBackend, KeepAwakeCounter, KeepAwakeGuard};
@@ -14,8 +15,12 @@ pub use super::registry_types::{
 use super::state::{now_ms, InvalidTransition, JobErrorCode, JobState};
 use crate::studio::video::validate_job_id;
 
+#[path = "registry_scoped.rs"]
+mod scoped;
+
 pub struct JobRegistry {
     keep_awake: Arc<KeepAwakeCounter>,
+    pub(super) notify: Notify,
     inner: Mutex<RegistryInner>,
 }
 
@@ -32,11 +37,12 @@ impl JobRegistry {
     pub fn new(keep_awake: Arc<dyn KeepAwakeBackend>) -> Arc<Self> {
         Arc::new(Self {
             keep_awake: KeepAwakeCounter::new(keep_awake),
+            notify: Notify::new(),
             inner: Mutex::new(RegistryInner::default()),
         })
     }
 
-    fn lock_inner(&self) -> MutexGuard<'_, RegistryInner> {
+    pub(super) fn lock_inner(&self) -> MutexGuard<'_, RegistryInner> {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -54,7 +60,7 @@ impl JobRegistry {
         self: &Arc<Self>,
         job_id: impl Into<String>,
     ) -> Result<HeavyJobGuard, RegistryError> {
-        self.start_heavy_for_epoch(job_id, None)
+        self.admit_heavy(job_id.into(), None, None, None)
     }
 
     pub fn start_heavy_for_epoch(
@@ -62,7 +68,16 @@ impl JobRegistry {
         job_id: impl Into<String>,
         local_epoch: Option<u64>,
     ) -> Result<HeavyJobGuard, RegistryError> {
-        let job_id = job_id.into();
+        self.admit_heavy(job_id.into(), local_epoch, None, None)
+    }
+
+    pub(super) fn admit_heavy(
+        self: &Arc<Self>,
+        job_id: String,
+        local_epoch: Option<u64>,
+        project_id: Option<String>,
+        run_id: Option<String>,
+    ) -> Result<HeavyJobGuard, RegistryError> {
         if !validate_job_id(&job_id) {
             return Err(RegistryError::InvalidJobId);
         }
@@ -75,6 +90,8 @@ impl JobRegistry {
         inner.active = Some(ActiveHeavyJob {
             job_id: job_id.clone(),
             local_epoch,
+            project_id,
+            run_id,
             state: JobState::Idle,
             pct: 0,
             started_at_ms: now_ms(),
@@ -98,6 +115,7 @@ impl JobRegistry {
 
     pub fn clear(&self) {
         self.lock_inner().clear();
+        self.notify.notify_waiters();
     }
 
     pub fn cancel(&self, job_id: &str) -> Result<(), RegistryError> {
@@ -105,41 +123,19 @@ impl JobRegistry {
     }
 
     pub fn cancel_snapshot(&self, job_id: &str) -> Result<JobSnapshot, RegistryError> {
-        self.lock_inner().cancel_matching(job_id, None)
-    }
-
-    pub fn cancel_snapshot_for_epoch(
-        &self,
-        job_id: &str,
-        epoch: u64,
-    ) -> Result<JobSnapshot, RegistryError> {
-        self.lock_inner().cancel_matching(job_id, Some(epoch))
+        let res = self.lock_inner().cancel_matching(job_id, None);
+        if res.is_ok() {
+            self.notify.notify_waiters();
+        }
+        res
     }
 
     pub fn status(&self, job_id: &str) -> Option<JobSnapshot> {
         self.lock_inner().status_matching(job_id, None)
     }
 
-    pub fn status_for_epoch(&self, job_id: &str, epoch: u64) -> Option<JobSnapshot> {
-        self.lock_inner().status_matching(job_id, Some(epoch))
-    }
-
     pub fn reveal_target(&self, job_id: &str) -> Option<RevealTarget> {
         self.lock_inner().reveal_matching(job_id, None)
-    }
-
-    pub fn reveal_target_for_epoch(&self, job_id: &str, epoch: u64) -> Option<RevealTarget> {
-        self.lock_inner().reveal_matching(job_id, Some(epoch))
-    }
-
-    pub fn list(&self) -> Vec<JobSnapshot> {
-        let inner = self.lock_inner();
-        let mut out = Vec::with_capacity(inner.history.len() + usize::from(inner.active.is_some()));
-        if let Some(active) = &inner.active {
-            out.push(active.snapshot());
-        }
-        out.extend(inner.history.iter().map(|item| item.snapshot.clone()));
-        out
     }
 }
 
@@ -178,14 +174,20 @@ impl HeavyJobGuard {
         active
             .state
             .transition(next)
-            .map_err(RegistryError::InvalidTransition)
+            .map_err(RegistryError::InvalidTransition)?;
+        drop(inner);
+        self.registry.notify.notify_waiters();
+        Ok(())
     }
 
     pub fn set_progress(&self, pct: u8) -> u8 {
         let mut inner = self.registry.lock_inner();
         if let Some(active) = inner.active.as_mut().filter(|j| j.job_id == self.job_id) {
             active.pct = pct.min(100).max(active.pct);
-            return active.pct;
+            let out = active.pct;
+            drop(inner);
+            self.registry.notify.notify_waiters();
+            return out;
         }
         pct.min(100)
     }
@@ -200,6 +202,8 @@ impl HeavyJobGuard {
             inner.active = None;
         }
         self.finished.store(true, Ordering::Release);
+        drop(inner);
+        self.registry.notify.notify_waiters();
     }
 
     pub fn finish(self, terminal: JobState) -> Result<(), RegistryError> {
@@ -244,10 +248,13 @@ impl HeavyJobGuard {
         snap.output = output;
         inner.archive(
             active.local_epoch,
+            active.project_id,
             self.admitted_clear_epoch,
             snap.clone(),
             reveal,
         );
+        drop(inner);
+        self.registry.notify.notify_waiters();
         Ok(snap)
     }
 }
@@ -276,7 +283,15 @@ impl Drop for HeavyJobGuard {
                         stderr_tail: None,
                     });
                 }
-                inner.archive(active.local_epoch, self.admitted_clear_epoch, snap, None);
+                inner.archive(
+                    active.local_epoch,
+                    active.project_id,
+                    self.admitted_clear_epoch,
+                    snap,
+                    None,
+                );
+                drop(inner);
+                self.registry.notify.notify_waiters();
             }
         }
     }

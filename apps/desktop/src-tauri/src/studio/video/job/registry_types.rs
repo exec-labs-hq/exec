@@ -70,6 +70,8 @@ pub struct RevealTarget {
 #[serde(rename_all = "camelCase")]
 pub struct ExportEventPayload {
     pub job_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub state: &'static str,
     pub pct: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,9 +121,14 @@ impl JobSnapshot {
     }
 
     pub fn to_event_payload(&self) -> ExportEventPayload {
+        self.to_event_payload_for_project(self.output.as_ref().map(|out| out.project_id.clone()))
+    }
+
+    pub fn to_event_payload_for_project(&self, project_id: Option<String>) -> ExportEventPayload {
         let status = self.to_status_payload();
         ExportEventPayload {
             job_id: self.job_id.clone(),
+            project_id,
             state: status.state,
             pct: status.pct,
             error: status.error,
@@ -132,6 +139,7 @@ impl JobSnapshot {
 
 pub(super) struct ArchivedJob {
     pub(super) local_epoch: Option<u64>,
+    pub(super) project_id: Option<String>,
     pub(super) snapshot: JobSnapshot,
     pub(super) reveal: Option<RevealTarget>,
 }
@@ -139,6 +147,8 @@ pub(super) struct ArchivedJob {
 pub(super) struct ActiveHeavyJob {
     pub(super) job_id: String,
     pub(super) local_epoch: Option<u64>,
+    pub(super) project_id: Option<String>,
+    pub(super) run_id: Option<String>,
     pub(super) state: JobState,
     pub(super) pct: u8,
     pub(super) started_at_ms: u64,
@@ -184,6 +194,7 @@ impl RegistryInner {
     pub(super) fn archive(
         &mut self,
         local_epoch: Option<u64>,
+        project_id: Option<String>,
         admitted_clear_epoch: u64,
         snapshot: JobSnapshot,
         reveal: Option<RevealTarget>,
@@ -194,8 +205,11 @@ impl RegistryInner {
         if self.history.len() >= MAX_HISTORY {
             self.history.pop_back();
         }
+        let resolved_pid =
+            project_id.or_else(|| snapshot.output.as_ref().map(|out| out.project_id.clone()));
         self.history.push_front(ArchivedJob {
             local_epoch,
+            project_id: resolved_pid,
             snapshot,
             reveal,
         });
