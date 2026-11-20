@@ -70,6 +70,11 @@ pub(super) fn retained(
     if !services
         .mcp
         .authorizes_tool(&record.principal, &record.tool)
+        || !services.mcp.permits_canvas_extension(
+            &record.principal,
+            &record.tool,
+            &record.arguments,
+        )
     {
         return Err(refused());
     }

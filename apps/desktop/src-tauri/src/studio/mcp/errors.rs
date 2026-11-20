@@ -57,11 +57,15 @@ pub(super) fn tool(error: &ServiceError) -> ToolError {
         ),
         "too_large" => ToolError::new(ErrorCode::ToolFailed, "That canvas result is too large.")
             .with_details(json!({"reason": "too_large"})),
+        "stale_revision" => ToolError::new(
+            ErrorCode::Conflict,
+            "This Canvas changed. Read it again with canvas_call and read_drawing.",
+        ),
         "conflict" => ToolError::new(
             ErrorCode::ToolFailed,
             "This canvas changed on disk. Ask the person which version to keep.",
         ),
-        "not_allowed" | "signed_out" | "forbidden" => not_allowed(),
+        "not_allowed" | "signed_out" | "forbidden" | "read_only" => not_allowed(),
         _ => ToolError::new(
             ErrorCode::Internal,
             "The canvas could not complete this operation.",

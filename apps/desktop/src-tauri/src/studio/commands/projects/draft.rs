@@ -35,6 +35,7 @@ async fn release_closed(
     project_id: &str,
     deadline: Deadline,
     discard_directory: Option<PathBuf>,
+    require_empty: bool,
 ) -> Result<(), ServiceError> {
     let until = Instant::now() + deadline.remaining(IDLE_WAIT)?;
     loop {
@@ -52,14 +53,13 @@ async fn release_closed(
         }
         tokio::time::sleep(IDLE_POLL).await;
     }
+    let mut args = unload_args(project_id, discard_directory.as_deref());
+    if require_empty {
+        args["requireEmpty"] = json!(true);
+    }
     state
         .host
-        .call(
-            grant.local_epoch,
-            "project.unload",
-            unload_args(project_id, discard_directory.as_deref()),
-            deadline,
-        )
+        .call(grant.local_epoch, "project.unload", args, deadline)
         .await?;
     state.release_idle(project_id)
 }
@@ -146,7 +146,21 @@ pub(crate) async fn studio_project_publish_draft(
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authorized(&state, &thread_id, deadline).await?;
-    release_closed(&state, &grant, &project_id, deadline, None).await?;
+    // Seal new native opens while existing editor and per-call agent clients retire.
+    // Client retirement does not acquire this mutex.
+    let _opening = tokio::time::timeout(deadline.remaining(IDLE_WAIT)?, state.opening.lock())
+        .await
+        .map_err(|_| errors::busy())?;
+    let project = state
+        .projects
+        .lock()
+        .map_err(|_| errors::unavailable())?
+        .get(&project_id)
+        .cloned();
+    if let Some(project) = project {
+        registered_draft(&project, &grant, &slug)?;
+    }
+    release_closed(&state, &grant, &project_id, deadline, None, false).await?;
     still_authorized(&state, &grant, deadline).await?;
     let checked = grant.clone();
     let (draft, id) = (slug.clone(), project_id.clone());
@@ -162,6 +176,7 @@ pub(crate) async fn studio_project_publish_draft(
         })
         .await?;
     still_authorized(&state, &grant, deadline).await?;
+    crate::studio::events::publish_catalog_change(&state.app, &grant.thread_id);
     Ok(json!({"slug": &published, "dirLabel": files::dir_label(files::Root::Saved, &published)}))
 }
 
@@ -172,15 +187,73 @@ pub(crate) async fn studio_project_discard_draft(
     thread_id: String,
     project_id: String,
     slug: String,
+    only_if_empty: Option<bool>,
 ) -> Result<Value, ServiceError> {
     let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authorized(&state, &thread_id, deadline).await?;
+    // Seal new native opens while existing editor and per-call agent clients retire.
+    // Client retirement does not acquire this mutex.
+    let _opening = tokio::time::timeout(deadline.remaining(IDLE_WAIT)?, state.opening.lock())
+        .await
+        .map_err(|_| errors::busy())?;
+    let only_if_empty = only_if_empty.unwrap_or(false);
+    let mut proved_empty = false;
     if let Some(directory) = owns_discard(&state, &grant, &project_id, &slug, deadline).await? {
-        release_closed(&state, &grant, &project_id, deadline, Some(directory)).await?;
+        if only_if_empty {
+            // Studio can retain an idle project after native evicts its registry row.
+            // Ask the exact live host about this physical directory before using a disk proof.
+            if let Some(before) = state
+                .host
+                .capture_current()
+                .filter(|host| !host.has_exited())
+            {
+                if !before.is_ready() {
+                    return Err(errors::busy());
+                }
+                match release_closed(&state, &grant, &project_id, deadline, Some(directory), true)
+                    .await
+                {
+                    Ok(()) => {
+                        proved_empty = state
+                            .host
+                            .current_connection(grant.local_epoch, before.generation)
+                            .is_some_and(|current| Arc::ptr_eq(&current, &before));
+                    }
+                    Err(error) if error.code == "not_found" => {
+                        state.release_idle(&project_id)?;
+                    }
+                    Err(error) => return Err(error),
+                }
+            } else {
+                // An old generation may still own a client while it retires. Never remove its files.
+                if state
+                    .projects
+                    .lock()
+                    .map_err(|_| errors::unavailable())?
+                    .get(&project_id)
+                    .is_some_and(|project| !project.idle())
+                {
+                    return Err(errors::busy());
+                }
+            }
+        } else {
+            release_closed(
+                &state,
+                &grant,
+                &project_id,
+                deadline,
+                Some(directory),
+                false,
+            )
+            .await?;
+        }
     }
     still_authorized(&state, &grant, deadline).await?;
     state
         .blocking(deadline, Duration::from_secs(42), move || {
+            if only_if_empty && !proved_empty {
+                files::require_empty_canvas(&grant, &slug, &project_id)?;
+            }
             files::discard_draft(&grant, &slug, &project_id)
         })
         .await?;

@@ -33,7 +33,8 @@ function openEntry(state: ResourcePanelState, action: Extract<ResourcePanelActio
     if (!victim) return { ...state, open: true, notice: 'limit' };
     entries = entries.filter((entry) => entry.key !== victim.key);
   }
-  const entry: PanelEntry = { ...action.ref, key, title: action.title, status: 'checking', claim: action.claim, tab: null };
+  const entry: PanelEntry = { ...action.ref, key, title: action.title, status: 'checking', claim: action.claim, tab: null,
+    ...(action.sessionOnly ? { sessionOnly: true } : {}) };
   return { ...state, open: true, activeKey: key, entries: [...entries, entry], notice: null };
 }
 
@@ -59,7 +60,7 @@ export function resourcePanelReducer(state: ResourcePanelState, action: Resource
       return mapEntry(state, action.key, (entry) => entry.kind === 'browser' && entry.status === 'unavailable' && entry.canReopen
         ? { ...entry, status: 'checking', tab: null, reopenIntent: true } : entry);
     case 'metadata':
-      return mapEntry(state, action.key, (entry) => entry.title === action.title ? entry : { ...entry, title: action.title });
+      return mapEntry(state, action.key, (entry) => entry.tab?.kind === 'canvas' || entry.title === action.title ? entry : { ...entry, title: action.title });
     case 'patchTab':
       return mapEntry(state, action.key, (entry) => {
         if (!entry.tab) return entry;

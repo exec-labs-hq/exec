@@ -59,6 +59,13 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
     resourceId: file.resourceId, kind: file.kind, title: file.title, version: `${file.modifiedAt}-${file.content.length}`,
     state: 'saved', claim: file.claim ?? null,
   });
+  const admitFile = (threadId: unknown, owner: FakePersonalChat, found: FakePersonalFile) => ({
+    threadId, access: owner.access, ...item(found), admission: {
+      type: 'file', name: found.title, relativePath: found.title, size: found.content.length,
+      modifiedAt: found.modifiedAt, language: /\.md$/i.test(found.title) ? 'markdown' : 'plaintext', contentKind: 'text', mode: 'editable',
+      content: found.content, sha256: sha(found.content), readOnly: owner.access !== 'edit',
+    },
+  });
   /** A claim-carrying file needs the claim; an ordinary Task file opens by id alone. */
   const file = (owner: FakePersonalChat, args: Record<string, unknown>) => {
     const found = owner.files.find(entry => entry.resourceId === args.resource_id);
@@ -68,11 +75,17 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
     return found;
   };
 
+  const manifests = (owner: FakePersonalChat, threadId: unknown) => [
+    ...(owner.manifests ?? []),
+    ...[...host.studio.projectsById.values()].filter(entry => entry.threadId === threadId)
+      .map(entry => ({ resourceId: entry.projectId, kind: 'canvas' as const, title: entry.title, slug: entry.slug, draft: entry.draft })),
+  ];
+
   host.registerHandler('personal_resource_list', args => {
     strict(args, ['thread_id', 'cursor', 'limit']);
     const owner = chat(args.thread_id);
     const all = [
-      ...(owner.manifests ?? []).map(entry => ({ resourceId: entry.resourceId, kind: entry.kind, title: entry.title,
+      ...manifests(owner, args.thread_id).map(entry => ({ resourceId: entry.resourceId, kind: entry.kind, title: entry.title,
         version: 'v1', state: entry.draft ? 'draft' : 'saved', claim: null })),
       ...owner.files.map(item),
     ];
@@ -87,7 +100,7 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
   host.registerHandler('personal_resource_open', args => {
     strict(args, ['thread_id', 'resource_id', 'claim']);
     const owner = chat(args.thread_id);
-    const manifest = owner.manifests?.find(entry => entry.resourceId === args.resource_id);
+    const manifest = manifests(owner, args.thread_id).find(entry => entry.resourceId === args.resource_id);
     if (manifest) {
       return { threadId: args.thread_id, access: owner.access, resourceId: manifest.resourceId, kind: manifest.kind,
         title: manifest.title, version: 'v1', state: manifest.draft ? 'draft' : 'saved', claim: null,
@@ -95,11 +108,24 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
           ? { type: 'artifact', artifactId: manifest.resourceId, slug: manifest.slug, draft: !!manifest.draft, versionId: null }
           : { type: 'canvas', projectId: manifest.resourceId, slug: manifest.slug, draft: !!manifest.draft } };
     }
-    const found = file(owner, args);
-    return { threadId: args.thread_id, access: owner.access, ...item(found), admission: {
-      type: 'file', name: found.title, relativePath: found.title, size: found.content.length,
-      modifiedAt: found.modifiedAt, language: 'plaintext', contentKind: 'text', mode: 'editable',
-      content: found.content, sha256: sha(found.content), readOnly: owner.access !== 'edit' } };
+    return admitFile(args.thread_id, owner, file(owner, args));
+  });
+
+  host.registerHandler('personal_resource_create_markdown', args => {
+    strict(args, ['thread_id']);
+    const owner = chat(args.thread_id);
+    if (owner.access !== 'edit') fail('read_only', 'This chat is archived. Restore it to make changes.');
+    for (let i = 1; i <= 100; i += 1) {
+      const title = `${i === 1 ? 'Untitled' : `Untitled ${i}`}.md`;
+      if (owner.files.some((file) => file.title === title)) continue;
+      const created: FakePersonalFile = {
+        resourceId: `file_${sha(`${String(args.thread_id)}\0${title}`).slice(0, 32)}`,
+        kind: 'document', title, content: '', modifiedAt: host.state.nowMs,
+      };
+      owner.files.push(created);
+      return admitFile(args.thread_id, owner, created);
+    }
+    return fail('name_taken', 'Could not find a name for a new Markdown document.');
   });
 
   host.registerHandler('personal_resource_save', args => {

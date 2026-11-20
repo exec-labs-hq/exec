@@ -177,6 +177,8 @@ export function browserToolDeveloperInstructions(server: ExecMcpServer | null | 
     'Use a different browser only when the `browser_*` tools are absent, the user explicitly asks for a specific other browser, or a `browser_*` call returns an explicit unsupported or unavailable error.',
     'Inspect a failed `browser_*` call and retry with corrected arguments when the error is actionable.',
     '',
+    'When the Canvas `Drawing` category is available, use `canvas_call` with `read_drawing` and an explicit page, then `canvas_apply` with `edit_drawing` and the returned revision. Inspect with `canvas_screenshot`. In a managed Project or Bot workspace, `canvas_open` with `create.draft: true` creates a private draft the person can publish with Save.',
+    '',
     intelligentUiDeveloperInstructions(),
   ].join('\n');
 }

@@ -11,7 +11,7 @@ use exec_domain::tasks::{
 };
 use serde::Deserialize;
 
-use super::studio::signed_out;
+use super::studio::{require_native, signed_out};
 use crate::dispatch::support::{decode, to_json};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
@@ -24,6 +24,12 @@ struct ListArgs {
     cursor: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct CreateMarkdownArgs {
+    thread_id: String,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +52,16 @@ struct SaveArgs {
     expected_modified_at: u64,
     /// Required: the SHA-256 the person opened. A missing proof is an invalid request.
     expected_sha256: String,
+}
+
+pub(super) fn supports(name: &str) -> bool {
+    matches!(
+        name,
+        "personal_resource_list"
+            | "personal_resource_open"
+            | "personal_resource_save"
+            | "personal_resource_create_markdown"
+    )
 }
 
 pub(super) fn dispatch(
@@ -86,6 +102,20 @@ pub(super) fn dispatch(
                     .tasks
                     .open_personal_resource(&services.store, &target)?,
             )?
+        }
+        "personal_resource_create_markdown" => {
+            let args: CreateMarkdownArgs = decode(payload)?;
+            require_native(services, context)?;
+            let check = || {
+                require_native(services, context)?;
+                services.accounts.validate(&lease).map_err(|_| signed_out())
+            };
+            to_json(&services.tasks.create_personal_markdown(
+                &services.store,
+                user,
+                &args.thread_id,
+                check,
+            )?)?
         }
         "personal_resource_save" => {
             let args: SaveArgs = decode(payload)?;

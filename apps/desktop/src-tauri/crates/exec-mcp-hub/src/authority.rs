@@ -93,6 +93,11 @@ pub trait CapabilityAuthority: Send + Sync {
     /// Whether this verified conversation currently controls its Loop Run.
     fn permits_loop_run(&self, scope: &ConversationScope) -> bool;
 
+    /// Whether this managed conversation may use the Canvas extension in its current workspace.
+    fn permits_canvas_extension(&self, _scope: &ConversationScope, _writes: bool) -> bool {
+        false
+    }
+
     /// How many orchestration messages wait unread for the conversation, or
     /// `None` when it has no inbox. Asked after each successful call, so it must be cheap.
     fn unread_messages(&self, _scope: &ConversationScope) -> Option<u64> {

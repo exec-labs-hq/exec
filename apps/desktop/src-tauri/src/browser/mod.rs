@@ -29,6 +29,7 @@
 mod access;
 mod account_watch;
 mod actions;
+mod agent_tabs;
 mod closing;
 mod data;
 mod history;
@@ -55,6 +56,7 @@ mod task_resources;
 mod webview;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -155,6 +157,8 @@ pub struct BrowserState {
     frozen_tabs: Mutex<HashSet<String>>,
     /// Verified Personal owners captured when an agent opened a page (`owner.rs`).
     owners: Mutex<HashMap<String, owner::OwnedPage>>,
+    /// In-flight person admissions are invalidated when the Console reloads.
+    console_epoch: AtomicU64,
 }
 
 impl BrowserState {
@@ -218,51 +222,6 @@ impl BrowserState {
         self.forget_owner(label);
         self.set_visible(label, false);
         self.set_frozen(label, false);
-    }
-
-    /// Pages still controlled by an agent that `account` may see. A Task page captured for another
-    /// account, or while signed out, is absent rather than described.
-    pub(crate) fn agent_tab_snapshots(
-        &self,
-        account: Option<&str>,
-    ) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
-        let mut snapshots = self.all_agent_tab_snapshots()?;
-        snapshots.retain(|snapshot| self.visible_to(&snapshot.label, account));
-        Ok(snapshots)
-    }
-
-    fn all_agent_tab_snapshots(&self) -> Result<Vec<AgentBrowserTabSnapshot>, String> {
-        let labels: Vec<String> = self
-            .agent_tabs
-            .lock()
-            .map_err(|_| "Browser state is unavailable.")?
-            .iter()
-            .cloned()
-            .collect();
-        let tabs = self
-            .tabs
-            .lock()
-            .map_err(|_| "Browser state is unavailable.")?;
-        let mut snapshots: Vec<AgentBrowserTabSnapshot> = labels
-            .into_iter()
-            .filter_map(|label| {
-                let id = label.strip_prefix("browser-")?;
-                let tab = tabs.get(&label)?;
-                Some(AgentBrowserTabSnapshot {
-                    tab_id: format!("browser:{id}"),
-                    url: tab.current().unwrap_or("about:blank").to_owned(),
-                    owner: self.owner_of(&label).as_ref().map(BrowserPageOwner::from),
-                    label,
-                })
-            })
-            .collect();
-        snapshots.sort_by(|left, right| left.label.cmp(&right.label));
-        Ok(snapshots)
-    }
-
-    /// Aggregate count for capacity display; it names no page and no owner.
-    pub(crate) fn agent_tab_count(&self) -> Result<usize, String> {
-        Ok(self.all_agent_tab_snapshots()?.len())
     }
 }
 

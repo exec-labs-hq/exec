@@ -33,9 +33,14 @@ export type Tool =
   | 'ELLIPSE'
   | 'LINE'
   | 'POLYGON'
+  | 'DIAMOND'
   | 'STAR'
   | 'TEXT'
   | 'PEN'
+  | 'DRAW'
+  | 'ARROW'
+  | 'ERASER'
+  | 'LASER'
   | 'HAND'
 
 /** The gradient whose handles the canvas shows while its paint picker is open. */
@@ -73,6 +78,7 @@ export interface EditorSharedState {
 }
 
 export interface EditorViewState {
+  sketchPreview?: import('#core/sketch/preview').SketchPreview | null
   currentPageId: string
   selectedIds: Set<string>
   marquee: Rect | null

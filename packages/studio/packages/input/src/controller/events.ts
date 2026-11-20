@@ -32,31 +32,39 @@ export function bindControllerEvents({
   onDblClick: (event: MouseEvent) => void
   onMouseDown: (event: MouseEvent) => void
   onMouseMove: (event: MouseEvent) => void
-  onMouseUp: () => void
+  onMouseUp: (event?: MouseEvent) => void
   isEnabled: () => boolean
   updateModifier: (code: string, held: boolean) => void
   resetMeasurementModifiers: () => void
   cancelPointerInteraction: () => void
 }) {
   const captures = new Set<number>()
+  let pen: number | null = null
   const view = windowOf(canvasRef.value)
   function releasePointerCaptures() {
     for (const id of captures)
       if (canvasRef.value?.hasPointerCapture(id)) canvasRef.value.releasePointerCapture(id)
     captures.clear()
+    pen = null
   }
   scope.add(releasePointerCaptures)
 
   function onPointerDown(e: PointerEvent) {
-    if (e.pointerType !== 'mouse' || e.button !== 0) return
+    if (e.button !== 0) return
+    if (e.pointerType === 'pen' && editor.state.activeTool === 'DRAW' && pen === null) {
+      e.preventDefault()
+      pen = e.pointerId
+      onMouseDown(e)
+    } else if (e.pointerType !== 'mouse') return
     canvasRef.value?.setPointerCapture(e.pointerId)
     captures.add(e.pointerId)
   }
 
   function onPointerUp(e: PointerEvent) {
     captures.delete(e.pointerId)
-    if (e.pointerType !== 'mouse') return
-    onMouseUp()
+    if (e.pointerType !== 'mouse' && e.pointerId !== pen) return
+    if (e.pointerId === pen) pen = null
+    onMouseUp(e)
     if (canvasRef.value?.hasPointerCapture(e.pointerId)) {
       canvasRef.value.releasePointerCapture(e.pointerId)
     }
@@ -64,7 +72,8 @@ export function bindControllerEvents({
 
   function onPointerCancel(e: PointerEvent) {
     captures.delete(e.pointerId)
-    if (e.pointerType !== 'mouse') return
+    if (e.pointerType !== 'mouse' && e.pointerId !== pen) return
+    if (e.pointerId === pen) pen = null
     cancelPointerInteraction()
     if (canvasRef.value?.hasPointerCapture(e.pointerId)) {
       canvasRef.value.releasePointerCapture(e.pointerId)
@@ -72,6 +81,9 @@ export function bindControllerEvents({
   }
 
   scope.listen(canvasRef.value, 'pointerdown', onPointerDown)
+  scope.listen(canvasRef.value, 'pointermove', (event) => {
+    if (event.pointerId === pen) onMouseMove(event)
+  })
   scope.listen(canvasRef.value, 'pointerup', onPointerUp)
   scope.listen(canvasRef.value, 'pointercancel', onPointerCancel)
   scope.listen(canvasRef.value, 'dblclick', onDblClick)
@@ -96,7 +108,7 @@ export function bindControllerEvents({
     (event) => {
       if (event.code !== 'Escape' || event.isComposing || !isEnabled()) return
       const type = drag.value?.type
-      if (type !== 'draw' && type !== 'gradient' && type !== 'rotate') return
+      if (type !== 'draw' && type !== 'gradient' && type !== 'rotate' && type !== 'sketch') return
       event.preventDefault()
       event.stopImmediatePropagation()
       cancelPointerInteraction()
@@ -133,8 +145,8 @@ export function bindControllerEvents({
   scope.listen(
     view,
     'mouseup',
-    () => {
-      if (drag.value) onMouseUp()
+    (event) => {
+      if (drag.value) onMouseUp(event)
     },
     { capture: true }
   )
@@ -151,7 +163,8 @@ export function bindControllerEvents({
   const stopPlayListeners = (['selection:changed', 'page:changed', 'graph:replaced'] as const).map(
     (event) =>
       editor.onEditorEvent(event, () => {
-        if (drag.value?.type === 'draw' || drag.value?.type === 'rotate') cancelPointerInteraction()
+        if (drag.value?.type === 'draw' || drag.value?.type === 'rotate' || drag.value?.type === 'sketch')
+          cancelPointerInteraction()
       })
   )
   scope.add(stopRotationListener)

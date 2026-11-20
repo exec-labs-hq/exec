@@ -21,12 +21,21 @@ pub(super) struct RetainedEvent<'a> {
     pub(super) publish: &'a (dyn Fn(&str, Value) + Sync),
 }
 
+impl RetainedEvent<'_> {
+    fn publish_current(&self, name: &str, data: Value) {
+        if (self.current)() && self.project.generation.load(Ordering::Acquire) == self.generation {
+            (self.publish)(name, data);
+        }
+    }
+}
+
 pub(super) async fn process_project_event(retained: RetainedEvent<'_>, name: &str, data: Value) {
     if !matches!(
         name,
         "sync.update"
             | "history.changed"
             | "project.conflict"
+            | "project.catalogChanged"
             | "project.saved"
             | "project.saveFailed"
             | "generation.changed"
@@ -89,6 +98,11 @@ pub(super) async fn process_project_event(retained: RetainedEvent<'_>, name: &st
         "sync.update" => Some(("studio://sync", data)),
         "history.changed" => Some(("studio://history", data)),
         "project.conflict" => Some(("studio://conflict", data)),
+        // The common retained-project check already validated the sole projectId field.
+        "project.catalogChanged" if data.as_object().is_some_and(|body| body.len() == 1) => Some((
+            super::events::CATALOG_CHANGED,
+            super::events::catalog_change(&retained.project.grant.thread_id),
+        )),
         "project.saved" => {
             let Some(map) = data.get("fileHashes").and_then(Value::as_object) else {
                 return;
@@ -128,11 +142,7 @@ pub(super) async fn process_project_event(retained: RetainedEvent<'_>, name: &st
         _ => None,
     };
     if let Some((name, data)) = forwarded {
-        if (retained.current)()
-            && retained.project.generation.load(Ordering::Acquire) == retained.generation
-        {
-            (retained.publish)(name, data);
-        }
+        retained.publish_current(name, data);
     }
 }
 

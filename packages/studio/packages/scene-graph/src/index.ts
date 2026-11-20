@@ -778,21 +778,21 @@ export class SceneGraph {
     this.emitter.emit('node:deleted', id, node.parentId)
   }
 
-  hitTest(px: number, py: number, scopeId?: string): SceneNode | null {
-    return HitTest.hitTest(this, px, py, scopeId)
+  hitTest(px: number, py: number, scopeId?: string, strokeTolerance?: number): SceneNode | null {
+    return HitTest.hitTest(this, px, py, scopeId, strokeTolerance)
   }
 
-  hitTestDeep(px: number, py: number, scopeId?: string): SceneNode | null {
-    return HitTest.hitTestDeep(this, px, py, scopeId)
+  hitTestDeep(px: number, py: number, scopeId?: string, strokeTolerance?: number): SceneNode | null {
+    return HitTest.hitTestDeep(this, px, py, scopeId, strokeTolerance)
   }
 
   hitTestSelectable(
-    px: number,
-    py: number,
+    px: number, py: number,
     scopeId: string,
-    selectedIds: ReadonlySet<string>
+    selectedIds: ReadonlySet<string>,
+    strokeTolerance?: number
   ): SceneNode | null {
-    return HitTest.hitTestSelectable(this, px, py, scopeId, selectedIds)
+    return HitTest.hitTestSelectable(this, px, py, scopeId, selectedIds, strokeTolerance)
   }
 
   hitTestOpenContainer(px: number, py: number, scopeId: string): SceneNode | null {

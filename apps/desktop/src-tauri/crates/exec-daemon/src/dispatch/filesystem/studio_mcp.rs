@@ -12,6 +12,7 @@ use std::path::Path;
 
 use exec_domain::fs::ensure_registered_path;
 use exec_domain::reliability::ServiceError;
+use exec_mcp_protocol::canvas::ListArgs;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -21,6 +22,8 @@ use crate::dispatch::RequestContext;
 use crate::services::Services;
 use crate::wire::WireToolPrincipal;
 
+#[path = "studio_mcp_drafts.rs"]
+mod drafts;
 #[path = "studio_mcp_owned.rs"]
 mod owned_targets;
 use owned_targets::{
@@ -35,6 +38,8 @@ struct McpArgs {
     canvas: Option<String>,
     worktree: Option<String>,
     run_id: Option<String>,
+    #[serde(default)]
+    draft: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -68,6 +73,28 @@ pub(super) fn authorize_mcp(
     // Requested targets must equal the retained original; none may be invented.
     if args.canvas.as_deref() != canvas || args.run_id.as_deref() != run {
         return Err(refused());
+    }
+    let creates_draft = call.record.tool == "canvas_open"
+        && call
+            .record
+            .arguments
+            .pointer("/create/draft")
+            .and_then(Value::as_bool)
+            == Some(true);
+    if args.draft || creates_draft {
+        if creates_draft && (!args.draft || created.is_some() || args.worktree.is_some())
+            || !creates_draft && (canvas.is_none() || args.worktree.is_none())
+        {
+            return Err(refused());
+        }
+        return drafts::authorize(
+            services,
+            ctx,
+            &args.call_id,
+            &call,
+            args.worktree.as_deref(),
+            run,
+        );
     }
     let run_id = match &call.context.principal {
         WireToolPrincipal::Canvas {
@@ -184,23 +211,48 @@ pub(super) fn authorize_worktrees(
 ) -> Result<Value, ServiceError> {
     let args: WorktreesArgs = decode(payload)?;
     let call = retained(services, ctx, &args.call_id)?;
-    let (canvas, created, _) = original_targets(&call.record.arguments);
-    let no_target_list = call.record.tool == "canvas_list"
+    let is_list = call.record.tool == "canvas_list";
+    if is_list
         && call
             .record
             .arguments
             .as_object()
-            .is_some_and(|map| map.is_empty());
+            .and_then(ListArgs::parse)
+            .is_none()
+    {
+        return Err(refused());
+    }
+    let (canvas, created, _) = original_targets(&call.record.arguments);
+    let allow_drafts = drafts::allowed(services, &call, false);
     let targeted = canvas.is_some() || created.is_some() || call.record.tool == "canvas_open";
+    let discovery_policy = if matches!(
+        call.record.tool.as_str(),
+        "canvas_tools" | "canvas_tool_schema"
+    ) {
+        let permits = |tool, args| {
+            services
+                .mcp
+                .permits_canvas_extension(&call.record.principal, tool, &args)
+        };
+        json!({
+            "reads": permits("canvas_call", json!({"name":"read_drawing"})),
+            "writes": permits("canvas_apply", json!({"name":"edit_drawing"})),
+            "history": permits("canvas_apply", json!({"name":"drawing_history"})),
+        })
+    } else {
+        Value::Null
+    };
     let discovery_free = matches!(
         call.record.tool.as_str(),
         "canvas_models" | "canvas_tools" | "canvas_tool_schema"
     ) && canvas.is_none();
     if discovery_free {
         // Targetless model discovery: no root lookup and no filesystem scan.
-        return to_json(&json!({"worktrees": [], "account_epoch": call.lease.epoch}));
+        return to_json(
+            &json!({"worktrees": [], "account_epoch": call.lease.epoch, "drawing":discovery_policy}),
+        );
     }
-    if !(no_target_list || targeted) {
+    if !(is_list || targeted) {
         return Err(refused());
     }
     if let (Some(canvas), WireToolPrincipal::Canvas { project_id, .. }) =
@@ -218,5 +270,7 @@ pub(super) fn authorize_worktrees(
     if again.record.session_revision != call.record.session_revision || again.lease != call.lease {
         return Err(refused());
     }
-    to_json(&json!({"worktrees": worktrees, "account_epoch": call.lease.epoch}))
+    to_json(
+        &json!({"worktrees": worktrees, "account_epoch": call.lease.epoch, "allow_drafts": allow_drafts, "drawing":discovery_policy}),
+    )
 }

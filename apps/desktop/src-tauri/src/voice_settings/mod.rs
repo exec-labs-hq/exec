@@ -141,7 +141,7 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
     // Spoken replies take effect on the open conversation at once. With voice off there is no
     // host to tell, and the next bind carries the saved value.
     if let Some(bridge) = slot.get("set_spoken_replies") {
-        bridge.set_spoken_replies(saved.spoken_replies).await;
+        bridge.set_spoken_replies(saved.spoken_replies);
     }
     // A new voice reaches the open conversation at once too, instead of at the next chat switch.
     if saved.voice != previous_voice {

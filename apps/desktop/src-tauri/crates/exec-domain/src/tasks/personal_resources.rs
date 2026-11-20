@@ -200,7 +200,19 @@ pub(super) fn discovered(
     budget: Duration,
 ) -> Vec<PersonalResourceCandidate> {
     let drafts = crate::paths::drafts_path_for_task_scope(folder);
-    personal_manifests::discover(folder, drafts.as_deref(), started, budget)
+    personal_manifests::discover(folder, drafts.as_deref(), started, budget, None)
+}
+
+/// Revalidate a previously opened manifest even when its row is beyond the inventory display cap.
+pub(super) fn discover_by_id(
+    folder: &Path,
+    id: &str,
+    budget: Duration,
+) -> Option<PersonalResourceCandidate> {
+    let drafts = crate::paths::drafts_path_for_task_scope(folder);
+    personal_manifests::discover(folder, drafts.as_deref(), Instant::now(), budget, Some(id))
+        .into_iter()
+        .next()
 }
 
 /// Ordinary result files of the owned Task folder, from one bounded no-follow listing. Nothing

@@ -87,6 +87,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
   });
   const canvas = useCanvasTabCommands({
     activeThreadId: workspace.activeThreadId,
+    allowReveal: root.routeState?.isLive !== false && !root.taskRuntimeState?.activeTaskConversationId,
     setRouteDirect: root.setRouteDirect,
     setWorkspaceRailVisibility: workspace.setWorkspaceRailVisibility,
     setWorkspaceSplit: workspace.setWorkspaceSplit,

@@ -83,8 +83,7 @@ pub(super) fn parse(value: Value) -> Result<Authority, ServiceError> {
 }
 
 /// Host schema `actor`: /^(?:person|agent|system):[A-Za-z0-9_:.-]{1,128}$/ (host/src/schema.ts).
-/// Native only ever sends `agent:`; the hub's generated session id is `session-<u64>`
-/// (hub session.rs:53), so `agent:mcp:session-<u64>` is at most 4+4+28 bytes: no widening.
+/// Native sends `agent:` only. The hub's `session-<uuid>` identifiers fit within the host bound.
 pub(super) fn host_actor(actor: &str) -> bool {
     let Some(tail) = actor.strip_prefix("agent:") else {
         return false;

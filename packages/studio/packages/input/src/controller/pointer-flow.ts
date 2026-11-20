@@ -5,6 +5,7 @@ import type { createGuideInput } from '../guides/input'
 import { selectedTopLevelGuideFrameId } from '../guides/input'
 import { handlePenDragMove, updatePenHover } from '../pen/input'
 import { updateNodeEditHover, handleBendHandleMove, handleNodeEditPointerUp } from '../vector/input'
+import { penPressure } from '../gestures/pen-pressure'
 import { handleDrawMove } from '../gestures/draw'
 import { handleMoveMove, handleMoveUp } from '../gestures/move'
 import { applyResize, commitResizePreview } from '../gestures/resize'
@@ -13,7 +14,7 @@ import type { HitTestFns } from '../gestures/select'
 import { resolveAutoLayoutHover } from '../gestures/auto-layout-hover'
 import { handleNodeEditMove } from '../gestures/vector'
 
-export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cursorOverride, spaceHeld, getCoords, guideInput, hitFns, isEnabled, onCursorMove, hoverDeep, refreshMeasurement, handlePanMove, handleRotateMove, handleTextSelectMove, handleMarqueeMove }: {
+export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cursorOverride, spaceHeld, getCoords, guideInput, hitFns, isEnabled, canNavigate, onCursorMove, hoverDeep, refreshMeasurement, handlePanMove, handleRotateMove, handleTextSelectMove, handleMarqueeMove }: {
   editor: Editor
   drag: Cell<DragState | null>
   pointerInside: Cell<boolean>
@@ -24,6 +25,7 @@ export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cu
   guideInput: ReturnType<typeof createGuideInput>
   hitFns: HitTestFns
   isEnabled: () => boolean
+  canNavigate?: () => boolean
   onCursorMove?: (cx: number, cy: number) => void
   hoverDeep: (event?: MouseEvent) => boolean
   refreshMeasurement: () => void
@@ -35,7 +37,10 @@ export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cu
   // Dispatching the full drag union is intentionally centralized here.
   // eslint-disable-next-line complexity
   function onMouseMove(e: MouseEvent) {
-    if (!isEnabled()) return
+    if (!isEnabled()) {
+      if (drag.value?.type === 'pan' && canNavigate?.()) handlePanMove(drag.value, e)
+      return
+    }
     pointerInside.value = true
     const coords = getCoords(e)
     lastPointer.value = { cx: coords.cx, cy: coords.cy }
@@ -137,10 +142,15 @@ export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cu
       return
     }
 
+    if (d.type === 'sketch') {
+      d.update(cx, cy, e.shiftKey, penPressure(e))
+      return
+    }
+
     handleMarqueeMove(d, cx, cy)
   }
 
-  function onMouseUp() {
+  function onMouseUp(event?: MouseEvent) {
     if (!drag.value) return
     const d = drag.value
 
@@ -171,6 +181,13 @@ export function createPointerFlow({ editor, drag, pointerInside, lastPointer, cu
         editor.commitRotation(d.nodeId, d.origRotation)
       }
       if (editor.state.rotationPreview === preview) editor.setRotationPreview(null)
+    } else if (d.type === 'sketch') {
+      if (!isEnabled()) d.cancel()
+      else if (event) {
+        const { cx, cy } = getCoords(event)
+        d.update(cx, cy, event.shiftKey, penPressure(event))
+      }
+      d.commit()
     } else if (d.type === 'draw' || d.type === 'gradient') d.commit()
     else if (d.type === 'marquee') editor.setMarquee(null)
 

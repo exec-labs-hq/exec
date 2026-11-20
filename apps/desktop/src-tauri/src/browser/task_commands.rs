@@ -5,16 +5,16 @@
 //! then consults native's page ledger (`task_resources`). Nothing blocks an OS callback, and nothing
 //! is queued to the main thread, so an account change mid-call just refuses the answer.
 //!
-//! Root wiring: register `browser_task_list` and `browser_task_open` in the invoke handler, and the
+//! Root wiring: register `browser_task_*` in the invoke handler, and the
 //! daemon operation `personal_browser_pages` in the operation registry and `filesystem.rs`.
 
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc};
 
 use exec_domain::orchestration::service::TaskBrowserPages;
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 
-use super::task_resources::{self, TaskBrowserList, TaskBrowserOpen};
+use super::task_resources::{self, TaskBrowserCreated, TaskBrowserList, TaskBrowserOpen};
 use super::{AccountFence, BrowserState};
 use crate::auth::AuthService;
 use crate::daemon_supervisor::DaemonSupervisor;
@@ -68,6 +68,26 @@ async fn verified(
 
 fn still_current(auth: &AuthService, user: &str, epoch: u64) -> bool {
     auth.current_user_id().as_deref() == Some(user) && auth.transition_epoch() == epoch
+}
+
+/// Admit the first navigation of a person-created Browser tab for one writable Task.
+#[tauri::command]
+pub async fn browser_task_create(
+    app: AppHandle,
+    thread_id: String,
+) -> Result<TaskBrowserCreated, String> {
+    super::reclaim_stale_account_pages(&app);
+    let state = app.state::<BrowserState>();
+    let console_epoch = state.console_epoch.load(Ordering::Acquire);
+    let (task, auth, auth_epoch, fence) = verified(&app, thread_id).await?;
+    let created = task_resources::create(&state, &task, fence).map_err(|_| UNAVAILABLE)?;
+    if !still_current(&auth, &task.user_id, auth_epoch)
+        || state.console_epoch.load(Ordering::Acquire) != console_epoch
+    {
+        state.cancel_pending_person_page(&created.tab.webview_label);
+        return Err(UNAVAILABLE.to_owned());
+    }
+    Ok(created)
 }
 
 /// Browser resources of one Personal Task: live pages and saved addresses.

@@ -79,6 +79,17 @@ export function parseTaskBrowserOpen(raw: unknown): TaskBrowserOpen | null {
   return null;
 }
 
+/** Reserves a blank, person-owned Browser tab. Native creates its webview on first navigation. */
+export async function createTaskBrowser(threadId: string): Promise<{ resourceId: string; tab: BrowserTabAdmission }> {
+  if (isBrowserPreview) throw new Error('Browser pages need the desktop app.');
+  const raw = await invokeFinite<unknown>('browser_task_create', { threadId });
+  if (isObject(raw) && raw.threadId === threadId) {
+    const tab = parseTab(raw.tab);
+    if (tab && !tab.agentOwned && !tab.url && raw.resourceId === tab.id) return { resourceId: tab.id, tab };
+  }
+  throw new Error('That browser tab could not be created.');
+}
+
 /**
  * Browser resources of one Personal Task, verified natively for the signed-in account.
  * Native command: `browser_task_list` (registered by the root). The thread id is only a lookup key.

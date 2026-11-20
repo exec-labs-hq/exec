@@ -29,7 +29,7 @@ const origin = object({ actor: (v, p) => {
 }, label: (v, p) => {
   text(v, p);
   if (!v) invalid(p, 'nonempty label');
-} }, { clientId: nativeId, runId: nativeId });
+} }, { clientId: nativeId, runId: nativeId, drawingPageId: nativeId, drawingTitle: boolean });
 
 export function validateStudioHistory(value: unknown): void { history(value, 'StudioHistoryState'); }
 export function validateStudioConflict(value: unknown): void { conflict(value, 'StudioConflictState'); }

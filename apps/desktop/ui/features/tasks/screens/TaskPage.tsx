@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import { useOptionalOrchestration } from '../../orchestration/public.js';
+import { useSavedCanvasRefresh } from '../../studio/public.js';
 
 import { LiveTaskChat, type LiveTaskChatProps } from '../components/LiveTaskChat.js';
 import { ResourcePanelDivider } from '../components/ResourcePanelDivider.js';
@@ -15,6 +16,8 @@ import { useTaskResourcePanel } from '../runtime/useTaskResourcePanel.js';
 import { useTaskBrowserPages } from '../runtime/useTaskBrowserPages.js';
 import { usePersonalBotIdentity } from '../runtime/usePersonalBotIdentity.js';
 import { TaskResourceSurface, type TaskViewerContext } from './TaskResourceSurface.js';
+import { useTaskAgentCanvas } from '../runtime/useTaskAgentCanvas.js';
+import { useTaskResourceCreation } from '../runtime/useTaskResourceCreation.js';
 import type { PanelEntry } from '../model/resource-panel-types.js';
 
 /**
@@ -25,6 +28,7 @@ export interface TaskPanelPresentation {
   readonly hideComposer: boolean;
   readonly composerRightInset: number;
   readonly sidebar: { readonly open: boolean; readonly toggle: () => void } | null;
+  readonly canvas?: { accountId: string | null; conversationId: string; projectId: string; title: string; draft: boolean };
 }
 export const CLOSED_PANEL_PRESENTATION: TaskPanelPresentation = { hideComposer: false, composerRightInset: 0, sidebar: null };
 
@@ -36,6 +40,7 @@ export interface TaskPageProps extends Omit<LiveTaskChatProps, 'rightInset' | 'o
   resolver?: PanelResourceResolverPort;
   closeGuard?: PanelCloseGuard;
   inventory?: PanelInventoryPort;
+  canvasScope?: { threadId: string; writable: boolean };
   /** Called when an explicit Open reveals the viewer, so the host can give it the whole workspace (hide both rails). */
   onViewerOpened?: () => void;
   renderViewer: (entry: PanelEntry, context: TaskViewerContext) => React.ReactNode;
@@ -58,7 +63,7 @@ export function TaskPage(props: TaskPageProps): React.JSX.Element {
 }
 
 function TaskPageHost({
-  accountId, isVisible = true, storage, resolver, closeGuard, inventory, onViewerOpened, renderViewer, onPresentationChange, botIdentity, identityRevision, onIdentitySaved, onTalk, ...chat
+  accountId, isVisible = true, storage, resolver, closeGuard, inventory, canvasScope, onViewerOpened, renderViewer, onPresentationChange, botIdentity, identityRevision, onIdentitySaved, onTalk, ...chat
 }: TaskPageProps): React.JSX.Element {
   const resolvedIdentity = usePersonalBotIdentity(accountId, chat.conversationId, identityRevision, onIdentitySaved);
   const identityBinding = botIdentity ?? resolvedIdentity.binding;
@@ -88,6 +93,11 @@ function TaskPageHost({
     setSettledTurns((count) => count + 1);
     void refreshRuns?.();
   }, [refreshRuns]);
+  useSavedCanvasRefresh(canvasScope?.threadId, isVisible, recordMutation);
+  const readOnly = Boolean(identityBinding?.readOnly || chat.initialSnapshot?.readOnly);
+  const writableThread = isVisible && !readOnly && canvasScope?.writable ? canvasScope.threadId : undefined;
+  useTaskAgentCanvas({ threadId: writableThread, conversationId: chat.conversationId, controller });
+  const creation = useTaskResourceCreation(writableThread, controller, recordMutation);
   // With no resource selected the panel is the narrow task overview. A resource takes the wide viewer.
   const viewing = state.entries.some((entry) => entry.key === state.activeKey);
   const layout = computePanelLayout(contentWidth, state.preferredWidth, !viewing);
@@ -95,6 +105,7 @@ function TaskPageHost({
   const replace = open && layout.mode === 'replace';
   // The sidebar floats over the chat's right edge, so the chat's scrollbar stays at the far right of the view.
   const floating = open && !viewing && layout.mode === 'docked';
+  const hasHeader = Boolean(identityBinding || creation.actions);
   const composerRightInset = open && layout.mode === 'docked' ? layout.panelWidth + 1 : 0;
 
   // What the sidebar lists comes from the chat's own projection, and a new result refreshes the file list.
@@ -140,9 +151,24 @@ function TaskPageHost({
     if (!revealed.current) { revealed.current = true; onViewerOpened?.(); }
   }, [viewerShown, isVisible, onViewerOpened]);
 
+  const selected = state.entries.find((entry) => entry.key === state.activeKey)?.tab;
+  const [hiddenCanvas, setHiddenCanvas] = useState<string | null>(null);
+  const focusCanvasComposer = (projectId: string) => {
+    if (!replace) return;
+    setHiddenCanvas(projectId);
+    hide();
+  };
+  const composeCanvas = isVisible && selected?.kind === 'canvas'
+    && canvasScope?.writable === true && selected.threadId === canvasScope.threadId
+    && !selected.readOnly && (open || selected.projectId === hiddenCanvas) ? selected : null;
+  useEffect(() => { if (open || !isVisible) setHiddenCanvas(null); }, [open, isVisible]);
   useEffect(() => {
-    onPresentationChange?.({ hideComposer: replace, composerRightInset, sidebar: isVisible ? { open, toggle } : null });
-  }, [onPresentationChange, replace, composerRightInset, isVisible, open, toggle]);
+    onPresentationChange?.({
+      hideComposer: replace, composerRightInset, sidebar: isVisible ? { open, toggle } : null,
+      ...(composeCanvas ? { canvas: { accountId, conversationId: chat.conversationId, projectId: composeCanvas.projectId,
+        title: composeCanvas.title, draft: composeCanvas.draft === true } } : {}),
+    });
+  }, [onPresentationChange, replace, composerRightInset, isVisible, open, toggle, composeCanvas, accountId, chat.conversationId]);
   useEffect(() => () => onPresentationChange?.(CLOSED_PANEL_PRESENTATION), [onPresentationChange]);
 
   // Once shown, the panel stays mounted while hidden so editor buffers and viewer state survive, and
@@ -154,11 +180,10 @@ function TaskPageHost({
     <div ref={regionRef} className="relative flex h-full min-h-0 min-w-0">
       {/* Keep chat state while a narrow workspace shows the viewer by itself. */}
       <div hidden={replace} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {identityBinding && (
-          <div className="shrink-0" style={floating ? { marginRight: composerRightInset } : undefined}>
-            <PersonalBotHeader binding={{ ...identityBinding, readOnly: Boolean(identityBinding.readOnly || chat.initialSnapshot?.readOnly), onTalk }} />
-          </div>
-        )}
+        {hasHeader && <PersonalBotHeader
+          binding={identityBinding ? { ...identityBinding, readOnly, onTalk } : null}
+          createActions={!replace && !(open && viewing) ? creation.actions : undefined} />}
+        {!open && creation.error && <p role="alert" className="px-3 py-2 type-caption text-danger">{creation.error}</p>}
         <div className="relative min-h-0 min-w-0 flex-1">
           <LiveTaskChat {...chat} personalIdentity={identityBinding?.identity} onStateChange={observeState} rightInset={floating && layout.mode === 'docked' ? layout.panelWidth : 0} onOpenResource={openResource} onResultsObserved={observeResults}
             onOverviewObserved={observeOverview} focusWorkerId={focusWorkerId} onWorkerFocused={clearFocus} />
@@ -166,10 +191,10 @@ function TaskPageHost({
       </div>
       {open && viewing && layout.mode === 'docked' && <ResourcePanelDivider panelWidth={layout.panelWidth} onResize={controller.setWidth} />}
       {shown.current && (
-        <div hidden={!open} className={floating ? 'pointer-events-none absolute inset-y-0 right-0 z-10 flex min-h-0 min-w-0' : 'flex min-h-0 min-w-0 shrink-0'} style={layout.mode === 'docked' ? { width: layout.panelWidth } : { flex: '1 1 0%' }}>
+        <div hidden={!open} className={floating ? `pointer-events-none absolute bottom-0 right-0 z-10 flex min-h-0 min-w-0 ${hasHeader ? 'top-9' : 'top-0'}` : 'flex min-h-0 min-w-0 shrink-0'} style={layout.mode === 'docked' ? { width: layout.panelWidth } : { flex: '1 1 0%' }}>
           <TaskResourceScope controller={controller} accountId={accountId} conversationId={chat.conversationId} onMutate={recordMutation}>
             <TaskResourceSurface controller={controller} conversationId={chat.conversationId} mode={layout.mode} visible={isVisible && open} otherClose={closeGuard} inventoryPort={inventory} inventoryVersion={`${resultsKey}#${settledTurns}`} overview={overview} onFocusWork={setFocusWorkerId}
-              onMutate={recordMutation} onGuard={setGuard} renderViewer={renderViewer} />
+              createActions={creation.actions} creationError={creation.error} resolver={resolver} focusCanvasComposer={focusCanvasComposer} onMutate={recordMutation} onGuard={setGuard} renderViewer={renderViewer} />
           </TaskResourceScope>
         </div>
       )}

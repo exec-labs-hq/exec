@@ -139,7 +139,7 @@ export function WorkspaceResourceContentAdapter({
       return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
     }
     return (
-      <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading canvas" />}>
+      <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading canvas" visuallyHidden />}>
         <LazyCanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />
       </LazySurfaceBoundary>
     );

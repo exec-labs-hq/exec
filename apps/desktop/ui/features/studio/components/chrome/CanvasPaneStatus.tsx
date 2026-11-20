@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { EmptyStateCard } from "../../../../components/EmptyStateCard.js";
 import { LoadingIndicator } from "../../../../components/LoadingIndicator.js";
-import { PillLoaderStatus } from "../../../../components/PillLoaderStatus.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import type { CanvasOpenPickerProps } from "../../model/open-picker.js";
 import { useLiveSession } from "../../runtime/useLiveSession.js";
@@ -30,7 +29,7 @@ export function CanvasPaneStatus(
   if (view.state === "loading")
     return (
       <div className="absolute inset-0 grid place-items-center">
-        <PillLoaderStatus label={`Opening ${tab.title}`} />
+        <LoadingIndicator label="Loading canvas" visuallyHidden />
       </div>
     );
   if (view.state === "failed" || view.state === "missing")

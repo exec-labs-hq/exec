@@ -78,9 +78,14 @@ describe('strict command and event payload contracts', () => {
 
   const history = { revision: 1, canUndo: true, canRedo: false, undoLabel: 'Move', redoLabel: null };
   test('accepts native Studio event payloads', () => {
+    validateEventPayload('studio://catalog-changed', { threadId: 'owned-thread' });
     validateEventPayload('studio://sync', {
       projectId: 'cp_test', update: 'AA==', clientId: 'client-1',
       origin: { actor: 'person:user_1', label: 'Move', clientId: 'client-1' },
+    });
+    validateEventPayload('studio://sync', {
+      projectId: 'cp_test', update: 'AA==',
+      origin: { actor: 'agent:canvas-e2e', label: 'Edit drawing', drawingPageId: 'page-1', drawingTitle: false },
     });
     validateEventPayload('studio://history', { projectId: 'cp_test', clientId: 'client-1', history });
     validateEventPayload('studio://conflict', {
@@ -89,11 +94,17 @@ describe('strict command and event payload contracts', () => {
   });
 
   test.each([
+    ['studio://catalog-changed', {}],
+    ['studio://catalog-changed', { threadId: 'owned-thread', title: 'Private title' }],
     ['studio://sync', {}],
     ['studio://sync', { projectId: 'cp_test', update: 'AA==', origin: { actor: 'person:user_1', label: null } }],
     ['studio://sync', {
       projectId: 'cp_test', update: 'AA==', clientId: 'client-1',
       origin: { actor: 'person:user_1', label: 'Move', clientId: 'client-2' },
+    }],
+    ['studio://sync', {
+      projectId: 'cp_test', update: 'AA==',
+      origin: { actor: 'agent:canvas-e2e', label: 'Edit drawing', drawingPageId: 'page-1', drawingTitle: 'yes' },
     }],
     ['studio://history', { projectId: 'cp_test', clientId: null, history }],
     ['studio://history', { projectId: 'cp_test', clientId: 'client-1', history: { ...history, canUndo: null } }],

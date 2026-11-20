@@ -4,6 +4,7 @@ import { selectedNodes } from "../../model/selection.js";
 import { ExportScopeBoundary } from "../../runtime/export-scope.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
 import { useStudioWorkspace } from "../../runtime/workspace-context.js";
+import { InspectorConnections } from "./InspectorConnections.js";
 import { InspectorGeometry } from "./InspectorGeometry.js";
 import { InspectorText } from "./InspectorText.js";
 import { InspectorPaints } from "./InspectorPaints.js";
@@ -45,6 +46,7 @@ export function CanvasInspector(props: InspectorProps) {
               </p>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto">
+              {selected.length === 1 && target && <InspectorConnections editor={editor} id={target.id} getCanEdit={getCanEdit} />}
               <InspectorGeometry editor={editor} getCanEdit={getCanEdit} />
               <InspectorPaints editor={editor} getCanEdit={getCanEdit} field="fills" onAddImageFill={props.onAddImageFill} />
               <InspectorPaints editor={editor} getCanEdit={getCanEdit} field="strokes" />

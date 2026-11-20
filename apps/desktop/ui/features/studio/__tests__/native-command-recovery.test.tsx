@@ -104,8 +104,8 @@ test.each(['delayed-success', 'uncertain-after-commit'] as const)(
       </StudioWorkspaceProvider>,
     ));
     await until(() => expect(view.state).toBe('ready'));
-    let edit!: Promise<void>;
-    await act(async () => { edit = commands.renameCanvasTab(tab.id, 'Late native title'); });
+    let edit!: Promise<unknown>;
+    await act(async () => { edit = commands.renameCanvasTab(tab.id, 'Late native title').catch((error: unknown) => error); });
     await until(() => expect(native.edit).toHaveBeenCalledOnce());
     const retiredHistory = [...(events.get('studio://history') ?? [])];
     await act(async () => emit('studio://host', { state: 'failed' }));
@@ -124,6 +124,7 @@ test.each(['delayed-success', 'uncertain-after-commit'] as const)(
       });
       delivery.resolve();
     });
+    expect(await edit).toBeInstanceOf(Error);
     await Promise.allSettled([edit, recovery]);
     await until(() => expect(view.state).toBe('ready'));
     expect(native.open).toHaveBeenCalledTimes(2);
@@ -132,9 +133,10 @@ test.each(['delayed-success', 'uncertain-after-commit'] as const)(
     expect(view.history).toEqual(await host.readHistory(view.clientId));
     expect(view.history.revision).toBeLessThan(900);
     expect(failures).not.toHaveBeenCalled();
-    expect(changed).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ tabId: tab.id, title: 'Late native title' });
     await act(async () => { view.editor!.undo.undo(); });
     await until(() => expect(view.project!.meta.get('title')).toBe('Canvas'));
+    expect(changed).toHaveBeenLastCalledWith({ tabId: tab.id, title: 'Canvas' });
     expect(view.history.canUndo).toBe(false);
     expect(view.history.canRedo).toBe(true);
     expect(native.undo).toHaveBeenCalledOnce();

@@ -2,6 +2,7 @@
 use crate::authority::{CapabilityAuthority, OrchestrationAccess};
 use crate::provider::Principal;
 use exec_mcp_protocol::canvas::CANVAS_TOOLS;
+use exec_mcp_protocol::canvas_drawing::{extension, Extension};
 use exec_mcp_protocol::tool::{Scope, ToolDescriptor, ORCHESTRATION_READBACK_TOOL};
 
 /// Whether `principal` may call `tool`. Exhaustive on purpose: a new kind of
@@ -63,6 +64,31 @@ pub(crate) fn permits_with_authority(
                 if authority.is_some_and(|authority| authority.permits_loop_run(scope))))
 }
 
+/// Existing descriptors cover these calls. A new variant cannot borrow an older grant
+/// merely by sharing the top-level tool name.
+pub(crate) fn permits_canvas_extension(
+    principal: &Principal,
+    name: &str,
+    arguments: &serde_json::Value,
+    authority: Option<&dyn CapabilityAuthority>,
+) -> bool {
+    let Some(extension) = extension(name, arguments) else {
+        return true;
+    };
+    match principal {
+        Principal::Conversation(scope) => authority.is_some_and(|owner| {
+            owner.external_policy_for_conversation(scope).is_none()
+                && owner.permits_canvas_extension(scope, extension.writes())
+        }),
+        Principal::Canvas(_) => {
+            matches!(extension, Extension::Drawing { .. })
+                && arguments.get("name").and_then(serde_json::Value::as_str)
+                    != Some("drawing_history")
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn authorized(
     principal: &Principal,
     authority: Option<&dyn CapabilityAuthority>,
@@ -81,6 +107,10 @@ pub(crate) fn authorized(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "canvas_drawing_policy_tests.rs"]
+mod canvas_drawing_policy_tests;
 
 #[cfg(test)]
 mod external_regression {

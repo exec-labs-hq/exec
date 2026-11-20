@@ -7,7 +7,7 @@ mod owner;
 
 pub(crate) use create::create_checked;
 pub(crate) use font_observation::FontObservation;
-pub(crate) use open::open_checked;
+pub(crate) use open::{open_checked, open_checked_with_identity};
 pub(crate) use opening_observation::OpeningObservation;
 use owner::require_owner;
 

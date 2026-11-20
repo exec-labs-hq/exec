@@ -101,6 +101,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::browser::mcp::browser_mcp_status,
             crate::browser::mcp::browser_agent_tabs,
             crate::browser::mcp::browser_agent_capacity,
+            crate::browser::browser_task_create,
             crate::browser::browser_task_list,
             crate::browser::browser_task_open,
             crate::computer::computer_take_over,

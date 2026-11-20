@@ -33,6 +33,7 @@ pub(super) struct Target {
     pub(super) canvas: Option<String>,
     pub(super) worktree: Option<String>,
     pub(super) run_id: Option<String>,
+    pub(super) draft: bool,
 }
 
 pub(super) async fn authorize(
@@ -51,6 +52,7 @@ pub(super) async fn authorize(
                 target.canvas,
                 target.worktree,
                 target.run_id,
+                target.draft,
             )
         })
         .await?;
@@ -83,7 +85,7 @@ pub(super) fn recheck_worktrees(state: &Arc<StudioState>, call_id: String, epoch
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Listed {
     pub(super) thread_id: String,
@@ -92,13 +94,24 @@ pub(super) struct Listed {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Listing {
-    worktrees: Vec<Listed>,
+pub(super) struct Listing {
+    pub(super) worktrees: Vec<Listed>,
+    #[serde(default)]
+    pub(super) allow_drafts: bool,
+    pub(super) drawing: Option<DrawingAccess>,
     account_epoch: u64,
 }
 
+#[derive(Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DrawingAccess {
+    pub(super) reads: bool,
+    pub(super) writes: bool,
+    pub(super) history: bool,
+}
+
 /// `authorize_studio_worktrees`: at most 200 entries, each bounded; nothing here is a path grant by itself.
-pub(super) fn parse_listing(value: Value) -> Result<Vec<Listed>, ServiceError> {
+pub(super) fn parse_listing(value: Value) -> Result<Listing, ServiceError> {
     let listing: Listing =
         serde_json::from_value(value).map_err(|_| crate::studio::host::errors::unavailable())?;
     let bounded = |text: &str, maximum: usize| !text.trim().is_empty() && text.len() <= maximum;
@@ -114,7 +127,7 @@ pub(super) fn parse_listing(value: Value) -> Result<Vec<Listed>, ServiceError> {
     {
         return Err(crate::studio::host::errors::unavailable());
     }
-    Ok(listing.worktrees)
+    Ok(listing)
 }
 
 pub(super) async fn worktrees(
@@ -122,7 +135,7 @@ pub(super) async fn worktrees(
     call_id: &str,
     deadline: Deadline,
     epoch: u64,
-) -> Result<Vec<Listed>, ServiceError> {
+) -> Result<Listing, ServiceError> {
     state.require_epoch(epoch)?;
     let supervisor = state.daemon.clone();
     let call_id = call_id.to_owned();

@@ -1,6 +1,8 @@
 //! The one list of Exec Canvas tool names. The provider, the hub's canvas principal gate and the
 //! daemon's retained-call gate all read this, so a tool cannot be advertised yet refused downstream.
 
+use serde_json::{Map, Value};
+
 pub const CANVAS_TOOLS: [&str; 24] = [
     "canvas_list",
     "canvas_open",
@@ -27,6 +29,48 @@ pub const CANVAS_TOOLS: [&str; 24] = [
     "canvas_call",
     "canvas_apply",
 ];
+
+#[derive(Default)]
+pub struct ListArgs<'a> {
+    pub include_drafts: bool,
+    pub cursor: Option<&'a str>,
+    pub limit: Option<usize>,
+}
+
+impl<'a> ListArgs<'a> {
+    /// Validate the same argument object in the native provider and the retained-call gate.
+    pub fn parse(arguments: &'a Map<String, Value>) -> Option<Self> {
+        let mut args = Self::default();
+        for (key, value) in arguments {
+            match (key.as_str(), value) {
+                ("include_drafts", Value::Bool(include_drafts)) => {
+                    args.include_drafts = *include_drafts;
+                }
+                ("cursor", Value::String(cursor)) if project_id(cursor) => {
+                    args.cursor = Some(cursor);
+                }
+                ("limit", Value::Number(limit)) => {
+                    args.limit = Some(limit.as_u64().filter(|n| (1..=50).contains(n))? as usize);
+                }
+                _ => return None,
+            }
+        }
+        if !args.include_drafts && (args.cursor.is_some() || args.limit.is_some()) {
+            return None;
+        }
+        Some(args)
+    }
+}
+
+pub fn project_id(value: &str) -> bool {
+    value.len() <= 128
+        && value.strip_prefix("cp_").is_some_and(|tail| {
+            !tail.is_empty()
+                && tail.bytes().all(|byte| {
+                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-'
+                })
+        })
+}
 
 #[cfg(test)]
 mod tests {

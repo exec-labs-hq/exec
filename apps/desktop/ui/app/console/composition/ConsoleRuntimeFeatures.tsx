@@ -87,7 +87,6 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     releaseCanvasPin: conversation.releaseCanvasPin,
     requestFocus: () => conversation.setWorkspaceComposerFocusRequest((count: number) => count + 1),
     postDraft: conversation.postComposerDraftRequest,
-    saveDraft: workspaceCommands.saveCanvasDraft,
   });
   const renderWorkspaceTabContent = useWorkspaceTabContentRenderer({
     canvasComposer,

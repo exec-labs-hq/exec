@@ -108,6 +108,8 @@ export function createProjectSession(
   const apply = (update: string) => {
     if (replica) applyAuthoritativeUpdate(replica, decode(update));
     else Y.applyUpdate(project.doc, decode(update));
+    const title = project.meta.get("title");
+    if (typeof title === "string" && title.trim()) onTabChange({ tabId: tab.id, title: title.trim() });
   };
   const native = createProjectNative({
     getEpoch: () => epoch,

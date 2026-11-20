@@ -25,10 +25,9 @@ const finding = { id: 'finding-1', label: 'F', detail: 'F', text: 'finding' };
 const chip = { id: 'canvas:1', label: 'Hero', detail: 'Hero (frame)', text: '', glyph: 'frame' as const };
 let root: Root; let host: HTMLDivElement; let seen: ConsoleCanvasComposer;
 const removeRuntime = vi.fn(); const consumeRuntime = vi.fn();
-const saveDraft = vi.fn(async (_tabId: string): Promise<'saved' | 'needs-name' | 'failed'> => 'saved');
 const pinCanvas = vi.fn(); const releaseCanvasPin = vi.fn(); const requestFocus = vi.fn(); const postDraft = vi.fn();
 function Probe({ canvas }: { canvas: CanvasWorkspaceTab | null }) {
-  seen = useConsoleCanvasComposer({ promptCanvas: canvas, contextItems: [finding], onRemoveContextItem: removeRuntime, onContextConsumed: consumeRuntime, pinCanvas, releaseCanvasPin, requestFocus, postDraft, saveDraft });
+  seen = useConsoleCanvasComposer({ promptCanvas: canvas, contextItems: [finding], onRemoveContextItem: removeRuntime, onContextConsumed: consumeRuntime, pinCanvas, releaseCanvasPin, requestFocus, postDraft });
   return null;
 }
 const mount = (canvas: CanvasWorkspaceTab | null) => act(async () => root.render(<Probe canvas={canvas} />));
@@ -68,26 +67,15 @@ test('a focused Canvas adds one canvas chip carrying its id, selection and gener
   expect(text).not.toContain('draft');
 });
 
-test('a draft Canvas chip says it is saved when the message is sent, and sending saves it first', async () => {
-  await mount({ ...tab, draft: true });
-  expect(seen.contextItems[0]!.detail).toContain('saved when you send');
-  expect(seen.contextItems[0]!.text).not.toContain('unsaved');
-  await seen.saveBeforeSend();
-  expect(saveDraft).toHaveBeenCalledExactlyOnceWith('c');
-});
-
-test('a message that cannot save its draft Canvas is not sent', async () => {
-  saveDraft.mockResolvedValueOnce('failed');
-  await mount({ ...tab, draft: true });
-  await expect(seen.saveBeforeSend()).rejects.toThrow("Couldn't save the canvas. Try again.");
-});
-
-test('a saved Canvas, or none, needs nothing saved before sending', async () => {
-  await mount(tab);
-  await seen.saveBeforeSend();
-  await mount(null);
-  await seen.saveBeforeSend();
-  expect(saveDraft).not.toHaveBeenCalled();
+test('a draft Canvas supplies its stable ID and drawing context while staying private', async () => {
+  await mount({ ...tab, title: 'Flow map', draft: true });
+  const context = seen.contextItems[0]!;
+  expect(context.detail).toBe('Canvas: Flow map (private draft)');
+  expect(context.text).toContain('canvas id p');
+  expect(context.text).toContain('read_drawing');
+  expect(context.text).toContain('edit_drawing');
+  expect(context.text).toContain('leave it unpublished');
+  expect(seen.selectorAccessory).not.toBeNull();
 });
 
 test('remove routes layer chips to the canvas owner, the canvas chip to releasing the focus, and the rest to the ordinary owner', async () => {

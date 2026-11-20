@@ -41,8 +41,13 @@ export function placeLibraryTab(
   const seeded = state.tabs.some(candidate => candidate.id === primary.id)
     ? state : { ...state, tabs: [...state.tabs, primary] };
   let opened = seeded;
-  if (selected.kind === 'canvas') opened = openCanvasTab(seeded, selected);
-  else if (selected.kind === 'artifact') opened = openArtifactTab(seeded, selected);
+  if (selected.kind === 'canvas') {
+    const current = existing?.kind === 'canvas' && tab.kind === 'canvas'
+      && (existing.slug !== tab.slug || existing.draft !== tab.draft)
+      ? { ...existing, slug: tab.slug, draft: tab.draft } : null;
+    const base = current ? { ...seeded, tabs: seeded.tabs.map(value => value.id === current.id ? current : value) } : seeded;
+    opened = openCanvasTab(base, current ?? selected);
+  } else if (selected.kind === 'artifact') opened = openArtifactTab(seeded, selected);
   else if (!existing) opened = { ...seeded, tabs: [...seeded.tabs, selected] };
   else if (hydrate) opened = { ...seeded, tabs: seeded.tabs.map(value => value.id === existing.id ? selected : value) };
   return { state: { ...opened, activeId: primary.id }, tabId: selected.id };

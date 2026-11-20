@@ -27,10 +27,22 @@ async function withHost(access: 'edit' | 'read_only', run: (host: PlaywrightTaur
 }
 
 describe('personal resource host fixtures follow the native contract', () => {
-  test('the three operations and the personal open_document argument are in the canonical inventory', () => {
-    for (const name of ['personal_resource_list', 'personal_resource_open', 'personal_resource_save']) {
+  test('the personal resource operations are in the canonical inventory', () => {
+    for (const name of ['personal_resource_list', 'personal_resource_open', 'personal_resource_create_markdown', 'personal_resource_save']) {
       expect(COMMAND_INVENTORY_MAP.get(name)).toMatchObject({ scope: 'core', lane: 'unary' });
     }
+  });
+
+  test('creates distinct Markdown files only in a writable Bot', async () => {
+    await withHost('edit', async (host) => {
+      const create = () => host.invoke('console', 'personal_resource_create_markdown', { thread_id: 'thread-p' });
+      const [first, second] = await Promise.all([create(), create()]);
+      expect(first).toMatchObject({ threadId: 'thread-p', kind: 'document', title: 'Untitled.md', state: 'saved', admission: { content: '', readOnly: false } });
+      expect(second).toMatchObject({ title: 'Untitled 2.md' });
+    });
+    await withHost('read_only', async (host) => {
+      await expect(host.invoke('console', 'personal_resource_create_markdown', { thread_id: 'thread-p' })).rejects.toMatchObject({ code: 'read_only' });
+    });
   });
 
   test('list pages, opens by id only, and keeps the claim rule', async () => {

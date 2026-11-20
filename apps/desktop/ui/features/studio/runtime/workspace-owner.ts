@@ -8,6 +8,7 @@ import { createDraftClosePrompt, type DraftCloseChoice, type DraftCloseRequest }
 import { CLOSING_COPY, createDraftLifecycle } from "./workspace-draft.js";
 import { createNameRequests } from "./name-requests.js";
 import { createNamedSave } from "./workspace-naming.js";
+import { createWorkspaceTitles } from "./workspace-titles.js";
 import { studioProjectList } from "../../../platform/tauri/studio/projects.js";
 import { closeOwnedCanvasTab, createClosingMarks } from './workspace-tab-close.js';
 import type { StudioWorkspaceOwner } from "./workspace-context.js";
@@ -98,6 +99,11 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     for (const listener of [...listeners]) listener();
   };
   const active = () => !retired;
+  const getTab = (id: string) => options.getTabs().find((tab) => tab.id === id);
+  const getEntry = (tab: CanvasWorkspaceTab) => {
+    const entry = entries.get(tab.projectId);
+    return active() && entry?.state === 'active' && entry.threadId === tab.threadId ? entry : undefined;
+  };
   const cleanup = createEntryCleanup({
     entries,
     isRetired: () => retired,
@@ -113,39 +119,38 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     retirement?.();
     const old = [...entries.values()];
     entries.clear();
+    titles.clear();
     closing.clear();
     for (const entry of old) entry.session.retire();
     prompt.answer('cancel');
     notify();
   };
   const closeTab = (tabId: string, discard = false) => closeOwnedCanvasTab({
-    tab: options.getTabs().find((tab) => tab.id === tabId), entries, closing,
+    tab: getTab(tabId), entries, closing,
     isRetired: () => retired, notify,
   }, discard);
   const drafts = createDraftLifecycle({
-    getTab: (tabId) => options.getTabs().find((tab) => tab.id === tabId),
+    getTab,
     closeTab,
     discardTab: (tabId) => closeTab(tabId, true),
     onTabChange: (change) => options.onTabChange(change),
     notify: () => notify(),
     isRetired: () => retired,
   });
+  const titles = createWorkspaceTitles({ getTab, getEntry, onTabChange: options.onTabChange,
+    canRename: (tab) => !tab.readOnly && !closing.has(tab.projectId) && !drafts.isSealed(tab.projectId),
+  });
   const nameRequests = createNameRequests();
   const publishNamed = createNamedSave({
-    getTab: (tabId) => options.getTabs().find((tab) => tab.id === tabId),
+    getTab: titles.getConfirmedTab,
+    settleTitle: titles.settle,
     savedTitles: async (tab) => (await studioProjectList({ thread_id: tab.threadId })).projects.map((project) => project.title),
     publish: drafts.publish,
     requests: nameRequests,
   });
-  /** Render-safe: only a live active entry bound to this exact thread. */
-  const lookup = (tab: CanvasWorkspaceTab): StudioSession | null => {
-    const entry = entries.get(tab.projectId);
-    return !retired && entry?.state === "active" && entry.threadId === tab.threadId
-      ? entry.session
-      : null;
-  };
+  const lookup = (tab: CanvasWorkspaceTab): StudioSession | null => getEntry(tab)?.session ?? null;
   const isDraftEmpty = (tabId: string) => {
-    const tab = options.getTabs().find((item) => item.id === tabId);
+    const tab = getTab(tabId);
     return tab?.draft === true && lookup(tab)?.isEmpty() === true;
   };
   /** Effect-only: refusals are copy, never exceptions; an entry is never rebound to another thread. */
@@ -168,7 +173,7 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     // The constructor owns no listener, timer or native call before start(); a throw leaves only unreachable memory.
     let session: StudioSession;
     try {
-      session = options.createSession(tab, (change) => options.onTabChange(change));
+      session = options.createSession(tab, (change) => titles.confirm(tab, session, change));
     } catch {
       return "Canvas is unavailable right now. Try again.";
     }
@@ -224,17 +229,11 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
         if (retirement === listener) retirement = null;
       };
     },
-    async renameTab(tabId, title) {
-      const tab = options.getTabs().find((item) => item.id === tabId);
-      const entry = tab && entries.get(tab.projectId);
-      if (!tab || !entry || entry.state !== "active") return;
-      if (!(await entry.session.edit({ kind: "title", title }))) return;
-      if (!retired && entries.get(tab.projectId) === entry)
-        options.onTabChange({ tabId, title });
-    },
+    titles,
+    renameTab: titles.rename,
     closeTab,
     askDraftClose: (tabId) => {
-      const tab = options.getTabs().find((item) => item.id === tabId);
+      const tab = getTab(tabId);
       return tab?.draft && !retired
         ? prompt.ask({ tabId, title: tab.title, empty: isDraftEmpty(tabId) })
         : Promise.resolve('cancel');
@@ -244,10 +243,10 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     publishNamed,
     nameRequests,
     keepDraft: drafts.keep,
-    discardDraft: (tabId) => drafts.discard(tabId),
+    discardDraft: (tabId) => drafts.discard(tabId, prompt.consumeEmptyClose(tabId)),
     reopenCount: drafts.reopenCount,
     requestReopen(tabId) {
-      const tab = options.getTabs().find((item) => item.id === tabId);
+      const tab = getTab(tabId);
       if (retired || !mounted || !tab || entries.has(tab.projectId)) return;
       drafts.requestReopen(tab.projectId);
     },
@@ -267,6 +266,7 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
       }
       if (retired) return;
       cleanup.pauseCurrent();
+      titles.clear();
       notify();
     },
     subscribe(listener) {

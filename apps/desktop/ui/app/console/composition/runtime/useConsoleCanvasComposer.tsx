@@ -8,9 +8,6 @@ import {
 } from '../../../../features/studio/public.js';
 import { useConsoleCanvasIntent } from './useConsoleCanvasIntent.js';
 
-const SAVE_FAILED = "Couldn't save the canvas. Try again.";
-const NEEDS_NAME = "Name this canvas to send it with your message.";
-
 export interface ConsoleCanvasComposer {
   /** The focused canvas. It routes nothing: every message goes to the chat. Prefill requests aimed at it are applied. */
   canvasContextTabId: string | null;
@@ -21,8 +18,6 @@ export interface ConsoleCanvasComposer {
   mentionSource: ComposerMentionSource | null;
   /** Prompt intent for the tab whose chrome raised it; focuses that tab, never submits. */
   focusPrompt: ReturnType<typeof useConsoleCanvasIntent>;
-  /** Saves an unsaved focused canvas so agents can open it; rejects, and the message is not sent, when that fails. */
-  saveBeforeSend: () => Promise<void>;
 }
 
 /**
@@ -31,7 +26,7 @@ export interface ConsoleCanvasComposer {
  * The message itself is an ordinary chat message. With no focused Canvas every field passes the ordinary
  * composer's values through.
  */
-export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveContextItem, onContextConsumed, pinCanvas, releaseCanvasPin, requestFocus, postDraft, saveDraft }: {
+export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveContextItem, onContextConsumed, pinCanvas, releaseCanvasPin, requestFocus, postDraft }: {
   promptCanvas: CanvasWorkspaceTab | null;
   contextItems: readonly ComposerContextItem[];
   onRemoveContextItem: (id: string) => void;
@@ -40,7 +35,6 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
   releaseCanvasPin: () => void;
   requestFocus: () => void;
   postDraft: (request: { targetTabId: string; text: string }) => void;
-  saveDraft: (tabId: string) => Promise<'saved' | 'needs-name' | 'failed'>;
 }): ConsoleCanvasComposer {
   const chips = useCanvasComposerContext(promptCanvas);
   const image = useImageModelChoice(promptCanvas);
@@ -48,14 +42,8 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
   const focusPrompt = useConsoleCanvasIntent({
     promptCanvasId: promptCanvas?.id ?? null, setExplicit: chips.setExplicit, pinCanvas, requestFocus, postDraft,
   });
-  const saveBeforeSend = async () => {
-    if (!promptCanvas?.draft) return;
-    const saved = await saveDraft(promptCanvas.id);
-    if (saved === 'needs-name') throw new Error(NEEDS_NAME);
-    if (saved !== 'saved') throw new Error(SAVE_FAILED);
-  };
   if (!promptCanvas) {
-    return { canvasContextTabId: null, contextItems, onRemoveContextItem, onContextConsumed, selectorAccessory: null, mentionSource: null, focusPrompt, saveBeforeSend };
+    return { canvasContextTabId: null, contextItems, onRemoveContextItem, onContextConsumed, selectorAccessory: null, mentionSource: null, focusPrompt };
   }
   const captured = chips.snapshot;
   const label = image.catalog.catalog?.models.find((model) => model.ref === image.choice.ref)?.name;
@@ -78,6 +66,5 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
     selectorAccessory: (context) => createElement(CanvasGenerateModelPill, { context, state: image }),
     mentionSource,
     focusPrompt,
-    saveBeforeSend,
   };
 }

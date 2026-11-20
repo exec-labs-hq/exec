@@ -169,23 +169,6 @@ pub(crate) async fn voice_microphone_granted(app: &AppHandle) -> bool {
     report_microphone_permission(app, voice_microphone_state().await)
 }
 
-pub(crate) fn spawn_tray_voice_action(
-    app: &AppHandle,
-    session: Arc<VoiceInputBridge>,
-    handsfree: bool,
-) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if voice_microphone_granted(&app).await {
-            if handsfree {
-                let _ = session.lock_handsfree().await;
-            } else {
-                let _ = session.wake_tap().await;
-            }
-        }
-    });
-}
-
 async fn voice_microphone_state() -> permissions::PermissionState {
     tauri::async_runtime::spawn_blocking(permissions::microphone_state)
         .await

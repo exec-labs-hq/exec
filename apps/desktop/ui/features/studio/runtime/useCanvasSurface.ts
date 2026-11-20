@@ -19,6 +19,8 @@ interface SurfaceOptions {
   /** The always-mounted CanvasView's single presentation-theme owner (stable identity). */
   theme: PresentationThemeOwner;
   getCanEdit: () => boolean;
+  sketchStyle?: CanvasInputHooks['sketchStyle'];
+  getToolLocked?: CanvasInputHooks['getToolLocked'];
   isFocused: () => boolean;
   showRulers: boolean;
   /** Presentation-only generation placeholders (contracts 13.5); absent until the project is ready. */
@@ -85,6 +87,9 @@ export function useCanvasSurface(options: SurfaceOptions) {
         isEnabled: () => !retired && latest.current.getCanEdit() && latest.current.isFocused(),
         getShowRulers: () => latest.current.showRulers,
         onActivate: () => { if (!retired) latest.current.onActivate(); },
+        sketchStyle: () => latest.current.sketchStyle?.() ?? {},
+        getToolLocked: () => latest.current.getToolLocked?.() ?? false,
+        canNavigate: () => !retired && latest.current.isFocused(),
         onImport: request => retired ? undefined : latest.current.onImport(request),
         onChange: () => { if (!retired) latest.current.onInputChange(); },
       });

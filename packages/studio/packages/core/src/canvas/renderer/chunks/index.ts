@@ -2,7 +2,7 @@ import RBush from 'rbush'
 
 import type { SceneGraph, SceneNode } from '@exec-studio/scene-graph'
 import { getWorldMatrix } from '@exec-studio/scene-graph/coordinate'
-import { computeDescendantVisualBounds } from '@exec-studio/scene-graph/geometry'
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 import type { Mat3 } from '@exec-studio/scene-graph/matrix'
 import Matrix from '@exec-studio/scene-graph/matrix'
 
@@ -69,11 +69,7 @@ function estimateCost(nodeCount: number, node: SceneNode): number {
 }
 
 function subtreeBounds(graph: SceneGraph, nodeId: string) {
-  return computeDescendantVisualBounds(
-    [nodeId],
-    (id) => graph.getNode(id),
-    (id) => graph.getAbsolutePosition(id)
-  )
+  return worldVisualBounds(graph, [nodeId])
 }
 
 function clipAncestorIds(graph: SceneGraph, node: SceneNode): string[] {

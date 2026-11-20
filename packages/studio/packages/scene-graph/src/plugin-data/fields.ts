@@ -136,6 +136,28 @@ const sourceLibraryPublication: v.GenericSchema<unknown, SourceLibraryPublicatio
  * it share one schema.
  */
 export const OPEN_PENCIL_PLUGIN_DATA = {
+  /** A user-opened URL belonging to a native Canvas link card. */
+  drawingLink: jsonPluginDataField('execDrawingLink', 'content', v.pipe(v.string(), v.maxLength(2048))),
+  /** Explicit Canvas page color, independent of the app theme. */
+  drawingPageBackground: jsonPluginDataField('execDrawingPageBackground', 'content', v.strictObject({
+    r: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+    g: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+    b: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+    a: v.pipe(v.number(), v.minValue(0), v.maxValue(1))
+  })),
+  /** A native vector recorded from a freehand gesture. */
+  drawingStroke: jsonPluginDataField('execDrawingStroke', 'content', v.literal(true)),
+  /** Stylus pressure for each vertex of a freehand stroke, in order (at most the Canvas drawing point limit). */
+  drawingPressure: jsonPluginDataField(
+    'execDrawingPressure',
+    'content',
+    v.pipe(v.array(v.pipe(v.number(), v.minValue(0), v.maxValue(1))), v.maxLength(2048))
+  ),
+  /** The two optional shape anchors of a Sketch arrow. */
+  sketchBindings: jsonPluginDataField('execSketchBindings', 'content', v.strictObject({
+    start: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
+    end: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(128)))
+  })),
   /** A text node's direction, on TEXT nodes. */
   textDirection: textPluginDataField('textDirection', 'format', DIRECTIONS),
   /** An auto-layout frame's direction. */

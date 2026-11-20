@@ -23,7 +23,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function render(state: CanvasPaneState, failure = false) {
+async function render(state: CanvasPaneState, failure = false, opening = false) {
   const view: StudioProjectView = {
     state, project: null, editor: null, clientId: 'client', canEdit: false,
     saveError: null, diskConflict: null,
@@ -31,10 +31,20 @@ async function render(state: CanvasPaneState, failure = false) {
     retry: async () => {}, resolveConflict: async () => {},
   };
   await act(async () => root.render(<CanvasViewStatus
-    view={view} title="Untitled canvas" opening={false} failure={failure}
+    view={view} opening={opening} failure={failure}
     retry={retry} onClose={close} />));
 }
 const buttons = () => [...container.querySelectorAll('button')].map((button) => button.textContent);
+
+test.each([['loading', false], ['ready', true]] as const)(
+  'opening Canvas shows one named spinner and no visible text (%s)',
+  async (state, opening) => {
+    await render(state, false, opening);
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(container.querySelector('[role="status"]')?.getAttribute('aria-label')).toBe('Loading canvas');
+    expect(container.textContent).toBe('');
+  },
+);
 
 test('a canvas that failed to open offers both another try and closing it', async () => {
   await render('failed');

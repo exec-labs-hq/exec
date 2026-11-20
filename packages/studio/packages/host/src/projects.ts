@@ -1,7 +1,9 @@
+import { verifyNativeTarget, type NativeTarget } from "./native-target";
 import { disposeHeadlessRendererIfIdle } from "@exec-studio/core/io/formats/raster";
 import { loadSession, type HostEvent, type ProjectSession } from "./session";
 import { HostError } from "./errors";
 import { holdsUnsettledState } from "./eviction";
+import { isProjectEmpty } from "@exec-studio/sync";
 
 interface ClosingSession {
   session: ProjectSession;
@@ -70,6 +72,7 @@ export class Projects {
     clientId: string,
     actor: string,
     readOnly = false,
+    nativeTarget?: NativeTarget,
   ) {
     if (!actor.startsWith("person:"))
       throw new HostError("invalid_arguments", "Canvas actor is invalid.");
@@ -77,6 +80,7 @@ export class Projects {
     if (closingDir) await closingDir.catch(() => undefined);
 
     let session = [...this.sessions.values()].find((item) => item.dir === dir);
+    if (session) verifyNativeTarget(session.project, nativeTarget);
     if (session && (session.isClosing || session.readOnly !== readOnly)) {
       if (!session.isClosing && this.isBusy(session))
         throw new HostError("busy", "Close this canvas before opening it again.");
@@ -98,7 +102,7 @@ export class Projects {
         this.sessions.delete(idle.id);
         this.trackClosing(idle, finish);
       }
-      session = await loadSession(dir, wiringDir, blobDir, this.emit, readOnly);
+      session = await loadSession(dir, wiringDir, blobDir, this.emit, readOnly, nativeTarget);
       const closingSameId = this.closingById.get(session.id);
       if (closingSameId) await closingSameId.finish.catch(() => undefined);
       if (this.sessions.has(session.id)) {
@@ -133,8 +137,21 @@ export class Projects {
     id: string,
     discard = false,
     projectDir?: string,
+    requireEmpty = false,
   ): Promise<{ future: Promise<void> }> {
     const session = this.sessions.get(id);
+    if (requireEmpty) {
+      if (!discard || !projectDir) throw new HostError("invalid_arguments", "Choose the canvas draft to close.");
+      if (!session && !this.closingById.has(id)) throw new HostError("not_found", "Canvas is not open.");
+      if (!session || session.dir !== projectDir || session.isClosing || this.isBusy(session)
+        || session.conflicts.length || session.mergeConflicts.length) {
+        throw new HostError("conflict", "This canvas could not be confirmed empty. Open it again before closing.");
+      }
+      session.binding.flush();
+      if (!isProjectEmpty(session.project) || (await session.changedFiles()).length) {
+        throw new HostError("conflict", "This canvas could not be confirmed empty. Open it again before closing.");
+      }
+    }
     if (!session) {
       const closing = this.closingById.get(id);
       if (!closing) return { future: Promise.resolve() };

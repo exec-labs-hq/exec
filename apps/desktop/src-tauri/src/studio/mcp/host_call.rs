@@ -13,14 +13,15 @@ use super::authority_call::{
     authorize, recheck as make_recheck, recheck_worktrees, Recheck, Target,
 };
 use super::errors;
-use super::identity::{hidden_client_id, Authority};
+use super::identity::Authority;
+use super::open_project::{open_project, ClientLease};
 use super::route::route;
 use crate::studio::{
     authority::{self, Grant},
     commands::call_checked,
     deadline::Deadline,
+    files::Root,
     host::{errors as host_errors, CallFailure},
-    project_access,
     state::{Project, StudioState},
 };
 
@@ -98,35 +99,20 @@ async fn execute(
     sign_in(state, epoch).await?;
     let plan = route(tool, args)?; // pure: refuses before any effect
     let _lease = state.host.lease();
-    if !args.contains_key("canvas") && matches!(tool, "canvas_tools" | "canvas_tool_schema") {
-        let super::route::Call::Tool {
-            tool: host_tool,
-            args: call_args,
-        } = &plan.call
-        else {
-            return Err(host_errors::unavailable().into());
-        };
-        super::authority_call::worktrees(state, &context.call_id, deadline, epoch).await?;
-        *slot = Some(recheck_worktrees(state, context.call_id.clone(), epoch));
-        let value = state
-            .host
-            .call(
-                epoch,
-                "tool.discover",
-                serde_json::json!({"tool": host_tool, "args": call_args}),
-                deadline,
-            )
-            .await?;
-        super::authority_call::worktrees(state, &context.call_id, deadline, epoch).await?;
-        return shape(&plan, value).map_err(|error| Failure::Late(error.into()));
+    if matches!(tool, "canvas_tools" | "canvas_tool_schema") {
+        return super::drawing_discovery::discover(
+            state, session, context, args, deadline, epoch, slot, &plan,
+        )
+        .await;
     }
     let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
-    let (project, authority, recheck) = (opened.project, opened.authority, opened.recheck);
-    if let Some(run) = authority.run_id.as_deref().filter(|_| plan.mutating) {
-        verify_run(&project, run, &authority)?;
+    let (project, authority, recheck) = (&opened.project, &opened.authority, &opened.recheck);
+    let (operation, envelope) = envelope(&plan, &project.id, authority);
+    let (operation, envelope) = bind_run_authority(&plan, (operation, envelope), authority);
+    if let Some(run) = envelope.get("runId").and_then(Value::as_str) {
+        verify_run(project, run, authority)?;
     }
-    let (operation, envelope) = envelope(&plan, &project.id, &authority);
-    let value = call_checked(state, &project, operation, envelope, deadline, |deadline| {
+    let value = call_checked(state, project, operation, envelope, deadline, |deadline| {
         recheck(deadline)
     })
     .await
@@ -150,6 +136,8 @@ pub(super) struct Opened {
     pub(super) grant: Grant,
     pub(super) authority: Authority,
     pub(super) recheck: Recheck,
+    pub(super) client_id: String,
+    pub(super) lease: ClientLease,
 }
 
 /// The authorization prefix shared by every `canvas`-targeted tool (after `sign_in`): canvas and
@@ -177,6 +165,7 @@ pub(super) async fn open_canvas(
         canvas: Some(canvas.clone()),
         worktree: Some(found.worktree.clone()),
         run_id,
+        draft: found.root == Root::Drafts,
     };
     let authority = authorize(state, &target, deadline, epoch).await?;
     let recheck = make_recheck(state, target, epoch);
@@ -190,7 +179,15 @@ pub(super) async fn open_canvas(
         .get("slug")
         .and_then(Value::as_str)
         .ok_or_else(host_errors::unavailable)?;
-    let project = open_project(state, session, &grant, &canvas, slug, &recheck, deadline).await?;
+    let (project, lease) = open_project(
+        state,
+        session,
+        &grant,
+        (&canvas, slug, found.root),
+        &recheck,
+        deadline,
+    )
+    .await?;
     if project.grant.thread_id != authority.thread_id {
         return Err(host_errors::unavailable().into());
     }
@@ -199,47 +196,9 @@ pub(super) async fn open_canvas(
         grant,
         authority,
         recheck,
+        client_id: lease.id.clone(),
+        lease,
     })
-}
-
-/// Existing hidden-client open pattern: bound to the hub session, person actor, idempotent when already bound.
-pub(super) async fn open_project(
-    state: &Arc<StudioState>,
-    session: &str,
-    grant: &Grant,
-    canvas: &str,
-    slug: &str,
-    recheck: &Recheck,
-    deadline: Deadline,
-) -> Result<Arc<Project>, ServiceError> {
-    let client = hidden_client_id(session);
-    if let Ok(project) = state.project(canvas, Some(&client)) {
-        return Ok(project);
-    }
-    // The provider task already holds the global admission permit, as `open_checked` requires.
-    let before_effect = |deadline: Deadline| {
-        let (state, recheck, expected) = (state.clone(), recheck.clone(), grant.clone());
-        async move {
-            recheck(deadline).await?;
-            let current = authority::authorize(&state, &expected.thread_id, deadline).await?;
-            authority::same_grant(&expected, &current)
-        }
-    };
-    Ok(project_access::open_checked(
-        state,
-        grant,
-        project_access::OpenTarget {
-            root: crate::studio::files::Root::Saved,
-            slug,
-            observation: &mut project_access::OpeningObservation::inert(),
-        },
-        &client,
-        None,
-        deadline,
-        before_effect,
-    )
-    .await?
-    .project)
 }
 
 pub(super) fn verify_run(
@@ -287,3 +246,20 @@ mod tests;
 #[cfg(test)]
 #[path = "finalize_tests.rs"]
 mod finalize_tests;
+
+fn bind_run_authority(
+    plan: &super::route::Plan,
+    (operation, mut args): (&'static str, Value),
+    authority: &Authority,
+) -> (&'static str, Value) {
+    let requires_run = matches!(&plan.call, super::route::Call::Named { tool, .. } if tool == "read_drawing")
+        || operation == "screenshot"
+            && (args.get("nodeIds").is_some() || args.get("region").is_some());
+    if requires_run {
+        if let Some(run) = &authority.run_id {
+            args["runId"] = serde_json::json!(run);
+            args["actor"] = serde_json::json!(authority.actor);
+        }
+    }
+    (operation, args)
+}

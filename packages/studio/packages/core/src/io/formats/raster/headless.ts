@@ -1,3 +1,4 @@
+import type { Rect } from '@exec-studio/scene-graph/primitives'
 import type { CanvasKit } from 'canvaskit-wasm'
 
 import type { SceneGraph } from '@exec-studio/scene-graph'
@@ -166,6 +167,8 @@ export async function headlessRenderNodes(
     format?: ExportFormat
     quality?: number
     trimTransparent?: boolean
+    region?: Rect
+    includePageBackground?: boolean
   } = {}
 ): Promise<Uint8Array | null> {
   return withHeadlessRendererLease(async () => {
@@ -177,7 +180,9 @@ export async function headlessRenderNodes(
         scale: options.scale ?? 1,
         format: options.format ?? 'PNG',
         quality: options.quality,
-        trimTransparent: options.trimTransparent
+        trimTransparent: options.trimTransparent,
+        region: options.region,
+        includePageBackground: options.includePageBackground
       })
     } finally {
       clearTransientRendererCaches(renderer)

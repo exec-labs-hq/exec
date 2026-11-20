@@ -19,9 +19,9 @@ function buildTransformAttr(node: SceneNode): string | undefined {
   const transforms: string[] = []
   if (node.x !== 0 || node.y !== 0) transforms.push(`translate(${round(node.x)}, ${round(node.y)})`)
   if (node.rotation !== 0) {
-    transforms.push(
-      `rotate(${round(node.rotation)}, ${round(node.width / 2)}, ${round(node.height / 2)})`
-    )
+    const pivotX = node.type === 'LINE' ? 0 : round(node.width / 2)
+    const pivotY = node.type === 'LINE' ? 0 : round(node.height / 2)
+    transforms.push(`rotate(${round(node.rotation)}, ${pivotX}, ${pivotY})`)
   }
   if (node.flipX || node.flipY) {
     const tx = node.flipX ? node.width : 0
@@ -87,7 +87,7 @@ function buildSVGStrokeAttrs(
   if (stroke.join && stroke.join !== 'MITER') {
     attrs['stroke-linejoin'] = SVG_STROKE_JOIN[stroke.join] ?? 'miter'
   }
-  if (stroke.dashPattern && stroke.dashPattern.length > 0) {
+  if (stroke.dashPattern?.length) {
     attrs['stroke-dasharray'] = stroke.dashPattern.map((n) => round(n)).join(' ')
   }
   return attrs

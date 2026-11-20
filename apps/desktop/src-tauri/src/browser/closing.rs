@@ -56,6 +56,7 @@ pub fn browser_release(
         .map_err(|_| "Browser state is unavailable.")?
         .contains_key(&label);
     if !known {
+        state.cancel_pending_person_page(&label);
         return Ok(());
     }
     if let Some(webview) = app.get_webview(&label) {
@@ -174,6 +175,7 @@ pub(super) fn close_page(
         Ok(())
     })?;
     if !known {
+        state.cancel_pending_person_page(label);
         return Ok(false);
     }
     if let Some(profile) = app.try_state::<BrowserProfile>() {

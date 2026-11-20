@@ -88,6 +88,7 @@ mod state;
 #[cfg(test)]
 mod store;
 mod tauri_capabilities;
+mod tray;
 mod usage_sync;
 mod voice_cues;
 mod voice_input;
@@ -105,8 +106,7 @@ use exec_fatal_record::{
     BuildIdentity, FatalRecorder, ProcessIdentity, RunSentinel, SequenceSource,
 };
 use serde::Serialize;
-use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Listener, Manager, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -115,7 +115,7 @@ use ipc::ErrorEvent;
 use reliability::ServiceError;
 use state::{AppState, Mode, SessionState};
 use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
-use voice_keys::{spawn_tray_voice_action, spawn_voice_key_source, voice_microphone_granted};
+use voice_keys::{spawn_voice_key_source, voice_microphone_granted};
 use voice_settings::voice_input_enabled;
 
 // --- tuning constants ----------------------------------------------------------
@@ -126,10 +126,6 @@ use voice_settings::voice_input_enabled;
 const VOICE_INPUT_START_ATTEMPTS: u8 = 3;
 const VOICE_INPUT_RETRY_BACKOFF: [Duration; 2] =
     [Duration::from_millis(300), Duration::from_secs(1)];
-
-/// "Snooze for the rest of today", approximated as 12 h — std has no local
-/// calendar, and a timezone crate isn't worth adding for a menu item yet.
-const SNOOZE_TODAY_MINS: u64 = 12 * 60;
 
 #[cfg(unix)]
 static SIGNAL_MARKER_FD: AtomicI32 = AtomicI32::new(-1);
@@ -214,6 +210,13 @@ impl BridgeSlot {
         bridge
     }
 
+    fn ready_voice(&self) -> Option<Arc<VoiceInputBridge>> {
+        if self.booting.load(Ordering::Acquire) {
+            return None;
+        }
+        self.bridge.lock().ok()?.clone()
+    }
+
     fn begin_restart(&self) -> bool {
         self.booting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -292,6 +295,7 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
                     let bridge = Arc::new(bridge);
                     slot.fill(bridge.clone());
                     slot.boot_finished();
+                    tray::refresh(&app);
                     emit_service_health(
                         &app,
                         ServiceHealth {
@@ -370,7 +374,9 @@ fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
         },
     );
     tauri::async_runtime::spawn(async move {
-        if let Some(bridge) = slot.take() {
+        let previous = slot.take();
+        tray::refresh(&app);
+        if let Some(bridge) = previous {
             let _ = tauri::async_runtime::spawn_blocking(move || bridge.shutdown()).await;
         }
         spawn_voice_input_service(app, slot);
@@ -555,7 +561,7 @@ fn finish_application_setup(
 
     // Tray status item. Before Voice Input Host: the tray is the
     // app's only permanent presence and must appear instantly.
-    build_tray(app, slot.clone())?;
+    tray::build(app, slot.clone())?;
 
     // macOS grants are app-wide facts, not Voice Input state. Start the
     // non-prompting monitor before the optional Voice branch so Settings works
@@ -771,6 +777,7 @@ fn boot_failed(app: &AppHandle, cause: &str) {
     // With no bridge there is no watch channel, so the state pump never
     // starts; broadcast the Error snapshot.
     ipc::emit_all(app, ipc::EV_STATE_CHANGED, snap);
+    tray::refresh(app);
 }
 
 /// The auth page calls this once Clerk reports signed-out or failed, so the
@@ -780,103 +787,6 @@ fn reveal_auth_window(app: AppHandle) {
     if !qa::isolated() {
         auth::window::show(&app);
     }
-}
-
-// --- tray (report §5.2) ----------------------------------------------------------
-
-/// Status-bar item: the app's only permanent visible presence. Every entry is
-/// a thin jump into [`VoiceInputBridge`] (resolved through [`BridgeSlot`]
-/// so the tray can exist before the brain finished booting) or a window op —
-/// no logic lives in menus.
-fn build_tray(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
-    let open_exec_console_item =
-        MenuItemBuilder::with_id("open_exec_console", "Open Exec Console…")
-            .accelerator("CmdOrCtrl+,")
-            .build(app)?;
-    // Permission health lives on `perms:changed` in Settings, never as a static tray row.
-    let menu = if voice_input_enabled() {
-        let wake_item = MenuItemBuilder::with_id("wake", "Start voice").build(app)?;
-        let handsfree_item =
-            MenuItemBuilder::with_id("handsfree", "Start hands-free").build(app)?;
-        let snooze_menu = SubmenuBuilder::new(app, "Snooze")
-            .text("snooze_15", "For 15 minutes")
-            .text("snooze_60", "For 1 hour")
-            .text("snooze_today", "For the rest of today")
-            .build()?;
-        MenuBuilder::new(app)
-            .item(&wake_item)
-            .item(&handsfree_item)
-            .separator()
-            .item(&snooze_menu)
-            .item(&open_exec_console_item)
-            .separator()
-            .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
-            .build()?
-    } else {
-        MenuBuilder::new(app)
-            .item(&open_exec_console_item)
-            .separator()
-            .item(&PredefinedMenuItem::quit(app, Some("Quit Exec"))?)
-            .build()?
-    };
-
-    let mut tray = TrayIconBuilder::with_id("exec-tray")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .tooltip(if voice_input_enabled() {
-            "Exec - voice agent"
-        } else {
-            "Exec"
-        })
-        .on_menu_event(move |app, event| {
-            // Session items resolve the brain per-click: an empty slot (still
-            // booting) drops the click with a log instead of blocking. Window
-            // window items never need the brain at all.
-            let s = |what: &str| slot.get(what);
-            match event.id().as_ref() {
-                // A menu click can't be held, so tray Start voice uses the
-                // legacy toggle path: click once to open capture, again to send.
-                "wake" => {
-                    if let Some(s) = s("tray wake") {
-                        spawn_tray_voice_action(app, s, false);
-                    }
-                }
-                "handsfree" => {
-                    if let Some(s) = s("tray handsfree") {
-                        spawn_tray_voice_action(app, s, true);
-                    }
-                }
-                "snooze_15" => {
-                    if let Some(s) = s("tray snooze_15") {
-                        tauri::async_runtime::spawn(async move { s.snooze(15).await });
-                    }
-                }
-                "snooze_60" => {
-                    if let Some(s) = s("tray snooze_60") {
-                        tauri::async_runtime::spawn(async move { s.snooze(60).await });
-                    }
-                }
-                "snooze_today" => {
-                    if let Some(s) = s("tray snooze_today") {
-                        tauri::async_runtime::spawn(
-                            async move { s.snooze(SNOOZE_TODAY_MINS).await },
-                        );
-                    }
-                }
-                "open_exec_console" => show_exec_console_then_collapse_pill(app),
-                // "quit" is handled by the predefined item. Anything else is
-                // a menu id we forgot to wire.
-                other => eprintln!("[tray] unhandled menu id '{other}'"),
-            }
-        });
-    // Use the configured app icon when Tauri has one; fall back to a text
-    // status item so the tray is never invisible during development.
-    tray = match app.default_window_icon() {
-        Some(icon) => tray.icon(icon.clone()),
-        None => tray.title("Exec"),
-    };
-    tray.build(app)?;
-    Ok(())
 }
 
 // --- background pumps -------------------------------------------------------------
@@ -899,6 +809,7 @@ fn spawn_state_pump(app: AppHandle, session: &Arc<VoiceInputBridge>) {
                     *status.error.lock().unwrap() = None;
                 }
             }
+            tray::refresh(&app);
             // Err = the bridge dropped, which only happens at shutdown.
             if rx.changed().await.is_err() {
                 break;
@@ -1094,10 +1005,8 @@ async fn wake(
     };
     Ok(match mode {
         None => WriteAcceptance::Accepted, // undecided key-down; the resolved gesture follows
-        Some(Mode::PushToTalk) if voice_microphone_granted(&app).await => session.wake_tap().await,
-        Some(Mode::HandsFree) if voice_microphone_granted(&app).await => {
-            session.lock_handsfree().await
-        }
+        Some(Mode::PushToTalk) if voice_microphone_granted(&app).await => session.wake_tap(),
+        Some(Mode::HandsFree) if voice_microphone_granted(&app).await => session.lock_handsfree(),
         Some(_) => WriteAcceptance::Rejected,
     })
 }
@@ -1108,7 +1017,7 @@ async fn send(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance
     let Some(session) = slot.get("send") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    Ok(session.wake_tap().await)
+    Ok(session.wake_tap())
 }
 
 /// Abort whatever is in flight.
@@ -1142,7 +1051,7 @@ async fn lock_handsfree(
     if !voice_microphone_granted(&app).await {
         return Ok(WriteAcceptance::Rejected);
     }
-    Ok(session.lock_handsfree().await)
+    Ok(session.lock_handsfree())
 }
 
 /// Tear the whole session down and park at warm idle.
@@ -1224,14 +1133,12 @@ async fn bind_voice_conversation(
     // a voice of the separate OpenAI dictation endpoint, which the API resolves itself, so it must
     // never be sent here: Gemini cannot speak it. EXEC_REALTIME_MODEL is the dictation model.
     let preferences = voice_settings.get();
-    Ok(bridge
-        .bind_conversation(
-            conversation_id,
-            non_empty_env("EXEC_REALTIME_MODEL"),
-            preferences.voice,
-            preferences.spoken_replies,
-        )
-        .await)
+    Ok(bridge.bind_conversation(
+        conversation_id,
+        non_empty_env("EXEC_REALTIME_MODEL"),
+        preferences.voice,
+        preferences.spoken_replies,
+    ))
 }
 
 fn non_empty_env(key: &str) -> Option<String> {

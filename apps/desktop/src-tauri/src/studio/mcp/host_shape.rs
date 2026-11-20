@@ -73,8 +73,16 @@ pub(in crate::studio::mcp) fn shape(plan: &Plan, value: Value) -> Result<ToolOut
             if png.len() > 640 * 1024 || decoded > 480 * 1024 {
                 return Err(host_errors::too_large());
             }
+            let mut meta = json!({"width": value.get("width"), "height": value.get("height")});
+            if let Some(revision) = value
+                .get("revision")
+                .and_then(Value::as_str)
+                .filter(|revision| (1..=128).contains(&revision.len()))
+            {
+                meta["revision"] = json!(revision);
+            }
             ToolOutput {
-                value: json!({"width": value.get("width"), "height": value.get("height")}),
+                value: meta,
                 image: Some(ToolImage {
                     mime_type: "image/png".into(),
                     data: png.to_owned(),

@@ -9,6 +9,7 @@
 
 mod app;
 mod authority;
+mod canvas_extension_scope;
 mod canvas_grants;
 mod canvas_grants_authority;
 mod composed_authority;

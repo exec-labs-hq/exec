@@ -42,7 +42,8 @@ export function createProjectDoc(init: ProjectInit): ProjectDoc {
   const project = projectDocFrom(new Y.Doc())
   project.doc.transact(() => {
     for (const [key, value] of Object.entries({
-      schema: 1, id: init.id, title: init.title, createdAt, updatedAt: createdAt
+      schema: 1,
+      id: init.id, title: init.title, createdAt, updatedAt: createdAt
     })) project.meta.set(key, value)
     project.settings.set('models', { image: init.imageModel ?? 'openrouter:google/gemini-3-pro-image' })
     project.settings.set('params', { image: { resolution: '2K', aspect_ratio: '1:1' } })

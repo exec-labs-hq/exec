@@ -46,7 +46,8 @@ export function serializeProject(project: ProjectDoc, old: Manifest | undefined,
     const file = conflicts.has(id) && prior ? prior.file : pageFilename(index, id, page.name, old, occupied);
     return { id, name: page.name, file };
   });
-  const manifest = { schema: 1, id: project.meta.get('id'), title: project.meta.get('title'),
+  const manifest = { schema: project.meta.get('schema'),
+    id: project.meta.get('id'), title: project.meta.get('title'),
     createdAt: project.meta.get('createdAt'), engine: 'exec-studio@1', root, pages,
     variables: { collections: sortedRecords(project.collections), variables: sortedRecords(project.variables) },
     settings: project.settings.toJSON(), media: [...project.media.values()].map((value) => value.toJSON())

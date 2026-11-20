@@ -731,6 +731,7 @@
         "organization_update",
         "organization_usage_get",
         "personal_browser_pages",
+        "personal_resource_create_markdown",
         "personal_resource_list",
         "personal_resource_open",
         "personal_resource_save",
@@ -895,6 +896,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "27636a3bf227e60fd6edeeeb97c5becde9d69f803e14b0c8e7a15bbfb3d00dac",
-  "x-protocol-version": 660826683
+  "x-protocol-hash": "3c7b8b72a7cb4e0ee1e9ef4fef0906badf9fb2ed8beae1375d04467c03fe6c22",
+  "x-protocol-version": 1014729586
 }

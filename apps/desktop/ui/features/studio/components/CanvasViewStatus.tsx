@@ -6,9 +6,8 @@ import { CLOSING_COPY, SAVING_COPY } from '../runtime/workspace-draft.js';
 const ACTION_CLASS = 'rounded-sm px-3 py-2 type-caption text-foreground interactive-surface focus-visible:ring-1 focus-visible:ring-primary';
 
 /** S7 state presentation; full design chrome is assembled by S8. */
-export function CanvasViewStatus({ view, title, opening, failure, retry, refusal, onClose }: {
+export function CanvasViewStatus({ view, opening, failure, retry, refusal, onClose }: {
   view: StudioProjectView;
-  title: string;
   opening: boolean;
   failure: boolean;
   retry: () => void;
@@ -42,7 +41,7 @@ export function CanvasViewStatus({ view, title, opening, failure, retry, refusal
   }
   if (view.state === 'loading' || opening) {
     return <div className="pointer-events-none absolute inset-0 grid place-items-center">
-      <LoadingIndicator label={`Opening ${title}`} labelClassName="type-caption text-muted-foreground" />
+      <LoadingIndicator label="Loading canvas" visuallyHidden />
     </div>;
   }
   if (view.state === 'reconnecting') {

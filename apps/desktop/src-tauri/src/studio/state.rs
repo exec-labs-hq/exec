@@ -104,6 +104,8 @@ pub(crate) struct StudioState {
     pub(crate) exit_phase: AtomicU8,
     pub(crate) close_owner: AtomicU64,
     pub(crate) retirements: Arc<tokio::sync::Notify>,
+    pub(super) drawing_retirements:
+        tokio::sync::mpsc::Sender<super::mcp::drawing_retirement::Retirement>,
 }
 
 impl StudioState {

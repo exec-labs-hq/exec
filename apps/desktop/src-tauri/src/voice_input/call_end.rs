@@ -102,7 +102,7 @@ impl Inner {
         }
     }
 
-    fn is_snoozed(&self) -> bool {
+    pub(super) fn is_snoozed(&self) -> bool {
         self.snoozed_until
             .is_some_and(|until| Instant::now() < until)
     }

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 421,
-  "core_command_count": 255,
-  "shell_command_count": 166,
+  "command_count": 423,
+  "core_command_count": 256,
+  "shell_command_count": 167,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -414,6 +414,12 @@
     },
     {
       "name": "browser_snapshot",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
+      "name": "browser_task_create",
       "scope": "shell",
       "lane": "shell",
       "area": "browser"
@@ -1734,6 +1740,12 @@
     },
     {
       "name": "personal_browser_pages",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_create_markdown",
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"

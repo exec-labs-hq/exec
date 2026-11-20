@@ -70,6 +70,13 @@ export function useWorkspaceTabContentRenderer({
       <TurnArtifactsProvider value={turnArtifacts}>
       <WorkspaceTabContentAdapter
         onCompose={(text) => {
+          if (tab.kind === 'canvas' && tab.readOnly) return;
+          if (tab.kind === 'canvas' && conversation.canvasPromptEnabled) {
+            conversation.pinCanvas(tab.id);
+            conversation.postComposerDraftRequest({ targetTabId: tab.id, text });
+            conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+            return;
+          }
           conversation.promptDestination?.onSelectConversation();
           conversation.activateWorkspaceTab(tab.id);
           // Artifact tabs never own the composer, so their draft belongs to the current prompt target.

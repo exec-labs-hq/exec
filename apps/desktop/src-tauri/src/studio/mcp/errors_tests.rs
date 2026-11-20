@@ -24,6 +24,14 @@ fn busy_failure() -> CallFailure {
     }
 }
 
+#[test]
+fn stale_drawing_revision_returns_a_distinct_conflict() {
+    let message = crate::studio::host::errors::response(&json!({"code":"stale_revision"}));
+    let published = tool(&message);
+    assert_eq!(published.code, ErrorCode::Conflict);
+    assert!(published.message.contains("read_drawing"));
+}
+
 #[tokio::test]
 async fn busy_details_publish_only_after_a_successful_authority_recheck() {
     let calls = AtomicUsize::new(0);

@@ -8,6 +8,8 @@ test('a payload round-trips the tab identity and account, and never carries wind
   const raw = encodePopoutPayload({ ...tab, detached: true }, 'user_1');
   expect(raw).not.toContain('detached');
   expect(parsePopoutPayload(raw)).toEqual({ accountKey: 'user_1', tab });
+  const legacy = JSON.stringify({ accountKey: 'user_1', tab: { ...tab, presentation: 'sketch' } });
+  expect(parsePopoutPayload(legacy)).toEqual({ accountKey: 'user_1', tab });
 });
 
 test('anything but a complete payload is rejected', () => {

@@ -5,10 +5,11 @@ const READS = new Set([
   'project.close', 'sync.stateVector', 'viewport.report', 'selection.report', 'selection.read',
   'files.changed', 'media.missing', 'clipboard.copy', 'screenshot', 'export.png', 'export.code',
   'export.fig', 'preview.render',
+  'drawing.retire',
 ]);
 
 /** The Host enforces the captured native grant even when an internal command bypasses UI controls. */
-export function requireSessionAccess(session: ProjectSession, operation: string): void {
-  if (session.readOnly && !READS.has(operation))
+export function requireSessionAccess(session: ProjectSession, operation: string, readDrawing = false): void {
+  if (session.readOnly && !READS.has(operation) && !(operation === 'tool.call' && readDrawing))
     throw new HostError('read_only', 'This canvas is read only.');
 }

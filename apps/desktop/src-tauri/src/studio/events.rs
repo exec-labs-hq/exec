@@ -7,6 +7,16 @@ use tokio::sync::mpsc;
 
 use super::state::StudioState;
 
+pub(super) const CATALOG_CHANGED: &str = "studio://catalog-changed";
+
+pub(super) fn catalog_change(thread_id: &str) -> Value {
+    json!({"threadId": thread_id})
+}
+
+pub(super) fn publish_catalog_change(app: &tauri::AppHandle, thread_id: &str) {
+    super::popout::emit_studio(app, CATALOG_CHANGED, catalog_change(thread_id));
+}
+
 pub(crate) type QueuedEvent = (u64, Value);
 pub(crate) fn start(state: Weak<StudioState>, mut queue: mpsc::Receiver<QueuedEvent>) {
     tauri::async_runtime::spawn(async move {

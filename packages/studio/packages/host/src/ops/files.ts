@@ -5,6 +5,7 @@ import type { ProjectSession } from "../session";
 import { validateDocument } from "../document-validation";
 import { HostError } from "../errors";
 import { conflictState } from "../admission";
+import { refreshSessionConnectors } from "./drawing/connectors";
 function copyMap<T>(target: Y.Map<T>, source: Y.Map<T>) {
   target.clear();
   for (const [key, value] of source)
@@ -23,6 +24,7 @@ async function loadFromDisk(session: ProjectSession) {
   try {
     if (
       loaded.project.meta.get("id") !== session.id ||
+      loaded.project.meta.get("schema") !== session.project.meta.get("schema") ||
       loaded.project.meta.get("root") !== session.project.meta.get("root")
     )
       throw new HostError("conflict", "Canvas file identity changed.");
@@ -50,8 +52,10 @@ async function loadFromDisk(session: ProjectSession) {
     session.fileHashes = loaded.fileHashes;
     session.conflicts = [];
     session.mergeConflicts = loaded.conflicts;
+    refreshSessionConnectors(session);
     session.autosave.dirty = false;
     session.autosave.paused = false;
+    if (loaded.legacyManifest && !session.readOnly) session.autosave.changed();
     const reloadedRevision = Math.max(
       session.docRevision,
       session.committedPreviewRevision + 1,

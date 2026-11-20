@@ -20,6 +20,7 @@ pub enum ErrorCode {
     NotAllowed,
     InvalidArguments,
     NotFound,
+    Conflict,
     /// The tool ran and reported a failure the agent can act on.
     ToolFailed,
     /// Anything else, including a code this build does not know.

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { StudioWorkspaceProvider } from '../../studio/public.js';
 import type { TaskResourcePanelController } from '../runtime/useTaskResourcePanel.js';
@@ -29,7 +30,8 @@ export function TaskResourceScope({ controller, accountId, conversationId, onMut
       lifetimeKey={JSON.stringify([accountKey, conversationId])}
       onTabChange={({ tabId, ...change }) => {
         const entry = controller.state.entries.find((item) => item.tab?.id === tabId);
-        if (entry) controller.patchTab(entry.key, (tab) => ({ ...tab, ...change }) as typeof tab);
+        if (entry) controller.patchTab(entry.key, (tab) =>
+          updateCanvasTab({ tabs: [tab], activeId: tab.id }, tabId, change).tabs[0] ?? tab);
         onMutate?.();
       }}
     >

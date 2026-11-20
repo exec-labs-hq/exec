@@ -3,7 +3,7 @@ import type { CanvasChromeProps } from "../../model/chrome.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
 import { ChromeButton } from "./ChromeButton.js";
 import { CHROME_BAR } from "./chrome-bar.js";
-export function CanvasZoom({ view }: Pick<CanvasChromeProps, "view">) {
+export function CanvasZoom({ view, compact = false }: Pick<CanvasChromeProps, "view"> & { compact?: boolean }) {
   const { editor } = view;
   useEditorRevision(editor, { viewport: true });
   const [open, setOpen] = useState(false);
@@ -18,7 +18,7 @@ export function CanvasZoom({ view }: Pick<CanvasChromeProps, "view">) {
     ),
   ] as const;
   return (
-    <div className={`relative ${CHROME_BAR}`}>
+    <div className={compact ? "relative" : `relative ${CHROME_BAR}`}>
       <ChromeButton
         size="barText"
         tooltip="Zoom"
@@ -32,7 +32,7 @@ export function CanvasZoom({ view }: Pick<CanvasChromeProps, "view">) {
         <div
           role="group"
           aria-label="Zoom options"
-          className="absolute bottom-full right-0 mb-2 w-44 rounded-card border border-border bg-floating-panel p-1 shadow-floating"
+          className={`absolute right-0 z-10 w-44 rounded-card border border-border bg-floating-panel p-1 shadow-floating ${compact ? "top-full mt-2" : "bottom-full mb-2"}`}
         >
           {actions.map(([label, run, tip]) => (
             <ChromeButton
