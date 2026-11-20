@@ -5,6 +5,7 @@ use serde_json::json;
 use tauri::ipc::InvokeBody;
 
 use super::derive::{decode_derive_status_args, MAX_DERIVE_STATUS_HASHES};
+use super::lease::decode_media_lease_args;
 use super::media::{classify_import_path, ImportKind, UNSUPPORTED_VIDEO_MESSAGE};
 
 const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -79,4 +80,28 @@ fn classify_import_path_splits_images_supported_av_and_unsupported_video() {
         UNSUPPORTED_VIDEO_MESSAGE,
         "Exec can't read this video format. Convert it to MP4 or MOV and add it again."
     );
+}
+
+#[test]
+fn media_lease_args_validate_strictly_and_deny_unknown_fields() {
+    let ok = decode_media_lease_args(&InvokeBody::Json(json!({
+        "project_id": PROJECT,
+        "hash": HASH
+    })))
+    .expect("valid studio_media_lease args must decode");
+    assert_eq!(ok.project_id, PROJECT);
+    assert_eq!(ok.hash, HASH);
+
+    for invalid in [
+        json!({ "project_id": PROJECT, "hash": HASH, "extra": 1 }),
+        json!({ "project_id": "bad_project", "hash": HASH }),
+        json!({ "project_id": PROJECT, "hash": "NOT_LOWER_SHA1" }),
+        json!({ "project_id": PROJECT }),
+    ] {
+        assert!(
+            decode_media_lease_args(&InvokeBody::Json(invalid.clone())).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(decode_media_lease_args(&InvokeBody::Raw(vec![1, 2, 3])).is_err());
 }

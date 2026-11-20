@@ -95,6 +95,8 @@ pub(crate) struct StudioState {
     pub(crate) blobs: Arc<super::blobs::BlobExchange>,
     pub(crate) fonts: Arc<super::fonts::FontCatalog>,
     pub(crate) media: Arc<super::media_registry::MediaRegistry>,
+    pub(crate) media_leases: Arc<super::media_lease::MediaLeaseTable>,
+    pub(crate) av_workers: Arc<super::media_scheme::AvWorkerPool>,
     pub(crate) derive: Arc<super::video::derive::LazyDeriveWorker>,
     pub(crate) app_data_dir: PathBuf,
     pub(crate) generations: Arc<super::generation::GenerationRegistry>,
@@ -186,7 +188,9 @@ impl StudioState {
     /// identity. A project that is not registered is already released; one still in use is `busy`.
     pub(crate) fn release_idle(&self, id: &str) -> Result<(), ServiceError> {
         let mut projects = self.projects.lock().map_err(|_| errors::unavailable())?;
-        project_admission::release_idle(&mut projects, id)
+        project_admission::release_idle(&mut projects, id)?;
+        self.revoke_project_leases(id);
+        Ok(())
     }
 
     pub(crate) fn admit(&self, project: Arc<Project>) -> Result<Arc<Project>, ServiceError> {

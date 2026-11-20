@@ -39,6 +39,7 @@ mod import_job;
 mod manifest;
 pub(crate) mod mcp;
 mod media_files;
+pub(crate) mod media_lease;
 mod media_registry;
 pub(crate) mod media_scheme;
 mod media_stream;

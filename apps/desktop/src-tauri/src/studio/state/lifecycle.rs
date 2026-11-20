@@ -78,6 +78,8 @@ impl StudioState {
                 blobs: super::super::blobs::BlobExchange::new(io.clone()),
                 fonts: FontCatalog::new(font_dir),
                 media: crate::studio::media_registry::MediaRegistry::new(),
+                media_leases: crate::studio::media_lease::MediaLeaseTable::new(),
+                av_workers: crate::studio::media_scheme::AvWorkerPool::new(),
                 derive,
                 app_data_dir,
                 generations: crate::studio::generation::GenerationRegistry::new(),
@@ -116,6 +118,7 @@ impl StudioState {
                 state.file_operations.fence();
                 state.drops.fence();
                 state.media.clear();
+                state.media_leases.revoke_all();
                 state.derive.shutdown();
                 // Native retirement is independent of old-host generation metadata.
                 crate::studio::popout::emit_studio(
@@ -176,6 +179,7 @@ impl StudioState {
                 owner.file_operations.fence();
                 owner.drops.fence();
                 owner.media.clear();
+                owner.media_leases.revoke_all();
                 owner.derive.shutdown();
                 owner.host.shutdown(Duration::from_millis(4_800)).await;
             };
@@ -183,5 +187,9 @@ impl StudioState {
             owner.exit_phase.store(2, Ordering::Release);
             owner.app.exit(code.unwrap_or(0));
         });
+    }
+
+    pub(crate) fn revoke_project_leases(&self, project_id: &str) {
+        self.media_leases.revoke_project(project_id);
     }
 }

@@ -2187,6 +2187,12 @@
       "area": "studio"
     },
     {
+      "name": "studio_media_lease",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_popout_open",
       "scope": "shell",
       "lane": "shell",

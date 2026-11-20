@@ -61,3 +61,9 @@ export {
   type StudioMediaDeriveEntry,
   type StudioMediaDeriveStatusResult,
 } from './media-derived.js';
+export {
+  studioMediaLease,
+  studioMediaLeasedSource,
+  type StudioMediaLease,
+  type StudioMediaLeasedTarget,
+} from './media-lease.js';

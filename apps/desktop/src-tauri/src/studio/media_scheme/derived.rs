@@ -31,13 +31,12 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
         });
     }
     let (hash, ext) = tail.split_once('.')?;
-    if !manifest::image_reference(hash, ext) {
-        return None;
-    }
+    let kind = manifest::media_reference(hash, ext)?;
     Some(SchemeTarget::Original {
         project: project.to_owned(),
         hash: hash.to_owned(),
         ext: ext.to_owned(),
+        kind,
     })
 }
 
@@ -46,6 +45,17 @@ pub(super) fn read_derived_response(
     hash: &str,
     file: &str,
     range: Option<&str>,
+) -> Result<Response<Vec<u8>>, StatusCode> {
+    read_derived_response_capped(project, hash, file, range, MAX_RESPONSE_BYTES, false)
+}
+
+pub(super) fn read_derived_response_capped(
+    project: &Project,
+    hash: &str,
+    file: &str,
+    range: Option<&str>,
+    max_response_bytes: usize,
+    strict_range: bool,
 ) -> Result<Response<Vec<u8>>, StatusCode> {
     let mime = allowed_derived_mime(file).ok_or(StatusCode::FORBIDDEN)?;
     if !manifest::sha1_hex(hash) {
@@ -66,14 +76,22 @@ pub(super) fn read_derived_response(
     )
     .map_err(|_| StatusCode::FORBIDDEN)?;
     let size = opened.len();
-    let requested = range.and_then(|value| ranges::parse_range(value, size));
-    let (start, end, partial) = match requested {
-        Some((start, end)) => (start, end, true),
+    let (start, end, partial) = match range {
+        Some(spec) => match ranges::parse_range_capped(spec, size, max_response_bytes) {
+            Some((start, end)) => (start, end, true),
+            None if strict_range => return Err(StatusCode::RANGE_NOT_SATISFIABLE),
+            None if size == 0 => (0, 0, false),
+            None => (
+                0,
+                size.saturating_sub(1).min(max_response_bytes as u64 - 1),
+                size > max_response_bytes as u64,
+            ),
+        },
         None if size == 0 => (0, 0, false),
         None => (
             0,
-            size.saturating_sub(1).min(MAX_RESPONSE_BYTES as u64 - 1),
-            size > MAX_RESPONSE_BYTES as u64,
+            size.saturating_sub(1).min(max_response_bytes as u64 - 1),
+            size > max_response_bytes as u64,
         ),
     };
     let bytes = if size == 0 {

@@ -487,6 +487,7 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `studio_run_undo` | `{project_id, run_id}` | `{undone}` |
 | `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}, fill_node_id?}` | `StudioFileOperationStart` (dialog/drop accept images up to 100 MiB, audio `m4a/mp3/wav/aac/aiff` up to 512 MiB, and video `mp4/mov/m4v` up to 8 GiB via streaming SHA-1 install and `exec-media probe`; unsupported video containers fail with `unsupported_video_format` and `"Exec can't read this video format. Convert it to MP4 or MOV and add it again."` creating nothing. Replace/fill remain image-only. The UI never passes paths.) |
 | `studio_media_derive_status` | `{project_id, hashes: string[<=64]}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{[hash]: {poster, sprite, peaks, proxy: "missing" \| "queued" \| "ready" \| "failed"}}` (read-only; never spawns the lazy derive worker while idle) |
+| `studio_media_lease` | `{project_id, hash}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{token, expiresInMs}` (authorizes once via `project_readable` and mints a 64-hex capability bound to `(webview_label, project_id, hash, local_epoch, project_generation)`, max 8 active leases evicting oldest idle, 60 s lazy idle expiry with zero timers, revoked on project close and account change) |
 | `studio_generate_image` | `{project_id, client_id, request}` | `{generationId, placeholders}` |
 | `studio_image_default` | `{}` | `{model: string \| null}`: this device's default image model for new canvases |
 | `studio_image_default_set` | `{model: string \| null}` | `{model}`: saves a model the catalog offers, or clears the choice with null; refused with `model_not_allowed` otherwise. A new canvas is created with it as its saved model; an existing canvas keeps its own |
@@ -889,10 +890,10 @@ metadata and coordinate validation.
 
 `exec-studio://<projectId>/<hash>.<ext>` and `exec-studio://<projectId>/derived/<hash>/<file>` served by `src-tauri/src/studio/media_scheme.rs`:
 - Console webview only; GET and OPTIONS only; `hash` must be 40 lowercase hex; project must be open; else 403.
-- Originals: `ext` in `png|jpg|jpeg|webp|gif`.
-- Derived assets (`exec-studio://<projectId>/derived/<hash>/<file>`): read-only, strict filename allow-list (`poster-v1.jpg`, `sprite-v1.jpg`, `sprite-v1.json`, `peaks-v1.bin`, `peaks-v1.png`, `proxy-v1.mp4`), returns 404 when not yet generated, and never serves `.part` or `.failed` files.
-- Range requests, 8 MiB max per response (copy `doc/protocol.rs`).
-- CSP: `img-src` and `connect-src` gain `exec-studio:`.
+- Originals: images (`png|jpg|jpeg|webp|gif`) keep the unleased path and 8 MiB response cap; audio (`m4a|mp3|wav|aac|aiff`) and video (`mp4|mov|m4v`) require a valid `studio_media_lease` token via `?lease=<token>` or `x-studio-lease` header.
+- Derived assets (`exec-studio://<projectId>/derived/<hash>/<file>`): read-only, strict filename allow-list (`poster-v1.jpg`, `sprite-v1.jpg`, `sprite-v1.json`, `peaks-v1.bin`, `peaks-v1.png`, `proxy-v1.mp4`), returns 404 when not yet generated, and never serves `.part` or `.failed` files. `proxy-v1.mp4` uses the leased A/V fast path (`?lease=<token>` or `x-studio-lease`).
+- Range requests: images and non-video derived files cap at 8 MiB per response (`state.media.workers`, 8 permits). Audio and video (`Original` A/V and `proxy-v1.mp4`) use the leased fast path: atomic lease/epoch/generation verification with zero daemon round trips per range read, 2 MiB max per `206 Partial Content` response, and a dedicated 4-permit worker semaphore with a bounded 32-waiter queue (2 s timeout, returning 503 only on queue overflow or timeout).
+- CSP: `img-src`, `media-src` and `connect-src` gain `exec-studio:`.
 
 The existing scheme guards expose two private owning-test seams:
 `request_reference(label:&str,request:&Request<Vec<u8>>)` returns

@@ -1,7 +1,12 @@
 //! Console-only, asynchronous media reads with bounded workers and capabilities.
 mod cors;
 mod derived;
+pub(crate) mod fast_path;
+#[cfg(test)]
+mod playback_mix_228;
 mod ranges;
+
+pub(crate) use fast_path::AvWorkerPool;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
@@ -15,6 +20,7 @@ use super::{
     authority,
     deadline::Deadline,
     host::errors,
+    manifest,
     state::{Project, StudioState},
 };
 
@@ -28,6 +34,7 @@ pub(super) enum SchemeTarget {
         project: String,
         hash: String,
         ext: String,
+        kind: manifest::MediaKind,
     },
     Derived {
         project: String,
@@ -42,6 +49,12 @@ impl SchemeTarget {
             Self::Original { project, .. } | Self::Derived { project, .. } => project,
         }
     }
+
+    fn hash(&self) -> &str {
+        match self {
+            Self::Original { hash, .. } | Self::Derived { hash, .. } => hash,
+        }
+    }
 }
 
 pub(crate) fn handle(
@@ -52,7 +65,8 @@ pub(crate) fn handle(
     let reply = Arc::new(Mutex::new(Some(responder)));
     let protected = reply.clone();
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        if !super::popout::is_studio_window(context.webview_label()) {
+        let label = context.webview_label();
+        if !super::popout::is_studio_window(label) {
             return respond(&reply, status(StatusCode::FORBIDDEN));
         }
         if request.method() == tauri::http::Method::OPTIONS {
@@ -68,10 +82,34 @@ pub(crate) fn handle(
         else {
             return respond_console(&reply, status(StatusCode::SERVICE_UNAVAILABLE));
         };
-        let target = match request_target(context.webview_label(), &request) {
+        let target = match request_target(label, &request) {
             Ok(target) => target,
             Err(code) => return respond_console(&reply, status(code)),
         };
+        if fast_path::is_av_target(&target) {
+            let Some(token) = (match fast_path::extract_lease_token(&request) {
+                Ok(token) => token,
+                Err(code) => return respond_console(&reply, status(code)),
+            }) else {
+                return respond_console(&reply, status(StatusCode::FORBIDDEN));
+            };
+            let range = range_header(&request);
+            let label = label.to_owned();
+            let reply = reply.clone();
+            tauri::async_runtime::spawn(async move {
+                let result = tauri::async_runtime::spawn(fast_path::serve_state_leased(
+                    state, label, target, range, token,
+                ))
+                .await;
+                let response = match result {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(code)) => status(code),
+                    Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
+                };
+                respond_console(&reply, response);
+            });
+            return;
+        }
         let Ok(permit) = state.media.workers.clone().try_acquire_owned() else {
             return respond_console(&reply, status(StatusCode::SERVICE_UNAVAILABLE));
         };
@@ -103,11 +141,7 @@ async fn serve(
     let (project, grant) = authority::project_readable(&state, &project_id, None, deadline)
         .await
         .map_err(|_| StatusCode::FORBIDDEN)?;
-    let range = request
-        .headers()
-        .get(header::RANGE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
+    let range = range_header(&request);
     let admitted = project.clone();
     let generation = project
         .generation
@@ -181,6 +215,14 @@ async fn serve(
     Ok(response)
 }
 
+fn range_header(request: &Request<Vec<u8>>) -> Option<String> {
+    request
+        .headers()
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
 fn request_target(label: &str, request: &Request<Vec<u8>>) -> Result<SchemeTarget, StatusCode> {
     if !super::popout::is_studio_window(label) {
         return Err(StatusCode::FORBIDDEN);
@@ -197,12 +239,17 @@ fn request_reference(
     request: &Request<Vec<u8>>,
 ) -> Result<(String, String, String), StatusCode> {
     match request_target(label, request)? {
-        SchemeTarget::Original { project, hash, ext } => Ok((project, hash, ext)),
-        SchemeTarget::Derived { .. } => Err(StatusCode::FORBIDDEN),
+        SchemeTarget::Original {
+            project,
+            hash,
+            ext,
+            kind: manifest::MediaKind::Image,
+        } => Ok((project, hash, ext)),
+        SchemeTarget::Original { .. } | SchemeTarget::Derived { .. } => Err(StatusCode::FORBIDDEN),
     }
 }
 
-fn require_current_project(
+pub(super) fn require_current_project(
     admitted: &Arc<Project>,
     generation: u64,
     current: Result<Arc<Project>, ServiceError>,
@@ -219,17 +266,12 @@ fn require_current_project(
     Ok(())
 }
 
-/// Every answer to the Console webview carries the CORS rules of contracts 8.6.2.
 fn respond_console(reply: &Responder, response: Response<Vec<u8>>) {
     respond(reply, cors::with_cors(response));
 }
 
 fn respond(reply: &Responder, response: Response<Vec<u8>>) {
-    if let Some(reply) = reply
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take()
-    {
+    if let Some(reply) = reply.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = catch_unwind(AssertUnwindSafe(|| reply.respond(response)));
     }
 }
@@ -243,3 +285,11 @@ fn status(code: StatusCode) -> Response<Vec<u8>> {
 #[cfg(test)]
 #[path = "media_scheme/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "media_scheme/replay_harness_test.rs"]
+mod replay_harness_test;
+
+#[cfg(test)]
+#[path = "media_scheme/lease_replay_tests.rs"]
+mod lease_replay_tests;
