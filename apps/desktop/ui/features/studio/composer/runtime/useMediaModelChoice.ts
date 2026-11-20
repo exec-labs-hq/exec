@@ -1,0 +1,191 @@
+import { useState } from 'react';
+import type { CanvasWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import {
+  studioGenerateAudio,
+  studioGenerationChips,
+  type StudioAudioRequest,
+} from '../../../../platform/tauri/studio/generation.js';
+import type {
+  AudioGenerationKind,
+  MediaCatalogKind,
+  StudioMediaCatalog,
+  StudioMediaModel,
+} from '../../../../platform/tauri/studio/media-models.js';
+import {
+  paramsForMediaModel,
+  readMediaSettings,
+  type ChipSetting,
+  type MediaParamValue,
+  type MediaSettings,
+  type PersonChipMap,
+} from '../model/media-settings.js';
+import { useCanvasComposerSession } from './useCanvasComposerSession.js';
+import { useMediaModelCatalog } from './useMediaModelCatalog.js';
+
+const NOTHING: MediaSettings = { model: null, params: {} };
+
+type KindChipsTable = Partial<Record<MediaCatalogKind, Record<string, ChipSetting | undefined>>>;
+
+export interface MediaComposerState {
+  audioCatalogs: Record<AudioGenerationKind, StudioMediaCatalog | null>;
+  selectedAudioModels: Record<AudioGenerationKind, string | null>;
+  savedAudio: Record<AudioGenerationKind, MediaSettings>;
+  imageChips: PersonChipMap;
+  audioChips: Record<AudioGenerationKind, PersonChipMap>;
+  enableAudioCatalogs: () => void;
+  setImageChip: (key: string, value: ChipSetting) => void;
+  pickAudioModel: (kind: AudioGenerationKind, ref: string) => void;
+  setAudioChip: (kind: AudioGenerationKind, key: string, value: ChipSetting) => void;
+  setAudioDefault: (kind: AudioGenerationKind, model: StudioMediaModel) => Promise<boolean>;
+  generateAudio: (request: StudioAudioRequest) => Promise<boolean>;
+}
+
+function summarizeChipPayload(chips: PersonChipMap): {
+  params: Record<string, MediaParamValue>;
+  setByPerson: string[];
+} {
+  const params: Record<string, MediaParamValue> = {};
+  const setByPerson: string[] = [];
+  for (const [key, value] of Object.entries(chips)) {
+    if (value !== undefined && value !== 'auto') {
+      params[key] = value;
+      setByPerson.push(key);
+    }
+  }
+  return { params, setByPerson };
+}
+
+export function useMediaModelChoice(tab: CanvasWorkspaceTab | null): MediaComposerState {
+  const { lifetimeKey, session, view } = useCanvasComposerSession(tab);
+  const [audioOpened, setAudioOpened] = useState(false);
+
+  const musicCat = useMediaModelCatalog('music', lifetimeKey, tab !== null && audioOpened);
+  const voiceCat = useMediaModelCatalog('voice', lifetimeKey, tab !== null && audioOpened);
+  const sfxCat = useMediaModelCatalog('sfx', lifetimeKey, tab !== null && audioOpened);
+
+  const [audioModelsByTab, setAudioModelsByTab] = useState<
+    Record<string, Partial<Record<AudioGenerationKind, string>>>
+  >({});
+  const [chipsByTab, setChipsByTab] = useState<Record<string, KindChipsTable>>({});
+
+  const tabKey = tab ? `${lifetimeKey}:${tab.id}` : '';
+  const tabAudioModels = (tabKey && audioModelsByTab[tabKey]) || {};
+  const tabChips = (tabKey && chipsByTab[tabKey]) || {};
+
+  const savedAudio: Record<AudioGenerationKind, MediaSettings> = view?.project
+    ? {
+        music: readMediaSettings(view.project, 'music'),
+        voice: readMediaSettings(view.project, 'voice'),
+        sfx: readMediaSettings(view.project, 'sfx'),
+      }
+    : { music: NOTHING, voice: NOTHING, sfx: NOTHING };
+
+  const syncChipsToHost = (
+    kind: MediaCatalogKind,
+    nextChips: PersonChipMap,
+    nextModel?: string | null,
+  ) => {
+    if (!tab || !view?.clientId) return;
+    const { params, setByPerson } = summarizeChipPayload(nextChips);
+    void studioGenerationChips({
+      project_id: tab.projectId,
+      client_id: view.clientId,
+      kind,
+      model: nextModel ?? null,
+      params,
+      set_by_person: setByPerson,
+    }).catch(() => {});
+  };
+
+  const updateChip = (kind: MediaCatalogKind, key: string, value: ChipSetting) => {
+    if (!tabKey) return;
+    const currentKind = tabChips[kind] ?? {};
+    const nextKind = { ...currentKind, [key]: value };
+    setChipsByTab((prev) => ({
+      ...prev,
+      [tabKey]: { ...prev[tabKey], [kind]: nextKind },
+    }));
+    const activeModel =
+      kind === 'music' || kind === 'voice' || kind === 'sfx'
+        ? (tabAudioModels[kind] ?? null)
+        : null;
+    syncChipsToHost(kind, nextKind, activeModel);
+  };
+
+  return {
+    audioCatalogs: {
+      music: musicCat.catalog,
+      voice: voiceCat.catalog,
+      sfx: sfxCat.catalog,
+    },
+    selectedAudioModels: {
+      music: tabAudioModels.music ?? null,
+      voice: tabAudioModels.voice ?? null,
+      sfx: tabAudioModels.sfx ?? null,
+    },
+    savedAudio,
+    imageChips: tabChips.image ?? {},
+    audioChips: {
+      music: tabChips.music ?? {},
+      voice: tabChips.voice ?? {},
+      sfx: tabChips.sfx ?? {},
+    },
+    enableAudioCatalogs: () => setAudioOpened(true),
+    setImageChip: (key, value) => updateChip('image', key, value),
+    pickAudioModel: (kind, ref) => {
+      if (!tabKey) return;
+      const catalog =
+        kind === 'music' ? musicCat.catalog : kind === 'voice' ? voiceCat.catalog : sfxCat.catalog;
+      const picked = catalog?.models.find((m) => m.ref === ref);
+      const curChips = tabChips[kind] ?? {};
+      const prunedChips: Record<string, ChipSetting | undefined> = {};
+      if (picked) {
+        const concreteOnly: Record<string, MediaParamValue | undefined> = {};
+        for (const [k, v] of Object.entries(curChips)) {
+          if (v === 'auto' && picked.params[k]) prunedChips[k] = 'auto';
+          else if (v !== undefined && v !== 'auto') concreteOnly[k] = v;
+        }
+        for (const [k, v] of Object.entries(paramsForMediaModel(concreteOnly, picked))) {
+          prunedChips[k] = v;
+        }
+      }
+      setAudioModelsByTab((prev) => ({
+        ...prev,
+        [tabKey]: { ...prev[tabKey], [kind]: ref },
+      }));
+      setChipsByTab((prev) => ({
+        ...prev,
+        [tabKey]: { ...prev[tabKey], [kind]: prunedChips },
+      }));
+      syncChipsToHost(kind, prunedChips, ref);
+    },
+    setAudioChip: (kind, key, value) => updateChip(kind, key, value),
+    setAudioDefault: async (kind, model) => {
+      if (!session) return false;
+      try {
+        const cleanParams = paramsForMediaModel(savedAudio[kind].params, model);
+        return await session.edit({
+          kind: 'media_settings',
+          mediaKind: kind,
+          model: model.ref,
+          params: cleanParams,
+        });
+      } catch {
+        return false;
+      }
+    },
+    generateAudio: async (request) => {
+      if (!tab || !view?.clientId) return false;
+      try {
+        await studioGenerateAudio({
+          project_id: tab.projectId,
+          client_id: view.clientId,
+          request,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}

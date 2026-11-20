@@ -1,11 +1,8 @@
 import * as v from "valibot";
 import {
   actor,
-  dimension,
   edit,
-  ext,
   finite,
-  generationRequest,
   hash,
   id,
   origin,
@@ -15,13 +12,14 @@ import {
 } from "./schema";
 import { HostError } from "./errors";
 import { fontSet } from "./font-schema";
+import { generationOps } from "./generation-schema";
 import { mediaRegisterArgs } from "./media-schema";
 import { timelineProtocolArgs } from "./ops/timeline";
 import { figBase64, syncBase64 } from "./protocol-base64";
 import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 const object = v.record(v.string(), v.unknown());
 const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
-const [projectId, clientId, runId, generationId] = [id, id, id, id];
+const [projectId, clientId, runId] = [id, id, id];
 const base = { projectId };
 const args = {
   "project.create": v.strictObject({
@@ -165,43 +163,7 @@ const args = {
     update: syncBase64,
     nodeIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(10000)),
   }),
-  "generation.begin": v.strictObject({
-    ...base,
-    generationId,
-    request: v.optional(generationRequest),
-    retryOf: v.optional(generationId),
-    actor,
-    clientId: v.optional(clientId),
-    runId: v.optional(runId),
-  }),
-  "generation.complete": v.strictObject({
-    ...base,
-    generationId,
-    outputs: v.pipe(
-      v.array(
-        v.strictObject({ hash, ext, width: dimension, height: dimension }),
-      ),
-      v.minLength(1),
-      v.maxLength(4),
-    ),
-    costUsd: v.optional(v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?$/))),
-    partial: v.optional(v.literal(true)),
-  }),
-  "generation.fail": v.strictObject({
-    ...base,
-    generationId,
-    code: text,
-    message: text,
-    costUsd: v.optional(v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?$/))),
-  }),
-  "generation.progress": v.strictObject({
-    ...base,
-    generationId,
-    done: v.pipe(finite, v.integer(), v.minValue(0), v.maxValue(4)),
-  }),
-  "generation.status": v.strictObject({ ...base, generationId }),
-  "generation.settings": v.strictObject(base),
-  "generation.retry_source": v.strictObject({ ...base, generationId }),
+  ...generationOps,
   "files.changed": v.strictObject({
     ...base,
     paths: v.pipe(v.array(text), v.maxLength(1000)),

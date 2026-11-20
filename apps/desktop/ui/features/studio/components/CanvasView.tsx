@@ -13,6 +13,8 @@ import { useCanvasViewport } from '../runtime/useCanvasViewport.js';
 import { usePresentationThemeOwner } from '../runtime/usePresentationThemeOwner.js';
 import { useGenerationOverlay } from '../runtime/useGenerationOverlay.js';
 import { useGenerationRetry } from '../runtime/useGenerationRetry.js';
+import { useNodeAudioVisibility } from '../runtime/useNodeAudio.js';
+import { AudioNodeOverlay } from './overlay/AudioNodeOverlay.js';
 import { GenerationRetryLayer } from './overlay/GenerationRetryLayer.js';
 import { useCanvasImport, type ImportRequest } from '../runtime/useCanvasImport.js';
 import { useCanvasClipboard } from '../runtime/useCanvasClipboard.js';
@@ -111,6 +113,7 @@ export function CanvasView(props: CanvasViewProps) {
   const generationRetry = useGenerationRetry({
     projectId: props.tab.projectId, clientId: view.clientId, isCurrent: () => latest.current.session?.isCurrent() ?? false,
   });
+  useNodeAudioVisibility(props.tab.projectId, props.isVisible !== false);
   const dockMounted = view.state === 'ready' && view.project !== null && timelineDock.open;
   const effectiveBottomInset = props.bottomInset + (dockMounted && timelineDock.mode === 'dock' ? timelineDock.dockHeight : 0);
   const retry = () => {
@@ -167,6 +170,9 @@ export function CanvasView(props: CanvasViewProps) {
     }} />}
     {session && view.editor && generation && <GenerationRetryLayer editor={view.editor} owner={generation} pane={pane}
       retry={generationRetry} canEdit={editable} />}
+    {props.isVisible !== false && session && view.editor && (
+      <AudioNodeOverlay editor={view.editor} projectId={props.tab.projectId} />
+    )}
     {view.state === 'ready' && <CanvasChrome // Only a ready pane has editable chrome; loading/failed stay CanvasViewStatus
       tab={props.tab} view={view} input={input} bottomInset={effectiveBottomInset}
       hidden={chromeHidden} showRulers={showRulers}

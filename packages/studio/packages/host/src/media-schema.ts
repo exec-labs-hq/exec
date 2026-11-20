@@ -78,16 +78,31 @@ export const mediaRegisterArgs = v.pipe(
   }, "Canvas media metadata is invalid."),
 );
 
-export const nodeMediaSchema = v.pipe(
+const pendingNodeMediaSchema = v.strictObject({
+  kind: v.picklist(["video", "audio"]),
+  pending: v.literal(true),
+  width: v.optional(mediaDimension),
+  height: v.optional(mediaDimension),
+});
+
+const readyNodeMediaSchema = v.pipe(
   v.strictObject({
     kind: v.picklist(["video", "audio"]),
     hash,
     ext: v.picklist([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]),
     durationMs: v.optional(nonNegInt),
+    trimOutMs: v.optional(nonNegInt),
+    fadeOutMs: v.optional(nonNegInt),
     fps: v.optional(positive),
     hasAudio: v.optional(v.boolean()),
     width: v.optional(mediaDimension),
     height: v.optional(mediaDimension),
+    pending: v.optional(v.literal(false)),
   }),
   v.check((value) => mediaKindForExt(value.ext) === value.kind),
 );
+
+export const nodeMediaSchema = v.union([
+  pendingNodeMediaSchema,
+  readyNodeMediaSchema,
+]);

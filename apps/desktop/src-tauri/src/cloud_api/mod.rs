@@ -85,3 +85,33 @@ where
     let gateway = scoped::ScopedGateway::new(app.clone(), expected_transition_epoch, gate, local);
     exec_domain::cloud_api::CloudGateway::send_bytes(&gateway, request).await
 }
+
+/// Streaming scoped send for `POST v1/media/audio`, writing directly to disk without whole-file RAM buffers.
+#[allow(clippy::result_large_err)]
+pub(crate) async fn send_scoped_gated_stream<G, GFut, L, W, C>(
+    app: &AppHandle,
+    expected_transition_epoch: u64,
+    gate: G,
+    local: L,
+    request: Request<'_>,
+    on_chunk: W,
+    check_chunk: C,
+) -> Result<exec_domain::cloud_api::StreamOutcome, exec_domain::cloud_api::StreamFailure>
+where
+    G: FnOnce() -> GFut + Send,
+    GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
+    L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
+    W: FnMut(&[u8]) -> Result<(), crate::reliability::ServiceError> + Send,
+    C: FnMut() -> Result<(), crate::reliability::ServiceError> + Send,
+{
+    scoped::send_fenced_stream(
+        app,
+        expected_transition_epoch,
+        gate,
+        local,
+        request,
+        on_chunk,
+        check_chunk,
+    )
+    .await
+}

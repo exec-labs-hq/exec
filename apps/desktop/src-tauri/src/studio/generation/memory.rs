@@ -10,6 +10,7 @@ use exec_domain::cloud_api::ImageProfile;
 use exec_domain::reliability::ServiceError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use super::job::JobKind;
 use crate::studio::deadline::Deadline;
 use crate::studio::host::errors;
 
@@ -39,6 +40,28 @@ pub(crate) fn reservation_units(count: u8, refs: usize) -> Result<u32, ServiceEr
         .ok_or_else(errors::too_large)
 }
 
+/// Audio reserves `3 * (32 MiB + 8 MiB) = 120 MiB` (`1920` 64-KiB units); image uses `reservation_units`.
+pub(crate) fn reservation_units_for_kind(
+    kind: JobKind,
+    count: u8,
+    refs: usize,
+) -> Result<u32, ServiceError> {
+    match kind {
+        JobKind::Image => reservation_units(count, refs),
+        JobKind::Audio => {
+            if count != 1 || refs > 3 {
+                return Err(errors::invalid());
+            }
+            let bytes = 3_u64 * (32 * MIB + 8 * MIB);
+            let units = bytes.div_ceil(UNIT_BYTES);
+            u32::try_from(units)
+                .ok()
+                .filter(|units| *units <= BUDGET_UNITS)
+                .ok_or_else(errors::too_large)
+        }
+    }
+}
+
 pub(crate) struct MemoryBudget {
     semaphore: Arc<Semaphore>,
 }
@@ -56,7 +79,16 @@ impl MemoryBudget {
         units: u32,
         deadline: Deadline,
     ) -> Result<OwnedSemaphorePermit, ServiceError> {
-        let wait = deadline.remaining(Duration::from_secs(150))?;
+        self.reserve_for_kind(units, deadline, JobKind::Image).await
+    }
+
+    pub(crate) async fn reserve_for_kind(
+        &self,
+        units: u32,
+        deadline: Deadline,
+        kind: JobKind,
+    ) -> Result<OwnedSemaphorePermit, ServiceError> {
+        let wait = deadline.remaining(kind.deadline())?;
         tokio::time::timeout(wait, self.semaphore.clone().acquire_many_owned(units))
             .await
             .map_err(|_| errors::timeout())?

@@ -11,12 +11,13 @@ const SAVE_FAILED = "Couldn't save the default. Try again.";
 const label = 'px-2 pb-0.5 pt-1.5 text-hint font-medium text-muted-foreground';
 
 /** Search, Recommended, All models and the per-canvas default; model names come only from the catalog. */
-export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
+export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault, embedded = false }: {
   state: ImageModelState;
   onPick: (ref: string) => void;
   onClose: () => void;
   /** Resolves true when the project default was saved. */
   onSetDefault: (model: StudioImageModel) => Promise<boolean>;
+  embedded?: boolean;
 }): React.JSX.Element {
   const { catalog, choice, saved } = state;
   const [query, setQuery] = useState('');
@@ -59,11 +60,15 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
   return (
     <div
       ref={dialog}
-      role="dialog"
+      role={embedded ? undefined : 'dialog'}
       tabIndex={-1}
-      aria-label="Generate model"
+      aria-label={embedded ? undefined : 'Generate model'}
       onKeyDown={onKeyDown}
-      className="absolute bottom-[calc(100%+6px)] left-0 z-40 flex max-h-[22rem] w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating outline-none"
+      className={
+        embedded
+          ? 'flex max-h-64 w-full flex-col overflow-hidden outline-none'
+          : 'absolute bottom-[calc(100%+6px)] left-0 z-40 flex max-h-[22rem] w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating outline-none'
+      }
     >
       {sections && <input
         autoFocus

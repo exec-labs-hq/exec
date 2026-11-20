@@ -7,7 +7,7 @@ export type StudioCanvasTool =
   | 'canvas_models' | 'canvas_generate_image' | 'canvas_generation_status'
   | 'canvas_tools' | 'canvas_tool_schema' | 'canvas_call' | 'canvas_apply'
   | 'canvas_media_probe' | 'canvas_media_frame'
-  | 'canvas_timeline_read' | 'canvas_timeline_edit';
+  | 'canvas_timeline_read' | 'canvas_timeline_edit' | 'canvas_generate_audio';
 
 export interface StudioRunActivityEvent {
   projectId: string;

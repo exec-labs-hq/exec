@@ -2,9 +2,12 @@ export type NodeMediaKind = 'video' | 'audio'
 
 export interface NodeMedia {
   kind: NodeMediaKind
-  hash: string
-  ext: string
+  hash?: string
+  ext?: string
+  pending?: boolean
   durationMs?: number
+  trimOutMs?: number
+  fadeOutMs?: number
   fps?: number
   hasAudio?: boolean
   width?: number

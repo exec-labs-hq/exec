@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 424,
+  "command_count": 429,
   "core_command_count": 255,
-  "shell_command_count": 169,
+  "shell_command_count": 174,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2177,7 +2177,19 @@
       "area": "studio"
     },
     {
+      "name": "studio_generate_audio",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_generate_image",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_generation_chips",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2207,6 +2219,18 @@
       "area": "studio"
     },
     {
+      "name": "studio_media_default",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_default_set",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_media_derive_status",
       "scope": "shell",
       "lane": "shell",
@@ -2220,6 +2244,12 @@
     },
     {
       "name": "studio_media_lease",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_models",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

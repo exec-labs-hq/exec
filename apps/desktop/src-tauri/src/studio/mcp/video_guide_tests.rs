@@ -146,11 +146,13 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
     assert!(files.iter().any(|f| f.path == "SKILL.md"));
     assert!(files.iter().any(|f| f.path == "timeline.md"));
     assert!(files.iter().any(|f| f.path == "broll.md"));
+    assert!(files.iter().any(|f| f.path == "music-voice.md"));
 
     let entry = skill_body("exec-video-guide").expect("SKILL.md body");
     assert!(entry.starts_with("---\nname: exec-video-guide\ndescription: "));
     assert!(entry.contains("timeline.md"));
     assert!(entry.contains("broll.md"));
+    assert!(entry.contains("music-voice.md"));
 
     let banned = [
         "\u{2014}",

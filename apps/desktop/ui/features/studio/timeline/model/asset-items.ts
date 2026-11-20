@@ -43,6 +43,7 @@ export function extractEditorNodeAsset(editor: Editor, project: ProjectDoc | nul
   if (!node) return null;
   const pos = typeof editor.graph.getAbsolutePosition === 'function' ? editor.graph.getAbsolutePosition(nodeId) : { x: node.x, y: node.y };
   if (node.media) {
+    if (node.media.pending || !node.media.hash || !node.media.ext) return null;
     const rec = project ? snapshotMediaRecord(node.media.hash, project.media.get(node.media.hash)) : undefined;
     const durationMs = node.media.durationMs ?? rec?.durationMs;
     return {
@@ -78,8 +79,8 @@ export function collectProjectAssets(project: ProjectDoc | null, editor?: Editor
     }
   } else if (project?.nodes) {
     for (const [nodeId, raw] of project.nodes.entries()) {
-      const media = raw?.get?.('media') as { hash?: string; ext?: string; kind?: ClipMediaKind; durationMs?: number } | undefined;
-      if (media?.hash && media.ext && media.kind) {
+      const media = raw?.get?.('media') as { hash?: string; ext?: string; kind?: ClipMediaKind; pending?: boolean; durationMs?: number } | undefined;
+      if (!media?.pending && media?.hash && media.ext && media.kind) {
         seenHashes.add(media.hash);
         out.push({ nodeId, hash: media.hash, ext: media.ext, mediaKind: media.kind, ...(media.durationMs ? { durationMs: media.durationMs } : {}), name: String(raw.get('name') ?? media.kind) });
       }

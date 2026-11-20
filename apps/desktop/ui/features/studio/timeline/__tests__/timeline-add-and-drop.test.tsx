@@ -12,6 +12,7 @@ import { useCanvasDrop } from '../../runtime/useCanvasDrop.js';
 import { useCanvasImport } from '../../runtime/useCanvasImport.js';
 import DockShell from '../components/DockShell.js';
 import { buildAddSelectionToTimelineOps } from '../model/add-to-timeline.js';
+import { extractEditorNodeAsset } from '../model/asset-items.js';
 import { planTimelineDropInsert } from '../model/drop-insert.js';
 import { TIMELINE_ASSET_MIME } from '../model/layout.js';
 import { clearTimelineDockMemory } from '../model/timeline-state.js';
@@ -89,8 +90,11 @@ describe('SL08 Adding media to timeline, tray/canvas drag-drop, and external fil
       topLeftImg.fills = [{ type: 'IMAGE', visible: true, opacity: 1, color: { r: 0, g: 0, b: 0, a: 1 }, imageHash: SL08_IMG_HASH, imageScaleMode: 'FILL' }];
       const bedAudio = editor.graph.createNode('RECTANGLE', pageId, { name: 'Music', x: 60, y: 500, width: 320, height: 96 });
       bedAudio.media = { kind: 'audio', hash: SL08_AUD_HASH, ext: 'mp3', width: 0, height: 0, durationMs: 6000 };
+      const pendingAudio = editor.graph.createNode('RECTANGLE', pageId, { name: 'Pending Audio', x: 400, y: 500, width: 320, height: 96 });
+      pendingAudio.media = { kind: 'audio', pending: true };
+      expect(extractEditorNodeAsset(editor, project, pendingAudio.id)).toBeNull();
 
-      editor.select([bottomRightVid.id, topRightImg.id, topLeftImg.id, bedAudio.id]);
+      editor.select([bottomRightVid.id, topRightImg.id, topLeftImg.id, bedAudio.id, pendingAudio.id]);
       const ops = buildAddSelectionToTimelineOps({
         editor,
         project,

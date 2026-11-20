@@ -25,14 +25,15 @@ fn test_authority(run: Option<&str>) -> Authority {
 }
 
 #[test]
-fn catalog_has_28_tools_and_video_descriptors_stay_within_24_kb() {
-    assert_eq!(TOOLS.len(), 28);
+fn catalog_has_29_tools_and_video_descriptors_stay_within_24_kb() {
+    assert_eq!(TOOLS.len(), 29);
     assert!(TOOLS.contains(&"canvas_timeline_read"));
     assert!(TOOLS.contains(&"canvas_timeline_edit"));
+    assert!(TOOLS.contains(&"canvas_generate_audio"));
     assert!(!TOOLS.contains(&"timeline_verify"));
 
     let catalog = descriptors();
-    assert_eq!(catalog.len(), 28);
+    assert_eq!(catalog.len(), 29);
     assert!(catalog.iter().all(|d| d.name != "timeline_verify"));
 
     let read = catalog

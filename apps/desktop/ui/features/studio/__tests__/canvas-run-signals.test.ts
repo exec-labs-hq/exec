@@ -113,14 +113,15 @@ describe('canvas run signals', () => {
     expect(s.snapshot(flags).phase).toBe('starting');
   });
 
-  it('admits run-activity for every tool in CANVAS_TOOLS including timeline, media, and discovery doors', () => {
+  it('admits run-activity for every tool in CANVAS_TOOLS including timeline, media, audio, and discovery doors', () => {
     const rustSource = readFileSync(
       resolve(__dirname, '../../../../src-tauri/crates/exec-mcp-protocol/src/canvas.rs'),
       'utf8',
     );
     const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
     const rustTools = [...block.matchAll(/"(canvas_[a-z_]+)"/gu)].map((m) => m[1]);
-    expect(rustTools).toHaveLength(28);
+    expect(rustTools).toHaveLength(29);
+    expect(rustTools).toContain('canvas_generate_audio');
 
     const expectedEffects: Record<string, StudioRunActivityEvent['effect']> = {
       canvas_selection: 'read',
@@ -132,6 +133,7 @@ describe('canvas run signals', () => {
       canvas_media_frame: 'write',
       canvas_timeline_read: 'read',
       canvas_timeline_edit: 'write',
+      canvas_generate_audio: 'external',
     };
 
     const s = fresh();
@@ -147,9 +149,10 @@ describe('canvas run signals', () => {
       expect(isRunActivity(event), `${tool} (${effect})`).toBe(true);
       expect(s.activity(event), `${tool} admitted`).toBe(true);
     }
+    expect(s.snapshot(flags).phase).toBe('generating');
 
     for (const tool of rustTools) {
-      const anyEffect = (['read', 'write', 'external'] as const).some((effect) =>
+      const accepted = (['read', 'write', 'external'] as const).filter((effect) =>
         isRunActivity({
           projectId: 'cp_1',
           runId: 'run-1',
@@ -159,7 +162,7 @@ describe('canvas run signals', () => {
           state: 'started',
         }),
       );
-      expect(anyEffect, `missing ${tool} in run-signal-validation.ts`).toBe(true);
+      expect(accepted, `${tool} should match exactly one effect`).toHaveLength(1);
     }
   });
 });

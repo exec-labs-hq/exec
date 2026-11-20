@@ -1,5 +1,23 @@
 import * as v from "valibot";
 import { MAX_MEDIA_DIMENSION, MAX_MEDIA_FILE_BYTES } from "./media-limits";
+import {
+  generationRequest,
+  imageParams,
+  mediaParams,
+  mediaSettingsKind,
+  type GenerationOutput,
+  type GenerationRequest,
+  type MediaSettingsKind,
+} from "./generation-schema";
+export {
+  generationRequest,
+  imageParams as params,
+  mediaParams,
+  mediaSettingsKind,
+  type GenerationOutput,
+  type GenerationRequest,
+  type MediaSettingsKind,
+};
 export const text = v.pipe(v.string(), v.minLength(1), v.maxLength(256));
 export const id = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
 export const actor = v.pipe(
@@ -41,24 +59,6 @@ export const origin = v.strictObject({
   runId: v.optional(id),
   label: text,
 });
-export const params = v.strictObject({
-  resolution: v.optional(text),
-  aspect_ratio: v.optional(text),
-  quality: v.optional(text),
-  seed: v.optional(v.pipe(finite, v.integer())),
-});
-export const generationRequest = v.strictObject({
-  prompt: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
-  count: v.optional(count, 1),
-  model: v.optional(text),
-  params: v.optional(params),
-  refs: v.optional(v.pipe(v.array(id), v.maxLength(4)), []),
-  mode: v.optional(v.picklist(["create", "edit"]), "create"),
-  target: v.optional(id),
-  near: v.optional(id),
-  group: v.optional(id),
-  at: v.optional(v.strictObject({ x: finite, y: finite })),
-});
 export const edit = v.variant("kind", [
   v.strictObject({ kind: v.literal("title"), title: text }),
   v.strictObject({ kind: v.literal("page_create"), name: text }),
@@ -68,6 +68,11 @@ export const edit = v.variant("kind", [
     kind: v.literal("page_order"),
     ids: v.pipe(v.array(id), v.minLength(1), v.maxLength(1000)),
   }),
-  v.strictObject({ kind: v.literal("image_settings"), model: text, params }),
+  v.strictObject({ kind: v.literal("image_settings"), model: text, params: imageParams }),
+  v.strictObject({
+    kind: v.literal("media_settings"),
+    mediaKind: mediaSettingsKind,
+    model: text,
+    params: mediaParams,
+  }),
 ]);
-export type GenerationRequest = v.InferOutput<typeof generationRequest>;

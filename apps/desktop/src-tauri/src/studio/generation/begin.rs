@@ -12,12 +12,13 @@ use serde_json::{json, Value};
 
 use super::effects::{Effects, LiveEffects};
 use super::fences::Fences;
-use super::job::{Capability, GenerationJob, Recheck, JOB_DEADLINE};
-use super::memory::reservation_units;
+use super::job::{Capability, GenerationJob, JobKind, Recheck};
+use super::memory::reservation_units_for_kind;
 use super::reads::{self, LiveReads};
 use super::registry::WorkHold;
 use super::request::{begin_args, host_request, retry_error};
 use super::runner::{self, Plan};
+use super::runner_audio::{self, AudioPlan};
 use crate::studio::{
     authority::Grant,
     deadline::Deadline,
@@ -34,9 +35,7 @@ pub(crate) struct BeginInput {
     pub(crate) grant: Grant,
     pub(crate) capability: Capability,
     pub(crate) start: Start,
-    /// Set only by the S9 retained trusted-call provider. Console passes None.
     pub(crate) recheck: Option<Recheck>,
-    /// The existing finite UI/MCP admission deadline for the memory wait, catalog and begin.
     pub(crate) deadline: Deadline,
 }
 
@@ -60,8 +59,6 @@ pub(crate) async fn begin_and_spawn(
     if grant.actor != format!("person:{user}") {
         return Err(errors::unavailable());
     }
-    // One 150-second deadline starts here and includes the memory and auth waits.
-    let job_deadline = Deadline(Instant::now() + JOB_DEADLINE);
     let slot = state.generations.admit(&user, &project)?;
     let host_lease = state.host.owned_lease();
     let live = LiveReads {
@@ -71,10 +68,16 @@ pub(crate) async fn begin_and_spawn(
     };
     // A fresh start validates its request; a retry reads and validates the failed record.
     let parsed = reads::source(&live, &start, deadline).await?;
+    let job_kind = parsed.wire.job_kind();
+    let job_deadline = Deadline(Instant::now() + job_kind.deadline());
     let count = parsed.count;
     let refs = parsed.wire.refs.clone().unwrap_or_default();
-    let units = reservation_units(count, refs.len())?;
-    let memory = state.generations.memory.reserve(units, deadline).await?;
+    let units = reservation_units_for_kind(job_kind, count, refs.len())?;
+    let memory = state
+        .generations
+        .memory
+        .reserve_for_kind(units, deadline, job_kind)
+        .await?;
     let hold = WorkHold::new(slot, memory);
     let connection = state
         .host
@@ -100,6 +103,7 @@ pub(crate) async fn begin_and_spawn(
         capability,
         hold,
         id: id.clone(),
+        kind: job_kind,
         deadline: job_deadline,
         _lease: host_lease,
         fences,
@@ -146,28 +150,47 @@ pub(crate) async fn begin_and_spawn(
             return Err(error);
         }
     };
-    let (placeholders, held) = match confirm(&reply, usize::from(count), refs.len()) {
-        Ok(confirmed) => confirmed,
-        Err(error) => {
-            tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-                crate::studio::mcp::work::current(),
-                runner::settle_unknown(job.clone(), error.clone()),
-            ));
-            return Err(error);
-        }
-    };
+    let (placeholders, held) =
+        match confirm_for_kind(job_kind, &reply, usize::from(count), refs.len()) {
+            Ok(confirmed) => confirmed,
+            Err(error) => {
+                let fut = runner::settle_unknown(job.clone(), error.clone());
+                tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+                    crate::studio::mcp::work::current(),
+                    fut,
+                ));
+                return Err(error);
+            }
+        };
     let filled = confirm_filled(&reply).unwrap_or_default();
-    let plan = Plan {
-        count: usize::from(count),
-        prompt: parsed.wire.prompt,
-        model: resolved.model,
-        params: resolved.params,
-        refs: held,
-    };
-    tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-        crate::studio::mcp::work::current(),
-        runner::run(job, plan),
-    ));
+    if job_kind == JobKind::Audio {
+        let req_len = requested_length_s(&parsed, &resolved);
+        let plan = AudioPlan {
+            kind: parsed.wire.media_kind().to_owned(),
+            prompt: (!parsed.wire.prompt.is_empty()).then_some(parsed.wire.prompt),
+            text: parsed.wire.text,
+            model: resolved.model,
+            params: resolved.params,
+            requested_length_s: req_len,
+            refs: held,
+        };
+        tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+            crate::studio::mcp::work::current(),
+            runner_audio::run(job, plan),
+        ));
+    } else {
+        let plan = Plan {
+            count: usize::from(count),
+            prompt: parsed.wire.prompt,
+            model: resolved.model,
+            params: resolved.params,
+            refs: held,
+        };
+        tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+            crate::studio::mcp::work::current(),
+            runner::run(job, plan),
+        ));
+    }
     Ok(json!({"generationId":id,"placeholders":placeholders,"filled":filled}))
 }
 
@@ -187,12 +210,23 @@ where
     host(begin, initial).await
 }
 
-/// Placeholder node ids and the stored reference (hash, extension) of each requested reference.
 type Confirmed = (Vec<String>, Vec<(String, String)>);
 
-/// The Host reply must carry exactly one placeholder per image and one stored reference
-/// (hash and extension) per requested reference.
-fn confirm(reply: &Value, count: usize, refs: usize) -> Result<Confirmed, ServiceError> {
+#[cfg(test)]
+pub(super) fn confirm_for_tests(
+    reply: &Value,
+    count: usize,
+    refs: usize,
+) -> Result<Confirmed, ServiceError> {
+    confirm_for_kind(JobKind::Image, reply, count, refs)
+}
+
+fn confirm_for_kind(
+    kind: JobKind,
+    reply: &Value,
+    count: usize,
+    refs: usize,
+) -> Result<Confirmed, ServiceError> {
     let ids = reply
         .get("placeholders")
         .and_then(Value::as_array)
@@ -219,7 +253,11 @@ fn confirm(reply: &Value, count: usize, refs: usize) -> Result<Confirmed, Servic
             .get("ext")
             .and_then(Value::as_str)
             .ok_or_else(errors::unavailable)?;
-        if !manifest::image_reference(hash, ext) {
+        let valid_ref = match kind {
+            JobKind::Image => manifest::image_reference(hash, ext),
+            JobKind::Audio => manifest::audio_reference(hash, ext),
+        };
+        if !valid_ref {
             return Err(errors::unavailable());
         }
         held.push((hash.to_owned(), ext.to_owned()));
@@ -241,13 +279,16 @@ fn confirm_filled(reply: &Value) -> Option<Vec<Value>> {
         .collect()
 }
 
-#[cfg(test)]
-pub(super) fn confirm_for_tests(
-    reply: &Value,
-    count: usize,
-    refs: usize,
-) -> Result<Confirmed, ServiceError> {
-    confirm(reply, count, refs)
+pub(super) fn requested_length_s(
+    _parsed: &super::request::Parsed,
+    resolved: &super::catalog::Resolved,
+) -> Option<u64> {
+    let val = resolved.params.get("length_s")?;
+    val.as_u64().filter(|v| *v >= 1).or_else(|| {
+        val.as_f64()
+            .filter(|v| v.is_finite() && *v >= 1.0)
+            .map(|v| v.round() as u64)
+    })
 }
 
 #[cfg(test)]

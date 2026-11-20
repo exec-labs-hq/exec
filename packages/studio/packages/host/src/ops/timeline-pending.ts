@@ -16,7 +16,7 @@ import type { ProjectSession } from "../session";
 export function settlePendingTimelineClips(
   session: ProjectSession,
   generationId: string,
-  output: { hash: string; ext: string; width: number; height: number } | undefined,
+  output: { hash: string; ext: string; width?: number; height?: number } | undefined,
   nodeId?: string,
 ): void {
   if (!output || !hasTimeline(session.project.doc)) return;
@@ -42,8 +42,8 @@ export function settlePendingTimelineClips(
         hash: output.hash,
         ext: output.ext,
         ...(durationMs !== undefined ? { durationMs } : {}),
-        ...(output.width > 0 ? { w: output.width } : {}),
-        ...(output.height > 0 ? { h: output.height } : {}),
+        ...(output.width && output.width > 0 ? { w: output.width } : {}),
+        ...(output.height && output.height > 0 ? { h: output.height } : {}),
         ...(hasAudio !== undefined ? { hasAudio } : {}),
         ...(nodeId ? { node: nodeId } : {}),
       };

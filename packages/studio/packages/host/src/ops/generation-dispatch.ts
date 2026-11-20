@@ -7,9 +7,13 @@ import {
   failGeneration,
 } from "./generation";
 import { beginRetry, retrySource } from "./generation-retry";
-import { generationSettings } from "./generation-settings";
+import {
+  generationSettings,
+  setGenerationChips,
+} from "./generation-settings";
 import { generationStatus, progressGeneration } from "./generation-state";
 import { failPendingTimelineClips, settlePendingTimelineClips } from "./timeline";
+import type { MediaSettingsKind } from "../schema";
 
 /**
  * The generation.* operation branch moved out of runtime.ts (297 lines) unchanged,
@@ -78,6 +82,7 @@ export function dispatchGeneration(
       args.code as string,
       args.message as string,
       args.costUsd as string | undefined,
+      args.jobId as string | undefined,
     );
     failPendingTimelineClips(session, args.generationId as string);
     return failed;
@@ -92,7 +97,19 @@ export function dispatchGeneration(
     const { request, total } = retrySource(session, args.generationId as string);
     return { request, total };
   }
-  if (op === "generation.settings") return generationSettings(session);
+  if (op === "generation.settings")
+    return generationSettings(
+      session,
+      (args.kind as MediaSettingsKind | undefined) ?? "image",
+    );
+  if (op === "generation.chips")
+    return setGenerationChips(session, {
+      clientId: args.clientId as string,
+      kind: args.kind as MediaSettingsKind,
+      model: args.model as string | null | undefined,
+      params: args.params as Record<string, unknown> | undefined,
+      setByPerson: args.setByPerson as string[] | undefined,
+    });
   if (op === "generation.status")
     return generationStatus(session, args.generationId as string);
   throw new HostError("invalid_arguments", "Unknown canvas operation.");

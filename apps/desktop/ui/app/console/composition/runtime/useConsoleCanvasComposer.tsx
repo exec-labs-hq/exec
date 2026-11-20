@@ -4,7 +4,13 @@ import type {
   ComposerContextItem, ComposerMentionSource, ComposerSelectorAccessory,
 } from '../../../../features/conversations/composer/context/public.js';
 import {
-  CANVAS_CONTEXT_ID, CanvasGenerateModelPill, canvasChatContext, useCanvasComposerContext, useImageModelChoice, useLayerMentionSource,
+  CANVAS_CONTEXT_ID,
+  CanvasGenerateModelPill,
+  canvasChatContext,
+  useCanvasComposerContext,
+  useImageModelChoice,
+  useLayerMentionSource,
+  useMediaModelChoice,
 } from '../../../../features/studio/public.js';
 import { useConsoleCanvasIntent } from './useConsoleCanvasIntent.js';
 
@@ -44,6 +50,7 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
 }): ConsoleCanvasComposer {
   const chips = useCanvasComposerContext(promptCanvas);
   const image = useImageModelChoice(promptCanvas);
+  const media = useMediaModelChoice(promptCanvas);
   const mentionSource = useLayerMentionSource(promptCanvas, chips);
   const focusPrompt = useConsoleCanvasIntent({
     promptCanvasId: promptCanvas?.id ?? null, setExplicit: chips.setExplicit, pinCanvas, requestFocus, postDraft,
@@ -59,9 +66,38 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
   }
   const captured = chips.snapshot;
   const label = image.catalog.catalog?.models.find((model) => model.ref === image.choice.ref)?.name;
+  const chipSummaryFor = (chipMap: Readonly<Record<string, string | number | boolean | undefined>>) => {
+    const setChips: Record<string, string | number | boolean> = {};
+    const autoKeys: string[] = [];
+    for (const [k, v] of Object.entries(chipMap)) {
+      if (v === 'auto') autoKeys.push(k);
+      else if (v !== undefined) setChips[k] = v;
+    }
+    return { setChips, autoKeys };
+  };
+  const audioModels = {
+    music: {
+      ref: media.selectedAudioModels.music ?? media.savedAudio.music.model ?? media.audioCatalogs.music?.defaultRef ?? null,
+      ...chipSummaryFor(media.audioChips.music),
+    },
+    voice: {
+      ref: media.selectedAudioModels.voice ?? media.savedAudio.voice.model ?? media.audioCatalogs.voice?.defaultRef ?? null,
+      ...chipSummaryFor(media.audioChips.voice),
+    },
+    sfx: {
+      ref: media.selectedAudioModels.sfx ?? media.savedAudio.sfx.model ?? media.audioCatalogs.sfx?.defaultRef ?? null,
+      ...chipSummaryFor(media.audioChips.sfx),
+    },
+  };
   const canvasChip = canvasChatContext({
-    title: promptCanvas.title, projectId: promptCanvas.projectId, draft: promptCanvas.draft === true, snapshot: captured,
-    generateModel: image.choice.ref, ...(label ? { generateModelLabel: label } : {}),
+    title: promptCanvas.title,
+    projectId: promptCanvas.projectId,
+    draft: promptCanvas.draft === true,
+    snapshot: captured,
+    generateModel: image.choice.ref,
+    ...(label ? { generateModelLabel: label } : {}),
+    imageChips: chipSummaryFor(media.imageChips),
+    audioModels,
   });
   return {
     canvasContextTabId: promptCanvas.id,
@@ -75,7 +111,7 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
       onContextConsumed();
       if (captured) chips.consume(captured);
     },
-    selectorAccessory: (context) => createElement(CanvasGenerateModelPill, { context, state: image }),
+    selectorAccessory: (context) => createElement(CanvasGenerateModelPill, { context, state: image, mediaState: media }),
     mentionSource,
     focusPrompt,
     saveBeforeSend,

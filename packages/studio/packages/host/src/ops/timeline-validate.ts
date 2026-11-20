@@ -96,6 +96,13 @@ export function resolveNodeMediaSource(
     return { ok: false, code: "not_found", message: `Canvas node "${nodeId}" was not found.` };
   }
   if (node.media) {
+    if (node.media.pending || !node.media.hash || !node.media.ext) {
+      return {
+        ok: false,
+        code: "invalid_op",
+        message: `Canvas node "${nodeId}" is still generating media.`,
+      };
+    }
     const record = session.project.media.get(node.media.hash);
     if (!record) {
       return { ok: false, code: "not_found", message: `Media "${node.media.hash}" is not registered.` };

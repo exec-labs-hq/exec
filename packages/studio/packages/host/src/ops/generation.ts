@@ -2,11 +2,15 @@ import * as Y from "yjs";
 import { fitEnclosingGroups } from "@exec-studio/scene-graph";
 import { createOrigin, type Origin } from "@exec-studio/sync";
 import { imageFill } from "./media";
-import type { GenerationRequest } from "../schema";
+import type { GenerationOutput, GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { NEW_GROUP, planPlacement } from "./placement";
 import { captureNodes, trackNodes } from "../run-changes";
+import {
+  audioPlaceholderFill,
+  completeAudioPlaceholder,
+} from "./generation-audio";
 import { generationChanged, plugin } from "./generation-state";
 import { assertCapacity, newRecord, resolveRefs } from "./generation-record";
 function recordOrigin(record: Y.Map<unknown>): Origin {
@@ -66,6 +70,7 @@ export function beginGeneration(
         filled.push({ id: existing.id, name: existing.name, type: existing.type });
         continue;
       }
+      const isAudio = (request.kind ?? "image") !== "image";
       const node = graph.createNode(
         "RECTANGLE",
         item.parentId === NEW_GROUP ? (createdGroup as string) : item.parentId,
@@ -75,7 +80,8 @@ export function beginGeneration(
           height: item.height,
           x: item.x,
           y: item.y,
-          fills: [],
+          fills: isAudio ? [audioPlaceholderFill()] : [],
+          ...(isAudio ? { media: { kind: "audio", pending: true } } : {}),
           pluginData: plugin(generationId, "pending"),
         },
       );
@@ -104,7 +110,7 @@ export function beginGeneration(
 export function completeGeneration(
   session: ProjectSession,
   id: string,
-  outputs: { hash: string; ext: string; width: number; height: number }[],
+  outputs: GenerationOutput[],
   costUsd?: string,
   partial?: true,
 ) {
@@ -131,6 +137,11 @@ export function completeGeneration(
     for (const [index, output] of outputs.entries()) {
       const node = session.editor.graph.getNode(placeholders[index]);
       if (!node) continue;
+      if (output.kind === "audio") {
+        completeAudioPlaceholder(session, id, node, output);
+        nodeIds.push(node.id);
+        continue;
+      }
       // A fill target keeps its paints and children. Fills paint in array order, so the image
       // is appended to land on top of them, as a newly added fill does in the inspector.
       const fillTarget = placement.mode === "fill" && placement.target === node.id;
@@ -186,6 +197,7 @@ export function failGeneration(
   code: string,
   message: string,
   costUsd?: string,
+  jobId?: string,
 ) {
   const record = session.project.generations.get(id);
   if (!record)
@@ -198,9 +210,11 @@ export function failGeneration(
   session.binding.transact(recordOrigin(record), () => {
     record.set("state", "failed");
     record.set("error", { code, message });
-    // Known provider cost survives a later local failure; never replace a recorded value.
+    // Known provider cost and gateway job survival across local failure; never overwrite.
     if (costUsd !== undefined && !record.has("costUsd"))
       record.set("costUsd", costUsd);
+    if (jobId !== undefined && !record.has("jobId"))
+      record.set("jobId", jobId);
     for (const nodeId of (record.get("placement") as { placeholders: string[] })
       .placeholders) {
       const node = session.editor.graph.getNode(nodeId);

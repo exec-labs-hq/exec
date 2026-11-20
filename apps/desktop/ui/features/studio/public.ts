@@ -21,6 +21,8 @@ export type { CanvasComposerContext } from './composer/runtime/useCanvasComposer
 export type { CanvasComposerSnapshot } from './composer/model/composer-chip.js';
 export { useImageModelChoice } from './composer/runtime/useImageModelChoice.js';
 export type { ImageModelState } from './composer/runtime/useImageModelChoice.js';
+export { useMediaModelChoice } from './composer/runtime/useMediaModelChoice.js';
+export type { MediaComposerState } from './composer/runtime/useMediaModelChoice.js';
 export { useCanvasPromptIntent } from './composer/runtime/useCanvasPromptIntent.js';
 export type { CanvasPromptIntentPorts, CanvasPromptIntentResult } from './composer/runtime/useCanvasPromptIntent.js';
 export { useLayerMentionSource } from './composer/runtime/useLayerMentionSource.js';

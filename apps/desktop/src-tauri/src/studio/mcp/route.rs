@@ -36,7 +36,10 @@ pub(super) enum Kind {
 pub(super) fn kind(tool: &str) -> Option<Kind> {
     Some(match tool {
         "canvas_list" | "canvas_open" => Kind::Native,
-        "canvas_models" | "canvas_generate_image" | "canvas_generation_status" => Kind::Generation,
+        "canvas_models"
+        | "canvas_generate_image"
+        | "canvas_generate_audio"
+        | "canvas_generation_status" => Kind::Generation,
         "canvas_media_probe" | "canvas_media_frame" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,

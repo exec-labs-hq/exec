@@ -1,9 +1,12 @@
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
+import type { StudioMediaModel } from '../../../../platform/tauri/studio/media-models.js';
+
+type AnyModel = StudioImageModel | StudioMediaModel;
 
 export interface ModelPriceBadge { label: string; description: string }
 
 /** Strips a redundant leading `Maker: ` prefix when the remainder is non-empty. */
-export function displayModelName(model: StudioImageModel): string {
+export function displayModelName(model: AnyModel): string {
   const raw = model.name.trim();
   const maker = model.maker.trim();
   if (maker.length > 0 && raw.toLowerCase().startsWith(`${maker.toLowerCase()}:`)) {
@@ -14,15 +17,15 @@ export function displayModelName(model: StudioImageModel): string {
 }
 
 /** Recommended models first (by rank), then the rest alphabetically by display name. */
-export function orderedModels(models: readonly StudioImageModel[]): StudioImageModel[] {
+export function orderedModels<T extends AnyModel>(models: readonly T[]): T[] {
   return [...models].sort((a, b) => Number(b.featured) - Number(a.featured)
     || (a.featured && b.featured ? a.rank - b.rank : 0)
     || displayModelName(a).localeCompare(displayModelName(b)));
 }
 
 /** Orders, filters by name or maker, and splits models into Recommended and More groups. */
-export function partitionModels(models: readonly StudioImageModel[], query: string): {
-  recommended: StudioImageModel[]; more: StudioImageModel[]; filtered: StudioImageModel[];
+export function partitionModels<T extends AnyModel>(models: readonly T[], query: string): {
+  recommended: T[]; more: T[]; filtered: T[];
 } {
   const ordered = orderedModels(models);
   const needle = query.trim().toLowerCase();
@@ -61,7 +64,7 @@ function formatExactUsd(raw: string): string {
   return trimmed.length - dot - 1 < 2 ? `$${amount.toFixed(2)}` : `$${trimmed}`;
 }
 
-function resolutionPrice(model: StudioImageModel): ModelPriceBadge | null {
+function resolutionPrice(model: AnyModel): ModelPriceBadge | null {
   if (model.priceEstimate === 'unavailable') return null;
   const entries = Object.entries(model.priceByResolution)
     .map(([res, raw]) => ({ res, raw, amount: parseUsd(raw) }))
@@ -75,7 +78,7 @@ function resolutionPrice(model: StudioImageModel): ModelPriceBadge | null {
 }
 
 /** Compact pricing badge for a model row, preferring resolution price and falling back to upstream rate. */
-export function modelPrice(model: StudioImageModel): ModelPriceBadge | null {
+export function modelPrice(model: AnyModel): ModelPriceBadge | null {
   const byRes = resolutionPrice(model);
   if (byRes) return byRes;
   const rate = parseUsd(model.rateUsd);
@@ -90,6 +93,6 @@ export function modelPrice(model: StudioImageModel): ModelPriceBadge | null {
 }
 
 /** The model a new canvas starts with: this device's choice while the catalog still lists it, else the catalog default. */
-export function selectedRef(deviceDefault: string | null, models: readonly StudioImageModel[], catalogDefault: string | null): string | null {
+export function selectedRef(deviceDefault: string | null, models: readonly AnyModel[], catalogDefault: string | null): string | null {
   return deviceDefault !== null && models.some((model) => model.ref === deviceDefault) ? deviceDefault : catalogDefault;
 }

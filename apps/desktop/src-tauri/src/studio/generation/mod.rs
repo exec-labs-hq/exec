@@ -4,6 +4,7 @@ mod begin;
 mod catalog;
 pub(crate) mod device_default;
 mod effects;
+mod effects_audio;
 mod errors;
 mod fences;
 mod job;
@@ -17,8 +18,16 @@ mod reads;
 mod registry;
 mod request;
 mod runner;
+mod runner_audio;
 mod settings;
 mod status;
+
+#[cfg(test)]
+mod audio_parity_tests;
+#[cfg(test)]
+mod audio_test_support;
+#[cfg(test)]
+mod audio_tests;
 
 #[cfg(test)]
 #[path = "quarantine_pure_tests.rs"]
@@ -61,8 +70,11 @@ mod test_server;
 #[cfg(test)]
 pub(in crate::studio) use begin::send_begin;
 pub(crate) use begin::{begin_and_spawn, BeginInput, Start};
-pub(crate) use picker::{canvas_default, catalog_for_picker, catalog_for_picker_refresh};
-pub(crate) use settings::saved as saved_settings;
+pub(crate) use catalog::{PersonChips, Saved as SavedForModels};
+pub(crate) use picker::{
+    canvas_default, catalog_for_kind_picker_refresh, catalog_for_picker_refresh,
+};
+pub(crate) use settings::saved_for_kind;
 // The failure-only settlement entry is exercised through the real Host fixture that lives in
 // `retained_file_call` (contracts 13.6); visible to `studio` only, and only for tests.
 #[cfg(test)]

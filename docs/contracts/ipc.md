@@ -493,9 +493,14 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `studio_popout_request_return` | `{tabId}` (Console only) | `{}` (emits `studio://popout-close-requested` to `canvas-popout-<tabId>`) |
 | `studio_popout_return` | `{}` (`canvas-popout-*` primary webview only) | `{}` (emits `studio://popout-returned {tabId}` to `console` and destroys the pop-out window) |
 | `studio_generate_image` | `{project_id, client_id, request}` | `{generationId, placeholders}` |
-| `studio_image_default` | `{}` | `{model: string \| null}`: this device's default image model for new canvases |
-| `studio_image_default_set` | `{model: string \| null}` | `{model}`: saves a model the catalog offers, or clears the choice with null; refused with `model_not_allowed` otherwise. A new canvas is created with it as its saved model; an existing canvas keeps its own |
-| `studio_image_models` | `{}` | catalog (section 5.2) |
+| `studio_generate_audio` | `{project_id, client_id, request}` (`deny_unknown_fields`, Console/studio only, 15 s admission deadline, 240 s background audio job deadline, 3 x (32 + 8) MiB weighted memory reservation) | `{generationId, placeholders: [nodeId]}` (creates a 320 x 96 pending audio `Rect` placeholder immediately, streams `POST /v1/media/audio` to `.part` with 32 MiB cap, probes via `exec-media`, installs CAS blob, registers media + `peaks-v1` waveform derive, and records Spike S3 `trimOutMs`/`fadeOutMs` when upstream returns a longer track than requested; retains `jobId` from `X-Exec-Generation-Id` on failure after payment and never falls back to another paid model) |
+| `studio_generation_chips` | `{project_id, client_id, kind: "image" \| "music" \| "voice" \| "sfx" \| "transcribe", model?, params?, set_by_person: string[]}` (`deny_unknown_fields`, Console/studio only, 10 s deadline) | `{}` (stores session-memory person option chips on the Host for the 4-level precedence rule `person chip > agent value > project saved > model default` without mutating Yjs history) |
+| `studio_media_default` | `{kind: "image" \| "music" \| "voice" \| "sfx" \| "transcribe"}` | `{model: string \| null}`: this device's default model for `kind` on new canvases |
+| `studio_media_default_set` | `{kind, model: string \| null}` | `{model}`: saves a model the `kind` catalog offers in `media-generation.json`, or clears the choice with null; refused with `model_not_allowed` otherwise |
+| `studio_media_models` | `{kind}` | per-kind catalog (`GET /v1/media/models?kind=<kind>`, coercing catalog string defaults to typed numbers/booleans) |
+| `studio_image_default` | `{}` | `{model: string \| null}`: alias for `studio_media_default {kind: "image"}` (reads legacy `image-generation.json` when `media-generation.json` has no `image` key) |
+| `studio_image_default_set` | `{model: string \| null}` | `{model}`: alias for `studio_media_default_set {kind: "image", model}` |
+| `studio_image_models` | `{}` | alias for `studio_media_models {kind: "image"}` |
 | `studio_fonts_list` | `{}` | `{families}` |
 | `studio_export_code` | `{project_id, node_id?, node_ids?, format: "jsx" \| "tailwind"}` | `{code}` (same exact-target union as host export.code) |
 | `studio_clipboard_copy` | `{project_id, client_id, node_ids}` | `{}` (native encodes the selection through the host and writes HTML plus plain text to the pasteboard; no HTML or bytes cross IPC) |
@@ -508,24 +513,25 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `canvas_harness_session_respond` | `{thread_id, project_id, session_id, native_request_id, response}` | `AcknowledgedResult` |
 | `canvas_harness_session_close` | `{thread_id, project_id, session_id}` | `AcknowledgedResult` |
 
-S11 adds internal Host `generation.progress {projectId,generationId,done}` and
+S11/SL10 internal Host operations include `generation.progress {projectId,generationId,done}` and
 immediate `generation.status {projectId,generationId}`. Progress is monotonic
-0..total (total <=4); status returns `{state,done,total,nodeIds?,error?}`.
-Internal `generation.settings {projectId}` returns the existing saved image
-`{model?,params?:{resolution?,aspect_ratio?,quality?,seed?}}` before catalog
-validation and begin. It is a serialized read, with no document/history change
-and no renderer IPC command; absent values are omitted.
-String bounds match the Host's existing 1..256 UTF-16-unit schema. A malformed
+0..total (total <=4); status returns `{kind,state,done,total,elapsedS,items:[{node,state,error?}],nodeIds?,error?}`.
+Internal `generation.settings {projectId,kind?}` returns saved `{model?,params?}` plus session-memory
+`chips?: {model?,params?,setByPerson}` for the requested `kind` (default `"image"`, migrating legacy flat
+`{model,params}` as `models.image` on read without mutating `project.doc`) before catalog
+validation and begin. Internal `generation.chips {projectId,kind,model?,params?,setByPerson}` updates
+session-memory person chip selections. String bounds match the Host's existing 1..256 UTF-16-unit schema. A malformed
 saved model fails with `invalid_arguments`; malformed saved parameter values
 are omitted individually. Native refuses malformed reply fields before fresh
-catalog validation. Canonical Canvas contracts section 13.2 owns the full policy.
-`generation.fail` additionally accepts optional provider-reported `costUsd`.
-These do not add renderer IPC commands. Native generation owns one 150-second
-background deadline, four jobs per verified user, sixteen globally, and a
-separate 2 GiB weighted memory budget retained by real work. Existing initial
-IPC/watchdog deadlines remain unchanged. Paid image POST disables redirects
-and automatic retries, retains fresh account authority, and uses the generation
-id as its idempotency key. Canonical Canvas contracts section 13 owns these ports.
+catalog validation and refuses unavailable explicit or saved models without paid fallback.
+`generation.complete` accepts image or audio outputs (`{index,hash,ext,kind:"audio",durationMs,trimOutMs?,fadeOutMs?}`);
+`generation.fail` additionally accepts optional provider-reported `costUsd` and retained `jobId`.
+Native generation owns a 150-second image deadline and a 240-second audio deadline,
+four jobs per verified user, sixteen globally, and a separate 2 GiB weighted memory budget
+(3 x (32 + 8) MiB for audio) retained by real work. Existing initial
+IPC/watchdog deadlines remain unchanged. Paid image and audio POST calls disable redirects
+and automatic retries, retain fresh account authority, and use the generation
+id as their idempotency key (`Idempotency-Key` on `/v1/media/audio`, reading `X-Exec-Generation-Id`). Canonical Canvas contracts section 13 owns these ports.
 
 `studio_project_list` entries with `missing: false` always contain a validated
 nonempty `projectId` from their manifest. Entries with `missing: true` may omit
@@ -587,7 +593,8 @@ The following commands fill verified interface gaps in the planned UI flows. The
 
 `edit` is a discriminated union: `{kind:"title",title}`, `{kind:"page_create",name}`,
 `{kind:"page_rename",id,name}`, `{kind:"page_delete",id}`,
-`{kind:"page_order",ids}`, or `{kind:"image_settings",model,params}`. Last-page
+`{kind:"page_order",ids}`, `{kind:"image_settings",model,params}`, or
+`{kind:"media_settings",mediaKind:"image"|"music"|"voice"|"sfx"|"transcribe",model,params}`. Last-page
 removal fails with `invalid_arguments`. These edits use person origins and undo.
 `project.edit` and `files.resolve` are the matching host operations with camelCase
 arguments. The three native mutation commands accept optional state_vector,

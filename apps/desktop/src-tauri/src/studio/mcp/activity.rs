@@ -37,6 +37,7 @@ pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
         "canvas_media_frame" => Some("Extracting frame"),
         "canvas_timeline_read" => Some("Reading timeline"),
         "canvas_timeline_edit" => Some("Editing timeline"),
+        "canvas_generate_audio" => Some("Generating audio"),
         _ => None,
     }
 }

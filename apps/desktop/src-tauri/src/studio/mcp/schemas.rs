@@ -138,8 +138,11 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         entry(
             "canvas_models",
-            "List image models and the default for an explicitly authorized canvas.",
-            object(json!({"kind":choices(&["image"]),"canvas":id()}), &[]),
+            "List media models and current settings for an explicitly authorized canvas.",
+            object(
+                json!({"kind":choices(&["image","music","voice","sfx","transcribe"]),"canvas":id()}),
+                &[],
+            ),
             Effect::Read,
         ),
         canvas(
@@ -246,7 +249,11 @@ fn entry(name: &str, description: &str, input_schema: Value, effect: Effect) -> 
         scope: None,
         timeout_ms: Some(30_000),
         max_in_flight: Some(8),
-        class: ToolClass::Call,
+        class: if name == "canvas_generation_status" {
+            ToolClass::Parked
+        } else {
+            ToolClass::Call
+        },
     }
 }
 

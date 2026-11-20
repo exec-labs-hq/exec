@@ -30,6 +30,7 @@ export function generationChanged(
   const state = record.get("state");
   session.event("generation.changed", {
     generationId: id,
+    kind: String(record.get("kind") ?? "image"),
     state,
     done:
       state === "done"
@@ -71,18 +72,43 @@ export function progressGeneration(
 /** Immediate read: partial failures retain the delivered node ids alongside their error. */
 export function generationStatus(session: ProjectSession, id: string) {
   const record = findGeneration(session, id);
+  const kind = String(record.get("kind") ?? "image");
   const state = String(record.get("state"));
   const total = Number(record.get("total"));
+  const done = state === "done" ? total : Number(record.get("done") ?? 0);
+  const started = Date.parse(String(record.get("at") ?? ""));
+  const elapsedS = Number.isFinite(started)
+    ? Math.max(0, Math.floor((Date.now() - started) / 1000))
+    : 0;
+  const placeholders = placeholdersOf(record);
+  const partial = record.get("partial") === true;
+  const error = record.get("error");
+  const items = placeholders.map((node, index) => {
+    if (state === "done" || (partial && index < done)) {
+      return { node, state: "done" };
+    }
+    if (state === "failed") {
+      return {
+        node,
+        state: "failed",
+        ...(error !== undefined ? { error } : {}),
+      };
+    }
+    return { node, state };
+  });
   const status: Record<string, unknown> = {
+    kind,
     state,
-    done: state === "done" ? total : Number(record.get("done") ?? 0),
+    done,
     total,
+    elapsedS,
+    items,
   };
-  if (state === "done") status.nodeIds = [...placeholdersOf(record)];
-  if (record.get("partial") === true) {
+  if (state === "done") status.nodeIds = [...placeholders];
+  if (partial) {
     status.partial = true;
-    status.nodeIds = placeholdersOf(record).slice(0, Number(record.get("done")));
+    status.nodeIds = placeholders.slice(0, done);
   }
-  if (state === "failed") status.error = record.get("error");
+  if (state === "failed") status.error = error;
   return status;
 }

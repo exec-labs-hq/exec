@@ -1,4 +1,4 @@
-//! Tool descriptors for video, media, and timeline MCP tools, kept under 24 KB total JSON.
+//! Tool descriptors for video, media, timeline, and audio generation MCP tools, kept under 24 KB total JSON.
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
@@ -62,6 +62,13 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
                 &["canvas", "ops"],
             ),
             Effect::Write,
+            15_000,
+        ),
+        video_entry(
+            "canvas_generate_audio",
+            "Begin music, voice, or experimental sound effect generation and return its placeholder immediately.",
+            audio_schema(),
+            Effect::External,
             15_000,
         ),
     ]
@@ -132,6 +139,54 @@ fn timeline_op() -> Value {
             "src": {"type": "object"}
         }),
         &["op"],
+    )
+}
+
+fn audio_schema() -> Value {
+    let params = object(
+        json!({
+            "length_s": integer(1, 600),
+            "instrumental": {"type": "boolean"},
+            "voice": name(),
+            "speed": number(Some(0.25), Some(4.0)),
+            "instructions": string(500, true),
+            "seed": {"type": "integer"}
+        }),
+        &[],
+    );
+    let place = object(
+        json!({
+            "track": id(),
+            "start": {
+                "anyOf": [
+                    {"type": "integer", "minimum": 0},
+                    {"type": "string", "enum": ["end"]}
+                ]
+            }
+        }),
+        &[],
+    );
+    let at = object(
+        json!({"x": number(None, None), "y": number(None, None)}),
+        &["x", "y"],
+    );
+    object(
+        json!({
+            "canvas": id(),
+            "run_id": id(),
+            "kind": choices(&["music", "voice", "sfx"]),
+            "prompt": string(2000, true),
+            "text": string(5000, true),
+            "model": name(),
+            "params": params,
+            "refs": array(id(), 0, Some(3)),
+            "reference": id(),
+            "near": id(),
+            "group": id(),
+            "at": at,
+            "place": place
+        }),
+        &["canvas", "kind"],
     )
 }
 

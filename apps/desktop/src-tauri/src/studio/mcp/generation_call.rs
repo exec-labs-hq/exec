@@ -16,8 +16,8 @@ use super::identity::hidden_client_id;
 use crate::studio::{
     deadline::Deadline,
     generation::{
-        begin_and_spawn, canvas_default, catalog_for_picker, saved_settings, wait_status,
-        BeginInput, Capability, Start,
+        begin_and_spawn, canvas_default, catalog_for_kind_picker_refresh, saved_for_kind,
+        wait_status, BeginInput, Capability, Start,
     },
     host::errors as host_errors,
     state::StudioState,
@@ -66,7 +66,10 @@ async fn execute(
     match tool {
         "canvas_models" => models(state, session, context, args, deadline, epoch, slot).await,
         "canvas_generate_image" => {
-            generate(state, session, context, args, deadline, epoch, slot).await
+            generate(state, session, context, args, deadline, epoch, slot, false).await
+        }
+        "canvas_generate_audio" => {
+            generate(state, session, context, args, deadline, epoch, slot, true).await
         }
         "canvas_generation_status" => {
             status(state, session, context, args, deadline, epoch, slot).await
@@ -84,19 +87,38 @@ async fn models(
     epoch: u64,
     slot: &mut Option<Recheck>,
 ) -> Result<ToolOutput, Failure> {
-    if args.get("kind").is_some_and(|kind| kind != "image") {
-        return Err(host_errors::invalid().into());
-    }
-    // The canvas default is computed only for an explicit, authorized canvas; otherwise null.
-    let saved = if args.contains_key("canvas") {
+    let kind = match args.get("kind") {
+        None => "image",
+        Some(Value::String(k))
+            if matches!(
+                k.as_str(),
+                "image" | "music" | "voice" | "sfx" | "transcribe"
+            ) =>
+        {
+            k.as_str()
+        }
+        Some(_) => return Err(host_errors::invalid().into()),
+    };
+    let saved_and_chips = if args.contains_key("canvas") {
         let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
-        Some(saved_settings(state, &opened.project, deadline).await?)
+        Some(saved_for_kind(state, &opened.project, kind, deadline).await?)
     } else {
         None
     };
-    let catalog = catalog_for_picker(state, epoch, deadline).await?;
-    let default = saved.map_or(Value::Null, |saved| canvas_default(&catalog, &saved));
-    Ok(ToolOutput::from(public_models(catalog, default)?))
+    let catalog = catalog_for_kind_picker_refresh(state, kind, epoch, deadline, false).await?;
+    let default = saved_and_chips
+        .as_ref()
+        .map_or(Value::Null, |(saved, _)| canvas_default(&catalog, saved));
+    let current = generation_audio_call::current_for_canvas(
+        &catalog,
+        saved_and_chips.as_ref().map(|(s, _)| s),
+        saved_and_chips.as_ref().map(|(_, c)| c),
+    );
+    let mut out = public_models(catalog, default)?;
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("current".into(), current);
+    }
+    Ok(ToolOutput::from(out))
 }
 
 pub(super) fn public_models(mut catalog: Value, default: Value) -> Result<Value, ServiceError> {
@@ -150,6 +172,7 @@ pub(super) fn request_from(args: &Map<String, Value>) -> Value {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn generate(
     state: &Arc<StudioState>,
     session: &str,
@@ -158,7 +181,13 @@ async fn generate(
     deadline: Deadline,
     epoch: u64,
     slot: &mut Option<Recheck>,
+    is_audio: bool,
 ) -> Result<ToolOutput, Failure> {
+    let wire_request = if is_audio {
+        generation_audio_call::audio_request_from(args)?
+    } else {
+        request_from(args)
+    };
     let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
     let capability = match opened.authority.run_id.clone() {
         Some(run_id) => {
@@ -175,7 +204,7 @@ async fn generate(
             project: opened.project,
             grant: opened.grant,
             capability,
-            start: Start::Fresh(request_from(args)),
+            start: Start::Fresh(wire_request),
             recheck: Some(opened.recheck),
             deadline,
         },
@@ -195,13 +224,18 @@ pub(super) fn wait_seconds(args: &Map<String, Value>, deadline: Deadline, now: I
     (asked.clamp(0.0, 25.0) as u64).min(room)
 }
 
-/// Host status as public status, preserving partial-result evidence and snake-case node ids.
+/// Host status as public status, preserving partial-result evidence and snake-case fields.
 pub(super) fn public_status(status: Value) -> Value {
     let mut out = Map::new();
-    for key in ["state", "done", "total", "error", "partial"] {
+    for key in [
+        "kind", "state", "done", "total", "error", "partial", "items",
+    ] {
         if let Some(value) = status.get(key) {
             out.insert(key.to_owned(), value.clone());
         }
+    }
+    if let Some(elapsed) = status.get("elapsedS") {
+        out.insert("elapsed_s".into(), elapsed.clone());
     }
     if let Some(ids) = status.get("nodeIds") {
         out.insert("node_ids".into(), ids.clone());
@@ -228,6 +262,12 @@ async fn status(
     Ok(ToolOutput::from(public_status(status)))
 }
 
+#[path = "generation_audio_call.rs"]
+mod generation_audio_call;
+
+#[cfg(test)]
+#[path = "generation_audio_tests.rs"]
+mod audio_tests;
 #[cfg(test)]
 #[path = "generation_done_tests.rs"]
 mod done_tests;

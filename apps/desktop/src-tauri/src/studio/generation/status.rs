@@ -42,12 +42,30 @@ pub(crate) fn valid(status: &Value) -> bool {
                 .and_then(Value::as_array)
                 .is_some_and(|ids| ids.len() as u64 == done && ids.iter().all(Value::is_string))
     });
+    let valid_kind = status
+        .get("kind")
+        .is_none_or(|kind| matches!(kind.as_str(), Some("image" | "music" | "voice" | "sfx")));
+    let valid_elapsed = status
+        .get("elapsedS")
+        .is_none_or(|elapsed| elapsed.as_u64().is_some());
+    let valid_items = status.get("items").is_none_or(|items| {
+        items.as_array().is_some_and(|arr| {
+            arr.len() <= 4
+                && arr.iter().all(|item| {
+                    item.get("node").and_then(Value::as_str).is_some()
+                        && item.get("state").and_then(Value::as_str).is_some()
+                })
+        })
+    });
     matches!(
         state,
         Some("pending" | "running" | "done" | "failed" | "cancelled")
     ) && (1..=4).contains(&total)
         && done <= total
         && valid_partial
+        && valid_kind
+        && valid_elapsed
+        && valid_items
         && (state != Some("done") || done == total)
         && status
             .get("nodeIds")

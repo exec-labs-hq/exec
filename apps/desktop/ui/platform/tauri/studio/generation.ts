@@ -53,3 +53,48 @@ export async function studioGenerateImage(args: StudioGenerateArgs): Promise<Stu
   assertArgs(args);
   return parseStart(await invokeFinite<unknown>('studio_generate_image', args));
 }
+
+export interface StudioAudioRequest {
+  kind: 'music' | 'voice' | 'sfx';
+  prompt?: string;
+  text?: string;
+  model?: string;
+  params?: Record<string, string | number | boolean>;
+  refs?: string[];
+  near?: string;
+  group?: string;
+  at?: { x: number; y: number };
+  place?: { track?: string; start?: number };
+}
+
+export type StudioGenerateAudioArgs = { project_id: string; client_id: string } & (
+  | { request: StudioAudioRequest; retry_of?: undefined }
+  | { retry_of: string; request?: undefined }
+);
+
+export async function studioGenerateAudio(
+  args: StudioGenerateAudioArgs,
+): Promise<StudioGenerationStart> {
+  if (isBrowserPreview) throw new Error(UNAVAILABLE);
+  const retrying = typeof args.retry_of === 'string' && args.retry_of.length > 0;
+  if (retrying === (args.request !== undefined)) {
+    throw new Error('The audio request could not start.');
+  }
+  const at = args.request?.at;
+  if (at && (!Number.isFinite(at.x) || !Number.isFinite(at.y))) {
+    throw new Error('The audio request could not start.');
+  }
+  return parseStart(await invokeFinite<unknown>('studio_generate_audio', args));
+}
+
+export async function studioGenerationChips(args: {
+  project_id: string;
+  client_id: string;
+  kind: 'image' | 'music' | 'voice' | 'sfx' | 'transcribe';
+  model?: string | null;
+  params?: Record<string, string | number | boolean>;
+  set_by_person?: string[];
+}): Promise<void> {
+  if (isBrowserPreview) throw new Error(UNAVAILABLE);
+  await invokeFinite<unknown>('studio_generation_chips', args);
+}

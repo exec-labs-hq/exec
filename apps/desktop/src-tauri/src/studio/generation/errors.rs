@@ -54,3 +54,65 @@ pub(super) fn post_failure(error: ServiceError, dispatched: bool) -> ServiceErro
         false,
     )
 }
+
+const AUDIO_API_CODES: [(&str, &str, bool); 9] = [
+    (
+        "invalid_request",
+        "That audio request isn't valid. Change it and try again.",
+        false,
+    ),
+    (
+        "model_not_allowed",
+        "That audio model isn't available to you. Choose another model.",
+        false,
+    ),
+    (
+        "budget_exceeded",
+        "Your generation budget is used up for now.",
+        false,
+    ),
+    (
+        "concurrency_limited",
+        "Too many generations are running right now. Try again in a moment.",
+        true,
+    ),
+    (
+        "provider_unavailable",
+        "The audio service is busy. Try again in a moment.",
+        true,
+    ),
+    (
+        "provider_rejected",
+        "The audio service couldn't make that audio. Change your prompt and try again.",
+        false,
+    ),
+    (
+        "already_settled",
+        "This audio was already created. Try again to make a new one.",
+        false,
+    ),
+    (
+        "audio_too_large",
+        "Generated audio exceeds the 32 MB maximum limit.",
+        false,
+    ),
+    (
+        "invalid_audio_response",
+        "The audio service returned an unreadable file. Try again.",
+        false,
+    ),
+];
+
+pub(super) fn audio_post_failure(error: ServiceError, dispatched: bool) -> ServiceError {
+    if let Some((code, copy, retryable)) = AUDIO_API_CODES.iter().find(|row| row.0 == error.code) {
+        return ServiceError::new(*code, *copy, *retryable);
+    }
+    if !dispatched {
+        return error;
+    }
+    ServiceError::new(
+        UNKNOWN_OUTCOME,
+        "Check the canvas before trying again.",
+        false,
+    )
+}

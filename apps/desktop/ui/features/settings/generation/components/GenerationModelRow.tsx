@@ -2,6 +2,7 @@ import { ModelMakerIcon } from '../../../../components/brand/ModelMakerIcon.js';
 import { CheckGlyph } from '../../../../components/icons/index.js';
 import { SemanticToken } from '../../../../components/SemanticToken.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
+import type { StudioMediaModel } from '../../../../platform/tauri/studio/media-models.js';
 import { SettingsButton, SettingsStatus } from '../../primitives/public.js';
 import { displayModelName, modelPrice } from '../model/image-models.js';
 
@@ -12,7 +13,7 @@ export function GenerationModelRow({
   saving,
   onSelect,
 }: {
-  model: StudioImageModel;
+  model: StudioImageModel | StudioMediaModel;
   isSelected: boolean;
   isSavingThis: boolean;
   saving: boolean;

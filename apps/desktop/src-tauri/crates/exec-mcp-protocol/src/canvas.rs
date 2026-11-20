@@ -1,7 +1,7 @@
 //! The one list of Exec Canvas tool names. The provider, the hub's canvas principal gate and the
 //! daemon's retained-call gate all read this, so a tool cannot be advertised yet refused downstream.
 
-pub const CANVAS_TOOLS: [&str; 28] = [
+pub const CANVAS_TOOLS: [&str; 29] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -30,6 +30,7 @@ pub const CANVAS_TOOLS: [&str; 28] = [
     "canvas_media_frame",
     "canvas_timeline_read",
     "canvas_timeline_edit",
+    "canvas_generate_audio",
 ];
 
 #[cfg(test)]
@@ -62,7 +63,7 @@ mod tests {
         use crate::external::ExternalPolicy;
         use crate::tool::{Effect, ToolClass, ToolDescriptor};
 
-        assert_eq!(CANVAS_TOOLS.len(), 28);
+        assert_eq!(CANVAS_TOOLS.len(), 29);
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_read"));
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_edit"));
         assert!(!CANVAS_TOOLS.contains(&"timeline_verify"));

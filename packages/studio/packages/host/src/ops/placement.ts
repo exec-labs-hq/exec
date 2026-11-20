@@ -4,6 +4,7 @@ import { assertPageEditable } from "../admission";
 import { HostError } from "../errors";
 import type { GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";
+import { planAudioPlacement } from "./generation-audio";
 import { isOpen, placeholdersOf } from "./generation-state";
 import {
   aspectSize,
@@ -89,8 +90,12 @@ export function planPlacement(
   origin: Origin,
   request: GenerationRequest,
 ): PlacementPlan {
+  if ((request.kind ?? "image") !== "image") {
+    return planAudioPlacement(session, origin, request);
+  }
+  const prompt = request.prompt ?? "";
   const graph = session.editor.graph;
-  if (!request.prompt.trim()) throw invalid("Describe the image to generate.");
+  if (!prompt.trim()) throw invalid("Describe the image to generate.");
   if ([request.target, request.near, request.group, request.at].filter(Boolean).length > 1)
     throw invalid("Choose one placement target.");
   const lookup = (id: string) => {
@@ -137,7 +142,7 @@ export function planPlacement(
   session.reservations.check(origin.actor, { page: pageId });
   const aspect = aspectSize(request.params?.aspect_ratio);
   if (!aspect) throw invalid("Image aspect ratio is invalid.");
-  const words = request.prompt.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  const words = prompt.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
   const sizes = (size: Size) => Array.from({ length: request.count }, () => size);
   const item = (spot: { x: number; y: number }, size: Size, parentId: string, name = `${words}`) => ({
     name, width: size.width, height: size.height, x: spot.x, y: spot.y, parentId,
@@ -195,7 +200,7 @@ export function planPlacement(
   return {
     pageId,
     mode: "free",
-    group: { name: groupName(request.prompt), x: spot.x, y: spot.y },
+    group: { name: groupName(prompt), x: spot.x, y: spot.y },
     items: local.map((place) => item(place, aspect, NEW_GROUP)),
   };
 }
