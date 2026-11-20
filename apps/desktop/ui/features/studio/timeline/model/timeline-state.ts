@@ -1,25 +1,45 @@
-export const TIMELINE_MEMORY_LIMIT = 64;
-export const DEFAULT_DOCK_HEIGHT = 240;
-export const MIN_DOCK_HEIGHT = 160;
-export const MAX_DOCK_HEIGHT_RATIO = 0.6;
-export const HEADER_COLUMN_WIDTH = 120;
-export const RULER_HEIGHT = 20;
-export const TRACK_ROW_HEIGHT = 40;
-export const VIDEO_TRACK_ROW_HEIGHT = 48;
-export const RESIZE_HANDLE_HEIGHT = 4;
+import {
+  DEFAULT_DOCK_HEIGHT,
+  MAX_DOCK_HEIGHT_RATIO,
+  MIN_DOCK_HEIGHT,
+  TIMELINE_MEMORY_LIMIT,
+} from './layout.js';
+
+export * from './layout.js';
+
+export type TimelineUiMode = 'dock' | 'expanded';
+
+export interface TimelineUiState {
+  readonly zoom: number;
+  readonly scrollX: number;
+  readonly selection: ReadonlySet<string>;
+  readonly mode: TimelineUiMode;
+  readonly dockHeight: number;
+  readonly snap: boolean;
+  readonly ripple: boolean;
+  readonly trackHeights: Readonly<Record<string, number>>;
+}
 
 export interface RememberedTimelineState {
   readonly open: boolean;
+  readonly mode: TimelineUiMode;
   readonly dockHeight: number;
   readonly pxPerFrame: number;
   readonly scrollX: number;
+  readonly snap: boolean;
+  readonly ripple: boolean;
+  readonly trackHeights: Readonly<Record<string, number>>;
 }
 
 const DEFAULT_STATE: RememberedTimelineState = {
   open: false,
+  mode: 'dock',
   dockHeight: DEFAULT_DOCK_HEIGHT,
   pxPerFrame: 2,
   scrollX: 0,
+  snap: true,
+  ripple: false,
+  trackHeights: {},
 };
 
 const memory = new Map<string, RememberedTimelineState>();
@@ -41,15 +61,16 @@ export function rememberTimelineState(
   const prev = memory.get(projectId) ?? DEFAULT_STATE;
   const next: RememberedTimelineState = {
     open: patch.open ?? prev.open,
+    mode: patch.mode ?? prev.mode,
     dockHeight: clampDockHeight(patch.dockHeight ?? prev.dockHeight),
     pxPerFrame:
       patch.pxPerFrame !== undefined && Number.isFinite(patch.pxPerFrame) && patch.pxPerFrame > 0
         ? patch.pxPerFrame
         : prev.pxPerFrame,
-    scrollX:
-      patch.scrollX !== undefined && Number.isFinite(patch.scrollX)
-        ? Math.max(0, patch.scrollX)
-        : prev.scrollX,
+    scrollX: patch.scrollX !== undefined && Number.isFinite(patch.scrollX) ? Math.max(0, patch.scrollX) : prev.scrollX,
+    snap: patch.snap ?? prev.snap,
+    ripple: patch.ripple ?? prev.ripple,
+    trackHeights: patch.trackHeights ?? prev.trackHeights,
   };
   memory.delete(projectId);
   memory.set(projectId, next);

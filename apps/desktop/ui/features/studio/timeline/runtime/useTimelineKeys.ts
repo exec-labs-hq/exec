@@ -5,6 +5,17 @@ export interface UseTimelineKeysOptions {
   readonly enabled?: boolean;
   readonly onTogglePlay: () => void;
   readonly onStepFrames: (delta: number) => void;
+  readonly onShuttle?: (direction: -1 | 0 | 1) => void;
+  readonly onSplit?: () => void;
+  readonly onDelete?: (ripple: boolean) => void;
+  readonly onDuplicate?: () => void;
+  readonly onZoomStep?: (factor: number) => void;
+  readonly onZoomFit?: () => void;
+  readonly onToggleRipple?: () => void;
+  readonly onToggleSnap?: () => void;
+  readonly onSeekBoundary?: (edge: 'start' | 'end') => void;
+  readonly onNavigateClip?: (direction: -1 | 1) => void;
+  readonly onClearSelection?: () => void;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -18,17 +29,14 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Binds timeline transport keys (`Space`, `ArrowLeft`, `ArrowRight`) to `container.ownerDocument`,
+ * Binds timeline editing and transport shortcuts to `container.ownerDocument`,
  * storing the exact `Document` reference at attach time for clean multi-window teardown (Law 3).
+ * Never fires when focus is outside `containerRef` or inside an editable input.
  */
-export function useTimelineKeys({
-  containerRef,
-  enabled = true,
-  onTogglePlay,
-  onStepFrames,
-}: UseTimelineKeysOptions): void {
-  const latest = useRef({ onTogglePlay, onStepFrames });
-  latest.current = { onTogglePlay, onStepFrames };
+export function useTimelineKeys(options: UseTimelineKeysOptions): void {
+  const { containerRef, enabled = true } = options;
+  const latest = useRef(options);
+  latest.current = options;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -38,7 +46,6 @@ export function useTimelineKeys({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const active = ownerDoc.activeElement;
       const targetNode = event.target as Node | null;
       const insideDock =
@@ -46,15 +53,83 @@ export function useTimelineKeys({
         (targetNode !== null && container.contains(targetNode));
       if (!insideDock || isEditableTarget(event.target)) return;
 
-      if (event.key === ' ') {
+      const cur = latest.current;
+      const cmd = event.metaKey || event.ctrlKey;
+      const key = event.key;
+      const lower = key.toLowerCase();
+
+      if (cmd && !event.altKey) {
+        if (!event.shiftKey && lower === 'd' && cur.onDuplicate) {
+          event.preventDefault();
+          event.stopPropagation();
+          cur.onDuplicate();
+        } else if ((key === '=' || key === '+') && cur.onZoomStep) {
+          event.preventDefault();
+          event.stopPropagation();
+          cur.onZoomStep(1.25);
+        } else if ((key === '-' || key === '_') && cur.onZoomStep) {
+          event.preventDefault();
+          event.stopPropagation();
+          cur.onZoomStep(0.8);
+        }
+        return;
+      }
+
+      if (event.altKey) return;
+
+      if (key === ' ') {
         event.preventDefault();
         event.stopPropagation();
-        latest.current.onTogglePlay();
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        cur.onTogglePlay();
+      } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
         event.preventDefault();
         event.stopPropagation();
-        const dir = event.key === 'ArrowRight' ? 1 : -1;
-        latest.current.onStepFrames(dir * (event.shiftKey ? 10 : 1));
+        const dir = key === 'ArrowRight' ? 1 : -1;
+        cur.onStepFrames(dir * (event.shiftKey ? 10 : 1));
+      } else if ((key === 'ArrowUp' || key === 'ArrowDown') && cur.onNavigateClip) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onNavigateClip(key === 'ArrowDown' ? 1 : -1);
+      } else if ((key === 'Home' || key === 'End') && cur.onSeekBoundary) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onSeekBoundary(key === 'Home' ? 'start' : 'end');
+      } else if ((key === 'Delete' || key === 'Backspace') && cur.onDelete) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onDelete(event.shiftKey);
+      } else if (!event.shiftKey && lower === 's' && cur.onSplit) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onSplit();
+      } else if (!event.shiftKey && (lower === 'j' || lower === 'k' || lower === 'l') && cur.onShuttle) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onShuttle(lower === 'j' ? -1 : lower === 'k' ? 0 : 1);
+      } else if ((key === '+' || key === '=') && cur.onZoomStep) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onZoomStep(1.25);
+      } else if ((key === '-' || key === '_') && cur.onZoomStep) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onZoomStep(0.8);
+      } else if (event.shiftKey && lower === 'z' && cur.onZoomFit) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onZoomFit();
+      } else if (!event.shiftKey && lower === 'r' && cur.onToggleRipple) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onToggleRipple();
+      } else if (!event.shiftKey && lower === 'n' && cur.onToggleSnap) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onToggleSnap();
+      } else if (key === 'Escape' && cur.onClearSelection) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onClearSelection();
       }
     };
 

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { HEADER_COLUMN_WIDTH } from '../model/timeline-state.js';
+import { HEADER_COLUMN_WIDTH } from '../model/layout.js';
 
 export interface PlayheadProps {
   readonly playheadRef: RefObject<HTMLDivElement | null>;
@@ -18,7 +18,7 @@ export function Playhead({ playheadRef }: PlayheadProps) {
         className="relative h-full w-px bg-primary will-change-transform"
         style={{ transform: 'translate3d(0px, 0, 0)' }}
       >
-        <div className="absolute -top-0.5 -left-1 h-2 w-2.5 rounded-sm bg-primary" />
+        <div className="absolute -top-0.5 -left-1 h-2 w-2.5 rounded-compact-control bg-primary" />
       </div>
     </div>
   );

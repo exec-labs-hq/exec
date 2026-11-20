@@ -4,6 +4,44 @@ import type { CanvasPanel } from '../model/chrome.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import { runLayerShortcut } from './canvas-layer-commands.js';
 
+export const TIMELINE_FOCUS_ROOT_SELECTOR = '[data-timeline-focus-root="true"]';
+
+/**
+ * Registered timeline-focus-only shortcut keys (`06-broll-timeline-ui.md` s4).
+ * When focus resides inside `[data-timeline-focus-root="true"]`, Canvas tool/zoom/layer shortcuts
+ * yield to `useTimelineKeys` while shared canvas Undo/Redo (`Cmd+Z`) and Save (`Cmd+S`) remain active.
+ */
+export const TIMELINE_SHORTCUT_KEYS = [
+  'Space',
+  'S',
+  'Delete',
+  'Backspace',
+  'J',
+  'K',
+  'L',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  '+',
+  '=',
+  '-',
+  'Shift+Z',
+  'Cmd+D',
+  'R',
+  'N',
+] as const;
+
+export function isTimelineFocusTarget(target: EventTarget | null): boolean {
+  const check = (node: unknown): boolean =>
+    node instanceof HTMLElement && node.closest(TIMELINE_FOCUS_ROOT_SELECTOR) !== null;
+  if (check(target)) return true;
+  const doc = target instanceof Node ? target.ownerDocument : typeof document !== 'undefined' ? document : null;
+  return check(doc?.activeElement ?? null);
+}
+
 interface CanvasShortcutOptions {
   latest: { readonly current: { props: CanvasViewProps; view: StudioProjectView } };
   togglePanelRef: { readonly current: (panel: CanvasPanel) => void };
@@ -38,25 +76,26 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
     || (target instanceof HTMLElement && (target.isContentEditable
       || target.closest('input,textarea,select,[role="textbox"]')))) return;
   const command = event.metaKey || event.ctrlKey;
-  // Panels are a view preference, so they work on a read-only canvas. The physical key is matched because
-  // macOS Option+digit types a symbol.
   if (event.altKey && !command && !event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
     event.preventDefault(); togglePanelRef.current(event.code === 'Digit1' ? 'left' : 'inspector');
     return;
   }
-  // Saving an unsaved canvas is not an edit, so it works on a read-only canvas too.
   if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's' && current.tab.draft && !current.tab.readOnly) {
     event.preventDefault(); void workspaceRef.current?.publishNamed(current.tab.id);
     return;
   }
   if (!editable()) return;
   const key = event.key.toLowerCase();
+  const inTimeline = isTimelineFocusTarget(target);
   try {
-    if (runLayerShortcut(event, editor)) return;
-    if (command && key === 'z') {
+    if (command && !event.altKey && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) editor.undo.redo(); else editor.undo.undo();
-    } else if (command && key === '0') {
+      return;
+    }
+    if (inTimeline) return;
+    if (runLayerShortcut(event, editor)) return;
+    if (command && key === '0') {
       event.preventDefault(); editor.zoomTo100();
     } else if (command && ['+', '=', '-'].includes(key)) {
       event.preventDefault(); editor.zoomToLevel(editor.state.zoom * (key === '-' ? 0.8 : 1.25));
@@ -64,10 +103,9 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
       event.preventDefault(); editor.zoomToFit();
     } else if (!command && event.shiftKey && key === '2') {
       event.preventDefault(); editor.zoomToSelection();
-    } else if (command && key === 'k') { // Design PRD section 10
+    } else if (command && key === 'k') {
       event.preventDefault(); setPresetsOpen(true);
     } else if (command && !event.shiftKey && !event.altKey && ['c', 'x', 'v'].includes(key)) {
-      // Cmd C/X/V (Design PRD section 10). Nothing selected leaves Copy/Cut to the platform and writes no pasteboard.
       const owner = clipboardRef.current;
       if (key === 'v') { event.preventDefault(); void owner.pasteAt().catch(() => undefined); }
       else if (editor.state.selectedIds.size > 0) {

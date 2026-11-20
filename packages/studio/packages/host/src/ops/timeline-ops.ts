@@ -169,12 +169,15 @@ export function prepareTimelineBatch(
   const blobBytes = mediaByteSizes(session.project);
   const created: string[] = [];
   const changed = new Set<string>();
+  const lastOpById = new Map<string, number>();
 
   for (let i = 0; i < rawOps.length; i++) {
     const raw = rawOps[i];
     if (!raw || typeof raw !== "object" || typeof (raw as { op?: unknown }).op !== "string") {
       return { ok: false, error: { code: "invalid_op", op_index: i, message: "Invalid timeline operation object." } };
     }
+    const prevCreatedLen = created.length;
+    const prevChanged = new Set(changed);
     try {
       applySingleOp(session, working, usedIds, raw as TimelineOp, created, changed);
     } catch (err) {
@@ -183,14 +186,19 @@ export function prepareTimelineBatch(
       }
       return { ok: false, error: { code: "invalid_op", op_index: i, message: "Timeline operation failed." } };
     }
-    const violations = validate(working, { blobBytes });
-    if (violations.length > 0) {
-      const first = violations[0]!;
-      return {
-        ok: false,
-        error: { code: violationToEditErrorCode(first.code), op_index: i, message: first.message },
-      };
-    }
+    const opId = (raw as { id?: unknown }).id;
+    if (typeof opId === "string") lastOpById.set(opId, i);
+    for (let c = prevCreatedLen; c < created.length; c++) lastOpById.set(created[c]!, i);
+    for (const id of changed) if (!prevChanged.has(id)) lastOpById.set(id, i);
+  }
+  const violations = validate(working, { blobBytes });
+  if (violations.length > 0) {
+    const first = violations[0]!;
+    const opIndex = (first.id !== undefined ? lastOpById.get(first.id) : undefined) ?? rawOps.length - 1;
+    return {
+      ok: false,
+      error: { code: violationToEditErrorCode(first.code), op_index: opIndex, message: first.message },
+    };
   }
   const createdSet = new Set(created);
   return {

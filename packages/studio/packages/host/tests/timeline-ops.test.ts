@@ -259,3 +259,31 @@ it("restores exact state including src across person undo/redo and reverts agent
   await fx.call("run.undo", { runId: "run_1" });
   expect(await fx.call("timeline.read")).toEqual(snap2);
 });
+
+it("validates a transition macro batch [move B earlier by F, set B.transition] as a whole in one undo step", async () => {
+  const fx = await hostFixture();
+  const vidA = await registerBlob(fx, "video", "mp4", "video/mp4", { durationMs: 5000 });
+  const vidB = await registerBlob(fx, "video", "mp4", "video/mp4", { durationMs: 5000 });
+  await fx.call("timeline.edit", {
+    clientId: "client-a",
+    actor: "person:test",
+    ops: [
+      { op: "track_add", id: "v1", kind: "video" },
+      { op: "place", track: "v1", start: 0, clip: { id: "c1", type: "media", mediaKind: "video", dur: 60, src: vidA } },
+      { op: "place", track: "v1", start: 60, clip: { id: "c2", type: "media", mediaKind: "video", dur: 60, src: vidB } },
+    ],
+  });
+  const before = await fx.call("timeline.read");
+  const res = (await fx.call("timeline.edit", {
+    clientId: "client-a",
+    actor: "person:test",
+    ops: [
+      { op: "move", id: "c2", start: 48 },
+      { op: "set", id: "c2", patch: { transition: { kind: "dissolve", frames: 12 } } },
+    ],
+  })) as { applied?: number; error?: unknown };
+  expect(res.error).toBeUndefined();
+  expect(res.applied).toBe(2);
+  await fx.call("undo.person", { clientId: "client-a" });
+  expect(await fx.call("timeline.read")).toEqual(before);
+});

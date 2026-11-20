@@ -185,12 +185,13 @@ export default function PlayerSurface({
       data-testid="timeline-player-surface"
       className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-sm border border-border bg-secondary"
     >
+      {!html && <span className="type-micro text-muted-foreground select-none">Preview idle</span>}
       {createElement('hyperframes-player', {
         ref: setPlayerElement,
         'sandbox-origin': '',
         'disable-click-to-play': '',
         'assets-loading-ui': 'none',
-        className: 'h-full w-full',
+        className: html ? 'h-full w-full' : 'hidden',
       })}
     </div>
   );

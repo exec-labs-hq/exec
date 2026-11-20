@@ -1,54 +1,107 @@
+import { memo, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Clip, Fps, Track } from 'exec-video/model';
-import { TRACK_ROW_HEIGHT, VIDEO_TRACK_ROW_HEIGHT } from '../model/timeline-state.js';
-import { ClipView } from './ClipView.js';
+import { trackRowHeight } from '../model/layout.js';
+import type { CanvasDrawScheduler } from '../runtime/canvas-draw-scheduler.js';
+import type { ClipDragPreview } from '../runtime/useTimelineEdit.js';
+import { ClipLayer } from './ClipLayer.js';
 import { TrackHeader } from './TrackHeader.js';
 
 export interface TrackRowProps {
+  readonly projectId: string;
   readonly track: Track;
-  readonly clips: readonly Clip[];
+  readonly visibleClips: readonly Clip[];
+  readonly allTrackClips: readonly Clip[];
   readonly fps: Fps;
   readonly pxPerFrame: number;
   readonly contentWidthPx: number;
-  readonly selectedClipId: string | null;
-  readonly onSelectClip: (clipId: string) => void;
+  readonly topPx?: number;
+  readonly customHeight?: number;
+  readonly scrollX: number;
+  readonly viewportWidthPx: number;
+  readonly derivedRevision: number;
+  readonly drawScheduler: CanvasDrawScheduler;
+  readonly selection: ReadonlySet<string>;
+  readonly dragPreview: ClipDragPreview | null;
+  readonly onSelectClip: (clipId: string, additive: boolean) => void;
+  readonly onMoveStart: (clip: Clip, event: ReactPointerEvent<HTMLElement>) => void;
+  readonly onTrimStart: (clip: Clip, edge: 'start' | 'end', event: ReactPointerEvent<HTMLElement>) => void;
+  readonly onAddTransition: (clipId: string) => void;
+  readonly onToggleMute: (track: Track) => void;
+  readonly onToggleLock: (track: Track) => void;
+  readonly onGainCommit: (trackId: string, gainDb: number) => void;
 }
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
+  projectId,
   track,
-  clips,
+  visibleClips,
+  allTrackClips,
   fps,
   pxPerFrame,
   contentWidthPx,
-  selectedClipId,
+  topPx,
+  customHeight,
+  scrollX,
+  viewportWidthPx,
+  derivedRevision,
+  drawScheduler,
+  selection,
+  dragPreview,
   onSelectClip,
+  onMoveStart,
+  onTrimStart,
+  onAddTransition,
+  onToggleMute,
+  onToggleLock,
+  onGainCommit,
 }: TrackRowProps) {
-  const rowHeight = track.kind === 'video' ? VIDEO_TRACK_ROW_HEIGHT : TRACK_ROW_HEIGHT;
+  const rowHeight = trackRowHeight(track.kind, customHeight);
+  const tintClass = track.kind === 'music' || track.kind === 'voice' || track.kind === 'sfx'
+    ? 'bg-canvas-floor'
+    : 'bg-canvas-floor';
 
   return (
     <div
-      style={{ height: `${rowHeight}px` }}
-      className="flex min-w-full items-stretch border-b border-border bg-canvas-floor"
+      data-track-id={track.id}
+      data-track-kind={track.kind}
       role="row"
       aria-label={track.name}
+      style={{
+        height: `${rowHeight}px`,
+        ...(topPx !== undefined ? { position: 'absolute', top: `${topPx}px`, left: 0, right: 0 } : {}),
+      }}
+      className={`flex min-w-full items-stretch border-b border-border ${tintClass}`}
     >
       <div className="sticky left-0 z-10">
-        <TrackHeader track={track} />
+        <TrackHeader
+          track={track}
+          onToggleMute={onToggleMute}
+          onToggleLock={onToggleLock}
+          onGainCommit={onGainCommit}
+        />
       </div>
-      <div
-        style={{ width: `${contentWidthPx}px` }}
-        className="relative h-full shrink-0"
-      >
-        {clips.map((clip) => (
-          <ClipView
-            key={clip.id}
-            clip={clip}
-            fps={fps}
-            pxPerFrame={pxPerFrame}
-            selected={selectedClipId === clip.id}
-            onSelect={onSelectClip}
-          />
-        ))}
-      </div>
+      <ClipLayer
+        projectId={projectId}
+        trackId={track.id}
+        trackKind={track.kind}
+        locked={track.locked}
+        visibleClips={visibleClips}
+        allTrackClips={allTrackClips}
+        fps={fps}
+        pxPerFrame={pxPerFrame}
+        contentWidthPx={contentWidthPx}
+        rowHeightPx={rowHeight}
+        scrollX={scrollX}
+        viewportWidthPx={viewportWidthPx}
+        derivedRevision={derivedRevision}
+        drawScheduler={drawScheduler}
+        selection={selection}
+        dragPreview={dragPreview}
+        onSelectClip={onSelectClip}
+        onMoveStart={onMoveStart}
+        onTrimStart={onTrimStart}
+        onAddTransition={onAddTransition}
+      />
     </div>
   );
-}
+});
