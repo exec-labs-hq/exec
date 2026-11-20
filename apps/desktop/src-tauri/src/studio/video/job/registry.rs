@@ -1,83 +1,18 @@
-//! Single-heavy-job registry with bounded activity history and RAII keep-awake ownership.
+//! Single-heavy-job registry with bounded activity history, epoch fencing, and RAII keep-awake.
 
-use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-
-use exec_domain::reliability::ServiceError;
 
 use super::cancel::CancelToken;
 pub use super::keep_awake::{KeepAwakeBackend, KeepAwakeCounter, KeepAwakeGuard};
+use super::registry_types::{ActiveHeavyJob, RegistryInner};
+#[allow(unused_imports)]
+pub use super::registry_types::{
+    ExportEventPayload, ExportJobError, ExportOutputInfo, ExportStatusPayload, JobSnapshot,
+    RegistryError, RevealTarget,
+};
 use super::state::{now_ms, InvalidTransition, JobErrorCode, JobState};
 use crate::studio::video::validate_job_id;
-
-const MAX_HISTORY: usize = 16;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RegistryError {
-    Busy,
-    InvalidJobId,
-    NotFound,
-    InvalidTransition(InvalidTransition),
-}
-
-impl RegistryError {
-    pub fn to_service_error(self) -> ServiceError {
-        match self {
-            Self::Busy => ServiceError::new("busy", JobErrorCode::Busy.user_message(), true),
-            Self::InvalidJobId => ServiceError::new(
-                "invalid_arguments",
-                JobErrorCode::InvalidRequest.user_message(),
-                false,
-            ),
-            Self::NotFound => ServiceError::new("not_found", "Export job was not found.", false),
-            Self::InvalidTransition(_) => {
-                ServiceError::new("internal", JobErrorCode::Internal.user_message(), false)
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JobSnapshot {
-    pub job_id: String,
-    pub state: JobState,
-    pub pct: u8,
-    pub started_at_ms: u64,
-}
-
-struct ActiveHeavyJob {
-    job_id: String,
-    state: JobState,
-    pct: u8,
-    started_at_ms: u64,
-    cancel: CancelToken,
-}
-
-impl ActiveHeavyJob {
-    fn snapshot(&self) -> JobSnapshot {
-        JobSnapshot {
-            job_id: self.job_id.clone(),
-            state: self.state,
-            pct: self.pct,
-            started_at_ms: self.started_at_ms,
-        }
-    }
-}
-
-#[derive(Default)]
-struct RegistryInner {
-    active: Option<ActiveHeavyJob>,
-    history: VecDeque<JobSnapshot>,
-}
-
-impl RegistryInner {
-    fn archive(&mut self, snapshot: JobSnapshot) {
-        if self.history.len() >= MAX_HISTORY {
-            self.history.pop_back();
-        }
-        self.history.push_front(snapshot);
-    }
-}
 
 pub struct JobRegistry {
     keep_awake: Arc<KeepAwakeCounter>,
@@ -87,8 +22,9 @@ pub struct JobRegistry {
 pub struct HeavyJobGuard {
     registry: Arc<JobRegistry>,
     job_id: String,
+    admitted_clear_epoch: u64,
     cancel: CancelToken,
-    finished: bool,
+    finished: AtomicBool,
     _keep_awake: KeepAwakeGuard,
 }
 
@@ -118,6 +54,14 @@ impl JobRegistry {
         self: &Arc<Self>,
         job_id: impl Into<String>,
     ) -> Result<HeavyJobGuard, RegistryError> {
+        self.start_heavy_for_epoch(job_id, None)
+    }
+
+    pub fn start_heavy_for_epoch(
+        self: &Arc<Self>,
+        job_id: impl Into<String>,
+        local_epoch: Option<u64>,
+    ) -> Result<HeavyJobGuard, RegistryError> {
         let job_id = job_id.into();
         if !validate_job_id(&job_id) {
             return Err(RegistryError::InvalidJobId);
@@ -126,9 +70,11 @@ impl JobRegistry {
         if inner.active.is_some() {
             return Err(RegistryError::Busy);
         }
+        let admitted_clear_epoch = inner.clear_epoch;
         let cancel = CancelToken::new();
         inner.active = Some(ActiveHeavyJob {
             job_id: job_id.clone(),
+            local_epoch,
             state: JobState::Idle,
             pct: 0,
             started_at_ms: now_ms(),
@@ -139,8 +85,9 @@ impl JobRegistry {
         Ok(HeavyJobGuard {
             registry: self.clone(),
             job_id,
+            admitted_clear_epoch,
             cancel,
-            finished: false,
+            finished: AtomicBool::new(false),
             _keep_awake: keep_awake,
         })
     }
@@ -149,28 +96,40 @@ impl JobRegistry {
         self.lock_inner().active.is_some()
     }
 
+    pub fn clear(&self) {
+        self.lock_inner().clear();
+    }
+
     pub fn cancel(&self, job_id: &str) -> Result<(), RegistryError> {
-        let mut inner = self.lock_inner();
-        let Some(active) = inner.active.as_mut().filter(|job| job.job_id == job_id) else {
-            return Err(RegistryError::NotFound);
-        };
-        active.cancel.cancel();
-        if !active.state.is_terminal() && active.state != JobState::Cancelling {
-            let _ = active.state.transition(JobState::Cancelling);
-        }
-        Ok(())
+        self.cancel_snapshot(job_id).map(|_| ())
+    }
+
+    pub fn cancel_snapshot(&self, job_id: &str) -> Result<JobSnapshot, RegistryError> {
+        self.lock_inner().cancel_matching(job_id, None)
+    }
+
+    pub fn cancel_snapshot_for_epoch(
+        &self,
+        job_id: &str,
+        epoch: u64,
+    ) -> Result<JobSnapshot, RegistryError> {
+        self.lock_inner().cancel_matching(job_id, Some(epoch))
     }
 
     pub fn status(&self, job_id: &str) -> Option<JobSnapshot> {
-        let inner = self.lock_inner();
-        if let Some(active) = inner.active.as_ref().filter(|job| job.job_id == job_id) {
-            return Some(active.snapshot());
-        }
-        inner
-            .history
-            .iter()
-            .find(|job| job.job_id == job_id)
-            .cloned()
+        self.lock_inner().status_matching(job_id, None)
+    }
+
+    pub fn status_for_epoch(&self, job_id: &str, epoch: u64) -> Option<JobSnapshot> {
+        self.lock_inner().status_matching(job_id, Some(epoch))
+    }
+
+    pub fn reveal_target(&self, job_id: &str) -> Option<RevealTarget> {
+        self.lock_inner().reveal_matching(job_id, None)
+    }
+
+    pub fn reveal_target_for_epoch(&self, job_id: &str, epoch: u64) -> Option<RevealTarget> {
+        self.lock_inner().reveal_matching(job_id, Some(epoch))
     }
 
     pub fn list(&self) -> Vec<JobSnapshot> {
@@ -179,7 +138,7 @@ impl JobRegistry {
         if let Some(active) = &inner.active {
             out.push(active.snapshot());
         }
-        out.extend(inner.history.iter().cloned());
+        out.extend(inner.history.iter().map(|item| item.snapshot.clone()));
         out
     }
 }
@@ -202,13 +161,18 @@ impl HeavyJobGuard {
             .map_or(JobState::Failed(JobErrorCode::Internal), |job| job.state)
     }
 
+    pub fn snapshot(&self) -> Option<JobSnapshot> {
+        let inner = self.registry.lock_inner();
+        inner
+            .active
+            .as_ref()
+            .filter(|job| job.job_id == self.job_id)
+            .map(ActiveHeavyJob::snapshot)
+    }
+
     pub fn transition(&self, next: JobState) -> Result<(), RegistryError> {
         let mut inner = self.registry.lock_inner();
-        let Some(active) = inner
-            .active
-            .as_mut()
-            .filter(|job| job.job_id == self.job_id)
-        else {
+        let Some(active) = inner.active.as_mut().filter(|j| j.job_id == self.job_id) else {
             return Err(RegistryError::NotFound);
         };
         active
@@ -217,18 +181,38 @@ impl HeavyJobGuard {
             .map_err(RegistryError::InvalidTransition)
     }
 
-    pub fn set_progress(&self, pct: u8) {
+    pub fn set_progress(&self, pct: u8) -> u8 {
         let mut inner = self.registry.lock_inner();
-        if let Some(active) = inner
-            .active
-            .as_mut()
-            .filter(|job| job.job_id == self.job_id)
-        {
-            active.pct = pct.min(100);
+        if let Some(active) = inner.active.as_mut().filter(|j| j.job_id == self.job_id) {
+            active.pct = pct.min(100).max(active.pct);
+            return active.pct;
         }
+        pct.min(100)
     }
 
-    pub fn finish(mut self, terminal: JobState) -> Result<(), RegistryError> {
+    pub fn abort_unstarted(&self) {
+        let mut inner = self.registry.lock_inner();
+        if inner
+            .active
+            .as_ref()
+            .is_some_and(|job| job.job_id == self.job_id)
+        {
+            inner.active = None;
+        }
+        self.finished.store(true, Ordering::Release);
+    }
+
+    pub fn finish(self, terminal: JobState) -> Result<(), RegistryError> {
+        self.finish_detailed(terminal, None, None, None).map(|_| ())
+    }
+
+    pub fn finish_detailed(
+        &self,
+        terminal: JobState,
+        error: Option<ExportJobError>,
+        output: Option<ExportOutputInfo>,
+        reveal: Option<RevealTarget>,
+    ) -> Result<JobSnapshot, RegistryError> {
         if !terminal.is_terminal() {
             return Err(RegistryError::InvalidTransition(InvalidTransition {
                 from: self.state(),
@@ -236,32 +220,41 @@ impl HeavyJobGuard {
             }));
         }
         let mut inner = self.registry.lock_inner();
-        if !inner
-            .active
-            .as_ref()
-            .is_some_and(|job| job.job_id == self.job_id)
-        {
-            return Err(RegistryError::NotFound);
-        }
+        self.finished.store(true, Ordering::Release);
         let Some(mut active) = inner.active.take() else {
             return Err(RegistryError::NotFound);
         };
+        if active.job_id != self.job_id {
+            inner.active = Some(active);
+            return Err(RegistryError::NotFound);
+        }
+        if terminal == JobState::Cancelled && active.state != JobState::Cancelling {
+            let _ = active.state.transition(JobState::Cancelling);
+        }
         if let Err(err) = active.state.transition(terminal) {
+            self.finished.store(false, Ordering::Release);
             inner.active = Some(active);
             return Err(RegistryError::InvalidTransition(err));
         }
         if terminal == JobState::Done {
             active.pct = 100;
         }
-        inner.archive(active.snapshot());
-        self.finished = true;
-        Ok(())
+        let mut snap = active.snapshot();
+        snap.error = error;
+        snap.output = output;
+        inner.archive(
+            active.local_epoch,
+            self.admitted_clear_epoch,
+            snap.clone(),
+            reveal,
+        );
+        Ok(snap)
     }
 }
 
 impl Drop for HeavyJobGuard {
     fn drop(&mut self) {
-        if self.finished {
+        if self.finished.load(Ordering::Acquire) {
             return;
         }
         let mut inner = self.registry.lock_inner();
@@ -275,7 +268,15 @@ impl Drop for HeavyJobGuard {
                 if !active.state.is_terminal() {
                     active.state = JobState::Failed(JobErrorCode::Internal);
                 }
-                inner.archive(active.snapshot());
+                let mut snap = active.snapshot();
+                if matches!(snap.state, JobState::Failed(JobErrorCode::Internal)) {
+                    snap.error = Some(ExportJobError {
+                        code: JobErrorCode::Internal,
+                        message: JobErrorCode::Internal.user_message().to_owned(),
+                        stderr_tail: None,
+                    });
+                }
+                inner.archive(active.local_epoch, self.admitted_clear_epoch, snap, None);
             }
         }
     }

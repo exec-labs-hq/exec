@@ -127,14 +127,7 @@ impl StudioState {
                 state.media.clear();
                 state.media_leases.revoke_all();
                 state.derive.shutdown();
-                if let Some(active) = state
-                    .jobs
-                    .list()
-                    .into_iter()
-                    .find(|j| !j.state.is_terminal())
-                {
-                    let _ = state.jobs.cancel(&active.job_id);
-                }
+                state.jobs.clear();
                 // Native retirement is independent of old-host generation metadata.
                 crate::studio::popout::emit_studio(
                     &state.app,
@@ -196,14 +189,7 @@ impl StudioState {
                 owner.media.clear();
                 owner.media_leases.revoke_all();
                 owner.derive.shutdown();
-                if let Some(active) = owner
-                    .jobs
-                    .list()
-                    .into_iter()
-                    .find(|j| !j.state.is_terminal())
-                {
-                    let _ = owner.jobs.cancel(&active.job_id);
-                }
+                owner.jobs.clear();
                 owner.host.shutdown(Duration::from_millis(4_800)).await;
             };
             let _ = tokio::time::timeout(Duration::from_secs(5), cleanup).await;

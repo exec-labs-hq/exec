@@ -47,7 +47,7 @@ function reindexTracks(tracks: Track[]): void {
   });
 }
 
-function rescaleFps(timeline: Timeline, oldFps: Fps, newFps: Fps): void {
+export function rescaleFps(timeline: Timeline, oldFps: Fps, newFps: Fps): void {
   if (oldFps === newFps) return;
   for (const clip of timeline.clips) {
     clip.start = Math.round((clip.start * newFps) / oldFps);

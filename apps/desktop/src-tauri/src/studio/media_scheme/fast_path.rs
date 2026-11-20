@@ -74,7 +74,8 @@ pub(super) fn is_av_target(target: &SchemeTarget) -> bool {
             kind: MediaKind::Image,
             ..
         }
-        | SchemeTarget::Motion { .. } => false,
+        | SchemeTarget::Motion { .. }
+        | SchemeTarget::Export { .. } => false,
     }
 }
 
@@ -273,6 +274,6 @@ fn read_av_target(
                 true,
             )
         }
-        SchemeTarget::Motion { .. } => Err(StatusCode::FORBIDDEN),
+        SchemeTarget::Motion { .. } | SchemeTarget::Export { .. } => Err(StatusCode::FORBIDDEN),
     }
 }

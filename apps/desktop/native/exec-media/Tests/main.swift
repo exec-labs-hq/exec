@@ -26,6 +26,7 @@ do {
     defer { fixtures.cleanup() }
     let deriveFixtures = try DeriveFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
     let captureFixtures = try CaptureFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
+    let exportFixtures = try ExportFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
 
     let tests = probeTests(fixtures: fixtures)
         + faultTests(fixtures: fixtures)
@@ -35,6 +36,9 @@ do {
         + captureProcessTests(fixtures: fixtures, captureFixtures: captureFixtures)
         + captureTests(fixtures: fixtures, captureFixtures: captureFixtures)
         + captureCheckTests(fixtures: fixtures, captureFixtures: captureFixtures)
+        + exportTests(fixtures: fixtures, exportFixtures: exportFixtures)
+        + transitionTests(fixtures: fixtures, exportFixtures: exportFixtures)
+        + audioTests(fixtures: fixtures, exportFixtures: exportFixtures)
     var failed = 0
     for (name, body) in tests {
         Cancel.reset()

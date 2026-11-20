@@ -12,6 +12,21 @@ fn request(uri: &str, method: &str) -> Request<Vec<u8>> {
         .unwrap()
 }
 
+fn request_reference(
+    label: &str,
+    request: &Request<Vec<u8>>,
+) -> Result<(String, String, String), StatusCode> {
+    match request_target(label, request)? {
+        SchemeTarget::Original {
+            project,
+            hash,
+            ext,
+            kind: manifest::MediaKind::Image,
+        } => Ok((project, hash, ext)),
+        _ => Err(StatusCode::FORBIDDEN),
+    }
+}
+
 #[test]
 fn exact_console_get_accepts_both_existing_media_uri_aliases() {
     for uri in [
@@ -211,4 +226,58 @@ fn read_derived_response_serves_200_206_404_and_blocks_part_failed_and_symlink()
     }
 
     let _ = std::fs::remove_dir_all(&canonical);
+}
+
+#[test]
+fn export_viewer_handle_route_serves_ranges_enforces_epoch_and_bounds_handles() {
+    let pid = "cp_11111111-1111-1111-1111-111111111111";
+    let handle_hex = "a".repeat(64);
+    let uri = format!("exec-studio://{pid}/export/{handle_hex}.mp4");
+    assert_eq!(
+        request_target("console", &request(&uri, "GET")).unwrap(),
+        SchemeTarget::Export {
+            project: pid.into(),
+            handle: handle_hex,
+        }
+    );
+    assert_eq!(
+        request_target("auth", &request(&uri, "GET")),
+        Err(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(
+        request_target(
+            "console",
+            &request(&format!("exec-studio://{pid}/export/not_hex.mp4"), "GET")
+        ),
+        Err(StatusCode::FORBIDDEN)
+    );
+
+    let raw_dir = std::env::temp_dir().join(format!("studio-exp-serve-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&raw_dir).unwrap();
+    let dir = raw_dir.canonicalize().unwrap();
+    let mp4 = dir.join("out.mp4");
+    std::fs::write(&mp4, b"0000ftypisom0123456789").unwrap();
+
+    let reg = crate::studio::media_registry::MediaRegistry::new();
+    let mut handles = Vec::new();
+    for _ in 0..10 {
+        handles.push(reg.register_export_handle(pid, 3, 3, &mp4).unwrap());
+    }
+    // Bounded at MAX_EXPORT_HANDLES (8): oldest 2 evicted, newest still valid.
+    assert!(reg.resolve_export_handle(pid, &handles[0], 3).is_err());
+    let latest = reg
+        .resolve_export_handle(pid, handles.last().unwrap(), 3)
+        .unwrap();
+    let r206 = export_serve::build_export_range_response(&latest, 3, Some("bytes=4-7")).unwrap();
+    assert_eq!(r206.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r206.body().as_slice(), b"ftyp");
+    assert_eq!(
+        export_serve::build_export_range_response(&latest, 4, None).unwrap_err(),
+        StatusCode::FORBIDDEN
+    );
+    reg.clear();
+    assert!(reg
+        .resolve_export_handle(pid, handles.last().unwrap(), 3)
+        .is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -35,6 +35,8 @@ Refusals and unchanged replays emit no admission notice. Existing worker start, 
 | `studio://agent-opened` | `{projectId, slug, threadId}` |
 | `studio://file-operation` | `{projectId, operationToken, kind: "import"|"export_png"|"export_fig"|"duplicate_canvas", status: StudioFileOperationStatus}` |
 | `studio://drop` | `{dropToken, x, y}` (Console client coordinates in CSS pixels; paths stay native) |
+| `studio://derived` | `{projectId, hash, recipe: "poster-v1"|"sprite-v1"|"peaks-v1"|"proxy-v1", state: "queued"|"ready"|"failed"}` |
+| `studio://export` | `{jobId, state, pct, error?, output?}` (at most 4 progress events per second; `output` carries a `media_registry` viewer capability handle, never a filesystem path) |
 
 Each is added to `docs/contracts/events.md` and `ui/platform/tauri/event-contract.ts`.
 The outer `clientId` marks only actual UI `sync.push` echoes. Native person

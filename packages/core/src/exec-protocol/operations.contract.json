@@ -2145,7 +2145,19 @@
       "area": "studio"
     },
     {
+      "name": "studio_export_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_export_code",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_estimate",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2158,6 +2170,24 @@
     },
     {
       "name": "studio_export_png",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_reveal",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_start",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_status",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

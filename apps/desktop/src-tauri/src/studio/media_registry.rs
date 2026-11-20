@@ -1,12 +1,17 @@
 //! Verified immutable file descriptors, bounded independently of the media index.
 mod descriptor;
+pub(crate) mod export_handle;
 mod kinds;
 use descriptor::read_exact_at;
+use export_handle::ExportHandleTable;
 #[allow(unused_imports)]
 pub(crate) use kinds::{
     has_supported_audio_extension, has_supported_image_extension, has_supported_video_extension,
     is_icloud_image_placeholder, is_icloud_placeholder, is_unsupported_video_extension, mime,
-    ALL_IMPORT_EXTENSIONS, UNSUPPORTED_VIDEO_EXTENSIONS,
+    ALL_IMPORT_EXTENSIONS, AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, MAX_AUDIO_BYTES, MAX_AUDIO_MIB,
+    MAX_DISPLAY_NAME_CHARS, MAX_FILE_BYTES, MAX_FILE_MIB, MAX_IMAGE_MP, MAX_IMAGE_PIXELS,
+    MAX_IMAGE_SIDE, MAX_IMPORT_FILES, MAX_PATH_BYTES, MAX_PICKER_PATHS, MAX_VIDEO_BYTES,
+    MAX_VIDEO_MIB, UNSUPPORTED_VIDEO_EXTENSIONS, VIDEO_EXTENSIONS,
 };
 
 use std::collections::HashMap;
@@ -21,26 +26,9 @@ use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY};
 
 use super::{checked_file::DirectoryChain, file_io, host::errors, manifest, state::Project};
 
-pub(crate) const MAX_FILE_MIB: u64 = 100;
-pub(crate) const MAX_FILE_BYTES: usize = (MAX_FILE_MIB as usize) * 1024 * 1024;
-pub(crate) const MAX_AUDIO_MIB: u64 = 512;
-pub(crate) const MAX_AUDIO_BYTES: u64 = MAX_AUDIO_MIB * 1024 * 1024;
-pub(crate) const MAX_VIDEO_MIB: u64 = 8_192;
-pub(crate) const MAX_VIDEO_BYTES: u64 = MAX_VIDEO_MIB * 1024 * 1024;
-pub(crate) const MAX_IMAGE_MP: u64 = 64;
-pub(crate) const MAX_IMAGE_PIXELS: u64 = MAX_IMAGE_MP * 1_000_000;
-pub(crate) const MAX_IMAGE_SIDE: u64 = 16_384;
-pub(crate) const MAX_IMPORT_FILES: usize = 64;
-pub(crate) const MAX_PICKER_PATHS: usize = 1_024;
-pub(crate) const MAX_PATH_BYTES: usize = 4_096;
-pub(crate) const MAX_DISPLAY_NAME_CHARS: usize = 80;
-pub(crate) const IMAGE_EXTENSIONS: &[&str] = &[
-    "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "hif", "avif", "tiff", "tif", "bmp",
-];
-pub(crate) const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v"];
-pub(crate) const AUDIO_EXTENSIONS: &[&str] = &["m4a", "mp3", "wav", "aac", "aiff"];
 pub(crate) struct MediaRegistry {
     cached: Mutex<HashMap<Key, (Arc<CachedMedia>, Instant)>>,
+    export_handles: ExportHandleTable,
     revision: Arc<AtomicU64>,
     pub(crate) workers: Arc<tokio::sync::Semaphore>,
 }
@@ -136,6 +124,7 @@ impl MediaRegistry {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             cached: Mutex::new(HashMap::new()),
+            export_handles: ExportHandleTable::new(),
             revision: Arc::new(AtomicU64::new(0)),
             workers: Arc::new(tokio::sync::Semaphore::new(8)),
         })
@@ -148,6 +137,7 @@ impl MediaRegistry {
             .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             });
+        self.export_handles.clear();
         if let Ok(mut cached) = self.cached.lock() {
             cached.clear();
         } else {

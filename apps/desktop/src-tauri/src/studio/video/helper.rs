@@ -127,7 +127,11 @@ where
 
     let mut running = spawn_helper(config, mode, job_dir, &request_path, &result_path)?;
     let pid = running.pid;
-    let running_state = PersistedJobState::new(job_id.to_owned(), JobState::Encoding, Some(pid));
+    let active_state = match mode {
+        HelperMode::Capture | HelperMode::Check => JobState::Capturing,
+        _ => JobState::Encoding,
+    };
+    let running_state = PersistedJobState::new(job_id.to_owned(), active_state, Some(pid));
     let _ = write_state_file(job_dir.path(), &running_state);
 
     let stdout = running

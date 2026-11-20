@@ -4,8 +4,10 @@ import { compile } from "exec-video/compile";
 import {
   buildTimelinePlan,
   framesToSec,
+  type Fps,
   type MotionClip,
   type SourceRef,
+  type TimelinePlan,
 } from "exec-video/model";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
@@ -29,6 +31,63 @@ export interface CompiledMotionCapture {
   assetKeys: Record<string, SourceRef>;
 }
 
+export interface CompiledOverlayPage {
+  html: string;
+  width: number;
+  height: number;
+  fps: Fps;
+  assets: SourceRef[];
+  assetKeys: Record<string, SourceRef>;
+}
+
+function resolveCaptureVendor(name: "hf-runtime" | "gsap" | "kit"): string {
+  if (name === "hf-runtime") return "vendor/hf-runtime.iife.js";
+  if (name === "gsap") return "vendor/gsap.min.js";
+  return "vendor/exec-kit.iife.js";
+}
+
+async function loadMotionSourceFragment(
+  session: ProjectSession,
+  clip: MotionClip,
+  fps: Fps,
+  failCode: "not_found" | "corrupt_media",
+): Promise<{
+  sanitizedHtml: string | undefined;
+  params: MotionClip["params"];
+  staticFindings: MotionFinding[];
+}> {
+  const hash = clip.source.hash;
+  const relPath = `media/${hash.slice(0, 2)}/${hash}.html`;
+  const rawHtml = await readText(session.dir, relPath, MAX_MOTION_WIRE_HTML_BYTES, true).catch(
+    () => undefined,
+  );
+  if (rawHtml === undefined) {
+    if (failCode === "corrupt_media") {
+      const label = clip.name?.trim() || clip.id;
+      throw new HostError(
+        "corrupt_media",
+        `A clip could not be read: ${label}. Replace it and try again.`,
+      );
+    }
+    throw new HostError("not_found", `Motion source "${hash}" was not found.`);
+  }
+
+  const sanitized = sanitizeMotionHtml(rawHtml);
+  const paramCheck = validateMotionParams(clip.paramDefs, clip.params);
+  const lintFindings = sanitized.ok
+    ? lintMotionFragment(sanitized.html, {
+        paramDefs: clip.paramDefs,
+        durationSec: framesToSec(clip.dur, fps),
+        fps,
+      })
+    : [];
+  return {
+    sanitizedHtml: sanitized.ok ? sanitized.html : undefined,
+    params: paramCheck.params,
+    staticFindings: [...sanitized.findings, ...paramCheck.findings, ...lintFindings],
+  };
+}
+
 export async function compileMotionCaptureOp(
   session: ProjectSession,
   args: { clipId: string },
@@ -46,36 +105,18 @@ export async function compileMotionCaptureOp(
     throw new HostError("not_found", `Track "${found.track}" was not found.`);
   }
 
-  const hash = found.source.hash;
-  const relPath = `media/${hash.slice(0, 2)}/${hash}.html`;
-  const rawHtml = await readText(session.dir, relPath, MAX_MOTION_WIRE_HTML_BYTES, true).catch(
-    () => undefined,
+  const loaded = await loadMotionSourceFragment(
+    session,
+    found,
+    timeline.settings.fps,
+    "not_found",
   );
-  if (rawHtml === undefined) {
-    throw new HostError("not_found", `Motion source "${hash}" was not found.`);
-  }
-
-  const sanitized = sanitizeMotionHtml(rawHtml);
-  const paramCheck = validateMotionParams(found.paramDefs, found.params);
-  const lintFindings = sanitized.ok
-    ? lintMotionFragment(sanitized.html, {
-        paramDefs: found.paramDefs,
-        durationSec: framesToSec(found.dur, timeline.settings.fps),
-        fps: timeline.settings.fps,
-      })
-    : [];
-  const staticFindings: MotionFinding[] = [
-    ...sanitized.findings,
-    ...paramCheck.findings,
-    ...lintFindings,
-  ];
-
   const fullPlan = await planTimelineOp(session);
   const isolatedClip: MotionClip = {
     ...structuredClone(found),
     track: track.id,
     start: 0,
-    params: paramCheck.params,
+    params: loaded.params,
   };
   const clipPlan = buildTimelinePlan(
     {
@@ -83,23 +124,17 @@ export async function compileMotionCaptureOp(
       tracks: [{ ...structuredClone(track), order: 0 }],
       clips: [isolatedClip],
     },
-    {
-      brand: fullPlan.brand,
-      media: fullPlan.media,
-    },
+    { brand: fullPlan.brand, media: fullPlan.media },
   );
 
   const compiled = compile(clipPlan, {
     mode: "export",
     target: "capture",
     resolveMedia: (src) => `assets/${src.hash}.${src.ext}`,
-    resolveVendor: (name) =>
-      name === "hf-runtime"
-        ? "vendor/hf-runtime.iife.js"
-        : name === "gsap"
-          ? "vendor/gsap.min.js"
-          : "vendor/exec-kit.iife.js",
-    motionFragments: sanitized.ok ? { [hash]: sanitized.html } : undefined,
+    resolveVendor: resolveCaptureVendor,
+    motionFragments: loaded.sanitizedHtml
+      ? { [found.source.hash]: loaded.sanitizedHtml }
+      : undefined,
   });
 
   return {
@@ -108,8 +143,70 @@ export async function compileMotionCaptureOp(
     height: timeline.settings.height,
     fps: timeline.settings.fps,
     durationF: found.dur,
-    staticFindings,
+    staticFindings: loaded.staticFindings,
     assets: compiled.media,
     assetKeys: structuredClone(found.assets),
+  };
+}
+
+export async function compileOverlayCaptureSpec(
+  session: ProjectSession,
+  plan: TimelinePlan,
+  targetWidth: number,
+  targetHeight: number,
+): Promise<CompiledOverlayPage> {
+  const motionFragments: Record<string, string> = {};
+  const assetKeys: Record<string, SourceRef> = {};
+  const updatedClips = [];
+
+  for (const clip of plan.clips) {
+    if (clip.type !== "motion") {
+      updatedClips.push(clip);
+      continue;
+    }
+    const loaded = await loadMotionSourceFragment(
+      session,
+      clip,
+      plan.settings.fps,
+      "corrupt_media",
+    );
+    if (!loaded.sanitizedHtml) {
+      const label = clip.name?.trim() || clip.id;
+      throw new HostError(
+        "corrupt_media",
+        `A clip could not be read: ${label}. Replace it and try again.`,
+      );
+    }
+    motionFragments[clip.source.hash] = loaded.sanitizedHtml;
+    for (const [k, src] of Object.entries(clip.assets)) {
+      assetKeys[k] = structuredClone(src);
+    }
+    updatedClips.push({ ...clip, params: loaded.params });
+  }
+
+  const normalizedPlan: TimelinePlan = { ...plan, clips: updatedClips };
+  const compiled = compile(normalizedPlan, {
+    mode: "export",
+    target: "capture",
+    resolveMedia: (src) => `assets/${src.hash}.${src.ext}`,
+    resolveVendor: resolveCaptureVendor,
+    motionFragments,
+  });
+
+  let html = compiled.html;
+  if (targetWidth !== plan.settings.width || targetHeight !== plan.settings.height) {
+    const sx = Number((targetWidth / Math.max(1, plan.settings.width)).toFixed(6));
+    const sy = Number((targetHeight / Math.max(1, plan.settings.height)).toFixed(6));
+    const scaleTag = `  <style id="exec-capture-scale">#root { transform: scale(${sx}, ${sy}); transform-origin: 0 0; }</style>\n</head>`;
+    html = html.replace("</head>", scaleTag);
+  }
+
+  return {
+    html,
+    width: targetWidth,
+    height: targetHeight,
+    fps: plan.settings.fps,
+    assets: compiled.media,
+    assetKeys,
   };
 }

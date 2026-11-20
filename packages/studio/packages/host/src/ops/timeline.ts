@@ -7,6 +7,7 @@ import { HostError } from "../errors";
 import { actor as actorSchema, finite, id } from "../schema";
 import type { ProjectSession } from "../session";
 import { prepareTimelineBatch } from "./timeline-ops";
+import { planTimelineExportOp } from "./timeline-export";
 import { planTimelineOp } from "./timeline-plan";
 import { verifyTimelineOp } from "./timeline-verify";
 import { executeMotionBlocksTool } from "./motion-blocks";
@@ -43,6 +44,21 @@ export const timelineProtocolArgs = {
   "timeline.compile_capture": v.strictObject({
     projectId: id,
     clipId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  }),
+  "timeline.export_plan": v.strictObject({
+    projectId: id,
+    mode: v.optional(v.picklist(["estimate", "start"])),
+    size: v.optional(
+      v.union([
+        v.picklist(["project", "1080p", "4k", "720p"]),
+        v.strictObject({
+          width: v.pipe(finite, v.integer(), v.minValue(240), v.maxValue(3840)),
+          height: v.pipe(finite, v.integer(), v.minValue(240), v.maxValue(3840)),
+        }),
+      ]),
+    ),
+    fps: v.optional(v.picklist([24, 25, 30, 60])),
+    quality: v.optional(v.picklist(["standard", "draft"])),
   }),
 } as const;
 
@@ -238,6 +254,12 @@ export async function dispatchTimeline(
   if (op === "timeline.verify") return verifyTimelineOp(session);
   if (op === "timeline.compile_capture") {
     return compileMotionCaptureOp(session, args as unknown as { clipId: string });
+  }
+  if (op === "timeline.export_plan") {
+    return planTimelineExportOp(
+      session,
+      args as unknown as Parameters<typeof planTimelineExportOp>[1],
+    );
   }
   throw new HostError("invalid_arguments", "Unknown canvas operation.");
 }

@@ -8,7 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 pub const STATE_FILE_NAME: &str = "state.json";
+pub const BUSY_EXPORT_MESSAGE: &str = "An export is already running.";
 const MAX_STATE_FILE_BYTES: usize = 16 * 1024;
+const MAX_CLIP_LABEL_CHARS: usize = 80;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +74,24 @@ impl JobErrorCode {
     }
 }
 
+pub fn corrupt_media_message(raw_clip_name: &str) -> String {
+    let cleaned: String = raw_clip_name
+        .replace('\u{2014}', "-")
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_CLIP_LABEL_CHARS)
+        .collect();
+    let label = if cleaned.is_empty() {
+        "clip"
+    } else {
+        cleaned.as_str()
+    };
+    format!("A clip could not be read: {label}. Replace it and try again.")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "code", rename_all = "snake_case")]
 pub enum JobState {
@@ -94,6 +114,21 @@ pub struct InvalidTransition {
 }
 
 impl JobState {
+    pub fn wire_name(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Preparing => "preparing",
+            Self::Capturing => "capturing",
+            Self::Encoding => "encoding",
+            Self::Verifying => "verifying",
+            Self::Saving => "saving",
+            Self::Done => "done",
+            Self::Cancelling => "cancelling",
+            Self::Cancelled => "cancelled",
+            Self::Failed(_) => "failed",
+        }
+    }
+
     pub fn is_terminal(&self) -> bool {
         matches!(self, Self::Done | Self::Cancelled | Self::Failed(_))
     }

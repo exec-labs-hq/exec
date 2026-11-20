@@ -1,12 +1,26 @@
-//! Heavy video job state machine, single-slot registry, cancellation, and startup reaper.
+//! Heavy video job state machine, single-slot registry, cancellation, runner, and startup reaper.
 
 pub mod cancel;
 pub mod keep_awake;
+pub mod precheck;
 pub mod reaper;
 pub mod registry;
+mod registry_types;
+pub mod run;
+mod run_steps;
+pub mod run_types;
+pub mod save;
 pub mod state;
 
 #[cfg(test)]
+mod export_e2e_tests;
+#[cfg(test)]
 mod reaper_tests;
+#[cfg(test)]
+mod run_cancel_tests;
+#[cfg(test)]
+mod run_test_fixture;
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;

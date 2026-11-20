@@ -29,6 +29,7 @@ pub(super) fn serve_target_blocking(
             derived::read_derived_response(project, &hash, &file, range)
         }
         SchemeTarget::Motion { hash, .. } => read_motion_response(project, &hash),
+        SchemeTarget::Export { .. } => Err(StatusCode::FORBIDDEN),
     }
 }
 

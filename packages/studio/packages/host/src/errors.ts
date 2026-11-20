@@ -3,8 +3,11 @@ export type ErrorCode =
   | "read_only"
   | "invalid_arguments"
   | "busy"
+  | "agent_busy"
+  | "corrupt_media"
   | "conflict"
   | "stale_revision"
+  | "limit"
   | "too_large"
   | "timeout"
   | "internal"
@@ -23,7 +26,7 @@ export function errorValue(error: unknown) {
     return {
       code: error.code,
       message: error.message,
-      retryable: ["busy", "timeout", "unavailable"].includes(error.code),
+      retryable: ["busy", "agent_busy", "timeout", "unavailable"].includes(error.code),
       ...(error.details ? { details: error.details } : {}),
     };
   const code = (error as { code?: string })?.code;

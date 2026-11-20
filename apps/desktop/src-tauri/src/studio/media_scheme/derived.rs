@@ -5,7 +5,10 @@ use tauri::http::{header, Request, Response, StatusCode};
 
 use super::ranges;
 use super::{SchemeTarget, MAX_RESPONSE_BYTES};
-use crate::studio::{file_io, manifest, state::Project, video::derive::allowed_derived_mime};
+use crate::studio::{
+    file_io, manifest, media_lease::is_hex_token, state::Project,
+    video::derive::allowed_derived_mime,
+};
 
 const MAX_DERIVED_SERVE_BYTES: usize = 512 * 1024 * 1024;
 
@@ -18,6 +21,16 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
     };
     if !manifest::project_id(project) {
         return None;
+    }
+    if let Some(rest) = tail.strip_prefix("export/") {
+        let handle = rest.strip_suffix(".mp4")?;
+        if !is_hex_token(handle) {
+            return None;
+        }
+        return Some(SchemeTarget::Export {
+            project: project.to_owned(),
+            handle: handle.to_owned(),
+        });
     }
     if let Some(rest) = tail.strip_prefix("motion/") {
         let hash = rest.strip_suffix(".html")?;

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 432,
+  "command_count": 437,
   "core_command_count": 256,
-  "shell_command_count": 176,
+  "shell_command_count": 181,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2147,7 +2147,19 @@
       "area": "studio"
     },
     {
+      "name": "studio_export_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_export_code",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_estimate",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2160,6 +2172,24 @@
     },
     {
       "name": "studio_export_png",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_reveal",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_start",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_status",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

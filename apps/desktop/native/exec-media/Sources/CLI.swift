@@ -110,8 +110,10 @@ enum CLI {
                 let req = try RequestParser.decodeCheck(data)
                 pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0)
                 result = try Capture.runCheck(req)
-            case .export, .bounce:
-                throw HelperError(code: .invalidRequest, message: "Mode '\(mode.rawValue)' is not implemented yet.")
+            case .export:
+                result = try Export.run(try RequestParser.decodeExport(data))
+            case .bounce:
+                result = try Bounce.run(try RequestParser.decodeBounce(data))
             }
             try Outcome.writeSuccess(result, to: cli.resultPath)
             return 0

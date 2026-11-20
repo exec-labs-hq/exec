@@ -1,6 +1,7 @@
 //! Console-only, asynchronous media reads with bounded workers and capabilities.
 mod cors;
 mod derived;
+mod export_serve;
 pub(crate) mod fast_path;
 mod motion;
 #[cfg(test)]
@@ -46,6 +47,10 @@ pub(super) enum SchemeTarget {
         project: String,
         hash: String,
     },
+    Export {
+        project: String,
+        handle: String,
+    },
 }
 
 impl SchemeTarget {
@@ -53,7 +58,8 @@ impl SchemeTarget {
         match self {
             Self::Original { project, .. }
             | Self::Derived { project, .. }
-            | Self::Motion { project, .. } => project,
+            | Self::Motion { project, .. }
+            | Self::Export { project, .. } => project,
         }
     }
 
@@ -62,6 +68,7 @@ impl SchemeTarget {
             Self::Original { hash, .. }
             | Self::Derived { hash, .. }
             | Self::Motion { hash, .. } => hash,
+            Self::Export { handle, .. } => handle,
         }
     }
 }
@@ -95,6 +102,17 @@ pub(crate) fn handle(
             Ok(target) => target,
             Err(code) => return respond_console(&reply, status(code)),
         };
+        if let SchemeTarget::Export { project, handle } = target {
+            export_serve::spawn_export_response(
+                state,
+                label,
+                project,
+                handle,
+                range_header(&request),
+                &reply,
+            );
+            return;
+        }
         if fast_path::is_av_target(&target) {
             let Some(token) = (match fast_path::extract_lease_token(&request) {
                 Ok(token) => token,
@@ -213,25 +231,7 @@ pub(crate) fn parse_motion_uri_for_tests(
 ) -> Result<(), StatusCode> {
     match request_target(label, request)? {
         SchemeTarget::Motion { .. } => Ok(()),
-        SchemeTarget::Original { .. } | SchemeTarget::Derived { .. } => Err(StatusCode::FORBIDDEN),
-    }
-}
-
-#[cfg(test)]
-fn request_reference(
-    label: &str,
-    request: &Request<Vec<u8>>,
-) -> Result<(String, String, String), StatusCode> {
-    match request_target(label, request)? {
-        SchemeTarget::Original {
-            project,
-            hash,
-            ext,
-            kind: manifest::MediaKind::Image,
-        } => Ok((project, hash, ext)),
-        SchemeTarget::Original { .. }
-        | SchemeTarget::Derived { .. }
-        | SchemeTarget::Motion { .. } => Err(StatusCode::FORBIDDEN),
+        _ => Err(StatusCode::FORBIDDEN),
     }
 }
 

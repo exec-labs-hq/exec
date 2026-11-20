@@ -40,17 +40,13 @@ export const EVENTS = {
   error: 'error',
   /** macOS permission snapshot changed; the console re-renders its status. */
   permsChanged: 'perms:changed',
-  /** Exec Console finished mounting a session - only now may the pill collapse.
-   * Emitted exactly once per page lifetime; the Rust side latches it. */
+  /** Exec Console finished mounting a session - only now may the pill collapse. */
   consoleReady: 'console:ready',
   /** Core-driven deep link: route the Exec Console content pane (open_exec_console's `page`). */
   consoleNavigate: 'console:navigate',
-  /** Shell-driven UI hint (IDE redesign): the Exec Console gained/lost focus, so the
-   * voice capsule should dock into the IDE / undock back to the floating pill.
-   * Emitted by the Tauri shell (main.rs), not a child process. */
+  /** Shell-driven UI hint: Exec Console focus toggles the docked voice capsule vs floating pill. */
   dockChanged: 'dock:changed',
-  /** RESERVED - chat tabs drive live session lifecycle directly; durable
-   * conversation-list hydration uses the SQLite store. Do not subscribe. */
+  /** RESERVED - chat tabs drive live session lifecycle directly; do not subscribe. */
   sessionListUpdated: 'session:list_updated',
   /** Persistent capability health transition from the native host. */
   serviceHealth: 'service:health',
@@ -83,6 +79,8 @@ export const EVENTS = {
   studioPopoutTabChange: 'studio://popout-tab-change',
   /** Synchronized playhead update between Console and pop-out video player. */
   studioPlayerPlayhead: 'studio://player-playhead',
+  /** Video export job state, throttled progress (<= 4/s), error, or viewer handle. */
+  studioExport: 'studio://export',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -234,6 +232,7 @@ export interface EventPayloadMap {
   'window:close-cancelled': EmptyPayload;
   'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};
   'studio://derived': import('./studio/media.js').StudioDerivedEvent;
+  'studio://export': import('./studio/export.js').StudioExportEvent;
   'studio://retired': EmptyPayload;
   'studio://agent-opened': { projectId: string; slug: string; threadId: string; draft?: boolean };
   'studio://popout-returned': { tabId: string };
