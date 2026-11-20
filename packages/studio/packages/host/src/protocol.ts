@@ -17,11 +17,14 @@ import { mediaRegisterArgs } from "./media-schema";
 import { timelineProtocolArgs } from "./ops/timeline";
 import { figBase64, syncBase64 } from "./protocol-base64";
 import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
+import { screenshotArgs } from "./protocol-screenshot";
+import { nativeTargetSchema } from "./native-target";
 const object = v.record(v.string(), v.unknown());
 const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
 const [projectId, clientId, runId] = [id, id, id];
 const base = { projectId };
 const args = {
+  "drawing.retire": v.strictObject({ actor }),
   "project.create": v.strictObject({
     projectDir: path,
     title: text,
@@ -49,9 +52,10 @@ const args = {
     actor,
     readOnly: v.optional(v.boolean(), false),
     stateVector: v.optional(syncBase64),
+    nativeTarget: v.optional(nativeTargetSchema),
   }),
   "project.close": v.strictObject({ ...base, clientId }),
-  "project.unload": v.strictObject({ ...base, discard: v.optional(v.boolean(), false), projectDir: v.optional(path) }),
+  "project.unload": v.strictObject({ ...base, discard: v.optional(v.boolean(), false), projectDir: v.optional(path), requireEmpty: v.optional(v.boolean(), false) }),
   "host.evict": v.strictObject({}),
   "project.list": v.strictObject({
     dirs: v.pipe(v.array(path), v.maxLength(1000)),
@@ -102,12 +106,13 @@ const args = {
     args: object,
     actor,
     runId: v.optional(id),
+    pageId: v.optional(id),
     // The door the agent came through: a read-only door refuses a tool that writes, and the reverse.
     expect: v.optional(v.picklist(["read", "write"])),
   }),
   "tool.discover": v.strictObject({
-    tool: v.picklist(["tool_catalog", "tool_schema"]),
-    args: object,
+    tool: v.picklist(["tool_catalog", "tool_schema"]), args: object,
+    allowDrawing: v.optional(v.boolean()), allowDrawingWrites: v.optional(v.boolean()), allowDrawingHistory: v.optional(v.boolean()),
   }),
   "tool.batch": v.strictObject({
     ...base,
@@ -117,7 +122,7 @@ const args = {
       v.maxLength(100),
     ),
     actor,
-    runId: v.optional(id),
+    runId: v.optional(id), pageId: v.optional(id),
   }),
   "media.register": mediaRegisterArgs,
   "media.place": v.strictObject({
@@ -172,16 +177,12 @@ const args = {
     ...base,
     choice: v.picklist(["keep_mine", "load_disk"]),
   }),
-  screenshot: v.strictObject({
-    ...base,
-    nodeId: v.optional(id),
-    pageId: v.optional(id),
-    maxSide: v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(2048)),
-  }),
+  screenshot: screenshotArgs,
   "preview.render": v.strictObject(base),
   "export.png": v.strictObject({
     ...base,
-    nodeId: id,
+    nodeId: v.optional(id),
+    pageId: v.optional(id),
     scale: v.pipe(finite, v.minValue(0.0001), v.maxValue(4)),
   }),
   "export.code": v.strictObject({

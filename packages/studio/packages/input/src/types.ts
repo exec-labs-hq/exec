@@ -2,6 +2,7 @@ import type { CanvasKit } from "canvaskit-wasm";
 import type { Editor } from "@exec-studio/core/editor";
 import type { GenerationOverlay, RulerTheme } from "@exec-studio/core/canvas";
 import type { Color, Rect } from "@exec-studio/scene-graph/primitives";
+import type { SketchStyle } from "@exec-studio/core/sketch";
 
 export type CanvasLabelKind =
   "section-title" | "frame-title" | "component-label";
@@ -26,6 +27,9 @@ export interface CanvasImportRequest {
   at: { x: number; y: number };
 }
 export interface CanvasInputHooks {
+  sketchStyle?: () => SketchStyle;
+  getToolLocked?: () => boolean;
+  canNavigate?: () => boolean;
   isEnabled?: () => boolean;
   getShowRulers?: () => boolean;
   onActivate?: () => void;

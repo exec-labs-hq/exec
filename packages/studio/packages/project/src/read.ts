@@ -11,6 +11,7 @@ import { validate, type Timeline } from 'exec-video/model';
 
 export interface ProjectRead {
   project: ProjectDoc;
+  legacyManifest: boolean;
   conflicts: { pageId: string; file: string }[];
   fileHashes: Record<string, string>;
 }
@@ -110,7 +111,7 @@ export async function readProject(dir: string): Promise<ProjectRead> {
       });
     }
     validateParents(project);
-    return { project, conflicts, fileHashes };
+    return { project, legacyManifest: manifest.schema === 2, conflicts, fileHashes };
   } catch (error) { project.doc.destroy(); throw error; }
 }
 

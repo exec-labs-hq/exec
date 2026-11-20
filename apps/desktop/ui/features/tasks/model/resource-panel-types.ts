@@ -26,6 +26,8 @@ export interface PanelEntry extends PanelResourceRef {
   readonly status: PanelEntryStatus;
   readonly reason?: PanelUnavailableReason;
   readonly canReopen?: boolean;
+  /** This entry has a live owner and no saved reference to restore. */
+  readonly sessionOnly?: true;
   /** One explicit person action. Never restored from convenience storage. */
   readonly reopenIntent?: boolean;
   /** Claim of the first explicit Open. A reopen never silently refreshes it. */
@@ -55,7 +57,7 @@ export const initialPanelState: ResourcePanelState = {
 };
 
 export type ResourcePanelAction =
-  | { type: 'open'; ref: PanelResourceRef; title: string; claim: PanelClaim | null; isProtected: (key: string) => boolean }
+  | { type: 'open'; ref: PanelResourceRef; title: string; claim: PanelClaim | null; sessionOnly?: true; isProtected: (key: string) => boolean }
   | { type: 'show' }
   | { type: 'hide' }
   | { type: 'select'; key: string }

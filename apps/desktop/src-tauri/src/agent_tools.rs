@@ -16,7 +16,9 @@ use crate::screen_grant::tools::ScreenTools;
 use crate::studio::mcp::StudioTools;
 
 /// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
-const CANVAS_PREFIX: &str = "canvas_";
+fn studio_tool(name: &str) -> bool {
+    name.starts_with("canvas_")
+}
 
 pub struct AgentTools {
     app: AppHandle,
@@ -73,7 +75,7 @@ impl ToolProvider for AgentTools {
     }
 
     fn call(&self, session: &str, tool: &str, arguments: Value, timeout: Duration) -> ToolOutcome {
-        if tool.starts_with(CANVAS_PREFIX) {
+        if studio_tool(tool) {
             // The plain path carries no daemon context: a Canvas call without it is never served.
             return Err(ToolError::new(
                 ErrorCode::NotAllowed,
@@ -106,7 +108,7 @@ impl ToolProvider for AgentTools {
             ToolError::new(ErrorCode::NotAllowed, "This session's access is not valid.")
         })?;
         let _authority = crate::mcp_effect::enter(&self.app, context, Some(lease.permit()))?;
-        if tool.starts_with(CANVAS_PREFIX) {
+        if studio_tool(tool) {
             return self
                 .studio
                 .call_with_context(session, context, tool, arguments, timeout);

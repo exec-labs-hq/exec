@@ -5,7 +5,7 @@ import type { PersonalResourceOpenRequest, PersonalResult } from '../model/perso
 import type { PanelCloseGuard, PanelResolveResult, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import { isDirtyTab } from '../model/resource-panel-dirty.js';
 import { initialPanelState, resourcePanelReducer } from '../model/resource-panel-state.js';
-import { resourceKey, type PanelClaim, type PanelResourceKind, type ResourcePanelState } from '../model/resource-panel-types.js';
+import { resourceKey, type PanelClaim, type PanelResourceKind, type ResourcePanelAction, type ResourcePanelState } from '../model/resource-panel-types.js';
 import { loadPanelState, savePanelState, serializePanelState, type PanelStoragePort } from '../model/resource-panel-storage.js';
 
 export interface UseTaskResourcePanelInput {
@@ -34,8 +34,8 @@ export interface TaskResourcePanelController {
   closeFailure: string | null;
   patchTab: (key: string, patch: (tab: WorkspaceTab) => WorkspaceTab) => void;
   setWidth: (width: number) => void;
-  /** Adds an already-admitted viewer tab (for example a duplicated draft) as an explicit open. */
-  adoptTab: (tab: WorkspaceTab, kind: PanelResourceKind, resourceId: string) => void;
+  /** Adds an already-admitted viewer tab, returning false if the panel cannot retain it. */
+  adoptTab: (tab: WorkspaceTab, kind: PanelResourceKind, resourceId: string, options?: { sessionOnly?: true }) => boolean;
   /** Quiet metadata sync for already-open resources. Never reveals, selects or reorders. */
   observeResults: (results: readonly PersonalResult[]) => void;
 }
@@ -158,13 +158,17 @@ export function useTaskResourcePanel({ accountId, conversationId, storage, resol
         dispatch({ type: 'metadata', key: resourceKey({ kind: result.resource.kind as PanelResourceKind, resourceId: result.resource.resourceId }), title: result.resource.title });
       }
     }, []),
-    adoptTab: useCallback((tab: WorkspaceTab, kind: PanelResourceKind, resourceId: string) => {
+    adoptTab: useCallback((tab: WorkspaceTab, kind: PanelResourceKind, resourceId: string, options?: { sessionOnly?: true }) => {
       const key = resourceKey({ kind, resourceId });
       // Same protection as an explicit open: only clean tabs make room. If every tab holds unsaved work the panel says so
       // and the generated draft stays in native inventory; it is never deleted here.
-      dispatch({ type: 'open', ref: { kind, resourceId, workerId: null }, title: tab.title, claim: null,
-        isProtected: (other) => isDirtyTab(stateRef.current.entries.find((entry) => entry.key === other)?.tab ?? null) });
+      const current = stateRef.current;
+      const action: ResourcePanelAction = { type: 'open', ref: { kind, resourceId, workerId: null }, title: tab.title, claim: null,
+        sessionOnly: options?.sessionOnly, isProtected: (other) => isDirtyTab(current.entries.find((entry) => entry.key === other)?.tab ?? null) };
+      dispatch(action);
+      if (!resourcePanelReducer(current, action).entries.some((entry) => entry.key === key)) return false;
       dispatch({ type: 'resolved', key, status: 'ready', tab });
+      return true;
     }, []),
     setWidth: useCallback((width: number) => dispatch({ type: 'width', width }), []),
   };

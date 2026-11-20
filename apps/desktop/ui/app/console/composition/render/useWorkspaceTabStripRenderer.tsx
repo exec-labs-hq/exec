@@ -11,6 +11,7 @@ import {
   type RunView,
 } from '../../../../features/orchestration/public.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
+import { usePendingCanvasTitles } from '../../../../features/studio/public.js';
 import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
@@ -77,6 +78,7 @@ function resolveWorkingTabIds(
 
 /** Produces the shared primary/split tab-strip renderer. */
 export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root, runExplicitThreadAction }: WorkspaceTabStripRendererInput) {
+  const pendingTitles = usePendingCanvasTitles();
   const workerParentLinks = useWorkerParentLinks();
   const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
   const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
@@ -104,7 +106,10 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
     onActivate: (id: string) => void = conversation.activateWorkspaceTab,
   ): React.JSX.Element => (
     <WorkspaceTabStrip
-      tabs={tabs}
+      tabs={pendingTitles.size ? tabs.map((tab) => {
+        const pending = tab.kind === 'canvas' ? pendingTitles.get(tab.id) : undefined;
+        return pending ? { ...tab, title: pending.title } : tab;
+      }) : tabs}
       activeId={activeId}
       workingTabIds={resolveWorkingTabIds(tabs, root.harnessConversationStates, currentRun, root.orchestrationRunsByThread)}
       onActivate={id => {

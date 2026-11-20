@@ -20,14 +20,20 @@ pub(super) fn discover(
     drafts: Option<&Path>,
     started: Instant,
     budget: Duration,
+    only_id: Option<&str>,
 ) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = Vec::new();
     let roots = [(true, ".exec/.drafts/artifacts"), (false, "artifacts")];
     let mut batches = Vec::new();
     for (draft, root) in roots {
-        batches.push(valid_in_root(folder, root, started, budget, |slug| {
-            artifact(folder, root, slug, draft)
-        }));
+        batches.push(valid_in_root(
+            folder,
+            root,
+            started,
+            budget,
+            only_id,
+            |slug| artifact(folder, root, slug, draft),
+        ));
     }
     // Unsaved work comes first so a draft and its saved copy keep one reachable identity.
     let canvases = drafts
@@ -36,9 +42,14 @@ pub(super) fn discover(
         .map(|base| (base, true))
         .chain([(folder, false)]);
     for (base, draft) in canvases {
-        batches.push(valid_in_root(base, "canvases", started, budget, |slug| {
-            canvas(base, slug, draft, started, budget)
-        }));
+        batches.push(valid_in_root(
+            base,
+            "canvases",
+            started,
+            budget,
+            only_id,
+            |slug| canvas(base, slug, draft, started, budget),
+        ));
     }
     for candidate in batches.into_iter().flatten() {
         // A draft and saved copy share one identity; keep unsaved work reachable first.
@@ -59,6 +70,7 @@ fn valid_in_root(
     root: &str,
     started: Instant,
     budget: Duration,
+    only_id: Option<&str>,
     load: impl Fn(&str) -> Option<Candidate>,
 ) -> Vec<Candidate> {
     let mut valid: Vec<Candidate> = Vec::new();
@@ -71,6 +83,9 @@ fn valid_in_root(
             continue;
         };
         let id = &candidate.descriptor.resource_id;
+        if only_id.is_some_and(|expected| id != expected) {
+            continue;
+        }
         if valid
             .iter()
             .any(|known| known.descriptor.resource_id == *id)

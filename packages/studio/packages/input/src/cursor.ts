@@ -8,9 +8,14 @@ const TOOL_CURSORS: Record<Tool, string> = {
   ELLIPSE: 'crosshair',
   LINE: 'crosshair',
   POLYGON: 'crosshair',
+  DIAMOND: 'crosshair',
   STAR: 'crosshair',
   TEXT: 'text',
   PEN: 'crosshair',
+  DRAW: 'crosshair',
+  ARROW: 'crosshair',
+  ERASER: 'crosshair',
+  LASER: 'crosshair',
   HAND: 'grab'
 }
 

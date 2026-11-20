@@ -1,5 +1,6 @@
 import { DEFAULT_TEXT_HEIGHT, DEFAULT_TEXT_WIDTH } from '@exec-studio/core/constants'
 import type { Editor } from '@exec-studio/core/editor'
+import { sketchStylePatch, type SketchStyle } from '@exec-studio/core/sketch'
 import type { NodeType, SceneNode } from '@exec-studio/scene-graph'
 import { getWorldMatrix } from '@exec-studio/scene-graph/coordinate'
 import Matrix from '@exec-studio/scene-graph/matrix'
@@ -9,7 +10,7 @@ import { TOOL_TO_NODE } from '#input/gestures/types'
 import type { DragDraw, DragState } from '#input/gestures/types'
 
 /** Maps canvas points into the axes of the parent a layer is drawn in. */
-function parentSpace(editor: Editor, parentId: string): DragDraw['toLocal'] {
+export function parentSpace(editor: Editor, parentId: string): DragDraw['toLocal'] {
   const parent = editor.graph.getNode(parentId)
   if (!parent || parent.type === 'CANVAS') return (x, y) => ({ x, y })
   const toLocal = Matrix.invert(getWorldMatrix(parent, editor.graph)) ?? Matrix.identity()
@@ -25,7 +26,10 @@ function startDraw(
   cx: number,
   cy: number,
   editor: Editor,
-  setDrag: (d: DragState) => void
+  setDrag: (d: DragState) => void,
+  getToolLocked?: () => boolean,
+  diamond = false,
+  style?: SketchStyle
 ) {
   editor.undo.beginBatch(label)
   const parentId = findDrawParent(cx, cy, type, editor)
@@ -34,10 +38,15 @@ function startDraw(
   const snap = editor.state.snappingPreferences.pixelGrid ? Math.round : (value: number) => value
   const local = toLocal(cx, cy)
   const start = { x: snap(local.x), y: snap(local.y) }
-  const nodeId = editor.createShape(type, start.x, start.y, 0, 0, parentId)
+  const nodeId = editor.createShape(type, start.x, start.y, 0, 0, parentId, diamond ? 'Diamond' : undefined)
+  const node = editor.graph.getNode(nodeId)!
+  if (diamond || style) editor.updateNodeWithUndo(nodeId, {
+    ...(diamond ? { pointCount: 4 } : {}),
+    ...(style ? sketchStylePatch(node, style) : {})
+  })
   if (type === 'TEXT') editor.graph.updateNode(nodeId, { text: '' })
   editor.select([nodeId])
-  setDrag(createDraw(editor, nodeId, start.x, start.y, toLocal, type === 'LINE', snap))
+  setDrag(createDraw(editor, nodeId, start.x, start.y, toLocal, type === 'LINE', snap, getToolLocked))
 }
 
 export function startTextDraw(
@@ -53,12 +62,14 @@ export function startShapeDraw(
   cx: number,
   cy: number,
   editor: Editor,
-  setDrag: (d: DragState) => void
+  setDrag: (d: DragState) => void,
+  getToolLocked?: () => boolean,
+  style?: SketchStyle
 ) {
   const nodeType = TOOL_TO_NODE[editor.state.activeTool]
   if (!nodeType) return
 
-  startDraw(nodeType, 'Create shape', cx, cy, editor, setDrag)
+  startDraw(nodeType, 'Create shape', cx, cy, editor, setDrag, getToolLocked, editor.state.activeTool === 'DIAMOND', style)
 }
 
 const LINE_ANGLE_STEP = 45
@@ -119,7 +130,8 @@ function createDraw(
   startY: number,
   toLocal: DragDraw['toLocal'],
   line: boolean,
-  snap: DragDraw['snap']
+  snap: DragDraw['snap'],
+  getToolLocked?: () => boolean
 ): DragDraw {
   const graph = editor.graph
   const preview = editor.beginNodePreview('Draw dimensions')
@@ -157,7 +169,7 @@ function createDraw(
       editor.undo.rollbackBatch()
       throw error
     }
-    editor.setTool('SELECT')
+    if (!getToolLocked?.() || node?.type === 'TEXT') editor.setTool('SELECT')
     if (node?.type === 'TEXT') editor.startTextEditing(node.id)
   }
 

@@ -23,6 +23,8 @@ import { mediaPathsFor } from "./ops/media-path";
 import { executeTimelineTool, isTimelineToolName } from "./ops/timeline";
 import { renderCandidate } from "./render";
 import { trackCandidate } from "./run-changes";
+import { drawingCategory, drawingDiscovery, isDrawingTool, resolveDrawingPage } from "./ops/drawing/dispatch";
+import { refreshCandidateConnectors } from "./ops/drawing/connectors";
 /** The agent-facing reason a call was invalid: a closed reason and a short field path, never raw text. */
 function inputDetails(error: unknown) {
   return error instanceof CanvasInputError
@@ -33,10 +35,17 @@ function inputDetails(error: unknown) {
 export async function executeDiscovery(
   name: "tool_catalog" | "tool_schema",
   rawArgs: Record<string, unknown>,
+  allowDrawing: { read?: boolean; write?: boolean; history?: boolean } = {},
 ) {
   try {
+    const drawing = drawingDiscovery(name, rawArgs, allowDrawing);
+    if (drawing) return drawing;
     const tool = getCuratedTool(name);
-    return await tool.execute(undefined as never, validatedToolArgs(tool, rawArgs));
+    const result = await tool.execute(undefined as never, validatedToolArgs(tool, rawArgs));
+    const category = drawingCategory(allowDrawing);
+    if (category && result && typeof result === 'object' && 'categories' in result && Array.isArray(result.categories))
+      return { categories: [...result.categories, category] };
+    return result;
   } catch (error) {
     throw new HostError(
       "invalid_arguments",
@@ -53,6 +62,7 @@ export async function executeTool(
   actor: string,
   runId?: string,
   expect?: "read" | "write",
+  pageId?: string,
 ) {
   return (
     await executeTools(
@@ -61,6 +71,7 @@ export async function executeTool(
       actor,
       runId,
       expect,
+      pageId,
     )
   )[0];
 }
@@ -71,12 +82,13 @@ export async function executeTools(
   actor: string,
   runId?: string,
   expect?: "read" | "write",
+  requestedPage?: string,
 ) {
   if (!actor.startsWith("agent:"))
     throw new HostError("invalid_arguments", "Canvas tool actor is invalid.");
-  const run = runId ? session.runs.get(runId) : undefined;
-  if (runId && (!run || run.actor !== actor || run.phase !== "running"))
-    throw new HostError("busy", "This canvas run is not active.");
+  const pageId = resolveDrawingPage(session, requestedPage, actor, runId);
+  if (calls.some((call) => isDrawingTool(call.tool)))
+    throw new HostError("invalid_arguments", "Drawing actions use one named canvas call.");
   if (calls.every((call) => isTimelineToolName(call.tool))) {
     const out: unknown[] = [];
     for (const call of calls) {
@@ -112,7 +124,6 @@ export async function executeTools(
     ({ tool }) =>
       tool.execution.mutation !== "none" && tool.execution.mutation !== "view",
   );
-  const pageId = run?.pageId ?? session.editor.state.currentPageId;
   if (mutation) session.reservations.check(actor, { page: pageId });
   const project = projectDocFrom(new Y.Doc());
   Y.applyUpdate(project.doc, Y.encodeStateAsUpdate(session.project.doc));
@@ -162,6 +173,8 @@ export async function executeTools(
     await media.verify();
     if (mutation) {
       computeAllLayouts(editor.graph, pageId);
+      binding.flush();
+      refreshCandidateConnectors(session, project, editor.graph);
       binding.flush();
       validateDocument(project);
       session.assertLive();

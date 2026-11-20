@@ -9,7 +9,7 @@ import { MANIFEST_FILE } from './files';
 import { hasTimeline, readTimeline, TIMELINE_ROOT_KEY } from './timeline';
 
 const KNOWN_MANIFEST_KEYS = new Set([
-  'schema', 'id', 'title', 'createdAt', 'engine', 'root', 'pages', 'variables', 'settings', 'media', 'timeline',
+  'schema', 'presentation', 'id', 'title', 'createdAt', 'engine', 'root', 'pages', 'variables', 'settings', 'media', 'timeline',
 ]);
 
 type NodeHeader = Pick<SceneNode, 'id' | 'type' | 'name' | 'source'>;
@@ -58,7 +58,8 @@ export function serializeProject(project: ProjectDoc, old: Manifest | undefined,
       : undefined;
   const manifest = {
     ...preservedManifestFields(old as Record<string, unknown> | undefined, KNOWN_MANIFEST_KEYS),
-    schema: 1, id: project.meta.get('id'), title: project.meta.get('title'),
+    schema: project.meta.get('schema'),
+    id: project.meta.get('id'), title: project.meta.get('title'),
     createdAt: project.meta.get('createdAt'), engine: 'exec-studio@1', root, pages,
     variables: { collections: sortedRecords(project.collections), variables: sortedRecords(project.variables) },
     settings: project.settings.toJSON(),

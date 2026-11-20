@@ -1,4 +1,4 @@
-use super::{list, open, TaskBrowserOpen};
+use super::{create, list, open, TaskBrowserOpen};
 use crate::browser::nav_history::TabNav;
 use crate::browser::{BrowserState, PageUnavailable};
 use exec_domain::orchestration::service::{
@@ -39,8 +39,44 @@ fn task(user: &str, pages: Vec<SavedBrowserPage>) -> TaskBrowserPages {
         user_id: user.into(),
         thread_id: "thread".into(),
         task_id: "task".into(),
+        writable: true,
         pages,
     }
+}
+
+#[test]
+fn a_person_can_open_and_release_a_blank_tab_owned_by_one_writable_task() {
+    let state = BrowserState::default();
+    let mut task = task("u1", vec![]);
+    task.writable = false;
+    assert_eq!(create(&state, &task, None), Err(PageUnavailable));
+    task.writable = true;
+
+    let created = create(&state, &task, None).unwrap();
+    let label = &created.tab.webview_label;
+    assert_eq!(created.resource_id, created.tab.id);
+    assert_eq!(created.thread_id, task.thread_id);
+    assert!(created.tab.url.is_empty());
+    assert!(state.has_pending_person_page(label));
+    assert_eq!(state.owner_of(label), Some(owner("u1")));
+    assert!(!state.is_agent_owned(label));
+    assert!(state.tabs.lock().unwrap().is_empty());
+    assert!(list(&state, &task).resources.is_empty());
+
+    state.cancel_pending_person_page(label);
+    assert!(state.owner_of(label).is_none());
+    assert!(!state.has_pending_person_page(label));
+}
+
+#[test]
+fn a_console_reload_forgets_blank_tabs_without_a_page() {
+    let state = BrowserState::default();
+    let task = task("u1", vec![]);
+    let created = create(&state, &task, None).unwrap();
+    let label = &created.tab.webview_label;
+    state.forget_console_admissions();
+    assert!(state.owner_of(label).is_none());
+    assert!(!state.has_pending_person_page(label));
 }
 
 fn live_page(state: &BrowserState, uuid: &str) {

@@ -83,7 +83,8 @@ export function registerStudioCommandHandlers(host: PlaywrightTauriHost): void {
     studio.call('export.code', { projectId: String(args.project_id), nodeIds: Array.isArray(args.node_ids) ? args.node_ids : [], format: args.format === 'tailwind' ? 'tailwind' : 'jsx' }),
   );
   host.registerHandler('studio_export_png', async (args) => {
-    await studio.call('export.png', { projectId: String(args.project_id), nodeId: String(args.node_id), scale: Number(args.scale ?? 1) });
+    const target = typeof args.page_id === 'string' ? { pageId: args.page_id } : { nodeId: String(args.node_id) };
+    await studio.call('export.png', { projectId: String(args.project_id), ...target, scale: Number(args.scale ?? 1) });
     return { state: 'completed', result: { kind: 'export_png', savedPathLabel: 'Downloads/canvas.png' } };
   });
   host.registerHandler('studio_export_fig', async (args) => {

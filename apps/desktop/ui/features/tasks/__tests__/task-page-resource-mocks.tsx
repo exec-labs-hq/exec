@@ -10,6 +10,8 @@ import { chatMounts, guards, owner } from './task-page-resource-state.js';
 export const studioMock = () => ({
   StudioWorkspaceProvider: ({ children }: { children: ReactNode }) => children,
   useStudioWorkspace: () => owner,
+  usePendingCanvasTitles: () => new Map(),
+  useSavedCanvasRefresh: () => undefined,
   useCanvasPopoutHost: () => ({ popOutCanvasTab: guards.popOut, returnCanvasTab: guards.returnTab }),
 });
 export const navigationGuardMock = () => ({

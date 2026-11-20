@@ -74,12 +74,6 @@ fn worktree_discovery_lists_only_owned_checkouts_and_refuses_untargeted_or_unkno
         json!([{"thread_id": "thread-1", "worktree_path": lab.worktree, "roots": [lab.worktree]}])
     );
     assert_eq!(value["account_epoch"], 1);
-    let _noisy = lab.hold(
-        "noisy",
-        "canvas_list",
-        lab.principal.clone(),
-        json!({"x": 1}),
-    );
     let _models = lab.hold("models", "canvas_models", lab.principal.clone(), json!({}));
     let _tools = lab.hold("tools", "canvas_tools", lab.principal.clone(), json!({}));
     let _schema = lab.hold(
@@ -89,10 +83,6 @@ fn worktree_discovery_lists_only_owned_checkouts_and_refuses_untargeted_or_unkno
         json!({"name": "set_blend"}),
     );
     let _browser = lab.hold("browser", "browser_read", lab.principal.clone(), json!({}));
-    assert!(
-        lab.worktrees("noisy").is_err(),
-        "canvas_list must carry no arguments"
-    );
     assert_eq!(lab.worktrees("models").unwrap()["worktrees"], json!([]));
     assert_eq!(lab.worktrees("tools").unwrap()["worktrees"], json!([]));
     assert_eq!(lab.worktrees("schema").unwrap()["worktrees"], json!([]));
@@ -167,6 +157,49 @@ fn retained_call_gate_admits_timeline_tools_and_refuses_wrong_project_or_foreign
             )
             .is_err(),
             "foreign worktree must be refused"
+        );
+    }
+}
+
+#[test]
+fn worktree_discovery_checks_retained_canvas_list_arguments() {
+    let lab = lab();
+    for args in [
+        json!({}),
+        json!({"include_drafts": false}),
+        json!({"include_drafts": true, "cursor": "cp_a", "limit": 50}),
+    ] {
+        let _list = lab.hold("valid", "canvas_list", lab.principal.clone(), args.clone());
+        assert_eq!(
+            lab.worktrees("valid").unwrap()["worktrees"][0]["worktree_path"],
+            json!(lab.worktree),
+            "{args}"
+        );
+    }
+    for args in [
+        json!({"x": 1}),
+        json!({"canvas": "cp_a"}),
+        json!({"include_drafts": true, "x": 1}),
+        json!({"include_drafts": "true"}),
+        json!({"include_drafts": null}),
+        json!({"cursor": "cp_a"}),
+        json!({"include_drafts": false, "limit": 1}),
+        json!({"include_drafts": true, "cursor": "invalid"}),
+        json!({"include_drafts": true, "cursor": null}),
+        json!({"include_drafts": true, "limit": 0}),
+        json!({"include_drafts": true, "limit": 51}),
+        json!({"include_drafts": true, "limit": null}),
+    ] {
+        let _list = lab.hold(
+            "invalid",
+            "canvas_list",
+            lab.principal.clone(),
+            args.clone(),
+        );
+        assert_eq!(
+            lab.worktrees("invalid"),
+            Err("not_allowed".into()),
+            "{args}"
         );
     }
 }

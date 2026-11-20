@@ -417,6 +417,12 @@
       "area": "browser"
     },
     {
+      "name": "browser_task_create",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "browser"
+    },
+    {
       "name": "browser_task_list",
       "scope": "shell",
       "lane": "shell",
@@ -1732,6 +1738,12 @@
     },
     {
       "name": "personal_browser_pages",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
+      "name": "personal_resource_create_markdown",
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"

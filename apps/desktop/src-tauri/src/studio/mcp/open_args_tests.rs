@@ -19,6 +19,7 @@ fn create(title: &str, worktree: &str) -> OpenRequest {
     OpenRequest::Create {
         title: title.to_owned(),
         worktree: Some(worktree.to_owned()),
+        draft: false,
     }
 }
 fn existing(canvas: &str) -> OpenRequest {
@@ -149,7 +150,8 @@ fn absent_worktree_defaults_to_the_hello_workspace_and_stays_unset_without_one()
         parse_open(&args(json!({"create": {"title": "T"}})), None).unwrap(),
         OpenRequest::Create {
             title: "T".to_owned(),
-            worktree: None
+            worktree: None,
+            draft: false,
         }
     );
 }

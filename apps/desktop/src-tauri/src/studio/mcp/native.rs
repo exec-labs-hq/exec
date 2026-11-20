@@ -2,19 +2,20 @@
 //! two daemon operations as every other call; nothing is trusted from a hint or a caller-supplied path.
 use std::sync::Arc;
 
-use exec_daemon::wire::{WireToolContext, WireToolPrincipal};
+use exec_daemon::wire::WireToolContext;
 use exec_domain::reliability::ServiceError;
 use exec_mcp_protocol::tool::{ToolOutcome, ToolOutput};
 use serde_json::{json, Map, Value};
 use tauri::Emitter;
 
 use super::authority_call::{
-    authorize, recheck as make_recheck, recheck_worktrees, worktrees, Recheck, Target,
+    authorize, recheck as make_recheck, recheck_worktrees, Recheck, Target,
 };
 use super::open_args::{parse_open, OpenRequest};
-use super::{discovery, errors, host_call::open_project};
+use super::{discovery, errors, open_project::open_project};
 use crate::studio::{
-    authority, deadline::Deadline, host::errors as host_errors, project_access, state::StudioState,
+    authority, deadline::Deadline, files::Root, host::errors as host_errors, project_access,
+    state::StudioState,
 };
 
 #[cfg(test)]
@@ -69,37 +70,10 @@ async fn execute(
         .map_err(|_| ServiceError::new("signed_out", "Sign in to continue.", false))?;
     state.require_epoch(epoch)?;
     match tool {
-        "canvas_list" if args.is_empty() => list(state, context, deadline, epoch, slot).await,
+        "canvas_list" => super::list::run(state, context, args, deadline, epoch, slot).await,
         "canvas_open" => open(state, session, context, args, deadline, epoch, slot).await,
         _ => Err(host_errors::invalid()),
     }
-}
-
-async fn list(
-    state: &Arc<StudioState>,
-    context: &WireToolContext,
-    deadline: Deadline,
-    epoch: u64,
-    slot: &mut Option<Recheck>,
-) -> Result<Value, ServiceError> {
-    let owned = worktrees(state, &context.call_id, deadline, epoch).await?;
-    *slot = Some(recheck_worktrees(state, context.call_id.clone(), epoch)); // authority obtained
-                                                                            // Canvas principals see exactly their granted project, never a sibling canvas.
-    let only = match &context.principal {
-        WireToolPrincipal::Canvas { project_id, .. } => Some(project_id.as_str()),
-        _ => None,
-    };
-    let found = discovery::scan(state, &owned, only, deadline).await?;
-    worktrees(state, &context.call_id, deadline, epoch).await?; // authority still live before publication
-    let canvases: Vec<Value> = found
-        .into_iter()
-        .map(|item| json!({
-            "canvas": item.entry["projectId"], "title": item.entry["title"], "slug": item.entry["slug"],
-            "folder": discovery::folder(&item.entry), "worktree": item.worktree,
-            "pages": discovery::pages(&item.entry),
-        }))
-        .collect();
-    Ok(json!({"canvases": canvases}))
 }
 
 async fn open(
@@ -116,7 +90,7 @@ async fn open(
         OpenRequest::Existing { canvas } => Some(canvas.clone()),
         OpenRequest::Create { .. } => None,
     };
-    let (target, title) = match request {
+    let (target, title, root) = match request {
         OpenRequest::Existing { canvas } => {
             let found = discovery::locate_fenced(
                 slot,
@@ -130,18 +104,26 @@ async fn open(
                     canvas: Some(canvas.clone()),
                     worktree: Some(found.worktree),
                     run_id: None,
+                    draft: found.root == Root::Drafts,
                 },
                 None,
+                found.root,
             )
         }
-        OpenRequest::Create { title, worktree } => (
+        OpenRequest::Create {
+            title,
+            worktree,
+            draft,
+        } => (
             Target {
                 call_id: context.call_id.clone(),
                 canvas: None,
                 worktree,
                 run_id: None,
+                draft,
             },
             Some(title),
+            Root::from_draft_flag(Some(draft)),
         ),
     };
     let authority_result = authorize(state, &target, deadline, epoch).await?;
@@ -167,7 +149,7 @@ async fn open(
             let created = project_access::create_checked(
                 state,
                 &grant,
-                crate::studio::files::Root::Saved,
+                root,
                 &title,
                 deadline,
                 before_effect,
@@ -177,7 +159,7 @@ async fn open(
         }
         None => {
             let canvas = canvas.ok_or_else(host_errors::invalid)?;
-            let row = discovery::entry(state, &grant, &canvas, deadline).await?;
+            let row = discovery::entry(state, &grant, &canvas, root, deadline).await?;
             let slug = row
                 .get("slug")
                 .and_then(Value::as_str)
@@ -186,16 +168,27 @@ async fn open(
             (canvas, slug)
         }
     };
-    open_project(state, session, &grant, &canvas, &slug, &recheck, deadline).await?;
-    let row = discovery::entry(state, &grant, &canvas, deadline).await?;
+    let (_, _lease) = open_project(
+        state,
+        session,
+        &grant,
+        (&canvas, &slug, root),
+        &recheck,
+        deadline,
+    )
+    .await?;
+    let row = discovery::entry(state, &grant, &canvas, root, deadline).await?;
     recheck(deadline).await?; // authority still live before publication
-    let _ = state.app.emit_to(
-        "console",
-        "studio://agent-opened",
-        json!({"projectId": canvas, "slug": slug, "threadId": authority_result.thread_id}),
-    );
-    Ok(json!({
-        "canvas": canvas, "title": row["title"], "folder": discovery::folder(&row),
+    let mut event =
+        json!({"projectId": canvas, "slug": slug, "threadId": authority_result.thread_id});
+    let mut result = json!({
+        "canvas": canvas, "title": row["title"], "folder": discovery::folder(&row, root),
         "worktree": grant.worktree.to_string_lossy(), "pages": discovery::pages(&row),
-    }))
+    });
+    if root == Root::Drafts {
+        event["draft"] = json!(true);
+        result["draft"] = json!(true);
+    }
+    let _ = state.app.emit_to("console", "studio://agent-opened", event);
+    Ok(result)
 }

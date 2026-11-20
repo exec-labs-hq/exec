@@ -2,13 +2,8 @@
 import type { Canvas, Path } from 'canvaskit-wasm'
 
 import { type SceneNode, type SceneGraph, type Fill } from '@exec-studio/scene-graph'
-import type { ArrowEndpoint } from '@exec-studio/scene-graph/arrow-caps'
-import {
-  arrowCapOverflow,
-  collectArrowEndpoints,
-  lineArrowEndpoints
-} from '@exec-studio/scene-graph/arrow-caps'
-import { computeDescendantVisualBounds } from '@exec-studio/scene-graph/geometry'
+import { arrowCapOverflow } from '@exec-studio/scene-graph/arrow-caps'
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 import Matrix from '@exec-studio/scene-graph/matrix'
 import type { Color } from '@exec-studio/scene-graph/primitives'
 
@@ -17,6 +12,8 @@ import { transformTextCase } from '#core/text/case'
 import { fontManager } from '#core/text/fonts'
 import { vectorNetworkToCenterlinePath } from '#core/vector'
 
+import { drawNodeArrowHeads } from './node-arrows'
+import { drawPressureStroke } from './pressure-stroke'
 import { figmaBlendModeToSkia, needsIsolatedBlendLayer } from './blend'
 import { renderBooleanOperation } from './boolean'
 import { drawVectorMultiStyleFills, paintFills } from './fills'
@@ -31,7 +28,6 @@ import {
 import { makeSmoothRRectPath, nodeHasRadius, nodeHasSmoothCorners } from './shapes'
 import {
   configureStrokePaint,
-  drawArrowHeads,
   applyStrokeShader,
   drawDashedRRectWithSolidCorners,
   drawStyledRRectStroke,
@@ -279,11 +275,7 @@ function nodeIsolationLayerBounds(
 ): Float32Array {
   const viewportBounds = viewportLayerBounds(r, graph, node, 0, preview)
   if (viewportBounds) return viewportBounds
-  const bounds = computeDescendantVisualBounds(
-    [nodeId],
-    (id) => graph.getNode(id) ?? undefined,
-    (id) => graph.getAbsolutePosition(id)
-  )
+  const bounds = worldVisualBounds(graph, [nodeId])
   return bounds
     ? r.ck.LTRBRect(bounds.minX - absX, bounds.minY - absY, bounds.maxX - absX, bounds.maxY - absY)
     : r.ck.LTRBRect(0, 0, node.width, node.height)
@@ -740,6 +732,7 @@ function drawNodeStroke(
   vectorPaths: Path[] | null,
   vectorStroke: Path[] | null
 ): void {
+  if (drawPressureStroke(r, canvas, node, stroke, sc)) return
   const shouldStrokeVectorCenterline =
     vectorStroke &&
     stroke.align === 'CENTER' &&
@@ -787,30 +780,6 @@ function isPathTextWithStrokeGeometry(node: SceneNode): boolean {
     (node.derivedTextGlyphs?.length ?? 0) > 0 &&
     node.strokeGeometry.length > 0
   )
-}
-
-/**
- * Draws arrow-cap heads for a stroke on the node types that carry open path
- * ends. Runs after the shaft regardless of which branch painted it, so heads
- * survive fills, non-center alignment, corner radii, and dashed shafts.
- */
-function drawNodeArrowHeads(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  node: SceneNode,
-  stroke: SceneNode['strokes'][0],
-  color: Color
-): void {
-  const cap = stroke.cap ?? node.strokeCap
-  let endpoints: ArrowEndpoint[] = []
-  if (node.type === 'LINE') {
-    endpoints = lineArrowEndpoints(node.width, node.height, cap)
-  } else if (node.type === 'VECTOR' && node.vectorNetwork) {
-    endpoints = collectArrowEndpoints(node.vectorNetwork, cap)
-  }
-  if (endpoints.length > 0) {
-    drawArrowHeads(r, canvas, endpoints, stroke.weight, color, stroke.opacity)
-  }
 }
 
 function paintNodeStrokes(

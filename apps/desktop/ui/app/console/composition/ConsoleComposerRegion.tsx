@@ -1,5 +1,7 @@
 import { ConsoleComposerSurface } from './ConsoleComposerSurface.js';
 import { useConversationSwarm } from '../../../features/orchestration/public.js';
+import { CANVAS_CONTEXT_ID, canvasChatContext } from '../../../features/studio/public.js';
+import { useEffect, useState } from 'react';
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -14,6 +16,14 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
   const promptDocument = conversation.promptDocument;
   const composerOwnerTab = conversation.composerOwnerTab;
   const promptCanvas = conversation.promptCanvas;
+  const [removedCanvas, setRemovedCanvas] = useState<string | null>(null);
+  const botCanvas = taskPanel.canvas;
+  const canvasKey = botCanvas && botCanvas.accountId === root.currentUser?.id && botCanvas.conversationId === root.taskRuntimeState.activeTaskConversationId && root.routeState.isLive
+    ? JSON.stringify([root.currentUser?.id, botCanvas.conversationId, botCanvas.projectId]) : null;
+  useEffect(() => { setRemovedCanvas(null); }, [canvasKey]);
+  const canvasItem = botCanvas && canvasKey && removedCanvas !== canvasKey
+    ? canvasChatContext({ ...botCanvas, snapshot: null })
+    : null;
   // Swarm belongs to the chat a person is typing in. An agent's own chat has no switch of its own: it
   // is held to the chat that started it. A document request has no chat to switch.
   const delegatedChat = composerOwnerTab?.kind === 'chat' && composerOwnerTab.delegation !== undefined;
@@ -60,10 +70,16 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         runtime: {
           ...composer.taskComposerRuntime,
           voice,
-          contextItems: askAbout.items,
+          contextItems: canvasItem ? [canvasItem, ...askAbout.items] : askAbout.items,
           preferredHarnessId: askAbout.forkHarnessId,
-          onRemoveContextItem: askAbout.remove,
-          onContextCleared: askAbout.clear,
+          onRemoveContextItem: (id) => {
+            if (id === CANVAS_CONTEXT_ID) setRemovedCanvas(canvasKey);
+            else askAbout.remove(id);
+          },
+          onContextCleared: () => {
+            setRemovedCanvas(canvasKey);
+            askAbout.clear();
+          },
           onContextConsumed: askAbout.clear,
         },
       }}
@@ -101,7 +117,6 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
         onEnsureSession: composer.ensureHarnessSession,
         onSubmitText: async (...args) => {
           await shell.recordThreadUse(args[3].binding.threadId);
-          await canvasComposer.saveBeforeSend();
           return composer.submitHarnessText(...args);
         },
         onModelChange: (newModelId) => {

@@ -1,6 +1,5 @@
 import * as Y from "yjs";
 import { disposeHeadlessRenderer } from "@exec-studio/core/io/formats/raster";
-import { screenshot } from "@exec-studio/tools";
 import { Projects } from "./projects";
 import { parseArgs } from "./protocol";
 import { configureFonts, installFonts } from "./fonts";
@@ -27,6 +26,9 @@ import { duplicateProject } from "./ops/duplicate";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
 import { readSelection } from "./ops/selection";
 import { requireSessionAccess } from "./read-only";
+import { dispatchDrawing, isDrawingTool } from "./ops/drawing/dispatch";
+import { renderDrawingScreenshot, type ScreenshotArgs } from "./ops/drawing/screenshot";
+import type { NativeTarget } from "./native-target";
 
 export class HostRuntime {
   readonly projects: Projects;
@@ -62,7 +64,7 @@ export class HostRuntime {
         return this.projects.beginUnload(
           args.projectId as string,
           args.discard === true,
-          args.projectDir as string | undefined,
+          args.projectDir as string | undefined, args.requireEmpty === true,
         );
       });
       this.tail = admitted.then(
@@ -141,12 +143,15 @@ export class HostRuntime {
       return {};
     }
     if (op === "project.create")
-      return createProject(args.projectDir as string, args.title as string, args.imageModel as string | undefined);
+      return createProject(args.projectDir as string, args.title as string,
+        args.imageModel as string | undefined);
     if (op === "project.list") return listProjects(args.dirs as string[]);
     if (op === "host.evict") return { idle: await this.projects.evictAllClean() };
     if (op === "tool.discover")
-      return executeDiscovery(args.tool as "tool_catalog" | "tool_schema", args.args as Record<string, unknown>);
+      return executeDiscovery(args.tool as "tool_catalog" | "tool_schema", args.args as Record<string, unknown>,
+        { read: args.allowDrawing === true, write: args.allowDrawingWrites === true, history: args.allowDrawingHistory === true });
     if (op === "project.open") {
+      const target = args.nativeTarget as NativeTarget | undefined;
       const session = await this.projects.open(
         args.projectDir as string,
         args.wiringDir as string,
@@ -154,6 +159,7 @@ export class HostRuntime {
         args.clientId as string,
         args.actor as string,
         args.readOnly === true,
+        target,
       );
       try {
         const vector = args.stateVector
@@ -164,14 +170,21 @@ export class HostRuntime {
           title: session.project.meta.get("title"),
           history: session.personHistory.state(args.clientId as string),
           conflict: conflictState(session),
-          update: Buffer.from(Y.encodeStateAsUpdate(session.project.doc, vector)).toString("base64"),
+          update: target?.metadataOnly ? "AAA=" : Buffer.from(Y.encodeStateAsUpdate(session.project.doc, vector)).toString("base64"),
         };
       } catch {
         throw new HostError("invalid_arguments", "Canvas state vector is invalid.");
       }
     }
+    if (op === "drawing.retire") {
+      const actor = args.actor as string;
+      if (!actor.startsWith("agent:mcp:")) throw new HostError("invalid_arguments", "Canvas tool actor is invalid.");
+      for (const session of this.projects.sessions.values()) session.history.releaseDrawingActor(actor);
+      return {};
+    }
     const session = this.projects.get(args.projectId as string);
-    requireSessionAccess(session, op);
+    requireSessionAccess(session, op, args.tool === "read_drawing");
+
     if (op === "project.duplicate")
       return duplicateProject(session, args as unknown as Parameters<typeof duplicateProject>[1]);
     if (op === "project.close") {
@@ -237,6 +250,9 @@ export class HostRuntime {
         args.stateVector as string | undefined,
       );
     if (op === "tool.call") {
+      const name = args.tool as string;
+      if (isDrawingTool(name)) return dispatchDrawing(session, name, args.args, args.actor as string,
+        args.pageId as string | undefined, args.runId as string | undefined, args.expect as "read" | "write" | undefined);
       if (args.tool === "export_image") await loadMedia(session);
       return executeTool(
         session,
@@ -244,13 +260,13 @@ export class HostRuntime {
         args.args as Record<string, unknown>,
         args.actor as string,
         args.runId as string | undefined,
-        args.expect as "read" | "write" | undefined,
+        args.expect as "read" | "write" | undefined, args.pageId as string | undefined,
       );
     }
     if (op === "tool.batch") {
       const calls = args.calls as { tool: string; args: Record<string, unknown> }[];
       if (calls.some((call) => call.tool === "export_image")) await loadMedia(session);
-      return { results: await executeTools(session, calls, args.actor as string, args.runId as string | undefined) };
+      return { results: await executeTools(session, calls, args.actor as string, args.runId as string | undefined, undefined, args.pageId as string | undefined) };
     }
     if (op === "media.register") return registerMedia(session, args);
     if (op === "media.place")
@@ -270,10 +286,8 @@ export class HostRuntime {
     if (op.startsWith("timeline.")) return dispatchTimeline(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);
     if (op === "files.resolve") return resolveConflict(session, args.choice as string);
-    if (op === "screenshot" || op === "export.png") {
-      await loadMedia(session);
-      return screenshot(session.editor.graph, args as Parameters<typeof screenshot>[1]);
-    }
+    if (op === "screenshot" || op === "export.png")
+      return renderDrawingScreenshot(session, args as ScreenshotArgs);
     if (op === "export.code")
       return exportCode(session, args as unknown as Parameters<typeof exportCode>[1]);
     if (op === "export.fig")

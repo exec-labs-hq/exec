@@ -1,3 +1,5 @@
+import type { Tool } from "@exec-studio/core/editor";
+import type { SketchStyle } from "@exec-studio/core/sketch";
 import type {
   CanvasInputController,
   CanvasContextMenuEvent,
@@ -25,6 +27,10 @@ export interface CanvasChromeProps {
   view: StudioProjectView;
   input: CanvasInputController | null;
   bottomInset: number;
+  getDrawingStyle?: (tool: Tool) => SketchStyle;
+  toolLocked?: boolean;
+  onDrawingStyleChange?: (patch: SketchStyle) => void;
+  onToggleToolLock?: () => void;
   hidden: boolean;
   showRulers: boolean;
   presetsOpen: boolean;
@@ -47,6 +53,7 @@ export interface CanvasChromeProps {
   importToast?: CanvasImportToastData | null;
   onDismissImportToast?: () => void;
   onSettle: () => Promise<void>;
+  isCurrent?: () => boolean;
   onFocusPrompt?: (intent: CanvasPromptIntent) => void;
   /** Fills the prompt box with starter text. */
   onCompose?: (prompt: string) => void;

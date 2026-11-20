@@ -126,3 +126,70 @@ async fn valid_history_and_conflict_publish_exact_public_dtos() {
         ]
     );
 }
+
+#[tokio::test]
+async fn manifest_catalog_change_uses_the_retained_thread_before_later_save_steps() {
+    let fixture = Fixture::new().await;
+    let at = "2026-11-20T12:00:00Z";
+    fixture
+        .event(
+            "project.catalogChanged",
+            json!({"projectId":fixture.project.id,"threadId":"foreign"}),
+        )
+        .await;
+    fixture
+        .event(
+            "project.catalogChanged",
+            json!({"projectId":fixture.project.id}),
+        )
+        .await;
+    assert!(fixture.project.saved_hashes.lock().unwrap().is_empty());
+    fixture
+        .event(
+            "project.saveFailed",
+            json!({"projectId":fixture.project.id}),
+        )
+        .await;
+    fixture
+        .event(
+            "project.saved",
+            json!({"projectId":fixture.project.id,"at":at,
+        "fileHashes":{"canvas.json":"0".repeat(64)},"titleChanged":true}),
+        )
+        .await;
+    fixture.close().await;
+    assert_eq!(
+        *fixture.published.lock().unwrap(),
+        vec![
+            (
+                "studio://catalog-changed".into(),
+                json!({"threadId":fixture.project.grant.thread_id})
+            ),
+            (
+                "studio://save-failed".into(),
+                json!({"projectId":fixture.project.id,
+                    "message":"Canvas could not save this change. Your edit is still available."})
+            ),
+            (
+                "studio://saved".into(),
+                json!({"projectId":fixture.project.id,"at":at})
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn catalog_change_requires_the_current_generation() {
+    let fixture = Fixture::new().await;
+    let marker = fixture.marker(json!({"projectId":fixture.project.id}));
+    let mut gate = ReadGate::hold(&fixture);
+    let replace = async {
+        gate.reached().await;
+        fixture.project.generation.store(2, Ordering::Release);
+        gate.release();
+    };
+    tokio::join!(fixture.event("project.catalogChanged", marker), replace);
+    fixture.close().await;
+    assert!(fixture.published.lock().unwrap().is_empty());
+    assert!(fixture.project.saved_hashes.lock().unwrap().is_empty());
+}

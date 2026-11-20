@@ -88,3 +88,11 @@ export function regenerateFillGeometry(
   }
   return []
 }
+
+export function polygonGeometry(points: readonly { x: number; y: number }[]): GeometryPath {
+  const builder = new GeometryBlobBuilder()
+  builder.moveTo(points[0].x, points[0].y)
+  for (const point of points.slice(1)) builder.lineTo(point.x, point.y)
+  builder.close()
+  return { windingRule: 'NONZERO', commandsBlob: builder.toBlob() }
+}

@@ -12,7 +12,7 @@ export function setupPanZoom(
   drag: Cell<DragState | null>,
   onMouseDown: (e: MouseEvent) => void,
   onMouseMove: (e: MouseEvent) => void,
-  onMouseUp: () => void,
+  onMouseUp: (event?: MouseEvent) => void,
   scope: ListenerScope
 ) {
   let activeTouches: Touch[] = []
@@ -47,7 +47,8 @@ export function setupPanZoom(
 
     if (activeTouches.length === 2) {
       if (touchAsMouse) {
-        onMouseUp()
+        if (drag.value?.type === 'sketch') drag.value.cancel()
+        else onMouseUp()
         touchAsMouse = false
       }
       drag.value = null
@@ -122,7 +123,13 @@ export function setupPanZoom(
 
     if (activeTouches.length === 0) {
       if (touchAsMouse) {
-        onMouseUp()
+        const touch = e.changedTouches[0]
+        if (e.type === 'touchcancel' && drag.value?.type === 'sketch') {
+          drag.value.cancel()
+          drag.value = null
+        } else {
+          onMouseUp(touch ? syntheticMouse('mouseup', touch) : undefined)
+        }
         touchAsMouse = false
       } else {
         drag.value = null

@@ -16,11 +16,11 @@ impl AuthService {
         })
     }
 
-    pub(crate) fn publish_current_voice_session(
+    pub(crate) fn publish_current_voice_session<T>(
         &self,
         expected: &NativeSession,
-        publish: impl FnOnce(),
-    ) -> Result<(), String> {
+        publish: impl FnOnce() -> T,
+    ) -> Result<T, String> {
         let _guard = self
             .transition_lock
             .lock()
@@ -31,12 +31,12 @@ impl AuthService {
             session.token == expected.token
                 && session.generation == expected.generation
                 && session.expires_at == expected.expires_at
+                && session.expires_at > Utc::now().timestamp()
         }) {
             return Err("stale_voice_session".into());
         }
         drop(current);
-        publish();
-        Ok(())
+        Ok(publish())
     }
 }
 

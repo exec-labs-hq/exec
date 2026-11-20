@@ -184,3 +184,100 @@ fn a_create_with_no_target_is_denied_for_project_foreign_and_archived_scopes() {
         "an archived chat derives no target"
     );
 }
+
+#[test]
+fn private_canvas_retained_calls_keep_project_and_bots_in_separate_roots() {
+    let lab = lab_with(Hello::Absent);
+    let (bot_thread, bot_folder, bot) = personal_chat(&lab);
+    let (_, another_folder, another) = personal_chat(&lab);
+    let _create = lab.hold(
+        "create",
+        "canvas_open",
+        bot.clone(),
+        json!({"create":{"title":"Note","draft":true}}),
+    );
+    let _edit = lab.hold(
+        "edit",
+        "canvas_apply",
+        bot.clone(),
+        json!({"canvas":"cp_1","name":"edit_drawing"}),
+    );
+    let _list = lab.hold(
+        "list",
+        "canvas_list",
+        bot.clone(),
+        json!({"include_drafts":true}),
+    );
+    let _discover = lab.hold("discover", "canvas_tools", bot, json!({}));
+    let _other = lab.hold(
+        "another",
+        "canvas_open",
+        another,
+        json!({"create":{"title":"Note","draft":true}}),
+    );
+    let _project = lab.hold(
+        "project",
+        "canvas_open",
+        lab.principal.clone(),
+        json!({"create":{"title":"Note","draft":true}}),
+    );
+    let create = |call_id| lab.authorize(NATIVE, json!({"call_id":call_id,"draft":true}));
+
+    let listing = lab.worktrees("list").unwrap();
+    assert_eq!(listing["allow_drafts"], true);
+    assert_eq!(listing["worktrees"].as_array().unwrap().len(), 1);
+    assert_eq!(listing["worktrees"][0]["worktree_path"], bot_folder);
+    let discovery = lab.worktrees("discover").unwrap();
+    assert_eq!(discovery["worktrees"], json!([]));
+    assert_eq!(
+        discovery["drawing"],
+        json!({"reads":true,"writes":true,"history":true})
+    );
+    assert_eq!(create("create").unwrap()["roots"], json!([bot_folder]));
+    assert_eq!(create("another").unwrap()["roots"], json!([another_folder]));
+    assert_eq!(create("project").unwrap()["roots"], json!([lab.worktree]));
+    assert!(lab
+        .authorize(
+            NATIVE,
+            json!({"call_id":"create","draft":true,"worktree":lab.worktree})
+        )
+        .is_err());
+    assert!(lab
+        .authorize(
+            "foreign-subscriber",
+            json!({"call_id":"create","draft":true})
+        )
+        .is_err());
+    assert!(lab.authorize(NATIVE, json!({"call_id":"create"})).is_err());
+    assert!(lab
+        .authorize(
+            NATIVE,
+            json!({"call_id":"edit","draft":true,"canvas":"cp_1","worktree":another_folder})
+        )
+        .is_err());
+    assert_eq!(
+        lab.authorize(
+            NATIVE,
+            json!({"call_id":"edit","draft":true,"canvas":"cp_1","worktree":bot_folder})
+        )
+        .unwrap()["roots"],
+        json!([bot_folder])
+    );
+    lab.daemon
+        .services
+        .store
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "UPDATE conversations SET archived_at=9 WHERE thread_id=?1",
+            [&bot_thread],
+        )
+        .unwrap();
+    assert!(create("create").is_err());
+    assert!(create("another").is_ok());
+    assert_eq!(
+        lab.worktrees("discover").unwrap()["drawing"],
+        json!({"reads":false,"writes":false,"history":false}),
+        "legacy targetless discovery stays available without any archived drawing capabilities"
+    );
+}

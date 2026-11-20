@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react
 import type { Workspace } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { subscribeArtifactChanges } from '../../artifacts/public.js';
+import { useSavedCanvasRefresh } from '../../studio/public.js';
 import { loadLibraryCatalogue, type CatalogueResult } from '../api/catalogue.js';
 import { buildLibraryLocations } from '../model/locations.js';
 import { libraryOpenTabs, mergeLibraryTabs } from '../model/merge-tabs.js';
@@ -48,6 +49,8 @@ export function useLibraryCatalogue(options: LibraryCatalogueOptions) {
   });
   const visible = enabled && userId !== null;
   const hasSameScope = userId !== null && snapshot.scope === scope;
+  useSavedCanvasRefresh((threadId) => catalogueLocations.some((location) =>
+    location.threadId === threadId || location.threadIds?.includes(threadId)), visible, refresh);
 
   useEffect(() => {
     let current = true;

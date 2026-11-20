@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { PopoverMenu, PopoverMenuRow, MenuDivider } from "../../../../components/menu/PopoverMenu.js";
 import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Film, Frame, Group, ImageDown, ImagePlus, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { exportFig, exportPng } from "../../api/files.js";
+import { drawingLink } from "@exec-studio/core/sketch";
+import { ExternalLink } from "lucide-react";
+import { openExternalUrl } from "../../../../platform/tauri/window.js";
+import { copyCanvasPng } from "../../runtime/canvas-png-clipboard.js";
 import { useExportScope } from "../../runtime/export-scope.js";
 import { MAX_CODE_NODES } from "../../model/export-targets.js";
 import { selectionFlagIsSet, toggleSelectionFlag } from "../../runtime/canvas-layer-commands.js";
@@ -13,7 +17,7 @@ type Props = Pick<
   CanvasChromeProps,
   "view" | "contextMenu" | "onDismissContextMenu" | "onFocusPrompt" | "onCopySelection" | "onPasteAt" | "onSettle"
 > &
-  Partial<Pick<CanvasChromeProps, "onImportAt" | "onAddSelectionToTimeline">> & {
+  Partial<Pick<CanvasChromeProps, "onImportAt" | "isCurrent" | "onAddSelectionToTimeline">> & {
     getCanEdit: () => boolean;
     onRenameLayer?: (nodeId: string) => void;
   };
@@ -24,12 +28,20 @@ export function CanvasContextMenu(props: Props) {
   const event = props.contextMenu;
   const editor = props.view.editor;
   const [error, setError] = useState<string | null>(null);
+  const active = useRef<{ event: typeof event; current: boolean }>({ event, current: true });
+  const copying = useRef(false);
+  active.current.event = event;
+  useEffect(() => {
+    active.current.current = true;
+    return () => { active.current.current = false; };
+  }, []);
   const scope = useExportScope();
   if (!event || !editor) return null;
   const ids = [...editor.state.selectedIds];
   const one = ids.length === 1 ? (ids[0] ?? null) : null;
   const node = one ? editor.graph.getNode(one) : undefined;
-  const dismiss = () => props.onDismissContextMenu();
+  const link = node && drawingLink(node);
+  const dismiss = () => { setError(null); props.onDismissContextMenu(); };
   const focus = props.onFocusPrompt;
   /** View actions never need edit authority; document actions recheck the CURRENT session at click time. */
   const view = (run: () => void) => () => {
@@ -71,6 +83,16 @@ export function CanvasContextMenu(props: Props) {
     if (!text) return setError("Nothing was copied. Try again.");
     void navigator.clipboard.writeText(text).catch(() => setError("Nothing was copied. Try again."));
   };
+  const copyPng = () => {
+    const owner = event.nativeEvent.view;
+    if (!owner || copying.current) return;
+    copying.current = true;
+    const current = () => active.current.current && active.current.event === event && (props.isCurrent?.() ?? true);
+    void copyCanvasPng(owner, editor, ids, props.onSettle, current).then(
+      () => { if (current()) dismiss(); },
+      () => { if (current()) setError("Nothing was copied. Try a smaller selection."); },
+    ).finally(() => { copying.current = false; });
+  };
   const row = (label: string, icon: typeof CopyGlyph, run: () => void, shortcut?: string, enabled = true, editing = true) => (
     <PopoverMenuRow
       label={label}
@@ -101,6 +123,7 @@ export function CanvasContextMenu(props: Props) {
           </>
         ) : (
           <>
+            {link && row("Open link in browser", ExternalLink, () => swallow(openExternalUrl(link.href)), undefined, true, false)}
             {row("Copy", CopyGlyph, () => swallow(props.onCopySelection()), "⌘C", true, false)}
             {row("Cut", Scissors, cut, "⌘X")}
             {row("Paste", ClipboardPaste, () => swallow(props.onPasteAt()), "⌘V")}
@@ -124,6 +147,7 @@ export function CanvasContextMenu(props: Props) {
             {focus && one && node && row("Generate image into this", ImageFileGlyph, () => focus({ kind: "generate_into", nodeId: one }), undefined, node.type !== "TEXT")}
             {focus && one && node && row("New version", ImageFileGlyph, () => focus({ kind: "new_version", nodeId: one }), undefined, node.fills.some((fill) => fill.type === "IMAGE"))}
             {row("Copy as JSX", CodeGlyph, () => copyText(editor.copySelectionAsJSX(ids)), undefined, true, false)}
+            <PopoverMenuRow label="Copy as PNG" icon={ImageDown} density="compact" disabled={ids.length > 256} onClick={copyPng} />
             {row("Copy as SVG", CodeGlyph, () => copyText(editor.copySelectionAsSVG(ids)), undefined, true, false)}
             <MenuDivider />
             {row("Export as PNG", ImageDown, exportPngAction, undefined, Boolean(scope && one), false)}

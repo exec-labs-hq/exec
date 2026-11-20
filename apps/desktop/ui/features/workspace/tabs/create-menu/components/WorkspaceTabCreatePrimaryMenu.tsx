@@ -1,14 +1,11 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import {
   AgentSettingsGlyph,
-  ArtifactsGlyph,
-  BrowserGlyph,
-  CanvasGlyph,
   ChevronRightGlyph,
-  DocumentGlyph,
   ToolGlyph,
 } from '../../../../../components/icons/index.js';
 import { WorkspaceMenuDivider, WorkspaceMenuRow, WorkspacePopoverMenu } from '../../../components/WorkspacePopoverMenu.js';
+import { ResourceCreateRows } from '../../../../../components/menu/ResourceCreateRows.js';
 import type { WorkspaceTabCreateMenuProps, WorkspaceTabCreateMenuTarget } from '../model.js';
 import { useWorkspaceTabCreateMenu } from '../hooks/useWorkspaceTabCreateMenu.js';
 
@@ -35,12 +32,8 @@ export function WorkspaceTabCreatePrimaryMenu({
       onDismiss={controller.dismissMenu}
       additionalSafeNodes={() => [controller.submenuRef.current]}
     >
-      <WorkspaceMenuRow label="New markdown" icon={DocumentGlyph} onClick={() => controller.invoke(onNewMarkdown)} onMouseEnter={controller.closeSubmenuImmediately} />
-      <WorkspaceMenuRow label="New browser" icon={BrowserGlyph} onClick={() => controller.invoke(onNewBrowser)} onMouseEnter={controller.closeSubmenuImmediately} />
-      <WorkspaceMenuRow label="New canvas" icon={CanvasGlyph} onClick={() => controller.invoke(onNewCanvas)} onMouseEnter={controller.closeSubmenuImmediately} />
-      {onNewArtifact && (
-        <WorkspaceMenuRow label="New artifact" icon={ArtifactsGlyph} onClick={() => controller.invoke(onNewArtifact)} onMouseEnter={controller.closeSubmenuImmediately} />
-      )}
+      <ResourceCreateRows actions={{ onNewMarkdown, onNewBrowser, onNewCanvas, onNewArtifact }}
+        select={controller.invoke} onMouseEnter={controller.closeSubmenuImmediately} />
       {controller.canUseTerminals && (
         <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => controller.invoke(onNewTerminal)} onMouseEnter={controller.closeSubmenuImmediately} />
       )}

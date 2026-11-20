@@ -216,8 +216,8 @@ mod tests {
     fn routes_core_unary_operations() {
         assert!(handles_core_unary("orchestration_list_active"));
         assert!(handles_core_unary("harness_artifact_open_local"));
-        // Harness configuration and sign-in are daemon-owned core operations; the
-        // desktop no longer registers them, so the router must claim them.
+        assert!(handles_core_unary("personal_resource_create_markdown"));
+        // The daemon owns harness configuration and sign-in.
         assert!(handles_core_unary("harness_open_configuration"));
         assert!(handles_core_unary("harness_start_sign_in"));
         assert!(!handles_core_unary("pick_folder"));

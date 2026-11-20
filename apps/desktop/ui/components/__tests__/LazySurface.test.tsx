@@ -22,6 +22,12 @@ describe('LazySurfaceBoundary + lazyWithRetry', () => {
     vi.restoreAllMocks();
   });
 
+  it('can show just a spinner while keeping the loading announcement', async () => {
+    await act(async () => root.render(<PaneLoadingFallback label="Loading canvas" visuallyHidden />));
+    expect(host.querySelectorAll('[role="status"][aria-label="Loading canvas"]')).toHaveLength(1);
+    expect(host.textContent).toBe('');
+  });
+
   it('renders geometry-stable fallback while pending, recovers via Try again after chunk failure, and resets on resetKeys', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 

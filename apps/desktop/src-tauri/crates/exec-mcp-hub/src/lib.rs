@@ -98,6 +98,20 @@ impl Hub {
         })
     }
 
+    pub fn permits_canvas_extension(
+        &self,
+        principal: &Principal,
+        name: &str,
+        arguments: &serde_json::Value,
+    ) -> bool {
+        dispatch_policy::permits_canvas_extension(
+            principal,
+            name,
+            arguments,
+            self.authority().as_deref(),
+        )
+    }
+
     pub fn external_policy_for(
         &self,
         principal: &Principal,

@@ -43,7 +43,8 @@ const mediaSchema = v.pipe(
   }, 'Invalid project media record'),
 );
 const manifestSchema = v.looseObject({
-  schema: v.literal(1),
+  schema: v.picklist([1, 2]),
+  presentation: v.optional(v.literal('sketch')),
   id: v.pipe(v.string(), v.regex(/^cp_[a-f0-9-]+$/)),
   title: name,
   createdAt: v.pipe(v.string(), v.isoTimestamp()),
@@ -59,6 +60,8 @@ export type Manifest = v.InferOutput<typeof manifestSchema>;
 
 export function parseManifest(text: string): Manifest {
   const manifest = v.parse(manifestSchema, JSON.parse(text));
+  if (manifest.schema === 2 ? manifest.presentation !== 'sketch' || manifest.pages.length !== 1
+    : manifest.presentation !== undefined) throw new Error('Invalid project presentation');
   const ids = new Set([manifest.root]);
   const files = new Set<string>();
   for (const page of manifest.pages) {

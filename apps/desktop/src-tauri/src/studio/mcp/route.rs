@@ -184,31 +184,15 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_set_text" => tool_call("set_text_style", true),
         "canvas_set_fill" => tool_call("set_paints", true),
         "canvas_structure" => tool_call("structure_canvas_nodes", true),
-        "canvas_screenshot" => {
-            let mut args = Map::new();
-            let node_id = text(arguments, "id")?;
-            let default_side = if node_id.is_some() { 1024 } else { 2048 };
-            if let Some(id) = node_id {
-                args.insert("nodeId".into(), Value::String(id));
-            }
-            if let Some(page) = &page {
-                args.insert("pageId".into(), Value::String(page.clone()));
-            }
-            let max_side = arguments
-                .get("max_side")
-                .cloned()
-                .unwrap_or(Value::from(default_side));
-            args.insert("maxSide".into(), max_side);
-            plan(
-                Call::Op {
-                    op: "screenshot",
-                    args: Value::Object(args),
-                },
-                None,
-                false,
-                Output::Image,
-            )
-        }
+        "canvas_screenshot" => plan(
+            Call::Op {
+                op: "screenshot",
+                args: super::screenshot::args(arguments, page.as_deref())?,
+            },
+            None,
+            false,
+            Output::Image,
+        ),
         "canvas_export_code" => {
             let id = text(arguments, "id")?.ok_or_else(errors::invalid)?;
             let format = arguments

@@ -29,7 +29,7 @@ async function render(state: CanvasPaneState, refusal?: string, failure = false)
     retry: async () => {}, resolveConflict: async () => {},
   };
   await act(async () => root.render(<CanvasViewStatus
-    view={view} title="Untitled canvas" opening={false} failure={failure}
+    view={view} opening={false} failure={failure}
     retry={retry} refusal={refusal} />));
 }
 

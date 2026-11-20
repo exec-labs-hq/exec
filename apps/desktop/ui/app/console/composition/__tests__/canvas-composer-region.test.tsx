@@ -6,7 +6,10 @@ import { ConsoleComposerRegion } from '../ConsoleComposerRegion.js';
 import type { ConsoleCompositionPorts } from '../model/ports.js';
 import { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 
-const seen = vi.hoisted(() => ({ props: null as unknown }));
+const seen = vi.hoisted(() => ({ props: null as unknown, publish: vi.fn() }));
+vi.mock('../../../../platform/tauri/studio/projects.js', async (load) => ({
+  ...await load<Record<string, unknown>>(), studioProjectPublishDraft: seen.publish,
+}));
 vi.mock('../ConsoleComposerSurface.js', () => ({
   ConsoleComposerSurface: (props: unknown) => { seen.props = props; return null; },
 }));
@@ -35,7 +38,7 @@ const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
   root: { currentUser: { id: 'account' }, routeState: { isLive: true }, voice: { status: {}, actions: {} },
     taskRuntimeState: { activeTaskConversationId: null, taskState: { scopeId: null, tasks: [], nextCursor: null } },
     harnessConversationStates: states, homeDraft: { seedPendingComposerDraft: vi.fn() }, storageHealth: 'ok' },
-  shell: { navigate: vi.fn() },
+  shell: { navigate: vi.fn(), recordThreadUse: vi.fn() },
   workspace: { workspaceTabs: { tabs: [tab, chat], activeId: 'chat' }, activeThread: { id: 'thread-a' }, hasWorkspaceSplit: false,
     primaryWorkspaceTab: null, splitWorkspaceTab: null, setWorkspaceTabs: vi.fn() },
   workspaceCommands: {},
@@ -47,7 +50,7 @@ function Region({ value }: { value: { conversation: Record<string, never> } }) {
   const canvasComposer = useConsoleCanvasComposer({
     promptCanvas: (value.conversation as { promptCanvas: never }).promptCanvas,
     contextItems: [], onRemoveContextItem: vi.fn(), onContextConsumed: vi.fn(),
-    pinCanvas: vi.fn(), releaseCanvasPin: vi.fn(), requestFocus: vi.fn(), postDraft: vi.fn(), saveDraft: vi.fn(async () => 'saved' as const),
+    pinCanvas: vi.fn(), releaseCanvasPin: vi.fn(), requestFocus: vi.fn(), postDraft: vi.fn(),
   });
   return <ConsoleComposerRegion ports={{ ...value, canvasComposer } as never} />;
 }
@@ -71,6 +74,36 @@ test('the focused Canvas is context only: it is no composer target, and the chat
 
 test('with no Canvas selected there is no Canvas context', async () => {
   expect((await render(ports(null))).canvasContextTabId).toBeNull();
+});
+
+test('managed Project send reaches chat without publishing its private Canvas', async () => {
+  seen.publish.mockClear();
+  const value = ports({ ...tab, draft: true }) as unknown as { composer: { submitHarnessText: ReturnType<typeof vi.fn> } };
+  const conversation = await render(value);
+  const ready = { binding: { threadId: 'thread-a' } } as Parameters<typeof conversation.onSubmitText>[3];
+  await conversation.onSubmitText('Draw the flow', [], 'Draw the flow', ready, null);
+  expect(value.composer.submitHarnessText).toHaveBeenCalledExactlyOnceWith('Draw the flow', [], 'Draw the flow', ready, null);
+  expect(conversation.contextItems?.[0]?.text).toContain('canvas id cp_1');
+  expect(seen.publish).not.toHaveBeenCalled();
+});
+
+test('the Bot composer receives Canvas context only for the current account and conversation', async () => {
+  const value = ports(null) as unknown as {
+    taskPanel: { canvas?: { accountId: string; conversationId: string; projectId: string; title: string; draft: boolean } };
+    root: { taskRuntimeState: { activeTaskConversationId: string }; currentUser: { id: string } };
+  };
+  value.taskPanel.canvas = { accountId: 'account', conversationId: 'bot-a', projectId: 'cp_a', title: 'Bot board', draft: true };
+  value.root.taskRuntimeState.activeTaskConversationId = 'bot-a';
+  const context = () => (seen.props as ConsoleComposerSurfaceProps).task.runtime.contextItems;
+  await render(value);
+  expect(context()?.[0]?.text).toContain('canvas id cp_a');
+  value.root.taskRuntimeState.activeTaskConversationId = 'bot-b';
+  await render(value);
+  expect(context()).toHaveLength(0);
+  value.root.taskRuntimeState.activeTaskConversationId = 'bot-a';
+  value.root.currentUser.id = 'other-account';
+  await render(value);
+  expect(context()).toHaveLength(0);
 });
 
 test('the pending draft request and its acknowledgement reach the dock composer unchanged', async () => {

@@ -28,7 +28,7 @@ export function registerStudioProjectHandlers(host: PlaywrightTauriHost): void {
   });
   host.registerHandler('studio_project_list', async (args) => {
     const draft = Boolean(args.draft);
-    const matching = [...studio.projectsById.values()].filter((p) => p.draft === draft);
+    const matching = [...studio.projectsById.values()].filter((p) => p.draft === draft && p.threadId === args.thread_id);
     if (matching.length === 0) return { projects: [] };
     const listed = await studio.call('project.list', { dirs: matching.map((p) => p.projectDir) });
     const rawList = Array.isArray(listed.projects) ? (listed.projects as Record<string, unknown>[]) : [];
@@ -86,6 +86,7 @@ export function registerStudioProjectHandlers(host: PlaywrightTauriHost): void {
     record.title = manifest.title;
     record.projectDir = projectDir;
     studio.projectsBySlug.set(`saved:${nextSlug}`, record);
+    await host.emit('studio://catalog-changed', { threadId: record.threadId });
     // The renderer's draft lifecycle reopens its client through studio_project_open.
     return { slug: nextSlug, dirLabel: `canvases/${nextSlug}` };
   });

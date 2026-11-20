@@ -1,4 +1,7 @@
 import type { Fill, SceneNode } from '@exec-studio/scene-graph'
+import { arrowLinesSegments, equilateralArrowPoints, lineArrowEndpoints } from '@exec-studio/scene-graph/arrow-caps'
+import { sketchBindings } from '#core/sketch/connectors'
+import { pressureStrokeOutline } from '#core/sketch/pressure'
 
 import { resolveFill, type SVGExportContext } from './defs'
 import { svg, type SVGNode } from './node'
@@ -19,7 +22,14 @@ function vectorShapeElements(
   ctx: SVGExportContext,
   fallbackFills?: Fill[]
 ): SVGNode[] {
+  const stroke = node.strokes.find((entry) => entry.visible)
+  const outline = stroke && strokeAttrs.stroke && strokeAttrs.stroke !== 'none' ? pressureStrokeOutline(node, stroke) : null
+  if (outline) {
+    const d = outline.map(({ x, y }, index) => `${index ? 'L' : 'M'}${round(x)} ${round(y)}`).join('') + 'Z'
+    return [svg('path', { d, fill: strokeAttrs.stroke, 'fill-opacity': strokeAttrs['stroke-opacity'] })]
+  }
   const elements: SVGNode[] = []
+  if (node.strokeGeometry.length) common = { ...common, stroke: 'none' }
   if (node.fillGeometry.length > 0) {
     for (const geo of node.fillGeometry) {
       const d = geometryBlobToSVGPath(geo.commandsBlob)
@@ -77,6 +87,35 @@ function vectorShapeElements(
     : [svg('rect', { width: round(node.width), height: round(node.height), ...common })]
 }
 
+function lineShapeElements(
+  node: SceneNode,
+  strokeAttrs: Record<string, string | number | undefined>
+): SVGNode[] {
+  const shaft = svg('line', {
+    x1: 0, y1: 0, x2: round(node.width), y2: round(node.height), fill: 'none', ...strokeAttrs
+  })
+  const stroke = node.strokes.find(entry => entry.visible)
+  if (!stroke || !strokeAttrs.stroke) return [shaft]
+  const endpoints = lineArrowEndpoints(node.width, node.height, stroke.cap ?? node.strokeCap)
+  const heads = sketchBindings(node) ? endpoints.slice(-1) : endpoints
+  const point = ({ x, y }: { x: number; y: number }) => `${round(x)},${round(y)}`
+  return [shaft, ...heads.flatMap(({ x, y, angle, cap }) =>
+    cap === 'ARROW_EQUILATERAL'
+      ? [svg('polygon', {
+          points: equilateralArrowPoints(x, y, angle, stroke.weight).map(point).join(' '),
+          fill: strokeAttrs.stroke,
+          'fill-opacity': strokeAttrs['stroke-opacity']
+        })]
+      : arrowLinesSegments(x, y, angle, stroke.weight).map(({ from, to }) => svg('line', {
+          x1: round(from.x), y1: round(from.y), x2: round(to.x), y2: round(to.y),
+          stroke: strokeAttrs.stroke,
+          'stroke-width': strokeAttrs['stroke-width'],
+          'stroke-opacity': strokeAttrs['stroke-opacity'],
+          'stroke-linecap': 'round'
+        }))
+  )]
+}
+
 function nodeShapeElements(
   node: SceneNode,
   fillAttr: string | null,
@@ -105,16 +144,7 @@ function nodeShapeElements(
     }
 
     case 'LINE':
-      return [
-        svg('line', {
-          x1: 0,
-          y1: 0,
-          x2: round(node.width),
-          y2: round(node.height),
-          fill: 'none',
-          ...strokeAttrs
-        })
-      ]
+      return lineShapeElements(node, strokeAttrs)
 
     case 'STAR':
     case 'POLYGON':

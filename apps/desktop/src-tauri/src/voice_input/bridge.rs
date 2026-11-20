@@ -36,6 +36,8 @@ mod live_events;
 mod process_watch;
 #[path = "ptt_edge.rs"]
 mod ptt_edge;
+#[path = "bridge_status.rs"]
+mod status;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -248,14 +250,6 @@ impl VoiceInputBridge {
             .expect("ready info exists after spawn")
     }
 
-    pub fn voice_muted(&self) -> bool {
-        self.shared.inner.lock().unwrap().muted
-    }
-
-    pub fn spoken_replies(&self) -> bool {
-        self.shared.inner.lock().unwrap().spoken_replies
-    }
-
     pub fn update_auth(&self, token: String, expires_at: i64, _generation: u64) {
         self.shared.publish_auth(token, expires_at);
     }
@@ -266,7 +260,7 @@ impl VoiceInputBridge {
         self.shared
             .after_command(&host::auth_cleared(), WriteAcceptance::Accepted, false);
     }
-    pub async fn wake_tap(&self) -> WriteAcceptance {
+    pub fn wake_tap(&self) -> WriteAcceptance {
         if self.shared.snoozed("toggle capture") {
             return WriteAcceptance::Accepted;
         }
@@ -304,7 +298,7 @@ impl VoiceInputBridge {
         self.shared.cancel_call(&host::handsfree_toggle())
     }
 
-    pub async fn lock_handsfree(&self) -> WriteAcceptance {
+    pub fn lock_handsfree(&self) -> WriteAcceptance {
         if self.shared.snoozed("hands-free capture") {
             return WriteAcceptance::Accepted;
         }
@@ -313,7 +307,7 @@ impl VoiceInputBridge {
     }
 
     /// `None` binds a spoken call that is not tied to a chat (the Tasks destination).
-    pub async fn bind_conversation(
+    pub fn bind_conversation(
         &self,
         conversation_id: Option<String>,
         realtime_model: Option<String>,
@@ -329,7 +323,7 @@ impl VoiceInputBridge {
     }
 
     /// Switch spoken replies for the conversation that is already bound.
-    pub async fn set_spoken_replies(&self, enabled: bool) -> WriteAcceptance {
+    pub fn set_spoken_replies(&self, enabled: bool) -> WriteAcceptance {
         self.shared.write_normal(&host::set_spoken_replies(enabled))
     }
 
@@ -400,11 +394,6 @@ impl VoiceInputBridge {
     /// Stop the voice mid-sentence. The microphone, hands-free and the call stay as they are.
     pub async fn stop_speaking(&self) -> WriteAcceptance {
         self.shared.write_priority(&host::stop_speaking())
-    }
-
-    pub fn has_live_call(&self) -> bool {
-        let state = self.shared.state_tx.borrow().state;
-        self.shared.inner.lock().unwrap().has_live_call(state)
     }
 
     pub async fn end_session(&self) -> WriteAcceptance {

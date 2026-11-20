@@ -1,11 +1,52 @@
 import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph } from '@exec-studio/scene-graph'
+import { colorToFill } from '@exec-studio/scene-graph/color'
+import { getWorldMatrix } from '@exec-studio/scene-graph/coordinate'
+import Matrix from '@exec-studio/scene-graph/matrix'
+import { OPEN_PENCIL_PLUGIN_DATA } from '@exec-studio/scene-graph/plugin-data/fields'
+import { pluginDataEntry } from '@exec-studio/scene-graph/plugin-data/field'
 
 import { expectDefined } from '../helpers/assert'
 import { pageId, rect } from './helpers'
 
 describe('hitTest', () => {
+  test('selects a marked stroke along its centerline and reaches layers through its empty corners', () => {
+    const graph = new SceneGraph()
+    const page = pageId(graph)
+    const lower = rect(graph, 'Under the freehand stroke', 0, 0, 100, 100)
+    const stroke = graph.createNode('VECTOR', page, {
+      width: 100, height: 100, fills: [],
+      strokes: [{ ...colorToFill('#222222'), weight: 2, align: 'CENTER' }],
+      pluginData: [pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.drawingStroke, true)],
+      vectorNetwork: {
+        vertices: [{ x: 10, y: 10 }, { x: 90, y: 90 }],
+        segments: [{ start: 0, end: 1, tangentStart: { x: 0, y: 0 }, tangentEnd: { x: 0, y: 0 } }],
+        regions: []
+      }
+    })
+    expect(graph.hitTestSelectable(13, 16, page, new Set(), 4)?.id).toBe(stroke.id)
+    expect(graph.hitTestSelectable(13, 16, page, new Set(), 0.5)?.id).toBe(lower)
+    expect(graph.hitTestSelectable(10, 90, page, new Set(), 4)?.id).toBe(lower)
+  })
+
+  test('hits arrow geometry under a rotated parent and respects the parent clip', () => {
+    const graph = new SceneGraph()
+    const page = pageId(graph)
+    const parent = graph.createNode('FRAME', page, {
+      x: 100, y: 100, width: 100, height: 100, rotation: 90, fills: [], clipsContent: true
+    })
+    const line = graph.createNode('LINE', parent.id, {
+      x: 20, y: 20, width: 120, height: 0,
+      strokeCap: 'ARROW_LINES',
+      strokes: [{ ...colorToFill('#222222'), weight: 2, align: 'CENTER' }]
+    })
+    const transform = getWorldMatrix(line, graph)
+    const [hitX, hitY, clippedX, clippedY] = Matrix.mapPoints(transform, [25, 3, 115, 0])
+    expect(graph.hitTestDeep(hitX, hitY, page, 3)?.id).toBe(line.id)
+    expect(graph.hitTestDeep(clippedX, clippedY, page, 3)).toBeNull()
+  })
+
   test('hits a rectangle', () => {
     const graph = new SceneGraph()
     const id = rect(graph, 'R', 10, 10, 50, 50)

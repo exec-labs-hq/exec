@@ -35,11 +35,14 @@ impl DaemonSupervisor {
         canvas: Option<String>,
         worktree: Option<String>,
         run_id: Option<String>,
+        draft: bool,
     ) -> Result<Value, ServiceError> {
-        self.studio_authority(
-            "authorize_studio_mcp",
-            json!({"call_id":call_id,"canvas":canvas,"worktree":worktree,"run_id":run_id}),
-        )
+        let mut payload =
+            json!({"call_id":call_id,"canvas":canvas,"worktree":worktree,"run_id":run_id});
+        if draft {
+            payload["draft"] = Value::Bool(true);
+        }
+        self.studio_authority("authorize_studio_mcp", payload)
     }
 
     pub(crate) fn retain_mcp_work(

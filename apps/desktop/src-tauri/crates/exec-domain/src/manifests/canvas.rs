@@ -1,6 +1,8 @@
 //! Canvas manifest (`canvas.json`) contract written by the TypeScript project writer.
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
+
+pub use exec_mcp_protocol::canvas::project_id;
 
 pub const FILE: &str = "canvas.json";
 pub const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
@@ -28,10 +30,24 @@ impl MediaKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Presentation {
+    Sketch,
+}
+
+fn deserialize_presentation<'de, D: Deserializer<'de>>(
+    source: D,
+) -> Result<Option<Presentation>, D::Error> {
+    Presentation::deserialize(source).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub schema: u64,
+    #[serde(default, deserialize_with = "deserialize_presentation")]
+    pub presentation: Option<Presentation>,
     pub id: String,
     pub title: String,
     pub created_at: String,
@@ -39,6 +55,8 @@ pub struct Manifest {
     pub root: String,
     pub pages: Vec<Page>,
     pub media: Vec<Media>,
+    #[serde(default)]
+    pub timeline: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -114,8 +132,10 @@ impl Media {
 
 /// The full structural validation every reader applies after a successful parse.
 pub fn manifest_is_valid(manifest: &Manifest) -> bool {
-    if manifest.schema != 1
-        || manifest.engine != "exec-studio@1"
+    if !matches!(
+        (manifest.schema, manifest.presentation),
+        (1, None) | (2, Some(Presentation::Sketch))
+    ) || manifest.engine != "exec-studio@1"
         || !project_id(&manifest.id)
         || manifest.title.trim().is_empty()
         || manifest.title.chars().count() > 256
@@ -128,6 +148,9 @@ pub fn manifest_is_valid(manifest: &Manifest) -> bool {
         return false;
     }
     let mut ids = HashSet::from([manifest.root.as_str()]);
+    if manifest.schema == 2 && manifest.pages.len() != 1 {
+        return false;
+    }
     let mut files = HashSet::new();
     for page in &manifest.pages {
         if page.id.is_empty()
@@ -201,16 +224,6 @@ pub const fn max_bytes_for_kind(kind: MediaKind) -> u64 {
         MediaKind::Audio => AUDIO_MAX_BYTES,
         MediaKind::Video => VIDEO_MAX_BYTES,
     }
-}
-
-pub fn project_id(value: &str) -> bool {
-    value.len() <= 128
-        && value.strip_prefix("cp_").is_some_and(|tail| {
-            !tail.is_empty()
-                && tail.bytes().all(|byte| {
-                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-'
-                })
-        })
 }
 
 pub fn sha1_hex(hash: &str) -> bool {

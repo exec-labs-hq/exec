@@ -14,6 +14,8 @@ export function summarize(description: string): string {
   return line.length > MAX_SUMMARY ? `${line.slice(0, MAX_SUMMARY - 1)}…` : line;
 }
 
+export const toolInputSchema = (input: ToolDef['input']) => toJsonSchema(input, { errorMode: 'ignore' });
+
 /**
  * `tool_catalog` and `tool_schema`: how an agent discovers every other tool. They are read-only, derive
  * everything from the table they are given, and return bounded text, never a document.
@@ -58,7 +60,7 @@ export function createDiscoveryTools(lookup: (name: string) => ToolDef | undefin
         mutates: tool.mutates,
         door: tool.mutates ? "canvas_apply" : "canvas_call",
         description: tool.description,
-        input: toJsonSchema(tool.input, { errorMode: "ignore" }),
+        input: toolInputSchema(tool.input),
       };
     },
   });

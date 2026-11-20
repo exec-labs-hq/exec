@@ -26,6 +26,8 @@ impl StudioState {
         let launch = paths::resolve();
         let io = Arc::new(tokio::sync::Semaphore::new(16));
         let (sender, receiver) = mpsc::channel(128);
+        let (drawing_retirements, retirements) =
+            mpsc::channel(exec_mcp_protocol::limits::MAX_SESSIONS);
         let state: Arc<Self> = Arc::new_cyclic(|weak: &Weak<Self>| {
             let owner = weak.clone();
             let events: crate::studio::host::EventSink = Arc::new(move |generation, event| {
@@ -91,9 +93,11 @@ impl StudioState {
                 exit_phase: AtomicU8::new(0),
                 close_owner: AtomicU64::new(0),
                 retirements: Arc::new(tokio::sync::Notify::new()),
+                drawing_retirements,
             }
         });
         events::start(Arc::downgrade(&state), receiver);
+        super::super::mcp::drawing_retirement::start(Arc::downgrade(&state), retirements);
         crate::studio::client_cleanup::start(Arc::downgrade(&state), state.retirements.clone());
         state.watch_account();
         Ok(state)

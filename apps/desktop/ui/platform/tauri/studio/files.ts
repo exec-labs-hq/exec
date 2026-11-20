@@ -17,9 +17,9 @@ export const exportCode = (args: {
 }) => call<{ code: string }>("studio_export_code", args);
 export const exportPng = (args: {
   project_id: string;
-  node_id: string;
   scale: number;
-}) => call<StudioFileOperationStart>("studio_export_png", args);
+} & ({ node_id: string; page_id?: never } | { page_id: string; node_id?: never })) =>
+  call<StudioFileOperationStart>("studio_export_png", args);
 /** Saves the layers as a Figma `.fig` through the native save dialog; no path or bytes cross IPC. */
 export const exportFig = (args: {
   project_id: string;

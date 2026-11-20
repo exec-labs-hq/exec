@@ -20,7 +20,6 @@ use args::{FrameAt, TempOutDir, NEAR_GAP};
 
 use super::authority_call::Recheck;
 use super::host_call::{finalize, open_canvas, sign_in, verify_run, Failure};
-use super::identity::hidden_client_id;
 use crate::studio::{
     commands::call_checked,
     deadline::Deadline,
@@ -247,7 +246,7 @@ async fn frame(
 
     let place_args = build_frame_place_args(
         &opened.project.id,
-        hidden_client_id(session),
+        opened.client_id.clone(),
         &opened.authority.actor,
         installed.hash,
         near_at,

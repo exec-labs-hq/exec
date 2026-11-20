@@ -3,6 +3,7 @@ export { resolveHit } from '#input/gestures/select/hit'
 import { resolveHit } from '#input/gestures/select/hit'
 export { updateHoverCursor } from '#input/gestures/select/hover'
 import { editedGradient, type Editor } from '@exec-studio/core/editor'
+import { hasBoundSketchEndpoints } from '@exec-studio/core/sketch'
 import type { SceneNode } from '@exec-studio/scene-graph'
 
 import { tryStartGradientDrag } from '#input/gestures/gradient'
@@ -43,6 +44,7 @@ function tryStartHandleDrag(
   if (tryStartGradientDrag(editor, sx, sy, setDrag)) return true
   // An open gradient's handles replace the layer's selection handles, which then do not respond.
   if (editedGradient(editor.graph, editor.state.gradientEdit)) return false
+  if ([...editor.state.selectedIds].some(id => hasBoundSketchEndpoints(editor.graph.getNode(id)))) return false
   if (tryStartRotation(cx, cy)) return true
   const resizeDrag = tryStartResize(cx, cy, editor)
   if (resizeDrag) setDrag(resizeDrag)

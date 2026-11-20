@@ -1,7 +1,7 @@
 import type { Canvas } from 'canvaskit-wasm'
 
 import type { SceneGraph } from '@exec-studio/scene-graph'
-import { computeDescendantVisualBounds } from '@exec-studio/scene-graph/geometry'
+import { worldVisualBounds } from '#core/geometry/visual-bounds'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer'
@@ -97,7 +97,7 @@ export function renderFromEditorState(
       enteredContainerId: state.enteredContainerId,
       editingTextId: state.editingTextId,
       textEditor: textEditor as RenderOverlays['textEditor'],
-      marquee: state.marquee,
+      marquee: state.marquee, sketchPreview: state.sketchPreview,
       snapGuides: state.snapGuides,
       guides: state.guides,
       rotationPreview: state.rotationPreview,
@@ -419,11 +419,7 @@ function recordScenePicture(
   try {
     const pageNode = graph.getNode(r.pageId ?? graph.rootId)
     const sceneContentBounds = pageNode
-      ? computeDescendantVisualBounds(
-          pageNode.childIds,
-          (id) => graph.getNode(id),
-          (id) => graph.getAbsolutePosition(id)
-        )
+      ? worldVisualBounds(graph, pageNode.childIds)
       : null
     const sceneBounds = sceneContentBounds
       ? {

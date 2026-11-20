@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { expectDefined } from '#core-tests/helpers/assert'
+import { resolveSelectionRenderGraph } from '#core/io/formats/raster/selection-graph'
 
 import { FigmaAPI } from '@exec-studio/core/figma-api'
 import {
@@ -9,7 +10,7 @@ import {
   initCanvasKit
 } from '@exec-studio/core/io/formats/raster'
 import { ALL_TOOLS } from '@exec-studio/core/tools'
-import { SceneGraph, type Color } from '@exec-studio/scene-graph'
+import { getWorldMatrix, SceneGraph, type Color } from '@exec-studio/scene-graph'
 import type { Rect } from '@exec-studio/scene-graph/primitives'
 
 type VisualDiff = {
@@ -91,4 +92,21 @@ describe('diff_visual', () => {
     const result = await visualDiff(figma, { from: card.id, to: copy.id, scale: 4, maxEdge: 64 })
     expect(result.width).toBe(64)
   })
+})
+
+
+test.each([false, true])('a selected line retains its world endpoints in a rotated frame (flipped: %s)', (flipX) => {
+  const graph = new SceneGraph()
+  const page = expectDefined(graph.getPages()[0])
+  const frame = graph.createNode('FRAME', page.id, { x: 80, y: 50, width: 170, height: 120, rotation: 37, flipX })
+  const line = graph.createNode('LINE', frame.id, { x: 11, y: 18, width: 60, rotation: -13 })
+  const selection = expectDefined(resolveSelectionRenderGraph(graph, page.id, [line.id]))
+  const copy = expectDefined(selection.graph.getNode(line.id))
+
+  expect(selection.graph).not.toBe(graph)
+  expect(copy.parentId).toBe(page.id)
+  expect(line.parentId).toBe(frame.id)
+  const expected = getWorldMatrix(line, graph)
+  const actual = getWorldMatrix(copy, selection.graph)
+  actual.forEach((coordinate, index) => expect(coordinate).toBeCloseTo(expected[index], 8))
 })

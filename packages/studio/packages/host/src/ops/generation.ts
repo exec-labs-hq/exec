@@ -13,6 +13,7 @@ import {
 } from "./generation-audio";
 import { generationChanged, plugin } from "./generation-state";
 import { assertCapacity, newRecord, resolveRefs } from "./generation-record";
+import { refreshSessionConnectors } from "./drawing/connectors";
 function recordOrigin(record: Y.Map<unknown>): Origin {
   return createOrigin({
     actor: String(record.get("actor")),
@@ -266,6 +267,7 @@ export function undoRun(session: ProjectSession, runId: string) {
     },
   );
   const run = session.runs.get(runId);
+  if (run) refreshSessionConnectors(session, [run.pageId]);
   if (run?.phase === "running") session.leases.release(run.leaseId, run.actor);
   if (run) run.phase = "undone";
   return { undone, cancelledGenerations: cancelled.length };

@@ -1,3 +1,4 @@
+import type { ResourceCreateActions } from '../../../components/menu/ResourceCreateRows.js';
 import { PANEL_COPY } from '../model/resource-panel-copy.js';
 import type { PanelEntry } from '../model/resource-panel-types.js';
 import type { TaskResourcePanelController } from '../runtime/useTaskResourcePanel.js';
@@ -23,6 +24,7 @@ export interface TaskResourcePanelProps {
   onFocusWork?: (workerId: string) => void;
   /** A lifecycle failure such as a window that would not open. */
   message?: string | null;
+  createActions?: ResourceCreateActions;
   onOpenInventoryItem?: (item: PanelInventoryItem) => void;
 }
 
@@ -34,7 +36,7 @@ function escapeHides(event: React.KeyboardEvent): boolean {
 }
 
 /** Owner-scoped viewer pane: one tab row and the active viewer, like the Projects workspace. Never a dialog or overlay. */
-export function TaskResourcePanel({ controller, mode, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, message }: TaskResourcePanelProps): React.JSX.Element {
+export function TaskResourcePanel({ controller, mode, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, createActions, message }: TaskResourcePanelProps): React.JSX.Element {
   const { state } = controller;
   const active = state.entries.find((entry) => entry.key === state.activeKey) ?? null;
   const close = async (key: string) => {
@@ -46,9 +48,9 @@ export function TaskResourcePanel({ controller, mode, renderViewer, inventory, o
       onKeyDown={(event) => { if (escapeHides(event)) { event.stopPropagation(); controller.hide(); } }}
       className={'flex h-full min-h-0 min-w-0 flex-1 flex-col ' + (active ? 'bg-background' : 'p-2 pl-0')}>
       {!active && <TaskOverview overview={overview} inventory={inventory} mode={mode} onFocusWork={(id) => { onFocusWork?.(id); if (mode === 'replace') controller.hide(); }}
-        onOpenInventoryItem={onOpenInventoryItem} onHide={controller.hide} />}
+        createActions={createActions} onOpenInventoryItem={onOpenInventoryItem} onHide={controller.hide} />}
       {active && <ResourceTabStrip entries={state.entries} activeKey={state.activeKey} mode={mode} onSelect={controller.select}
-        onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace') controller.hide(); }} />}
+        createActions={createActions} onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace') controller.hide(); }} />}
       {state.notice === 'limit' && <p role="status" className="px-3 py-2 type-caption text-muted-foreground">{PANEL_COPY.limit}</p>}
       {message && <p role="alert" className="px-3 py-2 type-caption text-danger">{message}</p>}
       {controller.closeFailure && <p role="alert" className="px-3 py-2 type-caption text-danger">{PANEL_COPY.closeFailed}</p>}

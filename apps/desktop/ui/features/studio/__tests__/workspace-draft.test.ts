@@ -130,3 +130,17 @@ test("a draft that cannot be closed is not kept, and a saved canvas is never han
   expect(await failing.lifecycle.keep("tab-1")).toBe(false);
   expect(await setup().lifecycle.keep("tab-2")).toBe(false);
 });
+
+test("an empty Canvas close flushes before a conditional discard and reopens if content arrived", async () => {
+  native.discard.mockRejectedValue({ code: 'conflict' });
+  const { lifecycle, ports } = setup([draft]);
+  const close = lifecycle.discard(draft.id, true);
+  expect(lifecycle.refusal(draft.projectId)).toBe('Closing this canvas. One moment.');
+  expect(await close).toBe(false);
+  expect(ports.closeTab).toHaveBeenCalledOnce();
+  expect(ports.discardTab).not.toHaveBeenCalled();
+  expect(native.discard).toHaveBeenCalledWith({
+    thread_id: draft.threadId, project_id: draft.projectId, slug: draft.slug, only_if_empty: true,
+  });
+  expect(lifecycle.reopenCount(draft.projectId)).toBe(1);
+});

@@ -1,3 +1,5 @@
+import type { ViewportSnapshot } from "./ops/viewport-memory";
+
 export interface Run {
   id: string;
   actor: string;
@@ -14,4 +16,15 @@ export interface Run {
     images: string[];
   };
   phase: string;
+}
+export interface HostEvent {
+  t: "evt";
+  name: string;
+  data: Record<string, unknown>;
+}
+
+export interface Client {
+  actor?: string;
+  viewport?: ViewportSnapshot & { pageId: string };
+  selection: string[];
 }

@@ -1,4 +1,4 @@
-//! Save one selected layer as a PNG; the shared export owner does the dialog, render and write.
+//! Save a layer or canvas page as a PNG through the shared export owner.
 use std::sync::Arc;
 
 use crate::ui_webview::CallerWebview;
@@ -17,14 +17,24 @@ pub(crate) async fn studio_export_png(
     webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,
     project_id: String,
-    node_id: String,
+    node_id: Option<String>,
+    page_id: Option<String>,
     scale: f64,
 ) -> Result<Value, ServiceError> {
-    validation::id(&node_id)?;
     if !scale.is_finite() || scale <= 0.0 || scale > 4.0 {
         return Err(errors::invalid());
     }
-    let args = json!({"nodeId":node_id,"scale":scale});
+    let args = match (node_id, page_id) {
+        (Some(id), None) => {
+            validation::id(&id)?;
+            json!({"nodeId":id,"scale":scale})
+        }
+        (None, Some(id)) => {
+            validation::id(&id)?;
+            json!({"pageId":id,"scale":scale})
+        }
+        _ => return Err(errors::invalid()),
+    };
     let Value::Object(args) = args else {
         return Err(errors::invalid());
     };

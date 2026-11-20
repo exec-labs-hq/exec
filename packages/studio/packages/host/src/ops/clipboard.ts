@@ -7,6 +7,7 @@ import { computeImageHash, parseDerivedFillKey } from "@exec-studio/scene-graph"
 import { createOrigin, createProjectGraph, transact } from "@exec-studio/sync";
 import { admitCandidate, assertPageEditable } from "../admission";
 import { candidateUpdate } from "../document-validation";
+import { refreshSessionConnectors } from "./drawing/connectors";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
 import { encodeStateUpdate, readStateVector } from "../state-vector";
@@ -218,6 +219,7 @@ export function commitClipboard(
         Y.applyUpdate(session.project.doc, bytes),
       ),
     );
+    refreshSessionConnectors(session);
     return {
       nodeIds: args.nodeIds,
       update: encodeStateUpdate(session.project.doc, vector),

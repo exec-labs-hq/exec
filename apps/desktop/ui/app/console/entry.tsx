@@ -44,7 +44,7 @@ export function ConsoleEntry(): React.JSX.Element {
   if (standaloneCanvas) {
     return (
       <ThemeProvider>
-        <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading canvas" />}>
+        <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading canvas" visuallyHidden />}>
           <StandaloneCanvasApp payload={standaloneCanvas} />
         </LazySurfaceBoundary>
       </ThemeProvider>

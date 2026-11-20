@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::{folder, pages, MAX_CANVASES};
-use crate::studio::mcp::authority_call::parse_listing;
+use crate::studio::{files::Root, mcp::authority_call::parse_listing};
 
 #[test]
 fn pages_expose_engine_ids_and_names_only() {
@@ -17,10 +17,10 @@ fn pages_expose_engine_ids_and_names_only() {
 #[test]
 fn the_folder_is_the_saved_canvas_folder_in_its_worktree() {
     assert_eq!(
-        folder(&json!({"slug": "landing-page"})),
+        folder(&json!({"slug": "landing-page"}), Root::Saved),
         json!("canvases/landing-page")
     );
-    assert_eq!(folder(&json!({})), json!(null));
+    assert_eq!(folder(&json!({}), Root::Saved), json!(null));
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn the_aggregate_cap_matches_the_contract() {
 #[test]
 fn the_listing_parser_accepts_exact_shapes_and_refuses_everything_else() {
     let good = json!({"worktrees": [{"thread_id": "t1", "worktree_path": "/tmp/w", "roots": ["/tmp/w"]}], "account_epoch": 1});
-    assert_eq!(parse_listing(good.clone()).unwrap().len(), 1);
+    assert_eq!(parse_listing(good.clone()).unwrap().worktrees.len(), 1);
     let mut extra = good.clone();
     extra["user_id"] = json!("u");
     assert!(parse_listing(extra).is_err());
@@ -48,5 +48,6 @@ fn the_listing_parser_accepts_exact_shapes_and_refuses_everything_else() {
     assert!(parse_listing(many).is_err());
     assert!(parse_listing(json!({"worktrees": [], "account_epoch": 1}))
         .unwrap()
+        .worktrees
         .is_empty());
 }

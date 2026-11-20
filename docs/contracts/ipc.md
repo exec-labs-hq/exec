@@ -261,10 +261,11 @@ and expose Content-Range; explicit foreign origins are refused. At most three
 preview reads run concurrently; files over 32 MiB remain available through the
 workspace action but are not downloaded for gallery previews.
 
-Personal chat Browser resources use the shell commands `browser_task_list {threadId}` and `browser_task_open {threadId, resourceId, reopen?}`.
+Personal chat Browser resources use `browser_task_list {threadId}`, `browser_task_open {threadId, resourceId, reopen?}` and `browser_task_create {threadId}`.
 They ask the daemon operation `personal_browser_pages {thread_id}` (native channel and account lease only) for the Task's saved page receipts.
 An account or sign-in change during the call refuses the answer.
 A saved page is recreated only by an explicit `reopen`.
+Create verifies a writable Task and returns `{threadId, resourceId, tab}` for a new, blank person-owned Browser tab. Its webview opens on the first navigation. The tab has no saved address receipt and is excluded from panel restoration.
 
 Personal chat results use `personal_resource_list`, `personal_resource_open` and `personal_resource_save`.
 Requests are strict snake_case: `{thread_id}`, `{thread_id, resource_id, claim?}` and `{thread_id, resource_id, claim?, content, expected_modified_at}`.
@@ -285,6 +286,7 @@ Ordinary result files of the owned Task folder are listed from one bounded no-fo
 Hidden names, key and credential files, the Artifact and Canvas folders and symlinks are never listed.
 `truncated` means the scan hit a bound.
 A listed ordinary file opens and saves by its id alone and is never attributed to a worker.
+`personal_resource_create_markdown {thread_id}` creates an empty Markdown file in the active personal chat and returns its normal editable Open admission. The native command chooses an unused `Untitled.md` or numbered name. It refuses archived, foreign and non-personal scopes.
 A file admission carries `sha256`, and `personal_resource_save` requires both `expected_modified_at` and `expected_sha256` (a missing proof is `invalid_request`).
 The save runs on one pinned descriptor, with the temp file and rename anchored to the held parent folder, and the replaced file's identity checked right before the rename.
 The `open_document` grant carries the checked file's inode, size and modification time, and the shell refuses a descriptor that differs (not a content hash).

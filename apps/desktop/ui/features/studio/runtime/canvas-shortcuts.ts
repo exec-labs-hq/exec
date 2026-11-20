@@ -65,7 +65,7 @@ interface CanvasShortcutOptions {
 
 const tools: Readonly<Record<string, Tool>> = {
   v: 'SELECT', h: 'HAND', f: 'FRAME', r: 'RECTANGLE', o: 'ELLIPSE',
-  l: 'LINE', p: 'PEN', t: 'TEXT',
+  l: 'LINE', p: 'PEN', t: 'TEXT', d: 'DRAW', a: 'ARROW', e: 'ERASER',
 };
 
 /** Dispatches the existing Canvas shortcut branches using their current owners. */
@@ -77,8 +77,7 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
   const target = event.target;
   if (!editor || !current.isFocused()
     || event.defaultPrevented || event.isComposing
-    || (target instanceof HTMLElement && (target.isContentEditable
-      || target.closest('input,textarea,select,[role="textbox"]')))) return;
+    || (target && 'closest' in target && (target as HTMLElement).closest('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])'))) return;
   const command = event.metaKey || event.ctrlKey;
   if (event.altKey && !command && !event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
     event.preventDefault(); togglePanelRef.current(event.code === 'Digit1' ? 'left' : 'inspector');
@@ -88,17 +87,17 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
     event.preventDefault(); void workspaceRef.current?.publishNamed(current.tab.id);
     return;
   }
-  if (!editable()) return;
   const key = event.key.toLowerCase();
   const inTimeline = isTimelineFocusTarget(target);
+  const canEdit = editable();
   try {
-    if (command && !event.altKey && key === 'z') {
+    if (canEdit && command && !event.altKey && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) editor.undo.redo(); else editor.undo.undo();
       return;
     }
     if (inTimeline) return;
-    if (!command && event.shiftKey && !event.altKey && event.key === 'Enter' && options.onAddSelectionToTimeline) {
+    if (canEdit && !command && event.shiftKey && !event.altKey && event.key === 'Enter' && options.onAddSelectionToTimeline) {
       event.preventDefault(); options.onAddSelectionToTimeline();
       return;
     }
@@ -106,18 +105,28 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
       event.preventDefault(); options.onToggleTimelineExpanded();
       return;
     }
-    if (runLayerShortcut(event, editor)) return;
-    if (command && key === '0') {
+    if (canEdit && runLayerShortcut(event, editor)) return;
+    const shortcutTool = !command && !event.shiftKey && !event.altKey ? tools[key] : undefined;
+    if (key === 'escape' && !command && !event.altKey && !event.shiftKey
+      && (editor.state.activeTool !== 'SELECT' || editor.state.selectedIds.size)) {
+      event.preventDefault();
+      editor.clearSelection();
+      editor.setTool('SELECT');
+    } else if (shortcutTool && (canEdit || shortcutTool === 'HAND' || shortcutTool === 'SELECT')) {
+      event.preventDefault();
+      editor.setTool(shortcutTool);
+    } else if (command && key === '0') {
       event.preventDefault(); editor.zoomTo100();
     } else if (command && ['+', '=', '-'].includes(key)) {
       event.preventDefault(); editor.zoomToLevel(editor.state.zoom * (key === '-' ? 0.8 : 1.25));
-    } else if (!command && event.shiftKey && key === '1') {
+    } else if (!command && event.shiftKey && event.code === 'Digit1') {
       event.preventDefault(); editor.zoomToFit();
-    } else if (!command && event.shiftKey && key === '2') {
+    } else if (!command && event.shiftKey && event.code === 'Digit2') {
       event.preventDefault(); editor.zoomToSelection();
-    } else if (command && key === 'k') {
+    } else if (canEdit && command && key === 'k') { // Design PRD section 10
       event.preventDefault(); setPresetsOpen(true);
-    } else if (command && !event.shiftKey && !event.altKey && ['c', 'x', 'v'].includes(key)) {
+    } else if (canEdit && command && !event.shiftKey && !event.altKey && ['c', 'x', 'v'].includes(key)) {
+      // Cmd C/X/V (Design PRD section 10). Nothing selected leaves Copy/Cut to the platform and writes no pasteboard.
       const owner = clipboardRef.current;
       if (key === 'v') { event.preventDefault(); void owner.pasteAt().catch(() => undefined); }
       else if (editor.state.selectedIds.size > 0) {
@@ -128,10 +137,8 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
       event.preventDefault(); setShowRulers(value => !value);
     } else if (command && key === '.') {
       event.preventDefault(); setChromeHidden(value => !value);
-    } else if (!command && !event.shiftKey && !event.altKey && key === 'i') {
+    } else if (canEdit && !command && !event.shiftKey && !event.altKey && key === 'i') {
       event.preventDefault(); void importRef.current().catch(() => undefined);
-    } else if (!command && !event.shiftKey && !event.altKey && tools[key]) {
-      event.preventDefault(); editor.setTool(tools[key]);
     }
   } catch { fail(); }
 }

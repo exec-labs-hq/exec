@@ -25,6 +25,11 @@ pub(super) fn named(
     writes: bool,
 ) -> Result<Plan, ServiceError> {
     let name = text(arguments, "name")?.ok_or_else(errors::invalid)?;
+    if exec_mcp_protocol::canvas_drawing::is_drawing_action(&name)
+        && (page.is_none() || writes == (name == "read_drawing"))
+    {
+        return Err(errors::invalid());
+    }
     let args = match arguments.get("args") {
         None => Value::Object(Map::new()),
         Some(Value::Object(args)) => Value::Object(args.clone()),

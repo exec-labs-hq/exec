@@ -44,19 +44,20 @@ export function hitTestInEditorScope(
   editor: Editor
 ): SceneNode | null {
   const scopeId = editor.state.enteredContainerId
+  const strokeTolerance = 4 / editor.state.zoom
 
   if (scopeId) {
     if (!editor.graph.getNode(scopeId)) {
       editor.state.enteredContainerId = null
     } else {
       return deep
-        ? editor.graph.hitTestDeep(cx, cy, scopeId)
-        : editor.graph.hitTestSelectable(cx, cy, scopeId, editor.state.selectedIds)
+        ? editor.graph.hitTestDeep(cx, cy, scopeId, strokeTolerance)
+        : editor.graph.hitTestSelectable(cx, cy, scopeId, editor.state.selectedIds, strokeTolerance)
     }
   }
   return deep
-    ? editor.graph.hitTestDeep(cx, cy, editor.state.currentPageId)
-    : editor.graph.hitTestSelectable(cx, cy, editor.state.currentPageId, editor.state.selectedIds)
+    ? editor.graph.hitTestDeep(cx, cy, editor.state.currentPageId, strokeTolerance)
+    : editor.graph.hitTestSelectable(cx, cy, editor.state.currentPageId, editor.state.selectedIds, strokeTolerance)
 }
 
 export function isInsideEditorContainerBounds(

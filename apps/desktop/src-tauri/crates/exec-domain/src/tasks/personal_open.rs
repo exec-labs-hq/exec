@@ -15,14 +15,14 @@ use crate::reliability::ServiceError;
 use crate::store::tasks::PersonalScopeAccess;
 use crate::store::Store;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) const READ_BUDGET: Duration = Duration::from_secs(3);
 pub(super) fn not_found() -> ServiceError {
     ServiceError::new("not_found", "This result is no longer available.", false)
 }
 
-fn read_only() -> ServiceError {
+pub(super) fn read_only() -> ServiceError {
     ServiceError::new(
         "read_only",
         "This chat is archived. Restore it to make changes.",
@@ -205,19 +205,21 @@ impl TaskService {
         }
         let found = match target.claim {
             None => {
-                let started = Instant::now();
-                resources::discovered(&scope.folder, started, READ_BUDGET)
-                    .into_iter()
-                    .find(|candidate| candidate.descriptor.resource_id == target.resource_id)
-                    .or_else(|| {
-                        // An ordinary Task file: owned by the chat, tied to no worker.
-                        resources::task_files(&scope.folder, target.thread, READ_BUDGET)
-                            .0
-                            .into_iter()
-                            .find(|candidate| {
-                                candidate.descriptor.resource_id == target.resource_id
-                            })
-                    })
+                super::personal_markdown::known_document(
+                    &scope.folder,
+                    target.thread,
+                    target.resource_id,
+                )
+                .or_else(|| {
+                    resources::discover_by_id(&scope.folder, target.resource_id, READ_BUDGET)
+                })
+                .or_else(|| {
+                    // An ordinary Task file: owned by the chat, tied to no worker.
+                    resources::task_files(&scope.folder, target.thread, READ_BUDGET)
+                        .0
+                        .into_iter()
+                        .find(|candidate| candidate.descriptor.resource_id == target.resource_id)
+                })
             }
             Some(claim) => {
                 let run = store

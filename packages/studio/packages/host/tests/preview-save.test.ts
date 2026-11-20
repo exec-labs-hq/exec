@@ -57,6 +57,9 @@ it("schedules a 5s idle-debounced preview after durable saves while keeping auto
         fixture.events.filter((event) => event.name === "project.saved")
           .length === 1,
     );
+    expect(fixture.events.filter((event) => event.name === "project.catalogChanged")).toEqual([
+      { t: "evt", name: "project.catalogChanged", data: { projectId: fixture.projectId } },
+    ]);
     expect(render).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(PREVIEW_IDLE_MS - 1);

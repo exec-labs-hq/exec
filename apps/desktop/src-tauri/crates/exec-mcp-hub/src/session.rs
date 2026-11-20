@@ -6,7 +6,6 @@
 //! drop before cancel_all). The loop, routing and framing are copied unchanged.
 
 use std::io::{self, BufReader, Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
@@ -23,8 +22,6 @@ use crate::provider::Principal;
 use crate::session_hello::{identify, is_poll_timeout, read_hello, reject, welcome};
 use crate::session_initialize::initialize_result;
 use crate::Hub;
-
-static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 /// Serve one session. See `Hub::serve`.
 pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
@@ -73,7 +70,8 @@ pub(crate) fn serve<R: Read, W: Write + Send + 'static>(
     hub.registry.watch(&outbox);
     let session = match &principal {
         Principal::ExternalClient(scope) => scope.session_id.clone(),
-        _ => format!("session-{}", NEXT_SESSION.fetch_add(1, Ordering::Relaxed)),
+        // Studio can outlive the daemon. A new session must never inherit an older actor's history.
+        _ => format!("session-{}", uuid::Uuid::new_v4()),
     };
     let metadata = match &principal {
         Principal::Terminal(scope) => (

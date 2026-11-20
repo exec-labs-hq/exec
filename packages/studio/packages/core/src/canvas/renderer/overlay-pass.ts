@@ -1,3 +1,4 @@
+import { drawSketchPreview } from '#core/sketch/preview'
 import type { Canvas } from 'canvaskit-wasm'
 
 import type { SceneGraph } from '@exec-studio/scene-graph'
@@ -135,6 +136,7 @@ export function drawOverlayPass(
   }
   r.drawNodeEditOverlay(canvas, graph, overlays.nodeEditState)
   r.drawPenOverlay(canvas, overlays.penState)
+  if (overlays.sketchPreview) drawSketchPreview(r, canvas, graph, overlays.sketchPreview)
   updateIssueMarkers(r, graph, overlays)
   drawIssueMarkers(r, canvas, r.issueMarkers, overlays.designIssues?.hoveredMarkerKey)
   r.drawPresenceCursors(canvas, graph, overlays.presenceCursors)

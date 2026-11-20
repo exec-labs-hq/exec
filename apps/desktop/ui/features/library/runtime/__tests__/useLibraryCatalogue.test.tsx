@@ -5,9 +5,10 @@ import type { Workspace } from '../../../../entities/workspace/model/workspace.j
 import { useLibraryCatalogue, type LibraryCatalogueOptions } from '../useLibraryCatalogue.js';
 import type { CatalogueResult } from '../../api/catalogue.js';
 
-const mocks = vi.hoisted(() => ({ load: vi.fn() }));
+const mocks = vi.hoisted(() => ({ load: vi.fn(), on: vi.fn() }));
 vi.mock('../../api/catalogue.js', () => ({ loadLibraryCatalogue: mocks.load }));
 vi.mock('../../../artifacts/public.js', () => ({ subscribeArtifactChanges: () => () => {} }));
+vi.mock('../../../../platform/tauri/events.js', () => ({ on: mocks.on }));
 
 const workspace: Workspace = {
   version: 1,
@@ -38,6 +39,7 @@ async function render() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.on.mockResolvedValue(() => {});
   mocks.load.mockResolvedValue(empty());
   options = {
     workspace,
@@ -100,6 +102,17 @@ test('same-scope refresh keeps rows visible while revalidating', async () => {
   await act(async () => complete(empty()));
   expect(result.loading).toBe(false);
   expect(result.items).toEqual([]);
+});
+
+test('a saved Canvas refreshes only a Library location owned by that thread', async () => {
+  await render();
+  const subscription = mocks.on.mock.calls.find(([event]) => event === 'studio://catalog-changed');
+  expect(subscription).toBeDefined();
+  const saved = subscription![1] as (change: { threadId: string }) => void;
+  await act(async () => saved({ threadId: 'other-thread' }));
+  expect(mocks.load).toHaveBeenCalledTimes(1);
+  await act(async () => saved({ threadId: 'thread' }));
+  expect(mocks.load).toHaveBeenCalledTimes(2);
 });
 
 test('switching active thread between shared-checkout aliases retains the catalogue while inactive', async () => {

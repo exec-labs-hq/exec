@@ -1,6 +1,8 @@
 export { parsePopoutPayload } from './runtime/popout-payload.js';
 export { StudioWorkspaceProvider } from './components/StudioWorkspaceProvider.js';
 export { useStudioWorkspace } from './runtime/workspace-context.js';
+export { usePendingCanvasTitles } from './runtime/usePendingCanvasTitles.js';
+export { useSavedCanvasRefresh } from './runtime/useSavedCanvasRefresh.js';
 export type { StudioWorkspaceOwner } from './runtime/workspace-context.js';
 export { useCanvasPopoutHost } from './runtime/useCanvasPopoutHost.js';
 export { useCanvasTabCommands } from './runtime/useCanvasTabCommands.js';

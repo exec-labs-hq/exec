@@ -38,10 +38,11 @@ export function createDraftLifecycle(ports: Ports) {
     else ports.notify();
   };
 
-  async function run(tabId: string, work: (tab: CanvasWorkspaceTab) => Promise<void>, reopenOnSuccess: boolean, discard = false) {
+  async function run(tabId: string, work: (tab: CanvasWorkspaceTab) => Promise<void>, reopenOnSuccess: boolean, disposition: 'save' | 'discard' | 'empty' = 'save') {
+    const discard = disposition === 'discard';
     const tab = ports.getTab(tabId);
-    if (!tab?.draft || ports.isRetired() || sealed.has(tab.projectId)) { reportCloseFailure(discard ? 'discard-refused' : 'close-refused'); return false; }
-    sealed.set(tab.projectId, discard ? CLOSING_COPY : SAVING_COPY);
+    if (!tab?.draft || tab.readOnly || ports.isRetired() || sealed.has(tab.projectId)) { reportCloseFailure(discard ? 'discard-refused' : 'close-refused'); return false; }
+    sealed.set(tab.projectId, disposition === 'save' ? SAVING_COPY : CLOSING_COPY);
     let done = false;
     try {
       if (!(await (discard ? ports.discardTab(tabId) : ports.closeTab(tabId)))) { reportCloseFailure(discard ? 'discard-session' : 'close-session'); return false; }
@@ -77,15 +78,21 @@ export function createDraftLifecycle(ports: Ports) {
       ),
     /** Closes the canvas and leaves its draft folder alone; the caller removes the tab afterwards. */
     keep: (tabId: string) => run(tabId, async () => {}, false),
-    /** The caller removes the tab afterwards, so a discarded draft is never reopened. */
-    discard: (tabId: string) =>
+    /**
+     * The caller removes the tab afterwards, so a discarded draft is never reopened. `onlyIfEmpty` is for the
+     * Close a person chose on a canvas that had nothing in it: content that arrives meanwhile keeps the draft.
+     */
+    discard: (tabId: string, onlyIfEmpty = false) =>
       run(
         tabId,
         async (tab) => {
-          await studioProjectDiscardDraft({ thread_id: tab.threadId, project_id: tab.projectId, slug: tab.slug });
+          await studioProjectDiscardDraft({
+            thread_id: tab.threadId, project_id: tab.projectId, slug: tab.slug,
+            ...(onlyIfEmpty ? { only_if_empty: true } : {}),
+          });
         },
         false,
-        true,
+        onlyIfEmpty ? 'empty' : 'discard',
       ),
   };
 }

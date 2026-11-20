@@ -3,6 +3,7 @@ import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/t
 import type { StudioSession } from "./project-session.js";
 import type { DraftCloseChoice } from './workspace-discard.js';
 import type { NameRequests } from './name-requests.js';
+import type { CanvasTitlePreview } from './workspace-titles.js';
 import type { SaveOutcome } from './workspace-naming.js';
 
 export interface StudioWorkspaceOwner {
@@ -23,6 +24,8 @@ export interface StudioWorkspaceOwner {
   /** Scoped refusal copy when this project cannot be admitted, else null. */
   refusal: (projectId: string | null) => string | null;
   registerRetirement: (listener: () => void) => () => void;
+  /** Local rename previews, shared by the canvas header and its tab. */
+  titles?: CanvasTitlePreview;
   renameTab: (tabId: string, title: string) => Promise<void>;
   closeTab: (tabId: string) => Promise<boolean>;
   /** Native closed this canvas and its tab is about to leave; a pane still showing it is closing, not failed. */

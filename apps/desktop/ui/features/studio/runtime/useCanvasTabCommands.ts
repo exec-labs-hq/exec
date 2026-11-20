@@ -13,6 +13,7 @@ import { reportCloseFailure } from './close-diagnostics.js';
 
 interface Options {
   activeThreadId: string | null;
+  allowReveal?: boolean;
   setRouteDirect: (route: string) => void;
   setWorkspaceRailVisibility: Dispatch<SetStateAction<WorkspaceRailVisibility>>;
   setWorkspaceSplit: Dispatch<SetStateAction<WorkspaceSplit | null>>;
@@ -46,7 +47,7 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
   useEffect(() => {
     retired.current = false;
     return () => { retired.current = true; epoch.current += 1; };
-  }, [options.activeThreadId, owner.lifetimeKey]);
+  }, [options.activeThreadId, options.allowReveal, owner.lifetimeKey]);
   const { popOutCanvasTab, returnCanvasTab } = useCanvasPopoutHost({
     setWorkspaceTabs: options.setWorkspaceTabs,
     workspaceTabsRef: options.workspaceTabsRef,
@@ -76,7 +77,11 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
       (candidate) => candidate.kind === 'canvas'
         && candidate.threadId === tab.threadId && candidate.projectId === tab.projectId,
     );
-    const placedTab = existing?.kind === 'canvas' ? existing : tab;
+    const placedTab = existing?.kind === 'canvas'
+      ? existing.slug === tab.slug && existing.draft === tab.draft
+        ? existing
+        : { ...existing, slug: tab.slug, draft: tab.draft }
+      : tab;
     const tabId = placedTab.id;
     const isPrimary = (item: WorkspaceTabsState['tabs'][number]) =>
       item.kind !== 'canvas' && item.kind !== 'browser' && item.kind !== 'artifact';
@@ -90,7 +95,8 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
       const primaryTab = seeded.tabs.find((item) => item.id === seeded.activeId && isPrimary(item))
         ?? seeded.tabs.find(isPrimary);
       const activeId = primaryTab?.id ?? seeded.activeId;
-      const opened = addCanvasTab(seeded, placedTab);
+      const currentTabs = existing && existing !== placedTab ? seeded.tabs.map(item => item.id === existing.id ? placedTab : item) : seeded.tabs;
+      const opened = addCanvasTab({ ...seeded, tabs: currentTabs }, placedTab);
       // Keep the other pane's current tab while the Canvas group is selected.
       return opened.activeId === activeId ? opened : { ...opened, activeId };
     };
@@ -108,29 +114,33 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
     const current = latest.current;
     const state = current.workspaceTabsRef.current;
     const selected = state.tabs.find((tab) => tab.id === state.activeId);
-    if (selected?.kind === 'canvas' && selected.threadId === current.activeThreadId)
+    if (current.allowReveal !== false && selected?.kind === 'canvas' && selected.threadId === current.activeThreadId)
       place(selected);
   }, [options.activeThreadId, owner, place]);
 
   const createCanvasTab = useCallback((): Promise<string | null> => {
+    const title = 'Untitled canvas';
     const threadId = latest.current.activeThreadId;
     if (!threadId) { latest.current.onError('Open a project before creating a canvas.'); return Promise.resolve(null); }
     const refusal = owner.refusal(null);
     if (refusal) { latest.current.onError(refusal); return Promise.resolve(null); }
     const captured = epoch.current;
     const lifetime = scope.current;
+    const isCurrent = () => captured === epoch.current && scope.current === lifetime
+      && latest.current.activeThreadId === threadId && latest.current.allowReveal !== false;
     return run(Symbol('create-canvas'), async () => {
-    try {
-      const created = await studioProjectCreate({ thread_id: threadId, title: 'Untitled canvas', draft: true });
-      if (captured !== epoch.current || scope.current !== lifetime || latest.current.activeThreadId !== threadId) return null;
-      const refused = owner.refusal(created.projectId);
-      if (refused) { latest.current.onError(refused); return null; }
-      return place(newCanvasTab({ ...created, threadId, title: 'Untitled canvas', draft: true }));
-    } catch {
-      if (captured === epoch.current && scope.current === lifetime) latest.current.onError('Canvas could not be created. Try again.');
-      return null;
-    }
-    });
+      try {
+        const created = await studioProjectCreate({ thread_id: threadId, title, draft: true });
+        if (!isCurrent()) return null;
+        if (!created.draft) throw new Error('Canvas creation returned a saved document');
+        const refused = owner.refusal(created.projectId);
+        if (refused) { latest.current.onError(refused); return null; }
+        return place(newCanvasTab({ ...created, threadId, title }));
+      } catch {
+        if (isCurrent()) latest.current.onError('Canvas could not be created. Try again.');
+        return null;
+      }
+    }, isCurrent);
   }, [owner, place, run]);
 
   const openCanvasTab = useCallback((slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft = false): Promise<string | null> => {
@@ -139,32 +149,41 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
     if (!threadId) { latest.current.onError('Open a project before opening a canvas.'); return Promise.resolve(null); }
     const captured = epoch.current;
     const lifetime = scope.current;
+    const canPlace = () => captured === epoch.current && scope.current === lifetime
+      && latest.current.activeThreadId === threadId && (!isCurrent || isCurrent());
     return run(JSON.stringify([lifetime, captured, threadId, slug, expectedProjectId, draft]), async () => {
-    try {
-      const { projects } = await studioProjectList({ thread_id: threadId, ...(draft && { draft }) });
-      if (captured !== epoch.current || scope.current !== lifetime || latest.current.activeThreadId !== threadId
-        || (isCurrent && !isCurrent())) return null;
-      const project = projects.find((item) => item.slug === slug);
-      if (!project || project.missing || !project.projectId
-        || (expectedProjectId !== undefined && project.projectId !== expectedProjectId)) {
-        latest.current.onError('This canvas could not be found.');
+      try {
+        const { projects } = await studioProjectList({ thread_id: threadId, ...(draft && { draft }) });
+        if (!canPlace()) return null;
+        const matches = (item: typeof projects[number]) => !item.missing && item.slug === slug
+          && (expectedProjectId === undefined || item.projectId === expectedProjectId);
+        let project = projects.find(matches);
+        let inDraft = draft;
+        if (!project && draft && expectedProjectId) {
+          const saved = await studioProjectList({ thread_id: threadId });
+          if (!canPlace()) return null;
+          project = saved.projects.find((item) => !item.missing && item.projectId === expectedProjectId);
+          inDraft = false;
+        }
+        if (!project?.projectId || project.missing) {
+          latest.current.onError('This canvas could not be found.');
+          return null;
+        }
+        const refused = owner.refusal(project.projectId);
+        if (refused) { latest.current.onError(refused); return null; }
+        const tabId = place(newCanvasTab({ projectId: project.projectId, slug: project.slug, threadId, title: project.title, draft: inDraft }));
+        owner.requestReopen(tabId);
+        return tabId;
+      } catch {
+        if (canPlace()) latest.current.onError('Canvas could not be opened. Try again.');
         return null;
       }
-      const refused = owner.refusal(project.projectId);
-      if (refused) { latest.current.onError(refused); return null; }
-      const tabId = place(newCanvasTab({ projectId: project.projectId, slug, threadId, title: project.title, draft }));
-      owner.requestReopen(tabId);
-      return tabId;
-    } catch {
-      if (captured === epoch.current && scope.current === lifetime && (!isCurrent || isCurrent()))
-        latest.current.onError('Canvas could not be opened. Try again.');
-      return null;
-    }
     }, isCurrent);
   }, [owner, place, run]);
 
   useAgentOpenedCanvas({
     activeThreadId: options.activeThreadId,
+    allowReveal: options.allowReveal,
     workspaceTabsRef: options.workspaceTabsRef,
     openCanvasTab,
   });

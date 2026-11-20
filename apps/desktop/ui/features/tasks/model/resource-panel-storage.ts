@@ -24,12 +24,13 @@ const clip = (value: unknown): string | null => (
 
 /** References only: kind, native id and display title, plus optional worker provenance. No claims, URLs, handles or buffers. */
 export function serializePanelState(state: ResourcePanelState): string {
+  const entries = state.entries.filter((entry) => !entry.sessionOnly).slice(0, MAX_RESOURCE_TABS);
   return JSON.stringify({
     v: VERSION,
     open: state.open,
-    activeKey: state.activeKey,
+    activeKey: entries.some((entry) => entry.key === state.activeKey) ? state.activeKey : null,
     width: state.preferredWidth,
-    entries: state.entries.slice(0, MAX_RESOURCE_TABS).map((entry) => ({
+    entries: entries.map((entry) => ({
       workerId: entry.workerId, resourceId: entry.resourceId, kind: entry.kind, title: entry.title.slice(0, MAX_TEXT),
     })),
   });

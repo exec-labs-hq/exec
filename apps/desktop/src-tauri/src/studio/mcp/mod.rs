@@ -5,19 +5,24 @@ mod activity;
 mod authority_call;
 mod builtin_schema;
 mod discovery;
+mod drawing_discovery;
+pub(in crate::studio) mod drawing_retirement;
 mod errors;
 mod generation_call;
 mod host_call;
 mod host_timeline;
 mod identity;
+mod list;
 mod native;
 mod open_args;
+mod open_project;
 mod provider;
 mod route;
 // Root's five schema modules are copied byte-for-byte by the supervisor (`cp`, never retyped) from
 // native-mcp/{schemas,schema_fields,schema_paints,schema_structure,schema_variables}.rs into this directory.
 // `schemas.rs` declares its four siblings itself with `#[path]`, so only `schemas` is declared here.
 mod schemas;
+mod screenshot;
 mod video_call;
 
 pub(crate) use activity::descriptor_effect;
@@ -28,6 +33,8 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "canvas_* tools edit Exec Canvas, a design canvas shown to the person beside the chat. Files live in canvases/<slug>/. ",
     "Call canvas_list or canvas_open first and pass the canvas id to every other tool. Reuse one canvas per task and never ask which. ",
     "Call canvas tools one at a time. ",
+    "For drawing and connectors, use canvas_call with name read_drawing, then canvas_apply with name edit_drawing and args.base_revision set to the read revision. Use canvas_tool_schema for argument details, canvas_screenshot to inspect, and canvas_apply with name checkpoint to flush accepted changes. " ,
+    "Use a private draft when the person asks: canvas_open with create.draft true in a managed workspace, then let the person Save it. ",
     "Ids: canvas_read lists every node id in one call and canvas_render_jsx returns the ids it made in `nodes`. ",
     "Never guess an id and never call canvas_get_jsx node by node; canvas_describe takes many ids. ",
     "canvas_open takes {\"create\":{\"title\":...}} to make a canvas or {\"canvas\":id} to open one. ",

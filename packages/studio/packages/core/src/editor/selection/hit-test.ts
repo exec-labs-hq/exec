@@ -11,19 +11,20 @@ export function createSelectionHitTestActions(
     const renderer = ctx.getRenderer()
     if (!renderer) return null
     const scopeId = ctx.state.enteredContainerId
+    const strokeTolerance = 4 / ctx.state.zoom
     if (scopeId) {
       const scopeNode = ctx.graph.getNode(scopeId)
       if (!scopeNode) {
         ctx.state.enteredContainerId = null
       } else {
         return deep
-          ? ctx.graph.hitTestDeep(cx, cy, scopeId)
-          : ctx.graph.hitTestSelectable(cx, cy, scopeId, ctx.state.selectedIds)
+          ? ctx.graph.hitTestDeep(cx, cy, scopeId, strokeTolerance)
+          : ctx.graph.hitTestSelectable(cx, cy, scopeId, ctx.state.selectedIds, strokeTolerance)
       }
     }
     return deep
-      ? ctx.graph.hitTestDeep(cx, cy, ctx.state.currentPageId)
-      : ctx.graph.hitTestSelectable(cx, cy, ctx.state.currentPageId, ctx.state.selectedIds)
+      ? ctx.graph.hitTestDeep(cx, cy, ctx.state.currentPageId, strokeTolerance)
+      : ctx.graph.hitTestSelectable(cx, cy, ctx.state.currentPageId, ctx.state.selectedIds, strokeTolerance)
   }
 
   function selectAtPoint(cx: number, cy: number) {

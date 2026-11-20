@@ -5,6 +5,8 @@ export interface Origin {
   runId?: string
   label: string
   clientId?: string
+  drawingPageId?: string
+  drawingTitle?: boolean
 }
 
 /** A class lets Yjs track all explicit origins without retaining every transaction object. */
@@ -13,6 +15,8 @@ export class StudioOrigin implements Origin {
   readonly runId?: string
   readonly label: string
   readonly clientId?: string
+  readonly drawingPageId?: string
+  readonly drawingTitle?: boolean
 
   constructor(origin: Origin) {
     if (!/^(person|agent|system):\S+$/.test(origin.actor) || !origin.label) {
@@ -22,6 +26,8 @@ export class StudioOrigin implements Origin {
     this.runId = origin.runId
     this.label = origin.label
     this.clientId = origin.clientId
+    Object.defineProperty(this, 'drawingPageId', { value: origin.drawingPageId })
+    Object.defineProperty(this, 'drawingTitle', { value: origin.drawingTitle })
     Object.freeze(this)
   }
 }

@@ -21,6 +21,7 @@ export class StudioHostAdapter {
   private generation = 0;
   private restarting: Promise<void> | null = null;
   private disposal: Promise<void> | null = null;
+  private catalogChange: { gate: Promise<void>; confirm: () => void; fail: (error: unknown) => void } | null = null;
   readonly projectsBySlug = new Map<string, StudioProjectRecord>();
   readonly projectsById = new Map<string, StudioProjectRecord>();
   clipboardHtml: string | null = null;
@@ -30,6 +31,18 @@ export class StudioHostAdapter {
     private readonly emitEvent: (event: string, payload: unknown) => Promise<void>,
     private readonly studioHostDir: string = resolveStudioHostDir(),
   ) {}
+
+  holdCatalogChange() {
+    if (this.catalogChange) throw new Error('A Canvas catalog event is already held');
+    let release!: () => void;
+    let confirm!: () => void;
+    let fail!: (error: unknown) => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const delivered = new Promise<void>((resolve, reject) => { confirm = resolve; fail = reject; });
+    void delivered.catch(() => undefined);
+    this.catalogChange = { gate, confirm, fail };
+    return { release, delivered };
+  }
 
   async ensureRoot(): Promise<{ rootDir: string; blobDir: string }> {
     if (this.disposed) throw new Error('Studio adapter is disposed');
@@ -58,7 +71,20 @@ export class StudioHostAdapter {
     else if (name === 'history.changed') await this.emitEvent('studio://history', data);
     else if (name === 'project.conflict') await this.emitEvent('studio://conflict', data);
     else if (name === 'project.saved') await this.emitEvent('studio://saved', { projectId: data.projectId, at: data.at });
-    else if (name === 'project.saveFailed') {
+    else if (name === 'project.catalogChanged') {
+      const project = this.projectsById.get(String(data.projectId));
+      if (project) {
+        const payload = { threadId: project.threadId };
+        const held = this.catalogChange;
+        if (held) {
+          this.catalogChange = null;
+          // A held notification must still let the child deliver command replies.
+          void held.gate.then(() => {
+            if (!this.disposed) return this.emitEvent('studio://catalog-changed', payload);
+          }).then(held.confirm, held.fail);
+        } else await this.emitEvent('studio://catalog-changed', payload);
+      }
+    } else if (name === 'project.saveFailed') {
       await this.emitEvent('studio://save-failed', { projectId: data.projectId, message: 'Canvas could not save this change. Your edit is still available.' });
     } else if (name === 'generation.changed') await this.emitEvent('studio://generation', data);
     else if (name === 'run.changed') await this.emitEvent('studio://run', data);

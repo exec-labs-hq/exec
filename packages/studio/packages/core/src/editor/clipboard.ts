@@ -1,7 +1,6 @@
 import { CommittedGraphEventError } from '@exec-studio/scene-graph'
 import type { SceneNode } from '@exec-studio/scene-graph'
-import { getAxisAlignedBoundsInParent } from '@exec-studio/scene-graph/coordinate'
-import type { Rect, Vector } from '@exec-studio/scene-graph/primitives'
+import type { Vector } from '@exec-studio/scene-graph/primitives'
 
 import { parseFigmaClipboard, parseOpenPencilClipboard, type ClipboardDecode } from '#core/clipboard'
 import { prepareClipboardImport } from '#core/clipboard/fig-import'
@@ -11,6 +10,7 @@ import { createClipboardAssetActions } from './clipboard/assets'
 import type { ClipboardSnapshot } from './clipboard/copy'
 import { createClipboardCopyActions } from './clipboard/copy'
 import { importClipboardDependencies } from './clipboard/dependencies'
+import { createClipboardDuplicateActions } from './clipboard/duplicate'
 import { createClipboardExportActions } from './clipboard/export'
 import { createClipboardFontActions } from './clipboard/fonts'
 import { deleteIds, recreateSnapshots, restoreDeletedEntries } from './clipboard/history'
@@ -32,70 +32,9 @@ type PasteOptions = {
   decodeCompressed?: ClipboardDecode
 }
 
-/**
- * A copy of the layer under the same parent, keeping its name as Figma does. A main component
- * outside a component set duplicates as an instance of itself.
- */
-export function duplicateNode(
-  ctx: Pick<EditorContext, 'graph'>,
-  node: SceneNode,
-  parentId: string,
-  position: Vector
-): SceneNode | null {
-  const parent = ctx.graph.getNode(parentId)
-  if (node.type === 'COMPONENT' && parent?.type !== 'COMPONENT_SET') {
-    return ctx.graph.createInstance(node.id, parentId, { name: node.name, ...position })
-  }
-  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position })
-}
+export { duplicateNode } from './clipboard/duplicate'
 
 export function createClipboardActions(ctx: EditorContext) {
-  function duplicateSelected(selectedNodes: SceneNode[]) {
-    const prevSelection = new Set(ctx.state.selectedIds)
-    const selectedSet = new Set(selectedNodes.map((n) => n.id))
-    const topLevel = selectedNodes.filter((n) => !n.parentId || !selectedSet.has(n.parentId))
-    const parents = topLevel.map((node) => node.parentId ?? ctx.state.currentPageId)
-    if (!prepareSlotEdits(ctx, parents)) return
-
-    const newRootIds: string[] = []
-    const allSnapshots = new Map<string, SceneNode>()
-
-    const placed: Rect[] = []
-    for (const node of topLevel) {
-      const parentId = node.parentId ?? ctx.state.currentPageId
-      const position =
-        topLevel.length === 1
-          ? placementActions.duplicatePosition(node, placed)
-          : { x: node.x, y: node.y }
-      const clone = duplicateNode(ctx, node, parentId, position)
-      if (!clone) continue
-      placed.push(getAxisAlignedBoundsInParent([clone], parentId, ctx.graph))
-      newRootIds.push(clone.id)
-      const subtree = snapshotSubtree(ctx.graph, clone.id)
-      for (const [id, snap] of subtree) allSnapshots.set(id, snap)
-    }
-
-    if (newRootIds.length > 0) {
-      ctx.setSelectedIds(new Set(newRootIds))
-      ctx.undo.push({
-        label: 'Duplicate',
-        forward: () => {
-          for (const rootId of newRootIds) {
-            const snapshot = allSnapshots.get(rootId)
-            if (!snapshot) continue
-            const parentId = snapshot.parentId ?? ctx.state.currentPageId
-            restoreSubtree(ctx.graph, snapshot, parentId, allSnapshots)
-          }
-          ctx.setSelectedIds(new Set(newRootIds))
-        },
-        inverse: () => {
-          for (const id of newRootIds.slice().reverse()) ctx.graph.deleteNode(id)
-          ctx.setSelectedIds(prevSelection)
-        }
-      })
-    }
-  }
-
   function pushCreatedNodesUndo(
     created: string[],
     prevSelection: Set<string>,
@@ -426,9 +365,7 @@ export function createClipboardActions(ctx: EditorContext) {
     collectSubtrees,
     ...placementActions,
     ...fontActions,
-    duplicateSelected,
-    duplicateNode: (node: SceneNode, parentId: string, position: Vector) =>
-      duplicateNode(ctx, node, parentId, position),
+    ...createClipboardDuplicateActions(ctx, placementActions.duplicatePosition),
     ...copyActions,
     pasteSnapshot,
     pasteFromHTML,

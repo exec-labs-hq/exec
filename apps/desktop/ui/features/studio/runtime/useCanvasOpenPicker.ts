@@ -46,10 +46,11 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
     setOpenError(false);
     setDeleteError(false);
     setConfirming(null);
+    const readable = tab.readOnly ? { allow_read_only: true } : {};
     void Promise.all([
-      studioProjectList({ thread_id: tab.threadId }),
+      studioProjectList({ thread_id: tab.threadId, ...readable }),
       // A workspace without a drafts folder must not hide the saved canvases.
-      studioProjectList({ thread_id: tab.threadId, draft: true }).catch(() => ({ projects: [] })),
+      studioProjectList({ thread_id: tab.threadId, draft: true, ...readable }).catch(() => ({ projects: [] })),
     ]).then(([saved, drafts]) => {
       if (!current(captured, tab)) return;
       setLists({ saved: saved.projects, drafts: drafts.projects });
@@ -82,7 +83,7 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
   const remove = async (project: StudioProjectListEntry): Promise<void> => {
     const captured = generation.current;
     const tab = latest.current.tab;
-    if (opening.current || !project.projectId || !current(captured, tab)) return;
+    if (tab.readOnly || opening.current || !project.projectId || !current(captured, tab)) return;
     setDeleteError(false);
     try {
       await studioProjectDiscardDraft({ thread_id: tab.threadId, project_id: project.projectId, slug: project.slug });

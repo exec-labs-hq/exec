@@ -1,4 +1,5 @@
 import type { Editor } from '@exec-studio/core/editor'
+import { hasBoundSketchEndpoints } from '@exec-studio/core/sketch'
 import type { SceneNode } from '@exec-studio/scene-graph'
 
 import type { DragOriginal as MoveOriginal } from '#input/gestures/drag-original'
@@ -6,6 +7,7 @@ import { duplicateAndDrag } from '#input/gestures/duplicate-drag'
 import type { DragState } from '#input/gestures/types'
 
 function isLockedInTree(id: string, editor: Editor) {
+  if (hasBoundSketchEndpoints(editor.graph.getNode(id))) return true
   for (
     let node = editor.graph.getNode(id);
     node;

@@ -17,7 +17,7 @@ export function CanvasEmptyState({ onOpen, onCompose }: { onOpen?: () => void; o
         </span>
         <h3 className="text-base font-semibold tracking-tight text-foreground">Start creating</h3>
       </div>
-      <p className="mt-1 type-caption text-muted-foreground">Describe your idea in chat.</p>
+      <p className="mt-1 type-caption text-muted-foreground">Draw on the canvas or describe your idea in chat.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {onOpen && (
           <ChromeButton tone="primary" size="barText" className="px-3" tooltip="Open a saved canvas" onClick={onOpen}>
@@ -30,8 +30,8 @@ export function CanvasEmptyState({ onOpen, onCompose }: { onOpen?: () => void; o
           </ChromeButton>
         )}
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap type-hint normal-case tracking-normal text-muted-foreground">
-          <kbd className="flex size-5 items-center justify-center rounded-sm border border-border bg-muted font-mono text-foreground">F</kbd>
-          Draw a frame
+          <kbd className="flex size-5 items-center justify-center rounded-sm border border-border bg-muted font-mono text-foreground">D</kbd>
+          Draw freehand
         </span>
       </div>
     </section>
