@@ -42,7 +42,8 @@
     "lint": "eslint src test scripts eslint.config.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/",
     "test": "tsx --test \"test/**/*.test.ts\"",
     "vendor": "node scripts/vendor.mjs",
-    "vendor:check": "node scripts/vendor.mjs --check"
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "build:previews": "node scripts/build-block-previews.mjs"
   },
   "engines": {
     "node": ">=20"

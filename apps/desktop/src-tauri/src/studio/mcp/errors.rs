@@ -34,11 +34,25 @@ pub(super) fn tool(error: &ServiceError) -> ToolError {
             ErrorCode::InvalidArguments,
             "That image model is not available. Call canvas_models to list available models.",
         ),
-        "busy" | "concurrency_limited" => ToolError::new(
-            ErrorCode::Busy,
-            "The canvas is busy. Wait a few seconds, then call again.",
-        ),
+        "busy" | "concurrency_limited" => {
+            let msg = if error.message == crate::studio::video::helper_call::BUSY_RENDER_MESSAGE {
+                crate::studio::video::helper_call::BUSY_RENDER_MESSAGE
+            } else {
+                "The canvas is busy. Wait a few seconds, then call again."
+            };
+            ToolError::new(ErrorCode::Busy, msg)
+        }
         "timeout" => ToolError::new(ErrorCode::Timeout, "The canvas did not finish in time."),
+        "cancelled" => ToolError::new(ErrorCode::Cancelled, "The operation was cancelled."),
+        "not_enough_memory" => ToolError::new(
+            ErrorCode::ToolFailed,
+            "Not enough free memory to render. Close other apps and try again.",
+        )
+        .with_details(json!({"reason": "not_enough_memory"})),
+        "engine_unavailable" => ToolError::new(
+            ErrorCode::ProviderUnavailable,
+            "Media processing is unavailable in this build.",
+        ),
         "unavailable"
         | "provider_unavailable"
         | "cloud_unavailable"

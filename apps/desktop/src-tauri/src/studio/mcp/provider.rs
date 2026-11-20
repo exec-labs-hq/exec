@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use super::activity::{publish_activity, ActivityState};
 use super::drawing_retirement::Actors;
-use super::identity::{call_deadline, hidden_client_id};
+use super::identity::{call_deadline_for_tool, hidden_client_id};
 use super::route::{declared_keys, kind, Kind};
 use super::{builtin_schema, generation_call, host_call, native, schemas, video_call};
 use crate::studio::{deadline::Deadline, state::StudioState};
@@ -74,7 +74,8 @@ impl StudioTools {
         } else {
             None
         };
-        let until = call_deadline(timeout, None, 0).map_err(|error| super::errors::tool(&error))?;
+        let until = call_deadline_for_tool(tool, timeout, None, 0)
+            .map_err(|error| super::errors::tool(&error))?;
         let drawing = if tool == "canvas_apply"
             && arguments.get("name").and_then(Value::as_str) == Some("edit_drawing")
             && !arguments.contains_key("run_id")

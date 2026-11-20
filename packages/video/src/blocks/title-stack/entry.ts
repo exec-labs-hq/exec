@@ -19,7 +19,7 @@ export const TITLE_STACK_BLOCK: BlockDefinition = {
     assets: [],
     origin: 'exec',
     license: 'original',
-    previewPending: true,
+    previewPending: false,
   },
   html: `<template>
   <style>

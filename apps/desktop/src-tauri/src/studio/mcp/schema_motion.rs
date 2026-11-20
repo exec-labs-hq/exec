@@ -1,7 +1,8 @@
-//! JSON schema for `canvas_motion_write` (SL12), extracted to keep `schema_video.rs` under 300 lines.
+//! JSON schemas and descriptors for motion MCP tools (SL12..SL14), extracted to keep `schema_video.rs` under 300 lines.
+use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use serde_json::{json, Value};
 
-use super::super::schema_fields::{array, choices, id, name, object, string};
+use super::super::schema_fields::{array, choices, id, integer, name, number, object, string};
 
 pub(super) fn motion_write_schema() -> Value {
     let param_scalar = json!({
@@ -60,4 +61,56 @@ pub(super) fn motion_write_schema() -> Value {
         {"oneOf": [{"required": ["clip"]}, {"required": ["place"]}]}
     ]);
     schema
+}
+
+pub(super) fn motion_blocks_entry() -> ToolDescriptor {
+    ToolDescriptor {
+        name: "canvas_motion_blocks".to_owned(),
+        description: "List or search built-in motion graphic blocks by family and query (metadata only, up to 50 rows).".to_owned(),
+        input_schema: object(
+            json!({
+                "canvas": id(),
+                "family": choices(&[
+                    "title",
+                    "lower-third",
+                    "data",
+                    "brand",
+                    "ui",
+                    "transition",
+                    "background",
+                    "overlay"
+                ]),
+                "query": string(256, true),
+                "limit": integer(1, 50)
+            }),
+            &["canvas"],
+        ),
+        effect: Effect::Read,
+        title: None,
+        scope: None,
+        timeout_ms: Some(15_000),
+        max_in_flight: Some(8),
+        class: ToolClass::Call,
+    }
+}
+
+pub(super) fn motion_check_entry() -> ToolDescriptor {
+    ToolDescriptor {
+        name: "canvas_motion_check".to_owned(),
+        description: "Audit a motion clip across rendered frames and return static, layout, and contact sheet JPEG findings.".to_owned(),
+        input_schema: object(
+            json!({
+                "canvas": id(),
+                "clip": string(64, true),
+                "at": array(number(Some(0.0), Some(1.0)), 1, Some(6))
+            }),
+            &["canvas", "clip"],
+        ),
+        effect: Effect::Read,
+        title: None,
+        scope: None,
+        timeout_ms: Some(60_000),
+        max_in_flight: Some(1),
+        class: ToolClass::Parked,
+    }
 }

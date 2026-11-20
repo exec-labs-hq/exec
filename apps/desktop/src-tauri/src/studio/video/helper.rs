@@ -1,5 +1,6 @@
 //! Supervised short-lived runner for `exec-media`.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,44 @@ pub async fn run_helper<F>(
     config: &HelperConfig,
     job_id: &str,
     mode: HelperMode,
+    request: serde_json::Value,
+    cancel: CancelToken,
+    on_progress: F,
+) -> Result<HelperSuccess, HelperError>
+where
+    F: FnMut(HelperProgress) + Send + 'static,
+{
+    if !validate_job_id(job_id) {
+        return Err(HelperError::InvalidJobId);
+    }
+    if cancel.is_cancelled() {
+        return Err(HelperError::Cancelled {
+            stderr_tail: String::new(),
+        });
+    }
+    // Declared before `run_helper_in_dir` so Drop kills any child group before removing the job directory.
+    let job_dir = JobDirGuard::create(&config.app_data_dir, job_id)
+        .map_err(|err| HelperError::Io(err.to_string()))?;
+    run_helper_in_dir(
+        config,
+        job_id,
+        &job_dir,
+        "",
+        mode,
+        request,
+        cancel,
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_helper_in_dir<F>(
+    config: &HelperConfig,
+    job_id: &str,
+    job_dir: &JobDirGuard,
+    step_tag: &str,
+    mode: HelperMode,
     mut request: serde_json::Value,
     cancel: CancelToken,
     on_progress: F,
@@ -69,20 +108,24 @@ where
             stderr_tail: String::new(),
         });
     }
-    // Declared before `running` so Drop kills the child group before removing the job directory.
-    let job_dir = JobDirGuard::create(&config.app_data_dir, job_id)
-        .map_err(|err| HelperError::Io(err.to_string()))?;
     if let Some(map) = request.as_object_mut() {
         map.entry("jobDir".to_owned()).or_insert_with(|| {
             serde_json::Value::String(job_dir.path().to_string_lossy().into_owned())
         });
     }
-    write_request_file(&job_dir.request_path(), &request)
-        .map_err(|err| HelperError::Io(err.to_string()))?;
+    let (request_path, result_path) = if step_tag.is_empty() {
+        (job_dir.request_path(), job_dir.result_path())
+    } else {
+        (
+            job_dir.path().join(format!("request-{step_tag}.json")),
+            job_dir.path().join(format!("result-{step_tag}.json")),
+        )
+    };
+    write_request_file(&request_path, &request).map_err(|err| HelperError::Io(err.to_string()))?;
     let initial_state = PersistedJobState::new(job_id.to_owned(), JobState::Preparing, None);
     let _ = write_state_file(job_dir.path(), &initial_state);
 
-    let mut running = spawn_helper(config, mode, &job_dir)?;
+    let mut running = spawn_helper(config, mode, job_dir, &request_path, &result_path)?;
     let pid = running.pid;
     let running_state = PersistedJobState::new(job_id.to_owned(), JobState::Encoding, Some(pid));
     let _ = write_state_file(job_dir.path(), &running_state);
@@ -161,7 +204,7 @@ where
                 return Err(HelperError::StdoutLineLimitExceeded { limit, stderr_tail });
             }
             interpret_exit(
-                &job_dir.result_path(),
+                &result_path,
                 exit_code,
                 cancel.is_cancelled(),
                 stderr_tail,
@@ -175,14 +218,16 @@ fn spawn_helper(
     config: &HelperConfig,
     mode: HelperMode,
     job_dir: &JobDirGuard,
+    request_path: &Path,
+    result_path: &Path,
 ) -> Result<RunningChild, HelperError> {
     let mut command = Command::new(&config.executable);
     command
         .arg(mode.as_str())
         .arg("--request")
-        .arg(job_dir.request_path())
+        .arg(request_path)
         .arg("--result")
-        .arg(job_dir.result_path())
+        .arg(result_path)
         .current_dir(job_dir.path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

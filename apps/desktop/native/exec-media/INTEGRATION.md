@@ -9,7 +9,7 @@ Full specification: [14-exec-media-helper.md](../../../../planning/technical-prd
 exec-media <mode> --request <abs-request.json> --result <abs-result.json>
 ```
 
-- Modes: `probe`, `derive`, `frame`, `audio-extract`, `capture`, `check`, `export`, `bounce`. Active modes: `probe`, `derive` (`poster-v1`, `sprite-v1`, `peaks-v1`, `proxy-v1`), and `frame`; remaining modes write `invalid_request` and exit `2`.
+- Modes: `probe`, `derive`, `frame`, `audio-extract`, `capture`, `check`, `export`, `bounce`. Active modes: `probe`, `derive` (`poster-v1`, `sprite-v1`, `peaks-v1`, `proxy-v1`), `frame`, `capture`, and `check`; remaining modes write `invalid_request` and exit `2`.
 - Exit codes: `0` ok, `2` invalid request, `3` failed, `4` cancelled.
 - Result file: always written atomically (`<result>.part` then rename) unless terminated by `SIGKILL`.
   - Success: `{"ok":true, ...modeFields}`

@@ -25,12 +25,16 @@ do {
     let fixtures = try MediaFixtures.create()
     defer { fixtures.cleanup() }
     let deriveFixtures = try DeriveFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
+    let captureFixtures = try CaptureFixtures.create(under: fixtures.baseDir, rootsDir: fixtures.rootsDir)
 
     let tests = probeTests(fixtures: fixtures)
         + faultTests(fixtures: fixtures)
         + deriveTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
         + deriveEdgeTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
         + audioExtractTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
+        + captureProcessTests(fixtures: fixtures, captureFixtures: captureFixtures)
+        + captureTests(fixtures: fixtures, captureFixtures: captureFixtures)
+        + captureCheckTests(fixtures: fixtures, captureFixtures: captureFixtures)
     var failed = 0
     for (name, body) in tests {
         Cancel.reset()

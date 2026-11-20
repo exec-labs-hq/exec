@@ -143,8 +143,16 @@ enum RequestParser {
         guard let dict = parsed as? [String: Any] else {
             throw HelperError(code: .invalidRequest, message: "Request JSON must be an object.")
         }
-        for key in dict.keys.sorted() where !allowedKeys.contains(key) {
-            throw HelperError(code: .invalidRequest, message: "Unknown field in request: \(key).")
+        var unknownKey: String? = nil
+        for key in dict.keys where !allowedKeys.contains(key) {
+            if let cur = unknownKey {
+                if key < cur { unknownKey = key }
+            } else {
+                unknownKey = key
+            }
+        }
+        if let bad = unknownKey {
+            throw HelperError(code: .invalidRequest, message: "Unknown field in request: \(bad).")
         }
         return dict
     }
@@ -222,7 +230,7 @@ enum RequestParser {
         return try requireAbsoluteString(raw, field: field)
     }
 
-    private static func requireAbsoluteStringArray(_ raw: Any?, field: String) throws -> [String] {
+    static func requireAbsoluteStringArray(_ raw: Any?, field: String) throws -> [String] {
         guard let items = raw as? [Any] else {
             throw HelperError(code: .invalidRequest, message: "Field '\(field)' must be an array of paths.")
         }

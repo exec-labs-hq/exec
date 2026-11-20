@@ -41,6 +41,7 @@ pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
         "canvas_media_transcribe" => Some("Transcribing audio"),
         "canvas_motion_write" => Some("Writing motion graphic"),
         "canvas_motion_blocks" => Some("Listing motion blocks"),
+        "canvas_motion_check" => Some("Checking motion graphic"),
         _ => None,
     }
 }

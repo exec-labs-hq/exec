@@ -48,7 +48,10 @@ pub(super) fn authorize(
             | "canvas_tools"
             | "canvas_tool_schema"
             | "canvas_call"
+            | "canvas_media_probe"
+            | "canvas_timeline_read"
             | "canvas_motion_blocks"
+            | "canvas_motion_check"
     );
     if !allowed(services, call, writes)
         || run_id.is_some_and(|run| Some(run) != scope.run_id.as_deref())

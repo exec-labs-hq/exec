@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AliasOptions, Plugin } from 'vite';
@@ -96,6 +97,19 @@ export function studioAssets(repositoryRoot: string): Plugin {
     const source = path.join(studio, 'packages/core/assets', face);
     assets.set(`/studio/fonts/${face}`, { filename: `studio/fonts/${face}`, source, mime: 'font/ttf' });
     assets.set(`/${face}`, { filename: face, source, mime: 'font/ttf' });
+  }
+  for (const blockId of [
+    'title-kinetic', 'title-stack', 'lower-third-bar', 'stat-countup',
+    'bar-chart', 'quote-card', 'logo-sting', 'end-card',
+    'ui-demo', 'callout-ring', 'transition-wipe-bar', 'progress-bar',
+  ] as const) {
+    const source = path.join(repositoryRoot, 'packages/video/src/blocks', blockId, 'preview.png');
+    if (!existsSync(source)) continue;
+    assets.set(`/studio/video/blocks/${blockId}/preview.png`, {
+      filename: `studio/video/blocks/${blockId}/preview.png`,
+      source,
+      mime: 'image/png',
+    });
   }
   return {
     name: 'studio-browser-assets',

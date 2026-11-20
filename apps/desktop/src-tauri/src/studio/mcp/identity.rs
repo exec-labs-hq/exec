@@ -101,7 +101,29 @@ pub(super) fn call_deadline(
     expires_at_ms: Option<i64>,
     now_ms: i64,
 ) -> Result<Instant, ServiceError> {
-    let mut allowed = timeout.min(Duration::from_secs(42));
+    call_deadline_with_cap(timeout, Duration::from_secs(42), expires_at_ms, now_ms)
+}
+
+pub(super) fn call_deadline_for_tool(
+    tool: &str,
+    timeout: Duration,
+    expires_at_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<Instant, ServiceError> {
+    let cap = match tool {
+        "canvas_motion_check" | "canvas_timeline_look" => Duration::from_secs(60),
+        _ => Duration::from_secs(42),
+    };
+    call_deadline_with_cap(timeout, cap, expires_at_ms, now_ms)
+}
+
+fn call_deadline_with_cap(
+    timeout: Duration,
+    cap: Duration,
+    expires_at_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<Instant, ServiceError> {
+    let mut allowed = timeout.min(cap);
     if let Some(expiry) = expires_at_ms {
         let left = u64::try_from(expiry.saturating_sub(now_ms)).unwrap_or(0);
         allowed = allowed.min(Duration::from_millis(left));

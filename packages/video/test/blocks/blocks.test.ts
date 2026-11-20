@@ -47,7 +47,7 @@ test('blocks barrel and root package export listBlocks, getBlock, instantiate, a
   assert.equal(rootApi.validateUiDemoSteps, api.validateUiDemoSteps);
 });
 
-test('listBlocks filters by family and query, caps at <= 50 metadata-only rows, and marks previewPending: true', () => {
+test('listBlocks filters by family and query, caps at <= 50 metadata-only rows, and marks previewPending: false', () => {
   const all = api.listBlocks();
   assert.equal(all.length, 12);
   assert.deepEqual(
@@ -57,7 +57,7 @@ test('listBlocks filters by family and query, caps at <= 50 metadata-only rows, 
 
   for (const row of all) {
     assert.equal('html' in row, false, `listBlocks row "${String(row.id)}" must be metadata-only (no html)`);
-    assert.equal(row.previewPending, true, `Block "${String(row.id)}" must set previewPending: true until SL14`);
+    assert.equal(row.previewPending, false, `Block "${String(row.id)}" must set previewPending: false`);
   }
 
   const titles = api.listBlocks({ family: 'title' });
@@ -95,7 +95,7 @@ for (const spec of EXPECTED_TWELVE_BLOCKS) {
     assert.ok(meta, `getBlock("${spec.id}") must exist`);
     assert.equal(meta.family, spec.family);
     assert.equal(meta.defaultMs, spec.defaultMs);
-    assert.equal(meta.previewPending, true);
+    assert.equal(meta.previewPending, false);
     assert.ok(meta.aspects.includes('16:9') && meta.aspects.includes('9:16'));
     assert.deepEqual(meta.params.map((p) => p.key), [...spec.params]);
 

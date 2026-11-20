@@ -21,6 +21,11 @@ const faces = [
   'Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf',
   'Inter-Bold.ttf', 'Inter-ExtraBold.ttf', 'NotoNaskhArabic-Regular.ttf',
 ];
+const blockIds = [
+  'title-kinetic', 'title-stack', 'lower-third-bar', 'stat-countup',
+  'bar-chart', 'quote-card', 'logo-sting', 'end-card',
+  'ui-demo', 'callout-ring', 'transition-wipe-bar', 'progress-bar',
+];
 const files = new Map([
   ['studio/canvaskit.wasm', path.join(studio, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm')],
   ['studio/video/player.js', path.join(videoVendor, 'player.js')],
@@ -28,6 +33,10 @@ const files = new Map([
   ['studio/video/hyperframe.runtime.iife.js', path.join(videoVendor, 'hf-runtime.iife.js')],
   ['studio/video/gsap.min.js', path.join(videoVendor, 'gsap.min.js')],
   ['studio/video/player-bridge.js', playerBridge],
+  ...blockIds.map(id => [
+    `studio/video/blocks/${id}/preview.png`,
+    path.join(repository, 'packages/video/src/blocks', id, 'preview.png'),
+  ]),
   ...faces.flatMap(face => [
     [`studio/fonts/${face}`, path.join(studio, 'packages/core/assets', face)],
     [face, path.join(studio, 'packages/core/assets', face)],
@@ -106,7 +115,9 @@ test('local dev URLs serve exact WASM/font bytes and deny unknown asset paths', 
         ? 'application/wasm'
         : relative.endsWith('.js')
           ? 'text/javascript'
-          : 'font/ttf';
+          : relative.endsWith('.png')
+            ? 'image/png'
+            : 'font/ttf';
       assert.equal(response.headers.get('content-type'), expectedMime, relative);
     }
     const head = await fetch(`${base}/studio/canvaskit.wasm?version=fixture`, { method: 'HEAD' });

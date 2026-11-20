@@ -120,6 +120,10 @@ export function getBlockTemplateHtml(id: string): string | undefined {
   return BLOCK_MAP.get(id)?.html;
 }
 
+export function getBlockPreviewUrl(id: string): string | undefined {
+  return BLOCK_MAP.has(id) ? `/studio/video/blocks/${id}/preview.png` : undefined;
+}
+
 function applyBrandToParamDefs(
   defs: readonly ParamDef[],
   brand: BlockBrand | undefined,

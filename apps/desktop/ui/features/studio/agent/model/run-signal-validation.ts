@@ -14,6 +14,7 @@ const effects: Record<StudioCanvasTool, StudioRunActivityEvent['effect']> = {
   canvas_timeline_read: 'read', canvas_timeline_edit: 'write',
   canvas_generate_audio: 'external', canvas_media_transcribe: 'external',
   canvas_motion_write: 'write', canvas_motion_blocks: 'read',
+  canvas_motion_check: 'read',
 };
 const encoder = new TextEncoder();
 const identity = (value: unknown, limit = 512): value is string =>

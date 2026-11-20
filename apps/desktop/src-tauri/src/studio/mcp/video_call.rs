@@ -35,6 +35,7 @@ use crate::studio::{
 const PROBE_DEADLINE: Duration = Duration::from_secs(15);
 const FRAME_DEADLINE: Duration = Duration::from_secs(20);
 const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15);
+const MOTION_CHECK_DEADLINE: Duration = Duration::from_secs(60);
 
 pub(super) async fn run(
     state: &Arc<StudioState>,
@@ -85,6 +86,13 @@ async fn execute(
             let cap = Deadline(deadline.0.min(Instant::now() + TRANSCRIBE_DEADLINE));
             transcribe::transcribe(state, session, context, args, cap, epoch, slot).await
         }
+        "canvas_motion_check" => {
+            let cap = Deadline(deadline.0.min(Instant::now() + MOTION_CHECK_DEADLINE));
+            super::video_motion_check::run_motion_check(
+                state, session, context, args, cap, epoch, slot,
+            )
+            .await
+        }
         _ => Err(host_errors::invalid().into()),
     }
 }
@@ -126,7 +134,7 @@ async fn describe_media_hash(
     })
 }
 
-async fn resolve_project_media(
+pub(super) async fn resolve_project_media(
     state: &Arc<StudioState>,
     opened: &super::host_call::Opened,
     hash: &str,

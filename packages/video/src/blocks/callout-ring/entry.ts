@@ -21,7 +21,7 @@ export const CALLOUT_RING_BLOCK: BlockDefinition = {
     assets: [],
     origin: 'exec',
     license: 'original',
-    previewPending: true,
+    previewPending: false,
   },
   html: `<template>
   <style>

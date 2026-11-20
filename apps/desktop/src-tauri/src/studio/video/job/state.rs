@@ -51,7 +51,7 @@ impl JobErrorCode {
 
     pub fn user_message(&self) -> &'static str {
         match self {
-            Self::Busy => "An export is already running.",
+            Self::Busy => "Another render is running. Wait for it or cancel it.",
             Self::AgentBusy => "The agent is still editing the timeline.",
             Self::InvalidRequest => "The video request could not be processed.",
             Self::PathDenied => "That media file could not be accessed.",

@@ -66,12 +66,14 @@ enum CLI {
     }
 
     static func run(_ arguments: [String]) -> Int32 {
+        let savedQos = qos_class_self()
         let signalSource = Cancel.installSignalHandler()
         let pressure = PressureMonitor()
         pressure.start()
         defer {
             pressure.stop()
             signalSource.cancel()
+            pthread_set_qos_class_self_np(savedQos, 0)
         }
 
         let parsed = parse(arguments)
@@ -100,7 +102,15 @@ enum CLI {
                 result = try DerivePoster.runFrame(try RequestParser.decodeFrame(data))
             case .audioExtract:
                 result = try AudioExtract.run(try RequestParser.decodeAudioExtract(data))
-            case .capture, .check, .export, .bounce:
+            case .capture:
+                let req = try RequestParser.decodeCapture(data)
+                pthread_set_qos_class_self_np(req.hasOverlayJob ? QOS_CLASS_BACKGROUND : QOS_CLASS_UTILITY, 0)
+                result = try Capture.run(req)
+            case .check:
+                let req = try RequestParser.decodeCheck(data)
+                pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0)
+                result = try Capture.runCheck(req)
+            case .export, .bounce:
                 throw HelperError(code: .invalidRequest, message: "Mode '\(mode.rawValue)' is not implemented yet.")
             }
             try Outcome.writeSuccess(result, to: cli.resultPath)

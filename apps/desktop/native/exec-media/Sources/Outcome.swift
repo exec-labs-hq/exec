@@ -77,7 +77,7 @@ final class ProgressWriter {
 
         let clamped = max(0, min(100, pct))
         let line = "{\"event\":\"progress\",\"phase\":\"\(phase.rawValue)\",\"pct\":\(clamped)}\n"
-        sink(Data(line.utf8))
+        if let d = line.data(using: .utf8) { sink(d) }
         return true
     }
 }
@@ -130,7 +130,7 @@ enum Outcome {
 
     static func writeDiagnostic(_ message: String) {
         let line = message.hasSuffix("\n") ? message : "\(message)\n"
-        writeAll(fd: STDERR_FILENO, data: Data(line.utf8))
+        if let d = line.data(using: .utf8) { writeAll(fd: STDERR_FILENO, data: d) }
     }
 
     static func writeAll(fd: Int32, data: Data) {

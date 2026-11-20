@@ -61,12 +61,14 @@ The preview player and export renderer seek arbitrary frames out of order. Any e
 - `exec_webkit_unsupported`: never use `backdrop-filter`, `mix-blend-mode`, `<video>`, `<audio>`, WebGL, or WebGPU inside a motion fragment.
 - `exec_param_undeclared` / `exec_param_unused` / `exec_size`: keep fragments within `128` KiB, declare every parameter read, and land end states slightly before `dur` ends.
 
-## Parameters, brand, and workflow
+## Parameters, brand, and check loop
 
 1. Read brand tokens first with `canvas_variables` (`action: "list"`), then pass colors/fonts as `params` or read `ExecKit.brand(...)`.
 2. Keep `params_def` small (`text`, `color`, `number`, `enum`, `image`, `font`, `bool`) with clear labels and defaults.
-3. Call `canvas_motion_write` (`place` creates a clip and auto-creates a `motion` track when none exists; `clip` updates code and increments `revision`). Read `findings`, fix every `error` finding, and re-run `timeline_verify` (plus frame checks once capture is enabled) before reporting done.
-4. To update parameter values or `paramDefs` without rewriting HTML, discover `motion` tools via `canvas_tools` and call `motion_params` through `canvas_apply`.
+3. Write or update the clip with `canvas_motion_write` (`place` creates a clip and auto-creates a `motion` track when none exists; `clip` updates code and increments `revision`). Fix any static error finding immediately.
+4. Run `canvas_motion_check` on the clip (default samples at `0%`, `33%`, `66%`, and the final frame, or pass `at: [0..1]` up to `6` points). It returns static + rendered layout `findings` (`text_overflow`, `off_canvas`, `overlap_text`, `unsafe_zone`, `empty_frame`, `font_fallback`, `load_error`) plus a labeled contact sheet JPEG.
+5. Inspect both `findings` and the contact sheet frames. If any error or visual defect appears, update the clip with `canvas_motion_write` (`clip: "<motion clip>"`) and re-run `canvas_motion_check` until clean before moving on.
+6. To update parameter values or `paramDefs` without rewriting HTML, discover `motion` tools via `canvas_tools` and call `motion_params` through `canvas_apply`.
 
 ## Anti-patterns to avoid
 
@@ -81,6 +83,12 @@ canvas_variables {"canvas":"<canvas>","action":"list"}
 ```
 ```call
 canvas_motion_write {"canvas":"<canvas>","html":"<template><style>#root{position:absolute;inset:0;display:grid;place-items:center}#t{color:var(--p-accent,#ff5a1f);font:700 72px Inter,sans-serif}</style><div id=\"root\" data-composition-id=\"$ID\" data-width=\"$W\" data-height=\"$H\"><h1 id=\"t\">Launch</h1></div><script>const tl=gsap.timeline({paused:true});const copy=ExecKit.param('headline','Launch');const accent=ExecKit.param('accent','#ff5a1f');document.querySelector('#t').textContent=copy;document.querySelector('#t').style.color=accent;tl.from('#t',{y:36,opacity:0,duration:0.45,ease:'power3.out'},0);window.__timelines[\"$ID\"]=tl;</script></template>","params":{"headline":"Run faster","accent":"#ff5a1f"},"place":{"start":0,"dur":90},"name":"Hero Title"}
+```
+```call
+canvas_motion_check {"canvas":"<canvas>","clip":"<motion clip>"}
+```
+```call
+canvas_motion_check {"canvas":"<canvas>","clip":"<motion clip>","at":[0,0.5,1]}
 ```
 ```call
 canvas_motion_write {"canvas":"<canvas>","clip":"<motion clip>","html":"<template><div id=\"root\" data-composition-id=\"$ID\" data-width=\"$W\" data-height=\"$H\"><h1 id=\"t\">Updated</h1></div><script>const tl=gsap.timeline({paused:true});document.querySelector('#t').textContent=ExecKit.param('headline','Updated');tl.from('#t',{opacity:0,duration:0.3},0);window.__timelines[\"$ID\"]=tl;</script></template>","params":{"headline":"Ship today"}}

@@ -1,13 +1,20 @@
 //! Native media helper supervision and heavy video job lifecycle.
 
 pub mod commands;
+pub mod contact_sheet;
 pub mod derive;
 pub mod helper;
+pub mod helper_call;
 pub mod helper_fs;
 pub mod helper_io;
+mod helper_stage;
 pub mod helper_types;
 pub mod job;
 
+#[cfg(test)]
+mod contact_sheet_tests;
+#[cfg(test)]
+mod helper_call_tests;
 #[cfg(test)]
 mod helper_fault_tests;
 #[cfg(test)]

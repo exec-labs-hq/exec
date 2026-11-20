@@ -99,6 +99,7 @@ pub(crate) struct StudioState {
     pub(crate) media_leases: Arc<super::media_lease::MediaLeaseTable>,
     pub(crate) av_workers: Arc<super::media_scheme::AvWorkerPool>,
     pub(crate) derive: Arc<super::video::derive::LazyDeriveWorker>,
+    pub(crate) jobs: Arc<super::video::job::registry::JobRegistry>,
     pub(crate) app_data_dir: PathBuf,
     pub(crate) generations: Arc<super::generation::GenerationRegistry>,
     pub(crate) file_operations: Arc<super::file_operations::Registry>,

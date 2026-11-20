@@ -10,6 +10,7 @@ import { prepareTimelineBatch } from "./timeline-ops";
 import { planTimelineOp } from "./timeline-plan";
 import { verifyTimelineOp } from "./timeline-verify";
 import { executeMotionBlocksTool } from "./motion-blocks";
+import { compileMotionCaptureOp } from "./motion-capture";
 import { executeMotionParamsTool } from "./motion-params";
 import { executeMotionWriteTool } from "./motion-write";
 
@@ -39,6 +40,10 @@ export const timelineProtocolArgs = {
   }),
   "timeline.plan": v.strictObject({ projectId: id }),
   "timeline.verify": v.strictObject({ projectId: id }),
+  "timeline.compile_capture": v.strictObject({
+    projectId: id,
+    clipId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  }),
 } as const;
 
 const mcpReadSchema = v.strictObject({
@@ -231,5 +236,8 @@ export async function dispatchTimeline(
   if (op === "timeline.edit") return editTimelineOp(session, args as unknown as Parameters<typeof editTimelineOp>[1]);
   if (op === "timeline.plan") return planTimelineOp(session);
   if (op === "timeline.verify") return verifyTimelineOp(session);
+  if (op === "timeline.compile_capture") {
+    return compileMotionCaptureOp(session, args as unknown as { clipId: string });
+  }
   throw new HostError("invalid_arguments", "Unknown canvas operation.");
 }

@@ -107,8 +107,11 @@ describe('SL13 TransportBar Motion button, BlockGallery, and MotionInspector', (
       />,
     );
 
-    // Lists all 12 blocks initially
+    // Lists all 12 blocks initially with static 320px preview thumbnails
     expect(container!.querySelectorAll('[data-block-id]')).toHaveLength(12);
+    const previewImgs = [...container!.querySelectorAll<HTMLImageElement>('[data-block-id] img')];
+    expect(previewImgs).toHaveLength(12);
+    expect(previewImgs[0]!.getAttribute('src')).toBe('/studio/video/blocks/title-kinetic/preview.png');
 
     // Filter by family "data" -> stat-countup, bar-chart
     const dataTab = container!.querySelector<HTMLButtonElement>('button[data-family-tab="data"]')!;

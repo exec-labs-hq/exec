@@ -83,6 +83,9 @@ impl StudioState {
                 media_leases: crate::studio::media_lease::MediaLeaseTable::new(),
                 av_workers: crate::studio::media_scheme::AvWorkerPool::new(),
                 derive,
+                jobs: crate::studio::video::job::registry::JobRegistry::new(Arc::new(
+                    crate::keep_awake::KeepAwake::default(),
+                )),
                 app_data_dir,
                 generations: crate::studio::generation::GenerationRegistry::new(),
                 file_operations: file_operations::Registry::new(operation_events),
@@ -124,6 +127,14 @@ impl StudioState {
                 state.media.clear();
                 state.media_leases.revoke_all();
                 state.derive.shutdown();
+                if let Some(active) = state
+                    .jobs
+                    .list()
+                    .into_iter()
+                    .find(|j| !j.state.is_terminal())
+                {
+                    let _ = state.jobs.cancel(&active.job_id);
+                }
                 // Native retirement is independent of old-host generation metadata.
                 crate::studio::popout::emit_studio(
                     &state.app,
@@ -185,6 +196,14 @@ impl StudioState {
                 owner.media.clear();
                 owner.media_leases.revoke_all();
                 owner.derive.shutdown();
+                if let Some(active) = owner
+                    .jobs
+                    .list()
+                    .into_iter()
+                    .find(|j| !j.state.is_terminal())
+                {
+                    let _ = owner.jobs.cancel(&active.job_id);
+                }
                 owner.host.shutdown(Duration::from_millis(4_800)).await;
             };
             let _ = tokio::time::timeout(Duration::from_secs(5), cleanup).await;

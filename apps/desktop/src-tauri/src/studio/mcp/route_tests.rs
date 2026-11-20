@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        32,
-        "twenty original tools, four discovery doors, three media tools, two timeline tools, audio generation, canvas_motion_write, and canvas_motion_blocks"
+        33,
+        "twenty original tools, four discovery doors, three media tools, two timeline tools, audio generation, canvas_motion_write, canvas_motion_blocks, and canvas_motion_check"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(
@@ -34,6 +34,7 @@ fn the_catalog_is_exactly_the_contracted_tools() {
             | "canvas_motion_write"
             | "canvas_motion_blocks" => Some(15_000),
             "canvas_media_frame" => Some(20_000),
+            "canvas_motion_check" => Some(60_000),
             _ => Some(30_000),
         };
         assert_eq!(
@@ -41,7 +42,12 @@ fn the_catalog_is_exactly_the_contracted_tools() {
             "unexpected timeout for {}",
             tool.name
         );
-        assert_eq!(tool.max_in_flight, Some(8));
+        let expected_in_flight = if tool.name == "canvas_motion_check" {
+            Some(1)
+        } else {
+            Some(8)
+        };
+        assert_eq!(tool.max_in_flight, expected_in_flight);
         assert!(
             tool.scope.is_none(),
             "a catalog can never grant itself reach"

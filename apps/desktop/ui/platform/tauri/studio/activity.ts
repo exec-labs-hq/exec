@@ -8,7 +8,8 @@ export type StudioCanvasTool =
   | 'canvas_tools' | 'canvas_tool_schema' | 'canvas_call' | 'canvas_apply'
   | 'canvas_media_probe' | 'canvas_media_frame'
   | 'canvas_timeline_read' | 'canvas_timeline_edit' | 'canvas_generate_audio'
-  | 'canvas_media_transcribe' | 'canvas_motion_write' | 'canvas_motion_blocks';
+  | 'canvas_media_transcribe' | 'canvas_motion_write' | 'canvas_motion_blocks'
+  | 'canvas_motion_check';
 
 export interface StudioRunActivityEvent {
   projectId: string;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Layers, Plus, Search, Sparkles, X } from 'lucide-react';
-import type { BlockBrand, BlockMeta } from 'exec-video/blocks';
+import { getBlockPreviewUrl, type BlockBrand, type BlockMeta } from 'exec-video/blocks';
 import type { Timeline } from 'exec-video/model';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
 import {
@@ -131,7 +131,7 @@ export function BlockGallery({
                   {block.previewPending ? (
                     <Layers size={12} />
                   ) : (
-                    <img src={`/studio/video/blocks/${block.id}/preview.png`} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    <img src={getBlockPreviewUrl(block.id)} alt="" className="h-full w-full object-cover" loading="lazy" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">

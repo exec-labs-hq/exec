@@ -1,5 +1,6 @@
 export {
   getBlock,
+  getBlockPreviewUrl,
   getBlockTemplateHtml,
   instantiate,
   listBlocks,

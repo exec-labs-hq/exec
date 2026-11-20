@@ -40,7 +40,10 @@ pub(super) fn kind(tool: &str) -> Option<Kind> {
         | "canvas_generate_image"
         | "canvas_generate_audio"
         | "canvas_generation_status" => Kind::Generation,
-        "canvas_media_probe" | "canvas_media_frame" | "canvas_media_transcribe" => Kind::Video,
+        "canvas_media_probe"
+        | "canvas_media_frame"
+        | "canvas_media_transcribe"
+        | "canvas_motion_check" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,
     })
