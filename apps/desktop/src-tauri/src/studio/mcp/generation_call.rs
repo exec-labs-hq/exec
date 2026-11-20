@@ -151,11 +151,15 @@ pub(super) fn public_models(mut catalog: Value, default: Value) -> Result<Value,
 }
 
 pub(super) fn public_begin(reply: &Value) -> Value {
-    json!({
+    let mut out = json!({
         "generation": reply["generationId"],
         "placeholders": reply["placeholders"],
         "filled": reply.get("filled").cloned().unwrap_or_else(|| json!([])),
-    })
+    });
+    if let Some(clip) = reply.get("clip") {
+        out["clip"] = clip.clone();
+    }
+    out
 }
 
 /// The wire request exactly as declared by the descriptor; native validation owns the bounds.
@@ -239,7 +243,7 @@ pub(super) fn wait_seconds(args: &Map<String, Value>, deadline: Deadline, now: I
 pub(super) fn public_status(status: Value) -> Value {
     let mut out = Map::new();
     for key in [
-        "kind", "state", "done", "total", "error", "partial", "items",
+        "kind", "state", "done", "total", "error", "partial", "items", "words", "language",
     ] {
         if let Some(value) = status.get(key) {
             out.insert(key.to_owned(), value.clone());
@@ -250,6 +254,9 @@ pub(super) fn public_status(status: Value) -> Value {
     }
     if let Some(ids) = status.get("nodeIds") {
         out.insert("node_ids".into(), ids.clone());
+    }
+    if let Some(caption) = status.get("captionClipId") {
+        out.insert("caption_clip".into(), caption.clone());
     }
     Value::Object(out)
 }

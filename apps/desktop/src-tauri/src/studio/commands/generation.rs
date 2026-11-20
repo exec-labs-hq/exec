@@ -65,6 +65,21 @@ pub(crate) async fn studio_generate_audio(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub(crate) async fn studio_media_transcribe(
+    webview: CallerWebview,
+    state: State<'_, Arc<StudioState>>,
+    project_id: String,
+    client_id: String,
+    mut request: Value,
+) -> Result<Value, ServiceError> {
+    let Some(obj) = request.as_object_mut() else {
+        return Err(errors::invalid());
+    };
+    obj.insert("kind".into(), json!("transcribe"));
+    studio_generate_image(webview, state, project_id, client_id, Some(request), None).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub(crate) async fn studio_image_models(
     webview: CallerWebview,
     state: State<'_, Arc<StudioState>>,

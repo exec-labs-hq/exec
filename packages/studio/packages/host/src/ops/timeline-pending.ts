@@ -1,17 +1,109 @@
+import { randomBytes } from "node:crypto";
 import { computeImageHash } from "@exec-studio/scene-graph";
 import {
   applyTimelineState,
+  ensureTimelineRoot,
   hasTimeline,
   readTimeline,
   timelineReferencedSources,
 } from "@exec-studio/project";
 import { readBytes } from "@exec-studio/project/files";
 import { createOrigin, transact, type ProjectDoc } from "@exec-studio/sync";
-import { msToFrames } from "exec-video/model";
+import {
+  formatTimelineId,
+  isValidTimelineId,
+  msToFrames,
+  timelineDurationFrames,
+  validate,
+  type MediaClip,
+  type Track,
+  type TrackKind,
+} from "exec-video/model";
 import type { DuplicateStage } from "../duplicate-stage";
 import { HostError } from "../errors";
 import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
+import type { GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";
+import { mediaByteSizes } from "./timeline-validate";
+
+export function allocTimelineId(used: Set<string>, requested?: string): string {
+  if (requested && isValidTimelineId(requested) && !used.has(requested)) {
+    used.add(requested);
+    return requested;
+  }
+  for (let i = 0; i < 16; i++) {
+    const candidate = formatTimelineId(randomBytes(12), 12);
+    if (!used.has(candidate)) {
+      used.add(candidate);
+      return candidate;
+    }
+  }
+  throw new HostError("invalid_arguments", "Could not allocate timeline id.");
+}
+
+export function placePendingAudioTimelineClip(
+  session: ProjectSession,
+  generationId: string,
+  request: GenerationRequest,
+): string | undefined {
+  if (!request.place) return undefined;
+  const kind = request.kind;
+  if (kind !== "music" && kind !== "voice" && kind !== "sfx") return undefined;
+
+  ensureTimelineRoot(session.project.doc);
+  const working = structuredClone(readTimeline(session.project.doc));
+  const usedIds = new Set<string>([
+    ...working.tracks.map((t) => t.id),
+    ...working.clips.map((c) => c.id),
+  ]);
+
+  let track: Track | undefined = request.place.track
+    ? working.tracks.find((t) => t.id === request.place!.track)
+    : working.tracks.find((t) => t.kind === kind && !t.locked);
+
+  if (track) {
+    if (track.locked) throw new HostError("invalid_arguments", "Target audio track is locked.");
+    if (track.kind !== "music" && track.kind !== "voice" && track.kind !== "sfx") {
+      throw new HostError("invalid_arguments", "Pending audio can only be placed on an audio track.");
+    }
+  } else {
+    const trackKind: TrackKind = kind;
+    const id = allocTimelineId(usedIds, request.place.track);
+    const label = `${trackKind[0]!.toUpperCase()}${trackKind.slice(1)} ${working.tracks.length + 1}`;
+    track = { id, kind: trackKind, name: label, order: working.tracks.length, muted: false, locked: false, gainDb: 0 };
+    working.tracks.push(track);
+  }
+
+  const siblings = working.clips.filter((c) => c.track === track.id).sort((a, b) => a.start - b.start);
+  let startF = request.place.start === "end" ? timelineDurationFrames(siblings) : (request.place.start ?? 0);
+  const fps = working.settings.fps;
+  const estSeconds =
+    typeof request.params?.length_s === "number" && request.params.length_s > 0
+      ? request.params.length_s
+      : kind === "voice" && request.text
+        ? Math.max(2, Math.round(request.text.trim().split(/\s+/).filter(Boolean).length / 2.5))
+        : 15;
+  const durF = Math.max(1, msToFrames(estSeconds * 1000, fps));
+  for (const existing of siblings) {
+    if (startF < existing.start + existing.dur && startF + durF > existing.start) {
+      startF = existing.start + existing.dur;
+    }
+  }
+
+  const clipId = allocTimelineId(usedIds);
+  const rawLabel = (kind === "voice" ? request.text : request.prompt) ?? kind;
+  const name = rawLabel.split(/\s+/).filter(Boolean).slice(0, 4).join(" ") || "Audio";
+  const pendingClip: MediaClip = {
+    id: clipId, type: "media", mediaKind: "audio", track: track.id, start: startF, dur: durF,
+    name, pending: generationId, src: null, inMs: 0, speed: 1, gain: 1, fadeInF: 0, fadeOutF: 0,
+    fit: "cover", muteSource: false,
+  };
+  working.clips.push(pendingClip);
+  const violations = validate(working, { blobBytes: mediaByteSizes(session.project) });
+  if (violations.length > 0) throw new HostError("invalid_arguments", violations[0]!.message);
+  applyTimelineState(session.project.doc, working);
+  return clipId;
+}
 
 export function settlePendingTimelineClips(
   session: ProjectSession,

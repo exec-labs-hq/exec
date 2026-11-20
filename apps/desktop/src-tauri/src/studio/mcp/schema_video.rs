@@ -71,7 +71,35 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             Effect::External,
             15_000,
         ),
+        transcribe_entry(),
     ]
+}
+
+fn transcribe_entry() -> ToolDescriptor {
+    let mut schema = object(
+        json!({
+            "canvas": id(),
+            "node": id(),
+            "clip": id(),
+            "model": name(),
+            "language": string(32, true),
+            "to_captions": {"type": "boolean"},
+            "run_id": id()
+        }),
+        &["canvas"],
+    );
+    schema["oneOf"] = json!([{"required": ["node"]}, {"required": ["clip"]}]);
+    ToolDescriptor {
+        name: "canvas_media_transcribe".to_owned(),
+        description: "Transcribe spoken audio from a canvas media layer or timeline clip and optionally populate captions.".to_owned(),
+        input_schema: schema,
+        effect: Effect::External,
+        title: None,
+        scope: None,
+        timeout_ms: Some(15_000),
+        max_in_flight: Some(8),
+        class: ToolClass::Parked,
+    }
 }
 
 fn include_sections() -> Value {

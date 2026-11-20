@@ -34,6 +34,12 @@ export type TimelineStillMotion = 'none' | 'zoom-in' | 'zoom-out' | 'pan-left' |
 
 export type TimelineParamValue = string | number | boolean;
 
+export type TimelineCaptionWord = {
+  ms: number;
+  dur: number;
+  text: string;
+};
+
 export type TimelineClipPatch = {
   gain?: number;
   fadeInF?: number;
@@ -45,6 +51,11 @@ export type TimelineClipPatch = {
   transition?: TimelineTransition | null;
   stillMotion?: TimelineStillMotion;
   params?: Record<string, TimelineParamValue>;
+  style?: 'pop' | 'karaoke' | 'lines' | 'minimal';
+  position?: 'top' | 'center' | 'bottom';
+  scale?: number;
+  colorToken?: string;
+  words?: readonly TimelineCaptionWord[];
 };
 
 export type TimelineEditOp =

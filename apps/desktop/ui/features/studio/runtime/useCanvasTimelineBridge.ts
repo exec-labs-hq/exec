@@ -36,6 +36,7 @@ export function useCanvasTimelineBridge(options: UseCanvasTimelineBridgeOptions)
   latest.current = options;
   const [externalHover, setExternalHover] = useState<ExternalTimelineHover | null>(null);
   const pendingFileDropRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const pendingDialogTargetRef = useRef<{ trackId?: string | undefined; startFrame?: number | undefined } | null>(null);
 
   const planOpsAtPoint = useCallback((items: readonly TimelineAssetItem[], clientX: number, clientY: number) => {
     const { tab, view, pane } = latest.current;
@@ -122,8 +123,10 @@ export function useCanvasTimelineBridge(options: UseCanvasTimelineBridgeOptions)
   const importCallbacks = useMemo<CanvasImportCallbacks>(() => ({
     onImported: (batch: ImportedMediaBatch) => {
       const dropPoint = pendingFileDropRef.current;
+      const dialogTarget = pendingDialogTargetRef.current;
       pendingFileDropRef.current = null;
-      if (!dropPoint) return;
+      pendingDialogTargetRef.current = null;
+      if (!dropPoint && !dialogTarget) return;
       const { view } = latest.current;
       const items: TimelineAssetItem[] = [];
       const seenHashes = new Set<string>();
@@ -138,12 +141,31 @@ export function useCanvasTimelineBridge(options: UseCanvasTimelineBridgeOptions)
         const rec = view.project ? snapshotMediaRecord(hash, view.project.media.get(hash)) : undefined;
         if (rec) items.push({ hash, ext: rec.ext, mediaKind: rec.kind, ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}), name: rec.kind });
       }
-      dispatchTimelineOps(planOpsAtPoint(items, dropPoint.clientX, dropPoint.clientY));
+      if (dropPoint) {
+        dispatchTimelineOps(planOpsAtPoint(items, dropPoint.clientX, dropPoint.clientY));
+      } else if (dialogTarget && view.project) {
+        const timeline = selectTimelineSnapshot(view.project, null);
+        dispatchTimelineOps(
+          buildAddNodesToTimelineOps(items, timeline, {
+            ...(dialogTarget.trackId ? { preferredTrackId: dialogTarget.trackId } : {}),
+            ...(dialogTarget.startFrame !== undefined ? { startFrame: dialogTarget.startFrame } : {}),
+          }),
+        );
+      }
     },
     onImportFailed: () => {
       pendingFileDropRef.current = null;
+      pendingDialogTargetRef.current = null;
     },
   }), [dispatchTimelineOps, planOpsAtPoint]);
+
+  const importForTimeline = useCallback((target?: { trackId?: string | undefined; startFrame?: number | undefined }) => {
+    if (!latest.current.editable()) return;
+    pendingDialogTargetRef.current = target ?? {};
+    void latest.current.startImport({ source: 'dialog' }).catch(() => {
+      pendingDialogTargetRef.current = null;
+    });
+  }, []);
 
   const revealNode = useCallback((nodeId: string) => {
     const { view, timelineDock } = latest.current;
@@ -169,6 +191,6 @@ export function useCanvasTimelineBridge(options: UseCanvasTimelineBridgeOptions)
 
   return {
     externalHover, popoutContext, importCallbacks, addSelectionToTimeline, toggleTimelineExpanded,
-    onCanvasNodeTimelineDrag, onCanvasNodeTimelineDrop, onTimelineFileDrag, onTimelineFileDrop, revealNode,
+    onCanvasNodeTimelineDrag, onCanvasNodeTimelineDrop, onTimelineFileDrag, onTimelineFileDrop, revealNode, importForTimeline,
   };
 }

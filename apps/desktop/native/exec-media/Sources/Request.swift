@@ -13,9 +13,9 @@ enum HelperMode: String {
 
     var qosClass: qos_class_t? {
         switch self {
-        case .derive, .export, .bounce: return QOS_CLASS_BACKGROUND
+        case .derive, .audioExtract, .export, .bounce: return QOS_CLASS_BACKGROUND
         case .frame, .capture, .check: return QOS_CLASS_UTILITY
-        case .probe, .audioExtract: return nil
+        case .probe: return nil
         }
     }
 }
@@ -130,7 +130,7 @@ enum RequestParser {
         CLI.run(arguments)
     }
 
-    private static func parseObject(_ data: Data, allowedKeys: Set<String>) throws -> [String: Any] {
+    static func parseObject(_ data: Data, allowedKeys: Set<String>) throws -> [String: Any] {
         guard data.count <= maxRequestBytes else {
             throw HelperError(code: .invalidRequest, message: "Request file exceeds size limit.")
         }
@@ -149,7 +149,7 @@ enum RequestParser {
         return dict
     }
 
-    private static func parseCommon(_ dict: [String: Any], expectedMode: HelperMode) throws -> (v: Int, roots: [String], jobDir: String, mode: String?) {
+    static func parseCommon(_ dict: [String: Any], expectedMode: HelperMode) throws -> (v: Int, roots: [String], jobDir: String, mode: String?) {
         let version = try requireExactInt(dict["v"], field: "v")
         guard version == 1 else {
             throw HelperError(code: .invalidRequest, message: "Unsupported request version \(version).")
@@ -190,7 +190,7 @@ enum RequestParser {
         throw HelperError(code: .invalidRequest, message: "Missing 'atMs' or 'at'.")
     }
 
-    private static func requireExactInt(_ raw: Any?, field: String) throws -> Int {
+    static func requireExactInt(_ raw: Any?, field: String) throws -> Int {
         guard let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else {
             throw HelperError(code: .invalidRequest, message: "Field '\(field)' must be an integer.")
         }
@@ -202,14 +202,14 @@ enum RequestParser {
         return i
     }
 
-    private static func requireNonEmptyString(_ raw: Any?, field: String) throws -> String {
+    static func requireNonEmptyString(_ raw: Any?, field: String) throws -> String {
         guard let str = raw as? String, !str.isEmpty, !str.contains("\0") else {
             throw HelperError(code: .invalidRequest, message: "Field '\(field)' must be a non-empty string.")
         }
         return str
     }
 
-    private static func requireAbsoluteString(_ raw: Any?, field: String) throws -> String {
+    static func requireAbsoluteString(_ raw: Any?, field: String) throws -> String {
         let str = try requireNonEmptyString(raw, field: field)
         guard str.hasPrefix("/") else {
             throw HelperError(code: .invalidRequest, message: "Field '\(field)' must be an absolute path.")
@@ -217,7 +217,7 @@ enum RequestParser {
         return str
     }
 
-    private static func optionalAbsoluteString(_ raw: Any?, field: String) throws -> String? {
+    static func optionalAbsoluteString(_ raw: Any?, field: String) throws -> String? {
         guard let raw else { return nil }
         return try requireAbsoluteString(raw, field: field)
     }

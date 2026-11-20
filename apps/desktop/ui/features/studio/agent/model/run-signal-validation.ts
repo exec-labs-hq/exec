@@ -12,7 +12,7 @@ const effects: Record<StudioCanvasTool, StudioRunActivityEvent['effect']> = {
   canvas_call: 'read', canvas_apply: 'write',
   canvas_media_probe: 'read', canvas_media_frame: 'write',
   canvas_timeline_read: 'read', canvas_timeline_edit: 'write',
-  canvas_generate_audio: 'external',
+  canvas_generate_audio: 'external', canvas_media_transcribe: 'external',
 };
 const encoder = new TextEncoder();
 const identity = (value: unknown, limit = 512): value is string =>

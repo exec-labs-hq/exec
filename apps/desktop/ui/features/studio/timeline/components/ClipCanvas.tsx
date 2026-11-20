@@ -42,19 +42,22 @@ export function ClipCanvas({
   const hash = clip.src?.hash ?? '';
   const mediaKind = clip.mediaKind;
   const spriteKey = `${projectId}:${mediaKind}:${hash}`;
+  const slice = computeVisibleClipSlice(clipLeftPx, clipWidthPx, scrollX, viewportWidthPx);
+  const isVisible = slice.widthPx > 0;
+
   const [sprite, setSprite] = useState<SpriteCacheEntry | null>(() => {
-    if (!hash || mediaKind === 'audio') return null;
+    if (!isVisible || !hash || mediaKind === 'audio') return null;
     const hit = spriteCache.get(spriteKey);
     return hit && !hit.closed && hit.bitmap.width > 0 ? hit : null;
   });
   const [peaks, setPeaks] = useState<Uint8Array | null>(() =>
-    hash && mediaKind === 'audio' ? (peaksCache.get(`${projectId}:${hash}`) ?? null) : null,
+    isVisible && hash && mediaKind === 'audio' ? (peaksCache.get(`${projectId}:${hash}`) ?? null) : null,
   );
 
   useEffect(() => {
     let alive = true;
     activeKeyRef.current = spriteKey;
-    if (!hash) {
+    if (!isVisible || !hash) {
       setSprite(null);
       setPeaks(null);
       return () => { activeKeyRef.current = ''; };
@@ -76,14 +79,13 @@ export function ClipCanvas({
       void spriteCache.load(projectId, hash, mediaKind).then((loaded) => { if (alive && loaded) setSprite(loaded); });
     }
     return () => { alive = false; activeKeyRef.current = ''; };
-  }, [projectId, hash, mediaKind, spriteKey, derivedRevision, spriteCache, peaksCache]);
+  }, [isVisible, projectId, hash, mediaKind, spriteKey, derivedRevision, spriteCache, peaksCache]);
 
-  const slice = computeVisibleClipSlice(clipLeftPx, clipWidthPx, scrollX, viewportWidthPx);
   const innerHeight = Math.max(8, rowHeightPx - 8);
   const hasPayload = mediaKind === 'audio' ? peaks !== null : sprite !== null;
 
   useEffect(() => {
-    if (!hasPayload || slice.widthPx <= 0) return;
+    if (!hasPayload || !isVisible) return;
     const paint = () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -127,7 +129,9 @@ export function ClipCanvas({
     };
     drawScheduler.schedule(paint);
     return () => { drawScheduler.unschedule(paint); };
-  }, [hasPayload, slice.offsetPx, slice.widthPx, innerHeight, mediaKind, peaks, sprite, spriteKey, projectId, hash, spriteCache, clip.inMs, clip.speed, fps, pxPerFrame, drawScheduler]);
+  }, [hasPayload, isVisible, slice.offsetPx, slice.widthPx, innerHeight, mediaKind, peaks, sprite, spriteKey, projectId, hash, spriteCache, clip.inMs, clip.speed, fps, pxPerFrame, drawScheduler]);
+
+  if (!isVisible) return null;
 
   if (!hasPayload) {
     return (

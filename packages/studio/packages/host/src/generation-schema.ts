@@ -35,7 +35,7 @@ export const mediaSettingsKind = v.picklist([
 ]);
 export type MediaSettingsKind = v.InferOutput<typeof mediaSettingsKind>;
 
-export const generationKind = v.picklist(["image", "music", "voice", "sfx"]);
+export const generationKind = v.picklist(["image", "music", "voice", "sfx", "transcribe"]);
 export type GenerationKind = v.InferOutput<typeof generationKind>;
 
 export const paramKey = v.pipe(v.string(), v.regex(/^[a-z0-9_]{1,64}$/));
@@ -89,6 +89,10 @@ export const generationRequest = v.pipe(
     group: v.optional(id),
     at: v.optional(v.strictObject({ x: finite, y: finite })),
     place: v.optional(generationPlace),
+    node: v.optional(id),
+    clip: v.optional(id),
+    language: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
+    to_captions: v.optional(v.boolean()),
   }),
   v.transform(({ reference, refs, ...rest }) => {
     const mappedRefs = refs ?? (reference !== undefined ? [reference] : []);
@@ -101,6 +105,23 @@ export const generationRequest = v.pipe(
   v.check((value) => {
     const kind = value.kind ?? "image";
     const hadReference = "_hasReference" in value;
+    if (kind === "transcribe") {
+      return (
+        !hadReference &&
+        Boolean(value.node) !== Boolean(value.clip) &&
+        value.prompt === undefined &&
+        value.text === undefined &&
+        value.target === undefined &&
+        value.near === undefined &&
+        value.group === undefined &&
+        value.at === undefined &&
+        value.place === undefined &&
+        value.refs.length === 0
+      );
+    }
+    if (value.node !== undefined || value.clip !== undefined || value.language !== undefined || value.to_captions !== undefined) {
+      return false;
+    }
     if (kind === "image") {
       return (
         !hadReference &&
@@ -161,6 +182,19 @@ export const generationOutput = v.union([
 ]);
 export type GenerationOutput = v.InferOutput<typeof generationOutput>;
 
+const transcribeWordOutput = v.strictObject({
+  ms: nonNegInt,
+  dur: v.pipe(finite, v.integer(), v.minValue(1), v.maxValue(Number.MAX_SAFE_INTEGER)),
+  text: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+});
+
+export const transcribeCompletePayload = v.strictObject({
+  language: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  durationMs: nonNegInt,
+  words: v.pipe(v.array(transcribeWordOutput), v.maxLength(4000)),
+});
+export type TranscribeCompletePayload = v.InferOutput<typeof transcribeCompletePayload>;
+
 export const generationOps = {
   "generation.begin": v.strictObject({
     projectId: id,
@@ -171,13 +205,17 @@ export const generationOps = {
     clientId: v.optional(id),
     runId: v.optional(id),
   }),
-  "generation.complete": v.strictObject({
-    projectId: id,
-    generationId: id,
-    outputs: v.pipe(v.array(generationOutput), v.minLength(1), v.maxLength(4)),
-    costUsd: v.optional(costUsd),
-    partial: v.optional(v.literal(true)),
-  }),
+  "generation.complete": v.pipe(
+    v.strictObject({
+      projectId: id,
+      generationId: id,
+      outputs: v.optional(v.pipe(v.array(generationOutput), v.minLength(1), v.maxLength(4))),
+      transcribe: v.optional(transcribeCompletePayload),
+      costUsd: v.optional(costUsd),
+      partial: v.optional(v.literal(true)),
+    }),
+    v.check((val) => Boolean(val.outputs) !== Boolean(val.transcribe)),
+  ),
   "generation.fail": v.strictObject({
     projectId: id,
     generationId: id,

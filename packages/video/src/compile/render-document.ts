@@ -6,7 +6,8 @@ import {
   sliceEnvelopeToWindow,
   toVolumeAutomationPayload,
   type AudioMixClip,
-} from './audio-plan-stub.js';
+  type VolumePoint,
+} from './audio-plan.js';
 import { escapeHtmlAttr, escapeSingleQuotedAttr, round6 } from './brand.js';
 import type { CompileMode, CompileTarget, MediaUse, VendorAssetName } from './compile.js';
 import { buildCompositionCspMetaTag } from './csp.js';
@@ -42,9 +43,23 @@ export function renderMediaClipElement(params: {
   fps: Fps;
   mode: CompileMode;
   resolveMedia: (source: NonNullable<MediaClip['src']>, use: MediaUse) => string;
+  fullEnvelope?: readonly VolumePoint[];
 }): { html: string; audioClip?: AudioMixClip } {
-  const { clip, mediaEntry, track, trackIndex, startF, durF, headTrimF, startSec, durSec, fps, mode, resolveMedia } =
-    params;
+  const {
+    clip,
+    mediaEntry,
+    track,
+    trackIndex,
+    startF,
+    durF,
+    headTrimF,
+    startSec,
+    durSec,
+    fps,
+    mode,
+    resolveMedia,
+    fullEnvelope,
+  } = params;
   const src = clip.src!;
 
   if (clip.mediaKind === 'image') {
@@ -69,7 +84,8 @@ export function renderMediaClipElement(params: {
     let audioClip: AudioMixClip | undefined;
 
     if (audible) {
-      const env = sliceEnvelopeToWindow(buildFullClipEnvelope(clip, track, fps), headTrimMs, winDurMs);
+      const baseEnv = fullEnvelope ?? buildFullClipEnvelope(clip, track, fps);
+      const env = sliceEnvelopeToWindow(baseEnv, headTrimMs, winDurMs);
       audioClip = {
         id: clip.id,
         hash: src.hash,
@@ -91,7 +107,8 @@ export function renderMediaClipElement(params: {
   }
 
   const srcUrl = resolveMedia(src, 'media');
-  const env = sliceEnvelopeToWindow(buildFullClipEnvelope(clip, track, fps), headTrimMs, winDurMs);
+  const baseEnv = fullEnvelope ?? buildFullClipEnvelope(clip, track, fps);
+  const env = sliceEnvelopeToWindow(baseEnv, headTrimMs, winDurMs);
   const automationAttr = ` data-automation='${escapeSingleQuotedAttr(JSON.stringify(toVolumeAutomationPayload(env)))}'`;
   return {
     html: `    <audio id="c_${clip.id}" data-start="${startSec}" data-duration="${durSec}" data-track-index="${trackIndex}" data-media-start="${mediaStartSec}"${rateAttr} data-volume="1"${automationAttr} src="${escapeHtmlAttr(srcUrl)}"></audio>`,
@@ -114,6 +131,7 @@ export function assembleCompositionDocument(params: {
   durationSec: number;
   target: CompileTarget;
   brandCss: string;
+  captionCss?: string;
   scopedStyles: readonly string[];
   bodyElements: readonly string[];
   variablesByComp: Record<string, Record<string, ParamValue>>;
@@ -127,6 +145,7 @@ export function assembleCompositionDocument(params: {
     durationSec,
     target,
     brandCss,
+    captionCss,
     scopedStyles,
     bodyElements,
     variablesByComp,
@@ -143,6 +162,9 @@ export function assembleCompositionDocument(params: {
   const styleTags = [`  <style id="exec-base-styles">\n${buildBaseCss(width, height, target)}\n  </style>`];
   if (brandCss) {
     styleTags.push(`  <style id="exec-brand-styles">\n${brandCss}\n  </style>`);
+  }
+  if (captionCss) {
+    styleTags.push(`  <style id="exec-caption-styles">\n${captionCss}\n  </style>`);
   }
   for (let i = 0; i < scopedStyles.length; i++) {
     styleTags.push(`  <style data-motion-style="${i}">\n    ${scopedStyles[i]!.replace(/<\/style/gi, '<\\/style')}\n  </style>`);

@@ -17,7 +17,10 @@ export { buildPlacedClip, failOp, OpFailure, requireTrack };
 
 const PATCH_KEYS = new Set([
   "gain", "fadeInF", "fadeOutF", "speed", "fit", "muteSource", "name", "transition", "stillMotion", "params",
+  "style", "position", "scale", "colorToken", "words",
 ]);
+const CAPTION_STYLES = new Set(["pop", "karaoke", "lines", "minimal"]);
+const CAPTION_POSITIONS = new Set(["top", "center", "bottom"]);
 
 function requireClip(clips: Clip[], tracks: Track[], id: string): { clip: Clip; track: Track } {
   const clip = clips.find((c) => c.id === id);
@@ -157,6 +160,45 @@ export function applyClipOp(
       if (patch.params !== undefined) {
         if (clip.type !== "motion") failOp("invalid_op", "Only motion clips accept params.");
         clip.params = { ...clip.params, ...patch.params };
+      }
+      const captionKeys = ["style", "position", "scale", "colorToken", "words"] as const;
+      if (captionKeys.some((k) => patch[k] !== undefined)) {
+        if (clip.type !== "caption") failOp("invalid_op", "Caption properties apply only to caption clips.");
+        if (patch.style !== undefined) {
+          if (!CAPTION_STYLES.has(patch.style)) failOp("invalid_op", "Invalid caption style.");
+          clip.style = patch.style;
+        }
+        if (patch.position !== undefined) {
+          if (!CAPTION_POSITIONS.has(patch.position)) failOp("invalid_op", "Invalid caption position.");
+          clip.position = patch.position;
+        }
+        if (patch.scale !== undefined) clip.scale = patch.scale;
+        if (patch.colorToken !== undefined) {
+          if (typeof patch.colorToken !== "string" || !patch.colorToken.trim() || patch.colorToken.length > 64) {
+            failOp("invalid_op", "Invalid caption color token.");
+          }
+          clip.colorToken = patch.colorToken;
+        }
+        if (patch.words !== undefined) {
+          if (
+            !Array.isArray(patch.words) ||
+            patch.words.some(
+              (w) =>
+                !w ||
+                typeof w !== "object" ||
+                typeof w.ms !== "number" ||
+                !Number.isFinite(w.ms) ||
+                w.ms < 0 ||
+                typeof w.dur !== "number" ||
+                !Number.isFinite(w.dur) ||
+                w.dur < 1 ||
+                typeof w.text !== "string",
+            )
+          ) {
+            failOp("invalid_op", "Invalid caption words array.");
+          }
+          clip.words = patch.words.map((w) => ({ ms: Math.round(w.ms), dur: Math.max(1, Math.round(w.dur)), text: w.text }));
+        }
       }
       const mediaKeys = ["gain", "fadeInF", "fadeOutF", "speed", "fit", "muteSource", "transition", "stillMotion"] as const;
       if (mediaKeys.some((k) => patch[k] !== undefined)) {

@@ -183,7 +183,7 @@ export function CanvasView(props: CanvasViewProps) {
     <CanvasPostChromeOverlays projectId={props.tab.projectId} view={view} refusal={refusal}
       opening={view.state === 'ready' && !input} failure={failure} retry={retry} onClose={() => props.onClose(props.tab.id)}
       bottomInset={props.bottomInset} containerHeight={pane.current?.clientHeight} surfaceVisible={props.isVisible !== false}
-      dockMounted={dockMounted} timelineDock={timelineDock} timelineBridge={timelineBridge}
+      dockMounted={dockMounted} timelineDock={timelineDock} timelineBridge={timelineBridge} onFocusPrompt={props.onFocusPrompt}
       dragOver={dragOver && editable()} performanceQa={performanceQa} qaWidth={qaWidth} onQaWidth={setQaWidth} />
   </section>;
 }

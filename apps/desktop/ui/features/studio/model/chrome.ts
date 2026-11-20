@@ -12,6 +12,7 @@ import type { StudioProjectView } from "./project-view.js";
 export type { CanvasPreset } from "@exec-studio/core/exec-frame-presets";
 export type CanvasPromptIntent =
   | { kind: "selection" }
+  | { kind: "timeline_audio" }
   | { kind: "generate_here"; at: { x: number; y: number } }
   | { kind: "generate_into"; nodeId: string }
   | { kind: "new_version"; nodeId: string };

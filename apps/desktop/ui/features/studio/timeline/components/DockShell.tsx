@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Editor } from '@exec-studio/core/editor';
 import type { ProjectDoc } from '@exec-studio/sync';
-import type { Clip } from 'exec-video/model';
+import type { Clip, Track } from 'exec-video/model';
 import { on } from '../../../../platform/tauri/events.js';
+import { studioMediaTranscribe } from '../../../../platform/tauri/studio/generation.js';
+import { requestTimelineAudioTarget } from '../../composer/model/audio-target.js';
 import { buildAddNodesToTimelineOps, collectProjectAssets, type TimelineAssetItem } from '../model/add-to-timeline.js';
 import { DEFAULT_VIEWPORT_WIDTH_PX, RESIZE_HANDLE_HEIGHT } from '../model/layout.js';
 import type { SnapGuideLine } from '../model/snap.js';
@@ -18,25 +20,24 @@ import { useTimeline } from '../runtime/useTimeline.js';
 import { useTimelineDropTarget, type ExternalTimelineHover } from '../runtime/useTimelineDropTarget.js';
 import { useTimelineEdit } from '../runtime/useTimelineEdit.js';
 import { useTimelineKeys } from '../runtime/useTimelineKeys.js';
+import { ClipContextMenu } from './ClipContextMenu.js';
 import { TimelineBody } from './TimelineBody.js';
+import type { TrackAudioAction } from './TrackHeader.js';
 import { TrackList } from './TrackList.js';
 import { TransportBar } from './TransportBar.js';
 
+export interface TimelineImportTarget { readonly trackId?: string | undefined; readonly startFrame?: number | undefined }
+
 export interface DockShellProps {
-  readonly projectId: string;
-  readonly clientId: string;
-  readonly project: ProjectDoc;
-  readonly editor?: Editor | null | undefined;
-  readonly height: number;
-  readonly mode?: TimelineUiMode | undefined;
-  readonly containerHeight?: number | undefined;
-  readonly surfaceVisible?: boolean | undefined;
-  readonly popoutContext?: PlayerPopoutContext | undefined;
-  readonly externalHover?: ExternalTimelineHover | null | undefined;
-  readonly initialSelection?: ReadonlySet<string> | undefined;
-  readonly initialSnapGuide?: SnapGuideLine | null | undefined;
+  readonly projectId: string; readonly clientId: string; readonly project: ProjectDoc;
+  readonly editor?: Editor | null | undefined; readonly height: number; readonly mode?: TimelineUiMode | undefined;
+  readonly containerHeight?: number | undefined; readonly surfaceVisible?: boolean | undefined;
+  readonly popoutContext?: PlayerPopoutContext | undefined; readonly externalHover?: ExternalTimelineHover | null | undefined;
+  readonly initialSelection?: ReadonlySet<string> | undefined; readonly initialSnapGuide?: SnapGuideLine | null | undefined;
   readonly onModeChange?: ((nextMode: TimelineUiMode) => void) | undefined;
   readonly onRevealNode?: ((nodeId: string) => void) | undefined;
+  readonly onImportMedia?: ((target?: TimelineImportTarget) => void) | undefined;
+  readonly onFocusPrompt?: (() => void) | undefined;
   readonly onHeightChange: (nextHeight: number, containerHeight?: number) => void;
   readonly onClose: () => void;
 }
@@ -45,7 +46,7 @@ export default function DockShell(props: DockShellProps) {
   const {
     projectId, clientId, project, editor = null, height, mode: controlledMode,
     containerHeight, surfaceVisible = true, popoutContext, externalHover = null,
-    initialSelection, initialSnapGuide, onModeChange, onRevealNode, onHeightChange, onClose,
+    initialSelection, initialSnapGuide, onModeChange, onRevealNode, onImportMedia, onFocusPrompt, onHeightChange, onClose,
   } = props;
   const dockRef = useRef<HTMLElement | null>(null);
   const cleanupResizeRef = useRef<(() => void) | null>(null);
@@ -62,6 +63,7 @@ export default function DockShell(props: DockShellProps) {
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => initialSelection ?? new Set());
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [derivedRevision, setDerivedRevision] = useState(0);
+  const [clipMenu, setClipMenu] = useState<{ clip: Clip; x: number; y: number } | null>(null);
 
   const effectiveMode: TimelineUiMode = controlledMode ?? localMode;
   const setMode = useCallback((next: TimelineUiMode) => {
@@ -109,6 +111,23 @@ export default function DockShell(props: DockShellProps) {
     setSelection(new Set([ordered[curIdx < 0 ? 0 : Math.max(0, Math.min(ordered.length - 1, curIdx + dir))]!.id]));
   }, [timeline.clips, selection]);
 
+  const handleTrackAudioAction = useCallback((track: Track, action: TrackAudioAction) => {
+    if (action === 'import') { onImportMedia?.({ trackId: track.id, startFrame: playhead.frame }); return; }
+    if (effectiveMode === 'expanded') setMode('dock');
+    requestTimelineAudioTarget({ projectId, kind: action, trackId: track.id, trackName: track.name, startFrame: playhead.frame });
+    onFocusPrompt?.();
+  }, [effectiveMode, onFocusPrompt, onImportMedia, playhead.frame, projectId, setMode]);
+
+  const handleEmptyAudio = useCallback((kind: 'music' | 'voice') => {
+    if (effectiveMode === 'expanded') setMode('dock');
+    requestTimelineAudioTarget({ projectId, kind, startFrame: playhead.frame });
+    onFocusPrompt?.();
+  }, [effectiveMode, onFocusPrompt, playhead.frame, projectId, setMode]);
+
+  const handleTranscribeClip = useCallback((clip: Clip) => {
+    void studioMediaTranscribe({ project_id: projectId, client_id: clientId, request: { kind: 'transcribe', clip: clip.id, to_captions: true } }).catch(() => {});
+  }, [clientId, projectId]);
+
   useTimelineKeys({
     containerRef: dockRef, enabled: surfaceVisible, onTogglePlay: playhead.togglePlay, onStepFrames: playhead.stepFrames, onShuttle: playhead.shuttle,
     onSplit: () => { void edit.splitAtPlayhead(); }, onDelete: (r) => { void edit.deleteSelected(r); setSelection(new Set()); },
@@ -126,6 +145,7 @@ export default function DockShell(props: DockShellProps) {
     const startY = event.clientY;
     cleanupResizeRef.current = attachOwnerPointerDrag(event.currentTarget.ownerDocument, { onMove: (ev) => onHeightChange(clampedHeight + (startY - ev.clientY), containerHeight), onEnd: () => { cleanupResizeRef.current = null; } });
   };
+  const menuTrackLocked = clipMenu ? Boolean(timeline.tracks.find((t) => t.id === clipMenu.clip.track)?.locked) : false;
 
   return (
     <section ref={dockRef} tabIndex={0} data-testid="timeline-dock" data-timeline-focus-root="true" data-timeline-mode={effectiveMode} aria-label="Video timeline"
@@ -151,12 +171,20 @@ export default function DockShell(props: DockShellProps) {
             selection={selection} selectedTrackId={selectedTrackId} dragPreview={edit.dragPreview} snapGuide={edit.snapGuide ?? initialSnapGuide ?? null} insertionLine={drop.insertionLine}
             playheadRef={playhead.playheadRef} onBindScroller={drop.bindScroller} onScrollChange={(nextX) => { setScrollX(nextX); rememberTimelineState(projectId, { scrollX: nextX }); }}
             onViewportMeasure={setViewportWidthPx} onZoomStep={handleZoomStep} onSeek={playhead.seek} onScrubChange={playhead.setScrubbing}
-            onSelectClip={handleSelectClip} onSelectTrack={(id) => { setSelection(new Set()); setSelectedTrackId(id); }} onClearSelection={() => { setSelection(new Set()); setSelectedTrackId(null); }}
+            onSelectClip={handleSelectClip} onSelectTrack={(id) => { setSelection(new Set()); setSelectedTrackId(id); }} onClearSelection={() => { setSelection(new Set()); setSelectedTrackId(null); setClipMenu(null); }}
             onMoveStart={edit.startClipMoveDrag} onTrimStart={edit.startClipTrimDrag} onAddTransition={(id) => { void edit.addTransition(id); }}
-            onToggleMute={(t) => { void edit.toggleTrackMute(t); }} onToggleLock={(t) => { void edit.toggleTrackLock(t); }} onGainCommit={(id, db) => { void edit.setTrackGain(id, db); }}
+            onToggleMute={(t) => { void edit.toggleTrackMute(t); }} onToggleLock={(t) => { void edit.toggleTrackLock(t); }} onToggleDuck={(t) => { void edit.toggleTrackDuck(t); }}
+            onGainCommit={(id, db) => { void edit.setTrackGain(id, db); }} onTrackAudioAction={handleTrackAudioAction}
+            onClipContextMenu={(clip, x, y) => setClipMenu({ clip, x, y })} onAddEmptyMedia={() => onImportMedia?.()} onGenerateEmptyAudio={handleEmptyAudio}
             onDragOver={drop.handleDragOver} onDragLeave={drop.handleDragLeave} onDrop={drop.handleDrop} />
         }
       />
+      {clipMenu && (
+        <ClipContextMenu clip={clipMenu.clip} x={clipMenu.x} y={clipMenu.y} locked={menuTrackLocked}
+          onCaptions={handleTranscribeClip} onSplit={() => { void edit.splitAtPlayhead(); }}
+          onDuplicate={() => { void edit.duplicateSelected(); }} onDelete={() => { void edit.deleteSelected(ripple); setSelection(new Set()); }}
+          onRevealNode={onRevealNode} onClose={() => setClipMenu(null)} />
+      )}
     </section>
   );
 }

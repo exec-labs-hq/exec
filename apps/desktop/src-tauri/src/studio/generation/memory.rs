@@ -59,6 +59,17 @@ pub(crate) fn reservation_units_for_kind(
                 .filter(|units| *units <= BUDGET_UNITS)
                 .ok_or_else(errors::too_large)
         }
+        JobKind::Transcribe => {
+            if count != 0 || refs != 0 {
+                return Err(errors::invalid());
+            }
+            let bytes = 25 * MIB + 8 * MIB;
+            let units = bytes.div_ceil(UNIT_BYTES);
+            u32::try_from(units)
+                .ok()
+                .filter(|units| *units <= BUDGET_UNITS)
+                .ok_or_else(errors::too_large)
+        }
     }
 }
 

@@ -6,6 +6,8 @@ import {
   completeGeneration,
   failGeneration,
 } from "./generation";
+import { completeTranscribeGeneration } from "./generation-transcribe";
+import type { TranscribeCompletePayload } from "../generation-schema";
 import { beginRetry, retrySource } from "./generation-retry";
 import {
   generationSettings,
@@ -64,6 +66,14 @@ export function dispatchGeneration(
     );
   }
   if (op === "generation.complete") {
+    if (args.transcribe !== undefined) {
+      return completeTranscribeGeneration(
+        session,
+        args.generationId as string,
+        args.transcribe as TranscribeCompletePayload,
+        args.costUsd as string | undefined,
+      );
+    }
     const outputs = args.outputs as Parameters<typeof completeGeneration>[2];
     const done = completeGeneration(
       session,

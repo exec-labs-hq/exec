@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Timeline } from 'exec-video/model';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
 import type { TimelineAssetItem } from '../model/asset-items.js';
+import { CaptionInspector } from './CaptionInspector.js';
 import { ClipInspector } from './ClipInspector.js';
 import { ProjectInspector } from './ProjectInspector.js';
 import { TrackInspector } from './TrackInspector.js';
@@ -77,6 +78,8 @@ export function TimelineInspectorPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {activeView === 'project' ? (
           <ProjectInspector projectId={projectId} settings={timeline.settings} onDispatchOps={onDispatchOps} />
+        ) : selectedClip?.type === 'caption' ? (
+          <CaptionInspector clip={selectedClip} onDispatchOps={onDispatchOps} />
         ) : selectedClip ? (
           <ClipInspector
             projectId={projectId}

@@ -2,9 +2,10 @@ import { validate, type ValidateOptions, type Violation, type ViolationCode } fr
 import type { TimelinePlan } from '../model/plan.js';
 import { framesToMs, framesToSec, timelineDurationFrames } from '../model/time.js';
 import type { Clip, MediaClip, ParamValue, SourceRef, Track } from '../model/types.js';
-import type { AudioMixClip, AudioMixPlan } from './audio-plan-stub.js';
+import type { DuckingOptions, PeaksLookup } from './audio-ducking.js';
+import { buildAudioMixPlan, type AudioMixClip, type AudioMixPlan } from './audio-plan.js';
 import { buildBrandStyles } from './brand.js';
-import { renderCaptionStub } from './caption-stub.js';
+import { buildCaptionStylesCss, renderCaptionClip } from './caption.js';
 import { assembleCompositionDocument, renderMediaClipElement } from './render-document.js';
 import { renderMotionClip } from './scoping.js';
 import { buildStillMotionTween, buildTransitionTweens } from './transitions.js';
@@ -27,6 +28,8 @@ export interface CompileOptions {
   range?: CompileRange;
   motionFragments?: Readonly<Record<string, string>>;
   blobBytes?: ValidateOptions['blobBytes'];
+  ducking?: boolean | DuckingOptions;
+  peaksByHash?: PeaksLookup;
 }
 
 export interface CompileResult {
@@ -119,6 +122,14 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
 
   const brandOut = buildBrandStyles(plan.brand, options.resolveMedia);
   for (const fontRef of brandOut.fontRefs) recordMedia(fontRef);
+  const sortedBrandFonts = [...plan.brand.fonts].sort((a, b) =>
+    a.family < b.family ? -1 : a.family > b.family ? 1 : 0,
+  );
+  const defaultBrandFontFamily = sortedBrandFonts[0]?.family;
+  const fullMix =
+    target === 'capture'
+      ? undefined
+      : buildAudioMixPlan(plan, { ducking: options.ducking, peaksByHash: options.peaksByHash });
 
   const windows: ClipWindow[] = [];
   for (const clip of clips) {
@@ -144,6 +155,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
   const audioClips: AudioMixClip[] = [];
   const variablesByComp: Record<string, Record<string, ParamValue>> = {};
   const prevVisualOnTrack = new Map<number, MediaClip>();
+  let hasCaptionClips = false;
 
   for (const win of windows) {
     const { clip, trackIndex, startF, durF, headTrimF, tailTrimF } = win;
@@ -169,6 +181,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
         fps,
         mode: options.mode,
         resolveMedia: options.resolveMedia,
+        fullEnvelope: fullMix?.envelopeByClipId.get(clip.id),
       });
       bodyElements.push(rendered.html);
       if (rendered.audioClip) audioClips.push(rendered.audioClip);
@@ -209,9 +222,19 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
         variablesByComp[rendered.compId] = rendered.variables;
       }
     } else {
-      bodyElements.push(
-        renderCaptionStub(clip, startSec, durSec, trackIndex, framesToMs(headTrimF, fps), framesToMs(durF, fps)),
-      );
+      hasCaptionClips = true;
+      const renderedCaption = renderCaptionClip({
+        clip,
+        startSec,
+        durSec,
+        trackIndex,
+        headTrimMs: framesToMs(headTrimF, fps),
+        windowDurMs: framesToMs(durF, fps),
+        brandFontFamily: defaultBrandFontFamily,
+        isVertical: height > width,
+      });
+      bodyElements.push(renderedCaption.html);
+      mainTweens.push(...renderedCaption.tweens);
     }
   }
 
@@ -221,6 +244,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
     durationSec,
     target,
     brandCss: brandOut.css,
+    captionCss: hasCaptionClips ? buildCaptionStylesCss() : undefined,
     scopedStyles,
     bodyElements,
     variablesByComp,

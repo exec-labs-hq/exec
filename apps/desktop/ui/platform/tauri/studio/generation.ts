@@ -19,19 +19,24 @@ export interface StudioImageRequest {
 export interface StudioGenerationStart {
   generationId: string;
   placeholders: string[];
+  clip?: string;
 }
 
 const UNAVAILABLE = 'Canvases are unavailable in the browser preview.';
 
 function parseStart(value: unknown): StudioGenerationStart {
-  const record = value as { generationId?: unknown; placeholders?: unknown } | null;
+  const record = value as { generationId?: unknown; placeholders?: unknown; clip?: unknown } | null;
   const ids = record?.placeholders;
   if (
     typeof record?.generationId !== 'string' || !record.generationId ||
     !Array.isArray(ids) || ids.length < 1 || ids.length > 4 ||
     ids.some(id => typeof id !== 'string' || !id)
   ) throw new Error('The image request could not start.');
-  return { generationId: record.generationId, placeholders: ids as string[] };
+  return {
+    generationId: record.generationId,
+    placeholders: ids as string[],
+    ...(typeof record.clip === 'string' && record.clip.length > 0 ? { clip: record.clip } : {}),
+  };
 }
 
 /** Exactly one of a new `request` or `retry_of`, a failed generation id (contracts 13.9). */
@@ -97,4 +102,32 @@ export async function studioGenerationChips(args: {
 }): Promise<void> {
   if (isBrowserPreview) throw new Error(UNAVAILABLE);
   await invokeFinite<unknown>('studio_generation_chips', args);
+}
+
+export interface StudioTranscribeRequest {
+  kind: 'transcribe';
+  node?: string;
+  clip?: string;
+  model?: string;
+  language?: string;
+  to_captions?: boolean;
+}
+
+export async function studioMediaTranscribe(args: {
+  project_id: string;
+  client_id: string;
+  request: StudioTranscribeRequest;
+}): Promise<{ generationId: string }> {
+  if (isBrowserPreview) throw new Error(UNAVAILABLE);
+  const { node, clip } = args.request;
+  if (Boolean(node) === Boolean(clip)) {
+    throw new Error('Choose either a canvas layer or a timeline clip to transcribe.');
+  }
+  const reply = (await invokeFinite<unknown>('studio_media_transcribe', args)) as {
+    generationId?: unknown;
+  } | null;
+  if (typeof reply?.generationId !== 'string' || !reply.generationId) {
+    throw new Error('The transcription request could not start.');
+  }
+  return { generationId: reply.generationId };
 }

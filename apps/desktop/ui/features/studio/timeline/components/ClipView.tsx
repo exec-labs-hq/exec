@@ -24,6 +24,7 @@ export interface ClipViewProps {
   readonly onSelect: (clipId: string, additive: boolean) => void;
   readonly onMoveStart?: (clip: Clip, event: ReactPointerEvent<HTMLElement>) => void;
   readonly onTrimStart?: (clip: Clip, edge: 'start' | 'end', event: ReactPointerEvent<HTMLElement>) => void;
+  readonly onContextMenu?: ((clip: Clip, x: number, y: number) => void) | undefined;
 }
 
 export function defaultClipLabel(clip: Clip): string {
@@ -54,6 +55,7 @@ export function ClipView({
   onSelect,
   onMoveStart,
   onTrimStart,
+  onContextMenu,
 }: ClipViewProps) {
   const left = frameToPx(displayStart, pxPerFrame);
   const width = Math.max(MIN_CLIP_WIDTH_PX, frameToPx(displayDur, pxPerFrame));
@@ -103,6 +105,12 @@ export function ClipView({
       aria-label={`${label}, ${durSeconds} seconds, starts at ${startLabel}${statusSuffix}`}
       aria-pressed={selected}
       onClick={handleClick}
+      onContextMenu={(ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        onSelect(clip.id, false);
+        onContextMenu?.(clip, ev.clientX, ev.clientY);
+      }}
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
       style={{ left: `${left}px`, width: `${width}px` }}

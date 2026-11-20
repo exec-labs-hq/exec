@@ -15,6 +15,7 @@ import { studioMediaDeriveStatus, studioMediaLease } from '../../../../platform/
 import { studioTimelineEdit, type StudioTimelineEditResult, type TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
 import { snapshotMediaRecord } from '../../model/media-policy.js';
 import { selectTimelineSnapshot } from '../model/timeline-selectors.js';
+import { sharedPeaksCache } from './sprite-cache.js';
 import { resolveTimelineMedia } from './usePlayerHandle.js';
 
 const RECOMPILE_DEBOUNCE_MS = 150;
@@ -61,6 +62,7 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
   const [proxyReady, setProxyReady] = useState<ReadonlySet<string>>(() => new Set());
   const [leases, setLeases] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [mediaRev, setMediaRev] = useState(0);
+  const [peaksRev, setPeaksRev] = useState(0);
 
   useEffect(() => {
     const onUpdate = () => {
@@ -80,9 +82,14 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
     let alive = true;
     const neededAv = new Set<string>();
     const neededProxy: string[] = [];
+    const voiceTracks = new Set(timeline.tracks.filter((t) => t.kind === 'voice').map((t) => t.id));
+    const hasDuck = timeline.tracks.some((t) => Boolean(t.duck));
     for (const clip of timeline.clips) {
       if (clip.type !== 'media' || !clip.src) continue;
       if (AV_EXTENSIONS.has(clip.src.ext.toLowerCase()) && !leases.has(clip.src.hash)) neededAv.add(clip.src.hash);
+      if (hasDuck && voiceTracks.has(clip.track) && !sharedPeaksCache.get(`${projectId}:${clip.src.hash}`)) {
+        void sharedPeaksCache.load(projectId, clip.src.hash).then((p) => { if (alive && p) setPeaksRev((v) => v + 1); });
+      }
       const w = clip.src.w ?? 0;
       const h = clip.src.h ?? 0;
       if (clip.mediaKind === 'video' && (Math.max(w, h) > 1920 || Math.min(w, h) > 1080)) neededProxy.push(clip.src.hash);
@@ -105,7 +112,7 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
       }).then((stop) => (alive ? (stopDerived = stop) : stop()), () => {});
     }
     return () => { alive = false; stopDerived?.(); };
-  }, [projectId, timeline.clips, leases]);
+  }, [projectId, timeline.clips, timeline.tracks, leases]);
 
   const mediaSnapshot = useMemo(() => {
     void mediaRev;
@@ -120,12 +127,19 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
   const durationF = useMemo(() => timelineDurationFrames(timeline.clips), [timeline.clips]);
 
   const runCompile = useCallback((): { result: CompileResult | null; error: string | null } => {
+    void peaksRev;
     if (plan.clips.length === 0) return { result: null, error: null };
     const origin = typeof window !== 'undefined' && window.location.origin !== 'null' ? window.location.origin : '';
+    const peaksByHash = new Map<string, Uint8Array>();
+    for (const hash of Object.keys(plan.media)) {
+      const cached = sharedPeaksCache.get(`${projectId}:${hash}`);
+      if (cached) peaksByHash.set(hash, cached);
+    }
     try {
       const result = compile(plan, {
         mode: 'preview',
         target: 'player',
+        peaksByHash,
         resolveMedia: (source, requestedUse) =>
           resolveTimelineMedia({ projectId, source, requestedUse, mode: 'preview', mediaEntry: plan.media[source.hash], leaseTokens: leases }),
         resolveVendor: (name) =>
@@ -135,7 +149,7 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
     } catch (err) {
       return { result: null, error: err instanceof Error ? err.message : 'Preview could not be prepared.' };
     }
-  }, [plan, projectId, leases]);
+  }, [plan, projectId, leases, peaksRev]);
 
   const [compileState, setCompileState] = useState(() => runCompile());
   const firstRender = useRef(true);

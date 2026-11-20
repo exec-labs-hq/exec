@@ -98,7 +98,9 @@ enum CLI {
                 result = try Derive.run(try RequestParser.decodeDerive(data))
             case .frame:
                 result = try DerivePoster.runFrame(try RequestParser.decodeFrame(data))
-            case .audioExtract, .capture, .check, .export, .bounce:
+            case .audioExtract:
+                result = try AudioExtract.run(try RequestParser.decodeAudioExtract(data))
+            case .capture, .check, .export, .bounce:
                 throw HelperError(code: .invalidRequest, message: "Mode '\(mode.rawValue)' is not implemented yet.")
             }
             try Outcome.writeSuccess(result, to: cli.resultPath)

@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-pub const CANVAS_TOOLS: [&str; 29] = [
+pub const CANVAS_TOOLS: [&str; 30] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -33,6 +33,7 @@ pub const CANVAS_TOOLS: [&str; 29] = [
     "canvas_timeline_read",
     "canvas_timeline_edit",
     "canvas_generate_audio",
+    "canvas_media_transcribe",
 ];
 
 #[derive(Default)]
@@ -107,7 +108,7 @@ mod tests {
         use crate::external::ExternalPolicy;
         use crate::tool::{Effect, ToolClass, ToolDescriptor};
 
-        assert_eq!(CANVAS_TOOLS.len(), 29);
+        assert_eq!(CANVAS_TOOLS.len(), 30);
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_read"));
         assert!(CANVAS_TOOLS.contains(&"canvas_timeline_edit"));
         assert!(!CANVAS_TOOLS.contains(&"timeline_verify"));

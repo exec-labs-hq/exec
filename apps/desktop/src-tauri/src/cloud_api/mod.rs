@@ -115,3 +115,18 @@ where
     )
     .await
 }
+
+pub(crate) async fn send_scoped_transcribe_part<G, GFut, L>(
+    app: &AppHandle,
+    expected_transition_epoch: u64,
+    gate: G,
+    local: L,
+    request: exec_domain::cloud_api::TranscribePartRequest<'_>,
+) -> Result<exec_domain::cloud_api::TranscribePartResponse, crate::reliability::ServiceError>
+where
+    G: FnOnce() -> GFut + Send,
+    GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
+    L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
+{
+    scoped::send_fenced_transcribe_part(app, expected_transition_epoch, gate, local, request).await
+}

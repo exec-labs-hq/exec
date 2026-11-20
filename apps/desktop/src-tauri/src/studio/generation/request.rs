@@ -3,11 +3,14 @@
 
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
-use serde_json::{json, Map, Number, Value};
+use serde_json::{Map, Number, Value};
 
-use super::catalog::Resolved;
 use super::job::JobKind;
 use crate::studio::{host::errors, validation};
+
+#[path = "request_host.rs"]
+mod request_host;
+pub(in crate::studio) use request_host::{begin_args, host_request};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +51,10 @@ pub(in crate::studio) struct Wire {
     group: Option<String>,
     at: Option<Point>,
     place: Option<Place>,
+    pub(in crate::studio) node: Option<String>,
+    pub(in crate::studio) clip: Option<String>,
+    pub(in crate::studio) language: Option<String>,
+    pub(in crate::studio) to_captions: Option<bool>,
 }
 
 impl Wire {
@@ -56,10 +63,10 @@ impl Wire {
     }
 
     pub(in crate::studio) fn job_kind(&self) -> JobKind {
-        if self.media_kind() == "image" {
-            JobKind::Image
-        } else {
-            JobKind::Audio
+        match self.media_kind() {
+            "image" => JobKind::Image,
+            "transcribe" => JobKind::Transcribe,
+            _ => JobKind::Audio,
         }
     }
 }
@@ -136,6 +143,29 @@ pub(in crate::studio) fn parse(request: &Value) -> Result<(Wire, u8), ServiceErr
         }
     }
     match kind.as_str() {
+        "transcribe" => {
+            if (wire.node.is_some() == wire.clip.is_some())
+                || !wire.prompt.is_empty()
+                || wire.text.is_some()
+                || wire.count.is_some()
+                || wire.target.is_some()
+                || wire.near.is_some()
+                || wire.group.is_some()
+                || wire.at.is_some()
+                || wire.place.is_some()
+                || wire.refs.as_ref().is_some_and(|r| !r.is_empty())
+                || wire
+                    .language
+                    .as_deref()
+                    .is_some_and(|l| l.trim().is_empty() || l.len() > 32)
+            {
+                return Err(errors::invalid());
+            }
+            for id in [&wire.node, &wire.clip].into_iter().flatten() {
+                validation::id(id)?;
+            }
+            return Ok((wire, 0));
+        }
         "image" => {
             if wire.prompt.trim().is_empty()
                 || wire.prompt.chars().count() > 4000
@@ -176,6 +206,17 @@ pub(in crate::studio) fn parse(request: &Value) -> Result<(Wire, u8), ServiceErr
         }
         _ => return Err(errors::invalid()),
     }
+    if [
+        wire.node.is_some(),
+        wire.clip.is_some(),
+        wire.language.is_some(),
+        wire.to_captions.is_some(),
+    ]
+    .into_iter()
+    .any(|present| present)
+    {
+        return Err(errors::invalid());
+    }
     for id in wire.refs.iter().flatten().chain(
         [&wire.target, &wire.near, &wire.group]
             .into_iter()
@@ -204,57 +245,4 @@ pub(in crate::studio) fn retry_error(error: ServiceError) -> ServiceError {
         return ServiceError::new("conflict", "This image was already retried.", false);
     }
     error
-}
-
-pub(in crate::studio) fn host_request(
-    request: &Value,
-    parsed: &Parsed,
-    resolved: &Resolved,
-) -> Value {
-    let refs = parsed.wire.refs.clone().unwrap_or_default();
-    let mode = parsed.wire.mode.clone().unwrap_or_else(|| "create".into());
-    let mut host = json!({
-        "count": parsed.count,
-        "model": resolved.model,
-        "params": resolved.params,
-        "refs": refs,
-        "mode": mode,
-    });
-    if let Some(kind) = &parsed.wire.kind {
-        host["kind"] = json!(kind);
-    }
-    if !parsed.wire.prompt.is_empty() {
-        host["prompt"] = json!(parsed.wire.prompt);
-    }
-    if let Some(text) = &parsed.wire.text {
-        host["text"] = json!(text);
-    }
-    for key in ["target", "near", "group", "at", "place"] {
-        if let Some(value) = request.get(key) {
-            host[key] = value.clone();
-        }
-    }
-    host
-}
-
-pub(in crate::studio) fn begin_args(
-    id: &str,
-    retry_of: Option<&str>,
-    host_request: Option<Value>,
-    actor: String,
-    identity: &Value,
-) -> Value {
-    let mut begin = json!({"generationId":id,"actor":actor});
-    if let Some(object) = begin.as_object_mut() {
-        if let Some(failed) = retry_of {
-            object.insert("retryOf".into(), json!(failed));
-        }
-        if let Some(request) = host_request {
-            object.insert("request".into(), request);
-        }
-        if let Some(identity) = identity.as_object() {
-            object.extend(identity.clone());
-        }
-    }
-    begin
 }

@@ -57,3 +57,25 @@ SFX models are marked `experimental: true` in `canvas_models {"kind":"sfx"}`.
 ```call
 canvas_generate_audio {"canvas":"<canvas>","kind":"sfx","prompt":"Soft mechanical key press, matte plastic, close dry mic","params":{"length_s":1}}
 ```
+
+## 5. Mixing and Ducking Numbers
+
+- **Music gain:** set `gainDb: -14` dB on music tracks under spoken narration, or `0` to `-6` dB when music plays solo.
+- **Voice gain:** keep `gainDb: 0` dB on voiceover tracks so speech stays clear and consistent.
+- **Ducking under voice:** enable `duck: true` and `duckDb: -12` on the music track via `canvas_timeline_edit` (`op: "track_set"`). Exec applies a `-12` dB duck with a `150` ms attack and `400` ms release refined from speech peaks.
+- **Fades and placement:** set `fadeOutF: 30` (1 s fade out at 30 fps, scaled to project `fps`) via `canvas_timeline_edit` (`op: "set"`) when trimming music at a bar line, and pass `place: {"track":"<track>","start":0}` on `canvas_generate_audio` to drop a pending clip straight onto an audio track.
+
+```call
+canvas_timeline_edit {"canvas":"<canvas>","ops":[{"op":"track_set","id":"<music_track>","gainDb":-14,"duck":true,"duckDb":-12}]}
+```
+
+## 6. Captions (`canvas_media_transcribe`)
+
+Transcribe any voiceover clip or video clip with speech into word-timed captions (`to_captions: true` creates or reuses a `caption` track aligned to the clip). Wait with `canvas_generation_status`, then tune `style` (`pop`, `karaoke`, `lines`, `minimal`), `position` (`top`, `center`, `bottom`), or `scale`:
+
+```call
+canvas_media_transcribe {"canvas":"<canvas>","clip":"<voice_clip>","to_captions":true}
+```
+```call
+canvas_timeline_edit {"canvas":"<canvas>","ops":[{"op":"set","id":"<caption_clip>","patch":{"style":"karaoke","position":"bottom","scale":1.05}}]}
+```

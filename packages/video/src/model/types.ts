@@ -199,6 +199,11 @@ export type MediaClipPatch = Partial<
 > & {
   transition?: ClipTransition | null;
   params?: Record<string, ParamValue>;
+  style?: CaptionStyle;
+  position?: CaptionPosition;
+  scale?: number;
+  colorToken?: string;
+  words?: CaptionWord[];
 };
 
 export interface SequencePlaceFields {

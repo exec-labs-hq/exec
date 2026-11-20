@@ -104,11 +104,14 @@ export function generationStatus(session: ProjectSession, id: string) {
     elapsedS,
     items,
   };
-  if (state === "done") status.nodeIds = [...placeholders];
+  if (state === "done" && placeholders.length > 0) status.nodeIds = [...placeholders];
   if (partial) {
     status.partial = true;
     status.nodeIds = placeholders.slice(0, done);
   }
   if (state === "failed") status.error = error;
+  if (record.get("words") !== undefined) status.words = record.get("words");
+  if (typeof record.get("language") === "string") status.language = record.get("language");
+  if (typeof record.get("captionClipId") === "string") status.captionClipId = record.get("captionClipId");
   return status;
 }

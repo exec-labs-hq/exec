@@ -17,8 +17,8 @@ use super::memory::reservation_units_for_kind;
 use super::reads::{self, LiveReads};
 use super::registry::WorkHold;
 use super::request::{begin_args, host_request, retry_error};
-use super::runner::{self, Plan};
-use super::runner_audio::{self, AudioPlan};
+use super::runner;
+use super::runner_transcribe::spawn_job_for_kind;
 use crate::studio::{
     authority::Grant,
     deadline::Deadline,
@@ -163,35 +163,15 @@ pub(crate) async fn begin_and_spawn(
             }
         };
     let filled = confirm_filled(&reply).unwrap_or_default();
-    if job_kind == JobKind::Audio {
-        let req_len = requested_length_s(&parsed, &resolved);
-        let plan = AudioPlan {
-            kind: parsed.wire.media_kind().to_owned(),
-            prompt: (!parsed.wire.prompt.is_empty()).then_some(parsed.wire.prompt),
-            text: parsed.wire.text,
-            model: resolved.model,
-            params: resolved.params,
-            requested_length_s: req_len,
-            refs: held,
-        };
-        tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-            crate::studio::mcp::work::current(),
-            runner_audio::run(job, plan),
-        ));
-    } else {
-        let plan = Plan {
-            count: usize::from(count),
-            prompt: parsed.wire.prompt,
-            model: resolved.model,
-            params: resolved.params,
-            refs: held,
-        };
-        tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-            crate::studio::mcp::work::current(),
-            runner::run(job, plan),
-        ));
+    let req_len = requested_length_s(&parsed, &resolved);
+    spawn_job_for_kind(
+        job_kind, job, &reply, parsed, resolved, count, held, req_len,
+    )?;
+    let mut out = json!({"generationId":id,"placeholders":placeholders,"filled":filled});
+    if let Some(clip) = reply.get("clip").and_then(Value::as_str) {
+        out["clip"] = json!(clip);
     }
-    Ok(json!({"generationId":id,"placeholders":placeholders,"filled":filled}))
+    Ok(out)
 }
 
 /// The initial `generation.begin` call (contracts 13.7). `initial` is the caller's admission
@@ -256,6 +236,7 @@ fn confirm_for_kind(
         let valid_ref = match kind {
             JobKind::Image => manifest::image_reference(hash, ext),
             JobKind::Audio => manifest::audio_reference(hash, ext),
+            JobKind::Transcribe => false,
         };
         if !valid_ref {
             return Err(errors::unavailable());

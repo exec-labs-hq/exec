@@ -16,7 +16,7 @@ use crate::dispatch::RequestContext;
 use crate::wire::{ServerTransportFrame, WireShellEffect};
 
 pub(super) const NATIVE: &str = "test-subscriber";
-const TOOLS: [&str; 28] = [
+const TOOLS: [&str; 29] = [
     "canvas_list",
     "canvas_open",
     "canvas_read",
@@ -43,6 +43,7 @@ const TOOLS: [&str; 28] = [
     "canvas_media_frame",
     "canvas_timeline_read",
     "canvas_timeline_edit",
+    "canvas_media_transcribe",
     "browser_read",
     "canvas_apply",
 ];

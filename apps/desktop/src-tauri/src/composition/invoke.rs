@@ -132,6 +132,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::studio::commands::studio_media_default_set,
             crate::studio::commands::studio_media_import,
             crate::studio::commands::studio_media_models,
+            crate::studio::commands::studio_media_transcribe,
             crate::studio::video::commands::studio_media_derive_status,
             crate::studio::video::commands::studio_media_lease,
             crate::studio::commands::studio_project_close,

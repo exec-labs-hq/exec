@@ -12,6 +12,7 @@ function toolPhase(event: StudioRunActivityEvent): CanvasAgentPhase {
   if (
     event.tool === 'canvas_generate_image'
     || event.tool === 'canvas_generate_audio'
+    || event.tool === 'canvas_media_transcribe'
     || event.tool === 'canvas_generation_status'
   ) return 'generating';
   return event.effect === 'read' ? 'reading' : 'designing';

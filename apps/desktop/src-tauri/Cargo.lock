@@ -1284,10 +1284,12 @@ name = "exec-domain"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "chrono-tz",
  "exec-mcp-protocol",
  "getrandom 0.2.17",
+ "http-body",
  "libc",
  "portable-pty",
  "prettyplease",

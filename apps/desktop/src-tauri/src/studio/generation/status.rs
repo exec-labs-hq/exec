@@ -42,9 +42,12 @@ pub(crate) fn valid(status: &Value) -> bool {
                 .and_then(Value::as_array)
                 .is_some_and(|ids| ids.len() as u64 == done && ids.iter().all(Value::is_string))
     });
-    let valid_kind = status
-        .get("kind")
-        .is_none_or(|kind| matches!(kind.as_str(), Some("image" | "music" | "voice" | "sfx")));
+    let valid_kind = status.get("kind").is_none_or(|kind| {
+        matches!(
+            kind.as_str(),
+            Some("image" | "music" | "voice" | "sfx" | "transcribe")
+        )
+    });
     let valid_elapsed = status
         .get("elapsedS")
         .is_none_or(|elapsed| elapsed.as_u64().is_some());

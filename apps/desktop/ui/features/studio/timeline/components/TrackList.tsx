@@ -16,9 +16,11 @@ import { budgetVisibleClipsByTrack, computeVisibleTracks, type VisibleFrameRange
 import type { CanvasDrawScheduler } from '../runtime/canvas-draw-scheduler.js';
 import type { ClipDragPreview } from '../runtime/useTimelineEdit.js';
 import { DropInsertionLine } from './DropInsertionLine.js';
+import { EmptyTimelineActions } from './EmptyTimelineActions.js';
 import { Playhead } from './Playhead.js';
 import { Ruler } from './Ruler.js';
 import { SnapGuide } from './SnapGuide.js';
+import type { TrackAudioAction } from './TrackHeader.js';
 import { TrackRow } from './TrackRow.js';
 
 export interface TrackListProps {
@@ -54,7 +56,12 @@ export interface TrackListProps {
   readonly onAddTransition: (clipId: string) => void;
   readonly onToggleMute: (track: Track) => void;
   readonly onToggleLock: (track: Track) => void;
+  readonly onToggleDuck?: ((track: Track) => void) | undefined;
   readonly onGainCommit: (trackId: string, gainDb: number) => void;
+  readonly onTrackAudioAction?: ((track: Track, action: TrackAudioAction) => void) | undefined;
+  readonly onClipContextMenu?: ((clip: Clip, x: number, y: number) => void) | undefined;
+  readonly onAddEmptyMedia?: (() => void) | undefined;
+  readonly onGenerateEmptyAudio?: ((kind: 'music' | 'voice') => void) | undefined;
   readonly onDragOver?: (event: ReactDragEvent<HTMLDivElement>) => void;
   readonly onDragLeave?: (event: ReactDragEvent<HTMLDivElement>) => void;
   readonly onDrop?: (event: ReactDragEvent<HTMLDivElement>) => void;
@@ -66,7 +73,9 @@ export function TrackList({
   dragPreview, snapGuide, insertionLine = null, playheadRef, onBindScroller,
   onScrollChange, onViewportMeasure, onZoomStep, onSeek, onScrubChange,
   onSelectClip, onSelectTrack, onClearSelection, onMoveStart, onTrimStart,
-  onAddTransition, onToggleMute, onToggleLock, onGainCommit, onDragOver, onDragLeave, onDrop,
+  onAddTransition, onToggleMute, onToggleLock, onToggleDuck, onGainCommit,
+  onTrackAudioAction, onClipContextMenu, onAddEmptyMedia, onGenerateEmptyAudio,
+  onDragOver, onDragLeave, onDrop,
 }: TrackListProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [scrollY, setScrollY] = useState(0);
@@ -135,9 +144,7 @@ export function TrackList({
           onSeek={onSeek} onScrubChange={onScrubChange}
         />
         {tracks.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center px-4 py-6 type-caption text-muted-foreground">
-            No tracks yet. Add media from the canvas or drop files here to start cutting.
-          </div>
+          <EmptyTimelineActions onAddMedia={onAddEmptyMedia} onGenerateAudio={onGenerateEmptyAudio} />
         ) : (
           <div style={{ height: `${trackSlice.totalHeightPx}px` }} className="relative min-w-full shrink-0">
             {trackSlice.items.map(({ track, topPx, heightPx }) => (
@@ -153,7 +160,9 @@ export function TrackList({
                 onSelectClip={onSelectClip} onSelectTrack={onSelectTrack}
                 onMoveStart={onMoveStart} onTrimStart={onTrimStart}
                 onAddTransition={onAddTransition} onToggleMute={onToggleMute}
-                onToggleLock={onToggleLock} onGainCommit={onGainCommit}
+                onToggleLock={onToggleLock} onToggleDuck={onToggleDuck}
+                onGainCommit={onGainCommit} onTrackAudioAction={onTrackAudioAction}
+                onClipContextMenu={onClipContextMenu}
               />
             ))}
           </div>

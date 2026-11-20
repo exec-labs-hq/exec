@@ -1,5 +1,6 @@
 import type { ComponentProps, RefObject } from 'react';
 import type { Editor } from '@exec-studio/core/editor';
+import type { CanvasChromeProps } from '../model/chrome.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import type { useCanvasPerformanceProbe } from '../runtime/useCanvasPerformanceProbe.js';
 import type { useGenerationOverlay } from '../runtime/useGenerationOverlay.js';
@@ -55,6 +56,7 @@ export function CanvasPostChromeOverlays({
   dockMounted,
   timelineDock,
   timelineBridge,
+  onFocusPrompt,
   dragOver,
   performanceQa,
   qaWidth,
@@ -73,6 +75,7 @@ export function CanvasPostChromeOverlays({
   dockMounted: boolean;
   timelineDock: TimelineDockState;
   timelineBridge: ReturnType<typeof useCanvasTimelineBridge>;
+  onFocusPrompt?: CanvasChromeProps['onFocusPrompt'];
   dragOver: boolean;
   performanceQa: ReturnType<typeof useCanvasPerformanceProbe>;
   qaWidth: 680 | 440 | null;
@@ -98,6 +101,8 @@ export function CanvasPostChromeOverlays({
             externalHover={timelineBridge.externalHover}
             onModeChange={timelineDock.setMode}
             onRevealNode={timelineBridge.revealNode}
+            onImportMedia={timelineBridge.importForTimeline}
+            onFocusPrompt={onFocusPrompt ? () => onFocusPrompt({ kind: 'timeline_audio' }) : undefined}
             onHeightChange={timelineDock.setDockHeight}
             onClose={() => timelineDock.setOpen(false)}
           />

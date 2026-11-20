@@ -5,6 +5,7 @@ mod catalog;
 pub(crate) mod device_default;
 mod effects;
 mod effects_audio;
+mod effects_transcribe;
 mod errors;
 mod fences;
 mod job;
@@ -19,6 +20,7 @@ mod registry;
 mod request;
 mod runner;
 mod runner_audio;
+mod runner_transcribe;
 mod settings;
 mod status;
 
@@ -28,6 +30,10 @@ mod audio_parity_tests;
 mod audio_test_support;
 #[cfg(test)]
 mod audio_tests;
+#[cfg(test)]
+mod transcribe_http_tests;
+#[cfg(test)]
+mod transcribe_tests;
 
 #[cfg(test)]
 #[path = "quarantine_pure_tests.rs"]

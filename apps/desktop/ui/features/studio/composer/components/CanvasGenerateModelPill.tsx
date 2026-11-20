@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { ModelMakerIcon } from '../../../../components/brand/ModelMakerIcon.js';
@@ -21,9 +21,19 @@ export function CanvasGenerateModelPill({
   mediaState?: MediaComposerState;
 }): React.JSX.Element {
   const trigger = useRef<HTMLButtonElement>(null);
+  const lastOpenedSeqRef = useRef(0);
   const { catalog, choice } = state;
   const model = catalog.catalog?.models.find((item) => item.ref === choice.ref) ?? null;
   const name = model?.name ?? (catalog.status === 'loading' ? 'Loading models' : 'Generate model');
+
+  const audioTarget = mediaState?.audioTarget ?? null;
+  useEffect(() => {
+    if (!audioTarget || audioTarget.seq <= lastOpenedSeqRef.current) return;
+    lastOpenedSeqRef.current = audioTarget.seq;
+    mediaState?.enableAudioCatalogs();
+    context.onOpenChange(true);
+  }, [audioTarget, context, mediaState]);
+
   const close = (): void => {
     context.onOpenChange(false);
     trigger.current?.focus();
@@ -68,6 +78,9 @@ export function CanvasGenerateModelPill({
       {context.open &&
         (mediaState ? (
           <CanvasMediaModelMenu
+            initialTab={audioTarget ? 'audio' : undefined}
+            audioTarget={audioTarget}
+            onClearAudioTarget={mediaState.clearAudioTarget}
             imageState={state}
             imageChips={mediaState.imageChips}
             onChangeImageChip={mediaState.setImageChip}

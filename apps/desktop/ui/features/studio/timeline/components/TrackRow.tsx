@@ -4,7 +4,7 @@ import { trackRowHeight } from '../model/layout.js';
 import type { CanvasDrawScheduler } from '../runtime/canvas-draw-scheduler.js';
 import type { ClipDragPreview } from '../runtime/useTimelineEdit.js';
 import { ClipLayer } from './ClipLayer.js';
-import { TrackHeader } from './TrackHeader.js';
+import { TrackHeader, type TrackAudioAction } from './TrackHeader.js';
 
 export interface TrackRowProps {
   readonly projectId: string;
@@ -30,7 +30,10 @@ export interface TrackRowProps {
   readonly onAddTransition: (clipId: string) => void;
   readonly onToggleMute: (track: Track) => void;
   readonly onToggleLock: (track: Track) => void;
+  readonly onToggleDuck?: ((track: Track) => void) | undefined;
   readonly onGainCommit: (trackId: string, gainDb: number) => void;
+  readonly onTrackAudioAction?: ((track: Track, action: TrackAudioAction) => void) | undefined;
+  readonly onClipContextMenu?: ((clip: Clip, x: number, y: number) => void) | undefined;
 }
 
 export const TrackRow = memo(function TrackRow({
@@ -57,7 +60,10 @@ export const TrackRow = memo(function TrackRow({
   onAddTransition,
   onToggleMute,
   onToggleLock,
+  onToggleDuck,
   onGainCommit,
+  onTrackAudioAction,
+  onClipContextMenu,
 }: TrackRowProps) {
   const rowHeight = trackRowHeight(track.kind, customHeight);
   const tintClass = track.kind === 'music' || track.kind === 'voice' || track.kind === 'sfx'
@@ -83,7 +89,9 @@ export const TrackRow = memo(function TrackRow({
           onSelectTrack={onSelectTrack}
           onToggleMute={onToggleMute}
           onToggleLock={onToggleLock}
+          onToggleDuck={onToggleDuck}
           onGainCommit={onGainCommit}
+          onTrackAudioAction={onTrackAudioAction}
         />
       </div>
       <ClipLayer
@@ -107,6 +115,7 @@ export const TrackRow = memo(function TrackRow({
         onMoveStart={onMoveStart}
         onTrimStart={onTrimStart}
         onAddTransition={onAddTransition}
+        onClipContextMenu={onClipContextMenu}
       />
     </div>
   );

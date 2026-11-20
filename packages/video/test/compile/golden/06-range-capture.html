@@ -19,15 +19,31 @@
     .caption-clip[data-caption-position="center"] { align-items: center; align-content: center; }
     .caption-clip[data-caption-position="bottom"] { align-items: flex-end; align-content: flex-end; }
   </style>
+  <style id="exec-caption-styles">
+    .caption-clip { text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65); }
+    .caption-clip .caption-line { position: absolute; left: 8%; right: 8%; width: fit-content; max-width: 84%; margin-left: auto; margin-right: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.28em; opacity: 0; }
+    .caption-clip[data-caption-position="top"] .caption-line { top: 8%; }
+    .caption-clip[data-caption-aspect="vertical"][data-caption-position="top"] .caption-line { top: 9%; }
+    .caption-clip[data-caption-position="center"] .caption-line { top: 0; bottom: 0; height: fit-content; margin-top: auto; margin-bottom: auto; }
+    .caption-clip[data-caption-position="bottom"] .caption-line { bottom: 8%; }
+    .caption-clip[data-caption-aspect="vertical"][data-caption-position="bottom"] .caption-line { bottom: 19%; }
+    .caption-clip .caption-word { display: inline-block; }
+    .caption-clip[data-caption-style="pop"] .caption-word { opacity: 0; }
+    .caption-clip[data-caption-style="karaoke"] .caption-word { opacity: 0.38; }
+    .caption-clip[data-caption-style="lines"] .caption-line { padding: 0.2em 0.55em; border-radius: 0.28em; background: rgba(0, 0, 0, 0.62); }
+    .caption-clip[data-caption-style="minimal"] { font-weight: 500; letter-spacing: 0.01em; }
+  </style>
 </head>
 <body>
   <div id="root" data-composition-id="main" data-root="true" data-start="0" data-width="1920" data-height="1080" data-duration="2">
     <div id="m_mot_active" class="clip motion-host" data-composition-id="m_mot_active" data-start="0.5" data-duration="1" data-track-index="1" data-width="1920" data-height="1080" data-variable-values='{"headline":"Ship Fast","subhead":"Exec Video"}'>
       <div id="m_mot_active_placeholder" class="motion-placeholder" data-motion-source="5555555555555555555555555555555555555555" data-motion-block="title-kinetic"></div>
     </div>
-    <div id="c_cap_1" class="clip caption-clip" data-start="0" data-duration="2" data-track-index="2" data-caption-style="pop" data-caption-position="bottom" style="--caption-scale:1;color:var(--brand-primary, #ffffff)">
-      <span id="c_cap_1_w0" class="caption-word" data-ms="0" data-dur="450">Build</span>
-      <span id="c_cap_1_w1" class="caption-word" data-ms="500" data-dur="600">once.</span>
+    <div id="c_cap_1" class="clip caption-clip" data-start="0" data-duration="2" data-track-index="2" data-caption-style="pop" data-caption-position="bottom" style="--caption-scale:1;--caption-color:var(--brand-primary, var(--primary, #ffffff));color:var(--brand-primary, var(--primary, #ffffff))">
+      <span id="c_cap_1_g0" class="caption-line" data-start-ms="0" data-end-ms="1100">
+        <span id="c_cap_1_w0" class="caption-word" data-ms="0" data-dur="450">Build</span>
+        <span id="c_cap_1_w1" class="caption-word" data-ms="500" data-dur="600">once.</span>
+      </span>
     </div>
   </div>
   <script>
@@ -40,6 +56,10 @@
     })();
     (function() {
       var tl = gsap.timeline({ paused: true });
+      tl.set("#c_cap_1_g0", { opacity: 1 }, 0);
+      tl.fromTo("#c_cap_1_w0", { opacity: 0, scale: 0.78, y: 6 }, { opacity: 1, scale: 1, y: 0, duration: 0.16, ease: "back.out(1.7)" }, 0);
+      tl.fromTo("#c_cap_1_w1", { opacity: 0, scale: 0.78, y: 6 }, { opacity: 1, scale: 1, y: 0, duration: 0.16, ease: "back.out(1.7)" }, 0.5);
+      tl.set("#c_cap_1_g0", { opacity: 0 }, 1.1);
       tl.to({}, { duration: 2 }, 0);
       window.__timelines["main"] = tl;
     })();

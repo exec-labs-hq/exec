@@ -11,9 +11,12 @@ import {
   audioPlaceholderFill,
   completeAudioPlaceholder,
 } from "./generation-audio";
+import { ensureTimelineRoot } from "@exec-studio/project";
+import { beginTranscribeGeneration } from "./generation-transcribe";
 import { generationChanged, plugin } from "./generation-state";
 import { assertCapacity, newRecord, resolveRefs } from "./generation-record";
 import { refreshSessionConnectors } from "./drawing/connectors";
+import { placePendingAudioTimelineClip } from "./timeline-pending";
 function recordOrigin(record: Y.Map<unknown>): Origin {
   return createOrigin({
     actor: String(record.get("actor")),
@@ -29,6 +32,9 @@ export function beginGeneration(
   request: GenerationRequest,
   origin: Origin,
 ) {
+  if (request.kind === "transcribe") {
+    return beginTranscribeGeneration(session, generationId, request, origin);
+  }
   assertCapacity(session, generationId);
   const graph = session.editor.graph;
   const refs = resolveRefs(session, request);
@@ -51,9 +57,12 @@ export function beginGeneration(
   const filled: { id: string; name: string; type: string }[] = [];
   let groupId = request.group;
   let createdGroup: string | undefined;
+  let placedClip: string | undefined;
+  if (request.place) ensureTimelineRoot(session.project.doc);
   const before = captureNodes(session, target ? [target.id] : []);
   const apply = () =>
     session.binding.transact(origin, () => {
+    placedClip = placePendingAudioTimelineClip(session, generationId, request);
     if (plan.group) {
       createdGroup = graph.createNode("GROUP", plan.pageId, plan.group).id;
       groupId = createdGroup;
@@ -101,12 +110,16 @@ export function beginGeneration(
     });
   // A person's begin is exactly one undo step: explicit boundaries, no capture timing.
   if (origin.clientId) session.personHistory.boundary(origin.clientId, apply);
-  else apply();
+  else if (origin.runId && request.place) {
+    const manager = session.history.forActor(origin.actor, { runId: origin.runId });
+    manager.stopCapturing();
+    try { apply(); } finally { manager.stopCapturing(); }
+  } else apply();
   event(session, generationId, session.project.generations.get(generationId)!);
   for (const id of [...placeholders, ...(createdGroup ? [createdGroup] : [])])
     if (!before.has(id)) before.set(id, undefined);
   trackNodes(session, origin, before);
-  return { placeholders, refs, filled };
+  return { placeholders, refs, filled, ...(placedClip ? { clip: placedClip } : {}) };
 }
 export function completeGeneration(
   session: ProjectSession,

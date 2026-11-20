@@ -152,11 +152,14 @@ export function useTimelineEdit(options: UseTimelineEditOptions) {
   const replaceClipSource = useCallback((clipId: string, src: TimelineSourceRef | { node: string }, keepTrim = true) => dispatchOps(buildReplaceSourceOps({ timeline: latest.current.timeline, clipId, src, keepTrim })), [dispatchOps]);
   const toggleTrackMute = useCallback((track: Track) => dispatchOps([{ op: 'track_set', id: track.id, muted: !track.muted }]), [dispatchOps]);
   const toggleTrackLock = useCallback((track: Track) => dispatchOps([{ op: 'track_set', id: track.id, locked: !track.locked }]), [dispatchOps]);
+  const toggleTrackDuck = useCallback((track: Track) => dispatchOps([{
+    op: 'track_set', id: track.id, duck: !track.duck, ...(track.duck ? {} : { duckDb: track.duckDb ?? -12 }),
+  }]), [dispatchOps]);
   const setTrackGain = useCallback((trackId: string, gainDb: number) => dispatchOps([{ op: 'track_set', id: trackId, gainDb }]), [dispatchOps]);
 
   return {
     dragPreview, snapGuide, dispatchOps, startClipMoveDrag, startClipTrimDrag,
     splitAtPlayhead, deleteSelected, duplicateSelected, addTransition, replaceClipSource,
-    toggleTrackMute, toggleTrackLock, setTrackGain,
+    toggleTrackMute, toggleTrackLock, toggleTrackDuck, setTrackGain,
   };
 }

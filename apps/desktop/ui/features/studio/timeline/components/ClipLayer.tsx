@@ -27,6 +27,7 @@ export interface ClipLayerProps {
   readonly onMoveStart: (clip: Clip, event: ReactPointerEvent<HTMLElement>) => void;
   readonly onTrimStart: (clip: Clip, edge: 'start' | 'end', event: ReactPointerEvent<HTMLElement>) => void;
   readonly onAddTransition: (clipId: string) => void;
+  readonly onClipContextMenu?: ((clip: Clip, x: number, y: number) => void) | undefined;
 }
 
 export function ClipLayer({
@@ -49,6 +50,7 @@ export function ClipLayer({
   onMoveStart,
   onTrimStart,
   onAddTransition,
+  onClipContextMenu,
 }: ClipLayerProps) {
   const supportsTransitions = !locked && (trackKind === 'video' || trackKind === 'overlay');
   const visibleIds = new Set(visibleClips.map((c) => c.id));
@@ -78,6 +80,7 @@ export function ClipLayer({
             onSelect={onSelectClip}
             onMoveStart={onMoveStart}
             onTrimStart={onTrimStart}
+            onContextMenu={onClipContextMenu}
           />
         );
       })}

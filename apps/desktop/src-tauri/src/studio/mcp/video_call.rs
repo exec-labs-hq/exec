@@ -10,6 +10,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "video_call_args.rs"]
 mod args;
+#[path = "video_transcribe.rs"]
+mod transcribe;
 use args::{
     build_frame_place_args, check_write_allowed, extract_frame_png, extract_near_placement,
     extract_node_media_hash, map_get_node_failure, parse_frame_args, parse_probe_node,
@@ -32,6 +34,7 @@ use crate::studio::{
 
 const PROBE_DEADLINE: Duration = Duration::from_secs(15);
 const FRAME_DEADLINE: Duration = Duration::from_secs(20);
+const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15);
 
 pub(super) async fn run(
     state: &Arc<StudioState>,
@@ -77,6 +80,10 @@ async fn execute(
         "canvas_media_frame" => {
             let cap = Deadline(deadline.0.min(Instant::now() + FRAME_DEADLINE));
             frame(state, session, context, args, cap, epoch, slot).await
+        }
+        "canvas_media_transcribe" => {
+            let cap = Deadline(deadline.0.min(Instant::now() + TRANSCRIBE_DEADLINE));
+            transcribe::transcribe(state, session, context, args, cap, epoch, slot).await
         }
         _ => Err(host_errors::invalid().into()),
     }
@@ -273,3 +280,6 @@ async fn frame(
 #[cfg(test)]
 #[path = "video_call_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "transcribe_mcp_tests.rs"]
+mod transcribe_tests;

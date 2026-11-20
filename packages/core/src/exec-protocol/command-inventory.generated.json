@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 431,
+  "command_count": 432,
   "core_command_count": 256,
-  "shell_command_count": 175,
+  "shell_command_count": 176,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2262,6 +2262,12 @@
     },
     {
       "name": "studio_media_models",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_transcribe",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

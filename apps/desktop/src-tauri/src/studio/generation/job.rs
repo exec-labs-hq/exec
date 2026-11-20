@@ -28,13 +28,14 @@ pub(crate) const AUDIO_JOB_DEADLINE: Duration = Duration::from_secs(240);
 pub(crate) enum JobKind {
     Image,
     Audio,
+    Transcribe,
 }
 
 impl JobKind {
     pub(crate) fn deadline(self) -> Duration {
         match self {
             Self::Image => JOB_DEADLINE,
-            Self::Audio => AUDIO_JOB_DEADLINE,
+            Self::Audio | Self::Transcribe => AUDIO_JOB_DEADLINE,
         }
     }
 }

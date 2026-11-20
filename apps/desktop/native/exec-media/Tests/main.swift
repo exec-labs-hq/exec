@@ -30,6 +30,7 @@ do {
         + faultTests(fixtures: fixtures)
         + deriveTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
         + deriveEdgeTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
+        + audioExtractTests(fixtures: fixtures, deriveFixtures: deriveFixtures)
     var failed = 0
     for (name, body) in tests {
         Cancel.reset()

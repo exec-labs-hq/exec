@@ -13,8 +13,9 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use exec_domain::cloud_api::{
-    send_authorized_checked, send_authorized_stream, CloudApiClient, CloudGateway, Request,
-    StreamFailure, StreamOutcome,
+    send_authorized_checked, send_authorized_stream, send_authorized_transcribe_part,
+    CloudApiClient, CloudGateway, Request, StreamFailure, StreamOutcome, TranscribePartRequest,
+    TranscribePartResponse,
 };
 use tauri::{AppHandle, Manager};
 
@@ -149,6 +150,50 @@ where
         });
     }
     Ok(outcome)
+}
+
+pub(super) async fn send_fenced_transcribe_part<G, GFut, L>(
+    app: &AppHandle,
+    expected: u64,
+    gate: G,
+    local: L,
+    request: TranscribePartRequest<'_>,
+) -> Result<TranscribePartResponse, ServiceError>
+where
+    G: FnOnce() -> GFut + Send,
+    GFut: Future<Output = Result<(), ServiceError>> + Send,
+    L: FnOnce() -> Result<(), ServiceError> + Send,
+{
+    let client = app
+        .try_state::<Arc<CloudApiClient>>()
+        .ok_or_else(cloud_unavailable)?
+        .inner()
+        .clone();
+    let auth = app
+        .try_state::<Arc<crate::auth::AuthService>>()
+        .ok_or_else(cloud_unavailable)?
+        .inner()
+        .clone();
+    let bearer = resolve_bearer(app).await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    gate().await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    let resp = send_authorized_transcribe_part(&client, &bearer, request, || {
+        if auth.transition_epoch() != expected {
+            Err(account_changed())
+        } else {
+            local()
+        }
+    })
+    .await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    Ok(resp)
 }
 
 /// The scoped capability, reusing the portable decoder through `CloudGateway`. It retains the
