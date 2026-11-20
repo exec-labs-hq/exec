@@ -99,6 +99,8 @@ fn timeline_op() -> Value {
             "muted": {"type": "boolean"},
             "locked": {"type": "boolean"},
             "gainDb": number(Some(-60.0), Some(12.0)),
+            "duck": {"type": "boolean"},
+            "duckDb": number(Some(-60.0), Some(0.0)),
             "width": integer(240, 3840),
             "height": integer(240, 3840),
             "fps": {"type": "integer", "enum": [24, 25, 30, 60]},
@@ -109,6 +111,19 @@ fn timeline_op() -> Value {
                     {"type": "string", "enum": ["end"]}
                 ]
             },
+            "dur": {"type": "integer", "minimum": 1},
+            "from_nodes": array(id(), 1, Some(64)),
+            "layout": choices(&["sequence"]),
+            "gap": {"type": "integer", "minimum": 0},
+            "transition": object(
+                json!({
+                    "kind": choices(&["dissolve", "fade-black", "wipe-left", "wipe-right", "slide-left", "slide-right"]),
+                    "frames": integer(1, 900)
+                }),
+                &["kind", "frames"],
+            ),
+            "fit_to_music": string(64, true),
+            "stillMotion": choices(&["none", "zoom-in", "zoom-out", "pan-left", "pan-right"]),
             "edge": choices(&["start", "end"]),
             "ripple": {"type": "boolean"},
             "keepTrim": {"type": "boolean"},

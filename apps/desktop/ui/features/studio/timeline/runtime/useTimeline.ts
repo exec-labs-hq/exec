@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDoc } from '@exec-studio/sync';
 import {
   buildTimelinePlan,
+  evaluateTimelineFindings,
   timelineDurationFrames,
   type PlanMediaEntry,
   type Timeline,
   type TimelinePlan,
+  type TimelineVerifyFinding,
 } from 'exec-video/model';
 import { compile, type CompileResult } from 'exec-video/compile';
 import { on } from '../../../../platform/tauri/events.js';
@@ -24,15 +26,24 @@ export interface UseTimelineResult {
   readonly durationF: number;
   readonly compiled: CompileResult | null;
   readonly compileError: string | null;
+  readonly verifyFindings: readonly TimelineVerifyFinding[];
   readonly editTimeline: (ops: readonly TimelineEditOp[]) => Promise<StudioTimelineEditResult>;
 }
 
-function readProjectMediaEntries(project: ProjectDoc, proxyReadyHashes: ReadonlySet<string>): Record<string, PlanMediaEntry> {
-  const out: Record<string, PlanMediaEntry> = {};
+function readProjectMediaEntries(project: ProjectDoc, proxyReadyHashes: ReadonlySet<string>): {
+  entries: Record<string, PlanMediaEntry>;
+  hashes: Set<string>;
+  bytes: Map<string, number>;
+} {
+  const entries: Record<string, PlanMediaEntry> = {};
+  const hashes = new Set<string>();
+  const bytes = new Map<string, number>();
   for (const [hash, entry] of project.media.entries()) {
     const rec = snapshotMediaRecord(hash, entry);
     if (!rec) continue;
-    out[hash] = {
+    hashes.add(hash);
+    bytes.set(hash, rec.bytes);
+    entries[hash] = {
       ext: rec.ext,
       ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}),
       ...(rec.width > 0 ? { w: rec.width } : {}),
@@ -41,7 +52,7 @@ function readProjectMediaEntries(project: ProjectDoc, proxyReadyHashes: Readonly
       proxyReady: proxyReadyHashes.has(hash),
     };
   }
-  return out;
+  return { entries, hashes, bytes };
 }
 
 export function useTimeline(projectId: string, clientId: string, project: ProjectDoc): UseTimelineResult {
@@ -96,11 +107,16 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
     return () => { alive = false; stopDerived?.(); };
   }, [projectId, timeline.clips, leases]);
 
-  const plan = useMemo(() => {
+  const mediaSnapshot = useMemo(() => {
     void mediaRev;
-    return buildTimelinePlan(timeline, { media: readProjectMediaEntries(project, proxyReady) });
-  }, [timeline, project, proxyReady, mediaRev]);
+    return readProjectMediaEntries(project, proxyReady);
+  }, [project, proxyReady, mediaRev]);
 
+  const plan = useMemo(() => buildTimelinePlan(timeline, { media: mediaSnapshot.entries }), [timeline, mediaSnapshot]);
+  const verifyFindings = useMemo(
+    () => evaluateTimelineFindings(timeline, { registeredHashes: mediaSnapshot.hashes, blobBytes: mediaSnapshot.bytes }),
+    [timeline, mediaSnapshot],
+  );
   const durationF = useMemo(() => timelineDurationFrames(timeline.clips), [timeline.clips]);
 
   const runCompile = useCallback((): { result: CompileResult | null; error: string | null } => {
@@ -113,11 +129,7 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
         resolveMedia: (source, requestedUse) =>
           resolveTimelineMedia({ projectId, source, requestedUse, mode: 'preview', mediaEntry: plan.media[source.hash], leaseTokens: leases }),
         resolveVendor: (name) =>
-          name === 'hf-runtime'
-            ? `${origin}/studio/video/hyperframe.runtime.iife.js`
-            : name === 'gsap'
-              ? `${origin}/studio/video/gsap.min.js`
-              : '',
+          name === 'hf-runtime' ? `${origin}/studio/video/hyperframe.runtime.iife.js` : name === 'gsap' ? `${origin}/studio/video/gsap.min.js` : '',
       });
       return { result, error: null };
     } catch (err) {
@@ -143,5 +155,5 @@ export function useTimeline(projectId: string, clientId: string, project: Projec
     [projectId, clientId],
   );
 
-  return { timeline, plan, durationF, compiled: compileState.result, compileError: compileState.error, editTimeline };
+  return { timeline, plan, durationF, compiled: compileState.result, compileError: compileState.error, verifyFindings, editTimeline };
 }

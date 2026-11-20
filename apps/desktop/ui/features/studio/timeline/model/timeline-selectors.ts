@@ -47,9 +47,19 @@ export function selectTimelineSnapshot(project: ProjectDoc | null, prev: Timelin
     const item = !seen.has(id) ? (tMap?.get(id) as YMapLike | undefined) : undefined;
     if (!item) return;
     seen.add(id);
-    const nextT: Track = { id, kind: item.get('kind') as Track['kind'], name: String(item.get('name') ?? id), order: rawTracks.length, muted: Boolean(item.get('muted')), locked: Boolean(item.get('locked')), gainDb: Number(item.get('gainDb') ?? 0) };
+    const duck = typeof item.get('duck') === 'boolean' ? (item.get('duck') as boolean) : undefined;
+    const duckDb = typeof item.get('duckDb') === 'number' ? Number(item.get('duckDb')) : undefined;
+    const nextT: Track = {
+      id, kind: item.get('kind') as Track['kind'], name: String(item.get('name') ?? id),
+      order: rawTracks.length, muted: Boolean(item.get('muted')), locked: Boolean(item.get('locked')),
+      gainDb: Number(item.get('gainDb') ?? 0), ...(duck !== undefined ? { duck } : {}), ...(duckDb !== undefined ? { duckDb } : {}),
+    };
     const oldT = prevTracks.get(id);
-    rawTracks.push(oldT && oldT.kind === nextT.kind && oldT.name === nextT.name && oldT.order === nextT.order && oldT.muted === nextT.muted && oldT.locked === nextT.locked && oldT.gainDb === nextT.gainDb ? oldT : nextT);
+    rawTracks.push(
+      oldT && oldT.kind === nextT.kind && oldT.name === nextT.name && oldT.order === nextT.order &&
+      oldT.muted === nextT.muted && oldT.locked === nextT.locked && oldT.gainDb === nextT.gainDb &&
+      oldT.duck === nextT.duck && oldT.duckDb === nextT.duckDb ? oldT : nextT,
+    );
   };
   for (const id of orderArr ? orderArr.toArray() : []) push(id);
   if (tMap) for (const id of [...tMap.keys()].sort()) push(id);

@@ -11,4 +11,8 @@ pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
         path: "timeline.md",
         contents: include_str!("video_guide/timeline.md"),
     },
+    SkillFile {
+        path: "broll.md",
+        contents: include_str!("video_guide/broll.md"),
+    },
 ];

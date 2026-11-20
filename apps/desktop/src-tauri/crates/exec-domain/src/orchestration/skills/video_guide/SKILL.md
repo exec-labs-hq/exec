@@ -65,4 +65,4 @@ canvas_media_probe {"canvas":"<canvas>","node":"<media node>"}
 canvas_call {"canvas":"<canvas>","name":"timeline_verify","args":{}}
 ```
 
-Read `timeline.md` before building or editing any timeline.
+Read `timeline.md` before building or editing any timeline, and `broll.md` when cutting imported clips, moving stills, or transitions.

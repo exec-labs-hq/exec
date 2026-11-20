@@ -49,11 +49,24 @@ export type TimelineClipPatch = {
 
 export type TimelineEditOp =
   | { op: 'track_add'; kind: TimelineTrackKind; name?: string; at?: number; id?: string }
-  | { op: 'track_set'; id: string; name?: string; muted?: boolean; locked?: boolean; gainDb?: number }
+  | { op: 'track_set'; id: string; name?: string; muted?: boolean; locked?: boolean; gainDb?: number; duck?: boolean; duckDb?: number }
   | { op: 'track_move'; id: string; to: number }
   | { op: 'track_remove'; id: string }
   | { op: 'settings'; width?: number; height?: number; fps?: TimelineFps }
-  | { op: 'place'; track: string; start: number | 'end'; id?: string; clip: Record<string, unknown> }
+  | {
+      op: 'place';
+      track: string;
+      start: number | 'end';
+      id?: string;
+      clip?: Record<string, unknown>;
+      from_nodes?: string[];
+      layout?: 'sequence';
+      gap?: number;
+      transition?: TimelineTransition;
+      fit_to_music?: string;
+      stillMotion?: TimelineStillMotion;
+      dur?: number;
+    }
   | { op: 'move'; id: string; start?: number; track?: string }
   | { op: 'trim'; id: string; edge: 'start' | 'end'; to: number }
   | { op: 'split'; id: string; at: number }

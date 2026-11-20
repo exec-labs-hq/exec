@@ -55,6 +55,7 @@ export interface CanvasChromeProps {
   onOpenWindow?: () => void;
   timelineOpen?: boolean;
   onToggleTimeline?: () => void;
+  onAddSelectionToTimeline?: () => void;
   onClose: () => void;
   onObstaclesChange: (rects: readonly Rect[]) => void;
 }

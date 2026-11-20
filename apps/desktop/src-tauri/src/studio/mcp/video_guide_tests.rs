@@ -145,10 +145,12 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
     let files = skill_files("exec-video-guide").expect("exec-video-guide must be registered");
     assert!(files.iter().any(|f| f.path == "SKILL.md"));
     assert!(files.iter().any(|f| f.path == "timeline.md"));
+    assert!(files.iter().any(|f| f.path == "broll.md"));
 
     let entry = skill_body("exec-video-guide").expect("SKILL.md body");
     assert!(entry.starts_with("---\nname: exec-video-guide\ndescription: "));
     assert!(entry.contains("timeline.md"));
+    assert!(entry.contains("broll.md"));
 
     let banned = [
         "\u{2014}",
@@ -203,6 +205,24 @@ fn exec_video_guide_is_published_with_clean_metadata_and_pointers() {
             timeline_doc.contains(finding),
             "timeline.md missing verify code {finding}"
         );
+    }
+
+    let broll_doc = files
+        .iter()
+        .find(|f| f.path == "broll.md")
+        .unwrap()
+        .contents;
+    for topic in [
+        "from_nodes",
+        "fit_to_music",
+        "stillMotion",
+        "replace_source",
+        "dissolve",
+        "9:16",
+        "16:9",
+        "1:1",
+    ] {
+        assert!(broll_doc.contains(topic), "broll.md missing topic {topic}");
     }
 }
 

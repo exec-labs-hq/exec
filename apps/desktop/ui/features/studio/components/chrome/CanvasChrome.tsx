@@ -115,7 +115,7 @@ function CanvasChromeBody(props: CanvasChromeProps) {
               className="pointer-events-auto absolute left-3 top-13 flex w-60 flex-col overflow-hidden rounded-card border border-border bg-canvas-panel shadow-canvas-panel"
               style={{ maxHeight: `calc(100% - ${props.bottomInset + 124}px)` }}
             >
-              <LayersPanel editor={editor} getCanEdit={getCanEdit} />
+              <LayersPanel editor={editor} project={props.view.project} getCanEdit={getCanEdit} />
             </div>
           )}
           {editor && shown.inspector && (

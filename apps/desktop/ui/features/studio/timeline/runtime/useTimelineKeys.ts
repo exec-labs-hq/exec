@@ -13,6 +13,8 @@ export interface UseTimelineKeysOptions {
   readonly onZoomFit?: () => void;
   readonly onToggleRipple?: () => void;
   readonly onToggleSnap?: () => void;
+  readonly onToggleExpanded?: () => void;
+  readonly onOpenInspector?: () => void;
   readonly onSeekBoundary?: (edge: 'start' | 'end') => void;
   readonly onNavigateClip?: (direction: -1 | 1) => void;
   readonly onClearSelection?: () => void;
@@ -118,6 +120,12 @@ export function useTimelineKeys(options: UseTimelineKeysOptions): void {
         event.preventDefault();
         event.stopPropagation();
         cur.onZoomFit();
+      } else if (event.shiftKey && lower === 't' && cur.onToggleExpanded) {
+        event.preventDefault();
+        event.stopPropagation();
+        cur.onToggleExpanded();
+      } else if (!event.shiftKey && key === 'Enter' && cur.onOpenInspector) {
+        cur.onOpenInspector();
       } else if (!event.shiftKey && lower === 'r' && cur.onToggleRipple) {
         event.preventDefault();
         event.stopPropagation();

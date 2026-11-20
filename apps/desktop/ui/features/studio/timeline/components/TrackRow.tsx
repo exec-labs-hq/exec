@@ -21,8 +21,10 @@ export interface TrackRowProps {
   readonly derivedRevision: number;
   readonly drawScheduler: CanvasDrawScheduler;
   readonly selection: ReadonlySet<string>;
+  readonly trackSelected?: boolean;
   readonly dragPreview: ClipDragPreview | null;
   readonly onSelectClip: (clipId: string, additive: boolean) => void;
+  readonly onSelectTrack?: (trackId: string) => void;
   readonly onMoveStart: (clip: Clip, event: ReactPointerEvent<HTMLElement>) => void;
   readonly onTrimStart: (clip: Clip, edge: 'start' | 'end', event: ReactPointerEvent<HTMLElement>) => void;
   readonly onAddTransition: (clipId: string) => void;
@@ -46,8 +48,10 @@ export const TrackRow = memo(function TrackRow({
   derivedRevision,
   drawScheduler,
   selection,
+  trackSelected,
   dragPreview,
   onSelectClip,
+  onSelectTrack,
   onMoveStart,
   onTrimStart,
   onAddTransition,
@@ -75,6 +79,8 @@ export const TrackRow = memo(function TrackRow({
       <div className="sticky left-0 z-10">
         <TrackHeader
           track={track}
+          selected={trackSelected}
+          onSelectTrack={onSelectTrack}
           onToggleMute={onToggleMute}
           onToggleLock={onToggleLock}
           onGainCommit={onGainCommit}

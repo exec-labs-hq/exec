@@ -14,9 +14,10 @@ import { usePresentationThemeOwner } from '../runtime/usePresentationThemeOwner.
 import { useGenerationOverlay } from '../runtime/useGenerationOverlay.js';
 import { useGenerationRetry } from '../runtime/useGenerationRetry.js';
 import { GenerationRetryLayer } from './overlay/GenerationRetryLayer.js';
-import { useCanvasImport } from '../runtime/useCanvasImport.js';
+import { useCanvasImport, type ImportRequest } from '../runtime/useCanvasImport.js';
 import { useCanvasClipboard } from '../runtime/useCanvasClipboard.js';
 import { useCanvasDrop } from '../runtime/useCanvasDrop.js';
+import { useCanvasTimelineBridge } from '../runtime/useCanvasTimelineBridge.js';
 import { useCanvasPanels } from '../runtime/useCanvasPanels.js';
 import { useViewportMemory } from '../runtime/useViewportMemory.js';
 import { CanvasChrome } from './chrome/CanvasChrome.js';
@@ -61,17 +62,22 @@ export function CanvasView(props: CanvasViewProps) {
   workspaceRef.current = workspace;
   const editable = () => latest.current.props.isVisible !== false
     && !failed.current && (latest.current.session?.getCanEdit() ?? false);
+  const pane = useRef<HTMLElement>(null);
+  const timelineDock = useTimelineDockState(props.tab.projectId, view.project);
+  const importRef = useRef<(request?: ImportRequest) => Promise<void>>(async () => {});
+  const timelineBridge = useCanvasTimelineBridge({
+    tab: props.tab, view, pane, editable, timelineDock, startImport: (request) => importRef.current(request),
+  });
   const { importMedia, importToast, dismissImportToast } = useCanvasImport(
     props.tab,
     view,
     () => (latest.current.props.isVisible !== false && !failed.current ? latest.current.session : null),
+    timelineBridge.importCallbacks,
   );
-  const importRef = useRef(importMedia);
   importRef.current = importMedia;
   const clipboard = useCanvasClipboard(props.tab, () => latest.current.view, () => latest.current.session, request => importRef.current(request));
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
-  const pane = useRef<HTMLElement>(null);
   const [dragOver, setDragOver] = useState(false);
   useCanvasDrop({
     pane,
@@ -79,6 +85,10 @@ export function CanvasView(props: CanvasViewProps) {
     canEdit: editable,
     importMedia,
     onDragOverChange: setDragOver,
+    onTimelineFileDrag: timelineBridge.onTimelineFileDrag,
+    onTimelineFileDrop: timelineBridge.onTimelineFileDrop,
+    onCanvasNodeTimelineDrag: timelineBridge.onCanvasNodeTimelineDrag,
+    onCanvasNodeTimelineDrop: timelineBridge.onCanvasNodeTimelineDrop,
   });
   // First open fits the content; a remount shows each page where the person left it (UI memory, this session).
   useViewportMemory({ tabId: props.tab.id, editor: view.state === 'ready' && input ? view.editor : null, ready: input !== null });
@@ -101,9 +111,8 @@ export function CanvasView(props: CanvasViewProps) {
   const generationRetry = useGenerationRetry({
     projectId: props.tab.projectId, clientId: view.clientId, isCurrent: () => latest.current.session?.isCurrent() ?? false,
   });
-  const timelineDock = useTimelineDockState(props.tab.projectId, view.project);
   const dockMounted = view.state === 'ready' && view.project !== null && timelineDock.open;
-  const effectiveBottomInset = props.bottomInset + (dockMounted ? timelineDock.dockHeight : 0);
+  const effectiveBottomInset = props.bottomInset + (dockMounted && timelineDock.mode === 'dock' ? timelineDock.dockHeight : 0);
   const retry = () => {
     failed.current = false;
     setFailure(false);
@@ -122,8 +131,10 @@ export function CanvasView(props: CanvasViewProps) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (latest.current.props.isVisible === false) return;
       dispatchCanvasShortcut(event, {
-        latest, togglePanelRef, workspaceRef, clipboardRef, importRef, editable,
-        setPresetsOpen, setShowRulers, setChromeHidden, fail,
+        latest, togglePanelRef, workspaceRef, clipboardRef, importRef,
+        onAddSelectionToTimeline: timelineBridge.addSelectionToTimeline,
+        onToggleTimelineExpanded: timelineBridge.toggleTimelineExpanded,
+        editable, setPresetsOpen, setShowRulers, setChromeHidden, fail,
       });
     };
     window.addEventListener('keydown', onKeyDown);
@@ -180,17 +191,27 @@ export function CanvasView(props: CanvasViewProps) {
       onOpenWindow={props.onOpenWindow}
       timelineOpen={timelineDock.open}
       onToggleTimeline={timelineDock.toggleOpen}
+      onAddSelectionToTimeline={timelineBridge.addSelectionToTimeline}
       onClose={() => props.onClose(props.tab.id)}
       onObstaclesChange={setObstacles} />}
     {dockMounted && view.project && (
-      <div className="absolute inset-x-0 z-10" style={{ bottom: props.bottomInset }}>
+      <div
+        className={timelineDock.mode === 'expanded' ? 'absolute inset-0 z-20' : 'absolute inset-x-0 z-10'}
+        style={timelineDock.mode === 'expanded' ? undefined : { bottom: props.bottomInset }}
+      >
         <LazyTimelineDock
           projectId={props.tab.projectId}
           clientId={view.clientId}
           project={view.project}
+          editor={view.editor}
           height={timelineDock.dockHeight}
+          mode={timelineDock.mode}
           containerHeight={pane.current?.clientHeight}
           surfaceVisible={props.isVisible !== false}
+          popoutContext={timelineBridge.popoutContext}
+          externalHover={timelineBridge.externalHover}
+          onModeChange={timelineDock.setMode}
+          onRevealNode={timelineBridge.revealNode}
           onHeightChange={timelineDock.setDockHeight}
           onClose={() => timelineDock.setOpen(false)}
         />

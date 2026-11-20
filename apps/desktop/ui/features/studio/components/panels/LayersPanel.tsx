@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Editor } from "@exec-studio/core/editor";
+import type { ProjectDoc } from "@exec-studio/sync";
 import {
   buildLayerTreeModel,
   visibleLayerRows,
@@ -13,12 +14,14 @@ import {
 } from "../../model/upstream/layer-drag-dispatch.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
 import { useRenameDraft } from "../../runtime/useRenameDraft.js";
+import { extractEditorNodeAsset } from "../../timeline/model/asset-items.js";
+import { TIMELINE_ASSET_MIME } from "../../timeline/model/layout.js";
 import { LayerRow } from "./LayerRow.js";
 
 const ROW = 28;
 const FAILED = "Layers could not be changed. Try again.";
 
-export function LayersPanel({ editor, getCanEdit }: { editor: Editor; getCanEdit: () => boolean }) {
+export function LayersPanel({ editor, project, getCanEdit }: { editor: Editor; project?: ProjectDoc | null; getCanEdit: () => boolean }) {
   useEditorRevision(editor);
   const [expanded, setExpanded] = useState(new Set<string>());
   const [scroll, setScroll] = useState(0);
@@ -127,8 +130,12 @@ export function LayersPanel({ editor, getCanEdit }: { editor: Editor; getCanEdit
               onRename={() => getCanEdit() && rename.begin(node.id, node.name)}
               onToggleVisible={() => guarded(() => editor.updateNodeWithUndo(node.id, { visible: !node.visible }, "Toggle visibility"))}
               onToggleLock={() => guarded(() => editor.updateNodeWithUndo(node.id, { locked: !node.locked }, "Toggle lock"))}
-              onDragStart={() => {
+              onDragStart={(event) => {
                 dragged.current = node.id;
+                const item = extractEditorNodeAsset(editor, project ?? null, node.id);
+                if (item && event.dataTransfer) {
+                  event.dataTransfer.setData(TIMELINE_ASSET_MIME, JSON.stringify({ items: [item] }));
+                }
               }}
               onDragEnd={() => {
                 dragged.current = null;

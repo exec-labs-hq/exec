@@ -19,7 +19,7 @@ export interface LayerRowProps {
   onRename: () => void;
   onToggleVisible: () => void;
   onToggleLock: () => void;
-  onDragStart: () => void;
+  onDragStart: (event: DragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent<HTMLDivElement>) => void;
   onDrop: (event: DragEvent<HTMLDivElement>) => void;

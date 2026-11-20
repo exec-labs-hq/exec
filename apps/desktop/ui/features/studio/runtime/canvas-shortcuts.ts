@@ -29,6 +29,8 @@ export const TIMELINE_SHORTCUT_KEYS = [
   '=',
   '-',
   'Shift+Z',
+  'Shift+T',
+  'Shift+Enter',
   'Cmd+D',
   'R',
   'N',
@@ -52,6 +54,8 @@ interface CanvasShortcutOptions {
     cutSelection: () => Promise<void>;
   } };
   importRef: { readonly current: () => Promise<void> };
+  onAddSelectionToTimeline?: () => void;
+  onToggleTimelineExpanded?: () => void;
   editable: () => boolean;
   setPresetsOpen: (open: boolean) => void;
   setShowRulers: (update: (value: boolean) => boolean) => void;
@@ -94,6 +98,14 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
       return;
     }
     if (inTimeline) return;
+    if (!command && event.shiftKey && !event.altKey && event.key === 'Enter' && options.onAddSelectionToTimeline) {
+      event.preventDefault(); options.onAddSelectionToTimeline();
+      return;
+    }
+    if (!command && event.shiftKey && !event.altKey && key === 't' && options.onToggleTimelineExpanded) {
+      event.preventDefault(); options.onToggleTimelineExpanded();
+      return;
+    }
     if (runLayerShortcut(event, editor)) return;
     if (command && key === '0') {
       event.preventDefault(); editor.zoomTo100();

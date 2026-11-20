@@ -39,6 +39,21 @@ fn popout_page_carries_the_payload_and_bounds_it() {
 }
 
 #[test]
+fn player_popout_payload_routes_to_standalone_player_and_validates_project_id() {
+    let payload = r#"{"projectId":"cp_11111111-1111-1111-1111-111111111111","view":"player","title":"Preview"}"#;
+    let page = popout_page(payload).unwrap();
+    assert!(page.starts_with("console.html?standalone_player="));
+    assert!(!page.contains(' '));
+    let label = popout_window_label("player:cp_11111111-1111-1111-1111-111111111111");
+    assert_eq!(
+        popout_tab_id(&label),
+        Some("player:cp_11111111-1111-1111-1111-111111111111")
+    );
+    assert!(is_studio_window(&label));
+    assert!(popout_page(r#"{"projectId":"bad id","view":"player"}"#).is_err());
+}
+
+#[test]
 fn a_second_close_is_forced_only_after_the_first_went_unanswered() {
     let label = "canvas-popout-test_unresponsive";
     assert!(!unresponsive(label));

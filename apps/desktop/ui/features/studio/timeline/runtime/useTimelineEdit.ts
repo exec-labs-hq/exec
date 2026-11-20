@@ -155,7 +155,7 @@ export function useTimelineEdit(options: UseTimelineEditOptions) {
   const setTrackGain = useCallback((trackId: string, gainDb: number) => dispatchOps([{ op: 'track_set', id: trackId, gainDb }]), [dispatchOps]);
 
   return {
-    dragPreview, snapGuide, startClipMoveDrag, startClipTrimDrag,
+    dragPreview, snapGuide, dispatchOps, startClipMoveDrag, startClipTrimDrag,
     splitAtPlayhead, deleteSelected, duplicateSelected, addTransition, replaceClipSource,
     toggleTrackMute, toggleTrackLock, setTrackGain,
   };

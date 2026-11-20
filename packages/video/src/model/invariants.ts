@@ -110,6 +110,9 @@ function validateSettingsAndTracks(timeline: Timeline, out: Violation[]): Map<st
     if (!Number.isFinite(track.gainDb) || track.gainDb < -60 || track.gainDb > 12 || !Number.isInteger(track.order) || track.order < 0) {
       out.push({ code: 'range', id: track.id, message: `Track "${track.id}" gainDb must be in -60..12.` });
     }
+    if (track.duckDb !== undefined && (!Number.isFinite(track.duckDb) || track.duckDb < -60 || track.duckDb > 0)) {
+      out.push({ code: 'range', id: track.id, message: `Track "${track.id}" duckDb must be in -60..0.` });
+    }
   }
   if (videoOverlayCount > MAX_VIDEO_OVERLAY_LAYERS) {
     out.push({ code: 'layers', message: `At most ${MAX_VIDEO_OVERLAY_LAYERS} video or overlay tracks are allowed.` });

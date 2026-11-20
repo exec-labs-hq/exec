@@ -108,6 +108,8 @@ function applySingleOp(
       if (op.muted !== undefined) track.muted = Boolean(op.muted);
       if (op.locked !== undefined) track.locked = Boolean(op.locked);
       if (op.gainDb !== undefined) track.gainDb = op.gainDb;
+      if (op.duck !== undefined) track.duck = Boolean(op.duck);
+      if (op.duckDb !== undefined) track.duckDb = op.duckDb;
       changed.add(track.id);
       return;
     }

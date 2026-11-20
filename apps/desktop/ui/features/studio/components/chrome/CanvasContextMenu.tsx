@@ -1,18 +1,19 @@
 import { useState } from "react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { PopoverMenu, PopoverMenuRow, MenuDivider } from "../../../../components/menu/PopoverMenu.js";
-import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Frame, Group, ImageDown, ImagePlus, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
+import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Film, Frame, Group, ImageDown, ImagePlus, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { exportFig, exportPng } from "../../api/files.js";
 import { useExportScope } from "../../runtime/export-scope.js";
 import { MAX_CODE_NODES } from "../../model/export-targets.js";
 import { selectionFlagIsSet, toggleSelectionFlag } from "../../runtime/canvas-layer-commands.js";
+import { selectionHasTimelineMedia } from "../../timeline/model/asset-items.js";
 import { CodeGlyph, CopyGlyph, EditGlyph, EyeClosedGlyph, EyeOpenGlyph, ImageFileGlyph, LockGlyph } from "../../../../components/icons/index.js";
 
 type Props = Pick<
   CanvasChromeProps,
   "view" | "contextMenu" | "onDismissContextMenu" | "onFocusPrompt" | "onCopySelection" | "onPasteAt" | "onSettle"
 > &
-  Partial<Pick<CanvasChromeProps, "onImportAt">> & {
+  Partial<Pick<CanvasChromeProps, "onImportAt" | "onAddSelectionToTimeline">> & {
     getCanEdit: () => boolean;
     onRenameLayer?: (nodeId: string) => void;
   };
@@ -105,6 +106,8 @@ export function CanvasContextMenu(props: Props) {
             {row("Paste", ClipboardPaste, () => swallow(props.onPasteAt()), "⌘V")}
             <MenuDivider />
             {row("Duplicate", CopyPlus, () => editor.duplicateSelected(), "⌘D")}
+            {props.onAddSelectionToTimeline && selectionHasTimelineMedia(editor, props.view.project ?? null) &&
+              row("Add to timeline", Film, () => props.onAddSelectionToTimeline?.(), "⇧↵")}
             {row("Delete", Trash2, () => editor.deleteSelected(), "⌫")}
             <MenuDivider />
             {row("Bring forward", BringToFront, () => editor.bringForward(), "⌘]")}

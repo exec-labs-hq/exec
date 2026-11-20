@@ -11,6 +11,7 @@ import {
 } from "exec-video/model";
 import type { ProjectSession } from "../session";
 import { buildPlacedClip, failOp, OpFailure, requireTrack, resolveOpSource } from "./timeline-place";
+import { applySequencePlaceOp } from "./timeline-sequence";
 
 export { buildPlacedClip, failOp, OpFailure, requireTrack };
 
@@ -36,6 +37,11 @@ export function applyClipOp(
   switch (op.op) {
     case "place": {
       const track = requireTrack(working.tracks, op.track, true);
+      if (op.from_nodes !== undefined) {
+        applySequencePlaceOp(session, working, allocId, track, op, created);
+        return;
+      }
+      if (!op.clip) failOp("invalid_op", "Place operation requires clip or from_nodes.");
       const trackClips = working.clips.filter((c) => c.track === track.id);
       let startF = 0;
       if (op.start === "end") {

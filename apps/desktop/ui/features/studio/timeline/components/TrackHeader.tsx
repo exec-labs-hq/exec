@@ -16,6 +16,8 @@ import { HEADER_COLUMN_WIDTH } from '../model/layout.js';
 
 export interface TrackHeaderProps {
   readonly track: Track;
+  readonly selected?: boolean;
+  readonly onSelectTrack?: (trackId: string) => void;
   readonly onToggleMute?: (track: Track) => void;
   readonly onToggleLock?: (track: Track) => void;
   readonly onGainCommit?: (trackId: string, gainDb: number) => void;
@@ -46,6 +48,8 @@ const MAX_DB = 12;
 
 export function TrackHeader({
   track,
+  selected = false,
+  onSelectTrack,
   onToggleMute,
   onToggleLock,
   onGainCommit,
@@ -75,7 +79,13 @@ export function TrackHeader({
   return (
     <div
       style={{ width: `${HEADER_COLUMN_WIDTH}px` }}
-      className="flex h-full shrink-0 flex-col justify-center gap-1 border-r border-border bg-canvas-panel px-2 type-micro text-foreground select-none"
+      onClick={(ev) => {
+        ev.stopPropagation();
+        onSelectTrack?.(track.id);
+      }}
+      className={`flex h-full shrink-0 flex-col justify-center gap-1 border-r border-border px-2 type-micro text-foreground select-none ${
+        selected ? 'bg-accent' : 'bg-canvas-panel'
+      }`}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <TrackIcon kind={track.kind} />

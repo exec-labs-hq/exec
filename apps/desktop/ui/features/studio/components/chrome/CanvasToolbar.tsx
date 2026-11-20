@@ -7,6 +7,7 @@ import {
   PenTool,
   Type,
   ImagePlus,
+  Film,
   MessageSquare,
   ChevronDown,
   Minus,
@@ -18,6 +19,7 @@ import type { Tool } from "@exec-studio/core/editor/types";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { IMPORT_FAILED } from "../../model/import-notice.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
+import { selectionHasTimelineMedia } from "../../timeline/model/asset-items.js";
 import { ChromeButton } from "./ChromeButton.js";
 const tools = [
   ["SELECT", "Select (V)", MousePointer2, "Select"],
@@ -34,7 +36,7 @@ const shapes = [
   ["STAR", "Star", Star, "Star"],
 ] as const;
 export function CanvasToolbar(
-  props: Pick<CanvasChromeProps, "view" | "onImport" | "importError" | "onDismissImportToast" | "onFocusPrompt"> & {
+  props: Pick<CanvasChromeProps, "view" | "onImport" | "importError" | "onDismissImportToast" | "onFocusPrompt" | "onAddSelectionToTimeline"> & {
     getCanEdit: () => boolean;
   },
 ) {
@@ -126,6 +128,24 @@ export function CanvasToolbar(
       >
         <ImagePlus size={18} />
       </ChromeButton>
+      {props.onAddSelectionToTimeline && selectionHasTimelineMedia(editor, props.view.project ?? null) && (
+        <ChromeButton
+          size="icon"
+          tooltip="Add to timeline (Shift+Enter)"
+          aria-label="Add to timeline"
+          disabled={!canEdit}
+          onClick={() => {
+            if (!props.getCanEdit()) {
+              setError("This canvas can't be edited right now.");
+              return;
+            }
+            setError(null);
+            props.onAddSelectionToTimeline?.();
+          }}
+        >
+          <Film size={18} />
+        </ChromeButton>
+      )}
       {props.onFocusPrompt && (
         <ChromeButton
           size="icon"

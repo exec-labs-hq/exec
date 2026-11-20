@@ -149,6 +149,8 @@ export function readTimeline(doc: Y.Doc): Timeline {
       muted: Boolean(tMap.get('muted')),
       locked: Boolean(tMap.get('locked')),
       gainDb: Number(tMap.get('gainDb') ?? 0),
+      ...(typeof tMap.get('duck') === 'boolean' ? { duck: tMap.get('duck') as boolean } : {}),
+      ...(typeof tMap.get('duckDb') === 'number' ? { duckDb: Number(tMap.get('duckDb')) } : {}),
     });
   };
   for (const id of orderArr ? orderArr.toArray() : []) pushTrack(id);
@@ -177,12 +179,21 @@ export function applyTimelineState(doc: Y.Doc, next: Timeline): void {
     if (!wantedTracks.has(existingId)) tracksMap.delete(existingId);
   }
   for (const track of sortedTracks) {
-    const entries: Array<[string, unknown]> = [
-      ['kind', track.kind], ['name', track.name], ['muted', track.muted], ['locked', track.locked], ['gainDb', track.gainDb],
-    ];
+    const entries: Record<string, unknown> = {
+      kind: track.kind,
+      name: track.name,
+      muted: track.muted,
+      locked: track.locked,
+      gainDb: track.gainDb,
+      ...(track.duck !== undefined ? { duck: track.duck } : {}),
+      ...(track.duckDb !== undefined ? { duckDb: track.duckDb } : {}),
+    };
     const tMap = tracksMap.get(track.id);
-    if (!tMap) tracksMap.set(track.id, new Y.Map<unknown>(entries));
-    else for (const [k, val] of entries) if (tMap.get(k) !== val) tMap.set(k, val);
+    if (!tMap) tracksMap.set(track.id, new Y.Map<unknown>(Object.entries(entries)));
+    else {
+      for (const k of [...tMap.keys()]) if (!Object.hasOwn(entries, k)) tMap.delete(k);
+      for (const [k, val] of Object.entries(entries)) if (tMap.get(k) !== val) tMap.set(k, val);
+    }
   }
   const orderArr = root.get('trackOrder') as Y.Array<string>;
   const nextOrder = sortedTracks.map((t) => t.id);

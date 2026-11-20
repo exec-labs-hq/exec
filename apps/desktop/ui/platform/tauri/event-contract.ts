@@ -1,11 +1,6 @@
 /**
  * TS mirror of the Rust IPC event contract (src-tauri/src/ipc.rs, report §9).
- * Why: this is the protocol seam - if a name or payload drifts from the Rust
- * side, windows silently render nothing. Change both sides in one commit.
- * How it fits: native hosts emit these events → ipc.ts wraps them in typed listeners
- * → the components/hooks (useCoreEvent/useAppState - the only
- * sanctioned subscribers) → each window's React components render. No logic
- * lives here, only shapes.
+ * Change Rust and TS event shapes together so every window stays type-safe.
  */
 
 // --- state vocabulary (serde snake_case mirrors of state.rs enums) ----------
@@ -86,6 +81,8 @@ export const EVENTS = {
   studioPopoutCloseRequested: 'studio://popout-close-requested',
   /** A canvas window renamed, saved or changed the page of its tab. */
   studioPopoutTabChange: 'studio://popout-tab-change',
+  /** Synchronized playhead update between Console and pop-out video player. */
+  studioPlayerPlayhead: 'studio://player-playhead',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -242,6 +239,7 @@ export interface EventPayloadMap {
   'studio://popout-returned': { tabId: string };
   'studio://popout-close-requested': EmptyPayload;
   'studio://popout-tab-change': import('./studio/popout.js').StudioPopoutTabChange;
+  'studio://player-playhead': import('./studio/popout.js').StudioPlayerPlayheadEvent;
   'studio://drop': {dropToken:string;x:number;y:number};
   'studio://sync': {
     projectId: string; update: string;

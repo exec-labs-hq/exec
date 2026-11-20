@@ -6,14 +6,18 @@ import {
   clampDockHeight,
   recallTimelineState,
   rememberTimelineState,
+  type TimelineUiMode,
 } from '../model/timeline-state.js';
 
 export interface TimelineDockState {
   readonly eligible: boolean;
   readonly open: boolean;
+  readonly mode: TimelineUiMode;
   readonly dockHeight: number;
   readonly setOpen: (next: boolean) => void;
   readonly toggleOpen: () => void;
+  readonly setMode: (next: TimelineUiMode) => void;
+  readonly toggleExpanded: () => void;
   readonly setDockHeight: (next: number, containerHeight?: number) => void;
 }
 
@@ -39,12 +43,13 @@ export function useTimelineDockState(
 
   const saved = recallTimelineState(projectId);
   const open = eligible && (saved?.open ?? false);
+  const mode: TimelineUiMode = saved?.mode ?? 'dock';
   const dockHeight = saved?.dockHeight ?? DEFAULT_DOCK_HEIGHT;
 
   const setOpen = useCallback(
     (next: boolean) => {
       if (!projectId) return;
-      rememberTimelineState(projectId, { open: next });
+      rememberTimelineState(projectId, next ? { open: true } : { open: false, mode: 'dock' });
       setRevision((v) => v + 1);
     },
     [projectId],
@@ -55,6 +60,23 @@ export function useTimelineDockState(
     setOpen(!cur);
   }, [projectId, setOpen]);
 
+  const setMode = useCallback(
+    (next: TimelineUiMode) => {
+      if (!projectId) return;
+      rememberTimelineState(projectId, next === 'expanded' ? { open: true, mode: 'expanded' } : { mode: 'dock' });
+      setRevision((v) => v + 1);
+    },
+    [projectId],
+  );
+
+  const toggleExpanded = useCallback(() => {
+    if (!projectId) return;
+    const cur = recallTimelineState(projectId);
+    const nextMode: TimelineUiMode = cur?.open && cur.mode === 'expanded' ? 'dock' : 'expanded';
+    rememberTimelineState(projectId, { open: true, mode: nextMode });
+    setRevision((v) => v + 1);
+  }, [projectId]);
+
   const setDockHeight = useCallback(
     (next: number, containerHeight?: number) => {
       if (!projectId) return;
@@ -64,5 +86,5 @@ export function useTimelineDockState(
     [projectId],
   );
 
-  return { eligible, open, dockHeight, setOpen, toggleOpen, setDockHeight };
+  return { eligible, open, mode, dockHeight, setOpen, toggleOpen, setMode, toggleExpanded, setDockHeight };
 }

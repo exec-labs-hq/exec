@@ -52,7 +52,7 @@ export const FORBIDDEN_EAGER_SPECIFIERS: ReadonlyArray<ForbiddenSpecifierRule> =
   {
     label: 'Studio video timeline dock and player surfaces',
     pattern:
-      /(^|\/)ui\/features\/studio\/timeline\/(video-dock-public|components\/(TimelineDock|DockShell|PlayerSurface))(\.|\/|$)/,
+      /(^|\/)ui\/features\/studio\/timeline\/(video-dock-public|player-popout-public|components\/(TimelineDock|DockShell|PlayerSurface|PlayerPopout))(\.|\/|$)/,
   },
 ];
 

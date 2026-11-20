@@ -286,7 +286,7 @@ Common rules:
 | `canvas_media_probe` | read | `{canvas, node}` (15 s deadline, `Kind::Video`) | `{kind, duration_ms, width, height, fps, has_audio, codec, size_bytes, proxy_ready}` |
 | `canvas_media_frame` | write | `{canvas, node, at: "first"\|"last"\|integer(ms >= 0), near?, run_id?}` (20 s deadline, `Kind::Video`) | `{node}` (new image node with `source: "derived"`) |
 | `canvas_timeline_read` | read | `{canvas, include?: ("settings"\|"tracks"\|"clips")[1..3], from_f?: integer(>= 0), to_f?: integer(>= 0), limit?: 1..400}` (15 s deadline, `Kind::Host`) | `{settings, tracks, clips, duration_f, pending: [{clip, generation}], truncated?}` |
-| `canvas_timeline_edit` | write | `{canvas, ops: TimelineOp[1..64], run_id?}` (15 s deadline, `Kind::Host`, 1-in-flight write serialized per canvas) | `{applied, created: id[], changed: id[], duration_f, warnings}` \| `{error: {code, op_index, message}}` (all-or-nothing single undo step with run attribution) |
+| `canvas_timeline_edit` | write | `{canvas, ops: TimelineOp[1..64], run_id?}` (15 s deadline, `Kind::Host`, 1-in-flight write serialized per canvas; includes `track_set {duck?, duckDb?}` and `place {from_nodes?: id[1..60], layout?: "sequence", gap?: int >= 0, transition?: TransitionIn, fit_to_music?: id}`) | `{applied, created: id[], changed: id[], duration_f, warnings}` \| `{error: {code, op_index, message}}` (all-or-nothing single undo step with run attribution) |
 | `timeline_verify` (door) | read | `{}` via `canvas_call {canvas, name: "timeline_verify", args: {}}` (`canvas_tools` category `timeline`, 15 s deadline, `Kind::Host`, not in `CANVAS_TOOLS`) | `{findings: [{level: "error"\|"warn", code, clip?, message}]}` |
 
 Instructions text (provider `instructions()` and the `execMcpServer.ts` block):

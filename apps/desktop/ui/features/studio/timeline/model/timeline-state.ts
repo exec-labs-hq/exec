@@ -28,6 +28,7 @@ export interface RememberedTimelineState {
   readonly scrollX: number;
   readonly snap: boolean;
   readonly ripple: boolean;
+  readonly fpsRoundingConfirmed: boolean;
   readonly trackHeights: Readonly<Record<string, number>>;
 }
 
@@ -39,6 +40,7 @@ const DEFAULT_STATE: RememberedTimelineState = {
   scrollX: 0,
   snap: true,
   ripple: false,
+  fpsRoundingConfirmed: false,
   trackHeights: {},
 };
 
@@ -70,6 +72,7 @@ export function rememberTimelineState(
     scrollX: patch.scrollX !== undefined && Number.isFinite(patch.scrollX) ? Math.max(0, patch.scrollX) : prev.scrollX,
     snap: patch.snap ?? prev.snap,
     ripple: patch.ripple ?? prev.ripple,
+    fpsRoundingConfirmed: patch.fpsRoundingConfirmed ?? prev.fpsRoundingConfirmed,
     trackHeights: patch.trackHeights ?? prev.trackHeights,
   };
   memory.delete(projectId);

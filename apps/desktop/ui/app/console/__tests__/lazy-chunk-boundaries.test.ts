@@ -90,6 +90,16 @@ describe('Slice 3 eager desktop module graph ratchet', () => {
           code: `import * as player from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/components/PlayerSurface.js'))};\nexport const x = player;\n`,
           expected: /timeline|PlayerSurface/i,
         },
+        {
+          name: 'player-popout-barrel-entry.ts',
+          code: `import * as popout from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/player-popout-public.js'))};\nexport const x = popout;\n`,
+          expected: /timeline|player-popout-public/i,
+        },
+        {
+          name: 'player-popout-component-entry.ts',
+          code: `import * as popout from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/components/PlayerPopout.js'))};\nexport const x = popout;\n`,
+          expected: /timeline|PlayerPopout/i,
+        },
       ] as const;
 
       for (const testCase of cases) {

@@ -23,6 +23,8 @@ export interface Track {
   muted: boolean;
   locked: boolean;
   gainDb: number;
+  duck?: boolean;
+  duckDb?: number;
 }
 
 export interface SourceRef {
@@ -199,13 +201,23 @@ export type MediaClipPatch = Partial<
   params?: Record<string, ParamValue>;
 };
 
+export interface SequencePlaceFields {
+  from_nodes?: string[];
+  layout?: 'sequence';
+  gap?: number;
+  transition?: ClipTransition;
+  fit_to_music?: string;
+  stillMotion?: StillMotion;
+  dur?: number;
+}
+
 export type TimelineOp =
   | { op: 'track_add'; kind: TrackKind; name?: string; at?: number; id?: string }
-  | { op: 'track_set'; id: string; name?: string; muted?: boolean; locked?: boolean; gainDb?: number }
+  | { op: 'track_set'; id: string; name?: string; muted?: boolean; locked?: boolean; gainDb?: number; duck?: boolean; duckDb?: number }
   | { op: 'track_move'; id: string; to: number }
   | { op: 'track_remove'; id: string }
   | { op: 'settings'; width?: number; height?: number; fps?: Fps }
-  | { op: 'place'; track: string; start: number | 'end'; clip: NewClip }
+  | ({ op: 'place'; track: string; start: number | 'end'; clip?: NewClip } & SequencePlaceFields)
   | { op: 'move'; id: string; start?: number; track?: string }
   | { op: 'trim'; id: string; edge: 'start' | 'end'; to: number }
   | { op: 'split'; id: string; at: number }

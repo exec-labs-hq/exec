@@ -12,4 +12,5 @@ export {
   recallTimelineState,
   rememberTimelineState,
   type RememberedTimelineState,
+  type TimelineUiMode,
 } from './model/timeline-state.js';
