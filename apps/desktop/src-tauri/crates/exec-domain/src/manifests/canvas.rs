@@ -2,6 +2,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
 
+pub use exec_mcp_protocol::canvas::project_id;
+
 pub const FILE: &str = "canvas.json";
 pub const MANIFEST_LIMIT: usize = 8 * 1024 * 1024;
 
@@ -95,16 +97,6 @@ pub fn manifest_is_valid(manifest: &Manifest) -> bool {
             && (1..=16384).contains(&media.width)
             && (1..=16384).contains(&media.height)
     })
-}
-
-pub fn project_id(value: &str) -> bool {
-    value.len() <= 128
-        && value.strip_prefix("cp_").is_some_and(|tail| {
-            !tail.is_empty()
-                && tail.bytes().all(|byte| {
-                    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-'
-                })
-        })
 }
 
 pub fn image_reference(hash: &str, ext: &str) -> bool {

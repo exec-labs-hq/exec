@@ -12,6 +12,7 @@ use std::path::Path;
 
 use exec_domain::fs::ensure_registered_path;
 use exec_domain::reliability::ServiceError;
+use exec_mcp_protocol::canvas::ListArgs;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -210,8 +211,18 @@ pub(super) fn authorize_worktrees(
 ) -> Result<Value, ServiceError> {
     let args: WorktreesArgs = decode(payload)?;
     let call = retained(services, ctx, &args.call_id)?;
+    let is_list = call.record.tool == "canvas_list";
+    if is_list
+        && call
+            .record
+            .arguments
+            .as_object()
+            .and_then(ListArgs::parse)
+            .is_none()
+    {
+        return Err(refused());
+    }
     let (canvas, created, _) = original_targets(&call.record.arguments);
-    let no_target_list = call.record.tool == "canvas_list";
     let allow_drafts = drafts::allowed(services, &call, false);
     let targeted = canvas.is_some() || created.is_some() || call.record.tool == "canvas_open";
     let discovery_policy = if matches!(
@@ -241,7 +252,7 @@ pub(super) fn authorize_worktrees(
             &json!({"worktrees": [], "account_epoch": call.lease.epoch, "drawing":discovery_policy}),
         );
     }
-    if !(no_target_list || targeted) {
+    if !(is_list || targeted) {
         return Err(refused());
     }
     if let (Some(canvas), WireToolPrincipal::Canvas { project_id, .. }) =
