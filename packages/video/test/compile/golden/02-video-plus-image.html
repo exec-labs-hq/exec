@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1920, height=1080">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self' blob: data: file: exec-studio: tauri: http://127.0.0.1:* http://localhost:*; style-src 'unsafe-inline' 'self' blob: data: file: exec-studio:; img-src 'self' blob: data: file: exec-studio: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: data: file: exec-studio: http://127.0.0.1:* http://localhost:*; font-src 'self' blob: data: file: exec-studio: tauri: http://127.0.0.1:* http://localhost:*; worker-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <script src="/studio/video-vendor/hf-runtime.iife.js"></script>
+  <script src="/studio/video-vendor/gsap.min.js"></script>
+  <style id="exec-base-styles">
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+    #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+    .clip-wrap { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .clip { position: absolute; inset: 0; width: 100%; height: 100%; }
+    video.clip, img.clip { background: #000; }
+    .motion-host, .caption-clip { overflow: hidden; pointer-events: none; }
+    .caption-clip { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.28em; padding: 4% 8%; font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 700; font-size: calc(44px * var(--caption-scale, 1)); line-height: 1.2; text-align: center; }
+    .caption-clip[data-caption-position="top"] { align-items: flex-start; align-content: flex-start; }
+    .caption-clip[data-caption-position="center"] { align-items: center; align-content: center; }
+    .caption-clip[data-caption-position="bottom"] { align-items: flex-end; align-content: flex-end; }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-root="true" data-start="0" data-width="1920" data-height="1080" data-duration="5">
+    <div id="w_vid_1" class="clip-wrap">
+      <video id="c_vid_1" class="clip" data-start="0" data-duration="3" data-track-index="0" data-media-start="0" data-volume="0" data-has-audio="false" src="exec-studio://proj_test/media/1111111111111111111111111111111111111111.mp4" muted playsinline style="object-fit:cover"></video>
+    </div>
+    <div id="w_img_1" class="clip-wrap">
+      <img id="c_img_1" class="clip" data-start="3" data-duration="2" data-track-index="0" src="exec-studio://proj_test/media/3333333333333333333333333333333333333333.png" alt="" style="object-fit:cover">
+    </div>
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    (function() {
+      var tl = gsap.timeline({ paused: true });
+      tl.fromTo("#c_img_1", { scale: 1 }, { scale: 1.12, duration: 2, ease: "none" }, 3);
+      tl.to({}, { duration: 5 }, 0);
+      window.__timelines["main"] = tl;
+    })();
+  </script>
+</body>
+</html>

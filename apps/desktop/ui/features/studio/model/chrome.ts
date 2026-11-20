@@ -53,6 +53,8 @@ export interface CanvasChromeProps {
   onOpenCanvas?: (slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft?: boolean) => Promise<string | null>;
   /** Opens this canvas in its own window; omitted where that is not offered. */
   onOpenWindow?: () => void;
+  timelineOpen?: boolean;
+  onToggleTimeline?: () => void;
   onClose: () => void;
   onObstaclesChange: (rects: readonly Rect[]) => void;
 }

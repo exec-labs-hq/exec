@@ -1,0 +1,240 @@
+import { validate, type ValidateOptions, type Violation, type ViolationCode } from '../model/invariants.js';
+import type { TimelinePlan } from '../model/plan.js';
+import { framesToMs, framesToSec, timelineDurationFrames } from '../model/time.js';
+import type { Clip, MediaClip, ParamValue, SourceRef, Track } from '../model/types.js';
+import type { AudioMixClip, AudioMixPlan } from './audio-plan-stub.js';
+import { buildBrandStyles } from './brand.js';
+import { renderCaptionStub } from './caption-stub.js';
+import { assembleCompositionDocument, renderMediaClipElement } from './render-document.js';
+import { renderMotionClip } from './scoping.js';
+import { buildStillMotionTween, buildTransitionTweens } from './transitions.js';
+
+export type CompileMode = 'preview' | 'export';
+export type CompileTarget = 'player' | 'capture';
+export type MediaUse = 'media' | 'proxy' | 'poster';
+export type VendorAssetName = 'hf-runtime' | 'gsap' | 'kit';
+
+export interface CompileRange {
+  startF: number;
+  endF: number;
+}
+
+export interface CompileOptions {
+  mode: CompileMode;
+  target?: CompileTarget;
+  resolveMedia(source: SourceRef, use: MediaUse): string;
+  resolveVendor(name: VendorAssetName): string;
+  range?: CompileRange;
+  motionFragments?: Readonly<Record<string, string>>;
+  blobBytes?: ValidateOptions['blobBytes'];
+}
+
+export interface CompileResult {
+  html: string;
+  audio: AudioMixPlan;
+  durationF: number;
+  warnings: string[];
+  media: SourceRef[];
+  planHash: string;
+}
+
+export class CompileError extends Error {
+  readonly code: ViolationCode;
+  readonly id?: string;
+  readonly violations: readonly Violation[];
+
+  constructor(violations: readonly Violation[]) {
+    const first = violations[0];
+    super(first ? first.message : 'Timeline plan validation failed.');
+    this.name = 'CompileError';
+    this.code = first ? first.code : 'range';
+    this.id = first?.id;
+    this.violations = violations;
+  }
+}
+
+interface ClipWindow {
+  clip: Clip;
+  trackIndex: number;
+  startF: number;
+  durF: number;
+  headTrimF: number;
+  tailTrimF: number;
+}
+
+function normalizePlanOrdering(plan: TimelinePlan): {
+  trackOrder: Map<string, number>;
+  trackById: Map<string, Track>;
+  clips: Clip[];
+} {
+  const tracks = [...plan.tracks]
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((t, idx) => ({ ...t, order: idx }));
+  const trackOrder = new Map<string, number>();
+  const trackById = new Map<string, Track>();
+  for (const t of tracks) {
+    trackOrder.set(t.id, t.order);
+    trackById.set(t.id, t);
+  }
+  const clips = [...plan.clips].sort((a, b) => {
+    const diff = (trackOrder.get(a.track) ?? 0) - (trackOrder.get(b.track) ?? 0);
+    if (diff !== 0) return diff;
+    if (a.start !== b.start) return a.start - b.start;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  return { trackOrder, trackById, clips };
+}
+
+export function compile(plan: TimelinePlan, options: CompileOptions): CompileResult {
+  const violations = validate(
+    { settings: plan.settings, tracks: plan.tracks, clips: plan.clips },
+    { blobBytes: options.blobBytes },
+  );
+  if (violations.length > 0) {
+    throw new CompileError(violations);
+  }
+  if (options.range !== undefined) {
+    const { startF, endF } = options.range;
+    if (!Number.isInteger(startF) || !Number.isInteger(endF) || startF < 0 || endF <= startF) {
+      throw new CompileError([{ code: 'range', message: 'Compile range requires integers with 0 <= startF < endF.' }]);
+    }
+  }
+
+  const target: CompileTarget = options.target ?? 'player';
+  const { width, height, fps } = plan.settings;
+  const { trackOrder, trackById, clips } = normalizePlanOrdering(plan);
+  const durationF = options.range ? options.range.endF - options.range.startF : timelineDurationFrames(clips);
+  const durationSec = framesToSec(durationF, fps);
+
+  const warnings: string[] = [];
+  const mediaRefs: SourceRef[] = [];
+  const seenMediaKeys = new Set<string>();
+  const recordMedia = (ref: SourceRef): void => {
+    const key = `${ref.hash}.${ref.ext}`;
+    if (!seenMediaKeys.has(key)) {
+      seenMediaKeys.add(key);
+      mediaRefs.push(ref);
+    }
+  };
+
+  const brandOut = buildBrandStyles(plan.brand, options.resolveMedia);
+  for (const fontRef of brandOut.fontRefs) recordMedia(fontRef);
+
+  const windows: ClipWindow[] = [];
+  for (const clip of clips) {
+    if (target === 'capture' && clip.type !== 'motion' && clip.type !== 'caption') continue;
+    const trackIndex = trackOrder.get(clip.track) ?? 0;
+    if (options.range) {
+      const { startF: rStart, endF: rEnd } = options.range;
+      if (clip.start >= rEnd || clip.start + clip.dur <= rStart) continue;
+      const headTrimF = Math.max(0, rStart - clip.start);
+      const tailTrimF = Math.max(0, clip.start + clip.dur - rEnd);
+      const startF = Math.max(0, clip.start - rStart);
+      const endF = Math.min(rEnd - rStart, clip.start + clip.dur - rStart);
+      windows.push({ clip, trackIndex, startF, durF: endF - startF, headTrimF, tailTrimF });
+    } else {
+      windows.push({ clip, trackIndex, startF: clip.start, durF: clip.dur, headTrimF: 0, tailTrimF: 0 });
+    }
+  }
+
+  const bodyElements: string[] = [];
+  const scopedStyles: string[] = [];
+  const motionScripts: string[] = [];
+  const mainTweens: string[] = [];
+  const audioClips: AudioMixClip[] = [];
+  const variablesByComp: Record<string, Record<string, ParamValue>> = {};
+  const prevVisualOnTrack = new Map<number, MediaClip>();
+
+  for (const win of windows) {
+    const { clip, trackIndex, startF, durF, headTrimF, tailTrimF } = win;
+    const startSec = framesToSec(startF, fps);
+    const durSec = framesToSec(durF, fps);
+
+    if (clip.type === 'media') {
+      if (clip.src === null) {
+        warnings.push(`Clip "${clip.id}" has no resolved media source and was skipped.`);
+        continue;
+      }
+      recordMedia(clip.src);
+      const rendered = renderMediaClipElement({
+        clip,
+        mediaEntry: plan.media[clip.src.hash],
+        track: trackById.get(clip.track),
+        trackIndex,
+        startF,
+        durF,
+        headTrimF,
+        startSec,
+        durSec,
+        fps,
+        mode: options.mode,
+        resolveMedia: options.resolveMedia,
+      });
+      bodyElements.push(rendered.html);
+      if (rendered.audioClip) audioClips.push(rendered.audioClip);
+
+      if (clip.mediaKind === 'image') {
+        const p0 = clip.dur > 0 ? headTrimF / clip.dur : 0;
+        const p1 = clip.dur > 0 ? (clip.dur - tailTrimF) / clip.dur : 1;
+        const smTween = buildStillMotionTween(clip.id, clip.stillMotion, startSec, durSec, p0, p1);
+        if (smTween) mainTweens.push(smTween);
+      }
+      if (clip.mediaKind === 'video' || clip.mediaKind === 'image') {
+        const prev = prevVisualOnTrack.get(trackIndex);
+        if (clip.transition && prev && headTrimF < clip.transition.frames) {
+          mainTweens.push(
+            ...buildTransitionTweens(prev.id, clip.id, clip.transition, startF, fps, headTrimF, durF),
+          );
+        }
+        prevVisualOnTrack.set(trackIndex, clip);
+      }
+    } else if (clip.type === 'motion') {
+      for (const assetKey of Object.keys(clip.assets).sort()) {
+        recordMedia(clip.assets[assetKey]!);
+      }
+      const rendered = renderMotionClip({
+        clip,
+        startSec,
+        durSec,
+        mediaStartSec: framesToSec(headTrimF, fps),
+        trackIndex,
+        width,
+        height,
+        fragmentHtml: options.motionFragments?.[clip.source.hash],
+      });
+      bodyElements.push(rendered.html);
+      scopedStyles.push(...rendered.scopedCss);
+      motionScripts.push(...rendered.scripts);
+      if (Object.keys(rendered.variables).length > 0) {
+        variablesByComp[rendered.compId] = rendered.variables;
+      }
+    } else {
+      bodyElements.push(
+        renderCaptionStub(clip, startSec, durSec, trackIndex, framesToMs(headTrimF, fps), framesToMs(durF, fps)),
+      );
+    }
+  }
+
+  const html = assembleCompositionDocument({
+    width,
+    height,
+    durationSec,
+    target,
+    brandCss: brandOut.css,
+    scopedStyles,
+    bodyElements,
+    variablesByComp,
+    motionScripts,
+    mainTweens,
+    resolveVendor: options.resolveVendor,
+  });
+
+  return {
+    html,
+    audio: { clips: audioClips, sampleRate: 48000 },
+    durationF,
+    warnings,
+    media: mediaRefs,
+    planHash: plan.planHash,
+  };
+}

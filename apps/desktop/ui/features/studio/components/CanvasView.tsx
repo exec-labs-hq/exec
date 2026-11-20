@@ -23,6 +23,8 @@ import { CanvasChrome } from './chrome/CanvasChrome.js';
 import { CanvasSurfacePane } from './CanvasSurfacePane.js';
 import { CanvasViewStatus } from './CanvasViewStatus.js';
 import { CanvasPerformanceQa } from './CanvasPerformanceQa.js';
+import { useTimelineDockState } from '../timeline/public.js';
+import { LazyTimelineDock } from '../timeline/video-dock-public.js';
 
 /** The Canvas surface composition. The chrome is mounted here and shares the same session, input owner and theme owner. */
 export function CanvasView(props: CanvasViewProps) {
@@ -99,6 +101,9 @@ export function CanvasView(props: CanvasViewProps) {
   const generationRetry = useGenerationRetry({
     projectId: props.tab.projectId, clientId: view.clientId, isCurrent: () => latest.current.session?.isCurrent() ?? false,
   });
+  const timelineDock = useTimelineDockState(props.tab.projectId, view.project);
+  const dockMounted = view.state === 'ready' && view.project !== null && timelineDock.open;
+  const effectiveBottomInset = props.bottomInset + (dockMounted ? timelineDock.dockHeight : 0);
   const retry = () => {
     failed.current = false;
     setFailure(false);
@@ -152,7 +157,7 @@ export function CanvasView(props: CanvasViewProps) {
     {session && view.editor && generation && <GenerationRetryLayer editor={view.editor} owner={generation} pane={pane}
       retry={generationRetry} canEdit={editable} />}
     {view.state === 'ready' && <CanvasChrome // Only a ready pane has editable chrome; loading/failed stay CanvasViewStatus
-      tab={props.tab} view={view} input={input} bottomInset={props.bottomInset}
+      tab={props.tab} view={view} input={input} bottomInset={effectiveBottomInset}
       hidden={chromeHidden} showRulers={showRulers}
       presetsOpen={presetsOpen} contextMenu={contextMenu}
       onDismissContextMenu={() => setContextMenu(null)}
@@ -173,8 +178,24 @@ export function CanvasView(props: CanvasViewProps) {
       onOpenCanvas={props.onOpenCanvas}
       onCompose={props.onCompose}
       onOpenWindow={props.onOpenWindow}
+      timelineOpen={timelineDock.open}
+      onToggleTimeline={timelineDock.toggleOpen}
       onClose={() => props.onClose(props.tab.id)}
       onObstaclesChange={setObstacles} />}
+    {dockMounted && view.project && (
+      <div className="absolute inset-x-0 z-10" style={{ bottom: props.bottomInset }}>
+        <LazyTimelineDock
+          projectId={props.tab.projectId}
+          clientId={view.clientId}
+          project={view.project}
+          height={timelineDock.dockHeight}
+          containerHeight={pane.current?.clientHeight}
+          surfaceVisible={props.isVisible !== false}
+          onHeightChange={timelineDock.setDockHeight}
+          onClose={() => timelineDock.setOpen(false)}
+        />
+      </div>
+    )}
     {dragOver && editable() && (
       <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex items-start justify-center rounded-card border border-dashed border-primary/40 bg-primary/[0.04] pt-14 transition-opacity duration-(--duration-fast)">
         <span className="rounded-card border border-border bg-floating-panel px-3 py-1.5 type-caption text-foreground shadow-floating">

@@ -26,3 +26,10 @@ Rows are appended as additional upstream code or fonts are copied in later slice
 | `vendor/hf-runtime.iife.js` | `@hyperframes/core/dist/hyperframe.runtime.iife.js` | `0.9.46` (npm release; gitHead omitted by publisher) | `e5702a93408abbbca0bf52f923c5ef015eb627607f4966a67189611d3ae6e732` | None - copied verbatim from `@hyperframes/core@0.9.46`. |
 | `vendor/gsap.min.js` | `gsap/dist/gsap.min.js` | `3.15.0` (npm release; gitHead omitted by publisher) | `92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb` | None - copied verbatim from `gsap@3.15.0`, original GreenSock license header intact. |
 | `vendor/player.js` | `@hyperframes/player/dist/hyperframes-player.global.js` | `0.9.46` (npm release; gitHead omitted by publisher) | `87f2ea5ee1cbbed3e967c440ae117e828f07b819c23c7b300c59736dd00c6828` | None - copied verbatim from `@hyperframes/player@0.9.46` (`exports["."].script` self-contained global bundle; `dist/hyperframes-player.js` requires a sibling chunk file). |
+
+## Adapted Compiler Sources
+
+| Our Path | Source Path | Source Version / Commit | What Changed |
+| --- | --- | --- | --- |
+| `src/compile/selector-id-tokens.ts` | `packages/core/src/compiler/selectorIdTokens.ts` | `0.9.46` / `f5873b80892274cb4cfc063f680bbe539c396baf` | Preserved CSS Syntax Level 3 identifier decoder, `escapeCssIdentifier`, `escapeCssAttributeValue`, and `replaceSelectorIdTokens`; omitted unused attribute-predicate parser helpers to stay under 200 lines; normalized punctuation to ASCII `-`. |
+| `src/compile/scoping.ts` | `packages/core/src/compiler/{htmlDocument,compositionScoping,svgIdNamespacing,inlineSubCompositions}.ts` | `0.9.46` / `f5873b80892274cb4cfc063f680bbe539c396baf` | Adapted `escapeInlineScriptSource`, `jsonScriptLiteral`, `buildVariablesByCompScript`, `scopeCssToComposition`, `URL_HASH_REF_RE` SVG/element id namespacing, and in-memory sub-composition fragment inlining without Node, PostCSS, or linkedom dependencies (`exec-video` pure-TS contract). |

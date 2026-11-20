@@ -75,6 +75,21 @@ describe('Slice 3 eager desktop module graph ratchet', () => {
           code: "import '@exec-studio/video';\nexport const x = 1;\n",
           expected: /@exec-studio\/video/i,
         },
+        {
+          name: 'video-dock-barrel-entry.ts',
+          code: `import * as dock from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/video-dock-public.js'))};\nexport const x = dock;\n`,
+          expected: /timeline|video-dock-public/i,
+        },
+        {
+          name: 'timeline-dock-component-entry.ts',
+          code: `import * as shell from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/components/DockShell.js'))};\nexport const x = shell;\n`,
+          expected: /timeline|DockShell/i,
+        },
+        {
+          name: 'player-surface-entry.ts',
+          code: `import * as player from ${JSON.stringify(path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/components/PlayerSurface.js'))};\nexport const x = player;\n`,
+          expected: /timeline|PlayerSurface/i,
+        },
       ] as const;
 
       for (const testCase of cases) {

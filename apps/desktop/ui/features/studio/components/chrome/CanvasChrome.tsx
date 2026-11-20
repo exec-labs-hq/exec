@@ -17,6 +17,7 @@ import { CanvasImportToast } from "./CanvasImportToast.js";
 import { ExportScope } from "../../runtime/export-scope.js";
 import { ChromeButton } from "./ChromeButton.js";
 import { CHROME_BAR } from "./chrome-bar.js";
+import { TimelineToggle } from "../../timeline/public.js";
 /** One native file-action owner per canvas: the inspector, the menus and the title all start through it. */
 export function CanvasChrome(props: CanvasChromeProps) {
   const projectId = String(props.view.project?.meta.get("id") ?? "");
@@ -135,9 +136,14 @@ function CanvasChromeBody(props: CanvasChromeProps) {
           </div>
           <div
             data-canvas-obstacle
-            className="pointer-events-auto absolute right-3"
+            className="pointer-events-auto absolute right-3 flex items-center gap-1.5"
             style={{ bottom: props.bottomInset + 12 }}
           >
+            <TimelineToggle
+              project={props.view.project}
+              open={props.timelineOpen ?? false}
+              onToggle={props.onToggleTimeline}
+            />
             <CanvasZoom {...props} />
           </div>
           <div className="pointer-events-auto">

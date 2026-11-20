@@ -10,6 +10,12 @@ const FONTS = [
   'Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf',
   'Inter-Bold.ttf', 'Inter-ExtraBold.ttf', 'NotoNaskhArabic-Regular.ttf',
 ] as const;
+const VIDEO_VENDOR_FILES = [
+  ['player.js', 'player.js'],
+  ['hf-runtime.iife.js', 'hf-runtime.iife.js'],
+  ['hyperframe.runtime.iife.js', 'hf-runtime.iife.js'],
+  ['gsap.min.js', 'gsap.min.js'],
+] as const;
 
 /** Resolve the copied browser packages without importing privileged hosts. */
 export function studioAliases(repositoryRoot: string): AliasOptions {
@@ -38,10 +44,27 @@ export function studioAliases(repositoryRoot: string): AliasOptions {
 /** Fixed URLs retain copied FontManager paths and the single local WASM owner. */
 export function studioAssets(repositoryRoot: string): Plugin {
   const studio = path.join(repositoryRoot, 'packages/studio');
+  const videoVendor = path.join(repositoryRoot, 'packages/video/vendor');
+  const playerBridge = path.join(
+    repositoryRoot,
+    'apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js',
+  );
   const wasm = path.join(studio, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm');
   const assets = new Map<string, { filename: string; source: string; mime: string }>();
   assets.set('/studio/canvaskit.wasm', {
     filename: 'studio/canvaskit.wasm', source: wasm, mime: 'application/wasm',
+  });
+  for (const [servedName, vendorFile] of VIDEO_VENDOR_FILES) {
+    assets.set(`/studio/video/${servedName}`, {
+      filename: `studio/video/${servedName}`,
+      source: path.join(videoVendor, vendorFile),
+      mime: 'text/javascript',
+    });
+  }
+  assets.set('/studio/video/player-bridge.js', {
+    filename: 'studio/video/player-bridge.js',
+    source: playerBridge,
+    mime: 'text/javascript',
   });
   for (const face of FONTS) {
     const source = path.join(studio, 'packages/core/assets', face);

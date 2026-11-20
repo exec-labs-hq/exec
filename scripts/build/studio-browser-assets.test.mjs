@@ -12,12 +12,22 @@ import { studioAliases, studioAssets } from '../../apps/desktop/config/vite/stud
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const studio = path.join(repository, 'packages/studio');
+const videoVendor = path.join(repository, 'packages/video/vendor');
+const playerBridge = path.join(
+  repository,
+  'apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js',
+);
 const faces = [
   'Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf',
   'Inter-Bold.ttf', 'Inter-ExtraBold.ttf', 'NotoNaskhArabic-Regular.ttf',
 ];
 const files = new Map([
   ['studio/canvaskit.wasm', path.join(studio, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm')],
+  ['studio/video/player.js', path.join(videoVendor, 'player.js')],
+  ['studio/video/hf-runtime.iife.js', path.join(videoVendor, 'hf-runtime.iife.js')],
+  ['studio/video/hyperframe.runtime.iife.js', path.join(videoVendor, 'hf-runtime.iife.js')],
+  ['studio/video/gsap.min.js', path.join(videoVendor, 'gsap.min.js')],
+  ['studio/video/player-bridge.js', playerBridge],
   ...faces.flatMap(face => [
     [`studio/fonts/${face}`, path.join(studio, 'packages/core/assets', face)],
     [face, path.join(studio, 'packages/core/assets', face)],
@@ -92,7 +102,12 @@ test('local dev URLs serve exact WASM/font bytes and deny unknown asset paths', 
       const response = await fetch(`${base}/${relative}`);
       assert.equal(response.status, 200, relative);
       assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(await readFile(source)), relative);
-      assert.equal(response.headers.get('content-type'), relative.endsWith('.wasm') ? 'application/wasm' : 'font/ttf');
+      const expectedMime = relative.endsWith('.wasm')
+        ? 'application/wasm'
+        : relative.endsWith('.js')
+          ? 'text/javascript'
+          : 'font/ttf';
+      assert.equal(response.headers.get('content-type'), expectedMime, relative);
     }
     const head = await fetch(`${base}/studio/canvaskit.wasm?version=fixture`, { method: 'HEAD' });
     assert.equal(head.status, 200);
