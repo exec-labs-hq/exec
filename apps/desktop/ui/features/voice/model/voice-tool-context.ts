@@ -23,5 +23,5 @@ export interface VoiceToolContext {
 export type VoiceToolOutput = Record<string, unknown>;
 
 export function placeName(destination: VoiceDestination): string {
-  return destination.kind === 'tasks' ? 'Tasks' : destination.repositoryName;
+  return destination.kind === 'tasks' ? destination.conversationId ? 'Selected bot' : 'New bot' : destination.repositoryName;
 }

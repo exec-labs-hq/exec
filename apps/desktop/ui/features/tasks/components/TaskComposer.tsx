@@ -24,6 +24,7 @@ export interface TaskComposerRuntimeProps {
   /** Signed-in account that owns the Swarm draft; null means signed out. */
   accountId: string | null;
   activeTaskConversationId: string | null;
+  activeTaskPurpose?: 'personal' | null;
   activeTaskSnapshot: HarnessConversationSnapshot | undefined;
   activeTaskReady: SessionReadyResult | undefined;
   activeTaskConversationState: string | undefined;
@@ -38,7 +39,10 @@ export interface TaskComposerRuntimeProps {
   onInvokeCommand: HarnessComposerProps['onInvokeCommand'];
   onInterrupt: HarnessComposerProps['onInterrupt'];
   onOpenAgentSettings: () => void;
+  onEngineChange?: HarnessComposerProps['onEngineChange'];
   voice?: HarnessComposerProps['voice'];
+  workspaceSelector?: HarnessComposerProps['workspaceSelector'];
+  promptHandoff?: Pick<HarnessComposerProps, 'draftRequest' | 'draftContextId' | 'onDraftRequestHandled' | 'focusRequest'> | undefined;
   /** The agent a fork chose for the next new task. The person can still change it in the composer. */
   preferredHarnessId?: string | null;
   /** Removable chips the person attached (for example Ask about this). They send only with the person's own Send. */
@@ -56,6 +60,10 @@ export interface TaskComposerProps extends TaskComposerRuntimeProps,
   homeEntry?: TaskComposerHomeEntry;
   focusRequest?: number;
 }
+
+const unavailableEngineChange: NonNullable<HarnessComposerProps['onEngineChange']> = async () => {
+  throw Object.assign(new Error('Bot identity is loading.'), { code: 'bot_identity_loading' });
+};
 
 /**
  * Adapts root-owned Task runtime actions to the canonical Composer. A docked
@@ -75,6 +83,7 @@ export function TaskComposer({
   onSubmitRequestHandled,
   accountId,
   activeTaskConversationId,
+  activeTaskPurpose,
   activeTaskSnapshot,
   activeTaskReady,
   activeTaskConversationState,
@@ -85,7 +94,10 @@ export function TaskComposer({
   onInvokeCommand,
   onInterrupt,
   onOpenAgentSettings,
+  onEngineChange,
   voice,
+  workspaceSelector,
+  promptHandoff,
   preferredHarnessId = null,
   contextItems,
   onRemoveContextItem,
@@ -93,17 +105,18 @@ export function TaskComposer({
   onContextConsumed,
 }: TaskComposerProps): React.JSX.Element {
   const readOnly = reuseActiveConversation && activeTaskSnapshot?.readOnly === true;
-  const swarm = useConversationSwarm(
-    reuseActiveConversation && !readOnly ? activeTaskConversationId : null,
-    accountId,
-  );
+  const capturesRepositoryWork = homeEntry?.selectedRepositoryId != null;
+  const legacyTaskId = reuseActiveConversation && activeTaskPurpose === null && !readOnly
+    ? activeTaskConversationId : null;
+  const offersSwarm = (capturesRepositoryWork && !readOnly) || legacyTaskId !== null;
+  const swarm = useConversationSwarm(legacyTaskId, offersSwarm ? accountId : null);
   const activeHarnessId = reuseActiveConversation
     ? activeTaskSnapshot?.binding.harnessId ?? activeTaskReady?.binding.harnessId ?? null
     : layout === 'home'
       ? homeEntry?.agent.harnessId ?? null
       : preferredHarnessId;
   const activeModelId = reuseActiveConversation
-    ? activeTaskSnapshot?.binding.selectedModelId ?? activeTaskReady?.binding.modelId ?? null
+    ? activeTaskSnapshot ? activeTaskSnapshot.binding.selectedModelId : activeTaskReady?.binding.modelId ?? null
     : layout === 'home'
       ? homeEntry?.agent.modelId ?? null
       : null;
@@ -111,17 +124,22 @@ export function TaskComposer({
   // action only captures the outcome and opens the approach decision. A
   // standalone Task still must wait for its scope before it can create a
   // harness session.
-  const capturesRepositoryWork = homeEntry?.selectedRepositoryId != null;
   const hasActiveTaskConversation = reuseActiveConversation && activeTaskConversationId !== null;
 
   return (
     <HarnessComposer
-      swarm={readOnly ? undefined : swarm}
+      swarm={offersSwarm ? swarm : undefined}
       layout={layout}
       placeholder="What would you like to do?"
+      workspaceSelector={workspaceSelector}
+      isSubmitDisabled={Boolean(workspaceSelector) && !reuseActiveConversation && !capturesRepositoryWork}
       activeHarnessId={activeHarnessId}
       activeModelId={activeModelId}
       activeConversationId={reuseActiveConversation ? activeTaskConversationId : null}
+      onEngineChange={reuseActiveConversation && activeTaskPurpose !== null
+        ? activeTaskPurpose === 'personal' ? onEngineChange ?? unavailableEngineChange : unavailableEngineChange
+        : undefined}
+      engineChangeScope={accountId}
       isWorking={hasActiveTaskConversation
         && ['working', 'creating'].includes(activeTaskConversationState ?? '')}
       isUnavailable={readOnly || (!scopeId && !capturesRepositoryWork) || storageStalled || (hasActiveTaskConversation
@@ -133,10 +151,10 @@ export function TaskComposer({
       onInterrupt={onInterrupt}
       repositoryOptions={homeEntry?.options}
       selectedRepositoryId={homeEntry?.selectedRepositoryId ?? null}
-      focusRequest={homeEntry?.focusRequest ?? focusRequest}
-      draftContextId={draftContextId}
-      draftRequest={draftRequest}
-      onDraftRequestHandled={onDraftRequestHandled}
+      focusRequest={promptHandoff?.focusRequest ?? homeEntry?.focusRequest ?? focusRequest}
+      draftContextId={promptHandoff?.draftContextId ?? (layout === 'home' ? 'home' : draftContextId)}
+      draftRequest={promptHandoff?.draftRequest ?? draftRequest}
+      onDraftRequestHandled={promptHandoff?.onDraftRequestHandled ?? onDraftRequestHandled}
       submitRequest={submitRequest}
       onSubmitRequestHandled={onSubmitRequestHandled}
       onRepositoryChange={homeEntry?.onChange}

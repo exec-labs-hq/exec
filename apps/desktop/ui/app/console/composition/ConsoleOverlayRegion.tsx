@@ -2,13 +2,15 @@ import { useCallback } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../../../features/settings/public.js';
-import { VoiceCallPillContainer, VoiceErrorGate } from '../../../features/voice/public.js';
+import { VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
+import { useBotCreation } from '../../../features/tasks/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import { openExecConsole } from '../../../platform/tauri/voice.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
+  const createBot = useBotCreation();
   const { root, shell } = ports;
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
@@ -52,6 +54,14 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onOpenSettings={openVoiceSettings}
       />
       <VoiceCallPillContainer
+        onCreateBot={createBot ? () => {
+          if (routeState.isSettingsRoute) shell.closeSettings();
+          const selected = readEffectiveAgent().agent;
+          createBot('voice', { agent: selected?.kind === 'terminal' ? null : selected });
+        } : undefined}
+        accountId={root.currentUser?.id ?? null}
+        callSessionId={voice.status.liveSessionId}
+        personalRevision={JSON.stringify(root.taskRuntimeState.taskState.tasks.filter(task => task.purpose === 'personal').map(task => [task.conversationId, task.title, task.appearance, task.archivedAt]))}
         sessionState={voice.status.sessionState}
         muted={voice.status.muted}
         errorKind={voice.status.error?.kind ?? null}

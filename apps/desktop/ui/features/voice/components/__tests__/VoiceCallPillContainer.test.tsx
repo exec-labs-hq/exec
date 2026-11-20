@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { VoiceCallPillContainer } from '../VoiceCallPillContainer.js';
+import type { PersonalBotIdentityResult } from '../../../../platform/tauri/harness/personal-identity.js';
+import type { VoiceDestination } from '../../model/destination.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,6 +18,8 @@ const native = vi.hoisted(() => ({
   agentPicked: vi.fn(),
   load: vi.fn(async (_harnessId: string): Promise<unknown[]> => []),
   opened: vi.fn(),
+  personal: vi.fn(async (_id: string): Promise<PersonalBotIdentityResult> => ({ok:false,code:'unavailable'})),
+  personalPage: vi.fn(async () => ({ items: [] as unknown[], nextCursor: null as string | null })),
 }));
 vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: native.items }),
@@ -29,6 +33,8 @@ vi.mock('../../../../platform/tauri/companion.js', () => ({
 }));
 vi.mock('../../../../platform/tauri/voice-project-agent.js', () => ({ voiceProjectAgentGet: (id: string) => native.saved(id) }));
 
+vi.mock('../../../../platform/tauri/harness/personal-identity.js', () => ({ harnessPersonalIdentityGet: native.personal, harnessPersonalIdentityUpdate: vi.fn(), harnessPersonalDestinationPage: native.personalPage }));
+
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(async () => {
@@ -38,6 +44,7 @@ beforeEach(async () => {
   native.items = [];
   native.last = null;
   native.saved.mockImplementation(async () => null);
+  native.personalPage.mockResolvedValue({ items: [], nextCursor: null });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -52,7 +59,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const offered = [{ id: 'tasks', name: 'Tasks' }, { id: 'project:r', name: 'vox' }];
+const offered = [{ id: 'tasks', name: 'New bot', kind: 'new_bot' }, { id: 'project:r', name: 'vox', kind: 'project' }];
 const projects = [
   { repositoryId: 'r', repositoryName: 'vox', threadId: 't1' },
   { repositoryId: 'z', repositoryName: 'api', threadId: null },
@@ -63,7 +70,8 @@ async function show(
   extra: {
     tasks?: { openTask: { harnessId: string; modelId: string | null } | null; home: { harnessId: string; modelId: string | null } | null };
     pick?: { harnessId: string; modelId: string | null };
-    destination?: { kind: 'project'; repositoryId: string; repositoryName: string };
+    destination?: VoiceDestination;
+    accountId?: string;
     sidebarOpen?: boolean;
     overlayCovered?: boolean;
     onExpandSidebar?: () => void;
@@ -71,7 +79,7 @@ async function show(
 ): Promise<void> {
   await act(async () => {
     root.render(<VoiceCallPillContainer
-      sessionState={sessionState} muted={false} destination={extra.destination ?? { kind: 'tasks' }} projects={projects}
+      accountId={extra.accountId} sessionState={sessionState} muted={false} destination={extra.destination ?? { kind: 'tasks' }} projects={projects}
       onChooseDestination={native.picked} onChooseAgent={native.agentPicked} loadModels={native.load as never} onOpenConsole={native.opened}
       open={null} openChatAgent={null} agentPick={extra.pick ?? null} tasksAgent={extra.tasks ?? { openTask: null, home: null }} lesson={null}
       {...(extra.sidebarOpen === undefined ? {} : { sidebarOpen: extra.sidebarOpen })}
@@ -84,7 +92,7 @@ async function show(
 
 test('Baymax floats when there is no sidebar to dock in', async () => {
   await show('listening');
-  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'Tasks', choices: offered, selected: 'tasks' });
+  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'New bot', choices: offered, selected: 'tasks' });
   expect(host.textContent).toBe('');
 });
 
@@ -100,7 +108,7 @@ test('the resolved harness and model are sent for Tasks and for a project, and t
   native.items = [codex];
   await show('listening', { tasks: { openTask: null, home: { harnessId: 'codex', modelId: 'gpt-5' } } });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    sessionState: 'listening', muted: false, destination: 'Tasks', choices: offered, selected: 'tasks',
+    sessionState: 'listening', muted: false, destination: 'New bot', choices: offered, selected: 'tasks',
     agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
   }));
   await show('listening', { destination: { kind: 'project', repositoryId: 'r', repositoryName: 'vox' }, pick: { harnessId: 'codex', modelId: 'o3' } });
@@ -126,21 +134,21 @@ test('Tasks shows its home agent until an explicit call pick changes subsequent 
     tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
   });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    destination: 'Tasks', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
+    destination: 'New bot', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
   }));
   await show('listening', {
     pick: { harnessId: 'codex', modelId: 'gpt-5' },
     tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
   });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    destination: 'Tasks', agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
+    destination: 'New bot', agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
   }));
 });
 
-test('an open Task shows its own agent over the home agent, and a default model invents no model', async () => {
+test('browsing an open bot does not replace the New bot agent', async () => {
   native.items = [codex, pi];
   await show('listening', { tasks: { openTask: { harnessId: 'codex', modelId: null }, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } } });
-  expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ agent: { harnessId: 'codex', harnessName: 'Codex' } }));
+  expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' } }));
 });
 
 const project = { kind: 'project' as const, repositoryId: 'r', repositoryName: 'vox' };
@@ -216,7 +224,7 @@ test('Open Exec on the pill is passed on, and nothing is offered when there is o
       onStopLesson={() => undefined} onMuteChange={() => undefined} onEnd={() => undefined}
     />);
   });
-  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'Tasks' });
+  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'New bot', choices: [offered[0]], selected: 'tasks' });
 });
 
 function mountDockSlot(): HTMLDivElement {
@@ -258,14 +266,29 @@ test('docks in the focused sidebar on call start, floats when blurred or covered
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ sessionState: 'listening' }));
 });
 
-test('renders the collapsed totem when sidebarOpen is false and expands on click', async () => {
+test('the main collapsed status control expands the sidebar to show the complete Voice controls', async () => {
   const slot = mountDockSlot();
   const onExpandSidebar = vi.fn();
   await show('listening', { sidebarOpen: false, onExpandSidebar });
   expect(slot.querySelector('[data-testid="voice-huddle-collapsed"]')).not.toBeNull();
   onExpandSidebar.mockClear();
+  expect(slot.querySelector('[data-testid="destination-picker"]')).toBeNull();
+  expect(slot.querySelector('.pill-loader-head')).not.toBeNull();
   await act(async () => {
-    slot.querySelector<HTMLButtonElement>('[data-testid="voice-huddle-expand"]')?.click();
+    document.querySelector<HTMLButtonElement>('[data-testid="voice-huddle-expand"]')?.click();
   });
   expect(onExpandSidebar).toHaveBeenCalledTimes(1);
+});
+
+
+test('an explicit offscreen bot shows its canonical avatar and bound agent while another bot is browsed', async () => {
+  native.items = [codex, pi];
+  native.personal.mockResolvedValue({ok:true,identity:{conversationId:'a',scopeId:'personal',title:'Research',appearance:{preset:'coral',isDefault:false},harnessId:'codex',modelId:'gpt-5'}});
+  await show('listening', {accountId:'account',destination:{kind:'tasks',conversationId:'a'},tasks:{openTask:{harnessId:'pi',modelId:null},home:{harnessId:'pi',modelId:null}}});
+  expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({destination:'Research', selected:'personal:a',agent:expect.objectContaining({harnessId:'codex',modelId:'gpt-5'}),choices:expect.arrayContaining([expect.objectContaining({id:'personal:a',kind:'bot',appearance:'coral'})])}));
+  expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'gpt-5',
+    models: expect.arrayContaining([expect.objectContaining({ id: 'gpt-5', name: 'GPT-5' }), expect.objectContaining({ id: 'o3' })]) }));
+  await act(async () => native.choose?.({kind:'agent',id:'pi'}));
+  expect(native.agentPicked).toHaveBeenCalledExactlyOnceWith({ harnessId: 'pi', modelId: null });
+  expect(native.picked).not.toHaveBeenCalled();
 });

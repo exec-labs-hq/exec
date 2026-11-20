@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 const TOP_BAR_HEIGHT = 36;
 
 export interface FloatingPositionOptions {
+  enabled?: boolean;
   targetRef?: React.RefObject<HTMLElement | null>;
   preferredPlacement?: 'top' | 'bottom';
   margin?: number;
@@ -18,6 +19,7 @@ export interface FloatingPositionOptions {
  * or outside the viewport boundary.
  */
 export function useFloatingPosition({
+  enabled = true,
   targetRef,
   preferredPlacement = 'top',
   margin = 8,
@@ -32,6 +34,7 @@ export function useFloatingPosition({
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
 
   useLayoutEffect(() => {
+    if (!enabled) return;
     const el = floatingRef.current;
     if (!el) return;
     const parent = el.parentElement;
@@ -82,7 +85,7 @@ export function useFloatingPosition({
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
     };
-  }, [floatingRef, preferredPlacement, margin, offset, maxAllowedHeight, menuWidth]);
+  }, [enabled, floatingRef, preferredPlacement, margin, offset, maxAllowedHeight, menuWidth]);
 
   return { floatingRef, placement, alignRight, maxHeight };
 }

@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest';
 import type { PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import type { TaskPanelPresentation } from '../screens/TaskPage.js';
 import { chatMounts, viewerMounts } from './task-page-resource-state.js';
-import { chat, click, h, panel, props, readyWith, render, resize, resolverFor, tab, tabs, textarea, toggleSidebar, useTaskPageHarness, viewer, viewerPanel, Viewer } from './task-page-resource-fixture.js';
+import { canvasResolver, chat, click, h, panel, props, ready, readyWith, render, resize, resolverFor, tab, tabs, textarea, toggleSidebar, useTaskPageHarness, viewer, viewerPanel, Viewer } from './task-page-resource-fixture.js';
 
 vi.mock('../../studio/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.studioMock()));
 vi.mock('../../../components/navigation-guard/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.navigationGuardMock()));
@@ -17,7 +17,7 @@ test('legacy Tasks keep the existing chat without a resource panel control', asy
   await render(props({ purpose: null }));
   expect(chat()).not.toBeNull();
   expect(h.presentation?.sidebar ?? null).toBeNull();
-  expect(h.host.querySelector('aside[aria-label="Task viewer"]')).toBeNull();
+  expect(h.host.querySelector('aside[aria-label="Bot viewer"]')).toBeNull();
 });
 
 test('a task opens on its sidebar and only an explicit Open takes the viewer', async () => {
@@ -32,6 +32,37 @@ test('a task opens on its sidebar and only an explicit Open takes the viewer', a
   expect(h.host.querySelector('[role="dialog"]')).toBeNull();
 });
 
+test.each([
+  { resource: 'document', open: 'open-1', resolver: ready },
+  { resource: 'canvas', open: 'open-canvas', resolver: canvasResolver },
+])('the $resource tab strip spans the viewer from the top beside the bot header', async ({ open, resolver }) => {
+  await render(props({
+    resolver,
+    botIdentity: {
+      accountId: 'acct',
+      identity: { conversationId: 'chat-1', title: 'Research', appearance: { preset: 'coral', isDefault: false } },
+      port: { get: vi.fn(), update: vi.fn() },
+      onSaved: vi.fn(),
+    },
+  }));
+  await click(open);
+  const header = h.host.querySelector('header')!;
+  const resourcePane = viewerPanel()!.parentElement!;
+  const split = resourcePane.parentElement!;
+  const chatPane = [...split.children].find((pane) => pane.contains(chat()))!;
+  expect(header.textContent).toBe('Research');
+  expect(chatPane.contains(header)).toBe(true);
+  expect(resourcePane.contains(tabs()[0]!)).toBe(true);
+
+  await resize(800);
+  expect(header.closest('[hidden]')).toBe(chatPane);
+  expect(viewerPanel()).not.toBeNull();
+
+  await click('Back to chat');
+  expect(header.closest('[hidden]')).toBeNull();
+  expect(h.host.querySelector('header')).toBe(header);
+});
+
 test('resize between docked and replace keeps one viewer and one chat mounted, with the draft intact', async () => {
   const seen: TaskPanelPresentation[] = [];
   await render(props({ onPresentationChange: (p) => seen.push(p) }));
@@ -41,7 +72,7 @@ test('resize between docked and replace keeps one viewer and one chat mounted, w
   expect(seen.at(-1)).toMatchObject({ hideComposer: false, composerRightInset: 744, sidebar: { open: true } });
   await resize(800);
   expect(seen.at(-1)).toMatchObject({ hideComposer: true, composerRightInset: 0 });
-  expect(chat().parentElement!.hidden).toBe(true);
+  expect(chat().closest('[hidden]')).not.toBeNull();
   expect(textarea()).toBe(area);
   expect(area.value).toBe('unsent');
   await resize(1300);

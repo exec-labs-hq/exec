@@ -13,6 +13,7 @@ fn temp(name: &str) -> std::path::PathBuf {
 fn a_missing_file_is_the_defaults_and_creates_nothing() {
     let path = temp("missing");
     assert_eq!(load(&path), VoicePreferences::default());
+    assert!(load(&path).enabled);
     assert!(!path.exists());
 }
 
@@ -20,7 +21,7 @@ fn a_missing_file_is_the_defaults_and_creates_nothing() {
 fn what_is_saved_is_loaded_back() {
     let path = temp("round-trip");
     let saved = VoicePreferences {
-        enabled: true,
+        enabled: false,
         talk_keys: TalkKeys::RightOption,
         voice: Some("Puck".into()),
         ..Default::default()

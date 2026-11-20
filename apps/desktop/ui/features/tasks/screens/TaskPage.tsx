@@ -4,6 +4,7 @@ import { useOptionalOrchestration } from '../../orchestration/public.js';
 
 import { LiveTaskChat, type LiveTaskChatProps } from '../components/LiveTaskChat.js';
 import { ResourcePanelDivider } from '../components/ResourcePanelDivider.js';
+import { PersonalBotHeader, type PersonalBotBinding } from '../components/PersonalBotHeader.js';
 import { TaskResourceScope } from '../components/TaskResourceScope.js';
 import type { PanelCloseGuard, PanelInventoryPort, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import { EMPTY_OVERVIEW, overviewKey, type PersonalOverview } from '../model/personal-overview.js';
@@ -12,6 +13,7 @@ import type { PanelStoragePort } from '../model/resource-panel-storage.js';
 import { useMeasuredWidth } from '../runtime/useMeasuredWidth.js';
 import { useTaskResourcePanel } from '../runtime/useTaskResourcePanel.js';
 import { useTaskBrowserPages } from '../runtime/useTaskBrowserPages.js';
+import { usePersonalBotIdentity } from '../runtime/usePersonalBotIdentity.js';
 import { TaskResourceSurface, type TaskViewerContext } from './TaskResourceSurface.js';
 import type { PanelEntry } from '../model/resource-panel-types.js';
 
@@ -38,6 +40,11 @@ export interface TaskPageProps extends Omit<LiveTaskChatProps, 'rightInset' | 'o
   onViewerOpened?: () => void;
   renderViewer: (entry: PanelEntry, context: TaskViewerContext) => React.ReactNode;
   onPresentationChange?: (presentation: TaskPanelPresentation) => void;
+  /** Optional supplied identity; otherwise the active personal identity is resolved through native. */
+  botIdentity?: PersonalBotBinding | null;
+  identityRevision?: string;
+  onIdentitySaved?: () => void;
+  onTalk?: () => void;
 }
 
 function browserStorage(): PanelStoragePort | null {
@@ -51,8 +58,10 @@ export function TaskPage(props: TaskPageProps): React.JSX.Element {
 }
 
 function TaskPageHost({
-  accountId, isVisible = true, storage, resolver, closeGuard, inventory, onViewerOpened, renderViewer, onPresentationChange, ...chat
+  accountId, isVisible = true, storage, resolver, closeGuard, inventory, onViewerOpened, renderViewer, onPresentationChange, botIdentity, identityRevision, onIdentitySaved, onTalk, ...chat
 }: TaskPageProps): React.JSX.Element {
+  const resolvedIdentity = usePersonalBotIdentity(accountId, chat.conversationId, identityRevision, onIdentitySaved);
+  const identityBinding = botIdentity ?? resolvedIdentity.binding;
   const regionRef = useRef<HTMLDivElement>(null);
   const contentWidth = useMeasuredWidth(regionRef);
   const defaultStorage = useRef<PanelStoragePort | null | undefined>(undefined);
@@ -143,10 +152,17 @@ function TaskPageHost({
 
   return (
     <div ref={regionRef} className="relative flex h-full min-h-0 min-w-0">
-      {/* Hidden, never unmounted: draft, caret and scroll survive the replace presentation. */}
-      <div hidden={replace} className="relative min-h-0 min-w-0 flex-1">
-        <LiveTaskChat {...chat} onStateChange={observeState} rightInset={floating && layout.mode === 'docked' ? layout.panelWidth : 0} onOpenResource={openResource} onResultsObserved={observeResults}
-          onOverviewObserved={observeOverview} focusWorkerId={focusWorkerId} onWorkerFocused={clearFocus} />
+      {/* Keep chat state while a narrow workspace shows the viewer by itself. */}
+      <div hidden={replace} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {identityBinding && (
+          <div className="shrink-0" style={floating ? { marginRight: composerRightInset } : undefined}>
+            <PersonalBotHeader binding={{ ...identityBinding, readOnly: Boolean(identityBinding.readOnly || chat.initialSnapshot?.readOnly), onTalk }} />
+          </div>
+        )}
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <LiveTaskChat {...chat} personalIdentity={identityBinding?.identity} onStateChange={observeState} rightInset={floating && layout.mode === 'docked' ? layout.panelWidth : 0} onOpenResource={openResource} onResultsObserved={observeResults}
+            onOverviewObserved={observeOverview} focusWorkerId={focusWorkerId} onWorkerFocused={clearFocus} />
+        </div>
       </div>
       {open && viewing && layout.mode === 'docked' && <ResourcePanelDivider panelWidth={layout.panelWidth} onResize={controller.setWidth} />}
       {shown.current && (

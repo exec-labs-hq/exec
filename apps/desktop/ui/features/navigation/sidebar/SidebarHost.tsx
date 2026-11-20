@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { PersonalBotIdentityDialog, useBotCreation } from '../../tasks/public.js';
 import { ExecCommandPalette } from '../command-palette/ExecCommandPalette.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
@@ -11,16 +13,26 @@ import { useOptionalOrchestration } from '../../orchestration/public.js';
 import { SidebarPrimaryActions } from './SidebarPrimaryActions.js';
 import { SidebarRepositoryPanel } from './SidebarRepositoryPanel.js';
 import { SidebarTasksPanel } from './SidebarTasksPanel.js';
+import { SidebarCollapsedBotsRail } from './SidebarCollapsedBotsRail.js';
+import { splitBots } from './model/bot-rows.js';
 import { ACTION_ROW_COLLAPSED, type SidebarProps } from './model.js';
 import { useSidebarController } from './useSidebarController.js';
 
 /** Final Console rail composition, retaining the legacy Sidebar prop contract. */
 export function SidebarHost(props: SidebarProps): React.JSX.Element {
+  const createBot = useBotCreation();
+  // Only the palette labels `new` as New bot; Home retains the shell's new-work reset.
+  const navigatePalette = (target: string) => target === 'new' && createBot ? createBot('sidebar') : props.onNavigate(target);
   const controller = useSidebarController(props);
   const { activeParallelCount } = useThreadSessions(props.activeThreadId);
   const orchestration = useOptionalOrchestration();
   const collapsed = props.collapsed === true;
-  const activePanel = props.activeTaskConversationId ? 'tasks' : props.activeThreadId ? 'projects' : null;
+  const { bots, earlier } = splitBots(props.taskState.tasks);
+  const [editing, setEditing] = useState<{ accountId: string; conversationId: string } | null>(null);
+  useEffect(() => { setEditing(null); }, [props.accountId]);
+  const editBot = props.onEditBot ?? (props.accountId ? (conversationId: string) => setEditing({ accountId: props.accountId!, conversationId }) : undefined);
+  const activePersonal = bots.some(bot => bot.conversationId === props.activeTaskConversationId);
+  const activePanel = props.activeTaskConversationId ? activePersonal ? null : 'tasks' : props.activeThreadId ? 'projects' : null;
   return (
     <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
       <div
@@ -30,7 +42,7 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         <ExecCommandPalette
           isOpen={controller.paletteOpen}
           onOpenChange={controller.setPaletteOpen}
-          onNavigate={props.onNavigate}
+          onNavigate={navigatePalette}
           onOpenTask={props.onOpenTask}
           onStartRepositoryWork={controller.startRepositoryWork}
           taskState={props.taskState}
@@ -47,8 +59,16 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         />
         {collapsed ? (
           <>
-            {props.onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={props.onExpand} setPanels={controller.setPanels} />}
-            <div className="-mx-2 mt-auto flex flex-col items-center gap-2">
+            {props.onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={props.onExpand} setPanels={controller.setPanels} showEarlierTasks={earlier.length > 0} />}
+            <SidebarCollapsedBotsRail
+              bots={bots}
+              activeId={props.activeTaskConversationId}
+              hasMore={props.taskState.nextCursor !== null}
+              onOpen={props.onOpenTask}
+              onLoadMore={props.onLoadMoreTasks}
+              onNewBot={() => createBot ? createBot('sidebar') : props.onNavigate('new')}
+            />
+            <div className="-mx-2 mt-auto flex shrink-0 flex-col items-center gap-2">
               <div id="sidebar-voice-dock" data-sidebar-voice-dock="collapsed" className="w-full border-y border-border py-2.5 empty:hidden" />
               <Tooltip content="Settings" placement="end" hasHoverIndication={false}>
                 <button
@@ -85,8 +105,10 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
               <SidebarTasksPanel
                 activeTaskConversationId={props.activeTaskConversationId}
                 onArchiveTask={props.onArchiveTask}
+                onEditBot={editBot}
                 onLoadMoreTasks={props.onLoadMoreTasks}
                 onNavigate={props.onNavigate}
+                onCreateBot={createBot ? () => createBot('sidebar') : undefined}
                 onOpenTask={props.onOpenTask}
                 panels={controller.panels}
                 setPanels={controller.setPanels}
@@ -108,6 +130,11 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
           </>
         )}
       </div>
+      {editing && editing.accountId === props.accountId && <PersonalBotIdentityDialog
+        key={`${editing.accountId}:${editing.conversationId}`}
+        accountId={editing.accountId} conversationId={editing.conversationId}
+        onSaved={() => props.onBotIdentitySaved?.()} onClose={() => setEditing(null)}
+      />}
       {!collapsed && <div
         role="separator"
         aria-label="Resize sidebar"

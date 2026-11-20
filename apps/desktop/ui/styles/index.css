@@ -11,6 +11,7 @@
 @import 'tailwindcss';
 @import './interaction.css';
 @import './effort-meter.css';
+@import './bot-avatar.css';
 @import './rows.css';
 @import './pill-loader.css';
 @import './voice-bars.css';
@@ -138,6 +139,18 @@
   --chart-harness-copilot: #2ea043;
   --chart-harness-hermes: #e06c75;
   --chart-harness-fallback: #78716c;
+
+  /* Personal bot avatar hues. */
+  --bot-visor: #14242d;
+  --bot-highlight: #e8faff;
+  --bot-teal: #2dd4bf;
+  --bot-coral: #fb7a64;
+  --bot-violet: #a78bfa;
+  --bot-blue: #60a5fa;
+  --bot-amber: #f5b942;
+  --bot-rose: #f472b6;
+  --bot-slate: #94a3b8;
+  --bot-mint: #6ee7a8;
 
   --annotation-stroke: #ff6b57;
   --annotation-glow: color-mix(in srgb, var(--annotation-stroke) 30%, transparent);
@@ -305,6 +318,15 @@
   --chart-harness-copilot: #1a7f37;
   --chart-harness-hermes: #be5046;
   --chart-harness-fallback: #64748b;
+
+  --bot-teal: #0f9488;
+  --bot-coral: #d9543f;
+  --bot-violet: #7c5ad6;
+  --bot-blue: #2f6fdb;
+  --bot-amber: #c98a0a;
+  --bot-rose: #d0457f;
+  --bot-slate: #5f6f86;
+  --bot-mint: #1f9d63;
 
   /* 4.60:1 against the light card surface. The distinct mix is intentional:
      the light foreground needs a stronger contribution to remain accessible. */

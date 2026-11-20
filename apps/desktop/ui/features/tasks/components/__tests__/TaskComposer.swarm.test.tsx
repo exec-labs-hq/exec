@@ -14,7 +14,7 @@ vi.mock('../../../conversations/composer/components/public.js', () => ({
   HarnessComposer: (props: HarnessComposerProps) => { composer(props); return null; },
 }));
 
-test('Home holds the Swarm draft until its new session exists, and a task reads its own switch', async () => {
+test('project Home holds the Swarm draft until its session exists, and a legacy task reads its own switch', async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement('div'));
   const props: TaskComposerProps = {
@@ -25,9 +25,16 @@ test('Home holds the Swarm draft until its new session exists, and a task reads 
     onEnsureTaskSession: async () => { throw new Error('This test must not create a session.'); },
     onSubmitText: vi.fn(), onInvokeCommand: vi.fn(), onInterrupt: vi.fn(), onOpenAgentSettings: vi.fn(),
   };
+  const project: NonNullable<TaskComposerProps['homeEntry']> = {
+    options: [{ id: 'repo', name: 'Project' }],
+    selectedRepositoryId: 'repo', focusRequest: 0,
+    agent: { harnessId: null, modelId: null },
+    onChange: vi.fn(), onCapture: vi.fn(), workMode: 'free-flow', onWorkModeChange: vi.fn(),
+    onAgentChange: vi.fn(), terminalAgents: [], onTerminalAgentChange: vi.fn(),
+  };
   const current = (): HarnessComposerProps => composer.mock.lastCall![0];
   try {
-    await act(async () => root.render(<TaskComposer {...props} />));
+    await act(async () => root.render(<TaskComposer {...props} homeEntry={project} />));
     expect(current().swarm?.enabled).toBe(false);
     await act(async () => current().swarm!.onChange(true));
     expect(current().swarm?.enabled).toBe(true);
@@ -35,9 +42,14 @@ test('Home holds the Swarm draft until its new session exists, and a task reads 
     await act(async () => current().swarm!.applyToSession('new-chat'));
     expect(api.orchestrationSetSwarm).toHaveBeenCalledWith('new-chat', true);
     await act(async () => root.render(<TaskComposer {...props} layout="docked"
-      reuseActiveConversation activeTaskConversationId="new-chat" />));
-    expect(api.orchestrationGetSwarm).toHaveBeenCalledWith('new-chat');
+      reuseActiveConversation activeTaskConversationId="legacy-task" activeTaskPurpose={null} />));
+    expect(api.orchestrationGetSwarm).toHaveBeenCalledWith('legacy-task');
     expect(current().swarm?.enabled).toBe(true);
+
+    await act(async () => root.render(<TaskComposer {...props} layout="docked"
+      reuseActiveConversation activeTaskConversationId="bot" activeTaskPurpose="personal" />));
+    expect(api.orchestrationGetSwarm).not.toHaveBeenCalledWith('bot');
+    expect(current().swarm).toBeUndefined();
   } finally {
     await act(async () => root.unmount());
   }

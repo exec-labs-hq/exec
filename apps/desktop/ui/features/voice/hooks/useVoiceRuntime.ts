@@ -48,7 +48,7 @@ export interface VoiceRuntimeActions {
   release: () => Promise<void>;
   retry: () => Promise<void>;
   setMuted: (muted: boolean) => void;
-  /** Hang up a live call, or start one. The one action every "Talk to Baymax" button runs. */
+  /** Hang up a live call, or start one. The one action every Voice button runs. */
   toggle: () => Promise<void>;
 }
 

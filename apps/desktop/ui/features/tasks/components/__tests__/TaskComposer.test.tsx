@@ -25,6 +25,7 @@ test('a docked task forwards repeated focus requests without changing its conver
   try {
     await act(async () => root.render(<TaskComposer {...props} />));
     expect(composer.mock.lastCall?.[0]).toMatchObject({ focusRequest: 1, activeConversationId: 'task-chat' });
+    expect(composer.mock.lastCall?.[0].swarm, 'bots do not expose or apply Swarm settings').toBeUndefined();
     expect(composer.mock.lastCall?.[0]).toMatchObject({
       draftContextId: 'task-chat', draftRequest: props.draftRequest, onDraftRequestHandled: props.onDraftRequestHandled,
     });
@@ -35,11 +36,11 @@ test('a docked task forwards repeated focus requests without changing its conver
   }
 });
 
-test('a task forwards the Talk to Baymax button to its composer', async () => {
+test('a task forwards the Start voice button to its composer', async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
   const root = createRoot(host);
-  const voice = { live: false, onToggle: vi.fn(), labels: { talk: 'Talk to Baymax', end: 'End Baymax call' } };
+  const voice = { live: false, onToggle: vi.fn(), labels: { talk: 'Start voice', end: 'End call' } };
   try {
     await act(async () => root.render(
       <TaskComposer

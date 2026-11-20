@@ -68,6 +68,17 @@ test('an owned active task outside the loaded page opens and warms normally', as
   } finally { await act(async () => view.root.unmount()); }
 });
 
+test('opening an empty configured bot shows its saved workspace without booting an agent', async () => {
+  open.mockResolvedValue({ ...snapshot('empty-bot'),
+    binding: { id: 'empty-bot', threadId: 'thread', nativeSessionId: null, adapterVersion: null }, items: [] });
+  const view = mount(); await view.render();
+  try {
+    expect(await view.open('empty-bot')).toBe('opened');
+    expect(view.task.setActiveTaskConversationId).toHaveBeenCalledWith('empty-bot');
+    expect(view.warm).not.toHaveBeenCalled();
+  } finally { await act(async () => view.root.unmount()); }
+});
+
 test('a newer explicit navigation during the lookup makes the open inert', async () => {
   let finish!: (value: unknown) => void;
   open.mockReturnValue(new Promise(resolve => { finish = resolve; }));
@@ -99,7 +110,7 @@ test('a temporary lookup failure preserves the view and reports an opening failu
   const view = mount(); await view.render();
   try {
     expect(await view.open('older-1')).toBe('failed');
-    expect(view.task.setTaskWorkspaceError).toHaveBeenCalledWith("Couldn't open this task. Try again.");
+    expect(view.task.setTaskWorkspaceError).toHaveBeenCalledWith("Couldn't open this conversation. Try again.");
     expect(view.navigation.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
     expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
   } finally { await act(async () => view.root.unmount()); }

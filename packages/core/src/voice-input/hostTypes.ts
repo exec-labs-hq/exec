@@ -23,6 +23,7 @@ export interface Runtime {
   credentials: RealtimeCredentials;
   engineOk: boolean;
   noiseReduction: NoiseReduction;
+  ensureEngineStarted(): Promise<boolean>;
   unsubscribeEngineEvents(): void;
 }
 

@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn defaults_are_safe_and_valid() {
+fn voice_is_enabled_by_default_with_valid_preferences() {
     let defaults = VoicePreferences::default();
-    assert!(!defaults.enabled, "voice must not listen until turned on");
+    assert!(defaults.enabled, "voice is available on the first launch");
     assert_eq!(
         defaults.voice, None,
         "an unset voice follows Exec's default"
@@ -14,6 +14,16 @@ fn defaults_are_safe_and_valid() {
         "talking to Exec means it talks back"
     );
     assert_eq!(validate(&defaults), Ok(()));
+}
+
+#[test]
+fn missing_enabled_uses_the_default_and_explicit_off_is_preserved() {
+    let missing: VoicePreferences = serde_json::from_str(r#"{"voice":"Charon"}"#).unwrap();
+    assert!(missing.enabled);
+    assert_eq!(missing.voice.as_deref(), Some("Charon"));
+
+    let disabled: VoicePreferences = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+    assert!(!disabled.enabled);
 }
 
 #[test]

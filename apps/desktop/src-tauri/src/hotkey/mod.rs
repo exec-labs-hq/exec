@@ -14,7 +14,9 @@
 mod admission;
 pub mod chord;
 pub mod fn_key;
+mod tap_gate;
 
 pub(crate) use admission::VoiceKeyTracker;
 pub use chord::{HotkeyConfig, TalkKeys};
 pub use fn_key::spawn_fn_key_listener;
+pub(crate) use tap_gate::note_input_monitoring;

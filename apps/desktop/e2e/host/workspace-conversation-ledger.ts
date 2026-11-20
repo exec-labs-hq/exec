@@ -19,7 +19,7 @@ export interface LedgerTurn {
 export interface Conversation {
   binding: {
     id: string; threadId: string; title: string; harnessId: string; nativeSessionId: string;
-    selectedModelId: string; adapterVersion: string; state: string; lastSequence: number;
+    selectedModelId: string | null; adapterVersion: string; state: string; lastSequence: number;
     createdAt: number; updatedAt: number;
   };
   items: LedgerItem[];

@@ -1,0 +1,27 @@
+/* Shared sculpted shells. Voice alone opts into the mascot's motion; no filters. */
+@layer components {
+  .bot-avatar {
+    --bot-hue: var(--bot-slate);
+    --bot-edge: color-mix(in srgb, var(--bot-hue) 62%, var(--bot-visor));
+    --bot-bevel: color-mix(in srgb, var(--bot-hue) 68%, var(--bot-highlight));
+    --bot-eye: color-mix(in srgb, var(--bot-hue) 18%, var(--bot-highlight));
+    /* Keep the animated eyes inside the narrower visor. */
+    --pill-loader-look-distance: 1.2px;
+  }
+  .bot-avatar[data-preset='teal'] { --bot-hue: var(--bot-teal); }
+  .bot-avatar[data-preset='coral'] { --bot-hue: var(--bot-coral); }
+  .bot-avatar[data-preset='violet'] { --bot-hue: var(--bot-violet); }
+  .bot-avatar[data-preset='blue'] { --bot-hue: var(--bot-blue); }
+  .bot-avatar[data-preset='amber'] { --bot-hue: var(--bot-amber); }
+  .bot-avatar[data-preset='rose'] { --bot-hue: var(--bot-rose); }
+  .bot-avatar[data-preset='slate'] { --bot-hue: var(--bot-slate); }
+  .bot-avatar[data-preset='mint'] { --bot-hue: var(--bot-mint); }
+  .bot-avatar-rim { fill: var(--bot-edge); }
+  .bot-avatar-shell { fill: var(--bot-hue); stroke: var(--bot-edge); stroke-width: 0.6; stroke-linejoin: round; }
+  .bot-avatar-bevel { fill: var(--bot-bevel); }
+  .bot-avatar-visor-rim { fill: var(--bot-edge); }
+  .bot-avatar-visor { fill: var(--bot-visor); }
+  .bot-avatar-eyes { fill: var(--bot-eye); }
+  .bot-avatar-glint { fill: none; stroke: var(--bot-highlight); stroke-width: 0.7; stroke-linecap: round; opacity: 0.6; }
+  .bot-avatar-detail { fill: var(--bot-highlight); opacity: 0.8; }
+}

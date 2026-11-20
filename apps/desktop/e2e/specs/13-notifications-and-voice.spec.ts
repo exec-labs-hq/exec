@@ -63,8 +63,8 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     const composer = page.getByRole('textbox', { name: 'Task for coding agent' });
     await composer.focus();
     // The composer button and the title bar button are the same action; the composer's comes last.
-    await page.getByRole('button', { name: 'Talk to Baymax' }).last().click();
-    await expect(page.getByRole('button', { name: 'End Baymax call' }).last()).toBeVisible();
+    await page.getByRole('button', { name: 'Start voice' }).last().click();
+    await expect(page.getByRole('button', { name: 'End call' }).last()).toBeVisible();
     expect(tauriHost.getInvocations('wake').at(-1)?.args).toEqual({ mode: 'hands_free' });
     const transcript = { messageId: 'voice-proof-1', text: 'Check the microphone privacy boundary.', createdAt: Date.now() };
     await tauriHost.emit('voice:transcript', transcript);
@@ -74,15 +74,15 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     expect(tauriHost.getInvocations('harness_session_send')[0]?.args).toMatchObject({
       conversation_id: 'conv-main', text: transcript.text, display_text: transcript.text,
     });
-    await page.getByRole('button', { name: 'End Baymax call' }).last().click();
-    await expect(page.getByRole('button', { name: 'Talk to Baymax' }).last()).toBeVisible();
+    await page.getByRole('button', { name: 'End call' }).last().click();
+    await expect(page.getByRole('button', { name: 'Start voice' }).last()).toBeVisible();
     expect(tauriHost.getInvocations('end_session')).toHaveLength(1);
   });
 
   test('shows Voice failure, retries the real command and clears recovery on idle', async ({ page, tauriHost }) => {
     await openRecoveryChat(page);
     await page.getByRole('textbox', { name: 'Task for coding agent' }).focus();
-    await page.getByRole('button', { name: 'Talk to Baymax' }).last().click();
+    await page.getByRole('button', { name: 'Start voice' }).last().click();
     await tauriHost.emit('error', {
       kind: 'voice_unavailable', message: "Voice isn't available right now. You can keep using text.", transient: false,
     });
@@ -92,6 +92,6 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     await expect.poll(() => tauriHost.getInvocations('retry_voice').length).toBe(1);
     await tauriHost.emit('state:changed', { state: 'idle', mode: null, session_id: null });
     await expect(page.getByText('Voice needs attention', { exact: true })).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Talk to Baymax' }).last()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start voice' }).last()).toBeVisible();
   });
 });

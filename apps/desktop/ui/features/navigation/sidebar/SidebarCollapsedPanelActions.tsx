@@ -10,18 +10,21 @@ const PANELS_FOR: Record<'projects' | 'tasks', SidebarPanels> = {
 };
 
 /**
- * Projects and Tasks entries of the collapsed rail. Their lists are unbounded,
- * so instead of a second surface they expand the full sidebar on that panel.
+ * Projects entry of the collapsed rail, plus an Earlier tasks entry while legacy rows exist. Both lists
+ * are unbounded, so instead of a second surface they expand the full sidebar on that panel.
  */
 export function SidebarCollapsedPanelActions({
   active,
   onExpand,
   setPanels,
+  showEarlierTasks = false,
 }: {
   /** The panel whose content is currently on screen, highlighted like the other rail actions. */
   active: keyof typeof PANELS_FOR | null;
   onExpand: () => void;
   setPanels: (panels: SidebarPanels) => void;
+  /** Legacy non-personal rows are only reachable by expanding, so the entry shows only while they exist. */
+  showEarlierTasks?: boolean;
 }): React.JSX.Element {
   const open = (panel: keyof typeof PANELS_FOR): void => {
     setPanels(PANELS_FOR[panel]);
@@ -34,11 +37,13 @@ export function SidebarCollapsedPanelActions({
           <Icon icon={FolderGlyph} size="sm" color="inherit" />
         </button>
       </Tooltip>
-      <Tooltip content="Tasks" placement="end" hasHoverIndication={false}>
-        <button type="button" className={`${ACTION_ROW_COLLAPSED} ${active === 'tasks' ? 'bg-accent text-foreground' : ''}`} aria-label="Tasks" onClick={() => open('tasks')}>
-          <Icon icon={TasksGlyph} size="sm" color="inherit" />
-        </button>
-      </Tooltip>
+      {showEarlierTasks && (
+        <Tooltip content="Earlier tasks" placement="end" hasHoverIndication={false}>
+          <button type="button" className={`${ACTION_ROW_COLLAPSED} ${active === 'tasks' ? 'bg-accent text-foreground' : ''}`} aria-label="Earlier tasks" onClick={() => open('tasks')}>
+            <Icon icon={TasksGlyph} size="sm" color="inherit" />
+          </button>
+        </Tooltip>
+      )}
     </div>
   );
 }

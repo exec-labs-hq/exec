@@ -5,7 +5,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
   test('cancels and confirms Archive deletion using the selected task identity', async ({ page, tauriHost }) => {
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page, 'Archive');
-    await settings.getByRole('radio', { name: 'Tasks', exact: true }).click();
+    await settings.getByRole('radio', { name: 'Bots', exact: true }).click();
     await expect(settings.getByText('Old migration draft', { exact: true })).toBeVisible();
     await expect(settings.getByText('Archived Prototype', { exact: true })).toHaveCount(0);
     await settings.getByRole('button', { name: 'Delete Old migration draft', exact: true }).click();

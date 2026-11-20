@@ -46,7 +46,7 @@ const click = (element: Element | null | undefined) => act(async () => { (elemen
 const text = () => host.textContent ?? '';
 const button = (name: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === name);
 const keycaps = () => [...host.querySelectorAll('kbd')].map((key) => key.textContent?.replace(/^[⌥⌘⌃]/, '')).filter((name) => name !== 'esc');
-const voiceRadio = (name: string) => [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
+const voiceRadio = (name: string) => [...host.querySelectorAll('[role="radiogroup"][aria-label="Voice sound"] [role="radio"]')]
   .find((item) => item.textContent?.startsWith(name)) as HTMLButtonElement | undefined;
 const radio = (name: string) => [...host.querySelectorAll('[role="radio"]')].find((item) => item.textContent === name);
 const toggle = (label: string) => [...host.querySelectorAll('[role="switch"]')]
@@ -94,13 +94,15 @@ test('shows the saved choices, the voices on offer, and that voice is on', async
   expect(text()).toContain('On');
   expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
   expect(radio('Left Option')).toBeUndefined();
-  const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Spoken voice"] [role="radio"]')]
-    .map((o) => o.querySelector('span:nth-of-type(2)')?.textContent);
-  expect(options).toEqual(['Baymax', 'Baymax Juno']);
+  const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Voice sound"] [role="radio"]')]
+    .map((o) => o.querySelector('[data-voice-label]')?.textContent);
+  expect(options).toEqual(['Default', 'Juno']);
   expect(text()).not.toMatch(/marin|cedar|alloy/i);
-  expect(text()).toContain('Gemini 3.8 Live');
-  expect(text()).toContain('The default is friendly and energetic');
-  expect(voiceRadio('Baymax')?.getAttribute('aria-checked')).toBe('true');
+  expect(text()).toContain('Used across all bots and projects');
+  expect(text()).not.toMatch(/Baymax|companion|Gemini/);
+  expect(host.querySelector('.bot-avatar')).toBeNull();
+  expect(text()).toContain('Friendly and energetic');
+  expect(voiceRadio('Default')?.getAttribute('aria-checked')).toBe('true');
   // Only the chosen voice carries the Selected token, so every other row starts with no mark.
   expect(host.textContent?.match(/Selected/g)).toHaveLength(1);
   expect(text()).toContain('Push to talk');
@@ -130,26 +132,26 @@ test('choosing a variant saves its ID, and choosing the default saves null', asy
   vi.stubGlobal('AudioContext', class { close = async () => undefined; });
   mocks.preview.mockRejectedValueOnce(new Error('unavailable'));
   await open();
-  await click(voiceRadio('Baymax Juno'));
+  await click(voiceRadio('Juno'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: 'Achird' });
   expect(mocks.preview).toHaveBeenLastCalledWith('Achird');
   expect(text()).toContain("Couldn't play that sample");
-  await click(voiceRadio('Baymax'));
+  await click(voiceRadio('Default'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: null });
 });
 
-test('choosing a different sound preserves Baymax as the companion name', async () => {
+test('choosing a different sound keeps the shared Voice controls and scope', async () => {
   await open();
-  expect(toggle('Talk to Baymax')).toBeDefined();
-  await click(voiceRadio('Baymax Juno'));
+  expect(toggle('Enable voice')).toBeDefined();
+  await click(voiceRadio('Juno'));
   await settle();
-  expect(toggle('Talk to Baymax')).toBeDefined();
-  expect(text()).toContain('Choose how Baymax sounds');
-  expect(text()).toContain('talk to Baymax from any app');
-  expect(voiceRadio('Baymax Juno')?.getAttribute('aria-checked')).toBe('true');
-  expect(toggle('Talk to Baymax Juno')).toBeUndefined();
+  expect(toggle('Enable voice')).toBeDefined();
+  expect(text()).toContain('Used across all bots and projects');
+  expect(text()).toContain('speak from any app');
+  expect(voiceRadio('Juno')?.getAttribute('aria-checked')).toBe('true');
+  expect(text()).not.toContain('Baymax');
 });
 
 test('two quick edits are saved in order and the second keeps the first', async () => {
@@ -191,7 +193,7 @@ test('a failed first load is an error, not an empty page', async () => {
 test('turning voice off asks for a restart, and the restart action relaunches Exec', async () => {
   await open();
   expect(text()).not.toContain('Restart to turn voice off');
-  await click(toggle('Talk to Baymax'));
+  await click(toggle('Enable voice'));
   await settle();
   expect(mocks.set).toHaveBeenCalledWith({ ...base, enabled: false });
   expect(text()).toContain('Restart to turn voice off');
@@ -202,15 +204,15 @@ test('turning voice off asks for a restart, and the restart action relaunches Ex
 
 test('spoken replies is its own switch, saves only itself, and greys out the voice when off', async () => {
   await open();
-  expect(voiceRadio('Baymax Juno')?.disabled).toBe(false);
+  expect(voiceRadio('Juno')?.disabled).toBe(false);
   await click(toggle('Spoken replies'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: false });
-  expect(voiceRadio('Baymax Juno')?.disabled).toBe(true);
+  expect(voiceRadio('Juno')?.disabled).toBe(true);
   await click(toggle('Spoken replies'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: true });
-  expect(voiceRadio('Baymax Juno')?.disabled).toBe(false);
+  expect(voiceRadio('Juno')?.disabled).toBe(false);
 });
 
 test('keeps access management in Permissions without requesting grants from the voice page', async () => {

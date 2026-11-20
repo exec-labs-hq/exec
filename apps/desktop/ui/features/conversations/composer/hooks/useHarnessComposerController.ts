@@ -2,11 +2,11 @@ import { useRef, type FormEvent, type KeyboardEvent } from 'react';
 
 import { showsPromptDestinationPicker } from '../model/prompt-destination.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
-import { WORK_MODES, type HarnessComposerProps, type HomeWorkMode } from '../model/contracts.js';
+import { WORK_MODES, type HarnessComposerProps } from '../model/contracts.js';
 import { useComposerAttachmentInput } from './useComposerAttachmentInput.js';
 import { composerFormClassName, composerNotice, composerPlaceholder } from '../model/form-class.js';
 import { useComposerCommands } from './useComposerCommands.js';
-import { useComposerDraftState } from './useComposerDraftState.js';
+import { useComposerDraftState, useComposerWorkspaceSelector } from './useComposerDraftState.js';
 import { useComposerMentions } from './useComposerMentions.js';
 import { useComposerDraftRequest } from './useComposerDraftRequest.js';
 import { useComposerExternalRequests } from './useComposerExternalRequests.js';
@@ -19,8 +19,7 @@ import { useInterruptIntent } from './useInterruptIntent.js';
 import { useSwarmAvailability } from '../../../orchestration/public.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
-  const layout = props.layout ?? 'docked';
-  const homeWorkMode = props.homeWorkMode ?? 'plan';
+  const { layout = 'docked', homeWorkMode = 'plan' } = props;
   const repositories = props.repositoryOptions ?? [];
   const selectedRepositoryId = props.selectedRepositoryId ?? null;
   const contextItems = props.contextItems ?? [];
@@ -35,7 +34,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   });
   useComposerDraftRequest({
     request: props.draftRequest, onHandled: props.onDraftRequestHandled,
-    scopedTabId: scopedTarget?.tabId ?? props.canvasContextTabId ?? props.draftContextId ?? null, text, setText,
+    scopedTabId: scopedTarget?.tabId ?? props.canvasContextTabId ?? props.draftContextId ?? null, text, setText, setAttachments,
   });
   const { sendError, setSendError, setSubmitting, submitting } = useComposerSubmissionState();
   const interrupt = useInterruptIntent({
@@ -43,7 +42,8 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     isWorking: props.isWorking,
     onInterrupt: props.onInterrupt,
   });
-  const presentation = useComposerPresentationState({ focusRequest: props.focusRequest, isWorking: props.isWorking, text });
+  const presentation = useComposerPresentationState({ focusRequest: props.focusRequest, isWorking: props.isWorking, text,
+    onHomeWorkModeChange: props.onHomeWorkModeChange });
   const clearCommandsRef = useRef<() => void>(() => {});
   const target = useComposerTarget({
     activeConversationId: props.activeConversationId,
@@ -56,6 +56,9 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onClearCommands: () => clearCommandsRef.current(),
     onLoadModels: props.onLoadModels,
     onModelChange: props.onModelChange,
+    engineChange: props.onEngineChange && !props.documentTarget ? {
+      apply: props.onEngineChange, scope: props.engineChangeScope, blocked: props.isWorking || props.isUnavailable || submitting,
+    } : undefined,
     onSelectionChange: props.onSelectionChange,
     onTerminalAgentChange: props.onTerminalAgentChange,
     releaseTerminalAgent: captureMode && homeWorkMode === 'plan',
@@ -67,7 +70,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     captureMode: captureMode || scopedTarget != null,
     harness: target.harness,
     harnessId: target.harnessId,
-    isUnavailable: props.isUnavailable,
+    isUnavailable: props.isUnavailable || target.engineChanging,
     modelId: target.modelId,
     onEnsureSession: props.onEnsureSession,
     recordPreparedSession: target.recordPreparedSession,
@@ -78,11 +81,6 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   });
   clearCommandsRef.current = commands.clearCommands;
   const { effort: selectedEffort } = useModelEffort(target.models.find((model) => model.id === target.selectedModel) ?? null);
-  const chooseHomeWorkMode = (nextMode: HomeWorkMode): void => {
-    props.onHomeWorkModeChange?.(nextMode);
-    presentation.setHomeNotice(nextMode === 'free-flow' ? 'free-flow' : null);
-    presentation.setPicker(null);
-  };
   const attachmentInput = useComposerAttachmentInput({
     attachments,
     composerRef: presentation.composerRef,
@@ -104,7 +102,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   };
   const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
-  const disabled = props.isSubmitDisabled === true || submitting || commands.preparing || presentation.conversationOpening
+  const disabled = props.isSubmitDisabled === true || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
     || scopedTarget?.busy === true
     || (!target.harnessId && !target.terminalAgent && !target.terminalDestination);
@@ -129,7 +127,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     hasPendingSwitch: target.pendingSwitch !== null,
     homeWorkMode,
     isPassThroughMode: commands.isPassThroughMode,
-    isSubmitDisabled: props.isSubmitDisabled === true,
+    isSubmitDisabled: props.isSubmitDisabled === true || target.engineChanging,
     isUnavailable: props.isUnavailable,
     onCapture: props.onCapture,
     onContextConsumed: props.onContextConsumed,
@@ -248,6 +246,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       homeWorkMode,
       inventory: target.inventory,
       inventoryLoading: target.inventoryStatus === 'loading',
+      engineChangeDisabled: target.engineChangeDisabled || (target.nativeDefault && commands.preparing), nativeDefault: target.nativeDefault,
       layout,
       models: target.models,
       modelsLoadError: target.modelsLoadError,
@@ -262,12 +261,13 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       onRepositorySearchChange: presentation.setRepositorySearch,
       onRetryModels: () => { if (target.harnessId) target.loadModels(target.harnessId, true); },
       onTerminalAgentChange: target.chooseTerminalAgent,
-      onWorkModeChange: chooseHomeWorkMode,
+      onWorkModeChange: presentation.chooseHomeWorkMode,
       picker: presentation.picker,
       repositoryOptions: filteredRepositories,
       repositorySearch: presentation.repositorySearch,
       selectedModel: target.selectedModel,
       selectorAccessory: props.selectorAccessory,
+      workspaceSelector: useComposerWorkspaceSelector(props.workspaceSelector, { text, attachments }, target.harnessId ? { harnessId: target.harnessId, modelId: target.selectedModel } : null),
       onDisableSwarm: scopedTarget ? undefined : tools.disableSwarm,
       swarmDisabledReason: swarm?.disabledReason,
       selectedRepository,
@@ -284,6 +284,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       onConfirmSwitch: target.confirmSwitch,
       onDismissError: () => {
         setSendError(null);
+        target.clearEngineError();
         tools.dismissSwarmError();
         interrupt.clearFailure();
       },
@@ -292,7 +293,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       pendingSwitch: scopedTarget ? null : target.pendingSwitch,
       sendError: interrupt.failure
         ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
-        : sendError ?? tools.swarmError,
+        : target.engineError ?? sendError ?? tools.swarmError,
     },
   };
 }

@@ -7,6 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 
 use super::choices::{self, ChoiceKind, DestinationChoice};
+use super::destinations::{self, PlaceChoice};
 use super::models::{self, ModelChoice};
 use super::{corner::Corner, saved::Saved};
 
@@ -20,6 +21,9 @@ const MAX_DESTINATION_CHARS: usize = 80;
 
 /// Longest harness or model id and name accepted. They are shown as icons and one tooltip.
 const MAX_AGENT_CHARS: usize = 80;
+
+/// A switch failure is one bounded tooltip, never an unbounded diagnostic payload.
+const MAX_CONFIGURATION_ERROR_CHARS: usize = 240;
 
 /// A lesson has at most this many steps (see `exec_domain::manifests::explanation`).
 const MAX_LESSON_STEPS: u32 = 40;
@@ -47,6 +51,12 @@ pub struct CompanionState {
     /// Ending the call failed while it is still live.
     #[serde(default, skip_serializing_if = "is_false")]
     pub end_failed: bool,
+    /// The current conversation's engine is changing; its last identity remains visible.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub configuration_pending: bool,
+    /// Plain text explaining a failed engine change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration_error: Option<String>,
     /// The resolved coding agent and model. Absent means none is known, never a default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentIdentity>,
@@ -55,7 +65,7 @@ pub struct CompanionState {
     pub lesson: Option<LessonProgress>,
     /// Where the person may send spoken work from the pill. Empty means the pill offers no choice.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub choices: Vec<DestinationChoice>,
+    pub choices: Vec<PlaceChoice>,
     /// The id in `choices` that work goes to now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
@@ -148,12 +158,20 @@ impl CompanionState {
         if let Some(agent) = &self.agent {
             agent.validate()?;
         }
+        if let Some(error) = &self.configuration_error {
+            if error.trim().is_empty()
+                || error.chars().count() > MAX_CONFIGURATION_ERROR_CHARS
+                || error.chars().any(char::is_control)
+            {
+                return Err("That agent change message is not valid.".into());
+            }
+        }
         if let Some(lesson) = self.lesson {
             if lesson.step == 0 || lesson.step > lesson.total || lesson.total > MAX_LESSON_STEPS {
                 return Err("That lesson step is not valid.".into());
             }
         }
-        choices::validate(&self.choices, self.selected.as_deref())?;
+        destinations::validate(&self.choices, self.selected.as_deref())?;
         let current_agent = self.agent.as_ref().map(|agent| agent.harness_id.as_str());
         choices::validate(
             &self.agents,
@@ -172,6 +190,7 @@ pub enum CompanionAction {
     Unmute,
     End,
     OpenConsole,
+    OpenBots,
     StopLesson,
 }
 

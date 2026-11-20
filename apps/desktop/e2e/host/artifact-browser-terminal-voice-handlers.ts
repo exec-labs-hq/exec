@@ -187,8 +187,9 @@ function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
     modelId: typeof args.model_id === 'string' ? args.model_id : null, updatedAtMs: 0,
   }));
   host.registerHandler('usage_outbox_next', async () => null);
-  let preferences = { enabled: false, talkKeys: 'left_option', voice: null as string | null, spokenReplies: true };
-  const view = () => ({ preferences, active: false, voices: ['Puck', 'Achird', 'Zephyr', 'Aoede'] });
+  const voices = ['Puck', 'Achird', 'Zephyr', 'Aoede', 'Kore', 'Fenrir', 'Leda', 'Charon', 'Sulafat', 'Vindemiatrix'];
+  let preferences = { enabled: true, talkKeys: 'left_option', voice: null as string | null, spokenReplies: true };
+  const view = () => ({ preferences, active: preferences.enabled, voices });
   host.registerHandler('voice_settings_get', async () => view());
   host.registerHandler('voice_preview', async () => ({ mime: 'audio/mpeg', audio: '' }));
   host.registerHandler('voice_settings_set', async (args) => {

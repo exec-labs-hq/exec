@@ -76,6 +76,10 @@ pub async fn create_personal_conversation(
     if binding.state == "failed" {
         close_failed_startup(&runtime, &user_id, &conversation_id).await?;
     }
+    // Initial-creation retries keep their request identity, but current native selection owns startup.
+    let harness_id = binding.harness_id;
+    let model_id = binding.selected_model_id;
+    let title = binding.title;
     let thread_id = binding.thread_id;
     let _admission = runtime.admit_thread_execution(&user_id, &thread_id).await;
     let scope = owned_execution_scope(
@@ -108,7 +112,7 @@ pub async fn create_personal_conversation(
             thread_id,
             harness_id,
             model_id,
-            title: "New chat".into(),
+            title,
             conversation_id,
             planning_request: None,
             capability: None,
@@ -146,7 +150,7 @@ fn prepare_personal_binding(
             LedgerError::Database(error)
         }
     };
-    if store
+    let profile = if store
         .personal_creation_retry(&binding)
         .map_err(map_error)?
         .is_none()
@@ -155,12 +159,17 @@ fn prepare_personal_binding(
             .thread(user_id, source_thread_id)
             .map_err(LedgerError::Database)?
             .ok_or(LedgerError::UnknownConversation)?;
-        if source.kind != ThreadKind::Task {
+        if source.kind != ThreadKind::Task || source.state != "active" {
             return Err(LedgerError::NotOwned);
         }
-    }
+        store
+            .personal_profile_for_scope(user_id, source_thread_id)
+            .map_err(|_| LedgerError::NotOwned)?
+    } else {
+        None
+    };
     tasks
-        .create_personal_conversation(store, binding)
+        .create_personal_with_profile(store, binding, profile.as_ref())
         .map_err(map_error)?;
     store
         .active_conversation_binding(user_id, conversation_id)?

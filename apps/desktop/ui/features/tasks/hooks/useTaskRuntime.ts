@@ -92,7 +92,7 @@ export function useTaskRuntime({
       } catch (error) {
         if (!isCurrent()) return 'superseded';
         const unavailable = isServiceError(error) && error.code === 'conversation_unavailable';
-        if (listed || !unavailable) task.setTaskWorkspaceError(errorMessage(error, "Couldn't open this task. Try again."));
+        if (listed || !unavailable) task.setTaskWorkspaceError(errorMessage(error, "Couldn't open this conversation. Try again."));
         return unavailable ? 'unavailable' : 'failed';
       }
       if (!isCurrent()) return 'superseded';
@@ -113,7 +113,9 @@ export function useTaskRuntime({
       task.setRestoredConversationSnapshots((current) => ({ ...current, [snapshot.binding.id]: snapshot }));
       navigation.navigateAfterLeaveConfirmed('live');
       // Native marks archived history read-only: it is shown, never warmed or resumed.
-      if (!snapshot.readOnly) warmManagedConversationWhenIdle(snapshot.binding.id);
+      const unstarted = snapshot.binding.nativeSessionId === null && snapshot.binding.adapterVersion === null
+        && snapshot.items?.length === 0;
+      if (!snapshot.readOnly && !unstarted) warmManagedConversationWhenIdle(snapshot.binding.id);
       return 'opened';
     } catch (error) {
       if (!isCurrent()) return 'superseded';

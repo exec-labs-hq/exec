@@ -15,6 +15,8 @@ pub struct TaskSummary {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<super::appearance::PersonalAppearance>,
     pub harness_display_name: Option<String>,
     pub model_display_name: Option<String>,
     pub state: ConversationListActivity,

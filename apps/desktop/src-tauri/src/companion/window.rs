@@ -260,3 +260,5 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
 }
 
 const _: () = assert!(WIDTH >= 384.0);
+// The main-style live pill is 48pt plus the transparent 8pt inset on each edge.
+const _: () = assert!(HEIGHT >= 64.0);

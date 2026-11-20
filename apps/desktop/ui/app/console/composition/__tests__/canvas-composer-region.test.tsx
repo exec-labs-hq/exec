@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import type { ConsoleComposerSurfaceProps } from '../ConsoleComposerSurface.js';
 import { ConsoleComposerRegion } from '../ConsoleComposerRegion.js';
+import type { ConsoleCompositionPorts } from '../model/ports.js';
 import { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 
 const seen = vi.hoisted(() => ({ props: null as unknown }));
@@ -21,12 +22,18 @@ const canvasAgent = () => ({
   state: { run: null, results: {}, notice: null }, start: vi.fn(() => true), stop: vi.fn(), respond: vi.fn(),
   undoRun: vi.fn(), reclaim: vi.fn(), dismissNotice: vi.fn(), settleForThreads: vi.fn(), settleForTab: vi.fn(),
 });
+const promptDestination: ConsoleCompositionPorts['composer']['promptDestination'] = {
+  workspaceSelector: vi.fn(() => null),
+  handoff: undefined,
+  created: vi.fn(),
+};
 const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
-  composer: { taskComposerRuntime: {}, ensureHarnessSession: vi.fn(), submitHarnessText: vi.fn() },
+  composer: { promptDestination, taskComposerRuntime: {}, ensureHarnessSession: vi.fn(), submitHarnessText: vi.fn() },
   conversation: { promptDocument: null, promptCanvas, composerOwnerTab: chat, activateWorkspaceTab: vi.fn(),
     composerDockRef: { current: null }, composerDockInsets: null, activeTask: null, contextItems: [] },
   document: { documentAgent: { state: { run: null, results: {}, notice: null }, stop: vi.fn() }, canvasAgent: canvasAgent() },
-  root: { routeState: { isLive: true }, voice: { status: {}, actions: {} }, taskRuntimeState: { taskState: {} },
+  root: { currentUser: { id: 'account' }, routeState: { isLive: true }, voice: { status: {}, actions: {} },
+    taskRuntimeState: { activeTaskConversationId: null, taskState: { scopeId: null, tasks: [], nextCursor: null } },
     harnessConversationStates: states, homeDraft: { seedPendingComposerDraft: vi.fn() }, storageHealth: 'ok' },
   shell: { navigate: vi.fn() },
   workspace: { workspaceTabs: { tabs: [tab, chat], activeId: 'chat' }, activeThread: { id: 'thread-a' }, hasWorkspaceSplit: false,

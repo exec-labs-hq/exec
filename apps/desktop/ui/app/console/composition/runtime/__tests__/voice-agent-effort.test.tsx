@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../../../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModels: mocks.models, getRepositoryHarnessModels: mocks.repoModels }));
 vi.mock('../../../../../features/agents/public.js', () => ({ useReadyHarnesses: () => ({ items: mocks.items }) }));
-vi.mock('../../../../../features/voice/public.js', () => ({
+vi.mock('../../../../../features/voice/public.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../../features/voice/public.js')>(),
   projectOptions: () => [{ repositoryId: 'r1', repositoryName: 'vox', threadId: 't' }],
   useVoiceAdmission: (options: typeof mocks.options) => { mocks.options = options; return vi.fn(); },
   useVoiceDestination: () => ({ destination: mocks.destination, agentPick: mocks.agentPick, chooseAgent: mocks.chooseAgent }),
@@ -158,17 +159,17 @@ test('without a declared default, a null model binding uses the first catalog mo
   expect(submits.task).toHaveBeenLastCalledWith('hi', [], 'hi', ready(null), 'medium');
 });
 
-test('reselecting the effective Task default preserves its stored default binding', async () => {
+test('New bot keeps its explicit model selection independent of a browsed bot default', async () => {
   await show('task-9', 's', 'r1', null);
   pick({ harnessId: 'claude-code', modelId: 'sonnet' });
-  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: null }, 'tasks');
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: 'sonnet' }, 'tasks');
 });
 
-test('choosing the original Task default cancels a pending different model without starting another Task', async () => {
+test('choosing another New bot model replaces its pending model without using a browsed bot binding', async () => {
   mocks.agentPick = { harnessId: 'claude-code', modelId: 'plain' };
   await show('task-9', 's', 'r1', null);
   pick({ harnessId: 'claude-code', modelId: 'sonnet' });
-  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: null }, 'tasks');
+  expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: 'sonnet' }, 'tasks');
 });
 
 test('models are read in the Tasks scope the way the Composer reads them, else in the open project, else not at all', async () => {

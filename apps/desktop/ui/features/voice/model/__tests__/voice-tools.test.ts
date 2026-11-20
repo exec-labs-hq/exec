@@ -54,7 +54,7 @@ test('spoken filler words, ASR homophones for Exec, and small spelling slips sti
 
 test('"tasks" goes back to Tasks', () => {
   const { context, chooseDestination } = setup({ destination: inProject });
-  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toEqual({ ok: true, workGoesTo: 'Tasks' });
+  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toEqual({ ok: true, workGoesTo: 'New bot' });
   expect(chooseDestination).toHaveBeenCalledWith({ kind: 'tasks' });
 });
 
@@ -89,7 +89,7 @@ test('an agent with no model named uses its default', () => {
 
 test('in Tasks an agent is chosen the same way, since Tasks has its own agent to change', () => {
   const { context, chooseAgent } = setup();
-  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'Tasks', agent: 'Codex' });
+  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'New bot', agent: 'Codex' });
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
@@ -123,7 +123,7 @@ test('tools in one run see what the earlier ones did, before anything has re-ren
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
   expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Vox', agentChosenOnThisCall: 'codex' });
   runVoiceTool('switch_project', { project: 'tasks' }, context);
-  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Tasks', agentChosenOnThisCall: null });
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'New bot', agentChosenOnThisCall: null });
 });
 
 test('spoken terminal selection preserves its dispatch kind and exposes no chat models', () => {

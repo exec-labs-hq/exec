@@ -1,34 +1,8 @@
-//! Focused-app watcher — knows which app the user is in, right now.
+//! On-demand frontmost-app snapshot for the voice-key wake guard.
 //!
-//! Why: the frontmost app decides two things — whether it is safe to WAKE
-//! (never over a password manager, report §2.3), and, in a future phase, how
-//! the agent should insert text (type vs paste vs clipboard — the "Claude-Code
-//! paste lesson", report §11.4: pasting a wall of text into a terminal REPL is
-//! destructive, an editor buffer takes it fine). Only the wake guard consumes
-//! the snapshot today; the agent-insertion feed is not wired yet.
-//! How it fits: 1 s OS poll → dedup → `watch::Receiver<Option<FocusedApp>>` →
-//! main.rs's `sensitive_field_guard` wake suppression (the sole consumer for
-//! now; the classification fields below await the agent-context feed).
-//!
-//! Plain English: a background helper asks macOS every second "what app is in
-//! front, and what's its window called?" using the built-in `osascript` tool.
-//! It only announces focused-app changes, so listeners are not spammed. A
-//! failure to observe focus remains a focus failure; it is not a permission
-//! verdict and never changes a Settings row.
-
-use tokio::sync::watch;
-
-// --- STUB — swap-in: objc2 / windows crates ----------------------------------
-// Polling `osascript` once a second is the zero-dependency v1:
-//   - macOS real thing: NSWorkspace didActivateApplicationNotification via the
-//     `objc2` + `objc2-app-kit` crates — event-driven (0 ms latency, no
-//     subprocess per second) plus AX API for the focused *window* title.
-//   - Windows: Win32 GetForegroundWindow + GetWindowThreadProcessId via the
-//     `windows` crate. Until then the non-macOS build publishes `None`.
-// What changes on swap-in: `query_frontmost()` is replaced by an OS callback
-// pushing into the same watch channel; the public API below does not move.
-// ------------------------------------------------------------------------------
-
+//! Reads the active macOS application via `NSWorkspace` and its frontmost
+//! visible window title via CoreGraphics (`screen::windows::visible`), with
+//! zero background polling loops, zero subprocess spawns, and zero TCC prompts.
 /// Snapshot of the frontmost app. Published on the watch channel only when it
 /// differs from the previous snapshot, so subscribers can react per-change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,152 +59,48 @@ pub(crate) fn classify(bundle_id: &str) -> (bool, bool) {
     (is_terminal, is_editor)
 }
 
-// --- watcher -------------------------------------------------------------------
-
-/// Start the 1 s frontmost-app poll and hand back its watch channel.
-/// `None` means the frontmost app is unavailable. The independent Permission
-/// Service alone owns macOS grant facts.
-pub fn spawn_focused_app_watcher() -> watch::Receiver<Option<FocusedApp>> {
-    let (tx, rx) = watch::channel(None);
-    tauri::async_runtime::spawn(watch_loop(tx));
-    rx
-}
-
-/// The poll loop runs the blocking focus query off the async threads and
-/// deduplicates focused-app changes.
-async fn watch_loop(tx: watch::Sender<Option<FocusedApp>>) {
-    let mut reported_failure = false;
-
-    let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
-    // After laptop sleep, don't fire a burst of catch-up polls — one is enough.
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-
-    loop {
-        ticker.tick().await;
-        if tx.is_closed() {
-            return; // no listeners left (app tearing down) — stop polling
-        }
-
-        // osascript takes ~50–100 ms; run it on a blocking thread so the other
-        // tasks sharing this runtime (the state pump and hold stopwatch) never
-        // stall behind it. Audio lives in Voice Input Host, not here - no
-        // host-side capture task shares this runtime.
-        let result = tauri::async_runtime::spawn_blocking(query_frontmost)
-            .await
-            .unwrap_or_else(|e| Err(format!("focused-app poll task died: {e}")));
-
-        let snapshot = match result {
-            Ok(found) => {
-                reported_failure = false;
-                found
-            }
-            Err(err) => {
-                if !reported_failure {
-                    eprintln!("[context] frontmost query failed: {err}");
-                    reported_failure = true;
-                }
-                None
-            }
-        };
-
-        // Dedup: watch subscribers only wake on real focus changes.
-        if *tx.borrow() != snapshot {
-            let _ = tx.send(snapshot);
-        }
-    }
-}
-
-// --- platform queries ------------------------------------------------------------
-
-/// Ask macOS which app is frontmost (blocking, ~50-100 ms, off-runtime only).
-/// `Ok(Some(_))` is an answer; `Err` is a focused-app observation failure.
-/// The AppleScript `try` block keeps a missing front window from failing the
-/// whole query.
+/// Read the currently focused app on demand without prompting or spawning subprocesses.
 #[cfg(target_os = "macos")]
-fn query_frontmost() -> Result<Option<FocusedApp>, String> {
-    const SCRIPT: &str = r#"tell application "System Events"
-    set p to first process whose frontmost is true
-    set bid to bundle identifier of p
-    set t to ""
-    try
-        set t to name of front window of p
-    end try
-    return bid & linefeed & t
-end tell"#;
+pub fn current_focused_app() -> Option<FocusedApp> {
+    use objc2_app_kit::NSWorkspace;
 
-    use std::io::Read;
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let bundle_id = front
+        .bundleIdentifier()
+        .map(|id| id.to_string())
+        .unwrap_or_default();
+    let pid = front.processIdentifier();
+    let window_title = crate::screen::windows::visible()
+        .into_iter()
+        .find(|window| window.pid == pid && !window.title.trim().is_empty())
+        .map(|window| window.title)
+        .unwrap_or_default();
+    from_parts(&bundle_id, &window_title)
+}
 
-    let mut command = std::process::Command::new("osascript");
-    command
-        .arg("-e")
-        .arg(SCRIPT)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    let mut child = command
-        .spawn()
-        .map_err(|_| "failed to start the focused-app query".to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            Ok(None) => {
-                let id = child.id();
-                unsafe { libc::kill(-(id as i32), libc::SIGKILL) };
-                let _ = child.wait();
-                return Err("focused-app query timed out".into());
-            }
-            Err(_) => return Err("focused-app query could not be monitored".into()),
-        }
-    };
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        let _ = pipe.read_to_end(&mut stdout);
-    }
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_end(&mut stderr);
-    }
-    if !status.success() {
-        return Err(String::from_utf8_lossy(&stderr).trim().to_string());
-    }
+#[cfg(not(target_os = "macos"))]
+pub fn current_focused_app() -> Option<FocusedApp> {
+    None
+}
 
-    let text = String::from_utf8_lossy(&stdout);
-    let mut lines = text.lines();
-    let bundle_id = lines.next().unwrap_or("").trim().to_string();
-    let window_title = lines.next().unwrap_or("").trim().to_string();
+pub(crate) fn from_parts(bundle_id: &str, window_title: &str) -> Option<FocusedApp> {
+    let bundle_id = bundle_id.trim();
     if bundle_id.is_empty() {
-        // Success exit but no id (rare: process without a bundle) — treat as
-        // unknown, not as a permission failure.
-        return Ok(None);
+        return None;
     }
-
-    let (is_terminal, is_editor) = classify(&bundle_id);
-    Ok(Some(FocusedApp {
-        bundle_id,
-        window_title,
+    let (is_terminal, is_editor) = classify(bundle_id);
+    Some(FocusedApp {
+        bundle_id: bundle_id.to_string(),
+        window_title: window_title.trim().to_string(),
         is_terminal,
         is_editor,
-    }))
+    })
 }
-
-/// Non-macOS stub: always "unknown", never an error (so no false permission
-/// alerts). See the STUB block at the top for the Windows swap-in plan.
-#[cfg(not(target_os = "macos"))]
-fn query_frontmost() -> Result<Option<FocusedApp>, String> {
-    Ok(None)
-}
-
 // --- tests ----------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
-    use super::classify;
-
+    use super::{classify, from_parts};
     #[test]
     fn terminals_classify_as_terminal_only() {
         for id in super::TERMINAL_BUNDLE_IDS {
@@ -254,5 +124,15 @@ mod tests {
         assert_eq!(classify(""), (false, false));
         // Prefix must anchor at the start — no substring false positives.
         assert_eq!(classify("org.example.com.jetbrains.fake"), (false, false));
+    }
+
+    #[test]
+    fn from_parts_ignores_empty_bundle_and_trims_window_title() {
+        assert_eq!(from_parts("   ", "Window"), None);
+        let app = from_parts("com.apple.Terminal", "  zsh - exec  ").expect("focused app");
+        assert_eq!(app.bundle_id, "com.apple.Terminal");
+        assert_eq!(app.window_title, "zsh - exec");
+        assert!(app.is_terminal);
+        assert!(!app.is_editor);
     }
 }

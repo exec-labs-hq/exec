@@ -33,6 +33,8 @@ export function HarnessModelPicker({
   onRetryModels,
   onOpenAgentSettings,
   compact = false,
+  nativeDefault = false,
+  disabled = false,
 }: HarnessModelPickerProps): React.JSX.Element {
   const [modelSubview, setModelSubview] = useState<'effort' | 'models'>('effort');
   const harness = terminalAgent ? null : inventory.find((item) => item.harnessId === harnessId) ?? null;
@@ -43,15 +45,16 @@ export function HarnessModelPicker({
     && harness.capabilities.modelSelection !== 'native_default_only';
   const nothingToOffer = inventory.length === 0 && terminalAgents.length === 0;
   const selectedAgentLabel = terminalAgent?.name ?? harness?.displayName ?? null;
-  const effectiveModelId = modelId
+  const effectiveModelId = nativeDefault && modelId === null ? '' : modelId
     ?? models.find((model) => model.isDefault)?.id
     ?? models[0]?.id
     ?? null;
   const selectedModel = models.find((model) => model.id === effectiveModelId) ?? null;
-  const selectedModelLabel = selectedModel?.displayName
+  const selectedModelLabel = nativeDefault && effectiveModelId === '' ? 'Default model' : selectedModel?.displayName
     ?? (effectiveModelId || (modelsLoading ? 'Loading models' : 'Choose model'));
   const modelButtonLoading = modelsLoading && models.length === 0;
-  const modelsForMenu = models.length > 0
+  const modelsForMenu = nativeDefault ? [{ id: '', displayName: 'Default model', isDefault: true },
+    ...models.map(model => ({ ...model, isDefault: false }))] : models.length > 0
     ? models
     : effectiveModelId
       ? [{ id: effectiveModelId, displayName: selectedModelLabel, isDefault: true }]
@@ -69,6 +72,7 @@ export function HarnessModelPicker({
         <CompactTooltip compact={compact} suppressed={picker === 'harness'} content={selectedAgentLabel ?? 'Choose coding agent'}>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => {
               if (inventoryLoading && nothingToOffer) return;
               if (nothingToOffer) {
@@ -77,7 +81,7 @@ export function HarnessModelPicker({
               }
               onPickerChange(picker === 'harness' ? null : 'harness');
             }}
-            className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface"
+            className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-wait disabled:opacity-50"
             aria-haspopup="listbox"
             aria-expanded={picker === 'harness'}
             aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
@@ -112,6 +116,7 @@ export function HarnessModelPicker({
           <CompactTooltip compact={compact} suppressed={picker === 'model'} content={modelTip}>
             <button
               type="button"
+              disabled={disabled}
               onClick={() => {
                 if (picker === 'model') {
                   onPickerChange(null);
@@ -121,7 +126,7 @@ export function HarnessModelPicker({
                 }
               }}
               className={
-                'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) ' +
+                'flex h-6 min-w-0 max-w-[220px] shrink items-center gap-1 rounded-sm px-1.5 type-caption transition-colors duration-(--duration-fast) disabled:cursor-wait disabled:opacity-50 ' +
                 (picker === 'model'
                   ? 'bg-muted text-foreground'
                   : 'text-foreground interactive-surface')

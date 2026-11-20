@@ -6,6 +6,7 @@ import { EffortGlyph } from '../../conversations/model-picker-public.js';
 export interface VoiceModelTriggerProps {
   /** The floating window has no room for an overlapping hover hint. */
   movesWindow?: boolean;
+  readOnly?: boolean;
   open: boolean;
   onToggle: () => void;
   /** The model doing the work, and the effort in use, for the tooltip and the accessible name. */
@@ -18,12 +19,18 @@ export interface VoiceModelTriggerProps {
 const focusRing =
   'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent';
 
-/**
- * The model and effort button inside a circular pill control matching Mute and End: the effort as
- * signal bars with no chevron. It opens the effort popover, which leads on to the list of models.
- */
-export function VoiceModelTrigger({ open, onToggle, modelName, efforts, effort, effortLabel, movesWindow = false }: VoiceModelTriggerProps): React.JSX.Element {
+/** Keep the model identifiable when no selection is available. */
+export function VoiceModelLabel({ modelName, movesWindow = false }: { modelName: string; movesWindow?: boolean }): React.JSX.Element {
+  return <span aria-label={`Model: ${modelName}`} title={modelName} data-testid="model-label"
+    className={`flex h-6 min-w-0 items-center rounded-sm px-1.5 type-caption text-muted-foreground ${movesWindow ? 'max-w-32' : 'max-w-36'}`}>
+    <span className="truncate">{modelName}</span>
+  </span>;
+}
+
+/** Signal bars show the chosen effort and open the shared effort and model picker. */
+export function VoiceModelTrigger({ open, onToggle, modelName, efforts, effort, effortLabel, movesWindow = false, readOnly = false }: VoiceModelTriggerProps): React.JSX.Element {
   const title = `${modelName}${effortLabel ? `, ${effortLabel} effort` : ''}`;
+  if (readOnly) return <VoiceModelLabel modelName={modelName} movesWindow={movesWindow} />;
   return (
     <Tooltip content={`${title}. Change model and effort.`} hasHoverIndication={false} isEnabled={!movesWindow}>
       <button

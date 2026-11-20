@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import type { ComposerDraftAck, ComposerDraftRequest } from '../model/draft-request.js';
+import type { PromptAttachment } from '../attachments/public.js';
 
 interface UseComposerDraftRequestOptions {
   request: ComposerDraftRequest | null | undefined;
@@ -9,10 +10,11 @@ interface UseComposerDraftRequestOptions {
   scopedTabId: string | null;
   text: string;
   setText: Dispatch<SetStateAction<string>>;
+  setAttachments?: Dispatch<SetStateAction<PromptAttachment[]>>;
 }
 
 /** Answers each request once; preserves existing text unless replacement was explicitly requested. Never submits. */
-export function useComposerDraftRequest({ request, onHandled, scopedTabId, text, setText }: UseComposerDraftRequestOptions): void {
+export function useComposerDraftRequest({ request, onHandled, scopedTabId, text, setText, setAttachments }: UseComposerDraftRequestOptions): void {
   const answered = useRef<number | null>(null);
   useEffect(() => {
     if (!request || request.id === answered.current) return;
@@ -20,6 +22,7 @@ export function useComposerDraftRequest({ request, onHandled, scopedTabId, text,
     if (scopedTabId !== request.targetTabId) { onHandled?.({ id: request.id, status: 'stale' }); return; }
     if (text.trim() && !request.replace) { onHandled?.({ id: request.id, status: 'kept' }); return; }
     setText(request.text);
+    if (request.attachments) setAttachments?.([...request.attachments]);
     onHandled?.({ id: request.id, status: 'applied' });
     // The request is the trigger; the draft and target are read when it fires.
     // eslint-disable-next-line react-hooks/exhaustive-deps

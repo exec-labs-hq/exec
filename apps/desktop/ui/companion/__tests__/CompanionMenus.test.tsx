@@ -2,6 +2,7 @@ import { act } from 'react';
 import { expect, test } from 'vitest';
 import { live, MENU_HEIGHT, native, rich, setupCompanionMenuHarness } from './companion-test-harness.js';
 import { MENU_ROOM_PAD } from '../../features/voice/runtime/useCompanionMenu.js';
+import type { CompanionState } from '../../platform/tauri/companion.js';
 
 const ui = setupCompanionMenuHarness();
 const { mount, fade, click, press, menu, shown, rows, setMenuHeight, notifyResize } = ui;
@@ -17,14 +18,20 @@ test('with things to choose, the destination, agent and model are buttons and no
 });
 
 test('pressing one asks which side has room, then makes room for exactly the menu, and only then shows it', async () => {
-  native.initial = rich;
+  native.initial = { ...rich, destination: 'Research', selected: 'personal:research', choices: [
+    { id: 'tasks', name: 'New bot', kind: 'new_bot' },
+    { id: 'personal:research', name: 'Research', kind: 'bot', appearance: 'blue' },
+    { id: 'project:1', name: 'vox', kind: 'project' },
+    { id: 'project:2', name: 'api', kind: 'project' },
+  ] } satisfies CompanionState;
   await mount();
   await press('destination-picker');
   expect(native.calls).toEqual([`side ${MENU_HEIGHT + MENU_ROOM_PAD}`, `menu ${MENU_HEIGHT + MENU_ROOM_PAD}`]);
   expect(shown()).toBe(true);
   expect(menu()?.style.transitionProperty).toBe('none');
-  expect(rows()).toEqual(['Tasks', 'vox', 'api']);
-  expect(ui.host.querySelector('[role=option][aria-selected=true]')?.textContent).toBe('Tasks');
+  expect(rows()).toEqual(['Research', 'vox', 'api']);
+  expect(ui.host.querySelector('[role=option][aria-selected=true]')?.textContent).toBe('Research');
+  expect([...ui.host.querySelectorAll('button')].some(button => button.textContent === 'Create bot')).toBe(true);
   expect(ui.host.querySelector('[data-testid=destination-picker]')?.getAttribute('aria-expanded')).toBe('true');
 });
 
@@ -160,6 +167,18 @@ test('a model with no effort ladder goes straight to the list of models', async 
   expect(ui.host.querySelector('[role=listbox]')?.getAttribute('aria-label')).toBe('Choose model');
 });
 
+test('the model list offers a highlighted back button that returns to effort', async () => {
+  native.initial = rich;
+  await mount();
+  await press('model-picker');
+  await click(ui.host.querySelector('[role=dialog] button[title="Choose model"]'));
+  const back = [...ui.host.querySelectorAll('[role=listbox] button')].find(button => button.textContent?.includes('Effort'));
+  expect(back?.getAttribute('class')).toContain('hover:bg-muted');
+  expect(back?.getAttribute('class')).toContain('focus-visible:bg-muted');
+  await click(back);
+  expect(ui.host.querySelector('[role=slider]')).not.toBeNull();
+});
+
 test('picking an effort tells the shell and leaves the menu open, because the meter is still being used', async () => {
   native.initial = rich;
   await mount();
@@ -182,11 +201,15 @@ test('a menu that changes size while open is resized in place, not closed and re
   expect(shown()).toBe(true);
 });
 
-test('with one place, one agent and no models there is nothing to choose, so no button opens anything', async () => {
-  native.initial = { ...live, choices: [{ id: 'tasks', name: 'Tasks' }], selected: 'tasks', agent: { harnessId: 'codex', harnessName: 'Codex' }, agents: [{ id: 'codex', name: 'Codex' }] };
+test('a single destination still offers bot creation without unnecessary agent or model pickers', async () => {
+  native.initial = { ...live, choices: [{ id: 'project:1', name: 'vox', kind: 'project' }], selected: 'project:1', agent: { harnessId: 'codex', harnessName: 'Codex' }, agents: [{ id: 'codex', name: 'Codex' }] } satisfies CompanionState;
   await mount();
-  for (const id of ['destination-picker', 'agent-picker', 'model-picker']) expect(ui.host.querySelector(`[data-testid=${id}]`)).toBeNull();
+  for (const id of ['agent-picker', 'model-picker']) expect(ui.host.querySelector(`[data-testid=${id}]`)).toBeNull();
   expect(ui.host.querySelector('[data-testid=agent-icons]')).not.toBeNull();
+  await press('destination-picker');
+  expect(rows()).toEqual(['vox']);
+  await click([...ui.host.querySelectorAll('button')].find(button => button.textContent === 'Create bot'));
+  expect(native.act).toHaveBeenCalledWith('open_bots');
 });
 
 test('a model button needs a current model: models without one offer no button', async () => {

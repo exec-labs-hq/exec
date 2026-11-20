@@ -34,12 +34,15 @@ test('native reads and writes go through the finite commands with the exact wire
 test('browser preview keeps edits in memory and never calls the native shell', async () => {
   const { voiceSettingsGet, voiceSettingsSet } = await import('../voice-settings.js');
   const before = await voiceSettingsGet();
-  expect(before.preferences.enabled).toBe(false);
+  expect(before.preferences.enabled).toBe(true);
+  expect(before.active).toBe(true);
   expect(before.voices.length).toBeGreaterThan(0);
 
-  const saved = await voiceSettingsSet(preferences);
-  expect(saved.preferences).toEqual(preferences);
-  expect((await voiceSettingsGet()).preferences).toEqual(preferences);
+  const disabled = { ...preferences, enabled: false };
+  const saved = await voiceSettingsSet(disabled);
+  expect(saved.preferences).toEqual(disabled);
+  expect((await voiceSettingsGet()).preferences).toEqual(disabled);
+  expect(saved.active, 'startup state changes only after a restart').toBe(true);
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 

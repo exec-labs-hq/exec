@@ -240,14 +240,10 @@ mod imp {
         }
     }
 
-    /// The tap thread body: build the tap, wire it to this thread's runloop, and
-    /// pump the runloop forever. Returns early (thread ends) if macOS refuses
-    /// the tap — almost always missing Accessibility permission.
+    /// Build the listen-only tap once Input Monitoring is granted (never prompting at cold boot).
     fn run_tap(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) {
-        // Handed to CoreGraphics, which keeps this pointer for as long as the tap
-        // lives. Reclaiming it while the tap is installed would be a
-        // use-after-free the moment a key is pressed, so ownership is released
-        // here and taken back only on the path where the tap never existed.
+        super::super::tap_gate::wait_until_input_monitoring_granted();
+        // Handed to CoreGraphics for the tap's lifetime; reclaimed only when creation returns null.
         let starting_keys = config.keys().label();
         let state = Box::into_raw(Box::new(TapState::new(gestures, config)));
 

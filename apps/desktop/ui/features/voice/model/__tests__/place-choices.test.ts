@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import { TASKS_DESTINATION, type ProjectOption } from '../destination.js';
-import { MAX_PLACES, placeChoices, placeId, selectedPlaceId } from '../place-choices.js';
+import { MAX_PLACES, MAX_PROJECT_PLACES, placeChoices, placeId, selectedPlaceId } from '../place-choices.js';
 
 const project = (id: string, name = id, threadId: string | null = `t-${id}`): ProjectOption => ({ repositoryId: id, repositoryName: name, threadId });
 const vox = { kind: 'project', repositoryId: 'vox', repositoryName: 'vox' } as const;
 
 test('Tasks comes first, then the projects voice can reach, in the order given', () => {
   const places = placeChoices([project('b'), project('a')], null, TASKS_DESTINATION);
-  expect(places.map((place) => [place.id, place.name])).toEqual([['tasks', 'Tasks'], ['project:b', 'b'], ['project:a', 'a']]);
+  expect(places.map((place) => [place.id, place.name])).toEqual([['tasks', 'New bot'], ['project:b', 'b'], ['project:a', 'a']]);
   expect(places[0]?.destination).toEqual(TASKS_DESTINATION);
   expect(places[1]?.destination).toEqual({ kind: 'project', repositoryId: 'b', repositoryName: 'b' });
 });
@@ -27,11 +27,11 @@ test('the current place is always listed, even past the limit', () => {
   const many = Array.from({ length: 40 }, (_, n) => project(`p${n}`));
   const last = { kind: 'project', repositoryId: 'p39', repositoryName: 'p39' } as const;
   const places = placeChoices(many, null, last);
-  expect(places).toHaveLength(MAX_PLACES);
+  expect(places).toHaveLength(MAX_PROJECT_PLACES + 1);
   expect(places[0]?.id).toBe('tasks');
   expect(places.at(-1)?.id).toBe('project:p39');
   expect(selectedPlaceId(places, last)).toBe('project:p39');
-  expect(placeChoices(many, null, TASKS_DESTINATION)).toHaveLength(MAX_PLACES);
+  expect(placeChoices(many, null, TASKS_DESTINATION)).toHaveLength(MAX_PROJECT_PLACES + 1);
 });
 
 test('a name the shell would refuse is made plain, and an unreadable one is given a stand-in', () => {
@@ -58,4 +58,17 @@ test('the current place is marked by its id', () => {
   const places = placeChoices([project('vox')], null, vox);
   expect(selectedPlaceId(places, vox)).toBe(placeId(vox));
   expect(selectedPlaceId(places, TASKS_DESTINATION)).toBe('tasks');
+});
+
+
+test('bots have independent capacity and keep an off-page selection alongside thirty-one projects', () => {
+  const projects = Array.from({length: 40}, (_, n) => project(`p${n}`));
+  const bots = Array.from({length: 30}, (_, n) => ({conversationId: `b${n}`, title: `Bot ${n}`, appearance: {preset: 'teal' as const, isDefault: true}}));
+  const destination = {kind: 'tasks' as const, conversationId: 'b29'};
+  const places = placeChoices(projects, null, destination, bots);
+  expect(places).toHaveLength(MAX_PLACES);
+  expect(places.filter(place => place.kind === 'project')).toHaveLength(31);
+  expect(places.filter(place => place.kind === 'bot')).toHaveLength(16);
+  expect(places.find(place => place.id === selectedPlaceId(places, destination))?.appearance).toBe('teal');
+  expect(places[16]?.id).toBe('personal:b29');
 });

@@ -16,27 +16,44 @@ const generatedRustVersionUrl = new URL(
   import.meta.url,
 );
 
+interface Command {
+  name: string;
+  scope: 'core' | 'shell';
+  lane: 'unary' | 'stream' | 'shell';
+  area: string;
+}
+
 test('the derived command inventory matches the authored operations contract', async () => {
-  const inventory = JSON.parse(await readFile(commandInventoryUrl, 'utf8')) as {
+  const [inventoryText, contractText] = await Promise.all([
+    readFile(commandInventoryUrl, 'utf8'),
+    readFile(operationsContractUrl, 'utf8'),
+  ]);
+  const inventory = JSON.parse(inventoryText) as {
     command_count: number;
     core_command_count: number;
     shell_command_count: number;
-    commands: Array<{
-      name: string;
-      scope: 'core' | 'shell';
-      lane: 'unary' | 'stream' | 'shell';
-      area: string;
-    }>;
+    commands: Command[];
   };
-
-  assert.equal(inventory.command_count, 416);
-  assert.equal(inventory.core_command_count, 250);
-  assert.equal(inventory.shell_command_count, 166);
-  assert.equal(new Set(inventory.commands.map((command) => command.name)).size, inventory.command_count);
-  assert.equal(inventory.commands.filter((command) => command.scope === 'core').length, 250);
+  const { operations } = JSON.parse(contractText) as { operations: Command[] };
+  const byName = (a: Command, b: Command): number => a.name.localeCompare(b.name);
+  const expected = operations.map(({ name, scope, lane, area }) => ({ name, scope, lane, area }));
+  const coreCount = expected.filter((command) => command.scope === 'core').length;
+  assert.equal(inventory.command_count, expected.length);
+  assert.equal(inventory.core_command_count, coreCount);
+  assert.equal(inventory.shell_command_count, expected.length - coreCount);
+  assert.equal(new Set(expected.map((command) => command.name)).size, expected.length);
+  assert.deepEqual([...inventory.commands].sort(byName), expected.sort(byName));
   assert.deepEqual(inventory.commands.find((command) => command.name === 'harness_install_agent'), {
     name: 'harness_install_agent', scope: 'core', lane: 'unary', area: 'harness',
   });
+  for (const name of [
+    'harness_personal_bot_create', 'harness_personal_destination_page', 'harness_personal_identity_get',
+    'harness_personal_engine_update', 'harness_personal_identity_update',
+  ]) {
+    assert.deepEqual(inventory.commands.find((command) => command.name === name), {
+      name, scope: 'core', lane: 'unary', area: 'harness',
+    });
+  }
   for (const name of ['orchestration_messages_list', 'orchestration_send', 'orchestration_children_page',
     'orchestration_save_adhoc_as_role', 'orchestration_raise_run_budget',
     'orchestration_thread_sessions', 'orchestration_thread_session_seen',
@@ -82,7 +99,6 @@ test('the derived command inventory matches the authored operations contract', a
     assert.ok(studio.some((command) => command.name === name), `${name} requires native shell ownership`);
   }
   assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 24);
-  assert.equal(inventory.commands.filter((command) => command.area === 'harness').length, 42);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'document_harness_session_respond'), {
     name: 'document_harness_session_respond', scope: 'core', lane: 'stream', area: 'harness',
   });

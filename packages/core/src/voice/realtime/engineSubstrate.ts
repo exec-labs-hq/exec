@@ -42,12 +42,14 @@ type Chunk = Buffer | typeof END;
 export class EngineSubstrate implements AudioSubstrate {
   private readonly engine: EngineLike;
   private readonly format: PlayFormat;
+  private readonly ensureStarted: (() => Promise<boolean>) | undefined;
   private queue: AsyncQueue<Chunk> | null = null;
   private nextId = 1;
 
-  constructor(engine: EngineLike, format: PlayFormat = 'pcm24k') {
+  constructor(engine: EngineLike, format: PlayFormat = 'pcm24k', ensureStarted?: () => Promise<boolean>) {
     this.engine = engine;
     this.format = format;
+    this.ensureStarted = ensureStarted;
   }
 
   onFrame(cb: (pcm: Buffer) => void): () => void {
@@ -94,7 +96,14 @@ export class EngineSubstrate implements AudioSubstrate {
       queue.put(END);
       this.queue = null;
     };
-    void this.engine.play(id, chunks, this.format).then(retire, retire);
+    // Without a startup hook, admit playback before returning so a same-turn
+    // flush can cancel it. With a startup hook, recheck ownership once ready.
+    const playing = this.ensureStarted
+      ? this.ensureStarted().then((ready) => {
+        if (ready && this.queue === queue) return this.engine.play(id, chunks, this.format);
+      })
+      : this.engine.play(id, chunks, this.format);
+    void playing.then(retire, retire);
   }
 
   private endSegment(): void {

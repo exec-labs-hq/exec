@@ -2,14 +2,32 @@
 
 use super::super::*;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionCommandInput {
+    pub conversation_id: String,
+    pub command_id: String,
+    pub command_slash: String,
+    pub argument_text: Option<String>,
+    pub expected_harness_id: Option<String>,
+    pub expected_model_id: Option<String>,
+    pub expected_binding_generation: Option<i64>,
+}
+
 pub async fn harness_session_invoke_command(
     runtime: Arc<HarnessHostRuntime>,
     user_id: String,
-    conversation_id: String,
-    command_id: String,
-    command_slash: String,
-    argument_text: Option<String>,
+    input: SessionCommandInput,
 ) -> Result<AcknowledgedResult, ServiceError> {
+    let SessionCommandInput {
+        conversation_id,
+        command_id,
+        command_slash,
+        argument_text,
+        expected_harness_id,
+        expected_model_id,
+        expected_binding_generation,
+    } = input;
     if command_id.is_empty() || command_id.len() > 256 {
         return Err(ServiceError::new(
             "invalid_command",
@@ -31,6 +49,16 @@ pub async fn harness_session_invoke_command(
     require_writable_transcript(&runtime)?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
+    let _claim = runtime.claim_send(&user_id, &conversation_id).await?;
+    super::personal_engine_fence::validate_prepared(&runtime, &user_id, &binding).await?;
+    super::personal_engine_fence::validate_expected(
+        &runtime,
+        &user_id,
+        &binding,
+        expected_harness_id.as_deref(),
+        expected_model_id.as_deref(),
+        expected_binding_generation,
+    )?;
 
     let command_text = native_command_text(&command_slash, argument_text.as_deref())?;
     let item_id = Uuid::new_v4().to_string();

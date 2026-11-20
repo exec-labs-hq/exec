@@ -1,3 +1,4 @@
+import { appearanceOf, type PersonalAppearanceId } from '../../../../entities/harness/model/personal-appearance.js';
 import type { TaskSummary } from '../../../../entities/harness/model/tasks.js';
 import type { Workspace } from '../../../../entities/workspace/model/workspace.js';
 import { worktreeDisplayName } from '../../../../entities/workspace/model/worktree-name.js';
@@ -11,6 +12,7 @@ export interface ArchiveItem {
   subtitle: string;
   archivedAt: number | null;
   folderMissing: boolean;
+  appearance?: PersonalAppearanceId;
 }
 
 /** Kind comes from the source collection. IDs and project names stay opaque. */
@@ -36,7 +38,8 @@ export function archiveItems(
       kind: 'task',
       id: task.conversationId,
       title: task.title,
-      subtitle: 'Task',
+      subtitle: task.purpose === 'personal' ? 'Bot' : 'Earlier task',
+      ...(task.purpose === 'personal' ? { appearance: appearanceOf(task) } : {}),
       archivedAt: task.archivedAt ?? task.updatedAt,
       folderMissing: false,
     })),

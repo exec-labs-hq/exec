@@ -21,6 +21,12 @@ const chats = new WeakMap<object, Map<string, FakePersonalChat>>();
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const PAGE = 64;
 
+export function registerEmptyPersonalChat(host: PlaywrightTauriHost, threadId: string): void {
+  const store = chats.get(host);
+  if (!store) throw new Error('Personal resource handlers must be registered first.');
+  if (!store.has(threadId)) store.set(threadId, { access: 'edit', files: [] });
+}
+
 function fail(code: string, message: string): never {
   throw { code, message, retryable: code === 'busy' };
 }

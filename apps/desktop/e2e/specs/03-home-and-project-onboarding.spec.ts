@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/test.js';
 import { openProjectDeletion, revealSeededRepository } from './support/workspace-actions.js';
 
 test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deletion', () => {
-  test('starts a standalone Task from Home composer without a selected repository', async ({
+  test('carries a Home draft into a new personal Bot and sends it there', async ({
     page,
     tauriHost,
   }) => {
@@ -10,15 +10,42 @@ test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deleti
 
     const composerInput = page.getByRole('textbox', { name: 'Task for coding agent' });
     await expect(composerInput).toBeVisible();
-    await composerInput.fill('Write a benchmark for ring buffer throughput');
+    const prompt = 'Write a benchmark for ring buffer throughput';
+    await composerInput.fill(prompt);
 
     const sendBtn = page.getByRole('button', { name: 'Send task' });
+    await expect(sendBtn).toBeDisabled();
+    await page.getByRole('button', { name: 'Prompt destination: Choose destination', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Choose prompt destination' })
+      .getByRole('button', { name: 'Create bot', exact: true }).click();
+
+    const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
+    await setup.getByLabel('Name', { exact: true }).fill('Benchmark Bot');
+    await setup.getByRole('button', { name: 'Create bot', exact: true }).click();
+    await expect(setup).toBeHidden();
+    expect(tauriHost.getInvocations('harness_personal_bot_create')).toHaveLength(1);
+    const creation = tauriHost.getInvocations('harness_personal_bot_create')[0]!.args;
+    expect(creation).toMatchObject({ title: 'Benchmark Bot', conversation_id: expect.any(String) });
+    await expect(page.getByRole('button', { name: 'Prompt destination: Benchmark Bot', exact: true })).toBeVisible();
+    await expect(composerInput).toHaveValue(prompt);
+    await expect(page.getByText('How can I help you?', { exact: true })).toBeVisible();
+    const viewer = page.getByRole('complementary', { name: 'Bot viewer' });
+    await expect(viewer.getByText('Delegated work and the files it produces appear here as the task goes.')).toBeVisible();
+    expect(tauriHost.getInvocations('personal_resource_list').at(-1)?.args).toEqual({
+      thread_id: creation.conversation_id,
+    });
+    await expect(viewer.getByRole('alert')).toHaveCount(0);
+    expect(tauriHost.getInvocations('harness_session_send')).toHaveLength(0);
+
     await expect(sendBtn).toBeEnabled();
     await sendBtn.click();
 
-    await expect.poll(() => tauriHost.getInvocations('harness_session_create').length).toBeGreaterThan(0);
-    await expect.poll(() => tauriHost.getInvocations('harness_session_send').length).toBeGreaterThan(0);
-    await expect(page.getByText('Processed: Write a benchmark for ring buffer throughput')).toBeVisible();
+    await expect.poll(() => tauriHost.getInvocations('harness_session_send').length).toBe(1);
+    expect(tauriHost.getInvocations('harness_session_send')[0]?.args).toMatchObject({
+      conversation_id: creation.conversation_id,
+      display_text: prompt,
+    });
+    await expect(page.getByText(`Processed: ${prompt}`, { exact: true })).toBeVisible();
   });
 
   test('validates and clones a GitHub repository from OpenGitHubModal', async ({
@@ -52,11 +79,12 @@ test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deleti
     await page.goto('/console.html');
 
     await page.getByRole('button', { name: /Start from scratch/i }).click();
-    await expect(page.getByText('Create Project')).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Create Project', exact: true });
+    await expect(dialog).toBeVisible();
 
-    await page.getByLabel('Repository name').fill('web-dashboard');
-    await page.getByRole('radio', { name: /Next\.js/i }).click();
-    await page.getByRole('button', { name: /^Create/i }).click();
+    await dialog.getByLabel('Repository name').fill('web-dashboard');
+    await dialog.getByRole('radio', { name: /Next\.js/i }).click();
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 
     await expect(page.getByText('Node.js is required for Next.js.')).toBeVisible();
     await page.getByRole('button', { name: 'Yes, install with Homebrew' }).click();

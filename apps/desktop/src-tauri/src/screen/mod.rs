@@ -27,4 +27,4 @@ pub mod read;
 #[cfg(target_os = "macos")]
 mod render;
 #[cfg(target_os = "macos")]
-mod windows;
+pub(crate) mod windows;

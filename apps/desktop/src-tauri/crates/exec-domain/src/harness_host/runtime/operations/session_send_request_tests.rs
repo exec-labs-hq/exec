@@ -6,6 +6,9 @@ use std::sync::atomic::Ordering;
 
 const REQUEST: &str = "ad735498-c874-45fe-bb85-8887866342e7";
 
+#[path = "personal_send_profile_tests.rs"]
+mod personal_profile;
+
 pub(super) fn input() -> SessionSendInput {
     SessionSendInput {
         conversation_id: "conversation-1".into(),
@@ -15,6 +18,9 @@ pub(super) fn input() -> SessionSendInput {
         effort: None,
         continuation_ticket: None,
         request_id: Some(REQUEST.into()),
+        expected_harness_id: None,
+        expected_model_id: None,
+        expected_binding_generation: None,
     }
 }
 

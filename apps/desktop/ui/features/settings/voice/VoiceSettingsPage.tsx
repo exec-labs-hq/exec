@@ -1,6 +1,6 @@
 import { Switch } from '@astryxdesign/core/Switch';
 
-import { VoiceModeGlyph } from '../../../components/icons/index.js';
+import { MicGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { useVoiceLauncherPreference } from '../../voice/public.js';
@@ -14,23 +14,21 @@ import {
 import { VoicePicker } from './components/VoicePicker.js';
 import { VoiceShortcutsGroup } from './components/VoiceShortcutsGroup.js';
 import { VoiceStatusChip } from './components/VoiceStatusChip.js';
-import { activeVoiceName, needsRestart } from './model/preferences.js';
+import { needsRestart } from './model/preferences.js';
 import { useVoiceSettings } from './useVoiceSettings.js';
 
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
 export function VoiceSettingsPage(): React.JSX.Element {
   const { view, error, update, dismissError } = useVoiceSettings();
   const launcher = useVoiceLauncherPreference();
-  // A different sound is still the same companion.
-  const name = view ? activeVoiceName(view.preferences.voice) : 'your voice companion';
 
   return (
     <>
       <SettingsHeader
         id="settings-section-heading"
         title="Voice"
-        description={`Talk to ${name}, your AI voice companion. Hold the talk key, and press Command with it for a hands-free call.`}
-        icon={VoiceModeGlyph}
+        description="Talk, dictate, and hear replies across bots and projects."
+        icon={MicGlyph}
         actions={view ? <VoiceStatusChip view={view} /> : undefined}
       />
       {error && <SettingsError title="Voice settings" message={error} onDismiss={dismissError} />}
@@ -43,13 +41,13 @@ export function VoiceSettingsPage(): React.JSX.Element {
         )
       ) : (
         <>
-          <SettingsGroup title={name} labelledBy="voice-on-heading">
+          <SettingsGroup title="Voice controls" labelledBy="voice-on-heading">
             <SettingsRow
-              title={`Talk to ${name}`}
-              description={`${name} listens while you hold the talk keys, or until you end a hands-free call. What you say goes to Exec's voice service, and requests go to the selected coding conversation.`}
+              title="Enable voice"
+              description="Hold the talk keys to speak, or start a hands-free call. Audio is processed by Exec's voice service; requests go to your selected bot or project."
               control={(
                 <Switch
-                  label={`Talk to ${name}`}
+                  label="Enable voice"
                   isLabelHidden
                   size="sm"
                   value={view.preferences.enabled}
@@ -71,7 +69,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
             />
             <SettingsRow
               title="Spoken replies"
-              description={`${name} answers out loud and tells you what the agent found. Turn off to only turn your speech into text.`}
+              description="Hear replies and updates about your work. Turn off to use voice for dictation only."
               control={(
                 <Switch
                   label="Spoken replies"
@@ -83,8 +81,8 @@ export function VoiceSettingsPage(): React.JSX.Element {
               )}
             />
             <SettingsRow
-              title="Spoken voice"
-              description={`Choose how ${name} sounds with Gemini 3.8 Live. The default is friendly and energetic. Press play to hear a voice; a new choice applies to the current call right away.`}
+              title="Voice sound"
+              description="Used across all bots and projects. Press Play to preview a sound; a new choice applies to the current call right away."
             >
               <VoicePicker
                 voices={view.voices}
@@ -96,7 +94,6 @@ export function VoiceSettingsPage(): React.JSX.Element {
           </SettingsGroup>
 
           <VoiceShortcutsGroup
-            name={name}
             talkKeys={view.preferences.talkKeys}
             onChange={(talkKeys) => update({ talkKeys })}
           />

@@ -1,4 +1,4 @@
-// Home and the persistent dock must both fence the Swarm draft by the signed-in account.
+// Project Home drafts remain account-scoped; bot composers never receive Swarm controls.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -24,23 +24,13 @@ vi.mock('../../../../features/conversations/public.js', () => ({
 vi.mock('../../../../features/intelligent-ui/public.js', () => ({
   useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),
 }));
-vi.mock('../../../../features/voice/public.js', async () => ({
-  isLiveVoiceState: () => false,
-  projectOptions: () => [],
+vi.mock('../../../../features/voice/public.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../features/voice/public.js')>(),
   useVoiceTranscriptDelivery: () => ({ openRequest: () => undefined }),
   useVoiceTools: () => undefined,
-  useVoiceName: () => ({ name: 'Baymax', labels: { talk: 'Talk to Baymax', end: 'End Baymax call', call: 'Baymax. Voice call.' } }),
-  useVoiceAdmission: () => async () => { throw new Error('not used here'); },
-  useVoiceDestination: () => ({
-    destination: { kind: 'tasks' }, agentPick: null, chooseAgent: () => undefined, chooseDestination: () => undefined,
-  }),
 }));
 vi.mock('../../../../features/notifications/public.js', () => ({
   useNotificationOpener: () => vi.fn(), NotificationInbox: () => null, TasksNotice: () => null,
-}));
-vi.mock('../../../../features/tasks/public.js', async () => ({
-  ...(await vi.importActual<object>('../../../../features/tasks/public.js')),
-  useTaskHarnessSession: () => ({}),
 }));
 vi.mock('../../../../features/home/public.js', async () => ({
   HomeComposer: (await vi.importActual<typeof import('../../../../features/home/components/HomeComposer.js')>(
@@ -51,25 +41,30 @@ vi.mock('../ConsoleComposerSurface.js', async () => {
   const { TaskComposer } = await vi.importActual<typeof import('../../../../features/tasks/public.js')>(
     '../../../../features/tasks/public.js');
   return {
-    ConsoleComposerSurface: ({ task }: { task: { scopeId: string | null; runtime: object } }) => (
-      <TaskComposer {...(task.runtime as TaskComposerProps)} scopeId={task.scopeId} layout="docked" reuseActiveConversation={false} />
+    ConsoleComposerSurface: ({ task, hasTaskConversation }: { task: { scopeId: string | null; runtime: object }; hasTaskConversation: boolean }) => (
+      <TaskComposer {...(task.runtime as TaskComposerProps)} scopeId={task.scopeId} layout="docked" reuseActiveConversation={hasTaskConversation} />
     ),
   };
 });
 
 const agent = { state: { run: null, results: {}, notice: null }, stop: vi.fn() };
-function Console({ account }: { account: string }) {
+const bot = { conversationId: 'bot', scopeId: 'scope', title: 'Research', purpose: 'personal', state: 'idle', updatedAt: 0 };
+function Console({ account, project = false }: { account: string; project?: boolean }) {
   const root = {
-    currentUser: { id: account }, harnessReadyByConversation: { current: {} }, routeState: { isLive: true, isHome: true },
-    taskRuntimeState: { taskState: { scopeId: 'scope' }, activeTaskConversationId: null }, harnessConversationStates: {},
+    currentUser: { id: account }, harnessReadyByConversation: { current: {} },
+    // Home keeps its draft mounted when the bot dock is visible, just as in ConsoleMainRegion.
+    route: 'live', routeState: { isLive: true, isHome: false },
+    taskRuntimeState: { taskState: { scopeId: 'scope', tasks: [bot], nextCursor: null }, activeTaskConversationId: bot.conversationId },
+    harnessConversationStates: {},
     homeDraft: { seedPendingComposerDraft: vi.fn(), setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
       setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(), homeAgent: { harnessId: null, modelId: null },
-      homeTerminalAgent: null, homeWorkMode: 'agent', homeRepositoryId: null, homeComposerFocusRequest: 0 },
-    voice: { status: {}, actions: {} }, workspace: { repositories: [] }, storageHealth: 'ok',
+      homeTerminalAgent: null, homeWorkMode: 'free-flow', homeRepositoryId: project ? 'repo' : null, homeComposerFocusRequest: 0 },
+    voice: { status: { sessionState: 'idle' }, actions: {} },
+    workspace: { repositories: project ? [{ id: 'repo', name: 'Project' }] : [], threads: [] }, storageHealth: 'ok',
   };
   const workspace = { activeThread: null, workspaceTabs: { tabs: [], activeId: null }, hasWorkspaceSplit: false,
     primaryWorkspaceTab: null, splitWorkspaceTab: null };
-  const conversation = { composerOwnerTab: null, promptDocument: null, promptCanvas: null, activeTask: null,
+  const conversation = { composerOwnerTab: null, promptDocument: null, promptCanvas: null, activeTask: bot,
     activateWorkspaceTab: vi.fn(), composerDockRef: { current: null }, composerDockInsets: null, promptTerminalAgents: [] };
   const shell = { navigate: vi.fn() };
   const composer = useConsoleComposerRuntime({ conversation, root, shell, workspace } as never);
@@ -79,8 +74,8 @@ function Console({ account }: { account: string }) {
 }
 
 let root: Root;
-const show = async (account: string) => { await act(async () => root.render(<Console account={account} />)); };
-const swarms = () => seen.composers.slice(-2).map(props => props.swarm?.enabled);
+const show = async (account: string, project = false) => { await act(async () => root.render(<Console account={account} project={project} />)); };
+const swarms = () => ['home', 'docked'].map(layout => [...seen.composers].reverse().find(props => props.layout === layout)?.swarm?.enabled);
 beforeEach(() => {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   seen.composers = [];
@@ -88,12 +83,21 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); });
 
-test('a direct A to B account change resets the Home and docked Swarm drafts through the real runtime', async () => {
+test('Home without a project and the bot dock never offer Swarm across account changes', async () => {
   await show('a');
-  await act(async () => { for (const props of seen.composers.slice(-2)) props.swarm!.onChange(true); });
-  expect(swarms()).toEqual([true, true]);
+  expect(swarms()).toEqual([undefined, undefined]);
   await show('b');
-  expect(swarms()).toEqual([false, false]);
+  expect(swarms()).toEqual([undefined, undefined]);
   await show('a');
-  expect(swarms()).toEqual([false, false]);
+  expect(swarms()).toEqual([undefined, undefined]);
+});
+
+test('project Home retains its Swarm option and resets that draft on account changes', async () => {
+  await show('a', true);
+  await act(async () => { seen.composers.slice(-2).find(props => props.swarm)?.swarm?.onChange(true); });
+  expect(swarms()).toEqual([true, undefined]);
+  await show('b', true);
+  expect(swarms()).toEqual([false, undefined]);
+  await show('a', true);
+  expect(swarms()).toEqual([false, undefined]);
 });

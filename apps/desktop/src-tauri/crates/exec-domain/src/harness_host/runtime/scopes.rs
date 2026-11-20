@@ -229,6 +229,10 @@ pub(crate) async fn prepare_conversation_capability(
                         &conversation_id,
                     )?) =>
             {
+                let existing_run = store
+                    .control_run_for_conversation(&user_id, &thread_id, &conversation_id)
+                    .map_err(LedgerError::Database)?
+                    .is_some();
                 let token = issue_interactive_capability(
                     &store,
                     &user_id,
@@ -237,7 +241,7 @@ pub(crate) async fn prepare_conversation_capability(
                     &title,
                     now_ms,
                 )?;
-                Ok((Some(token), true))
+                Ok((Some(token), !existing_run))
             }
             None => Ok((None, false)),
         }

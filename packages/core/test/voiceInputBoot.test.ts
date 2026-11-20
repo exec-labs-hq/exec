@@ -25,6 +25,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { VoiceCaptureGate } from '../src/voice-input/captureGate.js';
+import { EngineSubstrate } from '../src/voice/realtime/engineSubstrate.js';
 
 const MAIN = readFileSync(
   join(import.meta.dirname, '../src/voice-input/main.ts'),
@@ -82,8 +84,8 @@ test('the boot sequence does not start a realtime voice session', () => {
   const bootWindow = BOOT_CODE.slice(bootStart, readyAt);
 
   assert.ok(
-    !/(?:new VoiceInputSession|createDictationSession|createLiveBinding|activateLiveInput|micOpened)\s*\(/.test(bootWindow),
-    'boot must not open a microphone before a real Harness conversation is bound',
+    !/(?:new VoiceInputSession|createDictationSession|createLiveBinding|activateLiveInput|micOpened|engine\.start)\s*\(/.test(bootWindow),
+    'boot must not start exec-audiod or open a microphone before capture or playback is requested',
   );
 });
 
@@ -161,4 +163,37 @@ test('the voice session is configured with a resolved transcription language', (
     'without a language hint the provider auto-detects on room noise and answers ' +
       'in the wrong language',
   );
+});
+
+test('capture gate and playback substrate start the audio engine lazily on first open or play', async () => {
+  let starts = 0;
+  const ensureEngineStarted = async (): Promise<boolean> => { starts += 1; return true; };
+  const state = {
+    voiceMuted: false, pttHeld: false, handsfreeLocked: false,
+    captureWasOpen: false, shuttingDown: false, voiceBinding: { spokenReplies: true }, liveInput: null,
+  };
+  const gate = new VoiceCaptureGate(state, () => undefined);
+  const runtime = { engine: { config: () => undefined }, ensureEngineStarted };
+  gate.apply(runtime, false);
+  assert.equal(starts, 0, 'closed capture gate must not start exec-audiod');
+  state.pttHeld = true;
+  gate.apply(runtime, false);
+  assert.equal(starts, 1, 'opening capture starts exec-audiod on demand');
+  gate.dispose();
+
+  let played = 0;
+  const substrate = new EngineSubstrate({
+    onFrame: () => () => undefined,
+    onEvent: () => () => undefined,
+    flush: () => undefined,
+    play: async (_id, chunks) => {
+      played += 1;
+      for await (const _chunk of chunks) break;
+    },
+  }, 'pcm24k', ensureEngineStarted);
+  substrate.play(Buffer.alloc(32));
+  await Promise.resolve();
+  assert.equal(starts, 2, 'playback starts exec-audiod on demand');
+  assert.equal(played, 1);
+  substrate.flush();
 });

@@ -133,7 +133,10 @@ pub async fn companion_action(
     if action == CompanionAction::StartVoice && !store.can_start_voice() {
         return Err("Voice is already active or unavailable.".into());
     }
-    if action == CompanionAction::OpenConsole {
+    if matches!(
+        action,
+        CompanionAction::OpenConsole | CompanionAction::OpenBots
+    ) {
         show_console(app.clone()).await?;
     }
     app.emit_to(CONSOLE_LABEL, ACTION_EVENT, action)

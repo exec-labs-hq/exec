@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { BotAvatar } from '../../../components/BotAvatar.js';
 import {
   Table,
   pixel,
@@ -54,7 +55,10 @@ export function ArchiveTable({
       width: proportional(1),
       renderCell: ({ item }) => (
         <div className="min-w-0">
-          <p className="type-button leading-normal text-foreground">{item.title}</p>
+          <p className="flex min-w-0 items-center gap-2 type-button leading-normal text-foreground">
+            {item.appearance && <BotAvatar preset={item.appearance} size="sm" />}
+            <span className="truncate">{item.title}</span>
+          </p>
           <p className="mt-1 type-hint normal-case leading-snug tracking-normal text-muted-foreground">{item.subtitle}</p>
           {item.folderMissing && (
             <p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground">

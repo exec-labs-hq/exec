@@ -7,7 +7,7 @@
  */
 import { Theme, type ThemeMode } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface AppThemeProps {
   children: React.ReactNode;
@@ -59,6 +59,15 @@ export function ThemeProvider({
 }): React.JSX.Element {
   const [mode, setModeState] = useState<AppearanceMode>(() => readStoredMode(defaultMode));
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent): void => {
+      if (event.key !== STORAGE_KEY) return;
+      if (event.newValue === 'light' || event.newValue === 'dark') setModeState(event.newValue);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const setMode = useCallback((next: AppearanceMode): void => {
     setModeState(next);
     if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, next);

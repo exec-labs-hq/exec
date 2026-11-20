@@ -11,7 +11,7 @@ export interface CaptureState {
   voiceBinding: { spokenReplies: boolean } | null;
   liveInput: Pick<LiveVoiceInput, 'micOpened' | 'micClosed'> | null;
 }
-type CaptureRuntime = { engine: Pick<EngineClient, 'config'> };
+type CaptureRuntime = { engine: Pick<EngineClient, 'config'>; ensureEngineStarted?: () => Promise<boolean> };
 export const MAX_SPOKEN_REQUEST_MS = 180_000;
 
 export class VoiceCaptureGate {
@@ -36,6 +36,7 @@ export class VoiceCaptureGate {
       this.schedule();
     } else if (this.check()) return;
     const open = this.open;
+    if (open) void active.ensureEngineStarted?.();
     active.engine.config({ muted: !open });
     if (open !== this.state.captureWasOpen) {
       this.state.captureWasOpen = open;

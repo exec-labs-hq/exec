@@ -185,8 +185,9 @@ export function ModelPickerPanel({
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
       {onBack && (
-        <div className="flex items-center px-2 pt-1 pb-1.5 type-hint font-medium">
-          <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-sm text-primary interactive-surface hover:opacity-85">
+        <div className="flex items-center pb-1.5 type-hint font-medium">
+          <button type="button" onClick={onBack} aria-label="Back to effort"
+            className="flex h-6 items-center gap-1 rounded-sm px-2 text-primary transition-colors duration-(--duration-fast) hover:bg-muted focus-visible:bg-muted motion-reduce:transition-none">
             <span>‹</span><span>Effort</span>
           </button>
         </div>

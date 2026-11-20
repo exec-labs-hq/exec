@@ -2,6 +2,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { voiceToolResult } from '../../../../platform/tauri/voice.js';
+import { publishEffectiveAgent } from '../voice-effective-agent.js';
 import { TASKS_DESTINATION } from '../../model/destination.js';
 import { useVoiceTools, type UseVoiceToolsOptions } from '../useVoiceTools.js';
 
@@ -9,7 +11,10 @@ import { useVoiceTools, type UseVoiceToolsOptions } from '../useVoiceTools.js';
 
 const native = vi.hoisted(() => ({
   handlers: new Map<string, (payload: never) => void>(),
-  stops: [] as Array<ReturnType<typeof vi.fn>>,
+  stops: [] as Array<() => void>,
+  harnesses: [] as Array<{ harnessId: string; displayName: string; capabilities?: { modelSelection: string }; models: unknown[] }>,
+  personalPage: vi.fn(async () => ({ items: [] as unknown[], nextCursor: null as string | null })),
+  personalGet: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
 }));
 vi.mock('../../../../platform/tauri/events.js', () => ({
   on: vi.fn(async (name: string, handler: (payload: never) => void) => {
@@ -20,8 +25,14 @@ vi.mock('../../../../platform/tauri/events.js', () => ({
   }),
 }));
 vi.mock('../../../../platform/tauri/voice.js', () => ({ voiceToolResult: vi.fn(async () => undefined) }));
+vi.mock('../../../../platform/tauri/harness/personal-identity.js', () => ({
+  harnessPersonalBotCreate: vi.fn(),
+  harnessPersonalDestinationPage: native.personalPage,
+  harnessPersonalIdentityGet: native.personalGet,
+  harnessPersonalIdentityUpdate: vi.fn(),
+}));
 vi.mock('../../../agents/public.js', () => ({
-  useReadyHarnesses: () => ({ items: [] }),
+  useReadyHarnesses: () => ({ items: native.harnesses }),
   formatHarnessName: (id: string) => id,
 }));
 
@@ -57,7 +68,7 @@ function Probe(): null {
   return null;
 }
 let root: ReturnType<typeof createRoot>;
-beforeEach(() => { vi.clearAllMocks(); native.handlers.clear(); root = createRoot(document.createElement('div')); });
+beforeEach(() => { vi.clearAllMocks(); native.handlers.clear(); native.harnesses = []; native.personalPage.mockResolvedValue({ items: [], nextCursor: null }); native.personalGet.mockResolvedValue({ ok: false, code: 'unavailable' }); root = createRoot(document.createElement('div')); });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
 const mount = async (): Promise<void> => {
   await act(async () => { root.render(<Probe />); });
@@ -74,8 +85,10 @@ test('spoken options and selection include native terminal agents with a distinc
   await act(async () => root.render(<TerminalProbe />));
   await settle();
   emit('voice:tool_call', { callId: 'list', name: 'list_options', arguments: '{}' });
+  await settle();
   expect(voiceToolResult).toHaveBeenCalledWith('list', expect.objectContaining({ agents: [{ name: 'AGY (Terminal)', models: [] }] }));
   emit('voice:tool_call', { callId: 'pick', name: 'choose_agent', arguments: '{"agent":"AGY"}' });
+  await settle();
   expect(chooseAgent).toHaveBeenCalledWith({ kind: 'terminal', harnessId: 'terminal:curated:antigravity', modelId: null }, 'r');
 });
 
@@ -128,5 +141,39 @@ test('steer_task with no idea asks for one instead of sending nothing to the age
   expect(screens.steerRequest).not.toHaveBeenCalled();
   for (const callId of ['t2', 't3', 't4', 't5']) {
     expect(voiceToolResult).toHaveBeenCalledWith(callId, expect.objectContaining({ ok: false }));
+  }
+});
+
+test('list_options loads the active bot catalog on demand and reports working agent, model, and effort', async () => {
+  const loadModels = vi.fn(async () => [{
+    id: 'gpt-5', displayName: 'GPT-5', isDefault: true, defaultEffort: 'medium',
+    efforts: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
+  }]);
+  const bot = { conversationId: 'bot-1', scopeId: 'scope', title: 'Research', description: '',
+    appearance: { preset: 'teal' as const, isDefault: true }, harnessId: 'codex', modelId: 'gpt-5' };
+  native.personalPage.mockResolvedValue({ items: [bot], nextCursor: null });
+  native.personalGet.mockResolvedValue({ ok: true, identity: bot } as never);
+  native.harnesses = [{ harnessId: 'codex', displayName: 'Codex', capabilities: { modelSelection: 'new_session' }, models: [] }];
+  publishEffectiveAgent({ agent: { harnessId: 'codex', modelId: 'gpt-5' }, fixed: true });
+  function BotProbe() {
+    useVoiceTools({
+      ...options(), accountId: 'acc-1', callLive: true,
+      destination: { kind: 'tasks', conversationId: 'bot-1' }, loadModels: loadModels as never,
+    });
+    return null;
+  }
+  try {
+    await act(async () => { root.render(<BotProbe />); });
+    await settle();
+    emit('voice:tool_call', { callId: 'list-bot', name: 'list_options', arguments: '{}' });
+    await settle();
+    expect(loadModels).toHaveBeenCalledWith('codex');
+    expect(voiceToolResult).toHaveBeenCalledWith('list-bot', expect.objectContaining({
+      workGoesTo: 'Research',
+      bots: ['Research'],
+      working: expect.objectContaining({ agent: 'Codex', model: 'gpt-5', effort: 'Medium', efforts: ['Low', 'Medium', 'High'] }),
+    }));
+  } finally {
+    publishEffectiveAgent({ agent: null, fixed: false });
   }
 });

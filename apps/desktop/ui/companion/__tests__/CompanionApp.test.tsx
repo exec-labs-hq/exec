@@ -48,6 +48,17 @@ test('nothing is drawn until the Console has said there is a call', async () => 
   expect(host.querySelector('[role=group]')).toBeNull();
 });
 
+test('configuration feedback from native state reaches the floating call without losing its engine', async () => {
+  const agent = {harnessId:'codex',harnessName:'Codex',modelId:'gpt-6.2',modelName:'GPT-6.2'};
+  native.initial = {...live,agent,configurationPending:true};
+  await mount();
+  expect(host.querySelector('[role=status]')?.textContent).toBe('Changing agent...');
+  expect(host.querySelector('[data-testid=model-label]')?.getAttribute('aria-label')).toContain('GPT-6.2');
+  await act(async () => native.push?.({...live,agent,configurationError:'Connect the agent in Settings.'}));
+  expect(host.querySelector('[role=status]')?.textContent).toBe("Couldn't change agent");
+  expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toContain('Connect the agent in Settings.');
+});
+
 test('native drag feedback follows the same window from idle tab to live controls and clears on release', async () => {
   await mount();
   await act(async () => native.drag?.({ revision: 3, dragging: true }));
