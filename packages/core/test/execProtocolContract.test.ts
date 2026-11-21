@@ -98,7 +98,7 @@ test('the derived command inventory matches the authored operations contract', a
   ]) {
     assert.ok(studio.some((command) => command.name === name), `${name} requires native shell ownership`);
   }
-  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 24);
+  assert.equal(inventory.commands.filter((command) => command.lane === 'stream').length, 25);
   assert.deepEqual(inventory.commands.find((command) => command.name === 'document_harness_session_respond'), {
     name: 'document_harness_session_respond', scope: 'core', lane: 'stream', area: 'harness',
   });
@@ -114,8 +114,8 @@ test('the derived event inventory matches the authored events contract and prese
     events: Array<{ event: string; delivery: string; scope: string }>;
   };
 
-  assert.equal(inventory.protocol_event_count, 14);
-  assert.equal(inventory.events.length, 14);
+  assert.equal(inventory.protocol_event_count, 15);
+  assert.equal(inventory.events.length, 15);
   assert.deepEqual(
     new Set(inventory.events.map((event) => event.event)),
     new Set(CORE_EVENT_MANIFEST.map((event) => event.event)),
@@ -172,7 +172,7 @@ test('execd generated bindings have one schema identity and reject a mismatch', 
     new Set(expectedUnaryNames),
     'every unary operation in operations.contract.json must appear once in schema UnaryOperationName, and no extra schema operation may exist',
   );
-  assert.equal(schema.definitions.StreamOperationName.enum.length, 24);
+  assert.equal(schema.definitions.StreamOperationName.enum.length, 25);
   const missingIdempotencyKey = structuredClone(schema);
   delete missingIdempotencyKey.definitions.UnaryRequest.properties.idempotency_key;
   assert.throws(
