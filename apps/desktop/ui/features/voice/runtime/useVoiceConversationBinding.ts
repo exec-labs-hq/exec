@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
@@ -38,8 +38,15 @@ export function useVoiceConversationBinding({
   setConversationSyncFailed,
   voiceInputEnabled,
 }: UseVoiceConversationBindingOptions): void {
+  // What was last bound, by every input that picks the destination. A call starting or ending is not
+  // one of them, so a rebind postponed by a call happens once and nothing else is disturbed.
+  const bound = useRef<string | null>(null);
   useEffect(() => {
-    if (!voiceInputEnabled || coreState !== 'healthy' || callActive) return;
+    if (!voiceInputEnabled || coreState !== 'healthy') {
+      bound.current = null; // The runtime may come back without its binding.
+      return;
+    }
+    if (callActive) return;
     const chat = composerOwnerTab?.kind === 'chat' ? composerOwnerTab : null;
     // Only a chat that belongs to the open worktree is named. Anything else binds to no chat rather
     // than to a chat whose worktree is not the one on screen.
@@ -47,13 +54,18 @@ export function useVoiceConversationBinding({
       && (ownerInWindow || chat.threadId === null || chat.threadId === activeThread?.id)
       ? chat
       : null;
+    const key = [activeThread?.id, composerOwnerTab?.id, named?.sessionId, ownerInWindow, conversationRetry].join('|');
+    if (bound.current === key) return;
     let cancelled = false;
     void (async () => {
       try {
         await releaseVoiceInput();
         if (cancelled) return;
         await bindVoiceConversation(named?.sessionId ?? null);
-        if (!cancelled) setConversationSyncFailed(false);
+        if (!cancelled) {
+          bound.current = key;
+          setConversationSyncFailed(false);
+        }
       } catch {
         // A rejection after healthy health can mean the runtime died between
         // renders. Refresh once before choosing global recovery or scoped retry.
