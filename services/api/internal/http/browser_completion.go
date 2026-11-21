@@ -18,6 +18,9 @@ var browserCompletionCSS []byte
 //go:embed auth-completion/exec-wordmark.png
 var browserCompletionWordmark []byte
 
+//go:embed auth-completion/exec-icon.png
+var browserCompletionIcon []byte
+
 const browserCompletionWriteBudget = 5 * time.Second
 const browserCompletionCSP = "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -28,6 +31,7 @@ func mountBrowserCompletion(r chi.Router) {
 	}{
 		{"/auth/continue", "text/html; charset=utf-8", browserCompletionHTML},
 		{"/auth/exec.css", "text/css; charset=utf-8", browserCompletionCSS},
+		{"/auth/exec-icon.png", "image/png", browserCompletionIcon},
 		{"/auth/exec-wordmark.png", "image/png", browserCompletionWordmark},
 	} {
 		r.Handle(asset.path, browserCompletion(asset.body, asset.contentType))

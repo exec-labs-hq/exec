@@ -1,4 +1,4 @@
-import { ExecWordmark } from '../../../../components/ExecWordmark.js';
+import { ExecLogo } from '../../../../components/ExecLogo.js';
 import type { BrowserProfile } from '../../../../platform/tauri/browser-profiles.js';
 
 interface BrowserStartPageProps {
@@ -14,7 +14,7 @@ export function BrowserStartPage({ profile }: BrowserStartPageProps): React.JSX.
   const identity = profile ? [profile.email, profile.name].filter(Boolean).join(' · ') : '';
   return (
     <div className="browser-start absolute inset-0 flex select-none flex-col items-center justify-center gap-1.5 bg-background">
-      <ExecWordmark />
+      <ExecLogo />
       <p className="type-caption text-muted-foreground">Browse, research, and build</p>
       {identity && (
         <p className="type-hint normal-case tracking-normal text-muted-foreground/70">{identity}</p>

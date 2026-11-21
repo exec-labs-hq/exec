@@ -10,7 +10,7 @@ import {
 } from "../platform/clerk/clerk-desktop-bridge.js";
 import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
-import { ExecWordmark } from "../components/ExecWordmark.js";
+import { ExecLogo } from "../components/ExecLogo.js";
 import { LoadingIndicator } from "../components/LoadingIndicator.js";
 import { PillLoaderStatus } from "../components/PillLoaderStatus.js";
 import {
@@ -44,7 +44,7 @@ function MissingConfiguration(): React.JSX.Element {
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
-        <ExecWordmark className="mx-auto" />
+        <ExecLogo className="mx-auto" />
         <p className="mt-3 type-caption text-muted-foreground">
           Sign-in isn't available right now. Please try again.
         </p>
@@ -185,7 +185,7 @@ function OAuthSignIn(): React.JSX.Element {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-2xl flex-col items-start gap-3 text-left">
-        <ExecWordmark />
+        <ExecLogo />
         <p className="type-caption text-muted-foreground">
           Build with Exec, from first thought to finished work.
         </p>

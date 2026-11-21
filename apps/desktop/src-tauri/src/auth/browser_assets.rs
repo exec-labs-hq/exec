@@ -1,6 +1,8 @@
 // Shared browser branding; development retains its existing HTML and button script.
 pub(super) const WORDMARK_PNG: &[u8] =
     include_bytes!("../../../../../services/api/internal/http/auth-completion/exec-wordmark.png");
+pub(super) const ICON_PNG: &[u8] =
+    include_bytes!("../../../../../services/api/internal/http/auth-completion/exec-icon.png");
 pub(super) const CONTINUATION_STYLES: &str =
     include_str!("../../../../../services/api/internal/http/auth-completion/exec.css");
 
@@ -69,7 +71,7 @@ pub(super) const CONTINUATION_HTML: &str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Continue to Exec</title>
-<link rel="icon" href="/auth/exec-wordmark.png">
+<link rel="icon" type="image/png" sizes="128x128" href="/auth/exec-icon.png">
 <link rel="stylesheet" href="/auth/exec.css">
 <script src="/auth/continue.js" defer></script>
 </head>
@@ -82,19 +84,10 @@ pub(super) const CONTINUATION_HTML: &str = r##"<!doctype html>
   <rect width="100%" height="100%" filter="url(#exec-grain)"/>
 </svg>
 <header class="topbar">
-  <div class="brand-mark" aria-label="Exec">
-    <svg viewBox="0 0 34 25" aria-hidden="true">
-      <rect fill="#ededed" width="34" height="25" rx="12.5"/>
-      <g fill="#07050b" stroke="#07050b">
-        <line x1="10" y1="12.5" x2="24" y2="12.5" stroke-width="1.6" stroke-linecap="round"/>
-        <circle cx="10" cy="12.5" r="3" stroke="none"/>
-        <circle cx="24" cy="12.5" r="3" stroke="none"/>
-      </g>
-    </svg>
-  </div>
+  <img class="brand-mark" src="/auth/exec-icon.png" alt="">
 </header>
 <main>
-  <div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
+  <img class="hero-logo" src="/auth/exec-icon.png" alt="Exec">
   <div class="copy">
     <h1>You're signed in</h1>
     <p id="status">Exec is ready in the desktop app. You can close this tab.</p>
@@ -112,7 +105,7 @@ pub(super) const FAILURE_HTML: &str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Sign-in needs another try</title>
-<link rel="icon" href="/auth/exec-wordmark.png">
+<link rel="icon" type="image/png" sizes="128x128" href="/auth/exec-icon.png">
 <link rel="stylesheet" href="/auth/exec.css">
 <script src="/auth/continue.js" defer></script>
 </head>
@@ -125,19 +118,10 @@ pub(super) const FAILURE_HTML: &str = r##"<!doctype html>
   <rect width="100%" height="100%" filter="url(#exec-grain)"/>
 </svg>
 <header class="topbar">
-  <div class="brand-mark" aria-label="Exec">
-    <svg viewBox="0 0 34 25" aria-hidden="true">
-      <rect fill="#ededed" width="34" height="25" rx="12.5"/>
-      <g fill="#07050b" stroke="#07050b">
-        <line x1="10" y1="12.5" x2="24" y2="12.5" stroke-width="1.6" stroke-linecap="round"/>
-        <circle cx="10" cy="12.5" r="3" stroke="none"/>
-        <circle cx="24" cy="12.5" r="3" stroke="none"/>
-      </g>
-    </svg>
-  </div>
+  <img class="brand-mark" src="/auth/exec-icon.png" alt="">
 </header>
 <main>
-  <div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
+  <img class="hero-logo" src="/auth/exec-icon.png" alt="Exec">
   <div class="copy">
     <h1>Let's try that again</h1>
     <p id="status">That sign-in attempt did not finish. Open Exec to start a fresh attempt.</p>
