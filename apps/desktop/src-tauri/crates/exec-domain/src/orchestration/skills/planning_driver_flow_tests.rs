@@ -155,16 +155,18 @@ fn approval_note_and_status_follow_the_flow() {
 }
 
 #[test]
-fn approved_is_only_for_plan_md() {
+fn approved_and_reviewing_are_only_for_plan_md() {
     let sandbox = Sandbox::new();
     ready(&sandbox, "planned");
     sandbox.write(
         "technical-prd-01-x.md",
         &doc("technical-prd", "planned", &["- [ ] C1 Add module"]),
     );
-    assert!(sandbox
-        .err(&["set-status", "technical-prd-01-x", "approved"])
-        .contains("only for plan"));
+    for status in ["approved", "reviewing"] {
+        assert!(sandbox
+            .err(&["set-status", "technical-prd-01-x", status])
+            .contains("only for plan"));
+    }
     sandbox.ok(&["set-status", "technical-prd-01-x.md", "drafting"]);
 }
 
@@ -172,8 +174,15 @@ fn approved_is_only_for_plan_md() {
 fn building_is_refused_until_plan_md_is_approved() {
     let sandbox = Sandbox::new();
     ready(&sandbox, "planned");
+    sandbox.write(
+        "technical-prd-01-x.md",
+        &doc("technical-prd", "planned", &["- [ ] C1 Add module"]),
+    );
     assert!(sandbox
         .err(&["set-status", "plan", "building"])
+        .contains("not approved"));
+    assert!(sandbox
+        .err(&["set-status", "technical-prd-01-x", "building"])
         .contains("not approved"));
     assert!(sandbox.read("plan.md").contains("status: planned"));
 
@@ -184,6 +193,37 @@ fn building_is_refused_until_plan_md_is_approved() {
     sandbox.write("plan.md", &edited);
     sandbox.ok(&["set-status", "plan", "building"]);
     assert!(sandbox.read("plan.md").contains("status: building\n"));
+    assert_eq!(
+        sandbox.ok(&["set-status", "plan", "building"]),
+        "plan.md is already building\n"
+    );
+    sandbox.ok(&["set-status", "technical-prd-01-x", "building"]);
+    assert!(sandbox
+        .read("technical-prd-01-x.md")
+        .contains("status: building\n"));
+}
+
+#[test]
+fn reviewing_requires_building_and_a_complete_checklist() {
+    let sandbox = Sandbox::new();
+    ready(&sandbox, "approved");
+    sandbox.ok(&["checklist", "plan", "done", "C1"]);
+    let change = |status| sandbox.ok(&["set-status", "plan", status]);
+    let refuse_review = || sandbox.err(&["set-status", "plan", "reviewing"]);
+    assert!(refuse_review().contains("start building first"));
+    change("building");
+    sandbox.write(
+        "technical-prd-01-x.md",
+        &doc("technical-prd", "building", &["- [ ] C1 Verify module"]),
+    );
+    assert!(refuse_review().contains("technical-prd-01-x.md C1"));
+    sandbox.ok(&["checklist", "technical-prd-01-x", "done", "C1"]);
+    assert_eq!(change("reviewing"), "plan.md reviewing\n");
+    assert!(sandbox.read("plan.md").contains("\n> Approved by human.\n"));
+    assert_eq!(change("reviewing"), "plan.md is already reviewing\n");
+    assert_eq!(change("building"), "plan.md building\n");
+    assert_eq!(change("reviewing"), "plan.md reviewing\n");
+    assert_eq!(change("done"), "plan.md done\n");
 }
 
 #[test]

@@ -4,12 +4,12 @@
 //! report files supply everything else. No path leaves this module.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
-use super::super::checkouts::{artifact_storage, ArtifactQueryError};
+use super::super::checkouts::{artifact_storage, same_directory, ArtifactQueryError};
 use super::super::Store;
 use crate::exec::plan::parse_folder_name;
 use crate::exec::review::scan::{report_names, scan_reviews};
@@ -118,14 +118,5 @@ impl Store {
             .optional()
             .map_err(artifact_storage)?
             .ok_or(ArtifactQueryError::WorkspaceUnavailable)
-    }
-}
-
-/// Whether two paths name one directory, comparing resolved paths when both
-/// resolve, so a trailing slash or a link never splits one checkout in two.
-fn same_directory(left: &Path, right: &Path) -> bool {
-    match (left.canonicalize(), right.canonicalize()) {
-        (Ok(left), Ok(right)) => left == right,
-        _ => left == right,
     }
 }

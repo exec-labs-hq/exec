@@ -89,6 +89,37 @@ test('the card body opens the overview', async () => {
   expect(onOpen).toHaveBeenCalledWith({ folder: 'EXE-42-port-config', tab: 'overview' });
 });
 
+test('an in-review card opens Reviews when its report is available', async () => {
+  await render(planItem({ lane: 'reviewing' }));
+  await click('[data-plan-open]');
+  expect(onOpen).toHaveBeenLastCalledWith({ folder: 'EXE-42-port-config', tab: 'overview' });
+
+  await render(planItem({ lane: 'reviewing', latestReview: { id: 'r', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 0 } }));
+  await click('[data-plan-open]');
+  expect(onOpen).toHaveBeenLastCalledWith({ folder: 'EXE-42-port-config', tab: 'reviews' });
+});
+
+test('hides stale review badges and opens Overview when a plan re-enters review after an earlier pass', async () => {
+  await render(planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:10:00Z',
+    latestReview: { id: 'pre', reviewedAt: '2026-10-02T14:00:00Z', openCount: 2, totalCount: 2 },
+  }));
+  expect(host.querySelector('[data-plan-review]')).toBeNull();
+  expect(host.querySelector('article')?.getAttribute('aria-label')).not.toContain('open findings');
+  await click('[data-plan-open]');
+  expect(onOpen).toHaveBeenLastCalledWith({ folder: 'EXE-42-port-config', tab: 'overview' });
+
+  await render(planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:20:00Z',
+    latestReview: { id: 'pass-1', reviewedAt: '2026-10-02T14:05:00Z', openCount: 1, totalCount: 1 },
+  }));
+  expect(host.querySelector('[data-plan-review]')).toBeNull();
+  await click('[data-plan-open]');
+  expect(onOpen).toHaveBeenLastCalledWith({ folder: 'EXE-42-port-config', tab: 'overview' });
+});
+
 test('collapsed and expanded controls share the card hover without a separate surface wash', async () => {
   await render(withChecklists);
   const card = host.querySelector<HTMLElement>('[data-plan-card]')!;

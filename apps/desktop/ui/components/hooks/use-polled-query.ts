@@ -28,19 +28,20 @@ export function usePolledQuery<T>(
   const fetchRef = useRef(fetch);
   fetchRef.current = fetch;
   const token = useRef(0);
+  const active = useRef(false);
   const inFlight = useRef(false);
   const rerun = useRef(false);
   const last = useRef('');
 
   const load = useCallback(async (): Promise<void> => {
-    if (key === null) return;
+    if (key === null || !active.current) return;
     if (inFlight.current) {
       rerun.current = true;
       return;
     }
     const mine = token.current;
     inFlight.current = true;
-    if (last.current === '') setStatus('loading');
+    if (last.current === '') setStatus((current) => (current === 'idle' ? 'loading' : current));
     try {
       const next = await fetchRef.current();
       if (mine !== token.current) return;
@@ -65,20 +66,27 @@ export function usePolledQuery<T>(
 
   useEffect(() => {
     token.current += 1;
+    const epoch = token.current;
+    active.current = key !== null;
     inFlight.current = false;
     rerun.current = false;
     last.current = '';
     setData(null);
-    setStatus('idle');
+    setStatus(key !== null ? 'loading' : 'idle');
     if (key === null) return;
 
     void load();
     const refreshIfVisible = () => {
+      if (epoch !== token.current) return;
       if (document.visibilityState === 'visible') void load();
     };
     const timer = setInterval(refreshIfVisible, intervalMs);
     document.addEventListener('visibilitychange', refreshIfVisible);
     return () => {
+      token.current += 1;
+      active.current = false;
+      inFlight.current = false;
+      rerun.current = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);
     };

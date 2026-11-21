@@ -15,7 +15,7 @@ from plan_store import fail  # noqa: E402
 USAGE = (
     "usage: planning-driver.py init | status | validate"
     " | create <technical-prd|design-prd|decision> <slug>"
-    " | set-status <plan|file> <drafting|planned|approved|building|done>"
+    " | set-status <plan|file> <drafting|planned|approved|building|reviewing|done>"
     ' | checklist <plan|file> add "<text>" | done <Cn> | undo <Cn>'
 )
 

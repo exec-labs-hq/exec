@@ -7,8 +7,8 @@ import sys
 from datetime import datetime, timezone
 
 from plan_grammar import (
-    CHECKLIST_HEADING, ITEM_RE, NOTE_APPROVED, NOTE_PENDING, SLUG_RE, STATUSES,
-    PlanError, field_value, parse_document, parse_folder,
+    DOC_STATUSES, ITEM_RE, NOTE_APPROVED, NOTE_PENDING, SLUG_RE, STATUSES,
+    PlanError, checklist_bounds, field_value, parse_document, parse_folder,
 )
 from plan_quality import quality_errors
 from plan_store import (
@@ -17,7 +17,6 @@ from plan_store import (
 )
 
 CREATABLE = ("technical-prd", "design-prd", "decision")
-DOC_STATUSES = ("drafting", "planned", "building", "done")
 MAX_ITEM_NUMBER = 99
 
 
@@ -150,6 +149,9 @@ def cmd_create(kind, slug):
     if name in names:
         print(directory / name)
         return
+    plan = load_folder(directory, folder).get("plan.md")
+    if plan is not None and not plan.error and plan.doc.status in ("reviewing", "done"):
+        fail(f"cannot create {kind}: plan.md is {plan.doc.status}")
     if len(names) >= MAX_FILES:
         fail(f"a plan folder holds at most {MAX_FILES} files")
     template = read_regular(skill_directory() / f"{kind}-template.md")
@@ -176,24 +178,36 @@ def gate(entries, name, status):
     kind = kind_of(name)
     if status != "drafting" and entry.error:
         fail(f"cannot set {status}: {entry.problems(True)[0]}")
-    if status == "planned":
+    if (
+        kind != "plan"
+        and status != "done"
+        and (entry.doc is None or entry.doc.status != status)
+        and plan is not None
+        and not plan.error
+        and plan.doc.status in ("reviewing", "done")
+    ):
+        fail(f"cannot set {kind} {status}: plan.md is {plan.doc.status}")
+    if status in ("planned", "approved"):
         problems = folder_problems(entries, False)
         if problems:
-            fail("cannot set planned until every file is valid: " + "; ".join(problems))
-    elif status == "approved":
-        if entry.problems():
-            fail("cannot set approved: " + "; ".join(entry.problems()))
+            fail(f"cannot set {status} until every file is valid: " + "; ".join(problems))
     elif status == "building":
-        if plan is None or plan.error or plan.doc.status != "approved":
+        if plan is None or plan.error or plan.doc.status not in ("approved", "building", "reviewing"):
             fail("cannot set building: plan.md is not approved")
-    elif status == "done":
+    elif status in ("reviewing", "done"):
+        if status == "done" and (
+            plan is None or plan.error or plan.doc.status not in ("approved", "building", "reviewing", "done")
+        ):
+            fail("cannot set done: plan.md is not approved")
+        if status == "reviewing" and entry.doc.status not in ("building", "reviewing"):
+            fail("cannot set reviewing: start building first")
         scope = entries.values() if kind == "plan" else [entry]
         broken = [e for e in scope if e.error]
         if broken:
-            fail("cannot set done: " + broken[0].problems(True)[0])
+            fail(f"cannot set {status}: " + broken[0].problems(True)[0])
         open_items = [f"{e.name} C{i['number']}" for e in scope for i in unchecked(e)]
         if open_items:
-            fail("cannot set done, unchecked: " + ", ".join(open_items))
+            fail(f"cannot set {status}, unchecked: " + ", ".join(open_items))
 
 
 def cmd_set_status(target, status):
@@ -204,7 +218,7 @@ def cmd_set_status(target, status):
     entries = load_folder(directory, folder)
     entry, kind = entries[name], kind_of(name)
     if kind != "plan" and status not in DOC_STATUSES:
-        fail("approved is only for plan")
+        fail(f"{status} is only for plan")
     gate(entries, name, status)
     if entry.doc is not None and entry.doc.status == status:
         print(f"{name} is already {status}")
@@ -215,15 +229,10 @@ def cmd_set_status(target, status):
     set_line(lines, 4, f"status: {status}")
     set_line(lines, 7, f"updated: {now()}")
     if kind == "plan":
-        set_line(lines, 10, NOTE_APPROVED if status in ("approved", "building", "done") else NOTE_PENDING)
+        note = NOTE_PENDING if status in ("drafting", "planned") else NOTE_APPROVED
+        set_line(lines, 10, note)
     finish_write(directory, entry, "\n".join(lines))
     print(f"{name} {status}")
-
-
-def section_bounds(lines):
-    start = next(i for i, line in enumerate(lines) if line.rstrip("\r") == CHECKLIST_HEADING)
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    return start, end
 
 
 def cmd_checklist(target, action, argument):
@@ -231,11 +240,14 @@ def cmd_checklist(target, action, argument):
         fail('usage: checklist <file> add "<text>" | done <Cn> | undo <Cn>')
     directory, folder = plan_directory()
     name = resolve_target(directory, target)
-    entry = load_folder(directory, folder)[name]
+    entries = load_folder(directory, folder)
+    entry, plan = entries[name], entries.get("plan.md")
     if entry.error or entry.doc.items is None:
         fail(f"{name} has no valid checklist: " + (entry.problems(True)[0] if entry.error else "none"))
+    if action in ("add", "undo") and plan is not None and not plan.error and plan.doc.status in ("reviewing", "done"):
+        fail(f"cannot checklist {action}: plan.md is {plan.doc.status}")
     lines = edit_lines(entry.text)
-    start, end = section_bounds(lines)
+    start, end = checklist_bounds(lines)
     if action == "add":
         message = f"{name} {add_item(lines, entry, start, end, argument)} added"
     else:

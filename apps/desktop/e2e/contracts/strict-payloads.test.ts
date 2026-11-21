@@ -56,6 +56,11 @@ describe('strict command and event payload contracts', () => {
     const board = structuredClone(goldens.PlanBoardSnapshot);
     Reflect.deleteProperty(board.items[0]!.files[0]!, 'revision');
     expect(() => validateCommandResponse('plan_board_list', board)).toThrow();
+    const invalidKindBoard = structuredClone(goldens.PlanBoardSnapshot);
+    invalidKindBoard.items[0]!.files[0]!.kind = 'plan';
+    expect(() => validateCommandResponse('plan_board_list', invalidKindBoard)).toThrow();
+    expect(() => validateCommandResponse('plan_file_read', { text: 42 })).toThrow();
+    expect(() => validateCommandResponse('review_plan_list', { reports: 'invalid' })).toThrow();
     const candidate = structuredClone(goldens.MemoryCandidateDetail);
     candidate.candidate.status = 'unknown';
     expect(() => validateCommandResponse('memory_candidate_get', candidate)).toThrow();

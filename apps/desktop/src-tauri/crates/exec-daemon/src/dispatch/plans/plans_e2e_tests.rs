@@ -205,6 +205,10 @@ fn a_plan_moves_from_drafting_to_done_through_the_driver_and_a_hand_edit() {
         .contains("C2"));
     assert_eq!(lab.card()["lane"], "building");
     lab.driver(&["checklist", "plan", "done", "C2"]).unwrap();
+    lab.driver(&["set-status", "plan", "reviewing"]).unwrap();
+    let card = lab.card();
+    assert_eq!(card["lane"], "reviewing");
+    assert_eq!(card["files"][0]["status"], "reviewing");
     lab.driver(&["set-status", "plan", "done"]).unwrap();
     assert_eq!(lab.card()["lane"], "done");
 

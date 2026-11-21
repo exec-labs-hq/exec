@@ -11,7 +11,7 @@ Interface contracts governing HTTP & WebSocket endpoints exposed by `services/ap
 
 ## Browser sign-in completion presentation
 
-Public exact GET/HEAD `/auth/continue`, `/auth/exec.css` and `/auth/exec-wordmark.png` serve fixed embedded assets before API authentication and configuration-dependent route groups. They exchange no credentials and have no authentication authority. The page preserves Exec's existing browser branding and offers the fixed `exec://auth/continue` Open Exec link. Native Clerk callbacks remain unchanged.
+Public exact GET/HEAD `/auth/continue`, `/auth/exec.css`, `/auth/exec-icon.png`, and `/auth/exec-wordmark.png` serve fixed embedded assets before API authentication and configuration-dependent route groups. They exchange no credentials and have no authentication authority. The page uses the Exec app icon in the header and browser tab and offers the fixed `exec://auth/continue` Open Exec link. Native Clerk callbacks remain unchanged.
 
 Queries (including an explicit empty query), bodies and other methods are refused. Each asset is at most 64 KiB; responses declare exact type and length, no-store, no-referrer, nosniff and a CSP allowing only same-origin styles/images. Writes and the final flush share a five-second deadline; unsupported deadline control fails closed. This local write bound does not change streaming endpoint deadlines. Deployment of these routes is required before a packaged client presents this hosted page.
 

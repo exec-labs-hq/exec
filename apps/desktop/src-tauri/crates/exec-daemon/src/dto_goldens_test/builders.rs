@@ -80,8 +80,8 @@ pub(super) fn core_domain_goldens() -> Value {
     let plan_board = PlanBoard {
         project_name: "exec-monorepo".into(),
         items: vec![PlanBoardItem {
-            folder: "2026-10-16-audit-plan".into(),
-            id: "plan-1".into(),
+            folder: "EXE-1-audit-plan".into(),
+            id: "EXE-1".into(),
             kind: "feature".into(),
             lane: "building".into(),
             invalid_reason: None,
@@ -97,7 +97,7 @@ pub(super) fn core_domain_goldens() -> Value {
                 name: "plan.md".into(),
                 label: "Plan".into(),
                 topic: None,
-                kind: "plan".into(),
+                kind: "feature".into(),
                 status: Some("building".into()),
                 revision: "rev-1".into(),
                 checklist: Some(PlanChecklistView {
@@ -105,12 +105,12 @@ pub(super) fn core_domain_goldens() -> Value {
                     total: 2,
                     items: vec![
                         PlanChecklistItem {
-                            id: "item-1".into(),
+                            id: "C1".into(),
                             text: "Boot auth harness".into(),
                             done: true,
                         },
                         PlanChecklistItem {
-                            id: "item-2".into(),
+                            id: "C2".into(),
                             text: "Verify canvas sync".into(),
                             done: false,
                         },
@@ -118,7 +118,7 @@ pub(super) fn core_domain_goldens() -> Value {
                 }),
             }],
             latest_review: Some(ReviewDigest {
-                id: "rev-20261016".into(),
+                id: "20261016-123000-ab12".into(),
                 reviewed_at: "2026-10-16T12:30:00Z".into(),
                 open_count: 1,
                 total_count: 2,
@@ -127,13 +127,13 @@ pub(super) fn core_domain_goldens() -> Value {
         truncated: false,
     };
     let workspace_reviews = WorkspaceReviews {
-        plan_folder: Some("2026-10-16-audit-plan".into()),
+        plan_folder: Some("EXE-1-audit-plan".into()),
         reports: vec![ReviewReportView {
-            file: "rev-20261016.md".into(),
-            id: "rev-20261016".into(),
+            file: "20261016-123000-ab12.md".into(),
+            id: "20261016-123000-ab12".into(),
             revision: "rev-1".into(),
             invalid_reason: None,
-            plan_folder: Some("2026-10-16-audit-plan".into()),
+            plan_folder: Some("EXE-1-audit-plan".into()),
             reviewer: "Codex / GPT-5.2".into(),
             reviewed_at: "2026-10-16T12:30:00Z".into(),
             summary: "Checked boundary invariants.".into(),

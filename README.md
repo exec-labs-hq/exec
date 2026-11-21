@@ -1,4 +1,4 @@
-# ![Exec](assets/exec-wordmark.svg)
+# ![Exec](apps/desktop/src-tauri/icons/128x128.png)
 
 > **The AI-first native desktop workspace for external coding harnesses and collaborative software engineering.**
 

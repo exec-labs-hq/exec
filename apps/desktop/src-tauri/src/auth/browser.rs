@@ -3,7 +3,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Url};
 
 use super::browser_assets::{
-    CONTINUATION_HTML, CONTINUATION_SCRIPT, CONTINUATION_STYLES, FAILURE_HTML, WORDMARK_PNG,
+    CONTINUATION_HTML, CONTINUATION_SCRIPT, CONTINUATION_STYLES, FAILURE_HTML, ICON_PNG,
+    WORDMARK_PNG,
 };
 use super::AuthService;
 
@@ -13,12 +14,14 @@ const CONTINUATION_PATH: &str = "/auth/continue";
 const CONTINUATION_STYLES_PATH: &str = "/auth/exec.css";
 const CONTINUATION_SCRIPT_PATH: &str = "/auth/continue.js";
 const WORDMARK_PATH: &str = "/auth/exec-wordmark.png";
+const ICON_PATH: &str = "/auth/exec-icon.png";
 enum LoopbackRequest {
     Callback(Url),
     Continue,
     Styles,
     Script,
     Wordmark,
+    Icon,
 }
 
 pub fn callback_url() -> &'static str {
@@ -157,6 +160,7 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                         CONTINUATION_SCRIPT.as_bytes(),
                     ),
                     Some(LoopbackRequest::Wordmark) => ("200 OK", "image/png", WORDMARK_PNG),
+                    Some(LoopbackRequest::Icon) => ("200 OK", "image/png", ICON_PNG),
                     _ => (
                         "400 Bad Request",
                         "text/html; charset=utf-8",
@@ -194,6 +198,7 @@ fn loopback_request(target: &str) -> Option<LoopbackRequest> {
         CONTINUATION_STYLES_PATH => return Some(LoopbackRequest::Styles),
         CONTINUATION_SCRIPT_PATH => return Some(LoopbackRequest::Script),
         WORDMARK_PATH => return Some(LoopbackRequest::Wordmark),
+        ICON_PATH => return Some(LoopbackRequest::Icon),
         _ => {}
     }
     if !target.starts_with('/') {

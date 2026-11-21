@@ -42,6 +42,6 @@ export function PlansPage({
         </div>
       )}
     </header>
-    <PlanBoard repositoryId={repositoryId} onOpenChat={onOpenChat} onOpenPlanFile={onOpenPlanFile} />
+    <PlanBoard key={repositoryId} repositoryId={repositoryId} onOpenChat={onOpenChat} onOpenPlanFile={onOpenPlanFile} />
   </div>;
 }

@@ -13,7 +13,8 @@ CHECKLIST_MARKER = "<!-- exec-checklist:v1 agent-managed -->"
 CHECKLIST_HEADING = "## Checklist"
 NOTE_PENDING = "> Human approval required. Not approved yet."
 NOTE_APPROVED = "> Approved by human."
-STATUSES = ("drafting", "planned", "approved", "building", "done")
+STATUSES = ("drafting", "planned", "approved", "building", "reviewing", "done")
+DOC_STATUSES = ("drafting", "planned", "building", "done")
 PLAN_KINDS = ("feature", "bug", "ideation", "decision")
 DOC_KINDS = ("technical-prd", "design-prd", "decision")
 FIELD_KEYS = ("exec", "id", "kind", "status", "title", "summary", "updated")
@@ -125,7 +126,7 @@ def field_value(line, key):
     return trim(value[1:])
 
 
-def value_error(key, value, schema, folder_id, kinds, expected_kind, allow_approved):
+def value_error(key, value, schema, folder_id, kinds, expected_kind):
     if key == "exec" and value != schema:
         return "bad_schema"
     if key == "id":
@@ -139,7 +140,7 @@ def value_error(key, value, schema, folder_id, kinds, expected_kind, allow_appro
         if expected_kind is not None and value != expected_kind:
             return "kind_mismatch"
     if key == "status":
-        if value not in STATUSES or (value == "approved" and not allow_approved):
+        if value not in (STATUSES if schema == "plan/v1" else DOC_STATUSES):
             return "bad_status"
     if key == "title" and not 1 <= len(value) <= 80:
         return "bad_title"
@@ -150,7 +151,7 @@ def value_error(key, value, schema, folder_id, kinds, expected_kind, allow_appro
     return None
 
 
-def read_header(lines, schema, folder_id, kinds, expected_kind, allow_approved):
+def read_header(lines, schema, folder_id, kinds, expected_kind):
     if len(lines) < 9 or lines[0] != "---" or lines[8] != "---":
         raise PlanError("header_delimiter", 1)
     values = {}
@@ -159,27 +160,57 @@ def read_header(lines, schema, folder_id, kinds, expected_kind, allow_approved):
         value = field_value(lines[index + 1], key)
         if value is None:
             raise PlanError("field_order", line_number)
-        code = value_error(key, value, schema, folder_id, kinds, expected_kind, allow_approved)
+        code = value_error(key, value, schema, folder_id, kinds, expected_kind)
         if code:
             raise PlanError(code, line_number)
         values[key] = value
     return values
 
 
+def checklist_bounds(raw_lines):
+    fence = None
+    headings = []
+    end = None
+    for index, raw in enumerate(raw_lines):
+        line = raw[:-1] if raw.endswith("\r") else raw
+        spaces = len(line) - len(line.lstrip(" "))
+        rest = line[spaces:]
+        if fence is None:
+            if spaces <= 3 and rest[:3] in ("```", "~~~"):
+                ch = rest[0]
+                count = len(rest) - len(rest.lstrip(ch))
+                if ch == "~" or "`" not in rest[count:]:
+                    fence = (ch, count)
+                    continue
+        else:
+            ch, open_len = fence
+            if spaces <= 3:
+                count = len(rest) - len(rest.lstrip(ch))
+                if count >= open_len and rest[count:].strip(" \t") == "":
+                    fence = None
+            continue
+        if line == CHECKLIST_HEADING:
+            headings.append(index)
+            if len(headings) > 1:
+                raise PlanError("checklist_duplicate", index + 1)
+        elif headings and end is None and line.startswith("## "):
+            end = index
+    if not headings:
+        return None
+    return headings[0], (len(raw_lines) if end is None else end)
+
+
 def parse_checklist(text):
     """Return a list of items, or None when there is no Checklist section."""
     lines = split_lines(text)
-    headings = [i for i, line in enumerate(lines) if line == CHECKLIST_HEADING]
-    if not headings:
+    bounds = checklist_bounds(lines)
+    if bounds is None:
         return None
-    if len(headings) > 1:
-        raise PlanError("checklist_duplicate", headings[1] + 1)
+    start, end = bounds
     marker_seen = False
     items = []
-    for index in range(headings[0] + 1, len(lines)):
+    for index in range(start + 1, end):
         line = lines[index]
-        if line.startswith("## "):
-            break
         if trim(line) == "":
             continue
         line_number = index + 1
@@ -198,9 +229,9 @@ def parse_checklist(text):
         if len(items) > MAX_ITEMS:
             raise PlanError("checklist_count", line_number)
     if not marker_seen:
-        raise PlanError("checklist_marker", headings[0] + 1)
+        raise PlanError("checklist_marker", start + 1)
     if not items:
-        raise PlanError("checklist_count", headings[0] + 1)
+        raise PlanError("checklist_count", start + 1)
     return items
 
 
@@ -212,14 +243,14 @@ def parse_document(folder, name, text):
         return Document("request", None, None)
     lines = split_lines(text)
     if kind == "plan":
-        header = read_header(lines, "plan/v1", folder_id, PLAN_KINDS, None, True)
+        header = read_header(lines, "plan/v1", folder_id, PLAN_KINDS, None)
         if len(lines) < 10 or lines[9] != "":
             raise PlanError("missing_blank_line", 10)
         if len(lines) < 11 or not lines[10].startswith("> "):
             raise PlanError("bad_note", 11)
         checklist_allowed = header["kind"] in ("feature", "bug")
     else:
-        header = read_header(lines, "doc/v1", folder_id, DOC_KINDS, kind, False)
+        header = read_header(lines, "doc/v1", folder_id, DOC_KINDS, kind)
         checklist_allowed = kind != "decision"
     items = parse_checklist(text)
     if items is None and checklist_allowed:

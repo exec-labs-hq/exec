@@ -16,13 +16,27 @@ export function stripPlanHeader(text: string, isPlan: boolean): string {
 
 function withoutChecklistMachinery(text: string): string {
   let inChecklist = false;
+  let fence: { char: '`' | '~'; length: number } | null = null;
   const lines: string[] = [];
   for (const line of text.split('\n')) {
-    if (line.trim() === CHECKLIST_MARKER) {
+    const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
+    if (fence !== null) {
+      lines.push(line);
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u.exec(clean);
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = null;
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(clean);
+    if (open && (open[1]![0] === '~' || !open[2]!.includes('`'))) {
+      fence = { char: open[1]![0] as '`' | '~', length: open[1]!.length };
+      lines.push(line);
+      continue;
+    }
+    if (clean.trim() === CHECKLIST_MARKER) {
       inChecklist = true;
       continue;
     }
-    if (line.startsWith('## ')) inChecklist = false;
+    if (clean.startsWith('## ')) inChecklist = false;
     lines.push(inChecklist ? line.replace(CHECKLIST_ITEM_ID, '$1') : line);
   }
   return lines.join('\n');

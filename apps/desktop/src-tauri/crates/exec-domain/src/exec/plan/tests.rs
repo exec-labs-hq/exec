@@ -81,6 +81,7 @@ fn lanes_come_from_the_plan_status() {
         ("feature-planned", PlanStatus::Planned),
         ("feature-approved", PlanStatus::Approved),
         ("feature-building", PlanStatus::Building),
+        ("feature-reviewing", PlanStatus::Reviewing),
         ("feature-done", PlanStatus::Done),
     ] {
         let parsed = PlanDocument::parse(FOLDER, "plan.md", &valid(case));

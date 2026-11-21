@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, useEffect, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -9,20 +9,27 @@ import type { PlanBoardState } from '../../runtime/usePlanBoard.js';
 const mocks = vi.hoisted(() => ({ state: { current: undefined as unknown as PlanBoardState } }));
 vi.mock('../../runtime/usePlanBoard.js', () => ({ usePlanBoard: () => mocks.state.current }));
 vi.mock('../PlanModal.js', () => ({
-  PlanModal: ({ item, tab, onOpenChat, onOpenPlanFile }: {
+  PlanModal: ({ item, tab, onClose, onOpenChat, onOpenPlanFile }: {
     item: PlanBoardItem;
     tab: string;
+    onClose: () => void;
     onOpenChat: (id: string) => void;
     onOpenPlanFile: (target: { threadId: string; folder: string; file: string }) => Promise<void>;
-  }) => (
-    <div data-modal={`${item.folder}|${tab}`}>
-      <button type="button" data-chat onClick={() => onOpenChat('thread_9')} />
-      <button type="button" data-editor onClick={() => void onOpenPlanFile({ threadId: 'thread_9', folder: item.folder, file: 'plan.md' }).catch(() => undefined)} />
-    </div>
-  ),
+  }) => {
+    const closeRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => { closeRef.current?.focus(); }, []);
+    return (
+      <div data-modal={`${item.folder}|${tab}`}>
+        <button ref={closeRef} type="button" data-close onClick={onClose} />
+        <button type="button" data-chat onClick={() => onOpenChat('thread_9')} />
+        <button type="button" data-editor onClick={() => void onOpenPlanFile({ threadId: 'thread_9', folder: item.folder, file: 'plan.md' }).catch(() => undefined)} />
+      </div>
+    );
+  },
 }));
 
 import { PlanBoard } from '../PlanBoard.js';
+import { PlansPage } from '../../screens/PlansPage.js';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -57,14 +64,14 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-test('renders five lanes with each plan in the lane its header names', async () => {
-  setState({ items: [plan('EXE-1', 'planned'), plan('EXE-2', 'planned'), plan('EXE-3', 'done')] });
+test('renders the approved queue and review lane alongside the other plan statuses', async () => {
+  setState({ items: [plan('EXE-1', 'planned'), plan('EXE-2', 'approved'), plan('EXE-3', 'reviewing'), plan('EXE-4', 'done')] });
   await render();
 
   const lanes = [...host.querySelectorAll('[data-plan-lane]')].map((lane) => lane.getAttribute('aria-label'));
-  expect(lanes).toEqual(['Drafting, 0 plans', 'Planned, 2 plans', 'Approved, 0 plans', 'Building, 0 plans', 'Done, 1 plan']);
+  expect(lanes).toEqual(['Drafting, 0 plans', 'Planned, 1 plan', 'To do, 1 plan', 'Building, 0 plans', 'In review, 1 plan', 'Done, 1 plan']);
   expect(host.textContent).toContain('Nothing drafting.');
-  expect(host.querySelectorAll('[data-plan-card]')).toHaveLength(3);
+  expect(host.querySelectorAll('[data-plan-card]')).toHaveLength(4);
 });
 
 test('a card shows its author harness icon only when the author is known', async () => {
@@ -111,11 +118,11 @@ test('keeps the last plans visible behind a refresh error and a truncation notic
 });
 
 test('announces a lane move in a polite live region', async () => {
-  setState({ items: [plan('EXE-1', 'approved')], announcement: 'EXE-1 moved to Approved.' });
+  setState({ items: [plan('EXE-1', 'reviewing')], announcement: 'EXE-1 moved to In review.' });
   await render();
 
   const live = host.querySelector('[aria-live="polite"]')!;
-  expect(live.textContent).toBe('EXE-1 moved to Approved.');
+  expect(live.textContent).toBe('EXE-1 moved to In review.');
   expect(live.className).toContain('sr-only');
 });
 
@@ -156,6 +163,27 @@ test('a plan that comes back after leaving does not reopen the modal', async () 
   expect(document.querySelector('[data-modal]')).toBeNull();
 });
 
+test('changing repositories closes the modal even when both have the same plan folder', async () => {
+  const renderProject = async (id: string) => act(async () => {
+    root.render(<PlansPage
+      repositories={[{ id, name: id }]}
+      activeRepositoryId={id}
+      onOpenChat={onOpenChat}
+      onOpenPlanFile={onOpenPlanFile}
+    />);
+  });
+  setState({ items: [plan('EXE-1', 'planned')] });
+  await renderProject('repo_1');
+  await act(async () => { host.querySelector<HTMLButtonElement>('[data-plan-open]')!.click(); });
+  expect(host.querySelector('[data-modal]')).not.toBeNull();
+
+  setState({ items: [plan('EXE-1', 'building')] });
+  await renderProject('repo_2');
+
+  expect(host.querySelector('[data-plan-lane="building"] [data-plan-card]')).not.toBeNull();
+  expect(host.querySelector('[data-modal]')).toBeNull();
+});
+
 test('opening a plan file in its workspace closes the modal, and a failure keeps it open', async () => {
   setState({ items: [plan('EXE-1', 'planned')] });
   await render();
@@ -172,4 +200,47 @@ test('opening a plan file in its workspace closes the modal, and a failure keeps
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-editor]')!.click(); });
   expect(onOpenPlanFile).toHaveBeenLastCalledWith({ threadId: 'thread_9', folder: 'EXE-1-x', file: 'plan.md' });
   expect(document.querySelector('[data-modal]')).toBeNull();
+});
+
+test('restores focus to the card, its remounted lane copy, or the board without stealing chat or editor focus', async () => {
+  setState({ items: [plan('EXE-1', 'planned'), plan('EXE-2', 'done')] });
+  await render();
+
+  const boardRegion = host.querySelector<HTMLElement>('[role="region"][aria-label="Plan board"]')!;
+  const openFirst = host.querySelector<HTMLButtonElement>('[data-plan-card="EXE-1-x"] [data-plan-open]')!;
+  await act(async () => { boardRegion.focus(); openFirst.click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-close]')!.click(); });
+  expect(document.activeElement).toBe(openFirst);
+
+  await act(async () => { openFirst.focus(); openFirst.click(); });
+  expect(document.activeElement).toBe(document.querySelector('[data-close]'));
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-close]')!.click(); });
+  expect(document.activeElement).toBe(openFirst);
+
+  await act(async () => { openFirst.focus(); openFirst.click(); });
+  setState({ items: [plan('EXE-1', 'building'), plan('EXE-2', 'done')] });
+  await render();
+  const movedCard = host.querySelector<HTMLButtonElement>('[data-plan-lane="building"] [data-plan-card="EXE-1-x"] [data-plan-open]')!;
+  expect(movedCard).not.toBe(openFirst);
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-close]')!.click(); });
+  expect(document.activeElement).toBe(movedCard);
+
+  await act(async () => { movedCard.focus(); movedCard.click(); });
+  setState({ items: [plan('EXE-2', 'done')] });
+  await render();
+  expect(document.activeElement).toBe(host.querySelector('[role="region"][aria-label="Plan board"]'));
+
+  const chatSink = document.createElement('button');
+  document.body.append(chatSink);
+  onOpenChat.mockImplementationOnce(() => { chatSink.focus(); });
+  const openSecond = host.querySelector<HTMLButtonElement>('[data-plan-card="EXE-2-x"] [data-plan-open]')!;
+  await act(async () => { openSecond.focus(); openSecond.click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-chat]')!.click(); });
+  expect(document.activeElement).toBe(chatSink);
+
+  onOpenPlanFile.mockImplementationOnce(async () => { chatSink.focus(); });
+  await act(async () => { openSecond.focus(); openSecond.click(); });
+  await act(async () => { document.querySelector<HTMLButtonElement>('[data-editor]')!.click(); });
+  expect(document.activeElement).toBe(chatSink);
+  chatSink.remove();
 });

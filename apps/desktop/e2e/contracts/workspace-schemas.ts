@@ -1,4 +1,5 @@
-import { decodeWorkspaceReviews } from '../../ui/features/reviews/model/review-report.js';
+import { decodePlanBoard } from '../../ui/features/plans/model/plan-board.js';
+import { decodePlanReviews, decodeWorkspaceReviews } from '../../ui/features/reviews/model/review-report.js';
 import {
   array, boolean as b, count as n, decoded, id, integer, nullable as nil,
   object as obj, oneOf as en, text as s,
@@ -6,24 +7,26 @@ import {
 
 const digest = obj({ id, reviewed_at: s, open_count: n, total_count: n });
 const checklist = obj({ done: n, total: n, items: array(obj({ id, text: s, done: b })) });
-const file = obj({ name: s, label: s, topic: nil(s), kind: s, status: nil(s), revision: s, checklist: nil(checklist) });
-// decodePlanBoard imports a feature UI barrel; parity tests exercise it in Vitest.
-const board = obj({
+const fileKind = en('feature', 'bug', 'ideation', 'decision', 'request', 'technical-prd', 'design-prd');
+const lane = en('drafting', 'planned', 'approved', 'building', 'reviewing', 'done');
+const file = obj({ name: s, label: s, topic: nil(s), kind: fileKind, status: nil(lane), revision: s, checklist: nil(checklist) });
+const board = decoded(obj({
   project_name: s, truncated: b,
   items: array(obj({
     folder: s, id, kind: en('feature', 'bug', 'ideation', 'decision'),
-    lane: en('drafting', 'planned', 'approved', 'building', 'done'), invalid_reason: nil(s),
+    lane, invalid_reason: nil(s),
     title: s, summary: s, updated_at: s, thread_id: nil(s), author_harness_id: nil(s),
     workspace_thread_id: nil(s), checklist_done: n, checklist_total: n, files: array(file), latest_review: nil(digest),
   })),
+}), decodePlanBoard);
+const reviewReport = obj({
+  file: s, id, revision: s, invalid_reason: nil(s), plan_folder: nil(s), reviewer: s,
+  reviewed_at: s, summary: s, open_count: n,
+  findings: array(obj({ id, severity: en('high', 'medium', 'low'), title: s, resolved: b, path: nil(s), line: nil(n) })),
 });
-const reviews = decoded(obj({
-  plan_folder: nil(s), reports: array(obj({
-    file: s, id, revision: s, invalid_reason: nil(s), plan_folder: nil(s), reviewer: s,
-    reviewed_at: s, summary: s, open_count: n,
-    findings: array(obj({ id, severity: en('high', 'medium', 'low'), title: s, resolved: b, path: nil(s), line: nil(n) })),
-  })),
-}), decodeWorkspaceReviews);
+const reviews = decoded(obj({ plan_folder: nil(s), reports: array(reviewReport) }), decodeWorkspaceReviews);
+export const planFileReadResponse = obj({ text: s });
+export const planReviewListResponse = decoded(obj({ reports: array(reviewReport) }), decodePlanReviews);
 const liveness = en('queued', 'starting', 'working', 'waiting_for_children', 'needs_parent', 'quiet', 'ready', 'stopping', 'stopped', 'failed');
 const worker = obj({
   id, parentWorkerId: nil(s), role: en('orchestrator', 'worker'), roleId: s, roleName: s, planner: b,

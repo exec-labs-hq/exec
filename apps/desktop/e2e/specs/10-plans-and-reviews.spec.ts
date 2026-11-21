@@ -24,14 +24,14 @@ test.describe('Plans Kanban Board, PlanModal Reader, Open in Editor/Chat & Works
     await expect(planTab).toBeVisible();
     await planTab.click();
     await expect.poll(() => tauriHost.getInvocations('plan_file_read').length).toBeGreaterThan(0);
-    expect(tauriHost.getInvocations('plan_file_read').at(-1)!.args).toEqual({ repository_id: 'repo-1', folder: '2026-10-16-audit-plan', file: 'plan.md' });
+    expect(tauriHost.getInvocations('plan_file_read').at(-1)!.args).toEqual({ repository_id: 'repo-1', folder: 'EXE-1-audit-plan', file: 'plan.md' });
     await expect(dialog.getByText('Boot auth harness').first()).toBeVisible();
 
     const reviewsTab = dialog.getByRole('tab', { name: /Reviews/i }).first();
     await expect(reviewsTab).toBeVisible();
     await reviewsTab.click();
     await expect.poll(() => tauriHost.getInvocations('review_plan_list').length).toBeGreaterThan(0);
-    expect(tauriHost.getInvocations('review_plan_list').at(-1)!.args).toEqual({ repository_id: 'repo-1', folder: '2026-10-16-audit-plan' });
+    expect(tauriHost.getInvocations('review_plan_list').at(-1)!.args).toEqual({ repository_id: 'repo-1', folder: 'EXE-1-audit-plan' });
     await expect(dialog.getByText('Guard stale session epochs').first()).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Open chat' }).click();

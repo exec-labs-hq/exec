@@ -7,9 +7,9 @@ import {
   wireRecord as record,
   wireText as text,
 } from '../../../platform/tauri/wire.js';
-import { decodeReviewDigest, type ReviewDigest } from '../../reviews/public.js';
+import { decodeReviewDigest, type ReviewDigest } from '../../reviews/model-public.js';
 
-export type PlanLane = 'drafting' | 'planned' | 'approved' | 'building' | 'done';
+export type PlanLane = 'drafting' | 'planned' | 'approved' | 'building' | 'reviewing' | 'done';
 export type PlanKind = 'feature' | 'bug' | 'ideation' | 'decision';
 
 export interface PlanChecklistItem {
@@ -80,8 +80,9 @@ export const PLAN_BOARD_COLUMN_WIDTH = 316;
 export const PLAN_BOARD_COLUMNS: readonly PlanBoardColumn[] = [
   { id: 'drafting', title: 'Drafting', empty: 'Nothing drafting.' },
   { id: 'planned', title: 'Planned', empty: 'Nothing planned.' },
-  { id: 'approved', title: 'Approved', empty: 'No approved plans.' },
+  { id: 'approved', title: 'To do', empty: 'No plans ready to start.' },
   { id: 'building', title: 'Building', empty: 'Nothing building.' },
+  { id: 'reviewing', title: 'In review', empty: 'No plans awaiting review.' },
   { id: 'done', title: 'Done', empty: 'Nothing done yet.' },
 ];
 
@@ -91,7 +92,7 @@ const KINDS: readonly PlanKind[] = ['feature', 'bug', 'ideation', 'decision'];
 /** Group by lane, keeping the server order (newest first) inside each lane. */
 export function groupPlansByLane(items: readonly PlanBoardItem[]): Record<PlanLane, PlanBoardItem[]> {
   const grouped: Record<PlanLane, PlanBoardItem[]> = {
-    drafting: [], planned: [], approved: [], building: [], done: [],
+    drafting: [], planned: [], approved: [], building: [], reviewing: [], done: [],
   };
   for (const item of items) grouped[item.lane].push(item);
   return grouped;

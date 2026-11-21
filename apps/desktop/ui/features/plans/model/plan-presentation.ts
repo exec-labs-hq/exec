@@ -1,4 +1,4 @@
-import { openFindingsLabel } from '../../reviews/public.js';
+import { openFindingsLabel, type ReviewDigest } from '../../reviews/model-public.js';
 import { planLaneTitle, type PlanBoardItem, type PlanFile } from './plan-board.js';
 
 /** The tab id of the project overview in the plan modal. */
@@ -13,6 +13,22 @@ function capitalize(value: string): string {
 }
 
 /**
+ * The newest review when it was written at or after `plan.md`'s `updated:`
+ * timestamp, or when a malformed header left `updatedAt` empty.
+ */
+export function currentReview(item: PlanBoardItem): ReviewDigest | null {
+  const review = item.latestReview;
+  if (review === null) return null;
+  if (item.updatedAt === '' || review.reviewedAt >= item.updatedAt) return review;
+  return null;
+}
+
+/** Opens Reviews when an in-review plan has a current report, else Overview. */
+export function planDefaultTab(item: PlanBoardItem): string {
+  return item.lane === 'reviewing' && currentReview(item) !== null ? REVIEWS_TAB : OVERVIEW_TAB;
+}
+
+/**
  * The only state a card states beyond its column: something needs a person.
  * Everything else is already said by the lane the card sits in.
  */
@@ -22,9 +38,9 @@ export function planAttention(item: PlanBoardItem): string | null {
   return null;
 }
 
-/** `2 open findings` when the plan's newest review has open findings, else null. */
+/** `2 open findings` when the plan's current review has open findings, else null. */
 export function planReviewAttention(item: PlanBoardItem): string | null {
-  const review = item.latestReview;
+  const review = currentReview(item);
   return review !== null && review.openCount > 0 ? openFindingsLabel(review.openCount) : null;
 }
 
@@ -54,11 +70,16 @@ export function planNextStep(item: PlanBoardItem): string {
   if (item.invalidReason !== null) return 'Fix the header in plan.md to move this plan.';
   switch (item.lane) {
     case 'drafting': return 'The agent is still drafting this plan.';
-    case 'planned': return 'Reply "approved" in chat to start building.';
-    case 'approved': return 'Approved. The agent starts building next.';
+    case 'planned': return item.threadId === null
+      ? 'To approve, set the status to "approved" in plan.md in the repository.'
+      : 'Reply "approved" in chat to start building.';
+    case 'approved': return 'Approved and ready to start.';
     case 'building': return item.checklistTotal > 0
       ? `${item.checklistDone} of ${item.checklistTotal} checklist items done.`
       : 'The agent is building this plan.';
+    case 'reviewing': return currentReview(item) === null
+      ? 'Work is ready for review.'
+      : 'Read the latest report in Reviews.';
     case 'done': return 'This plan is done.';
   }
 }
@@ -80,12 +101,13 @@ export interface PlanTab {
 
 /** The project overview, one tab per plan file, then Reviews once the plan has one. */
 export function planTabs(item: PlanBoardItem): PlanTab[] {
+  const freshReview = currentReview(item);
   return [
     { id: OVERVIEW_TAB, label: 'Overview', hint: null, count: null },
     ...item.files.map((file) => ({ id: file.name, label: file.label, hint: file.name, count: null })),
     ...(item.latestReview === null
       ? []
-      : [{ id: REVIEWS_TAB, label: 'Reviews', hint: null, count: item.latestReview.openCount > 0 ? item.latestReview.openCount : null }]),
+      : [{ id: REVIEWS_TAB, label: 'Reviews', hint: null, count: freshReview !== null && freshReview.openCount > 0 ? freshReview.openCount : null }]),
   ];
 }
 

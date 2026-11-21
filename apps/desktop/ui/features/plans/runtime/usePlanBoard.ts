@@ -48,8 +48,8 @@ export function usePlanBoard(repositoryId: string | null): PlanBoardState {
     }
     const mine = token.current;
     inFlight.current = true;
-    // Only the first load shows the skeleton; a poll of an empty board must not flash it.
-    if (lastBoard.current === '') setStatus('loading');
+    // Keep the error visible while subsequent attempts to load the board run.
+    if (lastBoard.current === '') setStatus((current) => current === 'idle' ? 'loading' : current);
     try {
       const board = await planBoardList(repositoryId);
       if (mine !== token.current) return;
@@ -79,7 +79,7 @@ export function usePlanBoard(repositoryId: string | null): PlanBoardState {
   }, [repositoryId]);
 
   useEffect(() => {
-    token.current += 1;
+    const epoch = token.current;
     inFlight.current = false;
     rerun.current = false;
     itemsRef.current = [];
@@ -92,13 +92,17 @@ export function usePlanBoard(repositoryId: string | null): PlanBoardState {
     if (repositoryId === null) return;
 
     void load();
+    const refreshCurrent = () => {
+      if (token.current === epoch) void load();
+    };
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState === 'visible') refreshCurrent();
     };
     const timer = setInterval(refreshIfVisible, PLAN_POLL_MS);
     document.addEventListener('visibilitychange', refreshIfVisible);
-    const listener = on('exec://loop-run-changed', () => void load());
+    const listener = on('exec://loop-run-changed', refreshCurrent);
     return () => {
+      token.current += 1;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);
       void listener.then((off) => off());

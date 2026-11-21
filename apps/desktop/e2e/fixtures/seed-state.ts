@@ -225,7 +225,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     plans: {
       board: structuredClone(dtoGoldens.PlanBoardSnapshot),
       files: new Map<string, string>([
-        ['2026-10-16-audit-plan/plan.md', '---\nid: plan-1\nkind: feature\nstatus: building\ntitle: Playwright Browser UI Integration\nsummary: End-to-end browser verification.\nupdated: 2026-10-16T12:00:00Z\n---\n\n# Plan\n\n- [x] Boot auth harness\n- [ ] Verify canvas sync\n'],
+        ['EXE-1-audit-plan/plan.md', '---\nexec: plan/v1\nid: EXE-1\nkind: feature\nstatus: building\ntitle: Playwright Browser UI Integration\nsummary: End-to-end browser verification across desktop features.\nupdated: 2026-10-16T12:00:00Z\n---\n\n> Approved by human.\n\n## Steps\n\nVerify end-to-end browser flows.\n\n## Checklist\n\n<!-- exec-checklist:v1 agent-managed -->\n- [x] C1 Boot auth harness\n- [ ] C2 Verify canvas sync\n'],
       ]),
     },
     reviews: {

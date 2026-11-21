@@ -49,6 +49,15 @@ for (const feature of ['plans', 'reviews']) {
   });
 }
 
+test('plans/model imports reviews only through its pure model-public barrel', () => {
+  const violations = sourceFiles(join(featuresRoot, 'plans/model')).flatMap((path) =>
+    importSpecifiers(path)
+      .filter((specifier) => specifier.split(/[\\/]/).includes('reviews') && !specifier.endsWith('/reviews/model-public.js'))
+      .map((specifier) => `${relative(featuresRoot, path)}: ${specifier}`),
+  );
+  expect(violations).toEqual([]);
+});
+
 test('the boundary scanner includes inline type imports and ignores comments', () => {
   const source = `// import '../runs/public.js';
     type Forbidden = import('../loops/public.js').Loop;

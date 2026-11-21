@@ -41,24 +41,13 @@ impl Checklist {
 /// a half-edited checklist never silently reads as empty.
 pub fn parse_checklist(text: &str) -> Result<Option<Checklist>, PlanError> {
     let lines = split_lines(text);
-    let mut headings = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| **line == CHECKLIST_HEADING)
-        .map(|(index, _)| index);
-    let Some(heading) = headings.next() else {
+    let Some((heading, end)) = checklist_bounds(&lines)? else {
         return Ok(None);
     };
-    if let Some(second) = headings.next() {
-        return Err(PlanError::at(PlanErrorCode::ChecklistDuplicate, second + 1));
-    }
 
     let mut marker_seen = false;
     let mut items: Vec<ChecklistItem> = Vec::new();
-    for (index, line) in lines.iter().enumerate().skip(heading + 1) {
-        if line.starts_with("## ") {
-            break;
-        }
+    for (index, line) in lines.iter().enumerate().take(end).skip(heading + 1) {
         if line.trim_matches(|c| c == ' ' || c == '\t').is_empty() {
             continue;
         }
@@ -89,6 +78,54 @@ pub fn parse_checklist(text: &str) -> Result<Option<Checklist>, PlanError> {
     Ok(Some(Checklist { items }))
 }
 
+fn checklist_bounds(lines: &[&str]) -> Result<Option<(usize, usize)>, PlanError> {
+    let mut fence: Option<(u8, usize)> = None;
+    let mut heading: Option<usize> = None;
+    let mut end: Option<usize> = None;
+    for (index, line) in lines.iter().enumerate() {
+        if update_fence(line, &mut fence) {
+            continue;
+        }
+        if *line == CHECKLIST_HEADING {
+            if heading.is_some() {
+                return Err(PlanError::at(PlanErrorCode::ChecklistDuplicate, index + 1));
+            }
+            heading = Some(index);
+        } else if heading.is_some() && end.is_none() && line.starts_with("## ") {
+            end = Some(index);
+        }
+    }
+    Ok(heading.map(|start| (start, end.unwrap_or(lines.len()))))
+}
+
+fn update_fence(line: &str, fence: &mut Option<(u8, usize)>) -> bool {
+    let spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if spaces > 3 {
+        return fence.is_some();
+    }
+    let rest = &line[spaces..];
+    match *fence {
+        None => {
+            let Some(&ch @ (b'`' | b'~')) = rest.as_bytes().first() else {
+                return false;
+            };
+            let count = rest.bytes().take_while(|&b| b == ch).count();
+            if count >= 3 && (ch == b'~' || !rest[count..].contains('`')) {
+                *fence = Some((ch, count));
+                return true;
+            }
+            false
+        }
+        Some((ch, open_len)) => {
+            let count = rest.bytes().take_while(|&b| b == ch).count();
+            if count >= open_len && rest[count..].bytes().all(|b| b == b' ' || b == b'\t') {
+                *fence = None;
+            }
+            true
+        }
+    }
+}
+
 /// `- [ ] C<1-99> <1-100 chars>` or `- [x] ...`, with no indentation.
 fn parse_item(line: &str) -> Option<ChecklistItem> {
     let rest = line.strip_prefix("- [")?;
@@ -112,4 +149,68 @@ fn parse_item(line: &str) -> Option<ChecklistItem> {
         text: text.to_string(),
         done,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::exec::plan::PlanDocument;
+
+    const DECISION_FENCED: &str = include_str!("fixtures/valid/fenced-checklist-decision--plan.md");
+    const TILDE_FENCED: &str = include_str!("fixtures/valid/fenced-checklist-tilde--plan.md");
+
+    #[test]
+    fn backtick_fenced_checklist_in_decision_plan_parses_as_none() {
+        let doc = PlanDocument::parse("EXE-42-fixture", "plan.md", DECISION_FENCED).unwrap();
+        assert_eq!(doc.checklist, None);
+    }
+
+    #[test]
+    fn tilde_fenced_checklist_before_real_checklist_parses_real_section_only() {
+        let doc = PlanDocument::parse("EXE-42-fixture", "plan.md", TILDE_FENCED).unwrap();
+        let checklist = doc.checklist.unwrap();
+        assert_eq!(checklist.items.len(), 1);
+        assert_eq!(checklist.items[0].id(), "C1");
+        assert_eq!(checklist.items[0].text, "Real step");
+    }
+
+    #[test]
+    fn crlf_fenced_example_and_fenced_headings_are_ignored() {
+        let crlf = concat!(
+            "---\r\n",
+            "exec: plan/v1\r\n",
+            "id: EXE-42\r\n",
+            "kind: feature\r\n",
+            "status: building\r\n",
+            "title: CRLF fence handling\r\n",
+            "summary: Fenced headings with CRLF endings stay inert\r\n",
+            "updated: 2026-10-02T14:02:00Z\r\n",
+            "---\r\n",
+            "\r\n",
+            "> Approved by human.\r\n",
+            "\r\n",
+            "   ```md\r\n",
+            "## Checklist\r\n",
+            "\r\n",
+            "<!-- exec-checklist:v1 agent-managed -->\r\n",
+            "- [ ] C1 Example only\r\n",
+            " ```\r\n",
+            "\r\n",
+            "## Checklist\r\n",
+            "\r\n",
+            "<!-- exec-checklist:v1 agent-managed -->\r\n",
+            "- [x] C1 First real step\r\n",
+            "- [ ] C2 Second real step\r\n",
+            "\r\n",
+            "## Notes\r\n",
+            "\r\n",
+            "~~~~\r\n",
+            "## Checklist\r\n",
+            "~~~~\r\n",
+        );
+        let doc = PlanDocument::parse("EXE-42-fixture", "plan.md", crlf).unwrap();
+        let checklist = doc.checklist.unwrap();
+        assert_eq!((checklist.done_count(), checklist.total()), (1, 2));
+        assert_eq!(checklist.items[0].text, "First real step");
+        assert_eq!(checklist.items[1].text, "Second real step");
+    }
 }

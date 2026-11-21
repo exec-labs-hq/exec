@@ -57,6 +57,10 @@ fn loopback_listener_accepts_only_bounded_get_targets() {
         loopback_request("/auth/exec-wordmark.png"),
         Some(LoopbackRequest::Wordmark)
     ));
+    assert!(matches!(
+        loopback_request("/auth/exec-icon.png"),
+        Some(LoopbackRequest::Icon)
+    ));
     assert!(loopback_request("/auth/continue?state=x").is_none());
     assert!(loopback_request("/auth/exec.css?state=x").is_none());
     assert!(loopback_request("/wrong?state=x").is_none());
@@ -69,7 +73,11 @@ fn loopback_listener_accepts_only_bounded_get_targets() {
 #[test]
 fn browser_continuation_uses_exec_design_and_never_replays_the_oauth_callback() {
     assert!(super::CONTINUATION_HTML.contains("Open the desktop app"));
-    assert!(super::CONTINUATION_HTML.contains("/auth/exec-wordmark.png"));
+    for html in [super::CONTINUATION_HTML, super::FAILURE_HTML] {
+        assert!(html.contains(r#"href="/auth/exec-icon.png""#));
+        assert!(html.contains(r#"class="brand-mark" src="/auth/exec-icon.png""#));
+        assert!(html.contains(r#"class="wordmark"><img src="/auth/exec-wordmark.png""#));
+    }
     assert!(super::CONTINUATION_HTML.contains("/auth/exec.css"));
     assert!(super::CONTINUATION_HTML.contains("/auth/continue.js"));
     assert!(super::CONTINUATION_SCRIPT.contains("fetch('/auth/continue'"));
@@ -83,4 +91,5 @@ fn browser_continuation_uses_exec_design_and_never_replays_the_oauth_callback() 
     assert!(super::CONTINUATION_STYLES.contains("height: 2.5rem;"));
     assert!(super::CONTINUATION_STYLES.contains("align-items: center"));
     assert_eq!(&super::WORDMARK_PNG[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(super::ICON_PNG, include_bytes!("../../icons/128x128.png"));
 }
