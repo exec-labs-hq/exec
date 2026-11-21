@@ -66,11 +66,22 @@ main {
   text-align: center;
   padding-bottom: 2.25rem;
 }
-.hero-logo {
-  display: block;
-  width: 5.5rem;
-  height: 5.5rem;
+.wordmark {
+  position: relative;
+  width: 8.5rem;
+  height: 2.25rem;
   margin-bottom: 2.25rem;
+  overflow: hidden;
+}
+.wordmark img {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 8.5rem;
+  height: 8.5rem;
+  object-fit: contain;
+  image-rendering: pixelated;
+  transform: translateY(-50%);
 }
 .copy {
   display: flex;

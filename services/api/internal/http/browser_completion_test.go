@@ -84,7 +84,7 @@ func TestBrowserCompletionPublicAssetsAndHead(t *testing.T) {
 					for _, text := range []string{
 						"You're signed in", "Exec is ready in the desktop app. You can close this tab.",
 						`href="exec://auth/continue"`, `href="/auth/exec-icon.png"`,
-						`class="brand-mark" src="/auth/exec-icon.png"`, `class="hero-logo" src="/auth/exec-icon.png"`,
+						`class="brand-mark" src="/auth/exec-icon.png"`, `class="wordmark"><img src="/auth/exec-wordmark.png"`,
 					} {
 						if !bytes.Contains(body, []byte(text)) {
 							t.Fatalf("missing fixed page content %q", text)

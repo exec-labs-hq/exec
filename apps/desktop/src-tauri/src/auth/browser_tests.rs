@@ -76,7 +76,7 @@ fn browser_continuation_uses_exec_design_and_never_replays_the_oauth_callback() 
     for html in [super::CONTINUATION_HTML, super::FAILURE_HTML] {
         assert!(html.contains(r#"href="/auth/exec-icon.png""#));
         assert!(html.contains(r#"class="brand-mark" src="/auth/exec-icon.png""#));
-        assert!(html.contains(r#"class="hero-logo" src="/auth/exec-icon.png""#));
+        assert!(html.contains(r#"class="wordmark"><img src="/auth/exec-wordmark.png""#));
     }
     assert!(super::CONTINUATION_HTML.contains("/auth/exec.css"));
     assert!(super::CONTINUATION_HTML.contains("/auth/continue.js"));

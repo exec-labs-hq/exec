@@ -87,7 +87,7 @@ pub(super) const CONTINUATION_HTML: &str = r##"<!doctype html>
   <img class="brand-mark" src="/auth/exec-icon.png" alt="">
 </header>
 <main>
-  <img class="hero-logo" src="/auth/exec-icon.png" alt="Exec">
+  <div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
   <div class="copy">
     <h1>You're signed in</h1>
     <p id="status">Exec is ready in the desktop app. You can close this tab.</p>
@@ -121,7 +121,7 @@ pub(super) const FAILURE_HTML: &str = r##"<!doctype html>
   <img class="brand-mark" src="/auth/exec-icon.png" alt="">
 </header>
 <main>
-  <img class="hero-logo" src="/auth/exec-icon.png" alt="Exec">
+  <div class="wordmark"><img src="/auth/exec-wordmark.png" alt="Exec"></div>
   <div class="copy">
     <h1>Let's try that again</h1>
     <p id="status">That sign-in attempt did not finish. Open Exec to start a fresh attempt.</p>
