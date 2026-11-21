@@ -4,7 +4,7 @@
 //! Neither area owns this module, so neither depends on the other.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
 
@@ -51,6 +51,15 @@ pub(crate) struct Checkouts {
     pub(crate) threads: Vec<Option<String>>,
 }
 
+/// Whether two paths name one directory, comparing resolved paths when both
+/// resolve, so a trailing slash or a link never splits one checkout in two.
+pub(crate) fn same_directory(left: &Path, right: &Path) -> bool {
+    match (left.canonicalize(), right.canonicalize()) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => left == right,
+    }
+}
+
 /// The repository path and every active worktree, at most 64, from one query.
 /// `MAX(last_active)` picks, per path, the most recently active chat.
 pub(crate) fn repository_checkouts(
@@ -69,28 +78,35 @@ pub(crate) fn repository_checkouts(
          GROUP BY worktree_path ORDER BY worktree_path LIMIT ?2",
     )?;
     let rows = statement
-        .query_map(params![repository_id, MAX_CHECKOUTS as i64], |row| {
+        .query_map(params![repository_id, (MAX_CHECKOUTS * 2) as i64], |row| {
             Ok((
                 PathBuf::from(row.get::<_, String>(0)?),
                 row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let root = PathBuf::from(root);
-    let root_thread = rows
-        .iter()
-        .find(|(path, _)| *path == root)
-        .map(|(_, id)| id.clone());
     let mut checkouts = Checkouts {
-        paths: vec![root.clone()],
-        threads: vec![root_thread],
+        paths: vec![PathBuf::from(root)],
+        threads: vec![None],
     };
-    for (path, thread) in rows.into_iter().filter(|(path, _)| *path != root) {
-        checkouts.paths.push(path);
-        checkouts.threads.push(Some(thread));
+    let mut best_active = vec![i64::MIN];
+    for (path, thread, active) in rows {
+        if let Some(index) = checkouts
+            .paths
+            .iter()
+            .position(|existing| same_directory(existing, &path))
+        {
+            if checkouts.threads[index].is_none() || active > best_active[index] {
+                checkouts.threads[index] = Some(thread);
+                best_active[index] = active;
+            }
+        } else if checkouts.paths.len() < MAX_CHECKOUTS {
+            checkouts.paths.push(path);
+            checkouts.threads.push(Some(thread));
+            best_active.push(active);
+        }
     }
-    checkouts.paths.truncate(MAX_CHECKOUTS);
-    checkouts.threads.truncate(MAX_CHECKOUTS);
     Ok(checkouts)
 }
 

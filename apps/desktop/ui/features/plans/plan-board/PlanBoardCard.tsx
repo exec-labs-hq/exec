@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { formatHarnessName, HarnessIcon } from '../../agents/public.js';
 import { ChevronDownGlyph, TaskListGlyph, WarningGlyph } from '../../../components/icons/index.js';
 import type { PlanBoardItem } from '../model/plan-board.js';
-import { planAttention, planKindBadge, planProgress, planReviewAttention } from '../model/plan-presentation.js';
+import { planAttention, planDefaultTab, planKindBadge, planProgress, planReviewAttention } from '../model/plan-presentation.js';
 import { PlanCardChecklist } from './PlanCardChecklist.js';
 
 /** Where the modal opens: the project overview, or one file of the plan. */
@@ -32,6 +32,7 @@ export function PlanBoardCard({
   const panelId = useId();
   const attention = planAttention(item);
   const review = planReviewAttention(item);
+  const openTab = planDefaultTab(item);
   const kind = planKindBadge(item);
   const hasChecklist = item.checklistTotal > 0;
   const progress = `${item.checklistDone} of ${item.checklistTotal}`;
@@ -47,7 +48,7 @@ export function PlanBoardCard({
         type="button"
         data-plan-open
         aria-label={`Open ${item.id} ${item.title}`}
-        onClick={() => onOpen({ folder: item.folder, tab: 'overview' })}
+        onClick={() => onOpen({ folder: item.folder, tab: openTab })}
         className="flex w-full cursor-pointer flex-col gap-1 px-3.5 pb-3 pt-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <span className="flex w-full items-center gap-1.5 text-[11.5px] leading-4 text-muted-foreground">

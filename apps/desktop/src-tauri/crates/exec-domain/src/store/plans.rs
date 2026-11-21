@@ -9,6 +9,9 @@ mod provision;
 pub use provision::PlanArtifacts;
 
 #[cfg(test)]
+#[path = "plans/alias_tests.rs"]
+mod alias_tests;
+#[cfg(test)]
 #[path = "plans/board_tests.rs"]
 pub(crate) mod board_tests;
 #[cfg(test)]

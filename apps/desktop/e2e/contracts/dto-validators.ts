@@ -3,7 +3,7 @@ import { userMcpServersSnapshot } from './user-mcp-schemas.js';
 import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
-import { WORKSPACE_SCHEMAS } from './workspace-schemas.js';
+import { planFileReadResponse, planReviewListResponse, WORKSPACE_SCHEMAS } from './workspace-schemas.js';
 import { array, object, type Validator } from './schema.js';
 import {
   validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
@@ -53,8 +53,14 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'plan_board_list':
       validateGoldenShape('PlanBoardSnapshot', result);
       return;
+    case 'plan_file_read':
+      planFileReadResponse(result, command);
+      return;
     case 'review_workspace_list':
       validateGoldenShape('WorkspaceReviewSnapshot', result);
+      return;
+    case 'review_plan_list':
+      planReviewListResponse(result, command);
       return;
     case 'memory_overview':
       validateGoldenShape('MemoryOverview', result);

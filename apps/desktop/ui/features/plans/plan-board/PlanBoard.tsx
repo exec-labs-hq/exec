@@ -2,7 +2,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
 import { SquareKanban } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { groupPlansByLane, PLAN_BOARD_COLUMN_WIDTH, PLAN_BOARD_COLUMNS } from '../model/plan-board.js';
 import { usePlanBoard } from '../runtime/usePlanBoard.js';
@@ -12,7 +12,7 @@ import { PlanBoardLane } from './PlanBoardLane.js';
 import { PlanModal } from './PlanModal.js';
 import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 
-/** The Plans board: one card per plan folder, five lanes from the plan header. */
+/** The Plans board: one card per plan folder, grouped by plan status. */
 export function PlanBoard({
   repositoryId,
   onOpenChat,
@@ -26,6 +26,17 @@ export function PlanBoard({
   const { boardRef, onBoardKeyDown } = usePlanBoardKeyboard();
   const byLane = useMemo(() => groupPlansByLane(items), [items]);
   const [openTarget, setOpenTarget] = useState<PlanOpenTarget | null>(null);
+  const returnFocusRef = useRef<{ folder: string; element: HTMLElement | null; restore: boolean } | null>(null);
+  const openPlan = useCallback((target: PlanOpenTarget) => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const card = boardRef.current?.querySelector(`[data-plan-card="${target.folder.replace(/["\\]/g, '\\$&')}"]`);
+    returnFocusRef.current = {
+      folder: target.folder,
+      element: active && card?.contains(active) ? active : null,
+      restore: true,
+    };
+    setOpenTarget(target);
+  }, [boardRef]);
   // The modal follows the live card, so a plan that moves lane stays readable.
   const opened = openTarget === null ? null : items.find((item) => item.folder === openTarget.folder) ?? null;
   // A plan that disappears closes the modal for good, rather than reopening
@@ -34,6 +45,19 @@ export function PlanBoard({
   useEffect(() => {
     if (openFolderGone) setOpenTarget(null);
   }, [openFolderGone]);
+  useEffect(() => {
+    if (openTarget !== null) return;
+    const saved = returnFocusRef.current;
+    if (saved === null) return;
+    returnFocusRef.current = null;
+    if (!saved.restore) return;
+    if (saved.element?.isConnected) {
+      saved.element.focus();
+      return;
+    }
+    const selector = `[data-plan-card="${saved.folder.replace(/["\\]/g, '\\$&')}"] [data-plan-open]`;
+    (boardRef.current?.querySelector<HTMLElement>(selector) ?? boardRef.current)?.focus();
+  }, [openTarget, boardRef]);
   const retry = <Button label="Try again" variant="secondary" size="sm" onClick={() => void refresh()} />;
 
   if (!repositoryId) {
@@ -88,7 +112,7 @@ export function PlanBoard({
         className="kanban-scroller flex min-h-0 flex-1 gap-4 overflow-x-auto overflow-y-hidden px-5 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         {PLAN_BOARD_COLUMNS.map((meta) => (
-          <PlanBoardLane key={meta.id} meta={meta} items={byLane[meta.id]} onOpen={setOpenTarget} />
+          <PlanBoardLane key={meta.id} meta={meta} items={byLane[meta.id]} onOpen={openPlan} />
         ))}
       </div>
       {opened && openTarget && (
@@ -99,11 +123,13 @@ export function PlanBoard({
           onTabChange={(tab) => setOpenTarget({ folder: opened.folder, tab })}
           onClose={() => setOpenTarget(null)}
           onOpenChat={(threadId) => {
+            if (returnFocusRef.current !== null) returnFocusRef.current.restore = false;
             setOpenTarget(null);
             onOpenChat(threadId);
           }}
           onOpenPlanFile={async (target) => {
             await onOpenPlanFile(target);
+            if (returnFocusRef.current !== null) returnFocusRef.current.restore = false;
             setOpenTarget(null);
           }}
         />
@@ -112,7 +138,7 @@ export function PlanBoard({
   );
 }
 
-/** Five lanes with one placeholder card each, at the real lane width. */
+/** One placeholder card per lane, at the real lane width. */
 function PlanBoardSkeleton(): React.JSX.Element {
   return (
     <div className="flex min-h-0 flex-1 gap-4 overflow-hidden px-5 pt-3" role="status">

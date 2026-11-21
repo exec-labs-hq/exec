@@ -1,13 +1,17 @@
 import { expect, test } from 'vitest';
 
 import {
+  currentReview,
   planAttention,
+  planDefaultTab,
   planEditorFile,
   planFileTitle,
   planKindBadge,
   planMetaLine,
   planNextStep,
   planProgress,
+  planReviewAttention,
+  planState,
   planTabs,
 } from '../model/plan-presentation.js';
 import { planFile, planItem } from './plan-fixtures.js';
@@ -29,7 +33,83 @@ test('the meta line and next step follow the plan state', () => {
   expect(planMetaLine(planItem({ lane: 'building', kind: 'bug' }))).toBe('EXE-42 · Bug · Building');
   expect(planNextStep(planItem({ lane: 'building', checklistDone: 2, checklistTotal: 5 }))).toBe('2 of 5 checklist items done.');
   expect(planNextStep(planItem({ lane: 'building' }))).toBe('The agent is building this plan.');
-  expect(planNextStep(planItem({ lane: 'approved' }))).toBe('Approved. The agent starts building next.');
+  expect(planNextStep(planItem({ lane: 'approved' }))).toBe('Approved and ready to start.');
+});
+
+test('review guidance reflects whether a report exists', () => {
+  expect(planNextStep(planItem({ lane: 'reviewing' }))).toBe('Work is ready for review.');
+  const latestReview = { id: 'r', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 0 };
+  expect(planNextStep(planItem({ lane: 'reviewing', latestReview }))).toBe('Read the latest report in Reviews.');
+});
+
+test('pre-handoff and earlier-pass reviews stay in history without driving active review state', () => {
+  const preHandoff = planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:10:00Z',
+    latestReview: { id: 'pre', reviewedAt: '2026-10-02T14:00:00Z', openCount: 2, totalCount: 2 },
+  });
+  expect(planReviewAttention(preHandoff)).toBeNull();
+  expect(planNextStep(preHandoff)).toBe('Work is ready for review.');
+  expect(planTabs(preHandoff).at(-1)).toEqual({ id: 'reviews', label: 'Reviews', hint: null, count: null });
+  expect(currentReview(preHandoff)).toBeNull();
+  expect(planDefaultTab(preHandoff)).toBe('overview');
+
+  const secondPassOpen = planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:20:00Z',
+    latestReview: { id: 'pass-1', reviewedAt: '2026-10-02T14:05:00Z', openCount: 1, totalCount: 1 },
+  });
+  const secondPassClean = planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:20:00Z',
+    latestReview: { id: 'pass-1', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 1 },
+  });
+  expect(planReviewAttention(secondPassOpen)).toBeNull();
+  expect(planReviewAttention(secondPassClean)).toBeNull();
+  expect(planNextStep(secondPassOpen)).toBe('Work is ready for review.');
+  expect(planNextStep(secondPassClean)).toBe('Work is ready for review.');
+  expect(planTabs(secondPassOpen).at(-1)).toEqual({ id: 'reviews', label: 'Reviews', hint: null, count: null });
+  expect(currentReview(secondPassOpen)).toBeNull();
+  expect(planDefaultTab(secondPassOpen)).toBe('overview');
+  expect(planDefaultTab(secondPassClean)).toBe('overview');
+});
+
+test('fresh, equal-timestamp, and malformed-header reviews remain current', () => {
+  const freshClean = planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:20:00Z',
+    latestReview: { id: 'pass-2', reviewedAt: '2026-10-02T14:25:00Z', openCount: 0, totalCount: 2 },
+  });
+  expect(currentReview(freshClean)).toEqual(freshClean.latestReview);
+  expect(planReviewAttention(freshClean)).toBeNull();
+  expect(planState(freshClean)).toEqual({ label: 'In review', tone: 'neutral' });
+  expect(planDefaultTab(freshClean)).toBe('reviews');
+  expect(planNextStep(freshClean)).toBe('Read the latest report in Reviews.');
+  expect(planTabs(freshClean).at(-1)).toEqual({ id: 'reviews', label: 'Reviews', hint: null, count: null });
+
+  const equalTimestamp = planItem({
+    lane: 'reviewing',
+    updatedAt: '2026-10-02T14:20:00Z',
+    latestReview: { id: 'same-sec', reviewedAt: '2026-10-02T14:20:00Z', openCount: 1, totalCount: 2 },
+  });
+  expect(currentReview(equalTimestamp)).toEqual(equalTimestamp.latestReview);
+  expect(planReviewAttention(equalTimestamp)).toBe('1 open finding');
+  expect(planDefaultTab(equalTimestamp)).toBe('reviews');
+  expect(planTabs(equalTimestamp).at(-1)?.count).toBe(1);
+
+  const malformed = planItem({
+    lane: 'drafting',
+    invalidReason: 'Missing updated timestamp',
+    updatedAt: '',
+    latestReview: { id: 'fallback', reviewedAt: '2026-10-02T14:00:00Z', openCount: 2, totalCount: 2 },
+  });
+  expect(currentReview(malformed)).toEqual(malformed.latestReview);
+  expect(planReviewAttention(malformed)).toBe('2 open findings');
+});
+
+test('a planned card without a chat gives a repository-based approval step', () => {
+  expect(planNextStep(planItem({ lane: 'planned', threadId: null, workspaceThreadId: null })))
+    .toBe('To approve, set the status to "approved" in plan.md in the repository.');
 });
 
 test('files read as people name them, and the editor opens the active file or plan.md', () => {

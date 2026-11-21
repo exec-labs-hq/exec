@@ -81,10 +81,10 @@ test('rejects an unknown lane, kind, or malformed field instead of guessing', ()
   expect(() => decodePlanBoard(null)).toThrow(/malformed/);
 });
 
-test('has five lanes in board order with the design empty copy', () => {
-  expect(PLAN_BOARD_COLUMNS.map((column) => column.title)).toEqual(['Drafting', 'Planned', 'Approved', 'Building', 'Done']);
+test('has six lanes in board order with the design empty copy', () => {
+  expect(PLAN_BOARD_COLUMNS.map((column) => column.title)).toEqual(['Drafting', 'Planned', 'To do', 'Building', 'In review', 'Done']);
   expect(PLAN_BOARD_COLUMNS.map((column) => column.empty)).toEqual([
-    'Nothing drafting.', 'Nothing planned.', 'No approved plans.', 'Nothing building.', 'Nothing done yet.',
+    'Nothing drafting.', 'Nothing planned.', 'No plans ready to start.', 'Nothing building.', 'No plans awaiting review.', 'Nothing done yet.',
   ]);
 });
 
@@ -96,12 +96,14 @@ test('groups by lane and keeps the server order inside a lane', () => {
       wireItem({ folder: 'EXE-3-c', id: 'EXE-3', lane: 'building' }),
       wireItem({ folder: 'EXE-1-a', id: 'EXE-1', lane: 'planned' }),
       wireItem({ folder: 'EXE-2-b', id: 'EXE-2', lane: 'planned' }),
+      wireItem({ folder: 'EXE-4-d', id: 'EXE-4', lane: 'reviewing' }),
     ],
   });
 
   const grouped = groupPlansByLane(items);
   expect(grouped.planned.map((item) => item.id)).toEqual(['EXE-1', 'EXE-2']);
   expect(grouped.building.map((item) => item.id)).toEqual(['EXE-3']);
+  expect(grouped.reviewing.map((item) => item.id)).toEqual(['EXE-4']);
   expect(grouped.drafting).toEqual([]);
 });
 

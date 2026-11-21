@@ -77,15 +77,45 @@ export function registerLoopsPlansAndReviewsHandlers(host: PlaywrightTauriHost):
     return receipt;
   });
 
-  host.registerHandler('plan_board_list', async () => plans.board);
+  const PLAN_FOLDER_RE = /^EXE-[1-9]\d*-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const PLAN_FILE_RE = /^(?:plan|request|(?:design|technical)-prd-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
+  const requireRepo = (args: Record<string, unknown>) => {
+    const repoId = String(args.repository_id ?? '');
+    const repo = host.state.workspace.repositories.find((entry) => entry.id === repoId);
+    if (!repo) throw new Error('Repository unavailable');
+    return repo;
+  };
+  const requirePlanFolder = (args: Record<string, unknown>) => {
+    const folder = String(args.folder ?? '');
+    if (folder.length > 80 || !PLAN_FOLDER_RE.test(folder)) throw new Error('Invalid plan folder');
+    return folder;
+  };
 
-  host.registerHandler('plan_file_read', async (args) => {
-    const key = `${String(args.folder ?? '')}/${String(args.file ?? 'plan.md')}`;
-    return {
-      text: plans.files.get(key) ?? '# Plan Document\n\n- [x] Boot auth harness\n- [ ] Verify canvas sync\n',
-    };
+  host.registerHandler('plan_board_list', async (args) => {
+    const repo = requireRepo(args);
+    return repo.id === 'repo-1' ? plans.board : { project_name: repo.name, truncated: false, items: [] };
   });
 
-  host.registerHandler('review_workspace_list', async () => reviews.workspace);
-  host.registerHandler('review_plan_list', async () => ({ reports: reviews.workspace.reports }));
+  host.registerHandler('plan_file_read', async (args) => {
+    const repo = requireRepo(args);
+    const folder = requirePlanFolder(args);
+    const file = String(args.file ?? '');
+    if (file.length > 80 || !PLAN_FILE_RE.test(file)) throw new Error('Invalid plan file');
+    const text = repo.id === 'repo-1' ? plans.files.get(`${folder}/${file}`) : undefined;
+    if (text === undefined) throw new Error('Plan file not found');
+    return { text };
+  });
+
+  host.registerHandler('review_workspace_list', async (args) => {
+    requireRepo(args);
+    return reviews.workspace;
+  });
+  host.registerHandler('review_plan_list', async (args) => {
+    const repo = requireRepo(args);
+    const folder = requirePlanFolder(args);
+    const reports = repo.id === 'repo-1'
+      ? reviews.workspace.reports.filter((report) => report.plan_folder === folder)
+      : [];
+    return { reports };
+  });
 }

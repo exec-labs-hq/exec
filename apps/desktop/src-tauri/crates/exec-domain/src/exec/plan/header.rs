@@ -47,6 +47,7 @@ pub enum PlanStatus {
     Planned,
     Approved,
     Building,
+    Reviewing,
     Done,
 }
 
@@ -57,6 +58,7 @@ impl PlanStatus {
             "planned" => Self::Planned,
             "approved" => Self::Approved,
             "building" => Self::Building,
+            "reviewing" => Self::Reviewing,
             "done" => Self::Done,
             _ => return None,
         })
@@ -68,6 +70,7 @@ impl PlanStatus {
             Self::Planned => "planned",
             Self::Approved => "approved",
             Self::Building => "building",
+            Self::Reviewing => "reviewing",
             Self::Done => "done",
         }
     }
@@ -129,7 +132,6 @@ struct Rules<'a> {
     kinds: &'a [&'a str],
     /// Kind implied by the file name, for doc headers.
     expected_kind: Option<&'a str>,
-    allow_approved: bool,
 }
 
 /// Fields common to both header types, already validated.
@@ -161,7 +163,6 @@ pub fn parse_plan_header(text: &str, folder_id: &str) -> Result<PlanHeader, Plan
             folder_id,
             kinds: &PLAN_KINDS,
             expected_kind: None,
-            allow_approved: true,
         },
     )?;
     if lines.get(HEADER_LINES).copied() != Some("") {
@@ -184,7 +185,7 @@ pub fn parse_plan_header(text: &str, folder_id: &str) -> Result<PlanHeader, Plan
 }
 
 /// Parse and validate a PRD or decision header. `expected` is the kind implied
-/// by the file name. Doc files never use the `approved` status.
+/// by the file name. `approved` and `reviewing` are exclusive to `plan.md`.
 pub fn parse_doc_header(
     text: &str,
     folder_id: &str,
@@ -198,7 +199,6 @@ pub fn parse_doc_header(
             folder_id,
             kinds: &DOC_KINDS,
             expected_kind: Some(expected.as_str()),
-            allow_approved: false,
         },
     )?;
     Ok(DocHeader {
@@ -262,7 +262,9 @@ fn value_error(key: &str, value: &str, rules: &Rules<'_>) -> Option<PlanErrorCod
         }
         "status" => match PlanStatus::parse(value) {
             None => Some(PlanErrorCode::BadStatus),
-            Some(PlanStatus::Approved) if !rules.allow_approved => Some(PlanErrorCode::BadStatus),
+            Some(PlanStatus::Approved | PlanStatus::Reviewing) if rules.schema == DOC_SCHEMA => {
+                Some(PlanErrorCode::BadStatus)
+            }
             Some(_) => None,
         },
         "title" if !within(value, MAX_TITLE_CHARS) => Some(PlanErrorCode::BadTitle),

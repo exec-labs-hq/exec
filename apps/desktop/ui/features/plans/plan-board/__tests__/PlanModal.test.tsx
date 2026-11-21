@@ -93,6 +93,15 @@ test('a file tab renders the Markdown with the machine header hidden', async () 
   expect(document.querySelector('[data-markdown]')?.textContent).toBe('# Plan: X\n');
 });
 
+test('shows the original Markdown in the Request tab, including checklist examples', async () => {
+  const request = '# Request\n\n```markdown\n<!-- exec-checklist:v1 agent-managed -->\n- [ ] C1 Keep this example\n```\n';
+  mocks.planFileRead.mockResolvedValueOnce(request);
+
+  await render('request.md');
+
+  expect(document.querySelector('[data-markdown]')?.textContent).toBe(request);
+});
+
 test('a changed file revision reloads the open file in place', async () => {
   await render('plan.md');
   mocks.planFileRead.mockResolvedValueOnce('# Plan: Y\n');
@@ -196,7 +205,7 @@ test('a reviewed plan gets a Reviews tab that lists its reviews, newest first, w
   await render('overview');
   expect(tabs().map((tab) => tab.textContent)).not.toContain('Reviews');
 
-  const reviewed = plan({ latestReview: { id: '20261003-090000-bbbb', reviewedAt: '', openCount: 1, totalCount: 1 } });
+  const reviewed = plan({ latestReview: { id: '20261003-090000-bbbb', reviewedAt: '2026-10-02T14:05:00Z', openCount: 1, totalCount: 1 } });
   await render('reviews', reviewed);
 
   expect(tabs().at(-1)?.textContent).toBe('Reviews1');
@@ -210,7 +219,7 @@ test('a reviewed plan gets a Reviews tab that lists its reviews, newest first, w
 });
 
 test('the left rail is a vertical list: ArrowDown and ArrowUp move, and Reviews shows its open count', async () => {
-  const reviewed = plan({ latestReview: { id: 'r', reviewedAt: '', openCount: 3, totalCount: 4 } });
+  const reviewed = plan({ latestReview: { id: 'r', reviewedAt: '2026-10-02T14:05:00Z', openCount: 3, totalCount: 4 } });
   await render('overview', reviewed);
   const rail = document.querySelector('[role="tablist"]')!;
   expect(rail.getAttribute('aria-orientation')).toBe('horizontal');
@@ -227,7 +236,7 @@ test('the left rail is a vertical list: ArrowDown and ArrowUp move, and Reviews 
 });
 
 test('a review with no open findings shows no count', async () => {
-  await render('overview', plan({ latestReview: { id: 'r', reviewedAt: '', openCount: 0, totalCount: 2 } }));
+  await render('overview', plan({ latestReview: { id: 'r', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 2 } }));
   expect(tabs().at(-1)?.textContent).toBe('Reviews');
 });
 
@@ -238,7 +247,7 @@ test('older reviews are one-line rows that expand in place, and the cap is noted
     findings: [{ id: 'R1', severity: 'high' as const, title: `Finding ${n}`, resolved: false, path: null, line: null }],
   });
   reviewApi.reviewPlanList.mockResolvedValue(Array.from({ length: 20 }, (_, n) => review(n)));
-  await render('reviews', plan({ latestReview: { id: 'r0', reviewedAt: '', openCount: 1, totalCount: 1 } }));
+  await render('reviews', plan({ latestReview: { id: 'r0', reviewedAt: '2026-10-02T14:05:00Z', openCount: 1, totalCount: 1 } }));
 
   expect(document.querySelectorAll('[data-review-report]')).toHaveLength(1);
   const rows = [...document.querySelectorAll<HTMLElement>('[data-earlier-review]')];
@@ -258,7 +267,7 @@ test('each review opens its own file in the editor, and says why when it cannot'
     reviewer: 'Claude Code / Opus 4', reviewedAt: '2026-10-03T14:30:15Z', summary: `Summary ${n}`, openCount: 0, findings: [],
   });
   reviewApi.reviewPlanList.mockResolvedValue([review(0), review(1)]);
-  await render('reviews', plan({ latestReview: { id: 'r0', reviewedAt: '', openCount: 0, totalCount: 0 } }));
+  await render('reviews', plan({ latestReview: { id: 'r0', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 0 } }));
 
   const actions = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Open review in editor"]')];
   expect(actions).toHaveLength(2);
@@ -272,7 +281,7 @@ test('each review opens its own file in the editor, and says why when it cannot'
 
 test('reviews cannot be opened when no chat on this machine holds the plan', async () => {
   reviewApi.reviewPlanList.mockResolvedValue([]);
-  await render('reviews', plan({ workspaceThreadId: null, latestReview: { id: 'r0', reviewedAt: '', openCount: 0, totalCount: 0 } }));
+  await render('reviews', plan({ workspaceThreadId: null, latestReview: { id: 'r0', reviewedAt: '2026-10-02T14:05:00Z', openCount: 0, totalCount: 0 } }));
   expect(document.querySelector('button[aria-label="Open review in editor"]')).toBeNull();
 });
 

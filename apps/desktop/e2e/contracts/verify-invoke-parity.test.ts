@@ -136,6 +136,35 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
       validateCommandResponse('plan_board_list', board);
       expect(decodePlanBoard(board).projectName).toBe('exec-monorepo');
 
+      const planFile = await host.invoke('console', 'plan_file_read', {
+        repository_id: 'repo-1', folder: 'EXE-1-audit-plan', file: 'plan.md',
+      });
+      validateCommandResponse('plan_file_read', planFile);
+      expect((planFile as { text: string }).text).toContain('exec: plan/v1');
+
+      const planReviews = await host.invoke('console', 'review_plan_list', {
+        repository_id: 'repo-1', folder: 'EXE-1-audit-plan',
+      });
+      validateCommandResponse('review_plan_list', planReviews);
+      expect(decodeWorkspaceReviews(planReviews).reports).toHaveLength(1);
+      expect(await host.invoke('console', 'review_plan_list', {
+        repository_id: 'repo-1', folder: 'EXE-2-other-plan',
+      })).toEqual({ reports: [] });
+
+      await expect(host.invoke('console', 'plan_board_list', { repository_id: 'unknown-repo' })).rejects.toThrow();
+      await expect(host.invoke('console', 'plan_file_read', {
+        repository_id: 'unknown-repo', folder: 'EXE-1-audit-plan', file: 'plan.md',
+      })).rejects.toThrow();
+      await expect(host.invoke('console', 'plan_file_read', {
+        repository_id: 'repo-1', folder: '2026-10-16-audit-plan', file: 'plan.md',
+      })).rejects.toThrow();
+      await expect(host.invoke('console', 'review_plan_list', {
+        repository_id: 'unknown-repo', folder: 'EXE-1-audit-plan',
+      })).rejects.toThrow();
+      await expect(host.invoke('console', 'review_plan_list', {
+        repository_id: 'repo-1', folder: '../escape',
+      })).rejects.toThrow();
+
       const reviews = await host.invoke('console', 'review_workspace_list', { repository_id: 'repo-1', thread_id: 'wt-main' });
       validateCommandResponse('review_workspace_list', reviews);
       expect(decodeWorkspaceReviews(reviews).reports).toHaveLength(1);

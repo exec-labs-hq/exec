@@ -308,18 +308,18 @@
               "items": [
                 {
                   "done": true,
-                  "id": "item-1",
+                  "id": "C1",
                   "text": "Boot auth harness"
                 },
                 {
                   "done": false,
-                  "id": "item-2",
+                  "id": "C2",
                   "text": "Verify canvas sync"
                 }
               ],
               "total": 2
             },
-            "kind": "plan",
+            "kind": "feature",
             "label": "Plan",
             "name": "plan.md",
             "revision": "rev-1",
@@ -327,13 +327,13 @@
             "topic": null
           }
         ],
-        "folder": "2026-10-16-audit-plan",
-        "id": "plan-1",
+        "folder": "EXE-1-audit-plan",
+        "id": "EXE-1",
         "invalid_reason": null,
         "kind": "feature",
         "lane": "building",
         "latest_review": {
-          "id": "rev-20261016",
+          "id": "20261016-123000-ab12",
           "open_count": 1,
           "reviewed_at": "2026-10-16T12:30:00Z",
           "total_count": 2
@@ -481,10 +481,10 @@
     "user_id": "user_e2e_1"
   },
   "WorkspaceReviewSnapshot": {
-    "plan_folder": "2026-10-16-audit-plan",
+    "plan_folder": "EXE-1-audit-plan",
     "reports": [
       {
-        "file": "rev-20261016.md",
+        "file": "20261016-123000-ab12.md",
         "findings": [
           {
             "id": "R1",
@@ -495,10 +495,10 @@
             "title": "Guard stale session epochs"
           }
         ],
-        "id": "rev-20261016",
+        "id": "20261016-123000-ab12",
         "invalid_reason": null,
         "open_count": 1,
-        "plan_folder": "2026-10-16-audit-plan",
+        "plan_folder": "EXE-1-audit-plan",
         "reviewed_at": "2026-10-16T12:30:00Z",
         "reviewer": "Codex / GPT-5.2",
         "revision": "rev-1",

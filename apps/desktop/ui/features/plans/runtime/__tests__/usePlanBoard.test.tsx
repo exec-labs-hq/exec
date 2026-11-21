@@ -94,13 +94,19 @@ test('stops polling while hidden and refreshes as soon as the page is visible ag
 test('a lane change regroups the card and is announced', async () => {
   mocks.planBoardList
     .mockResolvedValueOnce(board(plan('EXE-1', 'planned')))
-    .mockResolvedValueOnce(board(plan('EXE-1', 'approved')));
+    .mockResolvedValueOnce(board(plan('EXE-1', 'approved')))
+    .mockResolvedValueOnce(board(plan('EXE-1', 'reviewing')));
   await render();
 
   await advance(PLAN_POLL_MS);
 
   expect(state.items[0]?.lane).toBe('approved');
-  expect(state.announcement).toBe('EXE-1 moved to Approved.');
+  expect(state.announcement).toBe('EXE-1 moved to To do.');
+
+  await advance(PLAN_POLL_MS);
+
+  expect(state.items[0]?.lane).toBe('reviewing');
+  expect(state.announcement).toBe('EXE-1 moved to In review.');
 });
 
 test('drops a response that arrives after the repository changed', async () => {
@@ -115,6 +121,21 @@ test('drops a response that arrives after the repository changed', async () => {
   await act(async () => resolveFirst(board(plan('EXE-1', 'planned'))));
 
   expect(state.items.map((item) => item.id)).toEqual(['EXE-9']);
+});
+
+test('ignores a queued run event from the previous repository', async () => {
+  mocks.planBoardList.mockImplementation(async (id: string) => board(
+    plan(id === 'repo_1' ? 'EXE-1' : 'EXE-2', 'planned'),
+  ));
+  await render();
+  const previousRunChanged = runChanged;
+
+  repositoryId = 'repo_2';
+  await render();
+  await act(async () => { previousRunChanged?.(); });
+
+  expect(mocks.planBoardList.mock.calls).toEqual([['repo_1'], ['repo_2']]);
+  expect(state.items[0]?.id).toBe('EXE-2');
 });
 
 test('never runs two requests at once and refreshes once more afterwards', async () => {
@@ -183,6 +204,20 @@ test('polling an empty board never flashes the loading skeleton', async () => {
 
   expect(mocks.planBoardList).toHaveBeenCalledTimes(2);
   expect(seenStatuses).not.toContain('loading');
+});
+
+test('keeps the first load error visible while a poll retries', async () => {
+  let resolveRetry: (value: PlanBoard) => void = () => undefined;
+  mocks.planBoardList.mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(new Promise<PlanBoard>((resolve) => { resolveRetry = resolve; }));
+  await render();
+  expect(state.status).toBe('error');
+
+  await advance(PLAN_POLL_MS);
+  expect(state.status).toBe('error');
+
+  await act(async () => resolveRetry(board()));
+  expect(state.status).toBe('ready');
 });
 
 test('an identical poll keeps the same plan objects so cards do not re-render', async () => {

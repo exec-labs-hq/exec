@@ -70,7 +70,9 @@ export function PlanModalPane({
         )}
         {activeFile !== null && file.status === 'ready' && (
           <div>
-            <MarkdownPreview content={stripPlanHeader(file.content, activeFile.name === 'plan.md')} />
+            <MarkdownPreview content={activeFile.name === 'request.md'
+              ? file.content
+              : stripPlanHeader(file.content, activeFile.name === 'plan.md')} />
           </div>
         )}
       </div>

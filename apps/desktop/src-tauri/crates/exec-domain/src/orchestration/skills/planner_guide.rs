@@ -89,7 +89,19 @@ Use short tables for three or more mappings. Use ASCII only when it clarifies an
 ```
 
 Keep the plan brief. Prefer 3-7 ordered steps and one proof per step.
-End every plan and PRD with its checklist: one verifiable step per item, written as the work is planned.
+End feature and bug plans and every PRD with a checklist. Give each item a verifiable outcome. Ideation and decision plans have no checklist.
+
+## Make the plan useful on the board
+
+The Plans board shows one card per plan folder. Write a title that names the work and a summary that states the expected result. Use `feature` for delivery work, `bug` for a known failure, `ideation` for exploration, and `decision` for a choice to record.
+
+| Work | Put in `plan.md` |
+|---|---|
+| Visual QA | Name the surfaces and states to check, the expected appearance, and where to save or find screenshots outside `.exec/` as inline code paths such as `` `docs/qa/narrow.png` ``. |
+| Verification | Name the behavior, test cases, expected results, and evidence that will establish a pass. |
+| Work from a template | Fill the provisioned plan for the specific request. Turn relevant steps and acceptance checks into verifiable checklist items. |
+
+Summarize actionable work from existing notes, reports, or templates in the provisioned `plan.md`. Cite local evidence as an inline repository-relative code path outside `.exec/` (for example, `` `docs/qa/narrow.png` ``) rather than a relative Markdown link, or use an HTTPS link. Keep supporting PRDs and decisions in the same plan folder so they open from the card. Work that needs its own card and lifecycle belongs in its own Plan-mode conversation.
 
 ## Add documents only when their decision is material
 
@@ -117,7 +129,7 @@ You may edit `title` and `summary` within their limits.
 ```sh
 python3 .agents/skills/exec-planner-guide/planning-driver.py status
 python3 .agents/skills/exec-planner-guide/planning-driver.py validate
-python3 .agents/skills/exec-planner-guide/planning-driver.py set-status plan <drafting|planned|approved|building|done>
+python3 .agents/skills/exec-planner-guide/planning-driver.py set-status plan <drafting|planned|approved|building|reviewing|done>
 python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> add "<text>"
 python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> done <Cn>
 python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|file> undo <Cn>
@@ -126,15 +138,16 @@ python3 .agents/skills/exec-planner-guide/planning-driver.py checklist <plan|fil
 `<file>` is `plan` or a file stem such as `technical-prd-01-port-config`.
 
 - After `validate` passes, run `set-status plan planned`, then say exactly: `EXE-<n> is planned. Reply "approved" to start implementation.`
-- Run `set-status plan approved` only after the user replies `approved`.
+- Run `set-status plan approved` only after the user replies `approved`. Approved plans sit in To do until work starts.
 - A human may also approve by editing the `status` line by hand. Before implementing, always run `status`.
   The `status` line is the truth: line 11 may still say "Not approved yet." after a hand edit, and the next driver status change rewrites it.
-- Run `set-status plan building` only when `plan.md` is approved, then implement.
+- Run `set-status plan building` when `plan.md` is approved to start implementation, or when it is in review and feedback requires changes.
 - Tick items with `checklist <file> done <Cn>` as each one completes.
-- Run `set-status plan done` only when every item is checked and validation passed.
-- On a change request, run `set-status plan drafting`, revise, validate, and set planned again.
+- When implementation is ready and review is needed, run `set-status plan reviewing` and summarize the evidence the reviewer should check. Wait for the review outcome before marking the plan done.
+- Run `set-status plan done` only when every item is checked, validation passed, and any required review is complete.
+- When the plan itself needs revision and fresh approval, run `set-status plan drafting`, revise, validate, and set planned again.
 
-The driver refuses `planned` until every file is valid, `building` until `plan.md` is approved, and `done` while any checklist item is unchecked.
+The driver validates every file before `planned` and checks all checklist items before `reviewing` or `done`.
 
 ## Finish a planning turn
 
@@ -185,11 +198,11 @@ updated: 2026-10-02T14:02:00Z
 ```
 
 - `kind`: `feature`, `bug`, `ideation`, `decision`.
-- `status`: `drafting`, `planned`, `approved`, `building`, `done`.
+- `status`: `drafting`, `planned`, `approved`, `building`, `reviewing`, `done`.
 - `title` is 1-80 characters, `summary` is 1-140, `updated` is a UTC time like the example.
 - The driver writes line 11: `> Human approval required. Not approved yet.` for drafting and planned, `> Approved by human.` otherwise.
 
-Document header (PRDs and decisions) has the same nine lines with `exec: doc/v1`, a `kind` equal to the file prefix (`technical-prd`, `design-prd`, `decision`), and no `approved` status.
+Document headers use `exec: doc/v1`, a `kind` equal to the file prefix (`technical-prd`, `design-prd`, `decision`), and one of `drafting`, `planned`, `building`, or `done`.
 
 Checklist, at the end of the file:
 
@@ -204,6 +217,6 @@ Checklist, at the end of the file:
 - Items are `- [ ] C<n> <text>` or `- [x] C<n> <text>`: ids ascending, 1-30 items, text up to 100 characters, no nesting.
 - Required in `plan.md` of kind `feature` or `bug`, and in every PRD. Forbidden in `ideation` and `decision` plans and in decision records.
 
-The driver rejects links, unexpected targets, and invalid files.
+The driver refuses symbolic links, unexpected targets, and invalid files.
 It never publishes or mutates product files.
 "#;

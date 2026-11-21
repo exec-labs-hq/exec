@@ -31,7 +31,7 @@ export function PlanOverview({
           description={planNextStep(item)}
           control={<SettingsStatus label={state.label} tone={state.tone} />}
         />
-        <SettingsRow title="Summary" description={item.summary} />
+        {item.summary !== '' && <SettingsRow title="Summary" description={item.summary} />}
         {item.checklistTotal > 0 && (
           <SettingsRow
             title="Checklist"
