@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { ArtifactWorkspaceTab, CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import { artifactProjectRename, artifactProjectRestore } from '../../../platform/tauri/artifacts.js';
+import { onBrowserWindowChange } from '../../../platform/tauri/browser.js';
+import { registerTaskBrowserOwner, useTabDetachHost } from '../../workspace/public.js';
 import { useArtifactDraftCommands } from '../../artifacts/public.js';
 import { useCanvasPopoutHost, useStudioWorkspace } from '../../studio/public.js';
 import type { PanelCloseGuard } from '../model/resource-panel-ports.js';
@@ -28,6 +30,23 @@ export function useTaskResourceLifecycle(
   latest.current = { controller, visible, otherClose, onError, onMutate };
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    const unregister = registerTaskBrowserOwner((label) => (
+      latest.current.controller.state.entries.some((e) => e.tab?.kind === 'browser' && e.tab.webviewLabel === label)
+    ));
+    void onBrowserWindowChange((label, detached, page) => {
+      const entry = latest.current.controller.state.entries.find(
+        (item) => item.tab?.kind === 'browser' && item.tab.webviewLabel === label,
+      );
+      if (!entry) return;
+      latest.current.controller.patchTab(entry.key, (tab) => (
+        tab.kind === 'browser' ? { ...tab, detached, ...(page ?? {}) } : tab
+      ));
+    }).then((off) => { if (active) stop = off; else off(); });
+    return () => { active = false; stop?.(); unregister(); };
+  }, []);
 
   const keyOf = (tabId: string) => latest.current.controller.state.entries.find((entry) => entry.tab?.id === tabId)?.key;
   const select = useCallback((tabId: string) => { const key = keyOf(tabId); if (key) latest.current.controller.select(key); }, []);
@@ -39,6 +58,13 @@ export function useTaskResourceLifecycle(
   const popout = useCanvasPopoutHost({
     setWorkspaceTabs: panelTabs.setWorkspaceTabs,
     workspaceTabsRef: panelTabs.workspaceTabsRef,
+    onError: (message) => latest.current.onError?.(message),
+  });
+  const tabDetach = useTabDetachHost({
+    setWorkspaceTabs: panelTabs.setWorkspaceTabs,
+    workspaceTabsRef: panelTabs.workspaceTabsRef,
+    tabs: panelTabs.workspaceTabsRef.current.tabs,
+    worktreePath: null,
     onError: (message) => latest.current.onError?.(message),
   });
   const patch = (tabId: string, change: Partial<ArtifactWorkspaceTab>) => {
@@ -78,6 +104,7 @@ export function useTaskResourceLifecycle(
   }, [closeCanvas, drafts]);
 
   const lifecycle: PanelLifecycle = {
+    detach: { start: (tabId) => { void tabDetach.detachTab(tabId); }, returnTab: (key) => { void tabDetach.returnTab(key); } },
     artifact: {
       rename: async (tabId, title) => {
         const tab = findArtifact(tabId);

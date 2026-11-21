@@ -1,6 +1,7 @@
 import '@xterm/xterm/css/xterm.css';
 
 import { FitAddon } from '@xterm/addon-fit';
+import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal, type ILink, type ITheme } from '@xterm/xterm';
 
 import { ptyResize, ptyWrite } from '../../../platform/tauri/terminal/pty.js';
@@ -18,6 +19,7 @@ import {
 export interface TerminalViewRecord extends TerminalViewEntry {
   term: Terminal;
   fit: FitAddon;
+  serialize: SerializeAddon;
 }
 
 const cssVar = (name: string, fallback: string): string =>
@@ -50,6 +52,8 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
+  const serialize = new SerializeAddon();
+  term.loadAddon(serialize);
   const linkProvider = term.registerLinkProvider({
     provideLinks(bufferLineNumber: number, callback: (links: ILink[] | undefined) => void): void {
       const line = term.buffer.active.getLine(bufferLineNumber - 1);
@@ -86,6 +90,7 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
   const record: TerminalViewRecord = {
     term,
     fit,
+    serialize,
     linkProvider,
     input: term.onData((data) => {
       const wireId = terminalOwner.snapshot(threadId, slotId)?.wireId;
@@ -112,4 +117,39 @@ export function dockTerminalView(record: TerminalViewRecord, container: HTMLDivE
   if (!record.term.element) record.term.open(container);
   else if (record.term.element.parentElement !== container) container.replaceChildren(record.term.element);
   fitTerminalView(record, container);
+}
+
+/** Rows of history that travel with a terminal into another window. */
+const HANDOFF_SCROLLBACK_ROWS = 500;
+/** A handed-over screen is stored whole in the browser, so it is capped rather than cut mid-sequence. */
+const HANDOFF_MAX_CHARS = 262_144;
+
+/** A screen as escape sequences that redraw it, and how much output it holds. */
+export interface TerminalScreen {
+  readonly screen: string;
+  /** Bytes of the terminal's output the screen reflects, or null when it is blank or cannot say. */
+  readonly offset: number | null;
+}
+
+const BLANK_SCREEN: TerminalScreen = { screen: '', offset: null };
+
+/**
+ * The screen and recent history as escape sequences that redraw it in a new xterm, with the stream
+ * position it reflects. `readOffset` is read in the same tick the parser is asked to catch up, so
+ * the position is exactly what has been given to xterm; output arriving meanwhile queues behind it.
+ * Blank when this window never drew the terminal.
+ */
+export async function serializeTerminalScreen(
+  threadId: string,
+  slotId: string,
+  readOffset: () => number | undefined,
+): Promise<TerminalScreen> {
+  const record = views.get(threadId)?.get(slotId) as TerminalViewRecord | undefined;
+  const offset = readOffset();
+  if (!record || offset === undefined) return BLANK_SCREEN;
+  // xterm parses writes later; an empty write is answered only once everything before it is parsed.
+  await new Promise<void>((resolve) => record.term.write('', resolve));
+  const withHistory = record.serialize.serialize({ scrollback: HANDOFF_SCROLLBACK_ROWS });
+  const screen = withHistory.length <= HANDOFF_MAX_CHARS ? withHistory : record.serialize.serialize({ scrollback: 0 });
+  return { screen, offset };
 }

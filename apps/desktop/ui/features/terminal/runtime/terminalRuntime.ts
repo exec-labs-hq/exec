@@ -1,15 +1,6 @@
-import {
-  onPtyData,
-  onPtyExit,
-  ptyClose,
-  ptyCloseThread,
-  ptyCreate,
-  ptyCreateAgent,
-  ptyCreateAgentSession,
-  ptyResize,
-} from '../../../platform/tauri/terminal/pty.js';
+import { ptyCloseThread } from '../../../platform/tauri/terminal/pty.js';
+import { createTerminalPtyRuntime, type TerminalSize } from './terminalPtyRuntime.js';
 import { TerminalSessionOwner } from './session-owner/TerminalSessionOwner.js';
-import type { TerminalRuntime } from './session-owner/contracts.js';
 
 export const isTauriTerminalRuntime = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export const hasTauriTerminalRuntime = (): boolean =>
@@ -56,7 +47,7 @@ interface InFlightTerminalQueue {
 export const views = new Map<string, Map<string, TerminalViewEntry>>();
 const pendingOutput = new Map<string, PendingTerminalQueue>();
 const inFlightOutput = new Map<string, InFlightTerminalQueue>();
-const listenerCleanup = new Map<string, () => void>();
+
 export const linkHandlers = new Map<string, (url: string) => void>();
 
 function writeTrackedTerminalChunk(
@@ -219,47 +210,22 @@ export function disposeTerminalView(threadId: string, slotId: string): void {
   if (slots.size === 0) views.delete(threadId);
 }
 
-function decodeBase64(chunk: string): Uint8Array {
-  return Uint8Array.from(atob(chunk), (char) => char.charCodeAt(0));
+/**
+ * The size of a slot's view right now. Read when used, not captured early: the view is fitted to
+ * its window while a start is awaiting, and an earlier size would shrink the process back to the
+ * default after the fit had already grown it.
+ */
+function viewSize(threadId: string, slotId: string): TerminalSize {
+  const term = views.get(threadId)?.get(slotId)?.term;
+  return { cols: Math.max(MIN_RESIZE_COLS, term?.cols ?? 80), rows: Math.max(MIN_RESIZE_ROWS, term?.rows ?? 24) };
 }
-
-const runtime: TerminalRuntime = {
-  async start({ threadId, slotId, cwd, launch, wireId, onData, onExit }): Promise<void> {
-    const existing = views.get(threadId)?.get(slotId);
-    const cols = Math.max(MIN_RESIZE_COLS, existing?.term.cols ?? 80);
-    const rows = Math.max(MIN_RESIZE_ROWS, existing?.term.rows ?? 24);
-    const unlistenData = await onPtyData(wireId, (chunk) => onData(decodeBase64(chunk)));
-    const unlistenExit = await onPtyExit(wireId, () => {
-      listenerCleanup.get(wireId)?.();
-      listenerCleanup.delete(wireId);
-      onExit();
-    });
-    listenerCleanup.set(wireId, () => { unlistenData(); unlistenExit(); });
-    try {
-      if (launch.kind === 'agent') await ptyCreateAgent(wireId, threadId, launch.agentId, cols, rows, launch.prompt ?? null);
-      else if (launch.kind === 'agent-session') await ptyCreateAgentSession(wireId, launch.ticketId, cols, rows);
-      else if (launch.kind === 'worker') {
-        await ptyResize(wireId, cols, rows);
-      }
-      else await ptyCreate(wireId, threadId, cwd, cols, rows);
-    } catch (error) {
-      listenerCleanup.get(wireId)?.();
-      listenerCleanup.delete(wireId);
-      throw error;
-    }
-  },
-  async close(wireId: string, how = 'terminate'): Promise<void> {
-    try { if (how === 'terminate') await ptyClose(wireId); } finally {
-      listenerCleanup.get(wireId)?.();
-      listenerCleanup.delete(wireId);
-    }
-  },
-};
 
 export const createTerminalSessionId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? `pty:${crypto.randomUUID()}`
     : `pty:${Date.now().toString(36)}:${Math.random().toString(36).slice(2)}`;
+
+const runtime = createTerminalPtyRuntime(viewSize);
 
 export const terminalOwner = new TerminalSessionOwner(runtime, createTerminalSessionId, () => undefined, disposeTerminalView);
 

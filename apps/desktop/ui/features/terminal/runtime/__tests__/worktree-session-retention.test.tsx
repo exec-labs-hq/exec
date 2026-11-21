@@ -103,3 +103,32 @@ it('the workspace tab limit keeps every open agent while pruning ordinary tabs',
   for (const entry of agents) expect(pruned.tabs).toContain(entry);
   expect(pruned.tabs).not.toContain(shells[0]);
 });
+
+it('a terminal shown in its own window is not held here, and is held again when it returns', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const { owner } = fixture();
+  ownerRef.current = owner;
+  const shell = tab('a', 'shell', { kind: 'shell' });
+  const stateWith = (entry: TerminalWorkspaceTab): WorkspaceTabsState => ({ tabs: [entry], activeId: entry.id });
+  const cache = { current: {} as Record<string, WorkspaceTabsState> };
+  function Retention({ state }: { state: WorkspaceTabsState }) {
+    useRetainedTerminalTabs({ activeThreadId: 'a', workspaceTabs: state, workspaceTabsByThreadRef: cache });
+    return null;
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Retention state={stateWith(shell)} />));
+    await owner.reveal('a', 'shell', '/repo', shell.launch);
+    expect(owner.snapshot('a', 'shell')?.refs).toBe(1);
+    await act(async () => root.render(<Retention state={stateWith({ ...shell, detachedWindow: 'tab-aaaaaaaaaaaa' })} />));
+    expect(owner.snapshot('a', 'shell')?.refs ?? 0).toBe(0);
+    await act(async () => root.render(<Retention state={stateWith(shell)} />));
+    expect(owner.snapshot('a', 'shell')?.refs).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    ownerRef.current = null;
+  }
+});

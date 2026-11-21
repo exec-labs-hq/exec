@@ -30,6 +30,8 @@ vi.mock('../../../../../features/projects/public.js', () => ({
   },
 }));
 vi.mock('../../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false,
   useDocumentWriteRuntime: () => ({
     documentAgent: { state: { run: null }, stop: vi.fn() },
     documentAgentRef: { current: { settleForThreads: ports.documentSettle } },

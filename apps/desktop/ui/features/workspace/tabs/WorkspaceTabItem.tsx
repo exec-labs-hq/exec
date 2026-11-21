@@ -2,7 +2,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { KeyboardEvent, MouseEvent } from 'react';
 
-import { EndGlyph, PinGlyph } from '../../../components/icons/index.js';
+import { DetachGlyph, EndGlyph, PinGlyph } from '../../../components/icons/index.js';
 
 export interface WorkspaceTabItemProps {
   title: string;
@@ -25,19 +25,21 @@ export interface WorkspaceTabItemProps {
   onKeyDown?: (event: KeyboardEvent) => void;
   onContextMenu?: (event: MouseEvent) => void;
   onClose: () => void;
+  /** Moves this tab into its own window. Omitted when the tab cannot be detached. */
+  onDetach?: () => void;
 }
 
 /** The workspace strip's one tab: underline selection and the shared Close tab control. Purely presentational. */
 export function WorkspaceTabItem({
   title, active, ariaLabel, icon, editing = false, hasErrors = false, dirty = false, agentOwned = false, pinned = false,
-  contextLabel = null, delegated = false, working = false, accessory = null, containerRef, buttonRef, onActivate, onKeyDown, onContextMenu, onClose,
+  contextLabel = null, delegated = false, working = false, accessory = null, containerRef, buttonRef, onActivate, onKeyDown, onContextMenu, onClose, onDetach,
 }: WorkspaceTabItemProps): React.JSX.Element {
   return (
     <div
       ref={containerRef}
       data-active={active ? 'true' : undefined}
       className={
-        'group/tab relative flex shrink-0 select-none items-stretch ' +
+        'group/tab relative mx-0.5 flex shrink-0 select-none items-stretch ' +
         (accessory ? 'max-w-[248px] ' : 'max-w-[204px] ') +
         (hasErrors ? 'text-destructive' : active ? 'text-foreground' : 'text-muted-foreground')
       }
@@ -77,6 +79,27 @@ export function WorkspaceTabItem({
       {!editing && (
         <span className="flex shrink-0 items-center gap-0.5 pr-1">
           {accessory}
+          {onDetach && (
+            <Tooltip content="Open in new window" hasHoverIndication={false}>
+              <button
+                type="button"
+                aria-label={`Detach ${title}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDetach();
+                }}
+                className={
+                  'flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground outline-none ' +
+                  'transition-[opacity,color,background] duration-(--duration-fast) ' +
+                  // Unlike Close, never shown just because the tab is active: hover or keyboard focus only.
+                  'opacity-0 group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 interactive-surface ' +
+                  'hover:text-foreground focus-visible:bg-accent focus-visible:opacity-100 focus-visible:outline-none'
+                }
+              >
+                <Icon icon={DetachGlyph} size="xsm" color="inherit" />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content="Close tab" hasHoverIndication={false}>
             <button
               type="button"

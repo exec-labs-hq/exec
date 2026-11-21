@@ -273,10 +273,10 @@ export function browserOpenDevTools(label: string): Promise<void> {
   return invokeFinite('browser_open_devtools', { label });
 }
 
-/** Move the tab's page, unchanged, into its own window. */
-export function browserDetach(label: string): Promise<void> {
+/** Move the tab's page into its own window; with no page on screen, `url` is what the window opens. */
+export function browserDetach(label: string, url?: string): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
-  return invokeFinite('browser_detach', { label });
+  return invokeFinite('browser_detach', { label, url: url ?? null });
 }
 
 /** Move a popped-out page back into its workspace pane and close its window. */
@@ -287,15 +287,15 @@ export function browserReattach(label: string): Promise<void> {
 
 /** Subscribe to a tab's page leaving for (`detached`) or returning from its own window. */
 export function onBrowserWindowChange(
-  handler: (label: string, detached: boolean) => void,
+  handler: (label: string, detached: boolean, page?: { url: string; title: string }) => void,
 ): Promise<UnlistenFn> {
   if (isBrowserPreview) return Promise.resolve(() => {});
   const subscribe = (event: string, detached: boolean): Promise<UnlistenFn> =>
-    listen<{ label?: unknown }>(event, ({ payload }) => {
-      if (typeof payload?.label === 'string' && payload.label !== '') handler(payload.label, detached);
+    listen<{ label?: unknown; url?: unknown; title?: unknown }>(event, ({ payload: p }) => {
+      if (typeof p?.label !== 'string' || !p.label) return;
+      const url = typeof p.url === 'string' && p.url ? p.url : undefined;
+      handler(p.label, detached, url ? { url, title: typeof p.title === 'string' && p.title ? p.title : url } : undefined);
     });
-  return Promise.all([
-    subscribe('browser://detached', true),
-    subscribe('browser://reattach', false),
-  ]).then((stops) => () => stops.forEach((stop) => stop()));
+  return Promise.all([subscribe('browser://detached', true), subscribe('browser://reattach', false)])
+    .then((stops) => () => stops.forEach((stop) => stop()));
 }

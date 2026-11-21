@@ -20,6 +20,7 @@ import { AddressSuggestions } from './AddressSuggestions.js';
 import type { BrowserProfilesController } from '../runtime/useBrowserProfiles.js';
 import { BrowserOptionsMenu } from './BrowserOptionsMenu.js';
 import { BrowserProfileBadge } from './BrowserProfileBadge.js';
+import { resolveAddress } from '../model/address.js';
 
 interface BrowserChromeProps {
   state: BrowserSurfaceState;
@@ -88,7 +89,7 @@ export function BrowserChrome({
 
   const go = (address: string): void => {
     suggestions.dismiss();
-    onNavigate(address);
+    onNavigate(resolveAddress(address));
     inputRef.current?.blur();
   };
 

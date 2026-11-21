@@ -117,10 +117,10 @@ function AttachedBrowserView({
   }, [surface.opened, tab.webviewLabel]);
 
   const moveBrowserToSeparateWindow = useCallback((): void => {
-    void browserDetach(tab.webviewLabel).catch((err) => {
+    void browserDetach(tab.webviewLabel, tab.url).catch((err) => {
       console.error('[browser] failed to move browser view to separate window:', err);
     });
-  }, [tab.webviewLabel]);
+  }, [tab.webviewLabel, tab.url]);
 
   const activeDimensions = VIEWPORT_PRESETS[viewportPreset];
   const isConstrained = activeDimensions.width !== null;

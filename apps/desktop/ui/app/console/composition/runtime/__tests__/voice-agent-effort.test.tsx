@@ -37,7 +37,7 @@ let loadModels!: (harnessId: string) => Promise<unknown>;
 
 function Harness({ taskId, scope = 's', repo = 'r1', taskModel = 'sonnet' }: { taskId: string | null; scope?: string | null; repo?: string | null; taskModel?: string | null }) {
   const voice = useConsoleVoiceDestination({
-    conversation: { composerOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: taskModel } } : undefined },
+    conversation: { voiceOwnerWindowKey: null, voiceOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: taskModel } } : undefined },
     project: { ensure: vi.fn(), startInThread: vi.fn(), submit: submits.project },
     root: {
       currentUser: { id: 'a' }, workspace: { repositories: [{ id: 'r1', name: 'vox' }], threads: [] }, routeState: { isLive: true },

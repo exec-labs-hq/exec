@@ -7,6 +7,8 @@ import { useConsoleDocumentRuntime } from '../useConsoleDocumentRuntime.js';
 const ports = vi.hoisted(() => ({ renameArtifact: vi.fn(), genericRename: vi.fn(), error: vi.fn() }));
 vi.mock('../../../../../features/projects/public.js', () => ({ useDestructiveWorkspaceActions: () => ({}) }));
 vi.mock('../../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false,
   useDocumentWriteRuntime: () => ({ documentAgent: { state: { run: null }, stop: vi.fn() },
     documentAgentRef: { current: { settleForThreads: vi.fn() } } }),
   useWorkspaceTabLifecycle: () => ({ renameWorkspaceTab: ports.genericRename, closeWorkspaceTab: vi.fn() }),

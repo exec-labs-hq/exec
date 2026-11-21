@@ -4,6 +4,10 @@ import {
   useEnsureHarnessSession,
   useSubmitHarnessText,
 } from '../../../../features/conversations/public.js';
+import {
+  resolveSessionTarget,
+  type SessionTargetRequest,
+} from '../../../../features/conversations/session-target-public.js';
 import type { TaskOpenOutcome } from '../../../../features/tasks/public.js';
 import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { useTaskHarnessSession } from '../../../../features/tasks/public.js';
@@ -54,6 +58,22 @@ export function useConsoleComposerRuntime({
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
   });
+  const ensureVoiceSession = useCallback(async (request: SessionTargetRequest) => {
+    const tab = conversation.voiceOwnerWindowKey ? conversation.voiceOwnerTab : null;
+    if (tab?.kind !== 'chat' || !tab.sessionId) return ensureHarnessSession(request);
+    const target = resolveSessionTarget(request, {
+      conversationId: tab.sessionId, harnessId: tab.harnessId, selectedModelId: tab.selectedModelId,
+    });
+    if (target.kind === 'create') {
+      return tab.threadId ? startBackgroundChat(tab.threadId, target.harnessId, target.modelId) : ensureHarnessSession(request);
+    }
+    const cached = root.harnessReadyByConversation.current[target.conversationId];
+    if (cached) {
+      if (request.modelId && cached.binding) cached.binding.modelId = request.modelId;
+      return cached;
+    }
+    return conversation.resumeManagedConversation(target.conversationId);
+  }, [conversation, ensureHarnessSession, root.harnessReadyByConversation, startBackgroundChat]);
   const { submitHarnessText } = useSubmitHarnessText({
     setConversationResumeStates: root.setConversationResumeStates,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
@@ -109,7 +129,7 @@ export function useConsoleComposerRuntime({
   const voice = useConsoleVoiceDestination({
     terminalDelivery,
     conversation,
-    project: { ensure: ensureHarnessSession, startInThread: startBackgroundChat, submit: submitHarnessText },
+    project: { ensure: ensureVoiceSession, startInThread: startBackgroundChat, submit: submitHarnessText },
     root,
     tasks: { ensure: taskHarness.ensureTaskHarnessSession, ensureVoice: taskHarness.ensureVoiceTaskSession, submit: taskHarness.submitTaskHarnessText,
       changeEngine: taskHarness.changeTaskEngine },
@@ -140,8 +160,8 @@ export function useConsoleComposerRuntime({
     accountId: root.currentUser?.id ?? null,
     callLive: isLiveVoiceState(root.voice.status.sessionState),
     admit: voice.admit,
-    composerOwnerTab: conversation.composerOwnerTab,
-    ensureHarnessSession,
+    composerOwnerTab: conversation.voiceOwnerTab,
+    ensureHarnessSession: ensureVoiceSession,
     teaching: lesson.teaching,
     onLesson: async (conversationId) => {
       await Promise.allSettled([onOpenConversation(conversationId), openExecConsole()]);

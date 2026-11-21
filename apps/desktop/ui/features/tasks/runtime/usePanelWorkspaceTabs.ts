@@ -1,4 +1,4 @@
-import { useCallback, useRef, type SetStateAction } from 'react';
+import { useCallback, useMemo, useRef, type SetStateAction } from 'react';
 
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { PanelResourceKind } from '../model/resource-panel-types.js';
@@ -12,7 +12,7 @@ export function usePanelWorkspaceTabs(controller: TaskResourcePanelController) {
   const latest = useRef(controller);
   latest.current = controller;
   const { entries, activeKey } = controller.state;
-  const tabs = entries.flatMap((entry) => (entry.tab ? [entry.tab] : []));
+  const tabs = useMemo(() => entries.flatMap((entry) => (entry.tab ? [entry.tab] : [])), [entries]);
   const ref = useRef<WorkspaceTabsState>({ tabs, activeId: '' });
   ref.current = { tabs, activeId: entries.find((entry) => entry.key === activeKey)?.tab?.id ?? '' };
 

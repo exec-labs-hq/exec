@@ -18,7 +18,15 @@ export interface PanelCanvasLifecycle {
   returnHere: (tabId: string) => void;
 }
 
+export interface PanelDetachLifecycle {
+  /** Moves this resource into its own window; the panel keeps a Return placeholder. */
+  start: (tabId: string) => void;
+  /** Asks the resource's window to settle and come back (or close, for a close request). */
+  returnTab: (key: string) => void;
+}
+
 export interface PanelLifecycle {
+  detach: PanelDetachLifecycle;
   artifact: PanelArtifactLifecycle;
   canvas: PanelCanvasLifecycle;
 }

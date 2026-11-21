@@ -6,15 +6,11 @@ import { closeTab, type WorkspaceTabsState } from '../../../entities/workspace-t
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceSplit } from '../tabs/model/selectWorkspaceLayout.js';
 import {
-  browserAgentTabs,
-  browserClose,
-  type AgentBrowserTab,
-  onAgentBrowserTabClosed,
-  onAgentBrowserTabOpened,
-  onAgentBrowserTabReleased,
-  onBrowserCloseRetry,
-  onBrowserWindowChange,
+  browserAgentTabs, browserClose, browserRelease, type AgentBrowserTab,
+  onAgentBrowserTabClosed, onAgentBrowserTabOpened, onAgentBrowserTabReleased,
+  onBrowserCloseRetry, onBrowserWindowChange,
 } from '../../../platform/tauri/browser.js';
+import { isTaskBrowserLabel } from './runtime/taskPageRetention.js';
 
 // Native limits active agent pages to 24. Retaining the same number of
 // release labels covers event reordering without retaining a label forever.
@@ -26,11 +22,7 @@ function requestNativeClose(label: string): void {
   });
 }
 
-
-type WorkspaceRailVisibility = {
-  sidebarOpen: boolean;
-  filesPanelOpen: boolean;
-};
+type WorkspaceRailVisibility = { sidebarOpen: boolean; filesPanelOpen: boolean };
 
 interface UseBrowserTabCommandsOptions {
   activeThreadId: string | null;
@@ -39,6 +31,7 @@ interface UseBrowserTabCommandsOptions {
   setWorkspaceSplit: Dispatch<SetStateAction<WorkspaceSplit | null>>;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
   workspaceTabsRef: { current: WorkspaceTabsState };
+  workspaceTabsByThreadRef?: { current: Record<string, WorkspaceTabsState> };
   /** The tab shown in the split pane now, if any. */
   shownSplitTabId?: string | null;
 }
@@ -61,18 +54,12 @@ interface UseBrowserTabCommandsOptions {
  * by id while the updater stays pure (Strict Mode may run it twice).
  */
 export function useBrowserTabCommands({
-  activeThreadId,
-  setRouteDirect,
-  setWorkspaceRailVisibility,
-  setWorkspaceSplit,
-  setWorkspaceTabs,
-  workspaceTabsRef,
-  shownSplitTabId = null,
-}: UseBrowserTabCommandsOptions): {
-  createBrowserTab: () => string;
-  openBrowserUrl: (url: string) => string;
-} {
+  activeThreadId, setRouteDirect, setWorkspaceRailVisibility, setWorkspaceSplit,
+  setWorkspaceTabs, workspaceTabsRef, workspaceTabsByThreadRef, shownSplitTabId = null,
+}: UseBrowserTabCommandsOptions): { createBrowserTab: () => string; openBrowserUrl: (url: string) => string } {
   const shownTabIdRef = useRef(shownSplitTabId);
+  const byThreadRef = useRef(workspaceTabsByThreadRef);
+  byThreadRef.current = workspaceTabsByThreadRef;
   const releasedBeforeOpenRef = useRef(new Set<string>());
   // Pages owned by Personal work. Native holds their owner; here they only need to be ignored.
   const quietLabelsRef = useRef(new Set<string>());
@@ -224,45 +211,37 @@ export function useBrowserTabCommands({
         return changed ? { ...current, tabs } : current;
       });
     };
-    // A tab keeps its place while its page is in its own window; returning only
-    // flips the flag, so the workspace comes back exactly as it was left.
-    const windowChanged = (label: string, detached: boolean): void => {
-      const owned = workspaceTabsStateRef.current.current.tabs.some(
-        (tab) => tab.kind === 'browser' && tab.webviewLabel === label,
+    // A tab keeps its place while its page is in its own window; returning flips
+    // the flag, updates the address, and releases any page that is off screen.
+    const windowChanged = (label: string, detached: boolean, page?: { url: string; title: string }): void => {
+      const patch = (tab: WorkspaceTabsState['tabs'][number]) => (
+        tab.kind === 'browser' && tab.webviewLabel === label ? { ...tab, detached, ...(page ?? {}) } : tab
       );
-      if (!owned) {
-        // No tab to return to: never strand a hidden page in the window.
-        if (!detached) requestNativeClose(label);
+      const active = workspaceTabsStateRef.current.current;
+      const owned = active.tabs.find((t): t is BrowserWorkspaceTab => t.kind === 'browser' && t.webviewLabel === label);
+      let bgOwned: BrowserWorkspaceTab | undefined;
+      for (const [id, state] of Object.entries(byThreadRef.current?.current ?? {})) {
+        const hit = state.tabs.find((t): t is BrowserWorkspaceTab => t.kind === 'browser' && t.webviewLabel === label);
+        if (hit) { bgOwned = hit; byThreadRef.current!.current[id] = { ...state, tabs: state.tabs.map(patch) }; }
+      }
+      if (!owned && !bgOwned) {
+        if (!detached && !isTaskBrowserLabel(label) && !quietLabelsRef.current.has(label)) requestNativeClose(label);
         return;
       }
-      setWorkspaceTabsRef.current((current) => ({
-        ...current,
-        tabs: current.tabs.map((tab) => (
-          tab.kind === 'browser' && tab.webviewLabel === label ? { ...tab, detached } : tab
-        )),
-      }));
-      if (!detached) setRouteDirectRef.current('live');
+      if (owned) setWorkspaceTabsRef.current((current) => ({ ...current, tabs: current.tabs.map(patch) }));
+      if (!detached) {
+        const onScreen = owned !== undefined && (owned.id === shownTabIdRef.current || owned.id === active.activeId);
+        if (!onScreen && !(owned ?? bgOwned)!.agentOwned) void browserRelease(label).catch(() => {});
+        if (owned) setRouteDirectRef.current('live');
+      }
     };
     void Promise.all([
-      onAgentBrowserTabOpened(opened),
-      onAgentBrowserTabClosed(closed),
-      onAgentBrowserTabReleased(released),
-      onBrowserCloseRetry(closeRetry),
-      onBrowserWindowChange(windowChanged),
+      onAgentBrowserTabOpened(opened), onAgentBrowserTabClosed(closed), onAgentBrowserTabReleased(released),
+      onBrowserCloseRetry(closeRetry), onBrowserWindowChange(windowChanged),
     ]).then(([openedStop, closedStop, releasedStop, retryStop, windowStop]) => {
-      if (!mounted) {
-        openedStop();
-        closedStop();
-        releasedStop();
-        retryStop();
-        windowStop();
-        return;
-      }
-      unlistenOpened = openedStop;
-      unlistenClosed = closedStop;
-      unlistenReleased = releasedStop;
-      unlistenRetry = retryStop;
-      unlistenWindow = windowStop;
+      if (!mounted) { openedStop(); closedStop(); releasedStop(); retryStop(); windowStop(); return; }
+      unlistenOpened = openedStop; unlistenClosed = closedStop; unlistenReleased = releasedStop;
+      unlistenRetry = retryStop; unlistenWindow = windowStop;
       // Listeners stay live through render updates. Replaying this bounded
       // authoritative snapshot after they register covers tabs that opened
       // before the initial subscription.

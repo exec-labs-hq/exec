@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "protocol_event_count": 14,
+  "protocol_event_count": 15,
   "events": [
     {
       "event": "exec://loops-changed",
@@ -69,6 +69,11 @@
     },
     {
       "event": "pty-data",
+      "delivery": "owner-stream",
+      "scope": "owner"
+    },
+    {
+      "event": "pty-sync",
       "delivery": "owner-stream",
       "scope": "owner"
     }

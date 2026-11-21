@@ -10,6 +10,20 @@ export const TASK_BROWSER_PAGE_CAP = 30;
 
 /** Oldest first. Holds labels only, never a URL or an owner. */
 const retained: string[] = [];
+const taskOwners = new Set<(label: string) => boolean>();
+
+/** Register a Task panel that holds browser tabs, so returning popouts are never closed as orphans. */
+export function registerTaskBrowserOwner(owns: (label: string) => boolean): () => void {
+  taskOwners.add(owns);
+  return () => { taskOwners.delete(owns); };
+}
+
+/** Whether `label` belongs to a Task panel or its retained page pool. */
+export function isTaskBrowserLabel(label: string): boolean {
+  if (retained.includes(label)) return true;
+  for (const owns of taskOwners) if (owns(label)) return true;
+  return false;
+}
 
 /**
  * Teardown fence. Every release takes the next generation and stamps its labels with it. A page

@@ -17,7 +17,8 @@
         "exec://orchestration-changed",
         "exec://orchestration-message",
         "pty-exit",
-        "pty-data"
+        "pty-data",
+        "pty-sync"
       ],
       "type": "string"
     },
@@ -256,6 +257,7 @@
         "pty_create_agent",
         "pty_create_agent_session",
         "pty_resize",
+        "pty_sync",
         "pty_write",
         "pty_write_agent_prompt",
         "studio_canvas_harness_close",
@@ -896,6 +898,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "3c7b8b72a7cb4e0ee1e9ef4fef0906badf9fb2ed8beae1375d04467c03fe6c22",
-  "x-protocol-version": 1014729586
+  "x-protocol-hash": "4876d73b491a45e494996a46404d96cd6e2df5d402cf37b304c9b2c92983251d",
+  "x-protocol-version": 1215747899
 }

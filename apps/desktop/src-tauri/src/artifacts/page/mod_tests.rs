@@ -76,3 +76,28 @@ fn storage_scope_survives_publication_and_versions_but_refuses_another_project()
     saved.worktree = std::env::current_dir().unwrap();
     assert!(pages.show_view(&label, Arc::new(saved)).is_err());
 }
+
+#[test]
+fn destroying_a_popout_window_frees_its_person_page_slots_without_touching_console_pages() {
+    let pages = ArtifactPages::default();
+    let (console_page, _) = pages
+        .reserve(session("art_console"), Viewer::Person)
+        .unwrap();
+    let mut popout_pages = Vec::new();
+    for i in 1..MAX_PERSON_PAGES {
+        let (label, _) = pages
+            .reserve(session(&format!("art_{i}")), Viewer::Person)
+            .unwrap();
+        popout_pages.push(label);
+    }
+    assert!(pages
+        .reserve(session("art_overflow"), Viewer::Person)
+        .is_err());
+
+    pages.forget_where(|label| popout_pages.iter().any(|popout| popout == label));
+
+    assert!(pages.page(&console_page).is_some());
+    assert!(pages
+        .reserve(session("art_reopened"), Viewer::Person)
+        .is_ok());
+}

@@ -21,6 +21,7 @@ fn reaped_leader_does_not_prove_its_process_group_stopped() {
         owner: SubscriberId::from_authorized_host_id("test".into()),
         user_id: "user".into(),
         thread_id: "thread".into(),
+        output: None,
     };
     let stopped = terminate_pty(&mut instance);
     let alive = unsafe { libc::kill(pid, 0) == 0 };

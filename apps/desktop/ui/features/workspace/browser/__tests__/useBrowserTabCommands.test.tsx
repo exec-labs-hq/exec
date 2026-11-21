@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../../platform/tauri/browser.js', () => ({
-  browserClose: mocks.browserClose,
+  browserClose: mocks.browserClose, browserRelease: vi.fn().mockResolvedValue(undefined),
   onAgentBrowserTabOpened: vi.fn((handler: (tab: { tabId: string; label: string; url: string; owner?: object }) => void) => {
     if (mocks.openedDuringRegistration) handler(mocks.openedDuringRegistration);
     const register = (): (() => void) => {

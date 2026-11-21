@@ -20,8 +20,8 @@ interface StandaloneWindowFrameProps {
 
 /**
  * Chrome shared by every surface Exec pops out of the workspace: a title bar
- * matching the console, a "Return to workspace" button, and a main region that
- * spans the console's three-column grid so the content fills the window.
+ * matching the console, a "Return to workspace" button, and a main region pinned to
+ * the viewport so the content fills the window.
  */
 export function StandaloneWindowFrame({
   title,
@@ -77,9 +77,10 @@ export function StandaloneWindowFrame({
         </div>
       </header>
 
-      {/* #root is the console's three-column grid; span every column so the
-          content fills the window. padding-top: 36px comes from console.css. */}
-      <main className="col-span-full flex h-full w-full min-h-0 flex-col overflow-hidden bg-background">
+      {/* #root is the console's three-column grid, whose columns add up to a width a narrow window
+          does not have. Pinning the main region to the viewport takes it out of that grid, so the
+          content always fills the window, at any size. console.css still clears the title bar. */}
+      <main className="fixed inset-0 flex flex-col overflow-hidden bg-background">
         {children}
       </main>
     </>

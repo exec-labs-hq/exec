@@ -69,6 +69,7 @@ fn reader_eof_terminates_a_child_that_closed_its_terminal_handles() {
         owner: SubscriberId::from_authorized_host_id("test-window".to_owned()),
         user_id: "test-user".into(),
         thread_id: "test-thread".into(),
+        output: None,
     };
 
     let started = Instant::now();

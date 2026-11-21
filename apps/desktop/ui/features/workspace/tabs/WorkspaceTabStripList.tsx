@@ -19,6 +19,8 @@ interface WorkspaceTabStripListProps {
   onKeyDown: (event: KeyboardEvent, index: number) => void;
   onOpenContextMenu: (tab: WorkspaceTab, event: MouseEvent) => void;
   onClose: (id: string) => void;
+  /** Returns undefined for tabs that cannot open in their own window. */
+  getDetach?: (tab: WorkspaceTab) => (() => void) | undefined;
   /** Per-tab chrome owned by another feature, such as the worker badge. */
   renderTabAccessory?: (tab: WorkspaceTab, active: boolean) => React.ReactNode;
 }
@@ -37,6 +39,7 @@ export function WorkspaceTabStripList({
   onKeyDown,
   onOpenContextMenu,
   onClose,
+  getDetach,
   renderTabAccessory,
 }: WorkspaceTabStripListProps): React.JSX.Element {
   return (
@@ -97,6 +100,7 @@ export function WorkspaceTabStripList({
             onKeyDown={(event) => onKeyDown(event, index)}
             onContextMenu={(event) => onOpenContextMenu(tab, event)}
             onClose={() => onClose(tab.id)}
+            onDetach={getDetach?.(tab)}
           />
         );
       })}

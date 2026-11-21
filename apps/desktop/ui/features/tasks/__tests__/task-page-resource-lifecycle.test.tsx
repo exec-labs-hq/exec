@@ -4,12 +4,13 @@ import { expect, test, vi } from 'vitest';
 import type { DraftCloseChoice } from '../../studio/runtime/workspace-discard.js';
 import type { PanelLifecycle } from '../model/resource-panel-lifecycle.js';
 import { guards, owner } from './task-page-resource-state.js';
-import { canvasResolver, canvasTab, click, dirtyEditTab, h, panel, props, readyWith, render, resize, resolverFor, tabs, textarea, toggleSidebar, useTaskPageHarness, Viewer } from './task-page-resource-fixture.js';
+import { browserTab, canvasResolver, canvasTab, click, dirtyEditTab, h, panel, props, readyWith, render, resize, resolverFor, tab, tabs, textarea, toggleSidebar, useTaskPageHarness, Viewer } from './task-page-resource-fixture.js';
 
 vi.mock('../../studio/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.studioMock()));
 vi.mock('../../../components/navigation-guard/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.navigationGuardMock()));
 vi.mock('../../artifacts/public.js', () => import('./task-page-resource-mocks.js').then((m) => m.artifactsMock()));
 vi.mock('../../../platform/tauri/artifacts.js', () => import('./task-page-resource-mocks.js').then((m) => m.tauriArtifactsMock()));
+vi.mock('../../../platform/tauri/browser.js', (importOriginal) => import('./task-page-resource-mocks.js').then((m) => m.tauriBrowserMock(importOriginal)));
 vi.mock('../components/LiveTaskChat.js', () => import('./task-page-resource-mocks.js').then((m) => m.liveTaskChatMock()));
 
 useTaskPageHarness();
@@ -129,4 +130,22 @@ test('a view-only draft Canvas closes cleanly with no Save / Keep / Discard ques
   expect(owner.closeTab).toHaveBeenCalledWith(CANVAS_ID);
   expect(owner.discardDraft).not.toHaveBeenCalled();
   expect(tabs()).toHaveLength(0);
+});
+
+test('an off-screen Task browser tab detaches from the strip, marks itself detached, and takes back its new address on return', async () => {
+  let activeTab: unknown;
+  await render(props({
+    resolver: { resolve: async ({ ref }) => readyWith(ref.kind === 'browser' ? browserTab : tab) },
+    renderViewer: (entry) => { activeTab = entry.tab; return <Viewer />; },
+  }));
+  await click('open-browser');
+  await click('open-1');
+  await click('Detach Docs');
+  expect(guards.browserDetach).toHaveBeenCalledWith('browser-b1', 'https://docs.test');
+  await act(async () => guards.browserWindowChange?.('browser-b1', true));
+  expect(h.host.querySelector('[aria-label="Detach Docs"]')).toBeNull();
+  await click('Docs');
+  expect(activeTab).toMatchObject({ kind: 'browser', detached: true, url: 'https://docs.test' });
+  await act(async () => guards.browserWindowChange?.('browser-b1', false, { url: 'https://returned.test', title: 'Returned' }));
+  expect(activeTab).toMatchObject({ kind: 'browser', detached: false, url: 'https://returned.test', title: 'Returned' });
 });

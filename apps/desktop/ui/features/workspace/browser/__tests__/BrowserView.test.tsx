@@ -76,7 +76,7 @@ test('moving to a separate window moves the page and keeps the tab', async () =>
     host.querySelector<HTMLButtonElement>('button[aria-label="Move to separate window"]')?.click();
   });
 
-  expect(mocks.browserDetach).toHaveBeenCalledWith('browser-1');
+  expect(mocks.browserDetach).toHaveBeenCalledWith('browser-1', 'https://example.com');
 });
 
 test('a detached tab keeps its pane with a way back, and never binds a webview here', async () => {

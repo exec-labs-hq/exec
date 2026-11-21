@@ -3,6 +3,7 @@ export { TerminalSessionOwner } from './TerminalSessionOwner.js';
 export { appendTerminalSlot, SHELL_LAUNCH } from './contracts.js';
 export type {
   SessionState,
+  TerminalAdoption,
   TerminalLaunch,
   TerminalRuntime,
   TerminalSessionSnapshot,
