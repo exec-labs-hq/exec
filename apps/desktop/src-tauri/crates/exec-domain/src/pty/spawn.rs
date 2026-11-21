@@ -59,6 +59,7 @@ pub fn spawn_pty(
     })?;
     let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
 
+    let (sender, receiver) = sync_channel::<Output>(OUTPUT_QUEUE_CHUNKS);
     {
         let mut ptys = ptys(manager)?;
         if ptys.contains_key(&id) {
@@ -80,6 +81,7 @@ pub fn spawn_pty(
                 owner: owner.clone(),
                 user_id,
                 thread_id: thread_id.clone(),
+                output: Some(sender.clone()),
             },
         );
     }
@@ -92,7 +94,6 @@ pub fn spawn_pty(
             }
         }
     }
-    let (sender, receiver) = sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
     let read_id = id.clone();
     let read_events = context.events();
     let read_clock = context.clock();
@@ -111,7 +112,7 @@ pub fn spawn_pty(
                             let text = String::from_utf8_lossy(&buf[..n]);
                             observer.on_output(&text, read_clock.now_millis());
                         }
-                        if sender.send(buf[..n].to_vec()).is_err() {
+                        if sender.send(Output::Data(buf[..n].to_vec())).is_err() {
                             break;
                         }
                     }
@@ -164,62 +165,15 @@ pub fn spawn_pty(
             }
         });
 
-    let emit_id = id.clone();
-    let event_name = format!("pty-data-{emit_id}");
     let emit_events = context.events();
-    let emit_owner = owner;
-    let emit_scope = if emit_owner.as_str() == "*" {
+    let emit_scope = if owner.as_str() == "*" {
         EventScope::Everyone
     } else {
-        EventScope::Owner(emit_owner.clone())
+        EventScope::Owner(owner)
     };
     let _ = std::thread::Builder::new()
-        .name(format!("pty-emitter-{emit_id}"))
-        .spawn(move || {
-            let mut pending = Vec::<u8>::with_capacity(MAX_EVENT_BYTES);
-            loop {
-                match receiver.recv_timeout(COALESCE_WINDOW) {
-                    Ok(chunk) => {
-                        pending.extend_from_slice(&chunk);
-                        while pending.len() >= MAX_EVENT_BYTES {
-                            let tail = pending.split_off(MAX_EVENT_BYTES);
-                            let encoded = STANDARD.encode(&pending);
-                            crate::event_sink::emit(
-                                emit_events.as_ref(),
-                                emit_scope.clone(),
-                                &event_name,
-                                encoded,
-                            );
-                            pending = tail;
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout) => {
-                        if !pending.is_empty() {
-                            let encoded = STANDARD.encode(&pending);
-                            crate::event_sink::emit(
-                                emit_events.as_ref(),
-                                emit_scope.clone(),
-                                &event_name,
-                                encoded,
-                            );
-                            pending.clear();
-                        }
-                    }
-                    Err(RecvTimeoutError::Disconnected) => {
-                        if !pending.is_empty() {
-                            let encoded = STANDARD.encode(&pending);
-                            crate::event_sink::emit(
-                                emit_events.as_ref(),
-                                emit_scope.clone(),
-                                &event_name,
-                                encoded,
-                            );
-                        }
-                        break;
-                    }
-                }
-            }
-        });
+        .name(format!("pty-emitter-{id}"))
+        .spawn(move || output::run_emitter(receiver, emit_events, emit_scope, &id));
 
     Ok(())
 }

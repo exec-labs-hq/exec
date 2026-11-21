@@ -1,7 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { OpenRefGlyph } from '../icons/index.js';
+import { DetachGlyph } from '../icons/index.js';
 
 interface DetachedWindowPaneProps {
   /** What lives in the other window: an address, a canvas name. */
@@ -14,7 +14,7 @@ export function DetachedWindowPane({ detail, onReturn }: DetachedWindowPaneProps
   return (
     <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background px-6 text-center">
       <span aria-hidden="true" className="text-icon-secondary">
-        <Icon icon={OpenRefGlyph} size="sm" color="inherit" />
+        <Icon icon={DetachGlyph} size="sm" color="inherit" />
       </span>
       <div className="flex max-w-[320px] flex-col gap-1">
         <p className="text-[12px] font-medium text-foreground">Open in a separate window</p>

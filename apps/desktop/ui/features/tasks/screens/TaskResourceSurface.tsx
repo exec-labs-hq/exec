@@ -1,6 +1,8 @@
 import type { ResourceCreateActions } from '../../../components/menu/ResourceCreateRows.js';
 import { useEffect, useState } from 'react';
 
+import { isGenericDetachable } from '../../workspace/public.js';
+
 import { TaskResourcePanel, type ResourceViewerContext } from '../components/TaskResourcePanel.js';
 import type { PanelCloseGuard, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import type { PersonalOverview } from '../model/personal-overview.js';
@@ -49,6 +51,15 @@ export function TaskResourceSurface({ controller, conversationId, mode, visible,
   return (
     <TaskResourcePanel controller={controller} mode={mode} inventory={inventoryPort ? inventory : undefined} message={message ?? creationError} createActions={createActions}
       overview={overview} onFocusWork={onFocusWork}
+      getDetach={(entry) => {
+        const tab = entry.tab;
+        if (!tab || entry.status !== 'ready') return undefined;
+        if (tab.kind === 'canvas') return tab.detached ? undefined : () => lifecycle.canvas.popOut(tab.id);
+        // An editable personal text saves through its own native path, which a tab window does not have.
+        if (tab.kind === 'edit' && tab.personalSha256 && !tab.readOnly) return undefined;
+        return isGenericDetachable(tab) ? () => lifecycle.detach.start(tab.id) : undefined;
+      }}
+      onReturnDetached={lifecycle.detach.returnTab}
       onOpenInventoryItem={(item) => controller.openResource({
         conversationId, workerId: item.claim?.workerId ?? null, generation: item.claim?.generation ?? null,
         reportRevision: item.claim?.reportRevision ?? null,

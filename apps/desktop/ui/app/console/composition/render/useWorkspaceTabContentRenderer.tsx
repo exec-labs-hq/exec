@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { WorkspaceTabContentAdapter } from '../../../../features/workspace/public.js';
+import { DetachedWindowPane } from '../../../../components/standalone-window/DetachedWindowPane.js';
 import { writeWorkspaceFile } from '../../../../platform/tauri/files/content.js';
 import { updateBrowserTabPage } from '../../../../entities/workspace-tab/model/browser-tabs.js';
 import { updateDiffTab } from '../../../../entities/workspace-tab/model/diff-tabs.js';
@@ -61,6 +62,10 @@ export function useWorkspaceTabContentRenderer({
   }), [workspaceCommands.openBrowserUrl, workspaceCommands.openWorkspaceFile, workspaceCommands.resolveWorkspaceFileLink]);
 
   return (tab: WorkspaceTab): React.JSX.Element => {
+    const detachedKey = tab.detachedWindow;
+    if (detachedKey) {
+      return <DetachedWindowPane detail={tab.title} onReturn={() => void document.returnDetachedTab(detachedKey)} />;
+    }
     const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
     return (
       <div className="h-full min-h-0" onPointerDownCapture={() => {

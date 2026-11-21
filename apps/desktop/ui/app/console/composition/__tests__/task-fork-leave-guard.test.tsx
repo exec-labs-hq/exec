@@ -14,7 +14,9 @@ vi.mock('../../../../features/tasks/public.js', () => ({
   createPersonalResourceInventory: () => ({}),
   createPersonalResourceResolver: () => ({}),
 }));
-vi.mock('../../../../features/workspace/public.js', () => ({ dismissWorkspaceTabViews: vi.fn(), releaseTaskBrowserAdmissions: vi.fn() }));
+vi.mock('../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false, dismissWorkspaceTabViews: vi.fn(), releaseTaskBrowserAdmissions: vi.fn() }));
 vi.mock('../../../../platform/tauri/personal-resources.js', () => ({ listPersonalResources: vi.fn(), openPersonalResource: vi.fn(), savePersonalResource: vi.fn() }));
 vi.mock('../../../../platform/tauri/browser-task.js', () => ({ browserTaskList: vi.fn(), browserTaskOpen: vi.fn() }));
 vi.mock('../render/taskResourceViewer.js', () => ({ renderTaskResourceViewer: vi.fn() }));

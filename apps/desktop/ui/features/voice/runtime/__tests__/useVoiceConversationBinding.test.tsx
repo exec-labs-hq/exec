@@ -56,19 +56,27 @@ test('a chat that belongs to another worktree than the one on screen is not name
   expect(voice.bind).toHaveBeenLastCalledWith(null);
 });
 
+test('a chat in its own window is named even when this window shows another worktree', async () => {
+  await render({ composerOwnerTab: { ...chat, threadId: 'other-worktree' } as WorkspaceTab, ownerInWindow: true });
+  expect(voice.bind).toHaveBeenLastCalledWith('chat-1');
+});
+
 test('nothing is bound while voice is off or the runtime is not healthy', async () => {
   await render({ voiceInputEnabled: false });
   await render({ coreState: 'starting' as never });
   expect(voice.bind).not.toHaveBeenCalled();
 });
 
-test('moving between screens during a call does not release the microphone', async () => {
-  await render({ callActive: true });
-  expect(voice.release).not.toHaveBeenCalled();
-  expect(voice.bind).toHaveBeenCalledWith('chat-1');
+test('moving between screens during a call neither releases nor rebinds until the call ends', async () => {
+  await render({ callActive: false });
+  voice.release.mockClear();
+  voice.bind.mockClear();
   await render({ callActive: true, composerOwnerTab: null });
   expect(voice.release).not.toHaveBeenCalled();
-  expect(voice.bind).toHaveBeenLastCalledWith(null);
+  expect(voice.bind).not.toHaveBeenCalled();
+  await render({ callActive: false, composerOwnerTab: null });
+  expect(voice.release).toHaveBeenCalledTimes(1);
+  expect(voice.bind).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 test('a chat that gets its session after the first message is then bound', async () => {

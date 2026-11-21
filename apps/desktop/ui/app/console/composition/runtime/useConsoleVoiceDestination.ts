@@ -62,9 +62,11 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     const owner = account.current; owner.active = true;
     return () => { owner.active = false; };
   }, [root.currentUser?.id]);
-  const owner = conversation.composerOwnerTab?.kind === 'chat' ? conversation.composerOwnerTab : null;
-  const projectOpen = root.routeState.isLive && workspace.activeThread !== null && workspace.activeRepository !== null
-    && root.taskRuntimeState.activeTaskConversationId === null;
+  const owner = conversation.voiceOwnerTab?.kind === 'chat' ? conversation.voiceOwnerTab : null;
+  // A chat in its own window keeps its project open for Voice even when this window shows something else.
+  const windowKey = conversation.voiceOwnerWindowKey;
+  const projectOpen = workspace.activeRepository !== null && (windowKey !== null
+    || (root.routeState.isLive && workspace.activeThread !== null && root.taskRuntimeState.activeTaskConversationId === null));
   const open = useMemo(() => projectOpen && workspace.activeRepository
     ? { repositoryId: workspace.activeRepository.id, repositoryName: workspace.activeRepository.name, hasChat: owner !== null }
     : null, [projectOpen, workspace.activeRepository?.id, workspace.activeRepository?.name, owner !== null]);
@@ -82,6 +84,16 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     callBotRef.current = { accountId, live: callLive, botId: latestBotId };
   }
   const state = useVoiceDestination(open, projects, accountId, callLive ? callBotRef.current.botId : latestBotId);
+  // Working in a chat's own window is an explicit choice of that chat: Voice starts there, with the
+  // chat's agent and model. Never mid-call, which must keep going where it was aimed.
+  const repositoryId = workspace.activeRepository?.id ?? null;
+  const repositoryName = workspace.activeRepository?.name ?? '';
+  const callLiveNow = useRef(callLive);
+  callLiveNow.current = callLive;
+  useEffect(() => {
+    if (windowKey && repositoryId && !callLiveNow.current) state.chooseDestination({ kind: 'project', repositoryId, repositoryName });
+    // Chosen once per focus of a window, not whenever the selection object changes.
+  }, [windowKey]);
   const { items } = useReadyHarnesses();
   const { items: terminalItems } = useTerminalAgentCatalog();
   const terminalInventory = useRef(terminalItems);

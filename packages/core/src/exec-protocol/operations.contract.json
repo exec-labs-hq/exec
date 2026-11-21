@@ -1827,6 +1827,12 @@
       "area": "pty"
     },
     {
+      "name": "pty_sync",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
       "name": "pty_write",
       "scope": "core",
       "lane": "stream",

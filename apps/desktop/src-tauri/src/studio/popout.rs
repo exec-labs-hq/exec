@@ -12,6 +12,7 @@
 //!      └── studio://popout-returned ◀── studio_popout_return
 //!                                           ▲
 //!        window ✕ / console tab ✕ ── studio://popout-close-requested
+//!        window focus ── studio://popout-focused ──▶ console
 //! ```
 
 #[path = "popout_window.rs"]
@@ -91,6 +92,8 @@ fn popout_page(payload: &str) -> Result<String, String> {
     }
     let query_key = if window::player_popout_title(payload)?.is_some() {
         "standalone_player"
+    } else if window::tab_popout_title(payload)?.is_some() {
+        "standalone_tab"
     } else {
         "standalone_canvas"
     };
@@ -135,13 +138,9 @@ pub async fn studio_popout_open(
     let (win_title, init_w, init_h, min_w, min_h) = if let Some(title) = player_title {
         (title, 720.0, 460.0, 480.0, 320.0)
     } else {
-        (
-            "Exec Canvas".to_owned(),
-            size.width,
-            size.height,
-            640.0,
-            480.0,
-        )
+        // Canvas and tab windows open at the size of the Exec window they leave.
+        let title = window::tab_popout_title(&payload)?.unwrap_or_else(|| "Exec Canvas".to_owned());
+        (title, size.width, size.height, 640.0, 480.0)
     };
     let plan = crate::qa::new_window_plan(crate::qa::isolated());
     let mut builder =
@@ -213,6 +212,20 @@ pub fn handle_close_requested(app: &AppHandle, window_label: &str) -> bool {
     true
 }
 
+/// A popout took focus: tell the console, so Voice can follow the window the person is in.
+pub fn note_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if !matches!(event, tauri::WindowEvent::Focused(true)) {
+        return;
+    }
+    if let Some(tab_id) = popout_tab_id(window.label()) {
+        let _ = window.app_handle().emit_to(
+            CONSOLE_LABEL,
+            "studio://popout-focused",
+            TabPayload { tab_id },
+        );
+    }
+}
+
 fn request_return(app: &AppHandle, window_label: &str) {
     note_request(window_label);
     let _ = app.emit_to(window_label, "studio://popout-close-requested", ());
@@ -220,6 +233,7 @@ fn request_return(app: &AppHandle, window_label: &str) {
 
 fn finish_return(app: &AppHandle, window_label: &str, tab_id: &str) -> Result<(), String> {
     forget_request(window_label);
+    crate::artifacts::page::commands::release_window_pages(app, window_label);
     let _ = app.emit_to(
         CONSOLE_LABEL,
         "studio://popout-returned",

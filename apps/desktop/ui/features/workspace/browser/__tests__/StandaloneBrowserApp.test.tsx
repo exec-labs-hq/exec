@@ -92,11 +92,13 @@ test('adopts the workspace tab webview instead of creating a new page', async ()
   expect(mocks.browserCreate).toHaveBeenCalledWith('browser-1', 'https://example.com', expect.any(Object));
 });
 
-test('the page spans every column of the console grid, not just the first', async () => {
+test('the page is pinned to the window, whatever width the console grid columns add up to', async () => {
   await act(async () => {
     root.render(<StandaloneBrowserApp webviewLabel="browser-1" initialUrl="https://example.com" />);
   });
 
-  // #root is `260px | 1fr | 300px`; without spanning, the page sits in 260px.
-  expect(host.querySelector('main')?.className.split(' ')).toContain('col-span-full');
+  // #root is `260px | 1fr | 300px`, wider than a narrow window; a fixed page ignores those tracks.
+  const classes = host.querySelector('main')?.className.split(' ');
+  expect(classes).toContain('fixed');
+  expect(classes).toContain('inset-0');
 });

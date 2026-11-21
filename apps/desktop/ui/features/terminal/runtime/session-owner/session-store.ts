@@ -7,6 +7,8 @@ import {
 } from './contracts.js';
 
 export interface ManagedTerminalSession extends TerminalSessionSnapshot {
+  /** Another window is taking this process over, so releasing the view must not end it. */
+  keepProcess: boolean;
   op: Promise<void>;
   onData: (data: Uint8Array) => void;
 }
@@ -101,6 +103,7 @@ export class TerminalSessionStore {
       lastFailure: null,
       outputBytes: 0,
       lastOutputAt: 0,
+      keepProcess: false,
       op: Promise.resolve(),
       onData: () => undefined,
     };

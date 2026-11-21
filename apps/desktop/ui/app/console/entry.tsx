@@ -6,6 +6,7 @@ import { NavigationGuardProvider } from './navigation/public.js';
 
 import { ExecConsoleApp } from './composition/ConsoleApp.js';
 import { ConsoleAuthRoot } from './providers/ConsoleAuthRoot.js';
+import { parseTabWindowPayload } from '../../features/workspace/tab-window-payload-public.js';
 import { parsePlayerPopoutPayload, parsePopoutPayload } from '../../features/studio/popout-public.js';
 
 const StandaloneCanvasApp = lazyWithRetry(async () => ({
@@ -14,6 +15,10 @@ const StandaloneCanvasApp = lazyWithRetry(async () => ({
 
 const StandalonePlayerApp = lazyWithRetry(async () => ({
   default: (await import('../../features/studio/timeline/player-popout-public.js')).PlayerPopoutWindow,
+}));
+
+const StandaloneTabApp = lazyWithRetry(async () => ({
+  default: (await import('../../features/workspace/standalone-tab-public.js')).StandaloneTabApp,
 }));
 
 const StandaloneBrowserApp = lazyWithRetry(async () => ({
@@ -34,6 +39,17 @@ export function ConsoleEntry(): React.JSX.Element {
       <ThemeProvider>
         <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading player" />}>
           <StandalonePlayerApp payload={standalonePlayer} />
+        </LazySurfaceBoundary>
+      </ThemeProvider>
+    );
+  }
+
+  const standaloneTab = parseTabWindowPayload(searchParams.get('standalone_tab'));
+  if (standaloneTab) {
+    return (
+      <ThemeProvider>
+        <LazySurfaceBoundary fallback={<PaneLoadingFallback label="Loading tab" />}>
+          <StandaloneTabApp stashKey={standaloneTab.key} />
         </LazySurfaceBoundary>
       </ThemeProvider>
     );

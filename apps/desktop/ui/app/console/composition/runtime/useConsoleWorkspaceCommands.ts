@@ -75,6 +75,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     setWorkspaceSplit: workspace.setWorkspaceSplit,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
+    workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
     shownSplitTabId: workspace.workspaceSplit?.tabId ?? null,
   });
   useComputerTabCommands({

@@ -17,6 +17,7 @@ interface UseRetainedTerminalTabsOptions {
 /**
  * Keeps open terminal tabs alive while their views are unmounted.
  *
+ * A tab shown in its own window is not held here: that window owns the process meanwhile.
  * Open agent tabs own their process until explicitly closed or archived. A delegated worker is the
  * exception: its run supervises the process, so closing its tab only detaches the view.
  * Ordinary shells keep the existing bounded background retention policy.
@@ -32,7 +33,7 @@ export function useRetainedTerminalTabs({
     const seen = new Set<string>();
 
     for (const tab of workspaceTabs.tabs) {
-      if (tab.kind !== 'terminal' || tab.pausedByArchive) continue;
+      if (tab.kind !== 'terminal' || tab.pausedByArchive || tab.detachedWindow) continue;
       const key = `${tab.threadId}:${tab.slotId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -49,7 +50,7 @@ export function useRetainedTerminalTabs({
     for (const [threadId, threadTabs] of Object.entries(workspaceTabsByThreadRef.current)) {
       if (threadId === activeThreadId) continue;
       for (const tab of threadTabs.tabs) {
-        if (tab.kind !== 'terminal' || tab.pausedByArchive) continue;
+        if (tab.kind !== 'terminal' || tab.pausedByArchive || tab.detachedWindow) continue;
         const key = `${tab.threadId}:${tab.slotId}`;
         if (seen.has(key)) continue;
         seen.add(key);

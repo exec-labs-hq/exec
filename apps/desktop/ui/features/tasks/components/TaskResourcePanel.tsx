@@ -26,6 +26,10 @@ export interface TaskResourcePanelProps {
   message?: string | null;
   createActions?: ResourceCreateActions;
   onOpenInventoryItem?: (item: PanelInventoryItem) => void;
+  /** Returns undefined for entries that cannot open in their own window. */
+  getDetach?: (entry: PanelEntry) => (() => void) | undefined;
+  /** Brings a detached resource home; used instead of closing it while its window is open. */
+  onReturnDetached?: (key: string) => void;
 }
 
 /** Escape hides the panel only when nothing inside it (menu, dialog, editor, field) consumes it. */
@@ -36,10 +40,12 @@ function escapeHides(event: React.KeyboardEvent): boolean {
 }
 
 /** Owner-scoped viewer pane: one tab row and the active viewer, like the Projects workspace. Never a dialog or overlay. */
-export function TaskResourcePanel({ controller, mode, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, createActions, message }: TaskResourcePanelProps): React.JSX.Element {
+export function TaskResourcePanel({ controller, mode, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, createActions, message, getDetach, onReturnDetached }: TaskResourcePanelProps): React.JSX.Element {
   const { state } = controller;
   const active = state.entries.find((entry) => entry.key === state.activeKey) ?? null;
   const close = async (key: string) => {
+    const detached = state.entries.find((entry) => entry.key === key)?.tab?.detachedWindow;
+    if (detached && onReturnDetached) { onReturnDetached(detached); return; }
     await controller.closeResource(key);
   };
 
@@ -50,7 +56,7 @@ export function TaskResourcePanel({ controller, mode, renderViewer, inventory, o
       {!active && <TaskOverview overview={overview} inventory={inventory} mode={mode} onFocusWork={(id) => { onFocusWork?.(id); if (mode === 'replace') controller.hide(); }}
         createActions={createActions} onOpenInventoryItem={onOpenInventoryItem} onHide={controller.hide} />}
       {active && <ResourceTabStrip entries={state.entries} activeKey={state.activeKey} mode={mode} onSelect={controller.select}
-        createActions={createActions} onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace') controller.hide(); }} />}
+        createActions={createActions} getDetach={getDetach} onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace') controller.hide(); }} />}
       {state.notice === 'limit' && <p role="status" className="px-3 py-2 type-caption text-muted-foreground">{PANEL_COPY.limit}</p>}
       {message && <p role="alert" className="px-3 py-2 type-caption text-danger">{message}</p>}
       {controller.closeFailure && <p role="alert" className="px-3 py-2 type-caption text-danger">{PANEL_COPY.closeFailed}</p>}

@@ -201,6 +201,7 @@ export const CORE_OPERATION_MANIFEST = [
   { name: 'pty_create_agent', area: 'pty', lane: 'stream' },
   { name: 'pty_create_agent_session', area: 'pty', lane: 'stream' },
   { name: 'pty_resize', area: 'pty', lane: 'stream' },
+  { name: 'pty_sync', area: 'pty', lane: 'stream' },
   { name: 'pty_write', area: 'pty', lane: 'stream' },
   { name: 'pty_write_agent_prompt', area: 'pty', lane: 'stream' },
   { name: 'read_dir', area: 'filesystem', lane: 'unary' },

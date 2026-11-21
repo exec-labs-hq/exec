@@ -11,6 +11,8 @@ interface UseVoiceConversationBindingOptions {
   /** True while the person is talking or Exec is answering. Rebinding must not cut that off. */
   callActive: boolean;
   composerOwnerTab: WorkspaceTab | null;
+  /** The chat is shown in its own window, whose worktree need not be the one on screen here. */
+  ownerInWindow?: boolean;
   conversationRetry: number;
   coreState: ServiceHealthPayload['state'] | undefined;
   refresh: () => Promise<ServiceHealthPayload[]>;
@@ -21,42 +23,49 @@ interface UseVoiceConversationBindingOptions {
 /**
  * Keeps Voice bound for as long as it is enabled and the runtime is healthy.
  *
- * The chat on screen, when it is an eligible project chat, is named so a call is recorded against it
- * and dictation types into it. On any other screen (Home, a Task, a new chat) Voice is bound to no
+ * The chat on screen (or in the tab window being worked in), when it is an eligible project chat, is
+ * named so a call is recorded against it and dictation types into it. On any other screen (Home, a Task, a new chat) Voice is bound to no
  * chat, so the hotkey works everywhere and each spoken request goes where its destination says.
  */
 export function useVoiceConversationBinding({
   activeThread,
   callActive,
   composerOwnerTab,
+  ownerInWindow = false,
   conversationRetry,
   coreState,
   refresh,
   setConversationSyncFailed,
   voiceInputEnabled,
 }: UseVoiceConversationBindingOptions): void {
-  // Read at the moment of rebinding, not a reason to rebind.
-  const callActiveRef = useRef(callActive);
-  callActiveRef.current = callActive;
+  // What was last bound, by every input that picks the destination. A call starting or ending is not
+  // one of them, so a rebind postponed by a call happens once and nothing else is disturbed.
+  const bound = useRef<string | null>(null);
   useEffect(() => {
-    if (!voiceInputEnabled) return;
-    if (coreState !== 'healthy') return;
+    if (!voiceInputEnabled || coreState !== 'healthy') {
+      bound.current = null; // The runtime may come back without its binding.
+      return;
+    }
+    if (callActive) return;
     const chat = composerOwnerTab?.kind === 'chat' ? composerOwnerTab : null;
     // Only a chat that belongs to the open worktree is named. Anything else binds to no chat rather
     // than to a chat whose worktree is not the one on screen.
     const named = chat !== null && maySynchronizeConversation(coreState, Boolean(chat.sessionId), Boolean(activeThread))
-      && (chat.threadId === null || chat.threadId === activeThread?.id)
+      && (ownerInWindow || chat.threadId === null || chat.threadId === activeThread?.id)
       ? chat
       : null;
+    const key = [activeThread?.id, composerOwnerTab?.id, named?.sessionId, ownerInWindow, conversationRetry].join('|');
+    if (bound.current === key) return;
     let cancelled = false;
     void (async () => {
       try {
-        // Releasing drops a held or locked microphone. Do that when moving between chats, never in
-        // the middle of a call, which would hang up on the person while Exec is still answering.
-        if (!callActiveRef.current) await releaseVoiceInput();
+        await releaseVoiceInput();
         if (cancelled) return;
         await bindVoiceConversation(named?.sessionId ?? null);
-        if (!cancelled) setConversationSyncFailed(false);
+        if (!cancelled) {
+          bound.current = key;
+          setConversationSyncFailed(false);
+        }
       } catch {
         // A rejection after healthy health can mean the runtime died between
         // renders. Refresh once before choosing global recovery or scoped retry.
@@ -67,6 +76,6 @@ export function useVoiceConversationBinding({
       }
     })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
-    conversationRetry, coreState, refresh, voiceInputEnabled]);
+  }, [activeThread?.id, callActive, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
+    ownerInWindow, conversationRetry, coreState, refresh, voiceInputEnabled]);
 }

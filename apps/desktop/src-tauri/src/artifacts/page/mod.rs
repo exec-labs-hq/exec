@@ -172,6 +172,14 @@ impl ArtifactPages {
         self.pages().remove(label);
     }
 
+    pub(crate) fn forget_where(&self, mut should_forget: impl FnMut(&str) -> bool) {
+        for label in self.labels(Viewer::Person) {
+            if should_forget(&label) {
+                self.forget(&label);
+            }
+        }
+    }
+
     pub(crate) fn labels(&self, viewer: Viewer) -> Vec<String> {
         self.pages()
             .iter()

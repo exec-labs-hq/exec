@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 437,
-  "core_command_count": 256,
+  "command_count": 438,
+  "core_command_count": 257,
   "shell_command_count": 181,
   "commands": [
     {
@@ -1824,6 +1824,12 @@
     },
     {
       "name": "pty_resize",
+      "scope": "core",
+      "lane": "stream",
+      "area": "pty"
+    },
+    {
+      "name": "pty_sync",
       "scope": "core",
       "lane": "stream",
       "area": "pty"

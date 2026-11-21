@@ -17,6 +17,7 @@ test('Save sends the admitted digest, advances its proof, and preserves edits ty
     visible: true, closeResource: () => undefined, openLinked: () => undefined,
     patchTab: (_key, apply) => { const next = apply(current); if (next.kind !== 'edit') throw new Error('Wrong kind.'); current = next; },
     lifecycle: {
+      detach: { start: () => undefined, returnTab: () => undefined },
       artifact: { rename: async () => undefined, saveDraft: async () => 'saved', duplicate: async () => undefined, selectVersion: () => undefined, restoreVersion: async () => undefined },
       canvas: { activate: () => undefined, close: () => undefined, isFocused: () => true, popOut: () => undefined, returnHere: () => undefined },
     },

@@ -39,6 +39,7 @@ fn terminal_tool_grant_rejects_reaped_vendor_while_native_owner_is_retained() {
             owner: SubscriberId::from_authorized_host_id("test".into()),
             user_id: "u".into(),
             thread_id: "t".into(),
+            output: None,
         },
     );
     manager.ptys.lock().unwrap()["terminal"]
@@ -132,6 +133,7 @@ fn terminal_authority_checks_do_not_wait_for_an_unrelated_terminal_close() {
             owner: SubscriberId::from_authorized_host_id("test".into()),
             user_id: "u".into(),
             thread_id: "t".into(),
+            output: None,
         },
     );
     manager.ptys.lock().unwrap()["terminal"]

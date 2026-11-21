@@ -1,6 +1,6 @@
 import { terminalFailureReason } from './failure.js';
 import type { ManagedTerminalSession, TerminalSessionStore } from './session-store.js';
-import type { TerminalRuntime } from './contracts.js';
+import type { TerminalAdoption, TerminalRuntime } from './contracts.js';
 
 /** Serializes desired terminal state with native start and close operations. */
 export class TerminalSessionReconciler {
@@ -10,6 +10,7 @@ export class TerminalSessionReconciler {
     private readonly mintWireId: () => string,
     private readonly reportFault: (error: unknown) => void,
     private readonly isThreadSuspended: (threadId: string) => boolean,
+    private readonly takeAdoption: (threadId: string, slotId: string) => TerminalAdoption | undefined,
   ) {}
 
   reconcile(session: ManagedTerminalSession): Promise<void> {
@@ -52,9 +53,9 @@ export class TerminalSessionReconciler {
 
   private async start(session: ManagedTerminalSession): Promise<void> {
     const generation = ++session.generation;
-    const wireId = (session.launch.kind === 'worker' && session.launch.ptyId)
-      ? session.launch.ptyId
-      : this.mintWireId();
+    const adopted = this.takeAdoption(session.threadId, session.slotId);
+    const wireId = adopted?.wireId
+      ?? ((session.launch.kind === 'worker' && session.launch.ptyId) ? session.launch.ptyId : this.mintWireId());
     session.wireId = wireId;
     session.lastFailure = null;
     session.outputBytes = 0;
@@ -68,6 +69,7 @@ export class TerminalSessionReconciler {
         launch: session.launch,
         generation,
         wireId,
+        attach: adopted ? { offset: adopted.offset } : null,
         onData: (data) => {
           if (!this.isCurrent(session, generation, wireId)) return this.store.noteStaleCallback();
           this.store.recordOutput(session, data.length, Date.now());
@@ -107,7 +109,8 @@ export class TerminalSessionReconciler {
    * request to run or suspends the thread, still ends the process.
    */
   private outlivesItsView(session: ManagedTerminalSession): boolean {
-    return session.launch.kind === 'worker' && session.startRequested && !this.isThreadSuspended(session.threadId);
+    if (this.isThreadSuspended(session.threadId)) return false;
+    return session.keepProcess || (session.launch.kind === 'worker' && session.startRequested);
   }
 
   private async close(session: ManagedTerminalSession, how: 'terminate' | 'detach'): Promise<void> {
@@ -121,6 +124,7 @@ export class TerminalSessionReconciler {
       }
     }
     session.wireId = null;
+    session.keepProcess = false;
     this.store.transition(session, 'closed');
   }
 

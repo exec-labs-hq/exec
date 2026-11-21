@@ -155,3 +155,37 @@ test('the click that focuses the address bar keeps the whole address selected', 
   // Once focused, clicks place the caret normally.
   expect(mouseUp().defaultPrevented).toBe(false);
 });
+
+test('a word typed in the address bar is searched for, an address is opened as typed', async () => {
+  const onNavigate = vi.fn();
+  await act(async () => {
+    root.render(
+      <BrowserChrome
+        state={{ url: '', title: '', loading: false, canGoBack: false, canGoForward: false }}
+        onNavigate={onNavigate}
+        onBack={vi.fn()}
+        onForward={vi.fn()}
+        onReload={vi.fn()}
+        inspectorActive={false}
+        onToggleInspector={vi.fn()}
+        onOpenDevTools={vi.fn()}
+        onOpenSettings={vi.fn()}
+        viewportPreset="responsive"
+        onSelectViewportPreset={vi.fn()}
+        profiles={profileController()}
+      />,
+    );
+  });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
+  const type = async (text: string): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { input.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  };
+  await type('hi');
+  expect(onNavigate).toHaveBeenLastCalledWith('https://www.google.com/search?q=hi');
+  await type('example.com');
+  expect(onNavigate).toHaveBeenLastCalledWith('example.com');
+});

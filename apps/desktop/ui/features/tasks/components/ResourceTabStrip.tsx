@@ -10,6 +10,7 @@ import { PopoverMenu, PopoverMenuRow } from '../../../components/menu/PopoverMen
 import {
   ArtifactsGlyph, BrowserGlyph, CanvasGlyph, ChevronDownGlyph, ChevronLeftGlyph, DocumentGlyph, FileGlyph, XGlyph,
 } from '../../../components/icons/index.js';
+import { browserDetach } from '../../../platform/tauri/browser.js';
 import { RESOURCE_KIND_LABEL, resourceTabLabel } from '../model/resource-panel-copy.js';
 import { isDirtyTab } from '../model/resource-panel-dirty.js';
 import type { PanelEntry } from '../model/resource-panel-types.js';
@@ -20,12 +21,14 @@ const KIND_ICON = { file: FileGlyph, document: DocumentGlyph, artifact: Artifact
  * The viewer's one compact top row, styled like the workspace tab strip: a Back to chat control when the
  * viewer replaces the chat, one tab per resource, All for tabs that scroll out of view, and a viewer close.
  */
-export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect, onClose, onHide, createActions }: {
+export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect, onClose, onHide, getDetach, createActions }: {
   entries: readonly PanelEntry[];
   activeKey: string | null;
   mode: 'docked' | 'replace';
   onSelect: (key: string) => void;
   onClose: (key: string) => void;
+  /** Opens a resource in its own window; undefined when it cannot. */
+  getDetach?: (entry: PanelEntry) => (() => void) | undefined;
   createActions?: ResourceCreateActions;
   /** Leaves the viewer for the sidebar. Never closes a resource. */
   onHide: () => void;
@@ -81,6 +84,7 @@ export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect
             onActivate={() => onSelect(entry.key)}
             onKeyDown={(event) => moveFocus(event, index)}
             onClose={() => onClose(entry.key)}
+            onDetach={getDetach?.(entry) ?? browserDetachFor(entry)}
           />
         ))}
       </WorkspaceTabListFrame>
@@ -107,4 +111,11 @@ export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect
       {mode === 'docked' && <IconAction label="Close viewer" icon={XGlyph} onClick={onHide} />}
     </WorkspaceTabStripFrame>
   );
+}
+
+/** A browser page leaves through its native window; every other kind comes from the panel's lifecycle. */
+function browserDetachFor(entry: PanelEntry): (() => void) | undefined {
+  const tab = entry.tab;
+  if (!tab || entry.status !== 'ready' || tab.kind !== 'browser' || tab.detached) return undefined;
+  return () => { void browserDetach(tab.webviewLabel, tab.url).catch(() => {}); };
 }

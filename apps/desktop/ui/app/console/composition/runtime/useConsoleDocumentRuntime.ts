@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useDestructiveWorkspaceActions } from '../../../../features/projects/public.js';
 import {
   useDocumentWriteRuntime,
+  useTabDetachHost,
   useWorkspaceTabLifecycle,
 } from '../../../../features/workspace/public.js';
 import { closeTerminalThread, suspendTerminalThread } from '../../../../features/terminal/public.js';
@@ -97,8 +98,19 @@ export function useConsoleDocumentRuntime({
     workspaceTabs: workspace.workspaceTabs,
     workspaceTabsRef: workspace.workspaceTabsRef,
   });
+  const { detachTab: detachWorkspaceTab, returnTab: returnDetachedTab } = useTabDetachHost({
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceTabsRef: workspace.workspaceTabsRef,
+    workspaceTabsByThreadRef: workspace.workspaceTabsByThreadRef,
+    updateThreadTabs: workspace.stageWorkspaceTabsForThread,
+    tabs: workspace.workspaceTabs.tabs,
+    worktreePath: workspace.activeThread?.worktreePath ?? null,
+    onError: shell.setRepositoryFlowError,
+  });
   const closeWorkspaceTab = useCallback((id: string): void => {
     const tab = workspace.workspaceTabsRef.current.tabs.find((item) => item.id === id);
+    // A tab in its own window closes by coming home first; the window settles its content.
+    if (tab?.detachedWindow) { void returnDetachedTab(tab.detachedWindow); return; }
     if (tab?.kind === 'artifact' && tab.draft) {
       // Unsaved drafts persist only when the person explicitly chooses Save or Keep as draft.
       const closeDraft = async (): Promise<void> => {
@@ -149,7 +161,7 @@ export function useConsoleDocumentRuntime({
         await performClose();
       });
     });
-  }, [canvasAgentRef, conversation.isCanvasFocused, conversation.releaseCanvasPin, shell.setRepositoryFlowFailure,
+  }, [returnDetachedTab, canvasAgentRef, conversation.isCanvasFocused, conversation.releaseCanvasPin, shell.setRepositoryFlowFailure,
     tabLifecycle.closeWorkspaceTab, workspace.reconcileCanvasTabClose, workspace.workspaceTabsRef,
     workspace.activeThreadIdRef,
     workspaceCommands.closeArtifactDraft, workspaceCommands.closeCanvasTab, workspaceCommands.closeCanvasDraft, workspaceCommands.returnCanvasTab,
@@ -186,6 +198,8 @@ export function useConsoleDocumentRuntime({
     ...tabLifecycle,
     closeWorkspaceTab,
     popOutWorkspaceTab,
+    detachWorkspaceTab,
+    returnDetachedTab,
     renameWorkspaceTab,
     unsavedWorkspaceChanges,
   };

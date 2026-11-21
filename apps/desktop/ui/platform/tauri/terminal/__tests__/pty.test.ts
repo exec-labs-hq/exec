@@ -25,9 +25,11 @@ test('browser preview retains inert PTY commands and listener teardowns', async 
   await pty.ptyWrite('pty_1', 'echo hello');
   await pty.ptyWriteAgentPrompt('pty_2', 'handover_ticket');
   await pty.ptyResize('pty_1', 100, 30);
+  expect(await pty.ptySync('pty_1', 'n')).toEqual({ start: 0, end: 0, replay: '' });
   await pty.ptyClose('pty_1');
   await pty.ptyCloseThread('thread_1');
 
+  expect(await pty.onPtySync('pty_1', vi.fn())).toBeTypeOf('function');
   expect(await pty.onPtyData('pty_1', vi.fn())).toBeTypeOf('function');
   expect(await pty.onPtyExit('pty_1', vi.fn())).toBeTypeOf('function');
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
@@ -56,8 +58,21 @@ test('native PTY commands preserve opaque values, wire keys, and listener teardo
   await pty.ptyWrite('pty_1', 'echo hello');
   await pty.ptyWriteAgentPrompt('pty_2', 'handover_ticket');
   await pty.ptyResize('pty_1', 100, 30);
+  await pty.ptySync('pty_1', 'nonce-1');
   await pty.ptyClose('pty_1');
   await pty.ptyCloseThread('thread_1');
+  const syncHandler = vi.fn();
+  let syncListener: ((event: { payload: { nonce: string; offset: number } }) => void) | undefined;
+  mocks.listen.mockImplementation((event, listener) => {
+    if (event === 'pty-sync-pty_1') syncListener = listener as typeof syncListener;
+    if (event === 'pty-data-pty_1') dataListener = listener as typeof dataListener;
+    if (event === 'pty-exit-pty_1') exitListener = listener as typeof exitListener;
+    return Promise.resolve(unlisten);
+  });
+  await expect(pty.onPtySync('pty_1', syncHandler)).resolves.toBe(unlisten);
+  syncListener!({ payload: { nonce: 'nonce-1', offset: 9 } });
+  expect(syncHandler).toHaveBeenCalledWith({ nonce: 'nonce-1', offset: 9 });
+  mocks.listen.mockClear();
   await expect(pty.onPtyData('pty_1', dataHandler)).resolves.toBe(unlisten);
   await expect(pty.onPtyExit('pty_1', exitHandler)).resolves.toBe(unlisten);
 
@@ -87,6 +102,7 @@ test('native PTY commands preserve opaque values, wire keys, and listener teardo
     ['pty_write', { id: 'pty_1', data: 'echo hello' }],
     ['pty_write_agent_prompt', { id: 'pty_2', ticket_id: 'handover_ticket' }],
     ['pty_resize', { id: 'pty_1', cols: 100, rows: 30 }],
+    ['pty_sync', { id: 'pty_1', nonce: 'nonce-1' }],
     ['pty_close', { id: 'pty_1' }],
     ['pty_close_thread', { thread_id: 'thread_1' }],
   ]);

@@ -217,10 +217,27 @@ pub(crate) fn release_person_pages(app: &AppHandle) {
     let Some(state) = app.try_state::<Arc<ArtifactState>>() else {
         return;
     };
-    for label in state.pages.labels(Viewer::Person) {
-        if let Some(webview) = app.get_webview(&label) {
+    state.pages.forget_where(|label| {
+        if let Some(webview) = app.get_webview(label) {
             webview::close(&webview);
         }
-        state.pages.forget(&label);
-    }
+        true
+    });
+}
+
+/// Close every person page `window_label` hosts, and forget any page whose webview is already gone.
+pub(crate) fn release_window_pages(app: &AppHandle, window_label: &str) {
+    let Some(state) = app.try_state::<Arc<ArtifactState>>() else {
+        return;
+    };
+    state
+        .pages
+        .forget_where(|label| match app.get_webview(label) {
+            Some(webview) if webview.window().label() == window_label => {
+                webview::close(&webview);
+                true
+            }
+            Some(_) => false,
+            None => true,
+        });
 }

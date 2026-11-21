@@ -10,6 +10,8 @@ export const guards = {
   leave: null as null | (() => Promise<LeaveDecision>),
   popOut: vi.fn<(tabId: string) => void>(),
   returnTab: vi.fn<(tabId: string) => void>(),
+  browserDetach: vi.fn<(label: string, url?: string) => Promise<void>>(async () => undefined),
+  browserWindowChange: null as null | ((label: string, detached: boolean, page?: { url: string; title: string }) => void),
 };
 export const owner = {
   settleAll: vi.fn<() => Promise<boolean>>(async () => true),

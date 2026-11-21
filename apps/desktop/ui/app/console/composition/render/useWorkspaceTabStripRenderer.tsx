@@ -1,4 +1,5 @@
 import {
+  isGenericDetachable,
   WorkspaceTabStrip,
 } from '../../../../features/workspace/public.js';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../../../../features/orchestration/public.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import { usePendingCanvasTitles } from '../../../../features/studio/public.js';
+import { browserDetach } from '../../../../platform/tauri/browser.js';
 import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
@@ -131,6 +133,15 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onRename={document.renameWorkspaceTab}
       onTogglePin={(id) => workspace.setWorkspaceTabs((current) => toggleTabPinned(current, id))}
       onSplit={workspaceCommands.moveWorkspaceTabToSplit}
+      getDetach={(tab) => {
+        if (tab.kind === 'canvas') return tab.detached ? undefined : () => document.popOutWorkspaceTab(tab.id);
+        // A document an agent is writing stays here, so its output lands in the one visible copy.
+        if (isGenericDetachable(tab) && tab.id !== document.documentAgent.state.run?.tabId) return () => { void document.detachWorkspaceTab(tab.id); };
+        if (tab.kind === 'browser' && !tab.detached) {
+          return () => { void browserDetach(tab.webviewLabel, tab.url).catch(() => {}); };
+        }
+        return undefined;
+      }}
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
       renderTrailingAccessory={() =>
