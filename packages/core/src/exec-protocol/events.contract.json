@@ -71,6 +71,11 @@
       "event": "pty-data",
       "delivery": "owner-stream",
       "scope": "owner"
+    },
+    {
+      "event": "pty-sync",
+      "delivery": "owner-stream",
+      "scope": "owner"
     }
   ]
 }

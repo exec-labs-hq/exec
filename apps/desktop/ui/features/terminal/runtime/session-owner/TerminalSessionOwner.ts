@@ -1,5 +1,6 @@
 import {
   SHELL_LAUNCH,
+  type TerminalAdoption,
   type TerminalLaunch,
   type TerminalRuntime,
   type TerminalSessionSnapshot,
@@ -7,11 +8,15 @@ import {
 import { TerminalSessionReconciler } from './session-reconciler.js';
 import { TerminalSessionStore } from './session-store.js';
 
+const adoptionKey = (threadId: string, slotId: string): string => `${threadId}\u0000${slotId}`;
+
 /** One serialized terminal-session owner per renderer. */
 export class TerminalSessionOwner {
   private readonly store: TerminalSessionStore;
   private readonly reconciler: TerminalSessionReconciler;
   private readonly suspendedThreads = new Map<string, number>();
+  /** Running processes whose next start for a slot attaches instead of creating. */
+  private readonly adoptions = new Map<string, TerminalAdoption>();
 
   constructor(
     runtime: TerminalRuntime,
@@ -21,7 +26,7 @@ export class TerminalSessionOwner {
   ) {
     this.store = new TerminalSessionStore(reportFault, onSessionDropped);
     this.reconciler = new TerminalSessionReconciler(this.store, runtime, mintWireId, reportFault,
-      (threadId) => this.suspendedThreads.has(threadId));
+      (threadId) => this.suspendedThreads.has(threadId), (threadId, slotId) => this.takeAdoption(threadId, slotId));
   }
 
   get staleCallbackCount(): number {
@@ -62,6 +67,24 @@ export class TerminalSessionOwner {
     return this.reconciler.reconcile(session);
   }
 
+  /** The next start of this slot joins the running process rather than creating one. */
+  adopt(threadId: string, slotId: string, adoption: TerminalAdoption): void {
+    this.adoptions.set(adoptionKey(threadId, slotId), adoption);
+  }
+
+  /** Releasing this slot's last view leaves its process running, for a window that takes it over. */
+  keepProcessOnRelease(threadId: string, slotId: string): void {
+    const session = this.store.get(threadId, slotId);
+    if (session) session.keepProcess = true;
+  }
+
+  private takeAdoption(threadId: string, slotId: string): TerminalAdoption | undefined {
+    const key = adoptionKey(threadId, slotId);
+    const adoption = this.adoptions.get(key);
+    this.adoptions.delete(key);
+    return adoption;
+  }
+
   restart(threadId: string, slotId: string): Promise<void> {
     if (this.suspendedThreads.has(threadId)) return Promise.resolve();
     const session = this.store.get(threadId, slotId);
@@ -91,6 +114,9 @@ export class TerminalSessionOwner {
   }
 
   async closeThread(threadId: string): Promise<void> {
+    for (const key of this.adoptions.keys()) {
+      if (key.startsWith(`${threadId}\u0000`)) this.adoptions.delete(key);
+    }
     const slots = this.store.threadSessions(threadId);
     if (slots.length === 0) return;
     for (const session of slots) {

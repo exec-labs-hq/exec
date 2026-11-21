@@ -11,6 +11,8 @@ pub(in crate::pty) struct PtyInstance {
     pub(in crate::pty) owner: SubscriberId,
     pub(in crate::pty) user_id: String,
     pub(in crate::pty) thread_id: String,
+    /// Where this terminal's output is ordered; `None` only for instances built by tests.
+    pub(in crate::pty) output: Option<SyncSender<Output>>,
 }
 
 /// App-owned PTY instances.

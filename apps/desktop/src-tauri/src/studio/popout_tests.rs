@@ -39,6 +39,20 @@ fn popout_page_carries_the_payload_and_bounds_it() {
 }
 
 #[test]
+fn tab_popout_payload_routes_to_standalone_tab() {
+    let page = popout_page(r#"{"view":"tab","key":"tab-ab12","title":"notes.md"}"#).unwrap();
+    assert!(page.starts_with("console.html?standalone_tab="));
+    assert_eq!(
+        window::tab_popout_title(r#"{"view":"tab","title":" notes.md "}"#).unwrap(),
+        Some("notes.md".to_owned())
+    );
+    assert_eq!(
+        window::tab_popout_title(r#"{"projectId":"p1"}"#).unwrap(),
+        None
+    );
+}
+
+#[test]
 fn a_second_close_is_forced_only_after_the_first_went_unanswered() {
     let label = "canvas-popout-test_unresponsive";
     assert!(!unresponsive(label));

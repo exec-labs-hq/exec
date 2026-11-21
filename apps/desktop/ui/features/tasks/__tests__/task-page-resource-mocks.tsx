@@ -21,10 +21,18 @@ export const artifactsMock = () => ({
   useArtifactDraftCommands: () => ({ closeArtifactDraft: async () => 'closed', saveArtifactDraft: async () => 'saved', duplicateArtifactTab: async () => undefined }),
 });
 export const tauriArtifactsMock = () => ({ artifactProjectRename: vi.fn(), artifactProjectRestore: vi.fn() });
+export const tauriBrowserMock = async (importOriginal: () => Promise<Record<string, unknown>>) => ({
+  ...(await importOriginal()),
+  browserDetach: guards.browserDetach,
+  onBrowserWindowChange: vi.fn((handler: (label: string, detached: boolean, page?: { url: string; title: string }) => void) => {
+    guards.browserWindowChange = handler;
+    return Promise.resolve(() => { if (guards.browserWindowChange === handler) guards.browserWindowChange = null; });
+  }),
+});
 
 type Claim = { workerId: string; generation: number; reportRevision: number };
 export const openRequest = (
-  conversationId: string, resourceId: string, title: string, claim: Claim | null = null, kind: 'document' | 'canvas' = 'document',
+  conversationId: string, resourceId: string, title: string, claim: Claim | null = null, kind: 'document' | 'canvas' | 'browser' = 'document',
 ): PersonalResourceOpenRequest => ({
   conversationId, workerId: claim?.workerId ?? null, generation: claim?.generation ?? null, reportRevision: claim?.reportRevision ?? null,
   resource: { resourceId, kind, title, version: '1', state: 'saved' },
@@ -58,6 +66,7 @@ export function FakeLiveTaskChat(props: LiveTaskChatProps): ReactNode {
     button('open-2', openRequest(id, 'doc-2', 'Plan')),
     button('open-1-worker-b', openRequest(id, 'doc-1', 'Report', workerB)),
     button('open-canvas', openRequest(id, 'canvas-1', 'Layout', null, 'canvas')),
+    button('open-browser', openRequest(id, 'browser:b1', 'Docs', null, 'browser')),
     button('open-foreign', openRequest('other-chat', 'doc-9', 'Foreign')),
     createElement('button', { onClick: () => props.onResultsObserved?.([observedDraft]) }, 'observe-draft'),
     createElement('button', { onClick: () => props.onResultsObserved?.([observed]) }, 'observe'),

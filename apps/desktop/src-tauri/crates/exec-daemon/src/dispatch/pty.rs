@@ -26,6 +26,7 @@ pub(crate) fn supports(name: &str) -> bool {
             | "pty_create_agent"
             | "pty_create_agent_session"
             | "pty_resize"
+            | "pty_sync"
             | "pty_write"
             | "pty_write_agent_prompt"
     )
@@ -117,6 +118,15 @@ pub(crate) fn dispatch_stream(
             lifecycle::resize(owner, args.id, args.cols, args.rows, &services.ptys)?;
             to_json(&())
         }
+        "pty_sync" => {
+            let args: SyncArgs = decode(payload)?;
+            to_json(&lifecycle::sync(
+                owner,
+                args.id,
+                args.nonce,
+                &services.ptys,
+            )?)
+        }
         "pty_close" => {
             let args: TerminalArgs = decode(payload)?;
             lifecycle::close(services.events.as_ref(), owner, args.id, &services.ptys)?;
@@ -199,6 +209,13 @@ struct ResizeArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct SyncArgs {
+    id: String,
+    nonce: String,
+}
+
+#[derive(Deserialize)]
 struct TerminalArgs {
     id: String,
 }
@@ -222,6 +239,7 @@ mod tests {
             "pty_create_agent",
             "pty_create_agent_session",
             "pty_resize",
+            "pty_sync",
             "pty_write",
             "pty_write_agent_prompt",
         ];

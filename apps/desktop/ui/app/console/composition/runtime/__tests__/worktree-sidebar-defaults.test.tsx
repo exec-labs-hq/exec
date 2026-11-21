@@ -5,6 +5,8 @@ import { useConsoleWorkspaceRuntime } from '../useConsoleWorkspaceRuntime.js';
 
 const ports = vi.hoisted(() => ({ open: vi.fn(), rails: vi.fn(), split: vi.fn() }));
 vi.mock('../../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false,
   selectActiveWorkspace: () => ({ activeRepository: null, activeThread: null }),
   useWorkspaceTabsRuntime: () => ({ openThreadWorkspace: ports.open }),
   useWorkspaceLayout: () => ({ setWorkspaceRailVisibility: ports.rails, setWorkspaceSplit: ports.split }),

@@ -30,6 +30,75 @@ pub fn resize(
     }
 }
 
+/// How long a sync waits for the terminal's emitter to answer.
+const SYNC_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Where a terminal's stream stands, and the recent output behind that point.
+///
+/// `start..end` are absolute stream offsets of `replay`. A `pty-sync` event carrying `nonce` and
+/// `end` is emitted in the stream at exactly that point, so a window that was already listening
+/// knows which of the events it received are inside `replay` and which come after it.
+#[derive(Debug, Serialize)]
+pub struct PtySync {
+    pub start: u64,
+    pub end: u64,
+    /// Base64 of the replay bytes.
+    pub replay: String,
+}
+
+pub fn sync(
+    subscriber: SubscriberId,
+    id: String,
+    nonce: String,
+    manager: &PtyManager,
+) -> Result<PtySync, ServiceError> {
+    if nonce.is_empty() || nonce.len() > output::MAX_SYNC_NONCE_BYTES {
+        return Err(pty_error(
+            "invalid_request",
+            "The request could not be read.",
+            false,
+        ));
+    }
+    let output = {
+        let ptys = ptys(manager)?;
+        let instance = ptys.get(&id).ok_or_else(|| {
+            pty_error(
+                "terminal_not_found",
+                "This terminal is no longer running.",
+                true,
+            )
+        })?;
+        ensure_owner(instance, &subscriber)?;
+        instance.output.clone().ok_or_else(|| {
+            pty_error(
+                "terminal_unavailable",
+                "This terminal cannot be joined.",
+                false,
+            )
+        })?
+    };
+    let (reply, window) = sync_channel(1);
+    output.send(Output::Sync { nonce, reply }).map_err(|_| {
+        pty_error(
+            "terminal_not_found",
+            "This terminal is no longer running.",
+            true,
+        )
+    })?;
+    let window = window.recv_timeout(SYNC_TIMEOUT).map_err(|_| {
+        pty_error(
+            "terminal_sync_timeout",
+            "The terminal did not respond. Try again.",
+            true,
+        )
+    })?;
+    Ok(PtySync {
+        start: window.start,
+        end: window.end,
+        replay: STANDARD.encode(window.bytes),
+    })
+}
+
 pub fn close(
     events: &dyn EventSink,
     subscriber: SubscriberId,

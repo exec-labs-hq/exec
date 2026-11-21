@@ -27,6 +27,12 @@ export function appendTerminalSlot(slots: readonly TerminalSlot[], id: string, c
   return [...slots, { id, title: (slots.at(-1)?.title ?? 0) + 1, cwd }];
 }
 
+/** A running process another window is handing over, and how much of its output the giver's screen holds. */
+export interface TerminalAdoption {
+  readonly wireId: string;
+  readonly offset: number | null;
+}
+
 export interface TerminalStartCall {
   threadId: string;
   slotId: string;
@@ -34,6 +40,11 @@ export interface TerminalStartCall {
   launch: TerminalLaunch;
   wireId: string;
   generation: number;
+  /**
+   * The process already runs, on this id; start joins it instead of creating one. `offset` is how
+   * far into its output the screen this view starts from already reaches, or null when it starts blank.
+   */
+  attach: { offset: number | null } | null;
   onData: (data: Uint8Array) => void;
   onExit: () => void;
 }

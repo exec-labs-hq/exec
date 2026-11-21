@@ -1,7 +1,7 @@
 import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, vi } from 'vitest';
-import type { CanvasWorkspaceTab, EditWorkspaceTab, MarkdownWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import type { BrowserWorkspaceTab, CanvasWorkspaceTab, EditWorkspaceTab, MarkdownWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { PanelResolveResult, PanelResourceResolverPort } from '../model/resource-panel-ports.js';
 import type { PanelStoragePort } from '../model/resource-panel-storage.js';
 import { TaskPage, type TaskPageProps, type TaskPanelPresentation } from '../screens/TaskPage.js';
@@ -11,11 +11,12 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 export const tab: MarkdownWorkspaceTab = { id: 'viewer', kind: 'markdown', title: 'Report', path: null, threadId: 't', content: 'x', savedContent: 'x', metadata: null };
 export const canvasTab: CanvasWorkspaceTab = { id: 'personal:canvas:canvas-1', kind: 'canvas', title: 'Layout', projectId: 'canvas-1', slug: 's', threadId: 't', draft: true, pageId: null };
+export const browserTab: BrowserWorkspaceTab = { id: 'browser:b1', kind: 'browser', title: 'Docs', webviewLabel: 'browser-b1', url: 'https://docs.test' };
 export const dirtyEditTab: EditWorkspaceTab = {
   id: 'viewer', kind: 'edit', title: 'Report', path: 'personal:doc:doc-1', content: 'x', savedContent: 'y', language: 'markdown',
   dirty: true, readOnly: false, metadata: null, error: null, hasErrors: false,
 };
-export const readyWith = (ready: MarkdownWorkspaceTab | CanvasWorkspaceTab | EditWorkspaceTab): PanelResolveResult => ({ status: 'ready', tab: ready });
+export const readyWith = (ready: MarkdownWorkspaceTab | CanvasWorkspaceTab | EditWorkspaceTab | BrowserWorkspaceTab): PanelResolveResult => ({ status: 'ready', tab: ready });
 export const resolverFor = (result: PanelResolveResult): PanelResourceResolverPort => ({ resolve: async () => result });
 export const ready = resolverFor(readyWith(tab));
 export const canvasResolver = resolverFor(readyWith(canvasTab));

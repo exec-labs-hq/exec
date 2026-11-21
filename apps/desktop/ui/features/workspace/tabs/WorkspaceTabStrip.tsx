@@ -28,6 +28,8 @@ export interface WorkspaceTabStripProps {
   onRename: (id: string, title: string) => void;
   onTogglePin: (id: string) => void;
   onSplit: (id: string, side: 'left' | 'right') => void;
+  /** Opens the tab in its own window; undefined when the tab kind cannot detach. */
+  getDetach?: (tab: WorkspaceTab) => (() => void) | undefined;
   /** The document an agent is currently writing, if any. */
   agentOwnedTabId?: string | null;
   /** Tabs whose agent is working, rendered as a living underline. */
@@ -68,6 +70,7 @@ export function WorkspaceTabStrip({
   onRename,
   onTogglePin,
   onSplit,
+  getDetach,
   agentOwnedTabId = null,
   workingTabIds = EMPTY_WORKING_TAB_IDS,
   allowNewChat = true,
@@ -177,6 +180,7 @@ export function WorkspaceTabStrip({
         onKeyDown={onTabKeyDown}
         onOpenContextMenu={openContextMenu}
         onClose={closeWorkspaceTab}
+        getDetach={getDetach}
         renderTabAccessory={renderTabAccessory}
       />
       {renderTrailingAccessory?.()}

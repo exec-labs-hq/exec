@@ -12,6 +12,7 @@
 //!      └── studio://popout-returned ◀── studio_popout_return
 //!                                           ▲
 //!        window ✕ / console tab ✕ ── studio://popout-close-requested
+//!        window focus ── studio://popout-focused ──▶ console
 //! ```
 
 #[path = "popout_window.rs"]
@@ -89,9 +90,13 @@ fn popout_page(payload: &str) -> Result<String, String> {
     if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
         return Err("That canvas cannot be opened in a window.".into());
     }
+    let query_key = if window::tab_popout_title(payload)?.is_some() {
+        "standalone_tab"
+    } else {
+        "standalone_canvas"
+    };
     let mut page = tauri::Url::parse("http://localhost/console.html").map_err(|e| e.to_string())?;
-    page.query_pairs_mut()
-        .append_pair("standalone_canvas", payload);
+    page.query_pairs_mut().append_pair(query_key, payload);
     Ok(format!("console.html?{}", page.query().unwrap_or_default()))
 }
 
@@ -127,10 +132,12 @@ pub async fn studio_popout_open(
         .inner_size()
         .map_err(|e| e.to_string())?
         .to_logical::<f64>(scale);
+    // Canvas and tab windows open at the size of the Exec window they leave.
+    let win_title = window::tab_popout_title(&payload)?.unwrap_or_else(|| "Exec Canvas".to_owned());
     let plan = crate::qa::new_window_plan(crate::qa::isolated());
     let mut builder =
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(popout_page(&payload)?.into()))
-            .title("Exec Canvas")
+            .title(win_title)
             .inner_size(size.width, size.height)
             .min_inner_size(640.0, 480.0)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -197,6 +204,20 @@ pub fn handle_close_requested(app: &AppHandle, window_label: &str) -> bool {
     true
 }
 
+/// A popout took focus: tell the console, so Voice can follow the window the person is in.
+pub fn note_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if !matches!(event, tauri::WindowEvent::Focused(true)) {
+        return;
+    }
+    if let Some(tab_id) = popout_tab_id(window.label()) {
+        let _ = window.app_handle().emit_to(
+            CONSOLE_LABEL,
+            "studio://popout-focused",
+            TabPayload { tab_id },
+        );
+    }
+}
+
 fn request_return(app: &AppHandle, window_label: &str) {
     note_request(window_label);
     let _ = app.emit_to(window_label, "studio://popout-close-requested", ());
@@ -204,6 +225,7 @@ fn request_return(app: &AppHandle, window_label: &str) {
 
 fn finish_return(app: &AppHandle, window_label: &str, tab_id: &str) -> Result<(), String> {
     forget_request(window_label);
+    crate::artifacts::page::commands::release_window_pages(app, window_label);
     let _ = app.emit_to(
         CONSOLE_LABEL,
         "studio://popout-returned",

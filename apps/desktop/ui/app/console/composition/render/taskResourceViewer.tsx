@@ -1,3 +1,4 @@
+import { DetachedWindowPane } from '../../../../components/standalone-window/DetachedWindowPane.js';
 import { WorkspaceResourceContentAdapter, isWorkspaceResourceTab } from '../../../../features/workspace/public.js';
 import type { PanelEntry, TaskViewerContext } from '../../../../features/tasks/public.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
@@ -25,6 +26,8 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
     if (!tab || !isWorkspaceResourceTab(tab) || !['edit', 'artifact', 'canvas', 'browser'].includes(tab.kind)) {
       return <p role="alert" className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
     }
+    const detachedKey = tab.detachedWindow;
+    if (detachedKey) return <DetachedWindowPane detail={tab.title} onReturn={() => context.lifecycle.detach.returnTab(detachedKey)} />;
     const patch: Patch = (apply) => context.patchTab(entry.key, apply);
     const merge = (fields: Record<string, unknown>) => patch((current) => ({ ...current, ...fields }) as WorkspaceTab);
     const { artifact, canvas } = context.lifecycle;

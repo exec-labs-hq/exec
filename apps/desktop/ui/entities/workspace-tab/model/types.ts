@@ -7,6 +7,8 @@ interface WorkspaceTabBase<Kind extends string> {
   title: string;
   /** A person-pinned tab stays first in its tab group for this workspace session. */
   pinned?: boolean;
+  /** Key of the window holding this tab's content; the pane shows a return prompt meanwhile. Never persisted. */
+  detachedWindow?: string;
   /** Original unpinned position, used only while a tab is pinned. */
   unpinnedIndex?: number;
   /**

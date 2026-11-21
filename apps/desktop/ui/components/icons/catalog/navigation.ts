@@ -23,6 +23,7 @@ import {
   PanelLeft,
   PanelRight,
   Pencil,
+  PictureInPicture2,
   Pin,
   Search,
   Settings,
@@ -61,6 +62,8 @@ export const ForgetGlyph: IconType = Trash2;
 export const CopyGlyph: IconType = Copy;
 export const ForkGlyph: IconType = GitFork;
 export const OpenRefGlyph: IconType = ExternalLink;
+/** Moves a tab into its own window: a window floating over a window, unlike the external link of OpenRefGlyph. */
+export const DetachGlyph: IconType = PictureInPicture2;
 export const PriorityUrgentGlyph: IconType = CircleAlert;
 export const SearchRowGlyph: IconType = Search;
 export const WorkspacesRowGlyph: IconType = Clock;

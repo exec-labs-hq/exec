@@ -6,7 +6,7 @@
  * is read-only and says so, because the bytes on screen are about to be
  * replaced by whatever the agent leaves on disk.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   LazySurfaceBoundary,
   lazyWithRetry,
@@ -14,11 +14,17 @@ import {
 } from '../../../../components/LazySurface.js';
 import type { MarkdownWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { BLOCK_LANE_WIDTH, PROSE_WIDTH, type CanvasApi } from '../canvas/public.js';
-import { MarkdownPreview } from './MarkdownPreview.js';
+import { MarkdownPreview, type PreviewApi } from './MarkdownPreview.js';
+import { MarkdownOutline } from './components/MarkdownOutline.js';
+import { MarkdownWideLayoutContext } from './wideLayout.js';
+import type { CanvasStructure } from '../canvas/public.js';
 import { EmptyMarkdownDocument } from './components/EmptyMarkdownDocument.js';
 import type { MarkdownSourceCanvasProps } from './components/MarkdownSourceCanvas.js';
 import { DocumentToolbar, type DocumentMode } from '../toolbar/public.js';
 import type { DocumentAgentResult } from '../agent/model/contracts.js';
+
+/** The reading column plus the outline beside it, in a window wide enough for both. */
+const WIDE_LAYOUT_WIDTH = PROSE_WIDTH + 48 + 224;
 
 const LazyMarkdownSourceCanvas = lazyWithRetry<MarkdownSourceCanvasProps>(() =>
   import('./components/MarkdownSourceCanvas.js').then((m) => ({
@@ -59,6 +65,10 @@ export function MarkdownDocumentView({
   const pendingTitleRef = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const wide = useContext(MarkdownWideLayoutContext);
+  const previewRef = useRef<PreviewApi | null>(null);
+  const [structure, setStructure] = useState<CanvasStructure | null>(null);
+  const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const focusWriting = useCallback((): void => canvasRef.current?.focusEnd(), []);
   const agentOwnedRef = useRef(agentOwned);
   agentOwnedRef.current = agentOwned;
@@ -148,15 +158,30 @@ export function MarkdownDocumentView({
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-8" style={{ paddingBottom: bottomInset }}>
         {mode === 'preview' ? (
-          <div className="mx-auto flex min-h-full w-full flex-col pt-4" style={{ maxWidth: PROSE_WIDTH }}>
-            {tab.content.trim().length > 0 ? (
-              <MarkdownPreview
-                content={tab.content}
-                onOpenLink={onOpenLink}
-                onChange={agentOwned ? undefined : onChange}
-              />
-            ) : (
-              <EmptyMarkdownDocument onEdit={() => setMode('developer')} />
+          <div className="mx-auto flex min-h-full w-full justify-center gap-12 pt-4" style={{ maxWidth: wide ? WIDE_LAYOUT_WIDTH : PROSE_WIDTH }}>
+            <div className="flex min-h-full w-full min-w-0 flex-col" style={{ maxWidth: PROSE_WIDTH }}>
+              {tab.content.trim().length > 0 ? (
+                <MarkdownPreview
+                  content={tab.content}
+                  apiRef={previewRef}
+                  onStructureChange={wide ? setStructure : undefined}
+                  onActiveHeadingChange={wide ? setActiveHeading : undefined}
+                  onOpenLink={onOpenLink}
+                  onChange={agentOwned ? undefined : onChange}
+                />
+              ) : (
+                <EmptyMarkdownDocument onEdit={() => setMode('developer')} />
+              )}
+            </div>
+            {wide && structure && (
+              // Beside the column, not over it: hidden where there is no room for both.
+              <aside className="sticky top-4 hidden max-h-[calc(100vh-7rem)] w-56 shrink-0 self-start overflow-y-auto min-[1000px]:block">
+                <MarkdownOutline
+                  headings={structure.headings}
+                  activeAddress={activeHeading}
+                  onSelect={(address) => previewRef.current?.scrollToHeading(address)}
+                />
+              </aside>
             )}
           </div>
         ) : (

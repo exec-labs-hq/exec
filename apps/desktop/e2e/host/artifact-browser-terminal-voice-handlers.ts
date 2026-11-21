@@ -118,6 +118,10 @@ export function registerArtifactBrowserTerminalAndVoiceHandlers(host: Playwright
   host.registerHandler('pty_write_agent_prompt', async (args) => {
     await host.emit(`pty-data-${String(args.id ?? 'pty-1')}`, Buffer.from('Handover prompt applied.\r\n', 'utf8').toString('base64'));
   });
+  host.registerHandler('pty_sync', async (args) => {
+    await host.emit(`pty-sync-${String(args.id ?? 'pty-1')}`, { nonce: String(args.nonce ?? ''), offset: 0 });
+    return { start: 0, end: 0, replay: '' };
+  });
   for (const cmd of ['pty_resize', 'pty_close', 'pty_close_thread']) host.registerHandler(cmd, async () => undefined);
 
   const terminalCatalog: { revision: number; items: Array<Record<string, any>> } = {

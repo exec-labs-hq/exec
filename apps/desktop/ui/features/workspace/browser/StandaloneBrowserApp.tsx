@@ -26,7 +26,8 @@ export function StandaloneBrowserApp({
     id: `standalone-${webviewLabel}`,
     kind: 'browser',
     title: initialUrl || 'about:blank',
-    url: initialUrl || 'about:blank',
+    // Empty when the tab has no page yet, so the window opens on the start page.
+    url: initialUrl,
     webviewLabel,
   }));
 

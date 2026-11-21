@@ -138,6 +138,7 @@ test('the derived event inventory matches the authored events contract and prese
       'operation:terminal',
       'pty-data',
       'pty-exit',
+      'pty-sync',
       'terminal-agents-changed',
     ]),
   );

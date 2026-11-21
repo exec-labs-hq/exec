@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,7 @@ mod manager;
 mod native_mcp_launch;
 mod opencode_mcp;
 pub mod operations;
+mod output;
 #[cfg(unix)]
 mod prime_mcp;
 mod process;
@@ -50,6 +51,7 @@ use launch::shell_is_usable;
 #[cfg(test)]
 use manager::matches_thread_owner;
 use manager::{ensure_owner, ptys, PtyInstance};
+use output::Output;
 use process::terminate_pty;
 #[cfg(test)]
 use spawn::reap_after_reader_eof;
@@ -70,6 +72,8 @@ const MIN_COLS: u16 = 2;
 const MIN_ROWS: u16 = 1;
 const MAX_EVENT_BYTES: usize = 64 * 1024;
 const OUTPUT_QUEUE_CHUNKS: usize = 256;
+/// How much recent output a terminal remembers for a window that joins it. Bounded per terminal.
+const OUTPUT_RING_BYTES: usize = 256 * 1024;
 const COALESCE_WINDOW: Duration = Duration::from_millis(8);
 const TERMINATION_WAIT_BOUND: Duration = Duration::from_secs(5);
 const TERMINATION_GRACE: Duration = Duration::from_millis(400);
@@ -106,6 +110,9 @@ mod workspace_registration_tests;
 
 #[cfg(test)]
 mod stop_boundary_tests;
+
+#[cfg(all(test, unix))]
+mod sync_tests;
 
 #[cfg(all(test, unix))]
 mod group_stop_tests;

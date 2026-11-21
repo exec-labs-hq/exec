@@ -17,6 +17,12 @@ export {
   suspendTerminalThread,
   createTerminalSessionId,
 } from './runtime/terminalRuntime.js';
+export {
+  adoptTerminalHandoff,
+  captureTerminalHandoff,
+  keepTerminalOnRelease,
+  type TerminalHandoff,
+} from './runtime/terminalHandoff.js';
 export { sendTerminalContinuation, sendTerminalPrompt } from './runtime/terminalPromptDelivery.js';
 export type { TerminalPaneProps } from './components/TerminalPane.js';
 export { TerminalView } from './components/TerminalView.js';

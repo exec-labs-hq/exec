@@ -115,4 +115,7 @@ export { WorkspaceScreen } from './screens/WorkspaceScreen.js';
 export { WorkspaceRightPanelHost } from './right-panel/WorkspaceRightPanelHost.js';
 export type { RightPanelProps } from './right-panel/model.js';
 export { dismissWorkspaceTabViews } from './tabs/useWorkspaceTabDismissal.js';
-export { releaseTaskBrowserPages, releaseTaskBrowserAdmissions } from './browser/public.js';
+export { registerTaskBrowserOwner, releaseTaskBrowserPages, releaseTaskBrowserAdmissions } from './browser/public.js';
+export { useTabDetachHost } from './detach/useTabDetachHost.js';
+export { isGenericDetachable } from './detach/model.js';
+export { chatInTabWindow, useFocusedTabWindow } from './detach/useFocusedTabWindow.js';

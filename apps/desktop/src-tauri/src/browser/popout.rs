@@ -21,9 +21,25 @@ pub(crate) const CONSOLE_WINDOW_LABEL: &str = "console";
 const POPOUT_PREFIX: &str = "browser-popout-";
 
 /// Payload of `browser://detached` and `browser://reattach`.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct TabPayload<'a> {
     label: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<&'a str>,
+}
+
+fn current_page(state: &BrowserState, label: &str) -> Option<(String, String)> {
+    let tabs = state.tabs.lock().ok()?;
+    let tab = tabs.get(label)?;
+    let url = tab.current()?.to_owned();
+    let title = if tab.title().is_empty() {
+        url.clone()
+    } else {
+        tab.title().to_owned()
+    };
+    Some((url, title))
 }
 
 /// The one popout window a tab can own.
@@ -55,21 +71,22 @@ pub async fn browser_detach(
     app: AppHandle,
     state: State<'_, BrowserState>,
     label: String,
+    url: Option<String>,
 ) -> Result<(), String> {
     if crate::qa::isolated() {
         return Err("Browser popouts are unavailable in isolated QA.".into());
     }
     state.check_access(&label)?;
-    let url = state
+    // A tab that is not on screen has no page (inactive panes release theirs), so there is nothing
+    // to move: the window opens at the tab's saved address and creates the page itself.
+    let webview = tab_webview(&app, &label).ok();
+    let live_url = state
         .tabs
         .lock()
         .map_err(|_| "Browser state is unavailable.")?
         .get(&label)
-        .ok_or("That browser tab is no longer open.")?
-        .current()
-        .unwrap_or("about:blank")
-        .to_owned();
-    let webview = tab_webview(&app, &label)?;
+        .and_then(|tab| tab.current().map(str::to_owned));
+    let url = live_url.or(url).unwrap_or_default();
     let window_label = popout_window_label(&label);
     if let Some(existing) = app.get_window(&window_label) {
         let _ = existing.show();
@@ -104,16 +121,22 @@ pub async fn browser_detach(
     // Move the page now, hidden, so no stale console geometry ever shows; the
     // popout's chrome sizes and shows it once its layout is measured.
     state.set_frozen(&label, false);
-    let host = popout.as_ref().window();
-    let moved = webview.hide().and_then(|()| webview.reparent(&host));
-    if let Err(error) = moved {
-        let _ = popout.destroy();
-        return Err(error.to_string());
+    if let Some(webview) = webview {
+        let host = popout.as_ref().window();
+        let moved = webview.hide().and_then(|()| webview.reparent(&host));
+        if let Err(error) = moved {
+            let _ = popout.destroy();
+            return Err(error.to_string());
+        }
     }
     let _ = app.emit_to(
         CONSOLE_WINDOW_LABEL,
         "browser://detached",
-        TabPayload { label: &label },
+        TabPayload {
+            label: &label,
+            url: None,
+            title: None,
+        },
     );
     Ok(())
 }
@@ -129,7 +152,9 @@ pub async fn browser_reattach(app: AppHandle, label: String) -> Result<(), Strin
 /// async command or a worker thread, never from inside a window callback.
 pub fn return_to_console(app: &AppHandle, label: &str) -> Result<(), String> {
     let window_label = popout_window_label(label);
-    app.state::<BrowserState>().set_frozen(label, false);
+    let state = app.state::<BrowserState>();
+    state.set_frozen(label, false);
+    let page = current_page(&state, label);
     if let Some(webview) = app.get_webview(label) {
         // Only a page this popout actually hosts is moved; any other label is
         // left alone, so a stray call can never relocate an unrelated view.
@@ -144,7 +169,11 @@ pub fn return_to_console(app: &AppHandle, label: &str) -> Result<(), String> {
     let _ = app.emit_to(
         CONSOLE_WINDOW_LABEL,
         "browser://reattach",
-        TabPayload { label },
+        TabPayload {
+            label,
+            url: page.as_ref().map(|(url, _)| url.as_str()),
+            title: page.as_ref().map(|(_, title)| title.as_str()),
+        },
     );
     if let Some(console) = app.get_window(CONSOLE_WINDOW_LABEL) {
         let _ = console.show();
@@ -180,5 +209,29 @@ mod tests {
         assert!(page.starts_with("console.html?"));
         assert!(page.contains("browser_label=browser-1"));
         assert!(page.contains("standalone_browser=https%3A%2F%2Fa.test%2Fx%3Fy%3D1"));
+    }
+
+    #[test]
+    fn reattach_reads_the_current_url_and_title_of_the_popout_page() {
+        let state = BrowserState::default();
+        assert_eq!(current_page(&state, "browser-1"), None);
+        let mut nav = crate::browser::nav_history::TabNav::default();
+        nav.on_navigated("https://a.test/path");
+        state.tabs.lock().unwrap().insert("browser-1".into(), nav);
+        assert_eq!(
+            current_page(&state, "browser-1"),
+            Some(("https://a.test/path".into(), "https://a.test/path".into()))
+        );
+        state
+            .tabs
+            .lock()
+            .unwrap()
+            .get_mut("browser-1")
+            .unwrap()
+            .set_title("Page A");
+        assert_eq!(
+            current_page(&state, "browser-1"),
+            Some(("https://a.test/path".into(), "Page A".into()))
+        );
     }
 }

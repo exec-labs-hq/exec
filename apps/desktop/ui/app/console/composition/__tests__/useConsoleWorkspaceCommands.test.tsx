@@ -23,6 +23,8 @@ vi.mock('../../../../features/terminal/public.js', () => ({
   sendTerminalPrompt: () => undefined,
 }));
 vi.mock('../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false,
   ...stubs([
     'useBrowserTabCommands',
     'useMarkdownTabCommands',

@@ -29,12 +29,12 @@ const home = { harnessId: 'pi', modelId: 'm' };
 interface Scene {
   isLive?: boolean; thread?: boolean; repository?: typeof repo | null; owner?: unknown;
   userId?: string;
-  taskId?: string | null; snapshot?: unknown; ready?: unknown;
+  taskId?: string | null; snapshot?: unknown; ready?: unknown; windowKey?: string | null; live?: boolean;
 }
 function Harness({ scene }: { scene: Scene }) {
   seen.result = useConsoleVoiceDestination({
     terminalDelivery: seen.delivery,
-    conversation: { composerOwnerTab: scene.owner ?? null, activeTaskSnapshot: scene.snapshot, activeTaskReady: scene.ready },
+    conversation: { voiceOwnerTab: scene.owner ?? null, voiceOwnerWindowKey: scene.windowKey ?? null, activeTaskSnapshot: scene.snapshot, activeTaskReady: scene.ready },
     project: { ensure: vi.fn(), startInThread: vi.fn(), submit: vi.fn() },
     root: {
       currentUser: { id: scene.userId ?? 'account-a' },
@@ -45,6 +45,7 @@ function Harness({ scene }: { scene: Scene }) {
       routeState: { isLive: scene.isLive ?? true },
       taskRuntimeState: { activeTaskConversationId: scene.taskId ?? null, taskState: { scopeId: 'scope' } },
       homeDraft: { homeAgent: home },
+      voice: { status: { sessionState: scene.live ? 'listening' : 'idle' } },
     },
     tasks: { ensure: vi.fn(), submit: vi.fn(), changeEngine: seen.engine },
     workspace: { activeThread: scene.thread === false ? null : { id: 't' }, activeRepository: scene.repository === undefined ? repo : scene.repository },
@@ -215,7 +216,7 @@ test('when personal bots exist Voice selects the last-used bot by default and re
   function WithBots({ userId = 'account-a', live = false, list = bots }: { userId?: string; live?: boolean; list?: typeof bots }) {
     seen.result = useConsoleVoiceDestination({
       terminalDelivery: seen.delivery,
-      conversation: { composerOwnerTab: null, activeTaskSnapshot: undefined, activeTaskReady: undefined },
+      conversation: { voiceOwnerTab: null, voiceOwnerWindowKey: null, activeTaskSnapshot: undefined, activeTaskReady: undefined },
       project: { ensure: vi.fn(), startInThread: vi.fn(), submit: vi.fn() },
       root: {
         currentUser: { id: userId },
@@ -250,4 +251,20 @@ test('when personal bots exist Voice selects the last-used bot by default and re
   await act(async () => root.render(<WithBots userId="account-b" list={[bots[0]!]} />));
   expect(options().destination).toEqual({ kind: 'tasks', conversationId: 'bot-recent' });
   localStorage.clear();
+});
+
+test('working in a chat\'s own window starts Voice in that project, continuing that chat with its agent and model', async () => {
+  const windowChat = { kind: 'chat', sessionId: 'win-chat', harnessId: 'claude_code', selectedModelId: 'opus' };
+  await show({ isLive: false, owner: windowChat, windowKey: 'tab-aaaaaaaaaaaa' });
+  expect(options().destination).toEqual({ kind: 'project', repositoryId: 'r1', repositoryName: 'vox' });
+  expect(options().project?.openChat).toEqual({ conversationId: 'win-chat', agent: { harnessId: 'claude_code', modelId: 'opus' } });
+});
+
+test('a window focused during a call does not move the call', async () => {
+  const windowChat = { kind: 'chat', sessionId: 'win-chat', harnessId: 'claude_code', selectedModelId: 'opus' };
+  await show({});
+  await act(async () => root.unmount());
+  root = createRoot(document.createElement('div'));
+  await show({ owner: windowChat, windowKey: 'tab-aaaaaaaaaaaa', live: true });
+  expect(options().destination).toEqual({ kind: 'tasks' });
 });

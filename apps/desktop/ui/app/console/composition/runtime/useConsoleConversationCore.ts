@@ -8,6 +8,7 @@ import {
   useComposerRuntime,
 } from '../../../../features/conversations/public.js';
 import { selectActiveTask } from '../../../../features/tasks/public.js';
+import { chatInTabWindow, useFocusedTabWindow } from '../../../../features/workspace/public.js';
 import { UNTITLED_CHAT_TITLE, reconcileBoundChatTabs } from '../../../../entities/workspace-tab/model/chat-tabs.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
@@ -107,6 +108,16 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
 
   useEffect(() => () => composer.releaseCanvasPin(), [root.currentUser?.id, composer.releaseCanvasPin]);
 
+  // Voice is aimed at the chat in the tab window the person last worked in, so a hotkey pressed there
+  // reaches that chat with its own agent and model; anywhere else it follows the chat on screen.
+  const focusedTabWindow = useFocusedTabWindow();
+  const windowedChat = chatInTabWindow(
+    focusedTabWindow,
+    [...workspace.workspaceTabs.tabs, ...Object.values(workspace.workspaceTabsByThreadRef.current).flatMap((state) => state.tabs)],
+    (threadId) => threadId !== null && root.workspace.threads.some((thread) => (
+      thread.id === threadId && thread.repositoryId === workspace.activeRepository?.id)),
+  );
+
   return {
     ...activeTask,
     ...composer,
@@ -116,6 +127,8 @@ export function useConsoleConversationCore({ root, shell, workspace }: ConsoleCo
     invalidateConversationList,
     openSavedConversation,
     resumeManagedConversation,
+    voiceOwnerWindowKey: windowedChat?.detachedWindow ?? null,
+    voiceOwnerTab: windowedChat ?? composer.composerOwnerTab,
     warmManagedConversationWhenIdle,
   };
 }

@@ -82,6 +82,8 @@ export const EVENTS = {
   studioAgentOpened: 'studio://agent-opened',
   /** A canvas window handed its tab back to the Console. */
   studioPopoutReturned: 'studio://popout-returned',
+  /** A popout window took focus. Voice follows the window the person is working in. */
+  studioPopoutFocused: 'studio://popout-focused',
   /** The shell wants a canvas window to settle its canvas and return it. */
   studioPopoutCloseRequested: 'studio://popout-close-requested',
   /** A canvas window renamed, saved or changed the page of its tab. */
@@ -239,6 +241,7 @@ export interface EventPayloadMap {
   'studio://retired': EmptyPayload;
   'studio://agent-opened': { projectId: string; slug: string; threadId: string; draft?: boolean };
   'studio://popout-returned': { tabId: string };
+  'studio://popout-focused': { tabId: string };
   'studio://popout-close-requested': EmptyPayload;
   'studio://popout-tab-change': import('./studio/popout.js').StudioPopoutTabChange;
   'studio://drop': {dropToken:string;x:number;y:number};

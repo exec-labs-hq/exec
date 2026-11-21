@@ -975,7 +975,7 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
             let payload = serde_json::json!({ "docked": *focused });
             let _ = app.emit_to("console", "dock:changed", payload);
         }
-        _ => {}
+        _ => studio::popout::note_window_event(window, event),
     }
 }
 

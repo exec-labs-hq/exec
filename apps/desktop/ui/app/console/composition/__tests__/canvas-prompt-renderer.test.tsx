@@ -4,6 +4,8 @@ import { expect, test, vi } from 'vitest';
 
 const seen = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
 vi.mock('../../../../features/workspace/public.js', () => ({
+  useTabDetachHost: () => ({ detachTab: async () => undefined, returnTab: async () => undefined }),
+  isGenericDetachable: () => false,
   WorkspaceTabContentAdapter: (props: Record<string, unknown>) => { seen.props = props; return null; },
 }));
 vi.mock('../../../../features/conversations/public.js', async () => ({

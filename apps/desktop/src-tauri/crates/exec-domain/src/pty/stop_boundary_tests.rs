@@ -42,6 +42,7 @@ fn failed_supervised_close_retains_native_ownership() {
             owner: SubscriberId::from_authorized_host_id("test".into()),
             user_id: "user-1".into(),
             thread_id: "thread-1".into(),
+            output: None,
         },
     );
     manager.close_supervised("unstoppable");
@@ -67,6 +68,7 @@ fn failed_interactive_close_and_shutdown_retain_native_ownership() {
             owner: SubscriberId::from_authorized_host_id("test".into()),
             user_id: "user-1".into(),
             thread_id: "thread-1".into(),
+            output: None,
         },
     );
     let result = operations::lifecycle::close(
