@@ -12,7 +12,7 @@ import { PlanBoardLane } from './PlanBoardLane.js';
 import { PlanModal } from './PlanModal.js';
 import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 
-/** The Plans board: one card per plan folder, grouped by plan status. */
+/** One card per plan folder, grouped by the status in its Markdown header. */
 export function PlanBoard({
   repositoryId,
   onOpenChat,
