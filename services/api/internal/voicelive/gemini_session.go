@@ -64,6 +64,7 @@ type geminiSession struct {
 	userTurn     int           // generation of that turn, so a stale timer cannot release a newer one
 	clientTurn   int           // latest floor claim supported by client speech, not a late provider transcript
 	responseTurn int           // floor generation being answered by the current model output
+	speechTurn   int           // turn generation recorded when userSpeechStarted began
 	userTimer    *time.Timer
 	drainBy      time.Time // planned rotation deadline after a goAway; zero when none
 	audioSince   bool      // input audio accepted since the last end of input

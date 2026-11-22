@@ -52,3 +52,22 @@ func TestGeminiPcmClockSpeechStartAdvancesTranscriptSpanForBargeIn(t *testing.T)
 		t.Fatalf("barge-in span = %v..%v, want 3000..3500 so TranscriptInterruption watermark 3000 confirms", barge["start_ms"], barge["end_ms"])
 	}
 }
+
+func TestLateSpeechStoppedDuringModelAnswerDoesNotStallGoAwayOrQueue(t *testing.T) {
+	g := newGemini(t)
+	conn, ctx := geminiSessionStarted(t, g, geminiStartFrame)
+	g.push(resumableHandle)
+	send(t, conn, ctx, speechStarted)
+	send(t, conn, ctx, `{"type":"session.thinking.append","event_id":"start_barrier","content":"x"}`)
+	read(t, conn, ctx)
+	g.push(`{"goAway":{"timeLeft":"10s"}}`)
+	// Upstream model starts answering before client's speech_stopped reaches the relay:
+	g.push(audioFrame())
+	read(t, conn, ctx)
+	send(t, conn, ctx, speechStopped)
+	send(t, conn, ctx, `{"type":"session.thinking.append","event_id":"stop_barrier","content":"x"}`)
+	read(t, conn, ctx)
+	g.push(`{"serverContent":{"turnComplete":true}}`)
+	read(t, conn, ctx)
+	waitConnections(t, g, 2)
+}

@@ -9,13 +9,15 @@
  * comfort silence to preserve uplink pacing while retaining a bounded pre-roll ring so the opening
  * syllable of a real barge-in ships intact the instant `speech_start` fires.
  */
+import { rms } from './level.js';
 import { LIVE_BYTES_PER_MS } from './protocol.js';
 
 /** Covers Silero's 120ms confirmation window plus lead-in consonant (< 12 KiB). */
 const MAX_PREROLL_BYTES = 240 * LIVE_BYTES_PER_MS;
 /** Brief room-reverb decay after speaker output finishes draining. */
 const REVERB_TAIL_MS = 250;
-
+/** Post-AEC speaker bleed stays well below this; louder frames are direct voice even without VAD. */
+const MAX_ECHO_SHIELD_RMS = 3_000;
 export class SpeakerEchoGate {
   private preroll: Buffer[] = [];
   private prerollBytes = 0;
@@ -46,8 +48,8 @@ export class SpeakerEchoGate {
     const shielding = !opts.pushToTalk
       && opts.hasVad
       && !opts.vadTalking
-      && (opts.speakerActive || nowMs < this.tailUntilMs);
-
+      && (opts.speakerActive || nowMs < this.tailUntilMs)
+      && rms(pcm) < MAX_ECHO_SHIELD_RMS;
     if (!shielding) {
       if (this.preroll.length === 0) return [pcm];
       const out = this.flush();

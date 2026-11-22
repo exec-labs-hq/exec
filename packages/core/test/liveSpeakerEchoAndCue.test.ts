@@ -39,20 +39,29 @@ test('hands-free speaker playback shields unvoiced echo from uplink and flushes 
     assert.equal(rms(buf), 0, 'unvoiced speaker bleed must be zeroed so Gemini cannot self-interrupt or echo-loop');
   }
 
-  // Now the human genuinely barges in: pre-roll frames right before speechStart + live voice must reach upstream:
+  // Now the human genuinely barges in: soft lead-in consonant right before speechStart + live voice reach upstream:
   const beforeBarge = socket.sent.length;
-  engine.mic(pcm(5_000, 40)); // lead-in syllable 40ms before Silero confirms speech_start
+  engine.mic(pcm(2_200, 40)); // soft lead-in consonant 40ms before Silero confirms speech_start
   engine.speechStart();
   engine.mic(pcm(7_000, 40));
 
   const bargeLevels = socket.sentFrames().slice(beforeBarge)
     .filter((f) => f.type === 'session.input_audio.append')
     .map((f) => Math.round(rms(Buffer.from(String(f.audio), 'base64'))));
-  // First frame was comfort silence while shielded; on speechStart + next mic frame, pre-roll (5000) + live (7000) ship:
   assert.equal(bargeLevels[0], 0);
-  assert.ok(bargeLevels.includes(5_000), `barge-in pre-roll must preserve lead-in syllable, got ${JSON.stringify(bargeLevels)}`);
+  assert.ok(bargeLevels.includes(2_200), `barge-in pre-roll must preserve lead-in consonant, got ${JSON.stringify(bargeLevels)}`);
   assert.equal(bargeLevels.at(-1), 7_000);
-  assert.ok(sentMicLevels(socket).length >= 5);
+
+  // Degraded no-VAD / reopened turn with direct human voice (>= 3000 RMS) passes straight through:
+  engine.speechEnd();
+  socket.emit({ type: 'session.output_audio.delta', delta: pcm(6_000, 200).toString('base64') });
+  const beforeDirect = socket.sent.length;
+  engine.mic(pcm(6_000, 40));
+  const directLevels = socket.sentFrames().slice(beforeDirect)
+    .filter((f) => f.type === 'session.input_audio.append')
+    .map((f) => Math.round(rms(Buffer.from(String(f.audio), 'base64'))));
+  assert.deepEqual(directLevels, [6_000]);
+  assert.ok(sentMicLevels(socket).length >= 6);
   await input.stop();
 });
 

@@ -56,12 +56,20 @@ func (s *geminiSession) userSpeechStarted() {
 	}
 	s.userSpeaking = true
 	s.clientSpoke()
+	s.speechTurn = s.userTurn
 }
 
-// userSpeechStopped ends a reported stretch of speech; an answer is now due. Caller holds mu.
+// userSpeechStopped ends a reported stretch of speech; an answer is now due unless the model is
+// already answering that same stretch of speech. Caller holds mu.
 func (s *geminiSession) userSpeechStopped() {
 	if s.userSpeaking {
 		s.userSpeaking = false
+		if s.generating && s.responseTurn >= s.speechTurn {
+			if !s.userPending && s.userTimer != nil {
+				s.userTimer.Stop()
+			}
+			return
+		}
 		s.clientSpoke()
 	}
 }
