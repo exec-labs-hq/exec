@@ -1,7 +1,10 @@
-import { GptRealtimeHost } from '../voice/realtime/GptRealtimeHost.js';
+import {
+  normalizeVoiceModel,
+  VOICE_LEDGER_PROVIDER,
+  type VoiceProviderAdapter,
+} from '../voice/provider.js';
 import { RealtimeSessionManager, type RealtimeSessionRecord, type RolloverReason } from '../voice/realtime/session.js';
 import type { NoiseReduction, TurnDetectionMode } from '../voice/realtime/sessionConfig.js';
-import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import type { RealtimeHost, RealtimeUsage } from '../voice/realtimeHost.js';
 import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
@@ -17,7 +20,6 @@ export interface VoiceInputTranscript {
 
 export interface VoiceInputSessionConfig {
   model: string;
-  /** OpenAI voice to request. Omitted uses the server default; never a spoken-call voice. */
   voice?: string;
   turnDetection: TurnDetectionMode;
   noiseReduction: NoiseReduction;
@@ -28,7 +30,7 @@ export interface VoiceInputSessionConfig {
 
 export interface VoiceInputSessionDeps {
   substrate: AudioSubstrate;
-  credentials: RealtimeCredentials;
+  voiceAdapter?: VoiceProviderAdapter;
   config: VoiceInputSessionConfig;
   onSessionStarted(record: RealtimeSessionRecord): void;
   onSessionEnded(id: string, reason: RolloverReason): void;
@@ -64,7 +66,7 @@ export class VoiceInputSession implements DialedDictation {
   private resolved: { model: string; voice: string } | null = null;
 
   constructor(private readonly deps: VoiceInputSessionDeps) {
-    this.runtime = new VoiceInputRuntime({ substrate: deps.substrate, muted: deps.muted });
+    this.runtime = new VoiceInputRuntime({ substrate: deps.substrate, muted: deps.muted, playAudio: false });
     this.manager = new RealtimeSessionManager({
       makeHost: () => this.makeHost(),
       loadState: () => ({ tasks: [], transcript: [] }),
@@ -73,8 +75,8 @@ export class VoiceInputSession implements DialedDictation {
       newId: deps.newId,
       now: deps.now ?? (() => Date.now()),
       meta: {
-        provider: 'openai',
-        model: deps.config.model,
+        provider: VOICE_LEDGER_PROVIDER,
+        model: normalizeVoiceModel(deps.config.model),
         voice: deps.config.voice ?? '',
         surface: deps.config.surface,
       },
@@ -178,20 +180,17 @@ export class VoiceInputSession implements DialedDictation {
 
   private makeHost(): RealtimeHost {
     if (this.deps.makeHost) return this.deps.makeHost();
-    const { config, credentials } = this.deps;
-    return new GptRealtimeHost({
+    const { config, voiceAdapter } = this.deps;
+    if (!voiceAdapter) throw new Error('voice adapter is required when makeHost is omitted');
+    return voiceAdapter.createRealtimeHost({
       model: config.model,
-      voice: config.voice ?? '',
-      turnDetection: config.turnDetection,
-      noiseReduction: config.noiseReduction,
+      voice: config.voice,
       instructions: config.instructions,
-      transcriptionLanguage: config.transcriptionLanguage,
+      deliverAudio: false,
       ...(this.deps.socketFactory ? { socketFactory: this.deps.socketFactory } : {}),
-      getClientSecret: async () => {
-        const secret = await credentials.mint({ model: config.model, ...(config.voice ? { voice: config.voice } : {}) });
-        this.authGeneration = secret.authGeneration;
-        this.resolved = { model: secret.model || config.model, voice: secret.voice || (config.voice ?? '') };
-        return secret;
+      onAuthenticated: ({ authGeneration, model, voice }) => {
+        this.authGeneration = authGeneration;
+        this.resolved = { model, voice };
       },
     });
   }

@@ -198,7 +198,7 @@ fn destination_for(
         return None;
     }
     Some(Destination::Tasks {
-        model: crate::non_empty_env("EXEC_REALTIME_MODEL"),
+        model: crate::non_empty_env("EXEC_LIVE_MODEL"),
         voice: preferences.voice,
     })
 }

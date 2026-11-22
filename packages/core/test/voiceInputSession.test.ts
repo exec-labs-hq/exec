@@ -40,10 +40,9 @@ test('Voice Input Session forwards only final user transcripts and owns no codin
 
   const session = new VoiceInputSession({
     substrate: audio.substrate,
-    credentials: { mint: async () => ({ value: 'ephemeral', expiresAt: 0, model: '', voice: '' }) } as never,
     config: {
-      model: 'gpt-realtime',
-      voice: 'ash',
+      model: 'gemini-3.8-live',
+      voice: 'Puck',
       turnDetection: 'server_vad',
       noiseReduction: 'near_field',
       instructions: 'Transcribe the user task. Do not call tools.',
@@ -80,8 +79,7 @@ test('stopping dictation retires an in-flight connection before it can publish S
   const started: RealtimeSessionRecord[] = [];
   const session = new VoiceInputSession({
     substrate: createSubstrate().substrate,
-    credentials: {} as never,
-    config: { model: 'm', voice: 'v', turnDetection: 'server_vad', noiseReduction: 'near_field', instructions: '', surface: 'console' },
+    config: { model: 'gemini-3.8-live', voice: 'Puck', turnDetection: 'server_vad', noiseReduction: 'near_field', instructions: '', surface: 'console' },
     makeHost: () => host, newId: () => 'old', onSessionStarted: (record) => started.push(record),
     onSessionEnded: () => undefined, onTranscript: () => undefined,
   });

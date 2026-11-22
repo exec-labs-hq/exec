@@ -1128,14 +1128,13 @@ async fn bind_voice_conversation(
     let Some(bridge) = slot.get("bind_voice_conversation") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    // Only the person's own pick in Settings is forwarded as the spoken call's voice. With no pick
-    // the core service resolves the default (EXEC_LIVE_VOICE, else Puck). EXEC_REALTIME_VOICE names
-    // a voice of the separate OpenAI dictation endpoint, which the API resolves itself, so it must
-    // never be sent here: Gemini cannot speak it. EXEC_REALTIME_MODEL is the dictation model.
+    // Voice runs through Exec's centralized Gemini 3.8 Live adapter for both spoken calls and
+    // dictation. Only the person's explicit Settings pick is forwarded; with no pick, core resolves
+    // EXEC_LIVE_VOICE (default Puck).
     let preferences = voice_settings.get();
     Ok(bridge.bind_conversation(
         conversation_id,
-        non_empty_env("EXEC_REALTIME_MODEL"),
+        non_empty_env("EXEC_LIVE_MODEL"),
         preferences.voice,
         preferences.spoken_replies,
     ))

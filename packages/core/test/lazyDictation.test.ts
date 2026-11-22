@@ -174,10 +174,10 @@ test('the buffer copies frames, wipes what it releases and enforces both bounds'
 test('mode 0 keeps the eager session; mode 1 returns the lazy owner', () => {
   const args = {
     substrate: new FakeSubstrate(),
-    credentials: {},
-    cfg: { turnDetection: 'server_vad' },
+    voiceAdapter: {},
+    cfg: { turnDetection: 'server_vad', realtimeVoice: 'Puck' },
     noiseReduction: 'near_field',
-    model: 'm',
+    model: 'gemini-3.8-live',
     target: 'chat',
     isTarget: () => true,
     send: () => undefined,

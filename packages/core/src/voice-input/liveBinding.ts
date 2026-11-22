@@ -9,13 +9,20 @@
 
 import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
 import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
-import { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
-import { LIVE_MODEL } from '../voice/live/protocol.js';
+import type { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
+import {
+  createGeminiVoiceAdapter,
+  relayUrl,
+  VOICE_LEDGER_PROVIDER,
+  VOICE_MODEL,
+  type VoiceProviderAdapter,
+} from '../voice/provider.js';
 import type { VoiceInputToHost } from './protocol.js';
 
 /** Provider and model recorded for a spoken conversation, so the session ledger names what ran. */
-export const LIVE_PROVIDER = 'google';
-export { LIVE_MODEL };
+export const LIVE_PROVIDER = VOICE_LEDGER_PROVIDER;
+export const LIVE_MODEL = VOICE_MODEL;
+export { relayUrl };
 /** The relay reports accepted input PCM duration, one usage record per call. */
 const MS_PER_SECOND = 1000;
 /** Measured handoff arrival drift exhausted 700ms; one second covers that trace with bounded startup latency. */
@@ -29,9 +36,10 @@ export interface LiveBindingArgs {
   conversationId(): string | null;
   voice: string | null;
   substrate: AudioSubstrate;
-  /** The Exec API, e.g. `http://127.0.0.1:8080`. */
+  /** The Exec API, e.g. `http://127.0.0.1:8080` (used when `voiceAdapter` is omitted). */
   apiBaseUrl: string;
   accessToken(): Promise<string | { token: string; generation: number }>;
+  voiceAdapter?: VoiceProviderAdapter;
   send(message: VoiceInputToHost): void;
   /** The voice started or stopped speaking; the host publishes a snapshot. */
   onSpeaking(speaking: boolean): void;
@@ -47,11 +55,7 @@ export interface LiveBindingArgs {
   socketFactory?: RealtimeSocketFactory;
 }
 
-/** `http://host` becomes `ws://host`, `https://host` becomes `wss://host`. */
-export function relayUrl(apiBaseUrl: string): string {
-  return `${apiBaseUrl.replace(/\/$/, '').replace(/^http/, 'ws')}/v1/voice/live`;
-}
-
+/** Shared adapter factory when a caller constructs a live binding directly. */
 export interface CallSettings {
   conversationId: string | null;
   model: string;
@@ -75,13 +79,17 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
   const log = args.log ?? (() => undefined);
   let authGeneration: number | undefined;
   let activeCallId: string | null = null;
-  return new LiveVoiceInput({
+  const adapter =
+    args.voiceAdapter ??
+    createGeminiVoiceAdapter({
+      apiBaseUrl: args.apiBaseUrl,
+      accessToken: args.accessToken,
+      ...(args.socketFactory ? { socketFactory: args.socketFactory } : {}),
+    });
+  return adapter.createLiveInput({
     substrate: args.substrate,
-    url: relayUrl(args.apiBaseUrl),
-    authorization: async () => {
-      const credential = await args.accessToken();
-      authGeneration = typeof credential === 'string' ? undefined : credential.generation;
-      return typeof credential === 'string' ? credential : credential.token;
+    onAuthenticated: (generation) => {
+      authGeneration = generation;
     },
     voice: args.voice,
     playoutBufferMs: LIVE_PLAYOUT_BUFFER_MS,

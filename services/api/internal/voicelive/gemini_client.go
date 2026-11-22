@@ -102,6 +102,9 @@ func (s *geminiSession) handleClient(ctx context.Context, f clientFrame) []byte 
 	case "session.input_audio.unmute":
 		s.muted = false
 	case "session.input_audio.speech_started":
+		if !s.muted {
+			s.in.speechStarted(s.inputBytes / pcmBytesPerMS)
+		}
 		s.userSpeechStarted()
 	case "session.input_audio.speech_stopped":
 		s.userSpeechStopped()

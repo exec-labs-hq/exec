@@ -7,7 +7,7 @@
  */
 
 import type { VoxConfig } from '../config.js';
-import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import { VOICE_LEDGER_PROVIDER, type VoiceProviderAdapter } from '../voice/provider.js';
 import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
 import type { RealtimeSocketFactory } from '../voice/realtime/socket.js';
 import { resolveTranscriptionLanguage, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
@@ -19,11 +19,11 @@ import { VoiceInputSession } from './session.js';
 
 export interface DictationArgs {
   substrate: EngineSubstrate;
-  credentials: RealtimeCredentials;
+  voiceAdapter: VoiceProviderAdapter;
   cfg: VoxConfig;
   noiseReduction: NoiseReduction;
   model: string;
-  /** The chat the words are typed into. */
+  voice?: string;
   target: string;
   /** Still the chat the person is on. */
   isTarget(): boolean;
@@ -52,12 +52,13 @@ function createEagerSession(args: DictationArgs): VoiceInputSession {
   const { send, target } = args;
   return new VoiceInputSession({
     substrate: args.substrate,
-    credentials: args.credentials,
+    voiceAdapter: args.voiceAdapter,
     config: {
       model: args.model,
+      voice: args.voice ?? args.cfg.realtimeVoice,
       turnDetection: args.cfg.turnDetection,
       noiseReduction: args.noiseReduction,
-      instructions: buildVoiceTaskInputPrompt(),
+      instructions: buildVoiceTaskInputPrompt(resolveTranscriptionLanguage()),
       transcriptionLanguage: resolveTranscriptionLanguage(),
       surface: 'console',
     },
@@ -91,8 +92,8 @@ function createEagerSession(args: DictationArgs): VoiceInputSession {
       send({
         t: 'realtime_usage',
         realtime_session_id: record.realtimeSessionId,
-        request_id: record.requestId,
-        provider: 'openai',
+        request_id: `${record.realtimeSessionId}:${record.requestId}`,
+        provider: VOICE_LEDGER_PROVIDER,
         model: record.model,
         input_tokens: record.inputTokens,
         output_tokens: record.outputTokens,
@@ -100,6 +101,7 @@ function createEagerSession(args: DictationArgs): VoiceInputSession {
         audio_input_tokens: record.audioInputTokens,
         audio_output_tokens: record.audioOutputTokens,
         total_tokens: record.totalTokens,
+        ...(record.audioInputMs === undefined ? {} : { audio_input_ms: record.audioInputMs }),
         created_at: record.createdAt,
       }),
     onUnavailable: args.publishUnavailable,

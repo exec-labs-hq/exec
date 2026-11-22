@@ -1,82 +1,129 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createDictationSession } from '../src/voice-input/dictationSession.js';
-import type { RealtimeCredentials } from '../src/voice/realtime/credentials.js';
-import { FakeRealtimeSocket } from '../src/voice/realtime/socket.js';
-import type { EngineSubstrate } from '../src/voice/realtime/engineSubstrate.js';
-import type { VoiceInputToHost } from '../src/voice-input/protocol.js';
 import { loadConfig } from '../src/config.js';
+import { createDictationSession } from '../src/voice-input/dictationSession.js';
+import type { VoiceInputToHost } from '../src/voice-input/protocol.js';
+import { createGeminiVoiceAdapter } from '../src/voice/provider.js';
+import type { EngineSubstrate } from '../src/voice/realtime/engineSubstrate.js';
+import { FakeRealtimeSocket } from '../src/voice/realtime/socket.js';
 
 const substrate = {
-  onFrame: () => () => undefined, onSpeechStart: () => () => undefined, play: () => undefined, flush: () => undefined,
+  onFrame: () => () => undefined,
+  onSpeechStart: () => () => undefined,
+  onSpeechEnd: () => () => undefined,
+  play: () => undefined,
+  flush: () => undefined,
 } as unknown as EngineSubstrate;
 
-/** Dictation is OpenAI realtime: its profile comes from the server minter, never from the spoken-call voice. */
-function harness(resolvedVoices: string[]) {
-  const mints: unknown[] = [];
+/** Dictation uses the centralized Gemini 3.8 Live adapter over `/v1/voice/live`. */
+function harness(voice = 'Puck') {
+  const tokens: number[] = [];
   const sockets: FakeRealtimeSocket[] = [];
   const sent: VoiceInputToHost[] = [];
-  let mintCount = 0;
-  const credentials = {
-    mint: async (profile: unknown) => {
-      mints.push(profile);
-      const voice = resolvedVoices[Math.min(mintCount++, resolvedVoices.length - 1)]!;
-      return { value: 'ek', expiresAt: 0, model: 'gpt-realtime', voice };
+  let authGen = 10;
+  const voiceAdapter = createGeminiVoiceAdapter({
+    apiBaseUrl: 'http://127.0.0.1:8080',
+    accessToken: async () => {
+      const generation = ++authGen;
+      tokens.push(generation);
+      return { token: `jwt_${generation}`, generation };
     },
-  } as unknown as RealtimeCredentials;
-  const session = createDictationSession({
-    substrate, credentials, cfg: loadConfig(), noiseReduction: 'near_field', model: 'gpt-realtime',
-    target: 'chat-1', isTarget: () => true, send: (m) => sent.push(m), publishUnavailable: () => undefined,
-    newId: (() => { let n = 0; return () => `id-${++n}`; })(),
-    socketFactory: () => { const s = new FakeRealtimeSocket(); sockets.push(s); s.open(); return s; },
+    socketFactory: () => {
+      const s = new FakeRealtimeSocket();
+      sockets.push(s);
+      s.open();
+      return s;
+    },
   });
-  return { session, mints, sockets, sent };
+  const session = createDictationSession({
+    substrate,
+    voiceAdapter,
+    cfg: loadConfig(),
+    noiseReduction: 'near_field',
+    model: 'gpt-realtime',
+    voice,
+    target: 'chat-1',
+    isTarget: () => true,
+    send: (m) => sent.push(m),
+    publishUnavailable: () => undefined,
+    newId: (() => {
+      let n = 0;
+      return () => `id-${++n}`;
+    })(),
+    lazy: false,
+  });
+  return { session, tokens, sockets, sent };
 }
 
-test('dictation requests the server default voice and runs, records and rolls over on the resolved OpenAI profile', async () => {
-  const h = harness(['ash', 'verse']);
+test('dictation runs, records usage, and rolls over on the centralized Gemini 3.8 Live adapter', async () => {
+  const h = harness('ash');
   await h.session.start();
-  assert.deepEqual(h.mints, [{ model: 'gpt-realtime' }], 'no spoken-call voice is requested');
-  const update = h.sockets[0]!.sentFrames().find((f) => f.type === 'session.update');
-  assert.equal(update.session.audio.output.voice, 'ash');
+  assert.deepEqual(h.tokens, [11]);
+  const start = h.sockets[0]!.sentFrames().find((f) => f.type === 'session.start');
+  assert.equal(start.session.model, 'gemini-3.8-live');
+  assert.equal(start.session.audio.output.voice, 'Puck', 'legacy OpenAI voice migrates to Puck');
+
   const started = h.sent.find((m) => m.t === 'realtime_session_started');
   assert.ok(started && started.t === 'realtime_session_started');
-  assert.equal(started.voice, 'ash');
-  assert.equal(started.provider, 'openai');
+  assert.equal(started.provider, 'google');
+  assert.equal(started.model, 'gemini-3.8-live');
+  assert.equal(started.voice, 'Puck');
+  assert.equal(started.auth_generation, 11);
 
-  h.sockets[0]!.emit({ type: 'response.done', response: { id: 'r1', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } });
+  h.sockets[0]!.emit({ type: 'session.closed', reason: 'go_away', usage: { seconds: 3.5 } });
+  h.sockets[0]!.close();
+  for (let i = 0; i < 50 && h.sockets.length < 2; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(h.sockets.length, 2);
+  assert.deepEqual(h.tokens, [11, 12]);
+
   const usage = h.sent.find((m) => m.t === 'realtime_usage');
   assert.ok(usage && usage.t === 'realtime_usage');
-  assert.equal(usage.model, 'gpt-realtime');
+  assert.equal(usage.provider, 'google');
+  assert.equal(usage.model, 'gemini-3.8-live');
+  assert.equal(usage.audio_input_ms, 3500);
 
-  h.sockets[0]!.close(); // transport loss: rollover mints again
-  for (let i = 0; i < 50 && h.sockets.length < 2; i += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(h.sockets.length, 2);
-  assert.deepEqual(h.mints, [{ model: 'gpt-realtime' }, { model: 'gpt-realtime' }]);
-  assert.equal(h.sockets[1]!.sentFrames().find((f) => f.type === 'session.update').session.audio.output.voice, 'verse');
   const restarted = h.sent.filter((m) => m.t === 'realtime_session_started');
   assert.equal(restarted.length, 2);
-  assert.equal(restarted[1]!.t === 'realtime_session_started' && restarted[1]!.voice, 'verse');
-  for (const frame of h.sockets.flatMap((s) => s.sent)) assert.doesNotMatch(frame, /Puck|Achird|Sulafat/);
+  assert.equal(restarted[1]!.t === 'realtime_session_started' && restarted[1]!.auth_generation, 12);
   await h.session.stop();
 });
 
 test('a transcript from a chat the person has left is still dropped', async () => {
   let target = true;
-  const h = harness(['ash']);
+  const sockets: FakeRealtimeSocket[] = [];
   const sent: VoiceInputToHost[] = [];
+  const voiceAdapter = createGeminiVoiceAdapter({
+    apiBaseUrl: 'http://127.0.0.1:8080',
+    accessToken: async () => 'jwt',
+    socketFactory: () => {
+      const s = new FakeRealtimeSocket();
+      sockets.push(s);
+      s.open();
+      return s;
+    },
+  });
   const session = createDictationSession({
-    substrate, credentials: { mint: async () => ({ value: 'ek', expiresAt: 0, model: 'gpt-realtime', voice: 'ash' }) } as unknown as RealtimeCredentials,
-    cfg: loadConfig(), noiseReduction: 'near_field', model: 'gpt-realtime', target: 'chat-1', isTarget: () => target,
-    send: (m) => sent.push(m), publishUnavailable: () => undefined, newId: () => 'id',
-    socketFactory: () => { const s = new FakeRealtimeSocket(); h.sockets.push(s); s.open(); return s; },
+    substrate,
+    voiceAdapter,
+    cfg: loadConfig(),
+    noiseReduction: 'near_field',
+    model: 'gemini-3.8-live',
+    target: 'chat-1',
+    isTarget: () => target,
+    send: (m) => sent.push(m),
+    publishUnavailable: () => undefined,
+    newId: () => 'id',
+    lazy: false,
   });
   await session.start();
-  const done = { type: 'conversation.item.input_audio_transcription.completed', transcript: 'hello' };
-  h.sockets[0]!.emit(done);
+  sockets[0]!.emit({ type: 'session.input_transcript.delta', delta: 'hello' });
+  sockets[0]!.emit({ type: 'session.usage.updated', usage: { seconds: 1 } });
   target = false;
-  h.sockets[0]!.emit(done);
+  sockets[0]!.emit({ type: 'session.input_transcript.delta', delta: 'world' });
+  sockets[0]!.emit({ type: 'session.usage.updated', usage: { seconds: 2 } });
   assert.equal(sent.filter((m) => m.t === 'realtime_transcript').length, 1);
   await session.stop();
 });

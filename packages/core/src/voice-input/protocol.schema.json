@@ -102,7 +102,7 @@
           "type": "string"
         },
         "spoken_replies": {
-          "description": "Speak replies aloud (GPT-Live) instead of only transcribing. Absent means transcription only.",
+          "description": "Speak replies aloud instead of only transcribing. Absent means transcription only.",
           "type": "boolean"
         },
         "t": {
@@ -945,6 +945,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "bba056f2e6527834bba88568ee5c39b952d5c7a507c33ad7f0038341f9617dbb",
-  "x-protocol-version": 3147847410
+  "x-protocol-hash": "664066373718bff3ad93be18309726e0a6fce16d255d08189aba0af60c3e9b15",
+  "x-protocol-version": 1715496503
 }

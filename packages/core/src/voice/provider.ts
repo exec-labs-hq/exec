@@ -1,0 +1,123 @@
+/**
+ * Centralized Voice provider adapter for Exec.
+ *
+ * Every voice surface in Exec (spoken live calls, dictation-only transcription,
+ * and voice previews) runs through one provider boundary backed solely by
+ * Gemini 3.8 Live (`gemini-3.8-live`) over `/v1/voice/live`.
+ */
+
+import { DEFAULT_VOICE, normalizeLegacyVoice } from './characters.js';
+import { LiveVoiceInput } from './live/LiveVoiceInput.js';
+import type { LiveToolSpec } from './live/protocol.js';
+import type { LiveVoiceInputDeps } from './live/voiceInputTypes.js';
+import { GeminiRealtimeHost } from './realtime/GeminiRealtimeHost.js';
+import type { RealtimeSocketFactory } from './realtime/socket.js';
+import type { RealtimeHost } from './realtimeHost.js';
+
+export type VoiceProviderId = 'gemini';
+
+export const VOICE_PROVIDER_ID: VoiceProviderId = 'gemini';
+export const VOICE_LEDGER_PROVIDER = 'google' as const;
+export const VOICE_MODEL = 'gemini-3.8-live' as const;
+
+const LEGACY_VOICE_MODELS: Record<string, true> = {
+  'gpt-realtime': true,
+  'gpt-realtime-mini': true,
+  'gpt-realtime-2': true,
+  'gpt-live-1': true,
+};
+
+/** `http://host` -> `ws://host/v1/voice/live`, `https://host` -> `wss://host/v1/voice/live`. */
+export function relayUrl(apiBaseUrl: string): string {
+  return `${apiBaseUrl.replace(/\/$/, '').replace(/^http/, 'ws')}/v1/voice/live`;
+}
+
+/**
+ * Resolves a saved or requested model ID onto the supported Gemini Live model.
+ * Empty values and retired OpenAI model IDs migrate cleanly to `gemini-3.8-live`;
+ * explicit `models/gemini-3.8-live` strips the resource prefix; unknown explicit
+ * values pass through so misconfiguration fails visibly rather than silently.
+ */
+export function normalizeVoiceModel(model?: string | null): string {
+  const trimmed = model?.trim() ?? '';
+  if (!trimmed || Object.hasOwn(LEGACY_VOICE_MODELS, trimmed)) return VOICE_MODEL;
+  const stripped = trimmed.replace(/^models\//, '');
+  return stripped || VOICE_MODEL;
+}
+
+export type VoiceAccessToken = string | { token: string; generation?: number };
+
+export interface VoiceRealtimeHostRequest {
+  model?: string;
+  voice?: string;
+  instructions: string;
+  tools?: ReadonlyArray<LiveToolSpec>;
+  /** Dictation disables speaker audio output while retaining full transcription. */
+  deliverAudio?: boolean;
+  socketFactory?: RealtimeSocketFactory;
+  onAuthenticated?(meta: { authGeneration?: number; model: string; voice: string }): void;
+}
+
+export type VoiceLiveInputRequest = Omit<LiveVoiceInputDeps, 'url' | 'authorization'> & {
+  onAuthenticated?(authGeneration: number | undefined): void;
+};
+
+export interface VoiceProviderAdapter {
+  readonly id: VoiceProviderId;
+  readonly ledgerProvider: typeof VOICE_LEDGER_PROVIDER;
+  readonly model: typeof VOICE_MODEL;
+  readonly defaultVoice: string;
+  readonly liveUrl: string;
+  normalizeModel(model?: string | null): string;
+  normalizeVoice(voice?: string | null, fallback?: string): string;
+  createRealtimeHost(request: VoiceRealtimeHostRequest): RealtimeHost;
+  createLiveInput(request: VoiceLiveInputRequest): LiveVoiceInput;
+}
+
+export interface GeminiVoiceAdapterDeps {
+  apiBaseUrl: string;
+  accessToken(): Promise<VoiceAccessToken>;
+  socketFactory?: RealtimeSocketFactory;
+}
+
+export function createGeminiVoiceAdapter(deps: GeminiVoiceAdapterDeps): VoiceProviderAdapter {
+  const liveUrl = relayUrl(deps.apiBaseUrl);
+  return {
+    id: VOICE_PROVIDER_ID,
+    ledgerProvider: VOICE_LEDGER_PROVIDER,
+    model: VOICE_MODEL,
+    defaultVoice: DEFAULT_VOICE,
+    liveUrl,
+    normalizeModel: normalizeVoiceModel,
+    normalizeVoice: (voice, fallback = DEFAULT_VOICE) => {
+      const trimmed = voice?.trim();
+      return normalizeLegacyVoice(trimmed || fallback);
+    },
+    createRealtimeHost: (request) =>
+      new GeminiRealtimeHost({
+        url: liveUrl,
+        authorization: deps.accessToken,
+        model: normalizeVoiceModel(request.model),
+        voice: normalizeLegacyVoice(request.voice?.trim() || DEFAULT_VOICE),
+        instructions: request.instructions,
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.deliverAudio === undefined ? {} : { deliverAudio: request.deliverAudio }),
+        ...(request.onAuthenticated ? { onAuthenticated: request.onAuthenticated } : {}),
+        ...(request.socketFactory ?? deps.socketFactory
+          ? { socketFactory: request.socketFactory ?? deps.socketFactory }
+          : {}),
+      }),
+    createLiveInput: ({ onAuthenticated, socketFactory, ...rest }) =>
+      new LiveVoiceInput({
+        ...rest,
+        url: liveUrl,
+        authorization: async () => {
+          const credential = await deps.accessToken();
+          const generation = typeof credential === 'string' ? undefined : credential.generation;
+          onAuthenticated?.(generation);
+          return typeof credential === 'string' ? credential : credential.token;
+        },
+        ...(socketFactory ?? deps.socketFactory ? { socketFactory: socketFactory ?? deps.socketFactory } : {}),
+      }),
+  };
+}

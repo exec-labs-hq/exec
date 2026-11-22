@@ -24,7 +24,6 @@ import (
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/organizations"
-	"github.com/exec/api/internal/realtime"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
 	"github.com/exec/api/internal/voicelive"
@@ -117,15 +116,6 @@ func main() {
 			}
 			httpDeps.Inference = &handlers.Inference{Gateway: inferenceGateway, Logger: logger}
 			httpDeps.Media = &media.Handler{Service: &media.Service{Gateway: inferenceGateway}}
-		}
-		if cfg.Inference.OpenAIAPIKey != "" {
-			httpDeps.Realtime = &handlers.Realtime{Minter: &realtime.Minter{
-				APIKey: cfg.Inference.OpenAIAPIKey, Model: cfg.Inference.RealtimeModel,
-				Voice:         cfg.Inference.RealtimeVoice,
-				AllowedModels: cfg.Inference.RealtimeAllowedModels,
-				AllowedVoices: cfg.Inference.RealtimeAllowedVoices,
-				HTTP:          &http.Client{Transport: transport},
-			}}
 		}
 		if cfg.Inference.GeminiAPIKey != "" {
 			// One effective policy for samples and calls; an incompatible legacy setting stops the

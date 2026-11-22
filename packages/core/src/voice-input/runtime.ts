@@ -4,6 +4,8 @@ import type { AudioSubstrate } from '../voice/realtime/audioSubstrate.js';
 export interface VoiceInputRuntimeDeps {
   substrate: AudioSubstrate;
   muted?: boolean;
+  /** Dictation keeps speaker output off; only interactive RealtimeHost callers enable it. */
+  playAudio?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export class VoiceInputRuntime {
   }
 
   handlers(): RealtimeHostHandlers {
+    if (!this.deps.playAudio) return {};
     return {
       onAudio: (pcm) => this.deps.substrate.play(pcm),
     };
@@ -52,6 +55,13 @@ export class VoiceInputRuntime {
         if (!this.muted) this.bargeIn();
       }),
     );
+    if (this.deps.substrate.onSpeechEnd) {
+      this.unsubscribers.push(
+        this.deps.substrate.onSpeechEnd(() => {
+          if (!this.muted) this.currentHost?.endAudioTurn?.();
+        }),
+      );
+    }
   }
 
   stop(): void {

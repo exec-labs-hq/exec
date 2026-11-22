@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import { on } from '../../../platform/tauri/events.js';
+import { harnessPersonalIdentityGet } from '../../../platform/tauri/harness/personal-identity.js';
 import { voiceToolResult } from '../../../platform/tauri/voice.js';
 import { formatHarnessName, useReadyHarnesses } from '../../agents/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../terminal/public.js';
@@ -84,11 +85,20 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
   latest.current = context;
   const prepareContext = (name: string, args: Record<string, unknown>): VoiceToolContext | Promise<VoiceToolContext> => {
     const target = refresh(latest.current);
-    const harnessId = catalogTarget(name, args, target);
-    const item = inventory.current.find((entry) => entry.harnessId === harnessId);
-    return item && knownModels(item).length === 0
-      ? ensureCatalog(item, loadModels.current).then(() => refresh(latest.current))
-      : target;
+    const botId = (name === 'choose_agent' || name === 'list_options') && target.destination.kind === 'tasks'
+      ? target.destination.conversationId ?? null : null;
+    const loadCatalog = (current: VoiceToolContext, botAgent?: AgentChoice | null): VoiceToolContext | Promise<VoiceToolContext> => {
+      const harnessId = catalogTarget(name, args, current);
+      const item = inventory.current.find((entry) => entry.harnessId === harnessId);
+      return item && knownModels(item).length === 0
+        ? ensureCatalog(item, loadModels.current).then(() => refresh(latest.current, botAgent))
+        : current;
+    };
+    if (!botId) return loadCatalog(target);
+    return harnessPersonalIdentityGet(botId).catch(() => null).then((resolved) => {
+      const botAgent = resolved?.ok ? { harnessId: resolved.identity.harnessId, modelId: resolved.identity.modelId } : null;
+      return loadCatalog(refresh(latest.current, botAgent), botAgent);
+    });
   };
   const handleDestinationTool = useSpokenDestinations(latest, { ...options, prepareContext });
   const destinationTools = useRef(handleDestinationTool);
@@ -98,13 +108,13 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
   const loadModels = useRef(options.loadModels);
   loadModels.current = options.loadModels;
   /** What the pill shows and the catalogs now known, read when a call arrives and not when it last rendered. */
-  const refresh = (target: VoiceToolContext): VoiceToolContext => {
+  const refresh = (target: VoiceToolContext, botAgent?: AgentChoice | null): VoiceToolContext => {
     const shown = readEffectiveAgent();
-    target.effective = shown.agent;
-    target.agentFixed = shown.fixed;
+    target.effective = botAgent ?? shown.agent;
+    target.agentFixed = botAgent ? false : shown.fixed;
     // An agent-only pick that continues a Task keeps that Task's actual model, including for effort.
     if (target.destination.kind === 'tasks' && target.agentPick?.modelId === null
-      && target.agentPick.harnessId === shown.agent?.harnessId) target.agentPick = shown.agent;
+      && target.agentPick.harnessId === target.effective?.harnessId) target.agentPick = target.effective;
     target.ready = target.ready.map((agent) => {
       const models = knownModels(inventory.current.find((item) => item.harnessId === agent.harnessId));
       return models.length === 0 ? agent : { ...agent, models: models.map((model) => model.id), catalog: models.map(toVoiceModel) };
@@ -245,7 +255,7 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
           outcome = (prepared instanceof Promise ? prepared.then(run) : run(prepared))
             .catch((): Record<string, unknown> => ({ ok: false, error: AGENT_CHANGE_FAILED }));
           if (projectVersion !== null) pendingProjectChoice = null;
-          if (prepared instanceof Promise && projectVersion !== null) {
+          if (projectVersion !== null) {
             const pending = { scope, version: projectVersion, result: outcome, pick: () => committed };
             pendingProjectChoice = pending;
             void outcome.then(() => { if (pendingProjectChoice === pending) pendingProjectChoice = null; });
@@ -256,17 +266,12 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
         void outcome.then((output) => { if (live && owner.generation === generation()) answer(callId, output); });
         return;
       }
-      const respond = (): void => answer(callId, runVoiceTool(name, args, refresh(latest.current)));
-      const harnessId = catalogTarget(name, args, refresh(latest.current));
-      const item = inventory.current.find((entry) => entry.harnessId === harnessId);
-      if (!item || knownModels(item).length > 0) {
-        respond();
-        return;
+      const prepared = prepareContext(name, args);
+      if (prepared instanceof Promise) {
+        void prepared.then((ctx) => { if (live) answer(callId, runVoiceTool(name, args, ctx)); });
+      } else {
+        answer(callId, runVoiceTool(name, args, prepared));
       }
-      // The agent's models are read from it on demand, so a first spoken model or effort waits for them.
-      void ensureCatalog(item, loadModels.current).then(() => {
-        if (live) respond();
-      });
     }).then(keep);
     return () => {
       live = false;

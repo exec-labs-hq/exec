@@ -184,3 +184,16 @@ test('models are read in the Tasks scope the way the Composer reads them, else i
   await show(null, null, null);
   await expect(loadModels('claude-code')).rejects.toThrow();
 });
+
+test('a spoken request loads an uncached agent catalog on demand so chosen effort is never dropped', async () => {
+  const { setModelEffort } = await import('../../../../../features/conversations/model-effort-public.js');
+  const lazyOpus = { id: 'lazy-opus', displayName: 'Opus', isDefault: true, efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' };
+  setModelEffort('lazy-opus', 'high');
+  mocks.items = [{ harnessId: 'lazy-agent', displayName: 'Lazy Agent', models: [], capabilities: { modelSelection: 'dynamic' } }];
+  mocks.models.mockResolvedValueOnce({ models: [lazyOpus] });
+  await show(null, 'scope-1', 'r1');
+  const bound = { binding: { sessionId: 'c-lazy', harnessId: 'lazy-agent', modelId: 'lazy-opus' } };
+  await mocks.options?.tasks.submit('analyze architecture', [], 'analyze architecture', bound);
+  expect(mocks.models).toHaveBeenCalledWith('scope-1', 'lazy-agent');
+  expect(submits.task).toHaveBeenLastCalledWith('analyze architecture', [], 'analyze architecture', bound, 'high');
+});

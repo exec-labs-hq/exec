@@ -10,10 +10,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_VOICE, normalizeLegacyVoice } from './voice/characters.js';
+import { normalizeVoiceModel, VOICE_MODEL, VOICE_PROVIDER_ID, type VoiceProviderId } from './voice/provider.js';
 
 export interface VoxConfig {
   cwd: string;
-  voiceHost: 'gpt';
+  voiceHost: VoiceProviderId;
   realtimeModel: string;
   realtimeVoice: string;
   turnDetection: 'server_vad' | 'semantic_vad';
@@ -42,8 +43,8 @@ const PERSISTED_KEYS = [
 export function defaultConfig(): VoxConfig {
   return {
     cwd: '.',
-    voiceHost: 'gpt',
-    realtimeModel: 'gpt-realtime',
+    voiceHost: VOICE_PROVIDER_ID,
+    realtimeModel: VOICE_MODEL,
     realtimeVoice: DEFAULT_VOICE,
     turnDetection: 'server_vad',
     sileroVadConfidence: 0.7,
@@ -64,7 +65,12 @@ export function loadPersisted(): Partial<VoxConfig> {
 
 export function loadConfig(): VoxConfig {
   const config = { ...defaultConfig(), ...loadPersisted() };
-  return { ...config, realtimeVoice: normalizeLegacyVoice(config.realtimeVoice) };
+  return {
+    ...config,
+    voiceHost: VOICE_PROVIDER_ID,
+    realtimeModel: normalizeVoiceModel(config.realtimeModel),
+    realtimeVoice: normalizeLegacyVoice(config.realtimeVoice),
+  };
 }
 
 export function saveConfig(config: VoxConfig): void {
@@ -75,10 +81,8 @@ export function saveConfig(config: VoxConfig): void {
 }
 
 export function applyEnv(config: VoxConfig): VoxConfig {
-  const next = { ...config };
-  if (process.env.EXEC_REALTIME_MODEL) next.realtimeModel = process.env.EXEC_REALTIME_MODEL;
-  // The spoken call's voice. EXEC_REALTIME_VOICE belongs to the separate OpenAI dictation endpoint
-  // and is read by the API, never here: it names an OpenAI voice that Gemini cannot speak.
+  const next = { ...config, voiceHost: VOICE_PROVIDER_ID };
+  if (process.env.EXEC_LIVE_MODEL) next.realtimeModel = normalizeVoiceModel(process.env.EXEC_LIVE_MODEL);
   next.realtimeVoice = normalizeLegacyVoice(process.env.EXEC_LIVE_VOICE || next.realtimeVoice);
   if (process.env.EXEC_TURN_DETECTION === 'server_vad' || process.env.EXEC_TURN_DETECTION === 'semantic_vad') {
     next.turnDetection = process.env.EXEC_TURN_DETECTION;

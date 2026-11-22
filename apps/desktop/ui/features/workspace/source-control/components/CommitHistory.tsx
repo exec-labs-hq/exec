@@ -65,7 +65,7 @@ export function CommitHistory({
   };
 
   const commits = state.page.commits;
-
+  const currentYear = new Date().getUTCFullYear();
   return (
     <DetailsSection
       title="Commits"
@@ -173,7 +173,7 @@ export function CommitHistory({
                         ·
                       </span>
                       <time className="shrink-0" dateTime={commit.date}>
-                        {formatCommitDate(commit.date)}
+                        {formatCommitDate(commit.date, currentYear)}
                       </time>
                     </div>
 

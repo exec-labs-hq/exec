@@ -138,6 +138,8 @@ func TestGoAwayWaitsWhileSpeechIsInProgress(t *testing.T) {
 		t.Fatal("rotated while the person was speaking")
 	}
 	send(t, conn, ctx, speechStopped)
+	send(t, conn, ctx, `{"type":"session.thinking.append","event_id":"stop_barrier","content":"x"}`)
+	read(t, conn, ctx)
 	g.push(audioFrame())
 	read(t, conn, ctx)
 	g.push(`{"serverContent":{"turnComplete":true}}`)

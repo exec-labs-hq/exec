@@ -6,6 +6,7 @@ import { rememberHarnessModels, rememberedHarnessModels } from '../../../../feat
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
 import {
   isLiveVoiceState,
+  ensureCatalog,
   projectOptions,
   resolveDefaultPersonalBotId,
   useVoiceAdmission,
@@ -110,18 +111,32 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     const remembered = rememberedHarnessModels(harnessId);
     return remembered.length > 0 ? remembered : inventory.current.find(item => item.harnessId === harnessId)?.models ?? [];
   }, []);
-  // A prepared binding already passed admission. Its known catalog supplies the same effort as the
-  // pill even while inventory refreshes; the catalog itself never authorizes starting another agent.
+  // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
+  const taskScopeId = root.taskRuntimeState.taskState.scopeId;
+  const projectId = workspace.activeRepository?.id ?? null;
+  const loadModels = useCallback(async (harnessId: string) => {
+    if (taskScopeId) return (await getHarnessModels(taskScopeId, harnessId)).models;
+    if (projectId) return (await getRepositoryHarnessModels(projectId, harnessId)).models;
+    throw new Error('No place to read models from yet.');
+  }, [taskScopeId, projectId]);
+  // A prepared binding already passed admission. Ensure its catalog is known before reading effort so
+  // chosen or default reasoning effort is never dropped when the first request beats pill discovery.
   const effortFor = (ready: SessionReady): string | null => {
     const { harnessId, modelId } = ready.binding;
     if (!harnessId) return null;
     const models = modelsFor(harnessId);
     return currentModelEffort(modelId ? models.find(model => model.id === modelId) : models.find(model => model.isDefault) ?? models[0]);
   };
-  const withEffort = (send: Send<Ready>): Send<Ready> => (text, pasted, display, ready) => send(text, pasted, display, ready, effortFor(ready));
+  const withEffort = (send: Send<Ready>): Send<Ready> => async (text, pasted, display, ready) => {
+    const { harnessId } = ready.binding;
+    if (harnessId && modelsFor(harnessId).length === 0) {
+      const item = inventory.current.find(entry => entry.harnessId === harnessId);
+      if (item?.capabilities) await ensureCatalog(item, loadModels);
+    }
+    return send(text, pasted, display, ready, effortFor(ready));
+  };
   const sendProject = withEffort(project.submit);
   const sendTask = withEffort(tasks.submit);
-
   const homeDraftAgent = root.homeDraft.homeAgent;
   const homeAgent = useMemo(
     () => homeDraftAgent.harnessId ? { harnessId: homeDraftAgent.harnessId, modelId: homeDraftAgent.modelId } : null,
@@ -211,14 +226,6 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
       root.homeDraft.setHomeAgent({ harnessId: agent.harnessId, modelId: agent.modelId });
     }
   }, [state.destination, state.chooseAgent, root.homeDraft.setHomeAgent, tasks.changeEngine, admittedAccount]);
-  // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
-  const taskScopeId = root.taskRuntimeState.taskState.scopeId;
-  const projectId = workspace.activeRepository?.id ?? null;
-  const loadModels = useCallback(async (harnessId: string) => {
-    if (taskScopeId) return (await getHarnessModels(taskScopeId, harnessId)).models;
-    if (projectId) return (await getRepositoryHarnessModels(projectId, harnessId)).models;
-    throw new Error('No place to read models from yet.');
-  }, [taskScopeId, projectId]);
   const openChatAgent = owner?.harnessId ? { harnessId: owner.harnessId, modelId: owner.selectedModelId ?? null } : null;
   const tasksAgent = useMemo(() => ({ openTask: null, home: homeAgent }), [homeAgent]);
   return { admit, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };

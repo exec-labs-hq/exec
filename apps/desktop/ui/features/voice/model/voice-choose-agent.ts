@@ -37,6 +37,9 @@ export function chooseAgent(spoken: SpokenChoice, context: VoiceToolContext): Vo
     agent = ready.find((item) => item.harnessId === base?.harnessId);
     if (!agent) return fail('No agent is chosen yet. Say which agent to use.', { agents: available });
   }
+  if (agent.kind === 'terminal' && destination.kind === 'tasks' && Boolean(destination.conversationId)) {
+    return fail(`${agent.name} is a terminal agent and can only work in a project, not a personal bot. Switch to a project or choose a coding agent.`, { agents: available });
+  }
   if (agent.kind === 'terminal' && (spoken.model !== '' || spoken.effort !== '')) {
     return fail(`${agent.name} is a terminal agent, so its model and effort are its own.`, { agents: available });
   }

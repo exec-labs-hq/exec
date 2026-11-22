@@ -81,11 +81,7 @@ func TestImagesAreRateLimited(t *testing.T) {
 	g.waitFor(3)
 }
 
-// The OpenAI-style upstream has no picture event, so the relay keeps it to itself there.
-func TestImageEventIsNotForwardedToOpenAI(t *testing.T) {
-	if !presenceEvent([]byte(imageFrame(jpegBase64()))) {
-		t.Fatal("the picture event would reach an upstream that cannot take it")
-	}
+func TestImageEventIsAllowedClientEvent(t *testing.T) {
 	if !allowedClientEvent([]byte(imageFrame(jpegBase64()))) {
 		t.Fatal("the picture event is not allowed")
 	}

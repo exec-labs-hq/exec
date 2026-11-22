@@ -147,19 +147,16 @@ func TestGeminiPreviewSetupAuthVoiceWavAndCache(t *testing.T) {
 	}
 }
 
-func TestGeminiVoiceCatalogAndLegacyDefault(t *testing.T) {
+func TestGeminiVoiceCatalog(t *testing.T) {
 	if len(Voices) != 10 || Voices[0] != "Puck" {
 		t.Fatalf("voices %v", Voices)
 	}
-	h := &Handler{Provider: "gemini", APIKey: "k", Model: "m", UpstreamURL: "ws://127.0.0.1:1"}
+	h := &Handler{Provider: ProviderGemini, APIKey: "k", Model: defaultLiveModel, UpstreamURL: "ws://127.0.0.1:1"}
 	if rec := call(h, `{"voice":"ash"}`, true); rec.Code != 400 {
-		t.Fatalf("openai voice on gemini: %d", rec.Code)
+		t.Fatalf("legacy openai voice accepted: %d", rec.Code)
 	}
 	if rec := call(h, `{"voice":"Puck"}`, false); rec.Code != 401 {
 		t.Fatalf("signed out: %d", rec.Code)
-	}
-	if rec := call(&Handler{}, `{"voice":"Puck"}`, true); rec.Code != 400 {
-		t.Fatalf("default provider must stay OpenAI: %d", rec.Code)
 	}
 }
 

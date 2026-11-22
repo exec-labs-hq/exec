@@ -2,7 +2,6 @@ package voicepreview
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +13,38 @@ import (
 	authmw "github.com/exec/api/internal/http/middleware"
 )
 
+type fakeSynthesizer struct {
+	hits  atomic.Int32
+	delay time.Duration
+	mime  string
+	data  []byte
+	err   error
+	seen  []string
+	mu    sync.Mutex
+}
+
+func (f *fakeSynthesizer) Synthesize(ctx context.Context, voice string) (string, []byte, error) {
+	f.hits.Add(1)
+	f.mu.Lock()
+	f.seen = append(f.seen, voice)
+	f.mu.Unlock()
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		}
+	}
+	if f.err != nil {
+		return "", nil, f.err
+	}
+	mime := f.mime
+	if mime == "" {
+		mime = "audio/wav"
+	}
+	return mime, f.data, nil
+}
+
 func call(h *Handler, body string, signedIn bool) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/v1/voice/preview", strings.NewReader(body))
 	if signedIn {
@@ -24,75 +55,61 @@ func call(h *Handler, body string, signedIn bool) *httptest.ResponseRecorder {
 	return rec
 }
 
-func TestPreviewSynthesizesOncePerVoiceAndNeverForArbitraryInput(t *testing.T) {
-	var hits atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		var in map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		if text, ok := in["input"].(string); !ok || !strings.Contains(text, "Exec") || strings.Contains(text, "Baymax") || strings.Contains(text, "personal companion") {
-			t.Errorf("preview must describe the shared Voice capability: %v", in["input"])
-		}
-		if in["voice"] != "ash" || in["input"] != sample || r.Header.Get("Authorization") != "Bearer sk-x" {
-			t.Errorf("unexpected upstream request: %v", in)
-		}
-		_, _ = w.Write([]byte("mp3-bytes"))
-	}))
-	defer upstream.Close()
-	h := &Handler{APIKey: "sk-x", URL: upstream.URL}
+func TestPreviewSynthesizesOncePerGeminiVoiceAndRejectsLegacyVoices(t *testing.T) {
+	if !strings.Contains(sample, "Exec") || strings.Contains(sample, "Baymax") || strings.Contains(sample, "personal companion") {
+		t.Fatalf("preview sample must describe the shared Exec voice capability: %q", sample)
+	}
+	synth := &fakeSynthesizer{data: []byte("wav-bytes")}
+	h := &Handler{Provider: ProviderGemini, Synthesizer: synth}
 
-	for i := 0; i < 2; i++ {
-		rec := call(h, `{"voice":"ash"}`, true)
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"audio/mpeg"`) {
+	for range 2 {
+		rec := call(h, `{"voice":"Puck"}`, true)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"audio/wav"`) {
 			t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 		}
 	}
-	if hits.Load() != 1 {
-		t.Fatalf("expected one synthesis, got %d", hits.Load())
+	if synth.hits.Load() != 1 {
+		t.Fatalf("expected one synthesis, got %d", synth.hits.Load())
 	}
-	if rec := call(h, `{"voice":"not-a-voice"}`, true); rec.Code != 400 {
-		t.Fatalf("unknown voice: %d", rec.Code)
+	for _, rejected := range []string{"ash", "cedar", "marin", "not-a-voice"} {
+		if rec := call(h, `{"voice":"`+rejected+`"}`, true); rec.Code != http.StatusBadRequest {
+			t.Fatalf("voice %q should be rejected: %d", rejected, rec.Code)
+		}
 	}
-	if rec := call(h, `{"voice":"ash"}`, false); rec.Code != 401 {
+	if rec := call(h, `{"voice":"Puck"}`, false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("signed out: %d", rec.Code)
+	}
+	if rec := call(&Handler{Provider: "openai", Synthesizer: synth}, `{"voice":"Puck"}`, true); rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-Gemini provider must be rejected: %d", rec.Code)
 	}
 }
 
 func TestConcurrentFirstRequestsShareOneSynthesis(t *testing.T) {
-	var hits atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		time.Sleep(50 * time.Millisecond)
-		_, _ = w.Write([]byte("mp3-bytes"))
-	}))
-	defer upstream.Close()
-	h := &Handler{APIKey: "sk-x", URL: upstream.URL}
+	synth := &fakeSynthesizer{delay: 40 * time.Millisecond, data: []byte("wav-bytes")}
+	h := &Handler{Synthesizer: synth}
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if rec := call(h, `{"voice":"ash"}`, true); rec.Code != 200 {
+			if rec := call(h, `{"voice":"Puck"}`, true); rec.Code != http.StatusOK {
 				t.Errorf("status %d", rec.Code)
 			}
 		}()
 	}
 	wg.Wait()
-	if hits.Load() != 1 {
-		t.Fatalf("expected one synthesis, got %d", hits.Load())
+	if synth.hits.Load() != 1 {
+		t.Fatalf("expected one synthesis, got %d", synth.hits.Load())
 	}
 }
 
 func TestOversizedSpeechIsAnErrorNotATruncatedSample(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(make([]byte, maxAudioBytes+10))
-	}))
-	defer upstream.Close()
-	h := &Handler{APIKey: "sk-x", URL: upstream.URL}
-	if rec := call(h, `{"voice":"ash"}`, true); rec.Code != http.StatusBadGateway {
+	synth := &fakeSynthesizer{data: make([]byte, maxAudioBytes+10)}
+	h := &Handler{Synthesizer: synth}
+	if rec := call(h, `{"voice":"Puck"}`, true); rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", rec.Code)
 	}
-	if h.cached("ash") != nil {
+	if h.cached("Puck") != nil {
 		t.Fatal("an oversized sample must not be cached")
 	}
 }

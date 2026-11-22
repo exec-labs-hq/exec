@@ -50,3 +50,11 @@ func (c *roleClock) span(start, end any, nowMS int64) (s, e int64, exact bool) {
 
 // afterResume stops trusting provider offsets for the rest of the session.
 func (c *roleClock) afterResume() { c.resumed = true }
+
+// speechStarted advances the fallback PCM-clock anchor to the start of a new client-detected
+// utterance so providers that omit transcript offsets do not span back to an earlier turn's end.
+func (c *roleClock) speechStarted(nowMS int64) {
+	if nowMS > c.lastEnd {
+		c.lastStart, c.lastEnd = nowMS, nowMS
+	}
+}

@@ -72,6 +72,9 @@ export class TurnActivity {
     this.refresh();
   }
 
+  /** Model reply packets began arriving (even if buffered before speaker playout): suppress the stall chime. */
+  replyArriving(): void { this.clearCue(); }
+
   setAudible(audible: boolean): void {
     this.audible = audible;
     if (audible) {

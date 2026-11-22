@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) async fn record(
     runtime: Arc<HarnessHostRuntime>,
+    epoch: Arc<HarnessHostBridge>,
     user_id: String,
     conversation_id: String,
     ready: SessionReadyResult,
@@ -29,6 +30,7 @@ pub(super) async fn record(
             })
             .await;
         }
+        epoch.remember_durable_ready(&ready);
         return Ok(ready);
     }
 
@@ -55,6 +57,7 @@ pub(super) async fn record(
         })
     })
     .await?;
+    epoch.remember_durable_ready(&ready);
 
     // The bind above moved this conversation from `creating` to `ready` in
     // SQLite, and nothing else will tell an open view about it. A conversation

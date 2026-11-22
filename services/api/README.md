@@ -90,9 +90,8 @@ The service reads ordinary process environment variables:
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |
-| `OPENAI_API_KEY` | Server-only key used to mint ephemeral realtime client secrets |
-| `EXEC_REALTIME_MODEL` / `EXEC_REALTIME_VOICE` | Optional first-boot seeds for desktop voice defaults |
-| `EXEC_REALTIME_ALLOWED_MODELS` / `EXEC_REALTIME_ALLOWED_VOICES` | Comma-separated profiles the secret minter may authorize |
+| `GOOGLE_GEMINI_API_KEY` | Server-only Google Gemini API key for `/v1/voice/live` and `/v1/voice/preview` (`GEMINI_API_KEY` / `GOOGLE_API_KEY` aliases) |
+| `EXEC_LIVE_MODEL` / `EXEC_LIVE_ALLOWED_VOICES` | Voice model (`gemini-3.8-live`) and optional server voice allowlist |
 | `CLERK_SECRET_KEY` | Server-only Clerk API and session-verification key |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Server-only signing secret for `/v1/webhooks/clerk`; optional only during local development |
 | `CLERK_AUTHORIZED_PARTIES` | Comma-separated allowlist for non-empty Clerk `azp` claims; defaults to packaged Tauri and local Vite origins |

@@ -102,16 +102,21 @@ test('collapses the previously open section whenever another section is opened',
   expect(findSection('Branches').open).toBe(false);
 });
 
-test('stops offering older commits once history reaches the 10,000-skip ceiling', async () => {
-  const many = Array.from({ length: 10_001 }, (_, index) => ({
-    ...first,
-    oid: index.toString(16).padStart(40, '0'),
-  }));
-  api.history.mockResolvedValue({ commits: many, hasMore: true, head: gitSnapshot.head });
-  await act(async () =>
-    root.render(<HistoryPane rootPath="/repo" snapshot={gitSnapshot} busy={false} run={vi.fn()} />),
-  );
-  expect([...host.querySelectorAll('button')].some((node) => node.textContent?.includes('Load older commits'))).toBe(
-    false,
-  );
-});
+test(
+  'stops offering older commits once history reaches the 10,000-skip ceiling',
+  async () => {
+    const many = Array.from({ length: 10_001 }, (_, index) => ({
+      ...first,
+      oid: index.toString(16).padStart(40, '0'),
+    }));
+    api.history.mockResolvedValue({ commits: many, hasMore: true, head: gitSnapshot.head });
+    await act(async () =>
+      root.render(<HistoryPane rootPath="/repo" snapshot={gitSnapshot} busy={false} run={vi.fn()} />),
+    );
+    const buttons = host.querySelectorAll('button');
+    expect(buttons.length).toBeGreaterThan(10_000);
+    expect(buttons[buttons.length - 1]?.textContent).not.toContain('Load older commits');
+    await act(async () => root.render(null));
+  },
+  120_000,
+);

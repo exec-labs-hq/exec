@@ -2,7 +2,7 @@
  * RealtimeHost seam conformance (feature 2026-07-27-realtime-voice-host, T6).
  *
  * These tests pin the seam contract every host must honour, exercised through
- * FakeHost and GptRealtimeHost run against the same conformance expectations
+ * FakeHost and GeminiRealtimeHost run against the same conformance expectations
  * so provider-specific framing cannot change the shared behaviour.
  */
 

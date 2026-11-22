@@ -14,7 +14,7 @@ import { DELEGATE_INSTRUCTIONS } from './delegateInstructions.js';
 
 /** PCM16 mono at 24 kHz in both directions, the format exec-audiod already speaks. */
 export const LIVE_SAMPLE_RATE = 24_000;
-export const LIVE_MODEL = 'gemini-3.8-live';
+export const LIVE_MODEL = 'gemini-3.8-live' as const;
 /** Bytes of PCM16 per millisecond at the sample rate above. */
 export const LIVE_BYTES_PER_MS = (LIVE_SAMPLE_RATE * 2) / 1000;
 /** The service refuses a larger value. */

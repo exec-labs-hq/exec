@@ -1,52 +1,44 @@
 // Package voicepreview lets a signed-in person hear a spoken voice before choosing it.
 //
-// Why: the Settings voice picker plays a short sample of each voice. The provider key stays on
-// the server, the sample is fixed text, and each voice is synthesized once and then served from
-// memory, so the endpoint cannot be used to spend the key on arbitrary text or at volume.
+// Why: the Settings voice picker plays a short sample of each voice. Synthesis runs behind a
+// provider Synthesizer adapter backed solely by Gemini 3.8 Live, the sample is fixed text, and
+// each voice is synthesized once and served from memory, so the endpoint cannot be used to spend
+// the server key on arbitrary text or at volume.
 package voicepreview
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
 	authmw "github.com/exec/api/internal/http/middleware"
 )
 
 const (
-	defaultURL    = "https://api.openai.com/v1/audio/speech"
-	model         = "gpt-4o-mini-tts"
 	sample        = "Hello. This is a voice preview for Exec. Use this sound across your bots and projects."
-	style         = "Speak clearly and naturally, with a warm, conversational delivery."
 	maxAudioBytes = 1 << 20
-	openAITimeout = 12 * time.Second
 )
 
-// Provider names accepted in Handler.Provider. The empty value means OpenAI (legacy behavior).
-const (
-	ProviderOpenAI = "openai"
-	ProviderGemini = "gemini"
-)
+// ProviderGemini is the voice preview provider served by Handler.
+const ProviderGemini = "gemini"
 
 // Voices are the Gemini Live prebuilt voices. The first, Puck, is the default.
 var Voices = []string{"Puck", "Achird", "Zephyr", "Aoede", "Kore", "Fenrir", "Leda", "Charon", "Sulafat", "Vindemiatrix"}
 
-// OpenAIVoices are the names the legacy OpenAI speech provider accepts.
-var OpenAIVoices = []string{"marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"}
+// Synthesizer produces one bounded audio sample for a catalog voice.
+type Synthesizer interface {
+	Synthesize(ctx context.Context, voice string) (mime string, data []byte, err error)
+}
 
 // Handler serves POST /v1/voice/preview.
 //
-// Provider is "gemini" or "openai"; empty means "openai". For Gemini, APIKey is the Google key,
-// Model is the Live model (for example "gemini-3.8-live", with or without a "models/" prefix) and
-// UpstreamURL optionally overrides the websocket endpoint (test hook). For OpenAI, URL and HTTP
-// keep their old meaning.
+// Provider must be empty or ProviderGemini. APIKey is the Google key, Model is the Live model
+// ("gemini-3.8-live", with or without a "models/" prefix), and UpstreamURL optionally overrides
+// the websocket endpoint in tests. Synthesizer may also be injected directly in tests.
 type Handler struct {
 	Provider string
 	APIKey   string
@@ -55,8 +47,8 @@ type Handler struct {
 	// refuse is refused here too, so a sample never promises a voice that then fails.
 	AllowedVoices []string
 	UpstreamURL   string
-	URL           string
 	HTTP          *http.Client
+	Synthesizer   Synthesizer
 
 	mu    sync.Mutex
 	cache map[string]clip
@@ -96,15 +88,17 @@ func fail(w http.ResponseWriter, status int, code, message string) {
 	}})
 }
 
-func (h *Handler) gemini() bool { return strings.EqualFold(h.Provider, ProviderGemini) }
+func (h *Handler) validProvider() bool {
+	return h.Provider == "" || strings.EqualFold(h.Provider, ProviderGemini)
+}
 
 func (h *Handler) allowed(voice string) bool {
-	list := OpenAIVoices
-	if h.gemini() {
-		list = Voices
-		if len(h.AllowedVoices) > 0 {
-			list = h.AllowedVoices
-		}
+	if !h.validProvider() {
+		return false
+	}
+	list := Voices
+	if len(h.AllowedVoices) > 0 {
+		list = h.AllowedVoices
 	}
 	for _, candidate := range list {
 		if candidate == voice {
@@ -114,7 +108,7 @@ func (h *Handler) allowed(voice string) bool {
 	return false
 }
 
-// Preview returns a short spoken sample of one voice as base64 audio (WAV for Gemini, MP3 for OpenAI).
+// Preview returns a short spoken sample of one voice as base64 WAV audio.
 func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 	if _, ok := authmw.ClerkUserID(r); !ok {
 		fail(w, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
@@ -144,11 +138,7 @@ func (h *Handler) cached(voice string) []byte {
 // audio returns the cached sample, or joins or starts the one synthesis for this voice. The request
 // deadline starts here, before any wait, and every wait also ends when the caller's context does.
 func (h *Handler) audio(ctx context.Context, voice string) (clip, error) {
-	timeout := openAITimeout
-	if h.gemini() {
-		timeout = geminiTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, geminiTimeout)
 	defer cancel()
 	for {
 		h.mu.Lock()
@@ -181,10 +171,17 @@ func (h *Handler) audio(ctx context.Context, voice string) (clip, error) {
 }
 
 func (h *Handler) lead(ctx context.Context, voice string, f *flight) (clip, error) {
-	if h.gemini() {
-		f.c, f.err = h.geminiClip(ctx, voice)
+	if h.Synthesizer != nil {
+		mime, data, err := h.Synthesizer.Synthesize(ctx, voice)
+		if err != nil {
+			f.err = err
+		} else if len(data) == 0 || len(data) > maxAudioBytes {
+			f.err = errors.New("unusable speech")
+		} else {
+			f.c = clip{mime: mime, data: data}
+		}
 	} else {
-		f.c, f.err = h.openAIClip(ctx, voice)
+		f.c, f.err = h.geminiClip(ctx, voice)
 	}
 	h.mu.Lock()
 	if f.err == nil {
@@ -197,38 +194,4 @@ func (h *Handler) lead(ctx context.Context, voice string, f *flight) (clip, erro
 	h.mu.Unlock()
 	close(f.done)
 	return f.c, f.err
-}
-
-func (h *Handler) openAIClip(ctx context.Context, voice string) (clip, error) {
-	body, _ := json.Marshal(map[string]any{
-		"model": model, "voice": voice, "input": sample, "instructions": style, "response_format": "mp3",
-	})
-	url := h.URL
-	if url == "" {
-		url = defaultURL
-	}
-	upstream, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return clip{}, err
-	}
-	upstream.Header.Set("Authorization", "Bearer "+h.APIKey)
-	upstream.Header.Set("Content-Type", "application/json")
-	client := h.HTTP
-	if client == nil {
-		client = http.DefaultClient
-	}
-	res, err := client.Do(upstream)
-	if err != nil {
-		return clip{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return clip{}, errors.New("speech synthesis failed")
-	}
-	// Read one byte past the limit so an oversized sample fails instead of playing cut short.
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxAudioBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxAudioBytes {
-		return clip{}, errors.New("unusable speech")
-	}
-	return clip{mime: "audio/mpeg", data: data}, nil
 }

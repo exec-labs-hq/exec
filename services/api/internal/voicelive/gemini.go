@@ -8,16 +8,16 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 )
 
-// Providers the relay can speak to. The desktop-facing wire (session.*) is the same for both.
+// ProviderGemini is the voice live provider served by the relay.
 const (
-	ProviderOpenAI = "openai"
 	ProviderGemini = "gemini"
 
-	// GeminiModel is the only Gemini Live model the relay serves unless configured otherwise.
+	// GeminiModel is the only Gemini Live model the relay serves.
 	GeminiModel = "gemini-3.8-live"
 	// GeminiUpstreamURL is the official Gemini Live websocket endpoint. The key goes in a header, never the URL.
 	GeminiUpstreamURL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
@@ -27,6 +27,12 @@ const (
 	geminiInputMime = "audio/pcm;rate=24000"
 	geminiKeyHeader = "x-goog-api-key"
 )
+
+type geminiAdapter struct{}
+
+func (geminiAdapter) ServeSession(ctx context.Context, r *Relay, client *websocket.Conn, userID string, started time.Time) {
+	r.serveGemini(ctx, client, userID, started)
+}
 
 // GeminiVoices are the voices the relay serves for Gemini.
 var GeminiVoices = []string{"Puck", "Achird", "Zephyr", "Aoede", "Kore", "Fenrir", "Leda", "Charon", "Sulafat", "Vindemiatrix"}
@@ -80,8 +86,8 @@ func (g geminiStart) frame(handle string) ([]byte, error) {
 	return json.Marshal(map[string]any{"setup": setup})
 }
 
-// sanitizeGeminiStart rebuilds the caller's session.start from the same allowlist and caps as the
-// OpenAI start. Delegate-only instructions are ignored: Gemini calls the tools itself.
+// sanitizeGeminiStart rebuilds the caller's session.start from an allowlist and size caps.
+// Delegate-only instructions are ignored: Gemini calls the tools itself.
 func sanitizeGeminiStart(raw []byte, cfg Config) (geminiStart, error) {
 	var request startRequest
 	if err := json.Unmarshal(raw, &request); err != nil || request.Type != "session.start" {
@@ -125,15 +131,25 @@ func sanitizeGeminiStart(raw []byte, cfg Config) (geminiStart, error) {
 		"model": "models/" + cfg.Model,
 		"generationConfig": map[string]any{
 			"responseModalities": []string{"AUDIO"},
-			"speechConfig": map[string]any{"voiceConfig": map[string]any{
-				"prebuiltVoiceConfig": map[string]any{"voiceName": voice}}},
+			"speechConfig": map[string]any{
+				"languageCode": "en-US",
+				"voiceConfig":  map[string]any{"prebuiltVoiceConfig": map[string]any{"voiceName": voice}},
+			},
 		},
 		"contextWindowCompression": map[string]any{"slidingWindow": map[string]any{}},
 		// Measured: wordTimestamp is refused (close 1007), and output transcripts carry no offsets.
 		"inputAudioTranscription":  map[string]any{},
 		"outputAudioTranscription": map[string]any{},
-		"realtimeInputConfig":      map[string]any{"interimTranscriptTimestampEnabled": true},
-		"sessionResumption":        map[string]any{},
+		"realtimeInputConfig": map[string]any{
+			"interimTranscriptTimestampEnabled": true,
+			"automaticActivityDetection": map[string]any{
+				"startOfSpeechSensitivity": "START_SENSITIVITY_LOW",
+				"endOfSpeechSensitivity":   "END_SENSITIVITY_LOW",
+				"prefixPaddingMs":          120,
+				"silenceDurationMs":        500,
+			},
+		},
+		"sessionResumption": map[string]any{},
 	}
 	if text := strings.TrimSpace(session.Instructions); text != "" {
 		setup["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": text}}}

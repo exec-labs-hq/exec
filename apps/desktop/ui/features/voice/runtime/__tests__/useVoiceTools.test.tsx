@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { voiceToolResult } from '../../../../platform/tauri/voice.js';
+import { currentModelEffort, setModelEffort } from '../../../conversations/model-effort-public.js';
 import { publishEffectiveAgent } from '../voice-effective-agent.js';
 import { TASKS_DESTINATION } from '../../model/destination.js';
 import { useVoiceTools, type UseVoiceToolsOptions } from '../useVoiceTools.js';
@@ -176,4 +177,44 @@ test('list_options loads the active bot catalog on demand and reports working ag
   } finally {
     publishEffectiveAgent({ agent: null, fixed: false });
   }
+});
+
+test('choose_agent on a personal bot resolves its native identity when effective agent is unset or stale and refuses terminal agents clearly', async () => {
+  const gpt5 = {
+    id: 'gpt-5', displayName: 'GPT-5', isDefault: true, defaultEffort: 'medium',
+    efforts: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
+  };
+  setModelEffort('gpt-5', 'low');
+  const loadModels = vi.fn(async () => [gpt5]);
+  const pickAgent = vi.fn(async () => undefined);
+  const bot = { conversationId: 'bot-1', scopeId: 'scope', title: 'Research', description: '',
+    appearance: { preset: 'teal' as const, isDefault: true }, harnessId: 'codex', modelId: 'gpt-5' };
+  native.personalGet.mockResolvedValue({ ok: true, identity: bot } as never);
+  native.harnesses = [{ harnessId: 'codex', displayName: 'Codex', capabilities: { modelSelection: 'new_session' }, models: [] }];
+  // Simulate call start / post-engine-switch before VoiceCallPillContainer has published effective agent:
+  publishEffectiveAgent({ agent: null, fixed: false });
+  function BotChoiceProbe() {
+    useVoiceTools({
+      ...options(), accountId: 'acc-1', callLive: true, callSessionId: 'call-1', selectionRevision: 1,
+      destination: { kind: 'tasks', conversationId: 'bot-1' },
+      pickAgent: pickAgent as never, loadModels: loadModels as never,
+    });
+    return null;
+  }
+  await act(async () => { root.render(<BotChoiceProbe />); });
+  await settle();
+
+  emit('voice:tool_call', { callId: 'bot-effort', name: 'choose_agent', arguments: '{"effort":"high"}' });
+  await settle();
+  expect(voiceToolResult).toHaveBeenCalledWith('bot-effort', expect.objectContaining({
+    ok: true, agent: 'Codex', model: 'gpt-5', effort: 'High',
+  }));
+  expect(currentModelEffort(gpt5 as never)).toBe('high');
+
+  emit('voice:tool_call', { callId: 'bot-terminal', name: 'choose_agent', arguments: '{"agent":"AGY"}' });
+  await settle();
+  expect(pickAgent).not.toHaveBeenCalled();
+  expect(voiceToolResult).toHaveBeenCalledWith('bot-terminal', expect.objectContaining({
+    ok: false, error: expect.stringMatching(/terminal agent/i),
+  }));
 });

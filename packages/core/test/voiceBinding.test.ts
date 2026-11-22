@@ -9,7 +9,7 @@ import { applyEnv, defaultConfig } from '../src/config.js';
 import { resolveBinding, resolveCallVoice } from '../src/voice-input/binding.js';
 import type { VoiceBinding } from '../src/voice-input/hostTypes.js';
 
-const defaults = (voice = 'Puck') => ({ model: 'gpt-realtime', voice });
+const defaults = (voice = 'Puck') => ({ model: 'gemini-3.8-live', voice });
 
 function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
   const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
@@ -63,8 +63,8 @@ test('an empty pick keeps what the call already had, and a rebind without a pick
   assert.equal(resolveBinding(first, { conversationId: 'c2' }, defaults()).voice, 'Kore');
 });
 
-test('the dictation model and the spoken-reply switch resolve independently of the voice', () => {
+test('legacy model names migrate to gemini-3.8-live while spokenReplies resolves independently of voice', () => {
   const binding = resolveBinding(null, { conversationId: null, model: ' gpt-realtime-2 ', spokenReplies: undefined }, defaults('Aoede'));
-  assert.deepEqual(binding, { conversationId: null, model: 'gpt-realtime-2', voice: 'Aoede', spokenReplies: false });
-  assert.equal(resolveBinding(binding, { conversationId: null, spokenReplies: true }, defaults()).model, 'gpt-realtime-2');
+  assert.deepEqual(binding, { conversationId: null, model: 'gemini-3.8-live', voice: 'Aoede', spokenReplies: false });
+  assert.equal(resolveBinding(binding, { conversationId: null, spokenReplies: true }, defaults()).model, 'gemini-3.8-live');
 });

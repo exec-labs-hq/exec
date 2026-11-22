@@ -4,7 +4,7 @@
  * Every host implementation must pass this. It observes only through the seam
  * plus a small harness that knows how to simulate a model tool call and read
  * what the host emitted, so the same expectations hold for FakeHost and
- * GptRealtimeHost. Any future provider must satisfy these behaviours.
+ * GeminiRealtimeHost. Any future provider must satisfy these behaviours.
  */
 
 import { test } from 'node:test';
