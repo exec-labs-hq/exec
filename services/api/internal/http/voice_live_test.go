@@ -68,7 +68,7 @@ func TestVoiceLiveUpgradesForASignedInCallerAndLimitsSessionsPerPerson(t *testin
 		t.Fatalf("a signed-in caller must be able to connect: %v", err)
 	}
 	defer first.CloseNow()
-	start := `{"type":"session.start","session":{"model":"gpt-live-1"}}`
+	start := `{"type":"session.start","session":{"model":"gemini-3.8-live"}}`
 	if err := first.Write(ctx, websocket.MessageText, []byte(start)); err != nil {
 		t.Fatal(err)
 	}

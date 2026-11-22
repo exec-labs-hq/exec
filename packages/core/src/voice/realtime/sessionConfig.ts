@@ -42,13 +42,6 @@ export interface RealtimeSessionOptions {
   /**
    * BCP-47 language hint for input transcription, or `undefined` to let the
    * provider auto-detect.
-   *
-   * RCA 2026-07-31: with no hint, `gpt-4o-mini-transcribe` auto-detects per
-   * utterance. An always-open microphone feeds it silence and room noise, and
-   * auto-detect on non-speech reliably picks a wrong language -- observed as Exec
-   * answering in French on an English machine. Once a language is misdetected the
-   * model replies in it, because the prompt never pinned one either.
-   *
    * Resolved from the OS locale rather than hard-coded, so a non-English user is
    * not forced into English. `EXEC_VOICE_LANGUAGE` overrides it, and an explicit
    * empty value restores auto-detect for deliberate code-switching.
@@ -91,42 +84,4 @@ function canonicalLanguage(locale: string | undefined): string | undefined {
     // `RangeError` for a structurally invalid tag. Not a language.
     return undefined;
   }
-}
-
-/**
- * Build the `session.update` payload for the OpenAI realtime API. Kept as a
- * plain object so it is trivially assertable in tests and diffable in review.
- */
-export function buildSessionUpdate(options: RealtimeSessionOptions): Record<string, unknown> {
-  return {
-    type: 'session.update',
-    session: {
-      type: 'realtime',
-      output_modalities: ['audio'],
-      max_output_tokens: 'inf',
-      audio: {
-        input: {
-          format: { type: 'audio/pcm', rate: REALTIME_SAMPLE_RATE },
-          noise_reduction: { type: options.noiseReduction },
-          turn_detection: { type: options.turnDetection },
-          transcription: {
-            model: 'gpt-4o-mini-transcribe',
-            // Omitted entirely when auto-detect was explicitly requested, so the
-            // payload stays exactly what the provider expects in both modes.
-            ...(options.transcriptionLanguage ? { language: options.transcriptionLanguage } : {}),
-          },
-        },
-        output: {
-          format: { type: 'audio/pcm', rate: REALTIME_SAMPLE_RATE },
-          ...(options.voice ? { voice: options.voice } : {}),
-        },
-      },
-      // The selected Harness Host owns all coding work. Realtime receives no
-      // coding tool, permission, task, or model-selection capability.
-      reasoning: { effort: 'low' },
-      instructions: options.instructions,
-      tools: [],
-      tool_choice: 'none',
-    },
-  };
 }

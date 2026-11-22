@@ -17,7 +17,6 @@ type Dependencies struct {
 	Authenticate      func(nethttp.Handler) nethttp.Handler
 	Webhook           *handlers.ClerkWebhook
 	Usage             *handlers.Usage
-	Realtime          *handlers.Realtime
 	VoiceLive         *handlers.VoiceLive
 	VoicePreview      *voicepreview.Handler
 	Organizations     *handlers.Organizations
@@ -60,9 +59,6 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		if d.Usage != nil {
 			p.Get("/v1/usage", d.Usage.Get)
 			p.Post("/v1/usage/events", d.Usage.Record)
-		}
-		if d.Realtime != nil {
-			p.Post("/v1/realtime/client_secret", d.Realtime.ClientSecret)
 		}
 		if d.VoicePreview != nil {
 			p.Post("/v1/voice/preview", d.VoicePreview.Preview)

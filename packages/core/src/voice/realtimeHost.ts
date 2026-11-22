@@ -5,7 +5,7 @@
  * Feature: 2026-07-27-realtime-voice-host (T6).
  * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md.
  *
- * Nothing provider-specific may leak past this interface. `GptRealtimeHost`
+ * Nothing provider-specific may leak past this interface. `GeminiRealtimeHost`
  * and the deterministic `FakeHost` implement it, so the
  * runtime and its tests never depend on a vendor.
  *
@@ -101,6 +101,8 @@ export interface RealtimeUsage {
   audioInputTokens: number;
   audioOutputTokens: number;
   totalTokens: number;
+  /** Accepted input PCM duration in milliseconds when reported by the voice relay. */
+  audioInputMs?: number;
 }
 
 /** Callbacks the runtime registers on the host. */
@@ -123,7 +125,8 @@ export interface RealtimeHost {
   connect(handlers: RealtimeHostHandlers): Promise<void>;
   /** Uplink PCM16 @ 24kHz from exec-audiod (already AEC'd and VAD-gated). */
   sendAudio(pcm: Buffer): void;
-  /** Inject a server-originated item under a floor-control policy. */
+  /** Marks the end of a segmented speech burst (`ship_all: false`) when known. */
+  endAudioTurn?(): void;
   inject(item: InjectedItem): void;
   /** Prime conversation context without eliciting a response. Used to rebuild a
    * rolled-over session deterministically from durable state, so a reconnect

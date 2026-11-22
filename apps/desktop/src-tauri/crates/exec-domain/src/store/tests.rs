@@ -738,12 +738,10 @@ fn model_selection_is_data_driven_by_purpose_and_tier() {
         .default_model_profile("user-1", "voice")
         .unwrap()
         .expect("a built-in voice default must exist");
-    assert_eq!(voice.provider, "openai");
+    assert_eq!(voice.provider, "google");
+    assert_eq!(voice.model_id, "gemini-3.8-live");
     assert_eq!(voice.tier, "fast");
-    assert!(
-        voice.params_json.contains("ash"),
-        "voice params carry the voice name"
-    );
+    assert!(voice.params_json.contains("Puck"));
 
     let agent = store
         .default_model_profile("user-1", "agent")

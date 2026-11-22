@@ -6,43 +6,28 @@ impl Store {
     pub fn seed_default_model_profiles(&self) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         let connection = self.lock_connection()?;
-        let realtime_model = std::env::var("EXEC_REALTIME_MODEL")
+        let live_model = std::env::var("EXEC_LIVE_MODEL")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "gpt-realtime".to_string());
-        let realtime_voice = std::env::var("EXEC_REALTIME_VOICE")
+            .unwrap_or_else(|| "gemini-3.8-live".to_string());
+        let live_voice = std::env::var("EXEC_LIVE_VOICE")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "ash".to_string());
-        let voice_params =
-            serde_json::json!({"voice": realtime_voice, "effort": "low"}).to_string();
+            .unwrap_or_else(|| "Puck".to_string());
+        let voice_params = serde_json::json!({"voice": live_voice, "effort": "low"}).to_string();
         // (purpose, tier, provider, model_id, params_json, is_default)
-        let builtins: Vec<(&str, &str, &str, String, String, i64)> = vec![
-            ("voice", "fast", "openai", realtime_model, voice_params, 1),
-            (
-                "agent",
-                "fast",
-                "anthropic",
-                "claude-haiku-4-5".to_string(),
-                "{}".to_string(),
-                0,
-            ),
+        let builtins: [(&str, &str, &str, &str, &str, i64); 4] = [
+            ("voice", "fast", "google", &live_model, &voice_params, 1),
+            ("agent", "fast", "anthropic", "claude-haiku-4-5", "{}", 0),
             (
                 "agent",
                 "balanced",
                 "anthropic",
-                "claude-sonnet-4-6".to_string(),
-                "{}".to_string(),
+                "claude-sonnet-4-6",
+                "{}",
                 1,
             ),
-            (
-                "agent",
-                "powerful",
-                "anthropic",
-                "claude-opus-4-6".to_string(),
-                "{}".to_string(),
-                0,
-            ),
+            ("agent", "powerful", "anthropic", "claude-opus-4-6", "{}", 0),
         ];
         for (purpose, tier, provider, model_id, params, is_default) in builtins {
             connection
@@ -65,6 +50,14 @@ impl Store {
                 )
                 .map_err(db_error)?;
         }
+        connection
+            .execute(
+                "UPDATE model_profiles \
+                 SET provider='google', model_id=?1, params_json=?2, updated_at=?3 \
+                 WHERE id='builtin:voice:fast' AND provider='openai'",
+                params![&live_model, &voice_params, now],
+            )
+            .map_err(db_error)?;
         Ok(())
     }
 
@@ -101,5 +94,43 @@ impl Store {
             )
             .optional()
             .map_err(db_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_default_model_profiles_migrates_any_legacy_openai_voice_fast_builtin() {
+        let store = Store::open_in_memory().expect("open store");
+        {
+            let connection = store.lock_connection().expect("lock connection");
+            connection
+                .execute(
+                    "UPDATE model_profiles \
+                     SET provider='openai', model_id='gpt-live-1', params_json='{\"voice\":\"alloy\"}' \
+                     WHERE id='builtin:voice:fast'",
+                    [],
+                )
+                .expect("seed legacy openai voice profile");
+        }
+
+        store
+            .seed_default_model_profiles()
+            .expect("re-seed default model profiles");
+
+        let profile = store
+            .default_model_profile("user-1", "voice")
+            .expect("query default voice profile")
+            .expect("voice profile present");
+        assert_eq!(profile.id, "builtin:voice:fast");
+        assert_eq!(profile.provider, "google");
+        assert_eq!(profile.model_id, "gemini-3.8-live");
+        assert!(
+            profile.params_json.contains("Puck"),
+            "expected params_json to contain Puck, got {}",
+            profile.params_json
+        );
     }
 }

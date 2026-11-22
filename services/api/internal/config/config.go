@@ -15,16 +15,10 @@ type Auth struct {
 }
 
 type Inference struct {
-	// Realtime speech-to-speech (feature 2026-07-27). The key stays server-side
-	// and is used only to mint ephemeral client secrets.
-	OpenAIAPIKey, RealtimeModel, RealtimeVoice   string
-	RealtimeAllowedModels, RealtimeAllowedVoices []string
-	// Baymax uses Gemini Live; this credential is never sent to the desktop.
+	// Voice uses Gemini 3.8 Live; this credential is never sent to the desktop.
 	GeminiAPIKey string
 	// LiveModel empty means the Gemini relay default. LiveAllowedVoices is a server allowlist.
-	LiveModel string
-	// LiveDelegateModel is the model that calls functions for the voice. Empty means the relay default.
-	LiveDelegateModel string
+	LiveModel         string
 	LiveAllowedVoices []string
 	Gateway           Gateway
 }
@@ -96,16 +90,10 @@ func Load() Config {
 		DiagnosticsLevel:     stringValue("EXEC_DIAGNOSTIC_LEVEL", "info"),
 		LogLevel:             stringValue("EXEC_LOG_LEVEL", "info"),
 		Inference: Inference{
-			OpenAIAPIKey:          os.Getenv("OPENAI_API_KEY"),
-			GeminiAPIKey:          stringValue("GOOGLE_GEMINI_API_KEY", stringValue("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))),
-			RealtimeModel:         stringValue("EXEC_REALTIME_MODEL", "gpt-realtime"),
-			RealtimeVoice:         stringValue("EXEC_REALTIME_VOICE", "cedar"),
-			RealtimeAllowedModels: csvValue("EXEC_REALTIME_ALLOWED_MODELS", stringValue("EXEC_REALTIME_MODEL", "gpt-realtime")),
-			RealtimeAllowedVoices: csvValue("EXEC_REALTIME_ALLOWED_VOICES", stringValue("EXEC_REALTIME_VOICE", "cedar")),
-			LiveModel:             os.Getenv("EXEC_LIVE_MODEL"),
-			LiveDelegateModel:     os.Getenv("EXEC_LIVE_DELEGATE_MODEL"),
-			LiveAllowedVoices:     csvValue("EXEC_LIVE_ALLOWED_VOICES", ""),
-			Gateway:               loadGateway(),
+			GeminiAPIKey:      stringValue("GOOGLE_GEMINI_API_KEY", stringValue("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))),
+			LiveModel:         os.Getenv("EXEC_LIVE_MODEL"),
+			LiveAllowedVoices: csvValue("EXEC_LIVE_ALLOWED_VOICES", ""),
+			Gateway:           loadGateway(),
 		}, Auth: Auth{
 			ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
 			ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),

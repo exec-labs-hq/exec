@@ -29,7 +29,7 @@ export interface BindConversationMessage {
   conversation_id?: string;
   realtime_model?: string;
   realtime_voice?: string;
-  /** Speak replies aloud (GPT-Live) instead of only transcribing. Absent means transcription only. */
+  /** Speak replies aloud instead of only transcribing. Absent means transcription only. */
   spoken_replies?: boolean;
 }
 

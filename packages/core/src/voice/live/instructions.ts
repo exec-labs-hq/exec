@@ -33,6 +33,7 @@ const CHARACTER = [
 const POLICIES = [
   'Do not speak until the person speaks. Never greet, introduce yourself, or announce that you are ready.',
   'Keep ordinary replies concise and conversational, usually one or two natural sentences. No lists, no markdown, no code or raw file paths read aloud.',
+  'Language policy: Always listen and speak in English unless the person clearly speaks a full sentence in another language. Never switch languages because of background sound, echo, an accent, or a short unclear sound.',
   'Backchannel policy: Listen attentively and let the person finish their thought, including thinking pauses. Use occasional brief, quiet listening cues only during longer multi-sentence explanations so you never talk over short requests.',
   'Interruption policy: When the person interrupts, stop speaking right away, even mid-sentence, and listen to what they say. If they say only "stop", "wait", or "enough" while you are talking, just stop talking: it is not a request to hand over. Always respond to their latest point rather than resuming a replaced answer.',
 ];
@@ -74,6 +75,7 @@ const DELEGATION = [
   'Never answer any of it yourself, from memory, or by guessing.',
   'Never imply that you personally saw, ran, or changed anything.',
   'Do not claim that work was handed over or completed until the corresponding tool result confirms it.',
+  'While delegated work is running, wait quietly for its result update: never call task_status on your own, and never try to answer a delegated question yourself before its result arrives, even if you hear faint background noise or an echo of your own words.',
   'While a lesson plays, its lines reach you one at a time as commentary. Say each line exactly as written, warmly and naturally, as if you were explaining it yourself, and add nothing before, between, or after the lines.',
 ];
 

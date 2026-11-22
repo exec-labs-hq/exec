@@ -153,15 +153,10 @@ async function bindConversation(
   }
 
   const next = createDictationSession({
-    substrate: active.substrate,
-    credentials: active.credentials,
-    cfg: active.cfg,
-    noiseReduction: active.noiseReduction,
-    model: binding.model,
-    target: dictationTarget,
-    isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
-    send,
-    publishUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
+    substrate: active.substrate, voiceAdapter: active.voiceAdapter, cfg: active.cfg,
+    noiseReduction: active.noiseReduction, model: binding.model, voice: binding.voice,
+    target: dictationTarget, isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
+    send, publishUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
     newId: randomUUID, muted: state.voiceMuted,
   });
   state.voiceSession = next;
@@ -179,26 +174,12 @@ async function bindConversation(
 function startLive(active: Runtime, binding: VoiceBinding): void {
   const live = createLiveBinding({
     conversationId: () => state.voiceBinding?.conversationId ?? null,
-    voice: binding.voice,
-    substrate: active.substrate,
-    apiBaseUrl: active.apiBaseUrl,
-    accessToken: () => accessToken.require(30),
-    send,
-    newId: randomUUID,
-    log: diag,
-    onSpeaking: (speaking) => {
-      state.liveSpeaking = speaking;
-      publishSnapshot();
-    },
-    onThinking: (thinking) => {
-      state.liveThinking = thinking;
-      publishSnapshot();
-    },
-    onCall: (up) => {
-      state.liveCallUp = up;
-      if (!up) state.liveThinking = false;
-      publishSnapshot();
-    },
+    voice: binding.voice, substrate: active.substrate, apiBaseUrl: active.apiBaseUrl,
+    accessToken: () => accessToken.require(30), voiceAdapter: active.voiceAdapter,
+    send, newId: randomUUID, log: diag,
+    onSpeaking: (speaking) => { state.liveSpeaking = speaking; publishSnapshot(); },
+    onThinking: (thinking) => { state.liveThinking = thinking; publishSnapshot(); },
+    onCall: (up) => { state.liveCallUp = up; if (!up) state.liveThinking = false; publishSnapshot(); },
     onUnavailable: () => publishSnapshot(VOICE_UNAVAILABLE),
   });
   state.liveInput = live;

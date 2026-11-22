@@ -4,8 +4,8 @@ import { EngineClient } from '../audio/engineClient.js';
 import { ensureModels } from '../audio/models.js';
 import { applyEnv, loadConfig } from '../config.js';
 import { loadRepoDotenv } from '../env.js';
+import { createGeminiVoiceAdapter } from '../voice/provider.js';
 import { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
-import { RealtimeCredentials } from '../voice/realtime/credentials.js';
 import { noiseReductionForOutputDevice, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
 import type { VoxAccessTokenHolder } from './accessToken.js';
 import type { Runtime } from './hostTypes.js';
@@ -72,9 +72,9 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     apiBaseUrl,
     engine,
     substrate: new EngineSubstrate(engine, 'pcm24k', ensureEngineStarted),
-    credentials: new RealtimeCredentials({
-      baseURL: apiBaseUrl,
-      tokens: ports.accessToken,
+    voiceAdapter: createGeminiVoiceAdapter({
+      apiBaseUrl,
+      accessToken: () => ports.accessToken.require(30),
     }),
     engineOk: engine.available,
     noiseReduction,

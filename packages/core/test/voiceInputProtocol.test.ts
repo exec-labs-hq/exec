@@ -12,12 +12,12 @@ test('Voice Input Host accepts only its narrow command contract', () => {
     parseHostToVoiceInput({
       t: 'bind_conversation',
       conversation_id: 'conversation-1',
-      realtime_model: 'gpt-realtime',
+      realtime_model: 'gemini-3.8-live',
     }),
     {
       t: 'bind_conversation',
       conversation_id: 'conversation-1',
-      realtime_model: 'gpt-realtime',
+      realtime_model: 'gemini-3.8-live',
     },
   );
 });
@@ -40,7 +40,7 @@ test('Voice Input Host messages are newline-delimited and versioned', () => {
     v: VOICE_INPUT_PROTOCOL_VERSION,
     voice_ok: true,
     engine_ok: true,
-    realtime_model: 'gpt-realtime',
+    realtime_model: 'gemini-3.8-live',
   });
   assert.equal(line.endsWith('\n'), true);
   assert.deepEqual(JSON.parse(line), {
@@ -48,6 +48,6 @@ test('Voice Input Host messages are newline-delimited and versioned', () => {
     v: VOICE_INPUT_PROTOCOL_VERSION,
     voice_ok: true,
     engine_ok: true,
-    realtime_model: 'gpt-realtime',
+    realtime_model: 'gemini-3.8-live',
   });
 });

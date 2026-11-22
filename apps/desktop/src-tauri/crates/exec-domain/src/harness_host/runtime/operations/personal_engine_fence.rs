@@ -63,6 +63,8 @@ pub(super) async fn validate_prepared(
 mod tests {
     use super::super::session_send_request_tests::{fixture, input, send};
     use super::*;
+    use crate::harness_host::runtime::operations::session_send;
+    use crate::harness_host::runtime::resume_harness_session_serialized;
     use std::sync::atomic::Ordering;
 
     fn command() -> super::super::session_interaction::SessionCommandInput {
@@ -196,5 +198,98 @@ mod tests {
             "bot_engine_changed"
         );
         assert_eq!(f.count.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn resumed_personal_bot_accepts_send_with_its_resumed_binding_generation() {
+        use crate::harness_host::runtime::operations::personal_bot::{self, PersonalBotCreate};
+        let bot_id = "11111111-1111-4111-8111-111111111111";
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::store::tests::store_with_conversation());
+        let runtime = Arc::new(HarnessHostRuntime::new(
+            store.clone(),
+            directory.path().join("artifacts"),
+            None,
+            "test".into(),
+        ));
+        let tasks = Arc::new(TaskService::new(directory.path().join("tasks")).unwrap());
+        let created = personal_bot::create(
+            runtime.clone(),
+            tasks.clone(),
+            "user-1".into(),
+            PersonalBotCreate {
+                source_thread_id: None,
+                conversation_id: bot_id.into(),
+                harness_id: "codex".into(),
+                model_id: None,
+                title: "Voice Bot".into(),
+                description: String::new(),
+                appearance: "mint".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(created.ok);
+        store
+            .lock_connection()
+            .unwrap()
+            .execute(
+                "UPDATE conversations SET native_session_id='native-1',adapter_version='test',state='idle' WHERE id=?1",
+                [bot_id],
+            )
+            .unwrap();
+        let worktree = store
+            .thread("user-1", bot_id)
+            .unwrap()
+            .unwrap()
+            .worktree_path;
+        let resumed: SessionReadyResult = serde_json::from_value(serde_json::json!({
+            "op":"session.ready","reused":false,
+            "binding":{"sessionId":bot_id,"threadId":bot_id,"harnessId":"codex","nativeSessionId":"native-1",
+                "modelId":null,"worktreePath":worktree,"adapterVersion":"test","bindingGeneration":2,"phase":"ready"},
+            "capabilities":{"authentication":"both","modelSelection":"new_session","commandDiscovery":"dynamic",
+                "executableCommands":true,"approvals":"native_interactive","persistentSessions":true,"interrupt":true,
+                "questions":true,"pluginsOrExtensions":true,"terminalAssistantContract":"required","nativeReconciliation":"full"},
+            "models":[],"commands":[]
+        }))
+        .unwrap();
+        let (bridge, count) = crate::harness_host::bridge::scripted_response_bridge(vec![
+            Ok(HarnessResponse::SessionReadyResult(resumed)),
+            Ok(HarnessResponse::AcknowledgedResult(AcknowledgedResult {
+                op: "acknowledged".into(),
+                session_id: Some(bot_id.into()),
+            })),
+        ]);
+        *runtime.state.lock().unwrap() = RuntimeState::Running {
+            user_id: "user-1".into(),
+            bridge,
+        };
+        let ready = resume_harness_session_serialized(
+            runtime.clone(),
+            tasks.clone(),
+            "user-1".into(),
+            bot_id.into(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(ready.binding.binding_generation, 2);
+        let mut request = input();
+        request.conversation_id = bot_id.into();
+        request.expected_harness_id = Some("codex".into());
+        request.expected_binding_generation = Some(2);
+        session_send::harness_session_send(
+            session_send::SessionSendContext {
+                runtime,
+                user_id: "user-1".into(),
+                tasks,
+                sessions: crate::agent_sessions::AgentSessionService::new(),
+                native_caller: None,
+            },
+            request,
+        )
+        .await
+        .expect("a resumed personal bot must accept sends under its resumed binding generation");
+        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 }

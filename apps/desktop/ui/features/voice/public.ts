@@ -27,3 +27,4 @@ export {
 export type { AgentChoice, ProjectOption, ReadyAgent, VoiceDestination } from './model/destination.js';
 export { readEffectiveAgent } from './runtime/voice-effective-agent.js';
 export { readLastPersonalBot, rememberLastPersonalBot, resolveDefaultPersonalBotId } from './model/last-personal-bot.js';
+export { ensureCatalog } from './runtime/voice-catalogs.js';

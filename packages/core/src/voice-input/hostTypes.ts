@@ -2,7 +2,7 @@
 import type { VoxConfig } from '../config.js';
 import type { EngineClient } from '../audio/engineClient.js';
 import type { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
-import type { RealtimeCredentials } from '../voice/realtime/credentials.js';
+import type { VoiceProviderAdapter } from '../voice/provider.js';
 import type { NoiseReduction } from '../voice/realtime/sessionConfig.js';
 import type { DictationSession } from './lazyDictationBuffer.js';
 import type { LiveVoiceInput } from '../voice/live/LiveVoiceInput.js';
@@ -20,7 +20,7 @@ export interface Runtime {
   apiBaseUrl: string;
   engine: EngineClient;
   substrate: EngineSubstrate;
-  credentials: RealtimeCredentials;
+  voiceAdapter: VoiceProviderAdapter;
   engineOk: boolean;
   noiseReduction: NoiseReduction;
   ensureEngineStarted(): Promise<boolean>;

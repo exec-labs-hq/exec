@@ -141,7 +141,7 @@ pub(super) async fn resume_prepared(
     }
     let response = runtime
         .clone()
-        .request(
+        .request_in_epoch(
             user_id.clone(),
             HarnessRequest::SessionResumeRequest(SessionResumeRequest {
                 harness_id: HarnessId(binding.harness_id.clone()),
@@ -180,7 +180,7 @@ pub(super) async fn resume_prepared(
             };
             runtime
                 .clone()
-                .request(
+                .request_in_epoch(
                     user_id.clone(),
                     HarnessRequest::SessionCreateRequest(SessionCreateRequest {
                         harness_id: HarnessId(binding.harness_id.clone()),
@@ -204,8 +204,8 @@ pub(super) async fn resume_prepared(
     } else {
         response
     };
-    let ready = match response {
-        Ok(HarnessResponse::SessionReadyResult(ready)) => ready,
+    let (ready, epoch) = match response {
+        Ok((HarnessResponse::SessionReadyResult(ready), epoch)) => (ready, epoch),
         Ok(_) => {
             mark_conversation_failed(
                 runtime.store.clone(),
@@ -243,5 +243,5 @@ pub(super) async fn resume_prepared(
         return Err(error);
     }
 
-    binding::record(runtime, user_id, conversation_id, ready).await
+    binding::record(runtime, epoch, user_id, conversation_id, ready).await
 }

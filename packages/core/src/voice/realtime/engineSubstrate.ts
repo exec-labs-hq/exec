@@ -25,13 +25,13 @@
 
 import { AsyncQueue } from '../../core/asyncQueue.js';
 import type { AudioSubstrate } from './audioSubstrate.js';
-import type { PlayFormat } from '../../protocol/engine.js';
+import type { EchoMetrics, PlayFormat } from '../../protocol/engine.js';
 
 /** The slice of EngineClient the substrate needs. EngineClient satisfies it
  * structurally; tests inject a fake with no real audio device. */
 export interface EngineLike {
   onFrame(cb: (pcm: Buffer) => void): () => void;
-  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void): () => void;
+  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end'; echo?: EchoMetrics }) => void): () => void;
   play(id: number, chunks: AsyncIterable<Buffer>, format: PlayFormat): Promise<void>;
   flush(): void;
 }
@@ -45,6 +45,10 @@ export class EngineSubstrate implements AudioSubstrate {
   private readonly ensureStarted: (() => Promise<boolean>) | undefined;
   private queue: AsyncQueue<Chunk> | null = null;
   private nextId = 1;
+  private echoSuppressed = false;
+  private readonly speechStartListeners = new Set<() => void>();
+  private readonly speechEndListeners = new Set<() => void>();
+  private unsubscribeEvents: (() => void) | null = null;
 
   constructor(engine: EngineLike, format: PlayFormat = 'pcm24k', ensureStarted?: () => Promise<boolean>) {
     this.engine = engine;
@@ -57,15 +61,42 @@ export class EngineSubstrate implements AudioSubstrate {
   }
 
   onSpeechStart(cb: () => void): () => void {
-    return this.engine.onEvent((ev) => {
-      if (ev.kind === 'speech_start') cb();
-    });
+    this.speechStartListeners.add(cb);
+    this.ensureEventSubscription();
+    return () => {
+      this.speechStartListeners.delete(cb);
+      this.maybeReleaseEventSubscription();
+    };
   }
 
   onSpeechEnd(cb: () => void): () => void {
-    return this.engine.onEvent((ev) => {
-      if (ev.kind === 'speech_end') cb();
+    this.speechEndListeners.add(cb);
+    this.ensureEventSubscription();
+    return () => {
+      this.speechEndListeners.delete(cb);
+      this.maybeReleaseEventSubscription();
+    };
+  }
+
+  private ensureEventSubscription(): void {
+    if (this.unsubscribeEvents) return;
+    this.unsubscribeEvents = this.engine.onEvent((ev) => {
+      if (ev.kind === 'speech_start') {
+        if (isCorrelatedSpeakerEcho(ev.echo)) { this.echoSuppressed = true; return; }
+        this.echoSuppressed = false;
+        for (const listener of [...this.speechStartListeners]) listener();
+      } else if (ev.kind === 'speech_end') {
+        if (this.echoSuppressed) { this.echoSuppressed = false; return; }
+        for (const listener of [...this.speechEndListeners]) listener();
+      }
     });
+  }
+
+  private maybeReleaseEventSubscription(): void {
+    if (this.speechStartListeners.size > 0 || this.speechEndListeners.size > 0) return;
+    this.unsubscribeEvents?.();
+    this.unsubscribeEvents = null;
+    this.echoSuppressed = false;
   }
 
   play(pcm: Buffer): void {
@@ -111,4 +142,13 @@ export class EngineSubstrate implements AudioSubstrate {
     this.queue.put(END);
     this.queue = null;
   }
+}
+
+/** Pure speaker leakage: active playback reference, strong correlation, and post-AEC residual weaker than far-end. */
+function isCorrelatedSpeakerEcho(echo: EchoMetrics | undefined): boolean {
+  if (!echo) return false;
+  const far = echo.far_rms ?? 0;
+  const corr = echo.echo_correlation ?? 0;
+  const aec = echo.aec_rms ?? 1;
+  return far >= 0.02 && corr >= 0.65 && aec < far;
 }
