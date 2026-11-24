@@ -104,7 +104,7 @@ test('each menu hangs from its own side: places from the left, the agent and mod
   expect(menu()?.className).toContain('right-0');
 });
 
-test('the agent menu is the prompt box\'s own list: Chat and Terminal sections, the current one marked, no settings footer', async () => {
+test('the agent menu is the prompt box\'s own list: Chat and Terminal modes, the current one marked, no settings footer', async () => {
   native.initial = {
     ...rich,
     agents: [
@@ -115,10 +115,13 @@ test('the agent menu is the prompt box\'s own list: Chat and Terminal sections, 
   };
   await mount();
   await press('agent-picker');
-  expect(rows()).toEqual(['CodexSelected', 'Pi', 'Antigravity']);
-  expect(ui.host.textContent).toContain('Chat');
-  expect(ui.host.textContent).toContain('Terminal');
+  const mode = (name: string): Element | undefined =>
+    [...ui.host.querySelectorAll('[role=radio]')].find((radio) => radio.textContent === name);
+  expect(rows()).toEqual(['CodexSelected', 'Pi']);
+  expect(mode('Chat')?.getAttribute('aria-checked')).toBe('true');
   expect(ui.host.textContent).not.toContain('Manage agents');
+  await click(mode('Terminal'));
+  expect(rows()).toEqual(['Antigravity']);
   await click([...ui.host.querySelectorAll('[role=option]')].find((row) => row.textContent === 'Antigravity'));
   expect(native.choose).toHaveBeenCalledWith('agent', 'terminal:curated:antigravity');
 });
