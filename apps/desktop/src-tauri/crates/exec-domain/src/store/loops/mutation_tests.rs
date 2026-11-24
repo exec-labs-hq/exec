@@ -94,17 +94,17 @@ fn run_history_uses_a_bounded_stable_keyset() {
         .loop_runs_page("user-1", &loop_record.id, None, 1)
         .unwrap();
     assert_eq!(page.items.len(), 1);
-    assert_eq!(page.items[0].attempt_no, 2);
+    assert_eq!(page.items[0].run.attempt_no, 2);
     let next = store
         .loop_runs_page("user-1", &loop_record.id, page.next_cursor.as_deref(), 1)
         .unwrap();
-    assert_eq!(next.items[0].attempt_no, 1);
+    assert_eq!(next.items[0].run.attempt_no, 1);
     let detail = store
         .loop_detail("user-1", &loop_record.id, None, 1)
         .unwrap()
         .unwrap();
     assert_eq!(detail.loop_record.id, loop_record.id);
-    assert_eq!(detail.runs.items[0].attempt_no, 2);
+    assert_eq!(detail.runs.items[0].run.attempt_no, 2);
 }
 
 #[test]

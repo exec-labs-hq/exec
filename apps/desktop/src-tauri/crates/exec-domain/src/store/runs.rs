@@ -17,7 +17,7 @@ pub(crate) use records::{parse_outcome, row_to_run, RUN_COLUMNS};
 pub use run_admission_types::{LoopRunAdmission, LoopRunSkipReason};
 pub use terminal_admission::TerminalRunAdmission;
 pub use terminal_reports::TerminalRunReport;
-pub use types::{NewRun, RunCursor, RunListPage, RunRecord, RunTrigger};
+pub use types::{NewRun, RunCursor, RunListItem, RunListPage, RunRecord, RunTrigger};
 
 #[cfg(test)]
 #[path = "runs/personal_admission_tests.rs"]

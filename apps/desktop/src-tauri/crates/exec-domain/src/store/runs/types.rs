@@ -89,6 +89,15 @@ pub struct RunCursor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunListPage {
-    pub items: Vec<RunRecord>,
+    pub items: Vec<RunListItem>,
     pub next_cursor: Option<String>,
+}
+
+/// Run history projects attention state alongside the underlying Run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunListItem {
+    #[serde(flatten)]
+    pub run: RunRecord,
+    pub waiting_on_person: bool,
 }

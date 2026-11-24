@@ -95,7 +95,7 @@ export function ChangesPane({
         {snapshot.operation && (
           <section
             aria-label={formatOperationTitle(snapshot.operation)}
-            className="mb-2 rounded-compact-control border border-warning/30 bg-card/80 p-2 shadow-inset-hairline"
+            className="mb-2 rounded-card border border-warning/30 bg-card/80 p-2 shadow-inset-hairline"
           >
             <div className="mb-1 flex items-center gap-1.5">
               <span className="flex shrink-0 items-center text-warning">
@@ -165,7 +165,7 @@ export function ChangesPane({
       </div>
 
       {snapshot.files.length > 0 ? (
-        <div className="border-b border-border">
+        <div className="flex flex-col gap-2 px-2.5">
           {conflicts.length > 0 && (
             <FileSection
               title="Conflicts"

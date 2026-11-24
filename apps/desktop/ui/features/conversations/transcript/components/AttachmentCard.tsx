@@ -56,29 +56,37 @@ export function AttachmentCard({
   const sizeLabel = formatByteCount(byteCount);
   const linesLabel = lineCount != null && lineCount > 0 ? `${lineCount} lines` : null;
   const metaParts = [details.label, sizeLabel, linesLabel].filter(Boolean);
-  const subtitle = metaParts.length > 0 ? metaParts.join(' · ') : 'Click to open in a tab';
+  const CardElement = onClick ? 'button' : 'div';
+  const buttonProps = onClick ? {
+    type: 'button' as const,
+    onClick,
+    title: `Click to open ${name} in a tab`,
+    'aria-label': `Open attachment ${name}`,
+  } : {};
+  const interaction = onClick
+    ? 'group transition-colors interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer select-none'
+    : '';
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group flex items-center gap-2.5 rounded-card border border-border bg-card px-3 py-2 text-left transition-colors interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer select-none ${className}`}
-      title={`Click to open ${name} in a tab`}
-      aria-label={`Open attachment ${name}`}
+    <CardElement
+      {...buttonProps}
+      className={`flex items-center gap-2.5 rounded-card border border-border bg-card px-3 py-2 text-left ${interaction} ${className}`}
     >
-      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-muted text-foreground/70 group-hover:text-foreground">
+      <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-muted text-foreground/70${onClick ? ' group-hover:text-foreground' : ''}`}>
         <Icon icon={Glyph} size="xsm" color="inherit" />
       </div>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="type-caption truncate font-medium text-foreground max-w-[240px] sm:max-w-[340px]">
           {name}
         </span>
-        <span className="type-micro truncate text-muted-foreground">{subtitle}</span>
+        <span className="type-micro truncate text-muted-foreground">{metaParts.join(' · ')}</span>
       </div>
-      <div className="ml-2 flex shrink-0 items-center gap-1 rounded-compact-control bg-muted/60 px-2 py-0.5 type-micro text-muted-foreground transition-colors group-hover:bg-accent group-hover:text-foreground">
-        <span>Open</span>
-        <span aria-hidden="true" className="text-[11px] leading-none">↗</span>
-      </div>
-    </button>
+      {onClick && (
+        <div className="ml-2 flex shrink-0 items-center gap-1 rounded-compact-control bg-muted/60 px-2 py-0.5 type-micro text-muted-foreground transition-colors group-hover:bg-accent group-hover:text-foreground">
+          <span>Open</span>
+          <span aria-hidden="true" className="text-[11px] leading-none">↗</span>
+        </div>
+      )}
+    </CardElement>
   );
 }

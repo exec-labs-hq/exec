@@ -25,6 +25,7 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - Never execute unsanitized shell commands (`sh -c` is prohibited; use discrete argument arrays).
   - Never commit secrets or expose backend keys in `VITE_*` bundles.
   - See [`docs/architecture/security.md`](docs/architecture/security.md).
+- **UI Work Starts At The Router:** For any desktop UI change, read [`.agents/skills/ui-design-router/SKILL.md`](.agents/skills/ui-design-router/SKILL.md) first. It routes to one `ui-*` skill per component, token, and rule (button, card, drawer, modal, list rows, errors, and more). Finish with `ui-ship-checklist`.
 - **Design System & UI Tokens:**
   - Never use raw hex colors, raw `rgba()`, raw shadows, or arbitrary border radii in UI code.
   - Use Astryx tokens: `rounded-card`, `rounded-sm`, `shadow-floating`, `shadow-panel`.
@@ -113,6 +114,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Bug Fix Protocol:** [`.agents/skills/bug-fix/SKILL.md`](.agents/skills/bug-fix/SKILL.md)
 - **Planned Feature Protocol:** [`.agents/skills/feature-development/SKILL.md`](.agents/skills/feature-development/SKILL.md)
 - **Monolith Refactoring:** [`.agents/skills/refactoring-giant-files/SKILL.md`](.agents/skills/refactoring-giant-files/SKILL.md)
+- **UI Design Skills (router and 44 component skills):** [`.agents/skills/ui-design-router/SKILL.md`](.agents/skills/ui-design-router/SKILL.md)
 - **Fast Test Case Verify (parallel, nothing skipped):** [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md)
 - **Memory & Footprint Optimization:** [`.agents/skills/memory-optimization/SKILL.md`](.agents/skills/memory-optimization/SKILL.md)
 - **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)

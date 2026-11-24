@@ -26,7 +26,7 @@ export function StashRow({
     return ok;
   };
   return (
-    <div className="rounded-compact-control px-1.5 py-1 interactive-surface">
+    <div className="px-2 py-1 interactive-surface">
       <div className="flex min-h-7 items-center justify-between gap-1.5">
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs text-foreground" title={stash.subject}>

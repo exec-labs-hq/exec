@@ -158,19 +158,20 @@ fn dto_goldens_match_rust_serde_representations() {
     );
     assert_eq!(
         verified_keys.len(),
-        15,
-        "daemon owns exactly 15 canonical DTOs"
+        16,
+        "daemon owns exactly 16 canonical DTOs"
     );
-    verified_keys.extend(shell_keys);
+    verified_keys.extend(shell_keys.iter().cloned());
+    if regen::regen_from_env() {
+        let stored_keys = regen::keys(&committed);
+        assert!(stored_keys.is_subset(&verified_keys) && shell_keys.is_subset(&stored_keys));
+        regen::write_entries(&path, &mut committed, &rust_goldens);
+    }
     assert_eq!(
         verified_keys,
         regen::keys(&committed),
         "daemon and shell serialization tests must cover the exact golden key set"
     );
 
-    if regen::regen_from_env() {
-        regen::write_entries(&path, &mut committed, &rust_goldens);
-        return;
-    }
     regen::assert_entries_match(&committed, &rust_goldens);
 }

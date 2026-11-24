@@ -1,4 +1,4 @@
-//! Canonical `LoopRunDetail` (`RunPage`) produced by the real store query.
+//! Canonical Run detail and history produced by the real store queries.
 
 use exec_domain::store::loops::RunPage;
 use exec_domain::store::Store;
@@ -17,20 +17,26 @@ INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,schedu
   VALUES('loop-1','user-1','','repo-1','nightly','Nightly','g',
          '{\"times\":[\"07:00\"],\"weekdays\":127,\"timezone\":\"UTC\"}','paused',3600,NULL,'system',1,1);
 INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
-                 thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
-                 report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,pause_code,verdict_summary)
-  VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'schedule','wt-main','conv-main','needs_human','b',60,1,1,1,
-         'pursuit-1','blocked','q');
+                 thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,
+                 report_timestamp_ms,created_at_ms,updated_at_ms,started_at_ms,ended_at_ms,pursuit_id,
+                 pause_code,verdict,verdict_summary)
+  VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'schedule','wt-main','conv-main','settled','failed','b',60,
+         1,1,1,1760000000000,1760000010000,'pursuit-1','blocked','blocked',
+         'Should we keep backward-compatible columns during rollout?');
 INSERT INTO loop_run_events(run_id,seq,at_ms,kind,code,text) VALUES('run-1',1,1,'started',NULL,'x');
 INSERT INTO loop_run_reports(run_id,markdown,created_at_ms) VALUES('run-1','r',1);";
 
-fn page() -> RunPage {
+fn store() -> Store {
     let store = Store::open_in_memory().unwrap();
     store
         .lock_connection()
         .unwrap()
         .execute_batch(SEED)
         .unwrap();
+    store
+}
+
+fn page(store: &Store) -> RunPage {
     let mut page = store
         .loop_run_page("user-1", "loop-1", "run-1", 1_760_000_020_000)
         .unwrap()
@@ -41,7 +47,6 @@ fn page() -> RunPage {
     page.loop_info.name = "Nightly Audit".into();
     page.loop_info.goal = "Audit test stability across workspaces.".into();
     page.loop_info.pause_reason = Some("needs_human".into());
-    page.run.started_at_ms = Some(1_760_000_000_000);
     let pause = page.pause.as_mut().unwrap();
     pause.code = "agent_question".into();
     pause.title = "Waiting for your answer".into();
@@ -49,9 +54,7 @@ fn page() -> RunPage {
     pause.issue = "Should the migration drop legacy columns?".into();
     pause.next = "Answer below to resume this run.".into();
     pause.detail = None;
-    pause.occurred_at_ms = Some(1_760_000_010_000);
     pause.awaiting_input = true;
-    pause.question = Some("Should we keep backward-compatible columns during rollout?".into());
     page.events[0].at_ms = 1_760_000_000_000;
     page.events[0].text = "Run #1 started.".into();
     page.report = Some("# Run 1 Report\n\nChecked 12 modules.".into());
@@ -62,5 +65,7 @@ fn page() -> RunPage {
 }
 
 pub(super) fn golden() -> Value {
-    json!({ "LoopRunDetail": serde_json::to_value(page()).unwrap() })
+    let store = store();
+    let history = store.loop_runs_page("user-1", "loop-1", None, 50).unwrap();
+    json!({ "LoopRunDetail": page(&store), "LoopRunListPage": history })
 }

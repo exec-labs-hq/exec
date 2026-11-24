@@ -9,7 +9,7 @@ vi.mock('../api/run-page.js',()=>({loopRunStart:vi.fn()}));
 let host:HTMLDivElement;let root:Root;let current:ReturnType<typeof useLoopRunStart>;
 function Probe({open}:{open:(threadId:string,conversationId:string)=>void}){current=useLoopRunStart('loop-1',open);return null;}
 function snapshot(phase:'queued'|'preparing'|'running'|'settled'):LoopRunSnapshot {
-  return {loop:{id:'loop-1',name:'Dependency drift',goal:'Dependencies current',schedulePaused:false,pauseSource:null,pauseReason:null},run:{id:'run-5',number:5,pursuitId:'pursuit-1',phase,outcome:null,startedAtMs:1,endedAtMs:null,resumedBy:null},pause:null,events:[],workspace:{threadId:'thread-1',branch:'loop-worktree',archived:false,conversationId:'conversation-1'},resume:{allowed:false,refusal:null,messageRequired:false},report:null};
+  return {loop:{id:'loop-1',name:'Dependency drift',goal:'Dependencies current',schedulePaused:false,pauseSource:null,pauseReason:null},run:{id:'run-5',number:5,pursuitId:'pursuit-1',phase,outcome:null,verdict:null,startedAtMs:1,endedAtMs:null,resumedBy:null},pause:null,events:[],workspace:{threadId:'thread-1',branch:'loop-worktree',archived:false,conversationId:'conversation-1'},resume:{allowed:false,refusal:null,messageRequired:false},summary:null,report:null};
 }
 beforeEach(()=>{Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',true);host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();mocks.snapshot=null;});

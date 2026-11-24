@@ -11,7 +11,7 @@ import { LoadMore } from './PullRequestDiscussion.js';
 import type { PrAccordionSection } from './PullRequestPane.js';
 import { PullRequestPatch } from './PullRequestPatch.js';
 import { ProviderLink, usePullRequestProvider } from './PullRequestProvider.js';
-import { Action, fieldClass, Submit } from './SourceControlControls.js';
+import { Action, fieldClass, RowList, Submit } from './SourceControlControls.js';
 
 function dotClass(tone: string): string {
   switch (tone) {
@@ -65,13 +65,13 @@ export function PullRequestFiles({
           description={pr.checks.length ? `${pr.checks.length}` : 'None'}
         >
           {!pr.checks.length && <p className="px-1 py-0.5 text-xs text-muted-foreground">No checks reported.</p>}
-          <div className="flex flex-col">
+          {pr.checks.length > 0 && <RowList>
             {pr.checks.map((check, index) => {
               const { label: checkLabel, tone } = formatCheckState(check.conclusion || check.status);
               return (
                 <div
                   key={check.id ?? `${check.name}:${index}`}
-                  className="flex h-7 items-center justify-between gap-2 rounded-sm px-1.5 text-xs"
+                  className="flex h-7 items-center justify-between gap-2 px-2 text-xs"
                 >
                   <span className="flex min-w-0 flex-1 items-center gap-2">
                     <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dotClass(tone)}`} />
@@ -89,7 +89,7 @@ export function PullRequestFiles({
                 </div>
               );
             })}
-          </div>
+          </RowList>}
           <LoadMore page={pr.pageInfo.checks} busy={busy} onLoad={() => void loadMore('checks', pr.pageInfo.checks)} />
         </PanelDisclosure>
       )}
@@ -101,13 +101,13 @@ export function PullRequestFiles({
           description={`${pr.files.length}${pr.pageInfo.files.hasNextPage ? '+' : ''}`}
         >
           {!pr.files.length && <p className="px-1 py-0.5 text-xs text-muted-foreground">No changed files reported.</p>}
-          <div className="flex flex-col">
+          {pr.files.length > 0 && <RowList>
             {pr.files.map((file) => {
               const isSelected = path === file.path;
               return (
                 <div
                   key={file.path}
-                  className={`flex h-7 items-center gap-2 rounded-sm px-1.5 text-xs interactive-surface ${isSelected ? 'bg-accent text-foreground' : ''}`}
+                  className={`flex h-7 items-center gap-2 px-2 text-xs interactive-surface ${isSelected ? 'bg-accent text-foreground' : ''}`}
                 >
                   <button
                     type="button"
@@ -130,7 +130,7 @@ export function PullRequestFiles({
                 </div>
               );
             })}
-          </div>
+          </RowList>}
           <LoadMore page={pr.pageInfo.files} busy={busy} onLoad={() => void loadMore('files', pr.pageInfo.files)} />
           {path && (
             <div className="mt-2">
@@ -153,7 +153,7 @@ export function PullRequestFiles({
               />
               {capabilities.threads && capabilities.inlineComment && pr.state === 'OPEN' && (
                 <form
-                  className="mt-2 flex flex-col gap-1.5 rounded-sm border border-border bg-card/70 p-2"
+                  className="mt-2 flex flex-col gap-1.5 rounded-compact-control border border-border bg-card/70 p-2"
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!validLocation) return;

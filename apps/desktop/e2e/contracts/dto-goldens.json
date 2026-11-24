@@ -48,21 +48,56 @@
       "refusal": null
     },
     "run": {
-      "endedAtMs": null,
+      "endedAtMs": 1760000010000,
       "id": "run-1",
       "number": 1,
-      "outcome": null,
-      "phase": "needs_human",
+      "outcome": "failed",
+      "phase": "settled",
       "pursuitId": "pursuit-1",
       "resumedBy": null,
-      "startedAtMs": 1760000000000
+      "startedAtMs": 1760000000000,
+      "verdict": "blocked"
     },
+    "summary": "Should we keep backward-compatible columns during rollout?",
     "workspace": {
       "archived": false,
       "branch": "wt-main",
       "conversationId": "conv-main",
       "threadId": "wt-main"
     }
+  },
+  "LoopRunListPage": {
+    "items": [
+      {
+        "attemptNo": 1,
+        "briefSnapshot": "b",
+        "createdAtMs": 1,
+        "deadlineAtMs": null,
+        "endedAtMs": 1760000010000,
+        "id": "run-1",
+        "loopId": "loop-1",
+        "maxRunSeconds": 60,
+        "organizationId": "",
+        "outcome": "failed",
+        "parentConversationId": "conv-main",
+        "phase": "settled",
+        "pursuitId": "pursuit-1",
+        "reportTimestampMs": 1,
+        "repositoryId": "repo-1",
+        "reseatCount": 0,
+        "scheduledForMs": null,
+        "startedAtMs": 1760000000000,
+        "threadId": "wt-main",
+        "trigger": "schedule",
+        "updatedAtMs": 1,
+        "userId": "user-1",
+        "verdict": "blocked",
+        "verdictSummary": "Should we keep backward-compatible columns during rollout?",
+        "version": 1,
+        "waitingOnPerson": true
+      }
+    ],
+    "nextCursor": null
   },
   "LoopSummary": {
     "completedAtMs": null,

@@ -12,6 +12,23 @@ export const fieldClass =
 export const compactInputClass =
   'h-7 w-full min-w-0 rounded-compact-control border border-border bg-background px-2 text-xs text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-primary disabled:opacity-45';
 
+/** One grouped surface, shared with the review dialog: rounded, hairline border, clipped rows. */
+export const cardClass =
+  'overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline';
+
+/** Header row of a grouped surface; the wash spans edge to edge. */
+export const cardHeaderClass =
+  'flex h-8 w-full cursor-pointer items-center gap-1.5 px-2.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
+
+/** Rows that run edge to edge inside a bordered group, joined by connected hairlines. */
+export function RowList({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <div className="divide-rows overflow-hidden rounded-compact-control border border-border bg-background/40">
+      {children}
+    </div>
+  );
+}
+
 export type ActionVariant = 'secondary' | 'primary' | 'ghost' | 'destructive';
 
 /** Compact 24px IDE button with 5px radius and optional leading glyph. */
@@ -128,16 +145,14 @@ export function Section({
   count,
   children,
   trailing,
-  divided = true,
 }: {
   title: string;
   count?: string | number;
   children: ReactNode;
   trailing?: ReactNode;
-  divided?: boolean;
 }): React.JSX.Element {
   return (
-    <section className={divided ? 'border-t border-border px-2.5 py-2' : 'px-2.5 py-1.5'}>
+    <section className={`${cardClass} px-2.5 py-2`}>
       <div className="mb-1.5 flex min-h-5 items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <h3 className="truncate text-xs font-medium text-muted-foreground">{title}</h3>
@@ -161,7 +176,6 @@ export function DetailsSection({
   open,
   onToggle,
   trailing,
-  divided = true,
   children,
 }: {
   title: string;
@@ -170,21 +184,20 @@ export function DetailsSection({
   open?: boolean;
   onToggle?: () => void;
   trailing?: ReactNode;
-  divided?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isOpen = open ?? uncontrolledOpen;
 
   return (
-    <details className={`group/details ${divided ? 'border-t border-border' : ''}`} open={isOpen}>
+    <details className={`group/details ${cardClass}`} open={isOpen}>
       <summary
         onClick={(event) => {
           event.preventDefault();
           if (onToggle) onToggle();
           else setUncontrolledOpen((current) => !current);
         }}
-        className="flex h-7 cursor-pointer list-none items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        className={`${cardHeaderClass} list-none [&::-webkit-details-marker]:hidden`}
       >
         <span
           className={`flex size-3.5 shrink-0 items-center justify-center transition-transform duration-(--duration-fast) ${
@@ -201,7 +214,7 @@ export function DetailsSection({
           </span>
         )}
       </summary>
-      <div hidden={!isOpen} className="px-2.5 pb-2.5 pt-1">
+      <div hidden={!isOpen} className="border-t border-border px-2.5 py-2">
         {children}
       </div>
     </details>

@@ -36,6 +36,10 @@ vi.mock('../../../platform/tauri/events.js', () => ({
   },
 }));
 
+vi.mock('../../conversations/transcript/public.js', () => ({
+  HarnessThreadView: ({ conversationId }: { conversationId: string }) => <div data-testid="transcript">{conversationId}</div>,
+  useCopyFeedback: () => ({ copied: false, copy: vi.fn() }),
+}));
 vi.mock('../../workspace/public.js', () => ({
   MarkdownPreview: ({ content }: { content: string }) => <div>{content}</div>,
 }));
@@ -182,24 +186,19 @@ test('LoopsRoot recovers from initial load error, navigates across Index -> Deta
   await act(async () => rowBtn.click());
   expect(host.textContent).toContain('This Loop paused and needs your attention.');
 
-  const historyToggle = host.querySelector<HTMLButtonElement>('[aria-label="Run history"] button[aria-expanded]')!;
-  await act(async () => historyToggle.click());
-  expect(host.textContent).toContain('Goal for this Run');
-  expect(host.textContent).toContain('Verify FTS5 parity.');
-  expect(host.textContent).not.toContain('Use the exec-loops-guide skill');
-
-  const openRunBtn = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Open Run')!;
-  await act(async () => openRunBtn.click());
+  const historyRow = host.querySelector<HTMLButtonElement>('[aria-label="Run history"] button[aria-label^="Open Run"]')!;
+  await act(async () => historyRow.click());
   expect(host.textContent).toContain('Back to Loop');
   expect(host.textContent).toContain('Should I rebuild the FTS5 index from WAL?');
 
-  const details = host.querySelector('details')!;
-  expect(host.querySelector('summary')?.textContent).toBe('Show details');
+  const detailsSummary = () => [...host.querySelectorAll('summary')].find((item) => /details/i.test(item.textContent ?? ''))!;
+  expect(detailsSummary().textContent).toBe('Show details');
   await act(async () => {
+    const details = detailsSummary().parentElement as HTMLDetailsElement;
     details.open = true;
     details.dispatchEvent(new Event('toggle'));
   });
-  expect(host.querySelector('summary')?.textContent).toBe('Hide details');
+  expect(detailsSummary().textContent).toBe('Hide details');
 
   const textarea = host.querySelector('textarea')!;
   await act(async () => {

@@ -7,13 +7,15 @@ export interface LoopRunSnapshot {
   run: {
     id: string; number: number; pursuitId: string;
     phase: 'queued' | 'preparing' | 'running' | 'needs_human' | 'settled';
-    outcome: string | null; startedAtMs: number | null; endedAtMs: number | null;
+    outcome: string | null; verdict: string | null; startedAtMs: number | null; endedAtMs: number | null;
     resumedBy: string | null;
   };
   pause: LoopRunPause | null;
   events: LoopRunEvent[];
   workspace: LoopRunWorkspace | null;
   resume: { allowed: boolean; refusal: string | null; messageRequired: boolean };
+  /** The agent's recap, handoff note, or question, depending on the verdict. */
+  summary: string | null;
   report: string | null;
 }
 

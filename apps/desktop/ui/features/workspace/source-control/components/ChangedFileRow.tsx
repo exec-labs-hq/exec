@@ -67,12 +67,12 @@ export function ChangedFileRow({
 
   return (
     <div>
-      <div className="group/row relative flex h-6 items-center gap-1.5 rounded-compact-control px-1.5 interactive-surface">
+      <div className="group/row relative flex h-7 items-center gap-1.5 px-2.5 interactive-surface">
         <button
           type="button"
           title={`${file.path} · ${status.label}${statsNote}${unsaved ? ' · Save in editor before staging' : ''}`}
           onClick={() => onOpenChange(toChangeEntry(file))}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline"
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline group-hover/row:pr-8 group-focus-within/row:pr-8"
         >
           {iconSrc ? (
             <img src={iconSrc} alt="" className="size-3.5 shrink-0" loading="lazy" decoding="async" />
@@ -106,7 +106,7 @@ export function ChangedFileRow({
           </span>
         </div>
 
-        <div className="pointer-events-none absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center rounded-compact-control bg-sidebar/95 pl-0.5 opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
+        <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
           {!staged && !conflicted && !isUntracked(file) && (
             <CompactIconAction
               label={`Discard ${file.path}`}
@@ -125,12 +125,12 @@ export function ChangedFileRow({
       </div>
 
       {file.previousPath && (
-        <p className="truncate pb-0.5 pl-7 type-micro text-muted-foreground" title={file.previousPath}>
+        <p className="truncate pb-1 pl-8 pr-2.5 type-micro text-muted-foreground" title={file.previousPath}>
           Renamed from {file.previousPath}
         </p>
       )}
       {discarding && (
-        <div className="px-1 pb-1">
+        <div className="px-2.5 pb-1.5">
           <ActionConfirmation
             label="Discard"
             description={`Discard unstaged edits to ${file.path}? Staged content is kept.`}

@@ -187,7 +187,7 @@ export function TrajectoryEventContent({
               }}
               onClick={(e) => e.stopPropagation()}
               aria-label={`Select event at ${time}`}
-              className="rounded-xs border-border text-primary focus:ring-ring shrink-0"
+              className="rounded-compact-control border-border text-primary focus:ring-ring shrink-0"
             />
           )}
 

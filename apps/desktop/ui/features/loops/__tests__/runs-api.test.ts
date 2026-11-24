@@ -30,3 +30,11 @@ test('the Loop run decoder retains restart counts and rejects malformed rows', (
   expect(() => decodeLoopRunPage({ items: [{ ...run, phase: 'unknown' }] })).toThrow('run.phase');
   expect(() => decodeLoopRunPage({ items: null })).toThrow('Run page has no items');
 });
+
+test('the Loop run decoder retains a waiting state and tolerates older rows that omit it', () => {
+  const decode = (row: unknown) => decodeLoopRunPage({ items: [row], nextCursor: null }).items[0];
+  expect(decode({ ...run, waitingOnPerson: true })?.waitingOnPerson).toBe(true);
+  expect(decode({ ...run, waitingOnPerson: false })?.waitingOnPerson).toBe(false);
+  expect(decode(run)?.waitingOnPerson).toBeUndefined();
+  expect(() => decode({ ...run, waitingOnPerson: 'true' })).toThrow('run.waitingOnPerson');
+});

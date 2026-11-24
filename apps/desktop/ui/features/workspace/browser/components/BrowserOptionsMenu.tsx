@@ -62,7 +62,7 @@ export function BrowserOptionsMenu({
       ref={menuRef}
       role="menu"
       aria-label="Browser options"
-      className="absolute right-2 top-10 z-50 min-w-[240px] rounded-card border border-border bg-popover p-1.5 text-[12px] text-foreground shadow-floating animate-in fade-in zoom-in-95 duration-100"
+      className="absolute right-2 top-10 z-50 min-w-[240px] rounded-card border border-border bg-popover p-1.5 text-[12px] text-foreground shadow-floating animate-in fade-in zoom-in-95 duration-(--duration-fast)"
     >
       <BrowserProfileMenuSection controller={profiles} onClose={onClose} onImport={onNewProfile} />
 

@@ -18,11 +18,6 @@ export class LoopRunLedger {
     const definition = host.state.loops.definitions.find((item) => item.loopId === host.state.loops.runDetail.loop.id);
     if (definition) {
       const page = structuredClone(host.state.loops.runDetail) as LoopRunSnapshot;
-      // The example calls this result needs_human; native admission resumes only a settled pause.
-      if (page.pause && page.resume.allowed && page.run.phase === 'needs_human') {
-        page.run.phase = 'settled';
-        page.run.endedAtMs ??= host.state.nowMs;
-      }
       this.runs.set(page.run.id, runRecord(host.state, definition, page, 'schedule'));
     }
   }
@@ -88,9 +83,9 @@ export class LoopRunLedger {
     const number = Math.max(0, ...[...this.runs.values()].filter((record) => record.page.loop.id === args.loop_id).map((record) => record.page.run.number)) + 1;
     const page: LoopRunSnapshot = {
       loop: { id: definition.loopId, name: definition.name, goal: definition.goal, schedulePaused: false, pauseSource: null, pauseReason: null },
-      run: { id: runId, number, pursuitId: runId, phase: 'queued', outcome: null, startedAtMs: null, endedAtMs: null, resumedBy: null },
+      run: { id: runId, number, pursuitId: runId, phase: 'queued', outcome: null, verdict: null, startedAtMs: null, endedAtMs: null, resumedBy: null },
       workspace: source?.page.workspace ? { ...source.page.workspace, conversationId: null } : null,
-      pause: null, report: null, events: [{ atMs: this.host.state.nowMs, kind: 'queued', code: null, text: `Run #${number} queued.` }],
+      pause: null, summary: null, report: null, events: [{ atMs: this.host.state.nowMs, kind: 'queued', code: null, text: `Run #${number} queued.` }],
       resume: { allowed: false, refusal: 'loop_working', messageRequired: false },
     };
     const brief = [definition.goal, source?.page.pause?.issue, args.message ? `The person says: ${args.message}` : null].filter(Boolean).join('\n\n');

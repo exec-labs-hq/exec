@@ -5,7 +5,7 @@ import { getGitWorkspaceComparison } from '../../../../platform/tauri/git/source
 import type { GitBranchComparison } from '../../../../platform/tauri/git/source-control-types.js';
 import { sourceControlError } from '../model/error-copy.js';
 import { ComparisonPatch } from './ComparisonPatch.js';
-import { DetailsSection, Submit, compactInputClass } from './SourceControlControls.js';
+import { DetailsSection, RowList, Submit, compactInputClass } from './SourceControlControls.js';
 
 function statusTextTone(status: string): string {
   switch (status) {
@@ -99,13 +99,13 @@ export function BranchComparison({
           {!result.files.length ? (
             <p className="py-1 text-xs text-muted-foreground">No committed changes from this base.</p>
           ) : (
-            <div className="-mx-1 flex flex-col">
+            <RowList>
               {result.files.map((file) => {
                 const active = selected === file.path;
                 return (
                   <div
                     key={file.path}
-                    className={`flex h-6 items-center gap-1.5 rounded-compact-control px-1.5 text-xs ${
+                    className={`flex h-7 items-center gap-1.5 px-2 text-xs ${
                       active ? 'bg-accent/70 text-foreground' : 'text-foreground/90 interactive-surface'
                     }`}
                   >
@@ -124,7 +124,7 @@ export function BranchComparison({
                   </div>
                 );
               })}
-            </div>
+            </RowList>
           )}
           {selected && (
             <ComparisonPatch
