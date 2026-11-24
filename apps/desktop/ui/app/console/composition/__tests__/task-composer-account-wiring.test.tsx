@@ -35,14 +35,17 @@ vi.mock('../../../../features/notifications/public.js', () => ({
 vi.mock('../../../../features/home/public.js', async () => ({
   HomeComposer: (await vi.importActual<typeof import('../../../../features/home/components/HomeComposer.js')>(
     '../../../../features/home/components/HomeComposer.js')).HomeComposer,
+  resolveHomeDestination: (await vi.importActual<typeof import('../../../../features/home/model/home-destination.js')>(
+    '../../../../features/home/model/home-destination.js')).resolveHomeDestination,
   HomePage: ({ composer }: { composer: React.ReactNode }) => composer,
+  HomeBots: () => null,
 }));
 vi.mock('../ConsoleComposerSurface.js', async () => {
   const { TaskComposer } = await vi.importActual<typeof import('../../../../features/tasks/public.js')>(
     '../../../../features/tasks/public.js');
   return {
-    ConsoleComposerSurface: ({ task, hasTaskConversation }: { task: { scopeId: string | null; runtime: object }; hasTaskConversation: boolean }) => (
-      <TaskComposer {...(task.runtime as TaskComposerProps)} scopeId={task.scopeId} layout="docked" reuseActiveConversation={hasTaskConversation} />
+    ConsoleComposerSurface: ({ task, hasTaskConversation }: { task: { runtime: object }; hasTaskConversation: boolean }) => (
+      <TaskComposer {...(task.runtime as TaskComposerProps)} layout="docked" reuseActiveConversation={hasTaskConversation} />
     ),
   };
 });
@@ -54,7 +57,7 @@ function Console({ account, project = false }: { account: string; project?: bool
     currentUser: { id: account }, harnessReadyByConversation: { current: {} },
     // Home keeps its draft mounted when the bot dock is visible, just as in ConsoleMainRegion.
     route: 'live', routeState: { isLive: true, isHome: false },
-    taskRuntimeState: { taskState: { scopeId: 'scope', tasks: [bot], nextCursor: null }, activeTaskConversationId: bot.conversationId },
+    taskRuntimeState: { taskState: { loaded: true, tasks: [bot], nextCursor: null }, activeTaskConversationId: bot.conversationId },
     harnessConversationStates: {},
     homeDraft: { seedPendingComposerDraft: vi.fn(), setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
       setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(), homeAgent: { harnessId: null, modelId: null },

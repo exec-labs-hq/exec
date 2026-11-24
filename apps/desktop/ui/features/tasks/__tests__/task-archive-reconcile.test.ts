@@ -7,11 +7,11 @@ vi.mock('../../../platform/tauri/harness/tasks.js', () => ({ loadTasks, loadArch
 afterEach(() => { vi.clearAllMocks(); vi.useRealTimers(); });
 
 const previous = { conversationId: 'old', updatedAt: 1 } as never;
-const fullActivePage = { scopeId: 'account', nextCursor: 'more', tasks: [{ conversationId: 'new', updatedAt: 900 }] };
-const archived = (rows: object[], scopeId = 'account') => ({ scopeId, nextCursor: null, tasks: rows });
+const fullActivePage = { nextCursor: 'more', tasks: [{ conversationId: 'new', updatedAt: 900 }] };
+const archived = (rows: object[]) => ({ nextCursor: null, tasks: rows });
 
 async function run(ms = 60_000) {
-  const result = reconcileArchive({ conversationId: 'old', previous, scopeId: 'account', isCurrent: () => true });
+  const result = reconcileArchive({ conversationId: 'old', previous, isCurrent: () => true });
   await vi.advanceTimersByTimeAsync(ms);
   return result;
 }
@@ -24,13 +24,12 @@ test('an old task outside the first active page is committed by its archived mar
   expect(loadArchivedTasks).toHaveBeenCalledOnce();
 });
 
-test('an archived row without a valid marker, or in another account, proves nothing', async () => {
+test('an archived row without a valid marker proves nothing', async () => {
   vi.useFakeTimers();
   loadTasks.mockResolvedValue(fullActivePage);
   loadArchivedTasks.mockResolvedValueOnce(archived([{ conversationId: 'old', updatedAt: 1, archivedAt: null }]))
     .mockResolvedValueOnce(archived([{ conversationId: 'old', updatedAt: 1 }]))
-    .mockResolvedValueOnce(archived([{ conversationId: 'old', updatedAt: 1, archivedAt: 0 }]))
-    .mockResolvedValue(archived([{ conversationId: 'old', updatedAt: 1, archivedAt: 5 }], 'other'));
+    .mockResolvedValue(archived([{ conversationId: 'old', updatedAt: 1, archivedAt: 0 }]));
   expect(await run()).toBe('unproven');
 });
 
@@ -46,7 +45,7 @@ test('a stuck archived read ends at the deadline without a second read', async (
   loadTasks.mockResolvedValue(fullActivePage);
   loadArchivedTasks.mockImplementation(() => new Promise(() => {}));
   const started = Date.now();
-  const result = reconcileArchive({ conversationId: 'old', previous, scopeId: 'account', isCurrent: () => true });
+  const result = reconcileArchive({ conversationId: 'old', previous, isCurrent: () => true });
   await vi.advanceTimersByTimeAsync(41_000);
   expect(await result).toBe('unproven');
   expect(loadArchivedTasks).toHaveBeenCalledOnce();
@@ -61,7 +60,7 @@ test('a scope change while the archived read is in flight makes the marker inert
     current = false;
     return archived([{ conversationId: 'old', updatedAt: 1, archivedAt: 5_000 }]);
   });
-  const result = reconcileArchive({ conversationId: 'old', previous, scopeId: 'account', isCurrent: () => current });
+  const result = reconcileArchive({ conversationId: 'old', previous, isCurrent: () => current });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(await result).toBe('stale');
 });

@@ -52,6 +52,8 @@ interface ComposerSelectorRowProps {
   selectedRepositoryId: string | null;
   selectorRef: RefObject<HTMLDivElement | null>;
   showRepositorySelector: boolean;
+  /** A bot keeps its own agent and model, so the engine picker is not offered. */
+  hideEngine?: boolean;
   showWorkModeSelector: boolean;
   terminalAgents: readonly TerminalPromptAgent[];
   workModes: ReadonlyArray<ModeToggleItem<HomeWorkMode>>;
@@ -94,6 +96,7 @@ export function ComposerSelectorRow({
   selectedRepositoryId,
   selectorRef,
   showRepositorySelector,
+  hideEngine = false,
   showWorkModeSelector,
   terminalAgents,
   workModes,
@@ -118,7 +121,7 @@ export function ComposerSelectorRow({
           selectedRepositoryId={selectedRepositoryId}
         />
       )}
-      <HarnessModelPicker
+      {!hideEngine && <HarnessModelPicker
         inventory={inventory}
         harnessId={harnessId}
         modelId={selectedModel}
@@ -139,7 +142,7 @@ export function ComposerSelectorRow({
         onRetryModels={onRetryModels}
         onOpenAgentSettings={onOpenAgentSettings}
         compact={compact}
-      />
+      />}
       {selectorAccessory?.({ open: picker === 'accessory', onOpenChange: (open) => onPickerChange(open ? 'accessory' : null), compact })}
       {(destination || showWorkModeSelector || onDisableSwarm) && (
         <div className="ml-auto flex min-w-0 shrink items-center gap-1">

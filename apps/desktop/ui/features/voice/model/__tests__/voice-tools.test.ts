@@ -52,10 +52,10 @@ test('spoken filler words, ASR homophones for Exec, and small spelling slips sti
   expect(matchName('klaudecode', ready, (a) => a.name)).toEqual({ kind: 'one', item: ready[0] });
 });
 
-test('"tasks" goes back to Tasks', () => {
+test('a bot is never a project name, so "tasks" is refused and nothing changes', () => {
   const { context, chooseDestination } = setup({ destination: inProject });
-  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toEqual({ ok: true, workGoesTo: 'New bot' });
-  expect(chooseDestination).toHaveBeenCalledWith({ kind: 'tasks' });
+  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toMatchObject({ ok: false });
+  expect(chooseDestination).not.toHaveBeenCalled();
 });
 
 test('a project that cannot take work is refused with the reason, and nothing changes', () => {
@@ -87,9 +87,9 @@ test('an agent with no model named uses its default', () => {
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
-test('in Tasks an agent is chosen the same way, since Tasks has its own agent to change', () => {
+test('with no bot chosen an agent is chosen the same way', () => {
   const { context, chooseAgent } = setup();
-  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'New bot', agent: 'Codex' });
+  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'No bot chosen', agent: 'Codex' });
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
@@ -118,12 +118,10 @@ test('an unknown function is refused', () => {
 test('tools in one run see what the earlier ones did, before anything has re-rendered', () => {
   const { context, chooseAgent } = setup();
   runVoiceTool('switch_project', { project: 'vox' }, context);
-  // Same context object, no re-render in between: "switch to Vox and use Codex" must not be told work goes to Tasks.
+  // Same context object, no re-render in between: "switch to Vox and use Codex" must not be told work goes to a bot.
   expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'Vox', agent: 'Codex' });
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
   expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Vox', agentChosenOnThisCall: 'codex' });
-  runVoiceTool('switch_project', { project: 'tasks' }, context);
-  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'New bot', agentChosenOnThisCall: null });
 });
 
 test('spoken terminal selection preserves its dispatch kind and exposes no chat models', () => {

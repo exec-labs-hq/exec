@@ -1,7 +1,7 @@
 import { openFindingsLabel, type ReviewDigest } from '../../reviews/model-public.js';
 import { planLaneTitle, type PlanBoardItem, type PlanFile } from './plan-board.js';
 
-/** The tab id of the project overview in the plan modal. */
+/** The tab id of the project overview in the plan drawer. */
 export const OVERVIEW_TAB = 'overview';
 /** The tab id of the plan's reviews. File tabs end in `.md`, so it never collides. */
 export const REVIEWS_TAB = 'reviews';
@@ -60,9 +60,9 @@ export function planKindBadge(item: PlanBoardItem): string | null {
   return item.kind === DEFAULT_KIND ? null : capitalize(item.kind);
 }
 
-/** The modal subtitle: `EXE-42 · Feature · Awaiting approval`. */
-export function planMetaLine(item: PlanBoardItem): string {
-  return [item.id, capitalize(item.kind), planAttention(item) ?? planLaneTitle(item.lane)].join(' · ');
+/** The drawer subtitle as parts, so the view can lay them out rather than join them with punctuation. */
+export function planMeta(item: PlanBoardItem): { id: string; kind: string; status: { label: string; tone: PlanTone } } {
+  return { id: item.id, kind: capitalize(item.kind), status: planState(item) };
 }
 
 /** One sentence on what happens next, for the overview status row. */

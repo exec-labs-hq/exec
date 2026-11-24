@@ -37,7 +37,7 @@ test('a repeated create intent during Save cannot disable retry or replace the e
   const root = createRoot(document.createElement('div'));
   cleanups.push(async () => { await act(async () => root.unmount()); });
   function Trigger() { seen.open = useBotCreation(); return null; }
-  await act(async () => root.render(<BotCreationProvider accountId="account" scopeId="scope"
+  await act(async () => root.render(<BotCreationProvider accountId="account"
     agent={{ harnessId: 'codex', modelId: null }} onCreated={vi.fn()}><Trigger /></BotCreationProvider>));
   await act(async () => seen.open?.('sidebar'));
   await act(async () => seen.dialog!.onChange({ title: 'Research', description: 'Use primary sources.', appearance: 'teal' }));
@@ -60,7 +60,7 @@ test('defaults bot creation engine to Last used chat agent when Home has no expl
   const root = createRoot(document.createElement('div'));
   cleanups.push(async () => { await act(async () => root.unmount()); });
   function Trigger() { seen.open = useBotCreation() as OpenBotCreation | null; return null; }
-  await act(async () => root.render(<BotCreationProvider accountId="account" scopeId="scope"
+  await act(async () => root.render(<BotCreationProvider accountId="account"
     agent={null} onCreated={vi.fn()}><Trigger /></BotCreationProvider>));
   await act(async () => seen.open?.('sidebar'));
   expect(seen.engine).toEqual({ harnessId: 'codex', modelId: 'gpt-5' });

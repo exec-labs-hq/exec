@@ -57,7 +57,9 @@ body {
   grid-template-columns: var(--col-side) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) var(--col-right);
   height: 100%;
   box-sizing: border-box;
-  background: var(--background);
+  /* Frame tone: the rails sit on it and the main pane floats above it as a
+     rounded card, so the frame edge replaces the old column hairlines. */
+  background: var(--sidebar);
   transition: grid-template-columns var(--duration-medium, 180ms) var(--motion-ease-emphasized, ease);
 }
 
@@ -104,9 +106,20 @@ body {
   }
 }
 
+/* Main pane = inset rounded card. The 36px title strip becomes margin so the
+   card starts below the traffic lights; 8px gaps on the other sides expose the
+   frame. overflow:hidden (from the shared column rule) clips content to the
+   radius. The shared rule uses :where() so this one wins on padding/height. */
 #root > main,
 #root > [data-astryx-theme] > main {
   min-width: min(100%, var(--main-pane-min, 540px));
+  box-sizing: border-box;
+  margin: 36px 8px 8px 0;
+  padding-top: 0;
+  height: calc(100% - 44px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--background);
 }
 
 /* The three columns all clear the drag strip. The window-nav overlay
@@ -114,8 +127,8 @@ body {
    be stretched to full height by this rule. <dialog> is excluded too: Astryx
    modals render as direct children here, and stretching them to 100% breaks
    the dialog's own height:fit-content sizing (huge empty modals). */
-#root > *:not(.win-nav):not(dialog),
-#root > [data-astryx-theme] > *:not(.win-nav):not(dialog) {
+#root > :where(*:not(.win-nav):not(dialog)),
+#root > [data-astryx-theme] > :where(*:not(.win-nav):not(dialog)) {
   padding-top: 36px;
   min-height: 0;
   height: 100%;

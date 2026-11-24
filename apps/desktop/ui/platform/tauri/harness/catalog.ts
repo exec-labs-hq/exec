@@ -18,6 +18,12 @@ export const getHarnessModels = (threadId: string, harnessId: string): Promise<M
       harness_id: harnessId,
     });
 
+/** Read an agent's model catalog before any bot or Project is chosen. */
+export const getHarnessModelsUnscoped = (harnessId: string): Promise<ModelsListResult> =>
+  isBrowserPreview
+    ? Promise.resolve({ op: 'models.list', harnessId, models: [] })
+    : invokeHarness<ModelsListResult>('harness_models', { harness_id: harnessId });
+
 /** Discover models from an owned Project without creating a hidden worktree. */
 export const getRepositoryHarnessModels = (repositoryId: string, harnessId: string): Promise<ModelsListResult> =>
   isBrowserPreview ? Promise.resolve({ op: 'models.list', harnessId, models: [] })

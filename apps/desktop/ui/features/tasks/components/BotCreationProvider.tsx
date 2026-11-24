@@ -9,9 +9,8 @@ type OpenCreation = (origin?: BotCreationOrigin, selection?: { agent: BotCreatio
 const BotCreationContext = createContext<OpenCreation | null>(null);
 
 /** One account-scoped setup flow, shared by the sidebar, prompt box and Voice. */
-export function BotCreationProvider({ accountId, scopeId, agent, onCreated, children }: {
+export function BotCreationProvider({ accountId, agent, onCreated, children }: {
   accountId: string | null;
-  scopeId: string | null;
   agent: { harnessId: string; modelId: string | null } | null;
   onCreated: (identity: PersonalBotIdentity, origin: BotCreationOrigin) => void;
   children: ReactNode;
@@ -26,8 +25,8 @@ export function BotCreationProvider({ accountId, scopeId, agent, onCreated, chil
     harnessId: chosen.harnessId,
     modelId: rememberedModel ?? chosen.models?.find(model => model.isDefault)?.id ?? chosen.models?.[0]?.id ?? null,
   } : null;
-  const creation = usePersonalBotCreation({ accountId, scopeId, agent: agent ?? fallback, onCreated });
-  const engineKey = JSON.stringify([accountId, scopeId, creation.setupId, creation.agent]);
+  const creation = usePersonalBotCreation({ accountId, agent: agent ?? fallback, onCreated });
+  const engineKey = JSON.stringify([accountId, creation.setupId, creation.agent]);
   const [engineStatus, setEngineStatus] = useState<{ key: string; ready: boolean; preference: BotCreationEffort | null } | null>(null);
   const onEngineReady = useCallback((ready: boolean, preference: BotCreationEffort | null) => {
     setEngineStatus({ key: engineKey, ready, preference });
@@ -41,7 +40,7 @@ export function BotCreationProvider({ accountId, scopeId, agent, onCreated, chil
       {children}
       {creation.draft && <CreateBotDialog key={creation.setupId} open draft={creation.draft} saving={creation.saving}
         canCreate={Boolean(creation.agent && currentEngine?.ready)}
-        engineField={<BotCreationEnginePicker accountId={accountId} scopeId={scopeId} inventory={items}
+        engineField={<BotCreationEnginePicker accountId={accountId} inventory={items}
           value={creation.agent} disabled={creation.saving} onChange={creation.setAgent} onReadyChange={onEngineReady} />}
         error={creation.error} onChange={creation.setDraft}
         onCreate={() => { if (currentEngine?.ready) void creation.create(currentEngine.preference); }} onClose={creation.close} />}

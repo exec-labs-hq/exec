@@ -8,18 +8,19 @@ import type { PlanBoardItem, PlanFile } from '../model/plan-board.js';
 import { stripPlanHeader } from '../model/plan-document.js';
 import { OVERVIEW_TAB, REVIEWS_TAB } from '../model/plan-presentation.js';
 import type { PlanFileState } from '../runtime/usePlanFile.js';
-import { PLAN_PANEL_ID } from './PlanModalNav.js';
+import { PLAN_PANEL_ID } from './PlanDrawerNav.js';
 import { PlanOverview } from './PlanOverview.js';
 import { PlanReviews } from './PlanReviews.js';
 
-/** The scrolling content of the plan modal: same column width and padding as a Settings page. */
-export function PlanModalPane({
+/** The scrolling content region of the plan drawer. */
+export function PlanDrawerPane({
   repositoryId,
   item,
   active,
   activeFile,
   file,
   nowMs,
+  editorBusy,
   onOpenReport,
 }: {
   repositoryId: string;
@@ -28,16 +29,16 @@ export function PlanModalPane({
   activeFile: PlanFile | null;
   file: PlanFileState;
   nowMs: number;
+  editorBusy: boolean;
   /** Open a review report in the editor; null without a workspace. */
   onOpenReport: ((report: ReviewReport) => void) | null;
 }): React.JSX.Element {
   return (
     <div
-      // The modal opens focused here: the browser's dialog focus lands on this
-      // quiet scroll region instead of the first header button, so no tooltip
-      // or focus ring shows until someone uses the keyboard. It also makes
-      // arrow keys and Page Up/Down scroll long content.
-      ref={(node) => node?.setAttribute('autofocus', '')}
+      // The drawer opens focused here, on this quiet scroll region instead of the first
+      // header button, so no tooltip or focus ring shows until someone uses the keyboard.
+      // It also makes arrow keys and Page Up/Down scroll long content.
+      data-autofocus="true"
       tabIndex={-1}
       className="kanban-scroller min-h-0 min-w-0 flex-1 overflow-y-auto outline-none [scrollbar-gutter:stable]"
     >
@@ -57,7 +58,7 @@ export function PlanModalPane({
         )}
         {active === OVERVIEW_TAB && <PlanOverview item={item} nowMs={nowMs} />}
         {active === REVIEWS_TAB && (
-          <PlanReviews repositoryId={repositoryId} folder={item.folder} nowMs={nowMs} onOpenReport={onOpenReport} />
+          <PlanReviews repositoryId={repositoryId} folder={item.folder} nowMs={nowMs} editorBusy={editorBusy} onOpenReport={onOpenReport} />
         )}
         {activeFile !== null && file.status === 'loading' && (
           <p role="status" className="m-0 py-6 text-center text-[12px] text-muted-foreground">Loading</p>

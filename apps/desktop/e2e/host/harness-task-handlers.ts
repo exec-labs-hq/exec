@@ -75,7 +75,9 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
 
   ensureConversation('conv-main', 'wt-main', 'Playwright Integration');
   ensureConversation('conv-worker-1', 'wt-main', 'Verify auth module');
-  ensureConversation('task-conv-1', '__task__', 'Investigate flaky CI timeout');
+  for (const task of host.state.tasks) {
+    ensureConversation(task.conversationId, task.scopeId, task.title);
+  }
 
   (host as any).recordHarnessEventInLedger = (payload: Record<string, any>) => {
     if (typeof payload.sessionId !== 'string') return;
@@ -121,17 +123,15 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
   });
 
   host.registerHandler('harness_session_create', async (args) => {
-    const threadId = String(args.thread_id ?? 'wt-main'), harnessId = String(args.harness_id ?? 'codex');
+    const threadId = String(args.thread_id ?? '');
+    if (!host.state.workspace.threads.some(thread => thread.id === threadId)) {
+      throw new Error('Project workspace is unavailable.');
+    }
+    const harnessId = String(args.harness_id ?? 'codex');
     const modelId = (args.model_id ?? 'gpt-5.2-codex') as string | null, convId = `conv-${convSeq++}`;
     const conv = ensureConversation(convId, threadId, 'New Chat', false);
     conv.binding.harnessId = harnessId;
     if (modelId) conv.binding.selectedModelId = modelId;
-    if (threadId === '__task__') {
-      host.state.tasks.unshift({
-        conversationId: convId, scopeId: 'e2e-task-scope', title: 'New Task',
-        harnessDisplayName: 'Codex', modelDisplayName: 'GPT-5.2 Codex', state: 'idle', updatedAt: host.state.nowSec, archivedAt: null,
-      });
-    }
     return buildSessionReadyResult(convId, threadId, harnessId, modelId);
   });
 
@@ -144,8 +144,6 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
     const convId = String(args.conversation_id ?? 'conv-main'), text = String(args.display_text ?? args.text ?? '');
     const conv = ensureConversation(convId);
     const { turnId } = beginTurn(conv, text, host.state.nowSec);
-    const task = host.state.tasks.find((t) => t.conversationId === convId);
-    if (task && task.title === 'New Task' && text.trim()) task.title = text.trim().slice(0, 60);
     scheduleAssistantStream(host, conv, turnId, text);
     return { op: 'acknowledged', sessionId: convId };
   });
@@ -238,7 +236,7 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
         conversationId: convId, scopeId: identity.scopeId, title: identity.title,
         harnessDisplayName: identity.harnessId, modelDisplayName: identity.modelId ?? 'Default',
         state: 'idle', updatedAt: host.state.nowSec, archivedAt: null,
-        ...({ purpose: 'personal', appearance: identity.appearance } as object),
+        purpose: 'personal', ...({ appearance: identity.appearance } as object),
       });
     }
     const { binding } = ensureConversation(convId, identity.scopeId, identity.title, false);
@@ -287,7 +285,7 @@ export function registerHarnessAndTaskHandlers(host: PlaywrightTauriHost): void 
     return { items: all.slice(0, limit), nextCursor: all.length > limit ? String(limit) : null };
   });
   host.registerHandler('load_tasks', async (args) => ({
-    scopeId: 'e2e-task-scope', tasks: host.state.tasks.filter((t) => Boolean(t.archivedAt) === Boolean(args.archived)), nextCursor: null,
+    tasks: host.state.tasks.filter((t) => Boolean(t.archivedAt) === Boolean(args.archived)), nextCursor: null,
   }));
   host.registerHandler('archive_task_conversation', async (args) => {
     const convId = String(args.conversation_id ?? '');

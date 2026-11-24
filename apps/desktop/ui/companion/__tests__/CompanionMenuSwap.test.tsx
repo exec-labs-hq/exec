@@ -18,10 +18,7 @@ function holdWindow(): { release: () => Promise<void> } {
 }
 
 test('swapping menus keeps the open one on screen until the next one has its room, then shows only the next', async () => {
-  native.initial = {
-    ...rich,
-    choices: [{ id: 'personal:research', name: 'Research', kind: 'bot' }, ...(rich.choices ?? [])],
-  };
+  native.initial = rich;
   await mount();
   await press('destination-picker');
   const window = holdWindow();

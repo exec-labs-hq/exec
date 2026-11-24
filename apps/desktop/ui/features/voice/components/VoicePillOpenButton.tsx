@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { startWindowDragging } from '../../../platform/tauri/window.js';
 
 /** The pill's body is a native button; its controls are separate siblings above it. */
-export function VoicePillOpenButton({ onOpen, onDrag = startWindowDragging, label = 'Open Exec', title = label, disabled = false, dragging = false, outlineClassName = 'focus-visible:outline-foreground' }: {
+export function VoicePillOpenButton({ onOpen, onDrag = startWindowDragging, label = 'Open Exec', title = label, disabled = false, dragging = false, outlineClassName = 'focus-visible:outline-foreground', radiusClassName = 'rounded-pill' }: {
   onOpen: () => void;
   onDrag?: () => Promise<void>;
   label?: string;
@@ -11,6 +11,7 @@ export function VoicePillOpenButton({ onOpen, onDrag = startWindowDragging, labe
   disabled?: boolean;
   dragging?: boolean;
   outlineClassName?: string;
+  radiusClassName?: string;
 }): React.JSX.Element {
   const origin = useRef<{ id: number; x: number; y: number } | null>(null);
   const dragged = useRef(false);
@@ -20,7 +21,7 @@ export function VoicePillOpenButton({ onOpen, onDrag = startWindowDragging, labe
       aria-label={label}
       title={title}
       disabled={disabled}
-      className={`absolute inset-0 rounded-pill outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 ${outlineClassName} ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+      className={`absolute inset-0 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 ${radiusClassName} ${outlineClassName} ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         dragged.current = false;

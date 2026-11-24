@@ -41,9 +41,11 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         ) : preview.kind === 'video' ? (
           <video src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" playsInline className="h-full w-full object-contain" />
         ) : (
-          <div className="flex w-full flex-col items-center gap-2 px-2">
-            <Music2 className="size-5 text-muted-foreground" aria-hidden="true" />
-            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" className="h-7 w-full" />
+          <div className="flex h-full w-full flex-col items-center px-2 pb-1.5">
+            <span className="flex min-h-0 flex-1 items-center justify-center" aria-hidden="true">
+              <Music2 className="size-5 text-muted-foreground" />
+            </span>
+            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" className="h-7 w-full shrink-0" />
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1 px-2 text-center text-muted-foreground">

@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { VOICE_BRIEF, withBrief } from '../../model/brief.js';
-import { NO_AGENT_READY, type ReadyAgent } from '../../model/destination.js';
+import type { ReadyAgent } from '../../model/destination.js';
 import {
   admitVoiceRequest,
   COULDNT_START,
@@ -38,7 +38,7 @@ const context = (over: Partial<AdmissionContext<Ready>> = {}): AdmissionContext<
   destination: { kind: 'tasks' },
   ready: [codex, pi],
   last: null,
-  tasks: { scopeId: 'scope', openTask: null, homeAgent: null, ensure: ensureTask, submit: submitTask },
+  tasks: { openTask: null, homeAgent: null, ensure: ensureTask, submit: submitTask },
   project: null,
   other: null,
   ...over,
@@ -55,49 +55,12 @@ beforeEach(() => {
   loadSaved.mockResolvedValue(null);
 });
 
-test('a new Task uses the agent Home would use, and the text is sent only after it is prepared', async () => {
-  const admission = await admitVoiceRequest(context({
-    tasks: { scopeId: 'scope', openTask: null, homeAgent: { harnessId: 'pi', modelId: null }, ensure: ensureTask, submit: submitTask },
-  }), 'plan my week', name);
-  expect(ensureTask).toHaveBeenCalledWith('scope', { conversationId: null, harnessId: 'pi', modelId: null }, false);
-  expect(submitTask).not.toHaveBeenCalled();
-  expect(admission.sessionId).toBe('task-1');
-  await admission.submit();
-  expect(submitTask).toHaveBeenCalledWith(withBrief('plan my week'), [], 'plan my week', { binding: { sessionId: 'task-1' } });
-});
-
-test('New bot uses its chosen Home agent even when another bot is on screen', async () => {
-  await admitVoiceRequest(context({
-    tasks: {
-      scopeId: 'scope', homeAgent: { harnessId: 'pi', modelId: null }, ensure: ensureTask, submit: submitTask,
-      openTask: { conversationId: 'task-9', agent: { harnessId: 'codex', modelId: 'gpt-5' } },
-    },
-  }), 'and also this', name);
-  expect(ensureTask).toHaveBeenCalledWith('scope', { conversationId: null, harnessId: 'pi', modelId: null }, false);
-});
-
-test('a Task is not started before Tasks have loaded, and nothing is created', async () => {
-  await expect(admitVoiceRequest(context({
-    tasks: { scopeId: null, openTask: null, homeAgent: null, ensure: ensureTask, submit: submitTask },
-  }), 'x', name)).rejects.toThrow(TASKS_LOADING);
-  expect(ensureTask).not.toHaveBeenCalled();
-});
-
-test('a Home agent that is not ready is named, never replaced', async () => {
-  const refused = admitVoiceRequest(context({
-    tasks: { scopeId: 'scope', openTask: null, homeAgent: { harnessId: 'gone', modelId: null }, ensure: ensureTask, submit: submitTask },
-  }), 'x', name);
+test('with no bot chosen a spoken request is refused and nothing is created', async () => {
+  const refused = admitVoiceRequest(context(), 'plan my week', name);
   await expect(refused).rejects.toBeInstanceOf(VoiceRefusal);
-  await expect(refused).rejects.toThrow("Gone Agent isn't ready");
+  await expect(refused).rejects.toThrow('Choose a bot');
   expect(ensureTask).not.toHaveBeenCalled();
-});
-
-test('with no Home agent chosen the last used agent is used, else the first ready, else a plain refusal', async () => {
-  await admitVoiceRequest(context({ last: { harnessId: 'pi', modelId: null } }), 'x', name);
-  expect(ensureTask).toHaveBeenLastCalledWith('scope', { conversationId: null, harnessId: 'pi', modelId: null }, false);
-  await admitVoiceRequest(context(), 'x', name);
-  expect(ensureTask).toHaveBeenLastCalledWith('scope', { conversationId: null, harnessId: 'codex', modelId: null }, false);
-  await expect(admitVoiceRequest(context({ ready: [] }), 'x', name)).rejects.toThrow(NO_AGENT_READY);
+  expect(submitTask).not.toHaveBeenCalled();
 });
 
 test('the project chat that is open is offered as the target with its own agent', async () => {

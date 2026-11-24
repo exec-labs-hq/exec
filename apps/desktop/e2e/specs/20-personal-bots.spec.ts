@@ -9,7 +9,8 @@ test('keeps the same Bot conversation through setup edits, an agent change, and 
   const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
   await setup.getByLabel('Name', { exact: true }).fill('Research Bot');
   await setup.getByLabel('Description', { exact: true }).fill('Check primary sources.');
-  await setup.getByRole('radio', { name: 'Mint', exact: true }).click();
+  await setup.getByRole('radiogroup', { name: 'Bot shape', exact: true }).getByRole('radio', { name: 'Pill', exact: true }).click();
+  await setup.getByRole('radiogroup', { name: 'Bot color', exact: true }).getByRole('radio', { name: 'Mint', exact: true }).click();
   await setup.getByRole('button', { name: /^Model:/ }).click();
   await setup.getByRole('listbox', { name: 'Choose model' }).getByRole('option', { name: 'GPT-5.2 Mini' }).click();
   await setup.getByRole('button', { name: 'Reasoning effort: Medium' }).click();
@@ -20,7 +21,7 @@ test('keeps the same Bot conversation through setup edits, an agent change, and 
   await expect(setup).toBeHidden();
   const creation = tauriHost.getInvocations('harness_personal_bot_create')[0]!.args;
   expect(creation).toMatchObject({
-    title: 'Research Bot', description: 'Check primary sources.', appearance: 'mint',
+    title: 'Research Bot', description: 'Check primary sources.', appearance: 'pill-mint',
     harness_id: 'codex', model_id: 'gpt-5.2-mini',
   });
   const conversationId = creation.conversation_id;

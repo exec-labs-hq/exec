@@ -17,7 +17,7 @@ export const makeReady = (id = 'personal-chat'): SessionReadyResult => ({
 });
 
 export const snapshot = (id: string) => ({ binding: { id }, items: [], turns: [], tasks: [] }) as unknown as HarnessConversationSnapshot;
-export const request = { conversationId: null, harnessId: 'pi', modelId: null };
+export const request = { conversationId: 'personal-chat', harnessId: 'pi', modelId: null };
 export function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -29,26 +29,24 @@ export async function mountSession() {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const root = createRoot(document.createElement('div'));
   let session!: ReturnType<typeof useTaskHarnessSession>;
-  const pending = { current: null as SessionReadyResult | null };
   const cache = { current: {} as Record<string, SessionReadyResult> };
   let intent = 0;
   const options = {
     userId: 'account-a', navigationKey: 'home',
     captureNavigation: () => { const ticket = ++intent; return { current: () => ticket === intent }; },
-    activeTaskConversationId: null as string | null, activeTaskPurpose: null as 'personal' | null,
-    activeTaskConversationRef: { current: null as string | null },
-    activeTaskReady: undefined as SessionReadyResult | undefined, activeTaskSnapshot: undefined,
+    activeTaskConversationId: 'personal-chat' as string | null, activeTaskPurpose: null as 'personal' | null,
+    activeTaskConversationRef: { current: 'personal-chat' as string | null },
+    activeTaskReady: makeReady() as SessionReadyResult | undefined, activeTaskSnapshot: undefined,
     harnessReadyByConversation: cache,
-    refreshTasks: vi.fn(async () => undefined), resumeManagedConversation: vi.fn(),
+    refreshTasks: vi.fn(async () => undefined), resumeManagedConversation: vi.fn(async (id: string) => makeReady(id)),
     setActiveTaskConversationId: vi.fn(), setActiveThreadId: vi.fn(),
     setRestoredConversationSnapshots: vi.fn(), setRouteDirect: vi.fn(), setTaskWorkspaceError: vi.fn(),
-    taskPendingReadyRef: pending,
   };
   function Probe() { session = useTaskHarnessSession(options); return null; }
   const render = async () => { await act(async () => root.render(<Probe />)); };
   await render();
   return {
-    get session() { return session; }, options, cache, pending, render,
+    get session() { return session; }, options, cache, render,
     supersede: () => { intent += 1; },
     unmount: async () => { await act(async () => root.unmount()); },
   };

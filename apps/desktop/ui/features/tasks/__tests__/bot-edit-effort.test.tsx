@@ -9,7 +9,7 @@ import { PersonalBotIdentityDialog } from '../components/PersonalBotIdentityDial
 import { useBotEffortDraft } from '../runtime/useBotEffortDraft.js';
 
 const native = vi.hoisted(() => ({ models: vi.fn(), get: vi.fn(), update: vi.fn() }));
-vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModels: native.models }));
+vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModelsUnscoped: native.models }));
 vi.mock('../../../platform/tauri/harness/personal-identity.js', () => ({
   harnessPersonalIdentityGet: native.get, harnessPersonalIdentityUpdate: native.update,
 }));
@@ -50,7 +50,7 @@ test.each(['header', 'sidebar'])('the %s editor stages effort and Save synchroni
     : <PersonalBotIdentityDialog accountId="account" conversationId="bot-a" onSaved={saved} onClose={vi.fn()} />
   }</AppTheme>));
   if (entry === 'header') await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit Research partner"]')?.click());
-  expect(native.models).toHaveBeenCalledWith('owned-scope', 'codex');
+  expect(native.models).toHaveBeenCalledWith('codex');
   expect(document.body.textContent).toContain('across bots and projects');
   await chooseHigh();
   expect(currentModelEffort(model)).toBe('medium');

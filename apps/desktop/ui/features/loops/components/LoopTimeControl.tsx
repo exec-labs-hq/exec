@@ -16,7 +16,20 @@ export function LoopTimeControl({ value, onChange, onCloseComplete }: { value: s
   const close = (): void => { setOpen(false); onCloseComplete?.(); };
   return (
     <>
-      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Time, currently ${value}`} className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:border-border-strong" onClick={() => (open ? close() : setOpen(true))}>
+      <button
+        ref={anchor}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Time, currently ${value}`}
+        className="flex h-7 items-center gap-2 rounded-sm border border-border bg-background px-2.5 text-[11.5px] tabular-nums text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:border-border-strong"
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(event) => {
+          if (!open || event.key !== 'Escape') return;
+          event.preventDefault();
+          close();
+        }}
+      >
         <span>{formatLocalTime(parts.hours, parts.minutes)}</span>
         <span className="text-muted-foreground"><Icon icon={ChevronDownGlyph} size="xsm" color="inherit" /></span>
       </button>

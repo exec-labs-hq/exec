@@ -1,10 +1,13 @@
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { SideDrawer } from '../../../../components/SideDrawer.js';
 import { AnchoredPopover } from '../LoopAnchoredPopover.js';
 import { OverflowMenu } from '../LoopOverflowMenu.js';
+import { LoopsNotice } from '../LoopsNotice.js';
 import { Pill, SearchField } from '../LoopSurfaceControls.js';
+import { LoopTimeControl } from '../LoopTimeControl.js';
 
 
 let host: HTMLDivElement;
@@ -71,6 +74,93 @@ test('preserves Escape dismissal for anchored compact editors', async () => {
   });
   const dialog = document.body.querySelector<HTMLDivElement>('[role="dialog"]');
   expect(dialog?.textContent).toBe('Editor');
-  await act(async () => dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  await act(async () => dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+test('Escape on an open Choose a time popover closes only the popover and preserves the drawer draft', async () => {
+  vi.useFakeTimers();
+  try {
+    const onCancel = vi.fn();
+    function Harness(): React.JSX.Element {
+      const [name, setName] = useState('Nightly triage');
+      const [time, setTime] = useState('09:00');
+      return (
+        <div className="relative">
+          <SideDrawer label="New Loop" maxWidth={620} initialFocus="input" onClose={onCancel}>
+            <input aria-label="Loop name" value={name} onChange={(event) => setName(event.target.value)} />
+            <LoopTimeControl value={time} onChange={setTime} />
+          </SideDrawer>
+          <LoopsNotice text="Saved template" onDismiss={() => undefined} />
+        </div>
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Time, currently 09:00"]')!;
+    act(() => {
+      trigger.focus();
+      trigger.click();
+    });
+    expect(document.activeElement).toBe(trigger);
+    expect(document.body.querySelector('[aria-label="Choose a time"]')).not.toBeNull();
+
+    // Case 1: focus is still on the trigger button immediately after opening.
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      vi.advanceTimersByTime(400);
+    });
+    expect(document.body.querySelector('[aria-label="Choose a time"]')).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLInputElement>('input')?.value).toBe('Nightly triage');
+
+    // Case 2: focus moved inside the portaled Choose a time popover.
+    act(() => {
+      trigger.click();
+    });
+    const popover = document.body.querySelector<HTMLElement>('[aria-label="Choose a time"]')!;
+    const hourTen = [...popover.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+      (btn) => btn.textContent === '10',
+    )!;
+    act(() => {
+      hourTen.focus();
+      hourTen.click();
+    });
+    expect(document.activeElement).toBe(hourTen);
+
+    act(() => {
+      hourTen.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      vi.advanceTimersByTime(400);
+    });
+    expect(document.body.querySelector('[aria-label="Choose a time"]')).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    const updatedTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Time, currently 10:00"]')!;
+    expect(updatedTrigger).not.toBeNull();
+    expect(document.activeElement).toBe(updatedTrigger);
+    expect(host.querySelector<HTMLInputElement>('input')?.value).toBe('Nightly triage');
+    expect(host.textContent).toContain('Saved template');
+    expect(host.querySelector('aside')?.parentElement?.classList.contains('z-20')).toBe(true);
+    expect(host.lastElementChild?.lastElementChild?.classList.contains('z-30')).toBe(true);
+
+    // Pressing Escape again once the popover is closed now dismisses the drawer.
+    act(() => {
+      updatedTrigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      vi.advanceTimersByTime(400);
+    });
+    expect(onCancel).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

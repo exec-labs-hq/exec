@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Workspace } from '../../../entities/workspace/model/workspace.js';
 import { on } from '../../../platform/tauri/events.js';
 import { loadWorkspace } from '../../../platform/tauri/projects/workspace.js';
@@ -15,7 +15,8 @@ export function useLoopWorkspaceRefresh({userId, onSnapshot, onError}: {
   userId: string | null;
   onSnapshot: (snapshot: Workspace) => void;
   onError?: () => void;
-}): () => void {
+}): { refresh: () => void; loaded: boolean } {
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
   const owner = useRef(userId);
   owner.current = userId;
   const callbacks = useRef({onSnapshot, onError});
@@ -34,7 +35,10 @@ export function useLoopWorkspaceRefresh({userId, onSnapshot, onError}: {
           session.dirty = false;
           try {
             const snapshot = await loadWorkspace();
-            if (owned()) callbacks.current.onSnapshot(snapshot);
+            if (owned()) {
+              callbacks.current.onSnapshot(snapshot);
+              setLoadedOwner(session.userId);
+            }
           } catch {
             if (owned()) callbacks.current.onError?.();
           }
@@ -44,6 +48,7 @@ export function useLoopWorkspaceRefresh({userId, onSnapshot, onError}: {
   }, []);
 
   useEffect(() => {
+    setLoadedOwner(null);
     callbacks.current.onSnapshot({version: 1, repositories: [], threads: []});
     if (!userId) {current.current = null; return;}
     const session: ReadSession = {userId, active: true, reading: false, dirty: false};
@@ -60,5 +65,5 @@ export function useLoopWorkspaceRefresh({userId, onSnapshot, onError}: {
       for (const listener of listeners) void listener.then((unlisten) => unlisten()).catch(() => undefined);
     };
   }, [refresh, userId]);
-  return refresh;
+  return { refresh, loaded: userId !== null && loadedOwner === userId };
 }

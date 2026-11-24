@@ -12,7 +12,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 
 const initial: IdentityDraft = { title: 'Research partner', description: 'Compare engineering options.', appearance: 'teal' };
 
-test('setup exposes name, description and one keyboard-selectable icon with no reset action', async () => {
+test('setup exposes name, description and a keyboard-selectable shape and color with no reset action', async () => {
   const changed = vi.fn();
   function Probe() {
     const [draft, setDraft] = useState(initial);
@@ -27,16 +27,17 @@ test('setup exposes name, description and one keyboard-selectable icon with no r
   expect(host.querySelector(`label[for="${description.id}"]`)?.textContent).toBe('Description');
   expect(description.value).toBe(initial.description);
   expect(host.textContent).not.toContain('Reset appearance');
-  const icons = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-  expect(icons).toHaveLength(8);
+  const icons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Bot shape"] [role="radio"]')];
+  expect(icons).toHaveLength(18);
+  expect(host.querySelectorAll('[aria-label="Bot color"] [role="radio"]')).toHaveLength(12);
   const engine = host.querySelector('[data-testid=engine-field]')!;
   expect(description.compareDocumentPosition(engine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(engine.compareDocumentPosition(icons[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(icons.filter(icon => icon.tabIndex === 0)).toHaveLength(1);
   await act(async () => icons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })));
-  expect(document.activeElement).toBe(icons[7]);
-  expect(icons[7]!.getAttribute('aria-checked')).toBe('true');
-  expect(changed).toHaveBeenLastCalledWith({ ...initial, appearance: 'mint' });
+  expect(document.activeElement).toBe(icons[17]);
+  expect(icons[17]!.getAttribute('aria-checked')).toBe('true');
+  expect(changed).toHaveBeenLastCalledWith({ ...initial, appearance: 'snip-teal' });
 });
 
 test('busy setup prevents edits and links validation problems to their controls', async () => {

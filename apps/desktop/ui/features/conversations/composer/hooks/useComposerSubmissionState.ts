@@ -5,6 +5,8 @@ export interface ComposerSendError {
   readonly text: string;
   /** Replaces the default "couldn't send" headline for a failure that is not a send. */
   readonly title?: string;
+  /** A transferred prompt retries without inheriting context from the receiving chat. */
+  readonly omitContext?: boolean;
 }
 
 /** Owns the visible result of a composer send and its busy reset. */

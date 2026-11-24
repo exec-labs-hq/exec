@@ -8,7 +8,7 @@ export function LoopsNotice({
 }): React.JSX.Element | null {
   if (!text) return null;
   return (
-    <div className="pointer-events-auto absolute bottom-4 left-1/2 -translate-x-1/2 rounded-sm border border-border bg-background px-3 py-2 text-[11.5px] text-foreground shadow-panel">
+    <div className="pointer-events-auto absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-sm border border-border bg-background px-3 py-2 text-[11.5px] text-foreground shadow-panel">
       <span>{text}</span>
       <button
         type="button"

@@ -7,7 +7,7 @@ import {
   planEditorFile,
   planFileTitle,
   planKindBadge,
-  planMetaLine,
+  planMeta,
   planNextStep,
   planProgress,
   planReviewAttention,
@@ -29,8 +29,8 @@ test('the kind badge is hidden for the common case', () => {
   expect(planKindBadge(planItem({ kind: 'decision' }))).toBe('Decision');
 });
 
-test('the meta line and next step follow the plan state', () => {
-  expect(planMetaLine(planItem({ lane: 'building', kind: 'bug' }))).toBe('EXE-42 · Bug · Building');
+test('the meta parts and next step follow the plan state', () => {
+  expect(planMeta(planItem({ lane: 'building', kind: 'bug' }))).toEqual({ id: 'EXE-42', kind: 'Bug', status: { label: 'Building', tone: 'neutral' } });
   expect(planNextStep(planItem({ lane: 'building', checklistDone: 2, checklistTotal: 5 }))).toBe('2 of 5 checklist items done.');
   expect(planNextStep(planItem({ lane: 'building' }))).toBe('The agent is building this plan.');
   expect(planNextStep(planItem({ lane: 'approved' }))).toBe('Approved and ready to start.');

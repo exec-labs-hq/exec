@@ -199,7 +199,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     tasks: [
       {
         conversationId: 'task-conv-1',
-        scopeId: 'e2e-task-scope',
+        scopeId: 'task-scope-1', purpose: 'personal' as const,
         title: 'Investigate flaky CI timeout',
         harnessDisplayName: 'Codex',
         modelDisplayName: 'GPT-5.2 Codex',
@@ -209,7 +209,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
       },
       {
         conversationId: 'task-conv-archived',
-        scopeId: 'e2e-task-scope',
+        scopeId: 'task-scope-archived', purpose: 'personal' as const,
         title: 'Old migration draft',
         harnessDisplayName: 'Codex',
         modelDisplayName: 'GPT-5.2 Codex',

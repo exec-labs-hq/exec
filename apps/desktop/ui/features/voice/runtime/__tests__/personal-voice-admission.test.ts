@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { admitVoiceRequest, type AdmissionContext } from '../voice-admission.js';
-import { BOT_ENGINE_FIXED, BOT_UNAVAILABLE } from '../personal-voice-admission.js';
+import { BOT_ENGINE_FIXED, BOT_UNAVAILABLE, NO_BOT_CHOSEN } from '../personal-voice-admission.js';
 
 interface Ready { binding: { sessionId: string } }
 const get = vi.fn();
@@ -11,10 +11,10 @@ const context = (): AdmissionContext<Ready> => ({
   destination: { kind: 'tasks', conversationId: 'selected-bot' },
   ready: [{ harnessId: 'pi', name: 'Pi', models: ['model'] }], last: null,
   tasks: {
-    scopeId: 'home-scope', homeAgent: { harnessId: 'another-agent', modelId: null },
+    homeAgent: { harnessId: 'another-agent', modelId: null },
     openTask: { conversationId: 'browsed-bot', agent: { harnessId: 'another-agent', modelId: null } },
     pick: null, ensure: vi.fn(), ensurePersonal: ensure, resolvePersonal: get, submit,
-    creationRequestId: 'selection-uuid', onAdmitted: promoted,
+    onAdmitted: promoted,
   },
   project: null, other: null,
 });
@@ -29,9 +29,9 @@ test('selected offscreen bot resolves native ownership and resumes exactly its b
   const value = context();
   const admission = await admitVoiceRequest(value, 'Follow up', id => id);
   expect(get).toHaveBeenCalledWith('selected-bot');
-  expect(ensure).toHaveBeenCalledWith('owned-scope', {
+  expect(ensure).toHaveBeenCalledWith({
     conversationId: 'selected-bot', harnessId: 'pi', modelId: 'model',
-  }, 'selection-uuid', expect.any(String));
+  }, expect.any(String));
   expect(value.tasks.ensure).not.toHaveBeenCalled();
   expect(promoted).not.toHaveBeenCalled();
   await admission.submit(); expect(submit).toHaveBeenCalledOnce();
@@ -72,27 +72,9 @@ test('account retirement while native lookup waits prevents preparation and deli
   expect(ensure).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
 });
 
-test('New bot ignores a bot being browsed and uses the captured new selection UUID', async () => {
+test('a call with no bot chosen refuses and never creates one', async () => {
   const value = context(); value.destination = { kind: 'tasks', conversationId: null };
   value.tasks.homeAgent = { harnessId: 'pi', modelId: 'model' };
-  ensure.mockResolvedValue({ binding: { sessionId: 'new-bot' } });
-  await admitVoiceRequest(value, 'New request', id => id);
-  expect(get).not.toHaveBeenCalled();
-  expect(ensure).toHaveBeenCalledWith('home-scope', { conversationId: null, harnessId: 'pi', modelId: 'model' }, 'selection-uuid', expect.any(String));
-});
-
-test('one New bot ticket pins its resolved fallback agent across later last-used agent changes', async () => {
-  const value = context(); value.destination = { kind: 'tasks', conversationId: null };
-  value.tasks.homeAgent = null;
-  value.ready = [{ harnessId: 'pi', name: 'Pi', models: [] }, { harnessId: 'codex', name: 'Codex', models: [] }];
-  let pinned: { harnessId: string; modelId: string | null } | null = null;
-  value.tasks.pinNewAgent = agent => pinned ??= agent;
-  value.last = { harnessId: 'pi', modelId: null };
-  await admitVoiceRequest(value, 'First', id => id);
-  value.last = { harnessId: 'codex', modelId: null };
-  await admitVoiceRequest(value, 'Second', id => id);
-  expect(ensure.mock.calls.map(call => call[1])).toEqual([
-    { conversationId: null, harnessId: 'pi', modelId: null },
-    { conversationId: null, harnessId: 'pi', modelId: null },
-  ]);
+  await expect(admitVoiceRequest(value, 'New request', id => id)).rejects.toThrow(NO_BOT_CHOSEN);
+  expect(get).not.toHaveBeenCalled(); expect(ensure).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
 });

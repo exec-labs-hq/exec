@@ -14,7 +14,6 @@
 
 import {
   noWorktreeSentence,
-  TASKS_DESTINATION,
   type VoiceDestination,
 } from './destination.js';
 import { chooseAgent } from './voice-choose-agent.js';
@@ -72,10 +71,6 @@ function listOptions({ destination, projects, ready, agentPick, effective }: Voi
 function switchProject(wanted: string, context: VoiceToolContext): VoiceToolOutput {
   const { projects } = context;
   if (wanted === '') return { ok: false, error: 'Which project?', projects: names(projects) };
-  if (squash(wanted) === 'tasks' || squash(wanted) === 'task') {
-    moveTo(context, TASKS_DESTINATION);
-    return { ok: true, workGoesTo: 'New bot' };
-  }
   const match = matchName(wanted, projects, (project) => project.repositoryName);
   if (match.kind === 'many') {
     return { ok: false, error: 'That could be more than one project. Ask which.', projects: names(match.items) };

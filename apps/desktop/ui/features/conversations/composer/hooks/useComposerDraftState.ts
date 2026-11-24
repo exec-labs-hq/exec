@@ -19,6 +19,9 @@ export function useComposerDraftState({
 }: UseComposerDraftStateOptions) {
   const [text, setText] = useState(initialText ?? '');
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
+  const draft = { text, attachments };
+  const latest = useRef(draft);
+  latest.current = draft;
   const appliedInitialTextRef = useRef<string | null>(null);
   useEffect(() => {
     // Once the text is taken, the same text may be offered again (a prompt restored a second time).
@@ -43,7 +46,11 @@ export function useComposerDraftState({
     setAttachments([]);
   };
 
-  return { attachments, clearDraft, setAttachments, setText, text };
+  const clearDraftIfUnchanged = (): void => {
+    if (latest.current.text === text && latest.current.attachments === attachments) clearDraft();
+  };
+
+  return { attachments, clearDraft, clearDraftIfUnchanged, setAttachments, setText, text };
 }
 
 /** A pending destination lookup reads the latest draft even if its source composer unmounts. */

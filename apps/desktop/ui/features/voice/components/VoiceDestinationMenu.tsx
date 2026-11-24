@@ -38,8 +38,6 @@ function moveBetweenDestinations(event: KeyboardEvent<HTMLDivElement>): void {
  * under a thin scrollbar at the same height as the other menus.
  */
 export function VoiceDestinationMenu({ choices, selectedId, onChoose, onCreateBot }: VoiceDestinationMenuProps): React.JSX.Element {
-  const tasks = choices.find(choice => destinationKind(choice) === 'new_bot');
-  const showNewBot = tasks !== undefined && !onCreateBot;
   const bots = choices.filter(choice => destinationKind(choice) === 'bot');
   const projects = choices.filter(choice => destinationKind(choice) === 'project');
   const option = (choice: CompanionDestination): React.JSX.Element => {
@@ -68,14 +66,13 @@ export function VoiceDestinationMenu({ choices, selectedId, onChoose, onCreateBo
     >
       <p className="shrink-0 border-b border-border px-4 py-2.5 type-hint normal-case tracking-normal text-muted-foreground">Choose destination</p>
       <div role="listbox" aria-label="Choose destination" onKeyDown={moveBetweenDestinations} className="quiet-scrollbar flex min-h-0 flex-col overflow-y-auto overscroll-contain py-1">
-        {showNewBot ? <div className="shrink-0 p-1.5">{option(tasks)}</div> : null}
         {bots.length > 0 ? (
           <div role="group" aria-label="Bots" className="flex shrink-0 flex-col p-1.5">
             <p aria-hidden="true" className="px-2.5 pb-1 pt-1 type-hint normal-case tracking-normal text-muted-foreground">Bots</p>
             {bots.map(option)}
           </div>
         ) : null}
-        {(showNewBot || bots.length > 0) && projects.length > 0 ? <div role="separator" className="h-px w-full shrink-0 bg-border" /> : null}
+        {bots.length > 0 && projects.length > 0 ? <div role="separator" className="h-px w-full shrink-0 bg-border" /> : null}
         {projects.length > 0 ? (
           <div role="group" aria-label="Projects" className="flex shrink-0 flex-col p-1.5">
             <p aria-hidden="true" className="px-2.5 pb-1 pt-1 type-hint normal-case tracking-normal text-muted-foreground">Projects</p>

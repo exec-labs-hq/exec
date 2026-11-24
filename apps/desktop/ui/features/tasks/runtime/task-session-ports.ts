@@ -7,8 +7,6 @@ export type TaskSessionReady = Awaited<ReturnType<typeof createHarnessSession>>;
 export interface TaskSessionTicket {
   current: () => boolean;
   assertCurrent: () => void;
-  /** A deliberate message in an already selected, owned live chat. */
-  liveMessage?: boolean;
   /** Spoken delivery must never activate or take ownership of the visible composer. */
   background?: boolean;
   /** Canonical UUID captured for one spoken admission; native validates it again. */
@@ -34,5 +32,4 @@ export interface TaskSessionPorts {
   setRestoredConversationSnapshots: Dispatch<SetStateAction<Record<string, HarnessConversationSnapshot>>>;
   setRouteDirect: (route: string) => void;
   setTaskWorkspaceError: Dispatch<SetStateAction<string | null>>;
-  taskPendingReadyRef: MutableRefObject<TaskSessionReady | null>;
 }

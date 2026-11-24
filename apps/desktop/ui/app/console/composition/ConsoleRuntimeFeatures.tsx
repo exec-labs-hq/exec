@@ -140,7 +140,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     workspaceCommands,
   };
   return (
-    <BotCreationProvider accountId={accountId} scopeId={root.taskRuntimeState.taskState.scopeId}
+    <BotCreationProvider accountId={accountId}
       agent={root.homeDraft.homeAgent.harnessId ? { harnessId: root.homeDraft.homeAgent.harnessId, modelId: root.homeDraft.homeAgent.modelId } : null}
       onCreated={(identity, origin) => {
         rememberLastPersonalBot(accountId, identity.conversationId);

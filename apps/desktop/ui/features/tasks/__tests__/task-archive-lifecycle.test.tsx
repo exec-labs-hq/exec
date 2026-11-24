@@ -18,7 +18,8 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   const task = {
     activeTaskConversationId: 'task-a',
     activeTaskConversationRef: { current: 'task-a' },
-    taskState: { scopeId: 'account', tasks: [prior], nextCursor: null },
+    accountId: 'account',
+    taskState: { loaded: true, tasks: [prior], nextCursor: null },
     setActiveTaskConversationId: vi.fn(), setTaskState: vi.fn(),
     setRestoredConversationSnapshots: vi.fn(), setTaskWorkspaceError: vi.fn(),
   } as unknown as TaskRuntimeStatePort;
@@ -36,8 +37,8 @@ function mount(confirmLeave = vi.fn(async () => true)) {
     return null;
   }
   return { task, navigation, root, render: async () => act(async () => root.render(<Harness />)),
-    setScope: async (scopeId: string) => {
-      (task as { taskState: object }).taskState = { ...task.taskState, scopeId };
+    setAccount: async (accountId: string) => {
+      (task as { accountId: string }).accountId = accountId;
       await act(async () => root.render(<Harness />));
     },
     archive: () => runtime.archiveTask('task-a'), open: () => act(async () => { await runtime.openTaskConversation('task-a'); }),
@@ -137,7 +138,7 @@ test('an account change during leave confirmation prevents the archive request',
   await view.render();
   try {
     const pending = view.archive();
-    await view.setScope('other');
+    await view.setAccount('other');
     await act(async () => { confirm(true); await pending; });
     expect(archive).not.toHaveBeenCalled();
     expect(view.task.setTaskState).not.toHaveBeenCalled();
@@ -145,10 +146,10 @@ test('an account change during leave confirmation prevents the archive request',
   } finally { await act(async () => view.root.unmount()); }
 });
 const unresponsive = { code: 'host_unresponsive', message: 'x', retryable: true };
-const page = (ids: string[], nextCursor: string | null = null, scopeId = 'account') =>
-  ({ scopeId, nextCursor, tasks: ids.map((id, i) => ({ conversationId: id, updatedAt: 100 - i })) });
-const pageAt = (rows: [string, number][], nextCursor: string | null, scopeId = 'account') =>
-  ({ scopeId, nextCursor, tasks: rows.map(([conversationId, updatedAt]) => ({ conversationId, updatedAt })) });
+const page = (ids: string[], nextCursor: string | null = null) =>
+  ({ nextCursor, tasks: ids.map((id, i) => ({ conversationId: id, updatedAt: 100 - i })) });
+const pageAt = (rows: [string, number][], nextCursor: string | null) =>
+  ({ nextCursor, tasks: rows.map(([conversationId, updatedAt]) => ({ conversationId, updatedAt })) });
 const settle = (view: ReturnType<typeof mount>, ms: number) => act(async () => {
   const p = view.archive(); await vi.advanceTimersByTimeAsync(ms); await p;
 });
@@ -221,18 +222,6 @@ test('an absent task inside the covered range of a full page is archived', async
   } finally { await act(async () => view.root.unmount()); }
 });
 
-test('a page from another account scope never proves the archive', async () => {
-  vi.useFakeTimers();
-  archive.mockRejectedValueOnce(unresponsive);
-  loadTasks.mockResolvedValue(page([], null, 'other'));
-  const view = mount();
-  await view.render();
-  try {
-    await settle(view, 120_000);
-    expect(view.navigation.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
-  } finally { await act(async () => view.root.unmount()); }
-});
-
 test('an account switch A to B to A during reconciliation makes the late poll inert', async () => {
   vi.useFakeTimers();
   archive.mockRejectedValueOnce(unresponsive);
@@ -242,8 +231,8 @@ test('an account switch A to B to A during reconciliation makes the late poll in
   try {
     const p = view.archive();
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-    await view.setScope('b');
-    await view.setScope('account');
+    await view.setAccount('b');
+    await view.setAccount('account');
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); await p; });
     expect(view.navigation.navigateAfterLeaveConfirmed).not.toHaveBeenCalled();
     expect(view.task.setTaskState).not.toHaveBeenCalled();

@@ -82,9 +82,9 @@ test('rejects an unknown lane, kind, or malformed field instead of guessing', ()
 });
 
 test('has six lanes in board order with the design empty copy', () => {
-  expect(PLAN_BOARD_COLUMNS.map((column) => column.title)).toEqual(['Drafting', 'Planned', 'To do', 'Building', 'In review', 'Done']);
+  expect(PLAN_BOARD_COLUMNS.map((column) => column.title)).toEqual(['To do', 'Drafting', 'Planned', 'Building', 'In review', 'Done']);
   expect(PLAN_BOARD_COLUMNS.map((column) => column.empty)).toEqual([
-    'Nothing drafting.', 'Nothing planned.', 'No plans ready to start.', 'Nothing building.', 'No plans awaiting review.', 'Nothing done yet.',
+    'No plans ready to start.', 'Nothing drafting.', 'Nothing planned.', 'Nothing building.', 'No plans awaiting review.', 'Nothing done yet.',
   ]);
 });
 

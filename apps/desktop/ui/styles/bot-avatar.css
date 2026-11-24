@@ -8,14 +8,18 @@
     /* Keep the animated eyes inside the narrower visor. */
     --pill-loader-look-distance: 1.2px;
   }
-  .bot-avatar[data-preset='teal'] { --bot-hue: var(--bot-teal); }
-  .bot-avatar[data-preset='coral'] { --bot-hue: var(--bot-coral); }
-  .bot-avatar[data-preset='violet'] { --bot-hue: var(--bot-violet); }
-  .bot-avatar[data-preset='blue'] { --bot-hue: var(--bot-blue); }
-  .bot-avatar[data-preset='amber'] { --bot-hue: var(--bot-amber); }
-  .bot-avatar[data-preset='rose'] { --bot-hue: var(--bot-rose); }
-  .bot-avatar[data-preset='slate'] { --bot-hue: var(--bot-slate); }
-  .bot-avatar[data-preset='mint'] { --bot-hue: var(--bot-mint); }
+  .bot-avatar[data-color='teal'] { --bot-hue: var(--bot-teal); }
+  .bot-avatar[data-color='coral'] { --bot-hue: var(--bot-coral); }
+  .bot-avatar[data-color='violet'] { --bot-hue: var(--bot-violet); }
+  .bot-avatar[data-color='blue'] { --bot-hue: var(--bot-blue); }
+  .bot-avatar[data-color='amber'] { --bot-hue: var(--bot-amber); }
+  .bot-avatar[data-color='rose'] { --bot-hue: var(--bot-rose); }
+  .bot-avatar[data-color='slate'] { --bot-hue: var(--bot-slate); }
+  .bot-avatar[data-color='mint'] { --bot-hue: var(--bot-mint); }
+  .bot-avatar[data-color='sky'] { --bot-hue: var(--bot-sky); }
+  .bot-avatar[data-color='plum'] { --bot-hue: var(--bot-plum); }
+  .bot-avatar[data-color='brown'] { --bot-hue: var(--bot-brown); }
+  .bot-avatar[data-color='graphite'] { --bot-hue: var(--bot-graphite); }
   .bot-avatar-rim { fill: var(--bot-edge); }
   .bot-avatar-shell { fill: var(--bot-hue); stroke: var(--bot-edge); stroke-width: 0.6; stroke-linejoin: round; }
   .bot-avatar-bevel { fill: var(--bot-bevel); }

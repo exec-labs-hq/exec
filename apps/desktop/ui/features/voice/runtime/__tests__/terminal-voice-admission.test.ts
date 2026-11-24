@@ -12,7 +12,7 @@ type Context = AdmissionContext<{ binding: { sessionId: string } }>;
 const context = (kind: 'tasks' | 'project' = 'project'): Context & { terminal: NonNullable<Context['terminal']> } => ({
   destination: kind === 'tasks' ? { kind: 'tasks' as const } : { kind: 'project' as const, repositoryId: 'r', repositoryName: 'Exec' },
   ready: [{ harnessId: 'pi', name: 'Pi', models: [] }], last: null,
-  tasks: { scopeId: 's', openTask: null, homeAgent: null, ensure, submit: vi.fn() },
+  tasks: { openTask: null, homeAgent: null, ensure, submit: vi.fn() },
   project: null, other: null,
   terminal: { choice, agents: () => [agent], threadId: (id: string) => id === 'r' ? 'thread-r' : null, deliver },
 });

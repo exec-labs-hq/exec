@@ -59,7 +59,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const offered = [{ id: 'tasks', name: 'New bot', kind: 'new_bot' }, { id: 'project:r', name: 'vox', kind: 'project' }];
+const offered = [{ id: 'project:r', name: 'vox', kind: 'project' }];
 const projects = [
   { repositoryId: 'r', repositoryName: 'vox', threadId: 't1' },
   { repositoryId: 'z', repositoryName: 'api', threadId: null },
@@ -90,9 +90,9 @@ async function show(
   });
 }
 
-test('Baymax floats when there is no sidebar to dock in', async () => {
+test('Baymax publishes live controls to the companion window', async () => {
   await show('listening');
-  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'New bot', choices: offered, selected: 'tasks' });
+  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'Choose a bot', choices: offered });
   expect(host.textContent).toBe('');
 });
 
@@ -104,11 +104,11 @@ test('returning to idle hides the same floating pill', async () => {
 
 const codex = { harnessId: 'codex', displayName: 'Codex', capabilities: { modelSelection: 'new_session' }, models: [{ id: 'gpt-5', displayName: 'GPT-5' }, { id: 'o3', displayName: 'o3' }] };
 
-test('the resolved harness and model are sent for Tasks and for a project, and the model falls back with the harness', async () => {
+test('the resolved harness and model are sent with no bot chosen and for a project, and the model falls back with the harness', async () => {
   native.items = [codex];
   await show('listening', { tasks: { openTask: null, home: { harnessId: 'codex', modelId: 'gpt-5' } } });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    sessionState: 'listening', muted: false, destination: 'New bot', choices: offered, selected: 'tasks',
+    sessionState: 'listening', muted: false, destination: 'Choose a bot', choices: offered,
     agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
   }));
   await show('listening', { destination: { kind: 'project', repositoryId: 'r', repositoryName: 'vox' }, pick: { harnessId: 'codex', modelId: 'o3' } });
@@ -128,24 +128,24 @@ test('an unavailable or unknown agent is not drawn as a default', async () => {
 
 const pi = { harnessId: 'pi', displayName: 'Pi', capabilities: { modelSelection: 'new_session' }, models: [{ id: 'claude-sonnet-4', displayName: 'Claude Sonnet 4' }] };
 
-test('Tasks shows its home agent until an explicit call pick changes subsequent work', async () => {
+test('With no bot chosen the call shows the Home agent until an explicit call pick changes subsequent work', async () => {
   native.items = [codex, pi];
   await show('listening', {
     tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
   });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    destination: 'New bot', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
+    destination: 'Choose a bot', agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' },
   }));
   await show('listening', {
     pick: { harnessId: 'codex', modelId: 'gpt-5' },
     tasks: { openTask: null, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } },
   });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({
-    destination: 'New bot', agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
+    destination: 'Choose a bot', agent: { harnessId: 'codex', harnessName: 'Codex', modelId: 'gpt-5', modelName: 'GPT-5' },
   }));
 });
 
-test('browsing an open bot does not replace the New bot agent', async () => {
+test('browsing an open bot does not replace the Home agent', async () => {
   native.items = [codex, pi];
   await show('listening', { tasks: { openTask: { harnessId: 'codex', modelId: null }, home: { harnessId: 'pi', modelId: 'claude-sonnet-4' } } });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ agent: { harnessId: 'pi', harnessName: 'Pi', modelId: 'claude-sonnet-4', modelName: 'Claude Sonnet 4' } }));
@@ -195,7 +195,7 @@ test('the last-used agent is read fresh, so a change shows without any other inp
   expect(agentOf()).toEqual(expect.objectContaining({ harnessId: 'pi', modelId: 'claude-sonnet-4' }));
 });
 
-test('Tasks and the projects with somewhere to send work are offered, with the current place marked', async () => {
+test('The projects with somewhere to send work are offered, with the current place marked', async () => {
   await show('listening', { destination: { kind: 'project', repositoryId: 'r', repositoryName: 'vox' } });
   expect(native.sync).toHaveBeenLastCalledWith(expect.objectContaining({ choices: offered, selected: 'project:r' }));
 });
@@ -208,11 +208,10 @@ test('a place picked on the pill becomes that destination, and an id that was ne
   native.choose?.({ kind: 'place', id: 'tasks' });
   expect(native.picked.mock.calls).toEqual([
     [{ kind: 'project', repositoryId: 'r', repositoryName: 'vox' }],
-    [{ kind: 'tasks' }],
   ]);
 });
 
-test('Open Exec on the pill is passed on, and nothing is offered when there is only Tasks', async () => {
+test('Open Exec on the pill is passed on, and nothing is offered when there is no project or bot', async () => {
   await show('listening');
   native.action?.('open_console');
   expect(native.opened).toHaveBeenCalledTimes(1);
@@ -224,7 +223,7 @@ test('Open Exec on the pill is passed on, and nothing is offered when there is o
       onStopLesson={() => undefined} onMuteChange={() => undefined} onEnd={() => undefined}
     />);
   });
-  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'New bot', choices: [offered[0]], selected: 'tasks' });
+  expect(native.sync).toHaveBeenLastCalledWith({ sessionState: 'listening', muted: false, destination: 'Choose a bot', });
 });
 
 function mountDockSlot(): HTMLDivElement {

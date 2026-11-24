@@ -29,6 +29,8 @@ const promptDestination: ConsoleCompositionPorts['composer']['promptDestination'
   workspaceSelector: vi.fn(() => null),
   handoff: undefined,
   created: vi.fn(),
+  home: { kind: 'loading' },
+  sendToBot: vi.fn(),
 };
 const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
   composer: { promptDestination, taskComposerRuntime: {}, ensureHarnessSession: vi.fn(), submitHarnessText: vi.fn() },
@@ -36,7 +38,7 @@ const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
     composerDockRef: { current: null }, composerDockInsets: null, activeTask: null, contextItems: [] },
   document: { documentAgent: { state: { run: null, results: {}, notice: null }, stop: vi.fn() }, canvasAgent: canvasAgent() },
   root: { currentUser: { id: 'account' }, routeState: { isLive: true }, voice: { status: {}, actions: {} },
-    taskRuntimeState: { activeTaskConversationId: null, taskState: { scopeId: null, tasks: [], nextCursor: null } },
+    taskRuntimeState: { activeTaskConversationId: null, taskState: { loaded: true, tasks: [], nextCursor: null } },
     harnessConversationStates: states, homeDraft: { seedPendingComposerDraft: vi.fn() }, storageHealth: 'ok' },
   shell: { navigate: vi.fn(), recordThreadUse: vi.fn() },
   workspace: { workspaceTabs: { tabs: [tab, chat], activeId: 'chat' }, activeThread: { id: 'thread-a' }, hasWorkspaceSplit: false,

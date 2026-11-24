@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { botLabel, splitBots } from '../bot-rows.js';
+import { botStateLabel, splitBots } from '../bot-rows.js';
 import type { TaskSummary } from '../../../../../entities/harness/model/tasks.js';
 
 const row = (id: string, purpose?: 'personal' | null): TaskSummary => ({
@@ -13,7 +13,8 @@ test('personal rows are bots and everything else stays an earlier task, in order
 });
 
 test('state words come from activity only', () => {
-  expect(botLabel({ title: 'R', state: 'preparing' })).toBe('R, Working');
-  expect(botLabel({ title: 'R', state: 'needs_attention' })).toBe('R, Needs you');
-  expect(botLabel({ title: 'R', state: 'idle' })).toBe('R, Ready');
+  expect(botStateLabel('preparing')).toBe('Working');
+  expect(botStateLabel('working')).toBe('Working');
+  expect(botStateLabel('needs_attention')).toBe('Needs you');
+  expect(botStateLabel('idle')).toBe('Ready');
 });

@@ -13,7 +13,7 @@ test('a docked task forwards repeated focus requests without changing its conver
   const host = document.createElement('div');
   const root = createRoot(host);
   const props: TaskComposerProps = {
-    accountId: 'account-a', scopeId: 'scope', layout: 'docked', reuseActiveConversation: true,
+    accountId: 'account-a', layout: 'docked', reuseActiveConversation: true,
     activeTaskConversationId: 'task-chat', focusRequest: 1,
     draftContextId: 'task-chat', draftRequest: { id: 1, targetTabId: 'task-chat', text: 'Explore this project' },
     onDraftRequestHandled: vi.fn(),
@@ -44,7 +44,7 @@ test('a task forwards the Start voice button to its composer', async () => {
   try {
     await act(async () => root.render(
       <TaskComposer
-        accountId="account-a" scopeId="scope" layout="docked" reuseActiveConversation={false}
+        accountId="account-a"  layout="docked" reuseActiveConversation={false}
         activeTaskConversationId={null} activeTaskSnapshot={undefined} activeTaskReady={undefined}
         activeTaskConversationState={undefined} storageStalled={false} onLoadModels={async () => []}
         onEnsureTaskSession={async () => { throw new Error('This test must not create a session.'); }}
@@ -68,7 +68,7 @@ test('a task composer takes the send requests that interactive views make', asyn
   try {
     await act(async () => root.render(
       <TaskComposer
-        accountId="account-a" scopeId="scope" layout="docked" reuseActiveConversation
+        accountId="account-a"  layout="docked" reuseActiveConversation
         activeTaskConversationId="task-chat" activeTaskSnapshot={undefined} activeTaskReady={undefined}
         activeTaskConversationState={undefined} storageStalled={false} onLoadModels={async () => []}
         onEnsureTaskSession={async () => { throw new Error('This test must not create a session.'); }}

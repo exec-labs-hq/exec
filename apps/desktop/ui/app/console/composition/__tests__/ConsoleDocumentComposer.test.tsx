@@ -24,7 +24,7 @@ test('the real dock keeps one draft-bearing composer across chat and document de
   const props: ConsoleComposerSurfaceProps = {
     active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
     sidebarOpen: false, showRight: false, hasTaskConversation: false, hasActiveThread: true,
-    task: { scopeId: null, runtime: {} as ConsoleComposerSurfaceProps['task']['runtime'] },
+    task: { runtime: {} as ConsoleComposerSurfaceProps['task']['runtime'] },
     conversation: {
       activeHarnessId: 'codex', activeModelId: 'gpt-6.1-sol', activeConversationId: 'chat',
       isWorking: false, isUnavailable: false,

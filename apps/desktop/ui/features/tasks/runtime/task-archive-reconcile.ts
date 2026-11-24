@@ -47,10 +47,9 @@ const EXPIRED = Symbol('expired');
 export async function reconcileArchive(options: {
   conversationId: string;
   previous: TaskSummary | undefined;
-  scopeId: string | null;
   isCurrent: () => boolean;
 }): Promise<ArchiveReconciliation> {
-  const { conversationId, previous, scopeId, isCurrent } = options;
+  const { conversationId, previous, isCurrent } = options;
   const deadline = Date.now() + RECONCILE_DEADLINE_MS;
   while (Date.now() + RECONCILE_INTERVAL_MS < deadline) {
     await new Promise<void>(resolve => setTimeout(resolve, RECONCILE_INTERVAL_MS));
@@ -60,13 +59,13 @@ export async function reconcileArchive(options: {
       const page = await timeBoxed(loadTasks(), remaining());
       if (!isCurrent()) return 'stale';
       if (page === EXPIRED) break;
-      if (page.scopeId === scopeId && pageProvesAbsence(page, conversationId, previous)) return 'committed';
-      if (page.scopeId === scopeId && page.tasks.every(task => task.conversationId !== conversationId)) {
+      if (pageProvesAbsence(page, conversationId, previous)) return 'committed';
+      if (page.tasks.every(task => task.conversationId !== conversationId)) {
         // Inconclusive active page: only a positive archived marker can prove the commit.
         const marked = await timeBoxed(loadArchivedTasks(), remaining());
         if (!isCurrent()) return 'stale';
         if (marked === EXPIRED) break;
-        if (marked.scopeId === scopeId && marked.tasks.some(task => task.conversationId === conversationId
+        if (marked.tasks.some(task => task.conversationId === conversationId
           && typeof task.archivedAt === 'number' && Number.isFinite(task.archivedAt) && task.archivedAt > 0)) {
           return 'committed';
         }

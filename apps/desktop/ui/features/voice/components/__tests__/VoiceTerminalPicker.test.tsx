@@ -20,7 +20,6 @@ vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: native.items }),
   formatHarnessName: (id: string) => id, readLastChatAgent: () => null,
 }));
-vi.mock('../../runtime/useVoiceDockMode.js', () => ({ useVoiceDockMode: () => ({ docked: false, portalTarget: null, handleOpenConsole: vi.fn() }) }));
 vi.mock('../../../../platform/tauri/voice-project-agent.js', () => ({ voiceProjectAgentGet: async () => null }));
 vi.mock('../../../../platform/tauri/harness/personal-identity.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../../platform/tauri/harness/personal-identity.js')>(),

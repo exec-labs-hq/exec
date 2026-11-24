@@ -1,4 +1,4 @@
-import { ExecLogo } from '../components/ExecLogo.js';
+import { AnimatedExecWordmark } from '../features/home/components/AnimatedExecWordmark.js';
 import { StartupStatus } from '../components/StartupStatus.js';
 
 /** Retrying provider loading never deletes a valid saved login. */
@@ -6,7 +6,7 @@ export function AuthProviderState({ state }: { state: 'loading' | 'error' }): Re
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
-        <ExecLogo className="mx-auto" />
+        <AnimatedExecWordmark className="mx-auto mb-2 scale-150" />
         <div className="mt-3 flex items-center justify-center">
           {state === 'error' ? (
             <div className="flex flex-col items-center justify-center gap-3">

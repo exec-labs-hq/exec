@@ -13,20 +13,21 @@ test.each(['success', 'error'])('refresh %s cannot install list or error outside
   const root = createRoot(document.createElement('div'));
   let state!: ReturnType<typeof useTaskState>;
   function Probe() { state = useTaskState(); return null; }
-  const original = { scopeId: 'owned-scope', tasks: [], nextCursor: null };
-  load.mockReset().mockResolvedValue(original);
+  const original = { tasks: [], nextCursor: null };
+  const first = { ...original, tasks: [{ conversationId: 'owned' }] };
+  load.mockReset().mockResolvedValue(first);
   try {
     await act(async () => root.render(<Probe />));
-    expect(state.taskState.scopeId).toBe('owned-scope');
-    const waiting = deferred<typeof original>();
+    expect(state.taskState.tasks).toEqual(first.tasks);
+    const waiting = deferred<typeof first>();
     load.mockReturnValueOnce(waiting.promise);
     let current = true;
     const refresh = state.refreshTasks(() => current);
     current = false;
-    if (outcome === 'success') waiting.resolve({ ...original, scopeId: 'stale-scope' });
+    if (outcome === 'success') waiting.resolve({ ...original });
     else waiting.reject(new Error('Stale list load failed'));
     await act(async () => { await refresh; });
-    expect(state.taskState.scopeId).toBe('owned-scope');
+    expect(state.taskState.tasks).toEqual(first.tasks);
     expect(state.taskWorkspaceError).toBeNull();
   } finally { await act(async () => root.unmount()); }
 });

@@ -60,30 +60,14 @@ test('a terminal picked on Tasks waits for an explicit project choice and keeps 
   expect(state.agentPick).toBeNull();
 });
 
-test('a late New bot preparation cannot overwrite a newer explicit personal selection', async () => {
-  const revision = state.selectionRevision;
+test('choosing an agent for a selected bot is ignored so its own engine always holds', async () => {
   await act(async () => state.chooseDestination({ kind: 'tasks', conversationId: 'bot-b' }));
-  await act(async () => state.promotePersonal('late-bot-a', revision));
-  expect(state.destination).toEqual({ kind: 'tasks', conversationId: 'bot-b' });
   await act(async () => state.chooseAgent(codex, 'personal:bot-b'));
   expect(state.agentPick).toBeNull();
 });
 
-test('New bot selections and changed engines have distinct creation identities', async () => {
-  const initial = state.newBotRequestId;
-  await act(async () => state.chooseAgent(codex, 'tasks'));
-  expect(state.newBotRequestId).not.toBe(initial);
-  const selected = state.newBotRequestId;
-  await act(async () => state.chooseDestination({ kind: 'tasks', conversationId: null }));
-  expect(state.newBotRequestId).not.toBe(selected);
-  expect(state.agentPick).toBeNull();
-});
-
-test('account replacement clears personal destination and fences its late promotion', async () => {
-  const oldRevision = state.selectionRevision;
+test('account replacement clears the personal destination', async () => {
   await act(async () => state.chooseDestination({ kind: 'tasks', conversationId: 'bot-a' }));
   accountId = 'account-b'; await render();
-  expect(state.destination).toEqual({ kind: 'tasks' });
-  await act(async () => state.promotePersonal('bot-from-retired-account', oldRevision));
   expect(state.destination).toEqual({ kind: 'tasks' });
 });

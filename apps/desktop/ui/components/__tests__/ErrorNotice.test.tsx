@@ -17,10 +17,41 @@ const button = (label: string) => [...host.querySelectorAll('button')].find(item
 
 test('an opaque notice announces the message without inventing recovery actions', async () => {
   await render();
-  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-card')).toBe(true);
+  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-floating-panel')).toBe(true);
+  expect(host.querySelector('[data-error-notice]')?.classList.contains('fixed')).toBe(true);
   expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't save the canvasTry saving again.");
+  expect(host.querySelector('button[title="Dismiss notification"]')).not.toBeNull();
+});
+
+test('inline placement keeps the notice in flow without auto-dismiss', async () => {
+  await render({ placement: 'inline' });
+  expect(host.querySelector('[data-error-notice]')?.classList.contains('fixed')).toBe(false);
+  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-card')).toBe(true);
   expect(host.querySelector('button')).toBeNull();
+});
+
+test('a toast without actions auto-dismisses, pausing while hovered', async () => {
+  vi.useFakeTimers();
+  try {
+    await render();
+    expect(host.querySelector('[data-error-notice]')).not.toBeNull();
+    const notice = host.querySelector<HTMLElement>('[data-error-notice]')!;
+    await act(async () => {
+      notice.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      notice.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    await act(async () => { vi.advanceTimersByTime(8000); });
+    expect(host.querySelector('[data-error-notice]')).not.toBeNull();
+    await act(async () => {
+      notice.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+      notice.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+    });
+    await act(async () => { vi.advanceTimersByTime(8000); });
+    expect(host.querySelector('[data-error-notice]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('dismissal remains controlled, restores focus and uses a native anchored hint', async () => {
@@ -32,7 +63,7 @@ test('dismissal remains controlled, restores focus and uses a native anchored hi
   await act(async () => { close.focus(); close.click(); });
   expect(dismiss).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(origin);
-  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(document.querySelector('[role="tooltip"]')).toBeNull();
   await render({ title: 'A different action failed', onDismiss: dismiss });
   expect(host.textContent).toContain('A different action failed');

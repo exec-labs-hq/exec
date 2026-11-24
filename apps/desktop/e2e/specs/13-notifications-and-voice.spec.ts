@@ -60,11 +60,34 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
 
   test('starts Voice, delivers a transcript once and ends the call', async ({ page, tauriHost }) => {
     await openRecoveryChat(page);
+    const companion = await page.context().newPage();
+    const frame = { width: 226, height: 120 };
+    let state: unknown = null;
+    tauriHost.overrideCommand('companion_state', async () => state);
+    tauriHost.overrideCommand('companion_sync', async ({ state: next }) => {
+      state = next;
+      await tauriHost.emitTo('companion', 'companion://state', state);
+    });
+    tauriHost.overrideCommand('companion_menu', async ({ extra }) => {
+      await companion.setViewportSize({ ...frame, height: frame.height + Number(extra) });
+      return 'below';
+    });
+    tauriHost.overrideCommand('companion_action', async ({ action }) => {
+      await tauriHost.emitTo('console', 'companion://action', action);
+    });
+    tauriHost.overrideCommand('companion_choose', async ({ kind, id }) => {
+      await tauriHost.emitTo('console', 'companion://choose', { kind, id });
+    });
+    await companion.setViewportSize(frame);
+    await companion.goto('/companion/?browser_label=companion');
     const composer = page.getByRole('textbox', { name: 'Task for coding agent' });
     await composer.focus();
     // The composer button and the title bar button are the same action; the composer's comes last.
     await page.getByRole('button', { name: 'Start voice' }).last().click();
-    await expect(page.getByRole('button', { name: 'End call' }).last()).toBeVisible();
+    const voice = companion.getByRole('group', { name: /^Voice call\./ });
+    await expect(voice).toBeVisible();
+    expect(await voice.boundingBox()).toMatchObject({ x: 8, y: 8, width: 210, height: 104 });
+    expect(state).toMatchObject({ sessionState: 'listening' });
     expect(tauriHost.getInvocations('wake').at(-1)?.args).toEqual({ mode: 'hands_free' });
     const transcript = { messageId: 'voice-proof-1', text: 'Check the microphone privacy boundary.', createdAt: Date.now() };
     await tauriHost.emit('voice:transcript', transcript);
@@ -74,7 +97,18 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     expect(tauriHost.getInvocations('harness_session_send')[0]?.args).toMatchObject({
       conversation_id: 'conv-main', text: transcript.text, display_text: transcript.text,
     });
-    await page.getByRole('button', { name: 'End call' }).last().click();
+    await voice.getByTestId('destination-picker').click();
+    const places = companion.getByRole('listbox', { name: 'Choose destination' });
+    await places.getByRole('option', { name: 'exec-monorepo', exact: true }).click();
+    await expect.poll(() => tauriHost.getInvocations('companion_choose').at(-1)?.args).toMatchObject({
+      kind: 'place', id: expect.stringMatching(/^project:/),
+    });
+    await expect(places).toBeHidden();
+    await voice.getByRole('button', { name: 'Mute microphone' }).click();
+    await expect(voice.getByRole('button', { name: 'Unmute microphone' })).toHaveAttribute('aria-pressed', 'true');
+    await voice.getByRole('button', { name: 'End call' }).click();
+    await expect(voice).toBeHidden();
+    await companion.close();
     await expect(page.getByRole('button', { name: 'Start voice' }).last()).toBeVisible();
     expect(tauriHost.getInvocations('end_session')).toHaveLength(1);
   });

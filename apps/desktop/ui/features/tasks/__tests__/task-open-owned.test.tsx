@@ -18,7 +18,8 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   const intent = { live: true };
   const task = {
     activeTaskConversationRef: { current: null as string | null },
-    taskState: { scopeId: 'account', tasks: [], nextCursor: 'more' },
+    accountId: 'account',
+    taskState: { loaded: true, tasks: [], nextCursor: 'more' },
     setActiveTaskConversationId: vi.fn(), setTaskState: vi.fn(),
     setRestoredConversationSnapshots: vi.fn(), setTaskWorkspaceError: vi.fn(),
   } as unknown as TaskRuntimeStatePort;
@@ -37,8 +38,8 @@ function mount(confirmLeave = vi.fn(async () => true)) {
   }
   return { task, navigation, warm, root, intent,
     render: () => act(async () => root.render(<Harness />)),
-    setScope: async (scopeId: string) => {
-      (task as { taskState: object }).taskState = { ...task.taskState, scopeId };
+    setAccount: async (accountId: string) => {
+      (task as { accountId: string }).accountId = accountId;
       await act(async () => root.render(<Harness />));
     },
     start: (id: string) => runtime.openTaskConversation(id) as Promise<unknown>,
@@ -133,7 +134,7 @@ test('an account change during lookup or leave confirmation makes the late open 
   try {
     const pending = view.start('archived-1');
     await view.flush();
-    await view.setScope('other');
+    await view.setAccount('other');
     await act(async () => { confirm(true); await pending; });
     expect(view.task.setActiveTaskConversationId).not.toHaveBeenCalled();
     expect(view.task.setRestoredConversationSnapshots).not.toHaveBeenCalled();

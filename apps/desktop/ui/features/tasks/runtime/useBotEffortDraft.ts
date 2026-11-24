@@ -7,12 +7,12 @@ import { useBotCreationModels } from './useBotCreationModels.js';
 /** Stage a shared model preference locally; cancelling the bot editor must not change it. */
 export function useBotEffortDraft(accountId: string | null, conversationId: string, engine?: PersonalBotEngine) {
   // Discover the bound agent's catalog fresh; this never changes its immutable model selection.
-  const catalog = useBotCreationModels(accountId, engine?.scopeId ?? null, engine ? {
+  const catalog = useBotCreationModels(accountId, engine ? {
     harnessId: engine.harnessId, capabilities: { modelSelection: 'new_session' }, models: [],
   } : null);
   const model = (engine?.modelId ? catalog.models.find(item => item.id === engine.modelId)
     : catalog.models.find(item => item.isDefault) ?? catalog.models[0]) ?? null;
-  const owner = JSON.stringify([accountId, conversationId, engine?.scopeId, engine?.harnessId, model?.id]);
+  const owner = JSON.stringify([accountId, conversationId, engine?.harnessId, model?.id]);
   return { model, loading: catalog.loading, error: catalog.error, retry: catalog.retry,
     ...useStagedModelEffort(accountId ? owner : null, model) };
 }

@@ -16,7 +16,6 @@ export interface TaskSummary {
 }
 
 export interface TaskPage {
-  scopeId: string;
   tasks: TaskSummary[];
   nextCursor: string | null;
 }

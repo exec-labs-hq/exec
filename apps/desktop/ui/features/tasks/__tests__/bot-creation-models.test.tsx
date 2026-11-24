@@ -5,16 +5,16 @@ import type { HarnessModel } from '../../../../../../packages/core/src/harness-h
 import { useBotCreationModels, type BotModelHarness } from '../runtime/useBotCreationModels.js';
 
 const load = vi.hoisted(() => vi.fn());
-vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModels: load }));
+vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModelsUnscoped: load }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
 let seen: ReturnType<typeof useBotCreationModels>;
 const model = (id: string): HarnessModel => ({ id, displayName: id, isDefault: true });
 const agent = (id: string, models: HarnessModel[] = []): BotModelHarness => ({ harnessId: id, models, capabilities: { modelSelection: 'new_session' } });
-interface Props { accountId: string | null; scopeId: string | null; harness: BotModelHarness | null }
-function Probe({accountId, scopeId, harness}: Props): null { seen = useBotCreationModels(accountId, scopeId, harness); return null; }
-const show = async (harness: BotModelHarness | null, accountId: string | null = 'account', scopeId: string | null = 'scope') => {
-  await act(async () => root.render(<Probe {...{harness, accountId, scopeId}} />));
+interface Props { accountId: string | null; harness: BotModelHarness | null }
+function Probe({accountId, harness}: Props): null { seen = useBotCreationModels(accountId, harness); return null; }
+const show = async (harness: BotModelHarness | null, accountId: string | null = 'account') => {
+  await act(async () => root.render(<Probe {...{harness, accountId}} />));
 };
 beforeEach(() => { root = createRoot(document.createElement('div')); load.mockReset(); });
 afterEach(async () => { await act(async () => root.unmount()); });
@@ -30,7 +30,7 @@ test('listed models and native-default-only agents need no discovery process', a
 
 test('switching agents hides the old catalog immediately and discards its late response', async () => {
   const resolve: Record<string, (value: {models: HarnessModel[]}) => void> = {};
-  load.mockImplementation((_scope: string, id: string) => new Promise(done => { resolve[id] = done; }));
+  load.mockImplementation((id: string) => new Promise(done => { resolve[id] = done; }));
   await show(agent('a'));
   await show(agent('b'));
   expect(seen.loading).toBe(true);
@@ -38,14 +38,14 @@ test('switching agents hides the old catalog immediately and discards its late r
   expect(seen.models).toEqual([]);
   await act(async () => resolve.b?.({ models: [model('new')] }));
   expect(seen.models.map(item => item.id)).toEqual(['new']);
-  expect(load.mock.calls).toEqual([['scope','a'], ['scope','b']]);
+  expect(load.mock.calls).toEqual([['a'], ['b']]);
 });
 
-test('an account or scope change fences even a response for the same agent', async () => {
+test('an account change fences even a response for the same agent', async () => {
   const finish: Array<(value: {models: HarnessModel[]}) => void> = [];
   load.mockImplementation(() => new Promise(done => { finish.push(done); }));
   await show(agent('a'));
-  await show(agent('a'), 'other-account', 'other-scope');
+  await show(agent('a'), 'other-account');
   await act(async () => finish[0]?.({ models: [model('foreign')] }));
   expect(seen.models).toEqual([]);
   await act(async () => finish[1]?.({ models: [model('owned')] }));
@@ -64,8 +64,8 @@ test('a failed discovery is retryable and never becomes an idle retry loop', asy
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-test('without an authenticated scope nothing is discovered', async () => {
-  await show(agent('a'), null, null);
+test('without an authenticated account nothing is discovered', async () => {
+  await show(agent('a'), null);
   expect(load).not.toHaveBeenCalled();
   expect(seen.loading).toBe(false);
 });

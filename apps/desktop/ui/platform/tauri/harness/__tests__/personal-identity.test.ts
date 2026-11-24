@@ -44,8 +44,11 @@ test('browser previews do not create fictional persisted bots or invoke the host
 test('bot setup crosses the finite native boundary with an explicit stable creation identity', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
   const api = await import('../personal-identity.js');
-  const request = { source_thread_id: 'root', conversation_id: 'retry-id', harness_id: 'codex', model_id: null,
+  const request = { conversation_id: 'retry-id', harness_id: 'codex', model_id: null,
     title: 'Research', description: 'Find reliable sources.', appearance: 'teal' as const };
   await api.harnessPersonalBotCreate(request);
-  expect(call).toHaveBeenCalledExactlyOnceWith('harness_personal_bot_create', request);
+  expect(call).toHaveBeenCalledExactlyOnceWith('harness_personal_bot_create', {
+    conversation_id: 'retry-id', harness_id: 'codex', model_id: null,
+    title: 'Research', description: 'Find reliable sources.', appearance: 'teal',
+  });
 });

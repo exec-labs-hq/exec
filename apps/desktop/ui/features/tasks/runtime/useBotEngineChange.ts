@@ -22,7 +22,6 @@ export function useBotEngineChange(ports: TaskSessionPorts, capture: (background
       if (identity.conversationId !== conversationId || identity.harnessId !== selection.harnessId
         || identity.modelId !== selection.modelId) throw new Error('The agent change could not be confirmed. Reopen this bot to check.');
       invalidate(conversationId);
-      if (ports.taskPendingReadyRef.current?.binding.sessionId === conversationId) ports.taskPendingReadyRef.current = null;
       ports.setRestoredConversationSnapshots(current => {
         const snapshot = current[conversationId]
           ?? (ports.activeTaskSnapshot?.binding.id === conversationId ? ports.activeTaskSnapshot : undefined);

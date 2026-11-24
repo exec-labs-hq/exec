@@ -34,7 +34,7 @@ afterEach(async () => { await act(async () => root.unmount()); vi.clearAllMocks(
 
 test('native read-only history disables the existing task composer', async () => {
   const props = {
-    scopeId: 'scope', layout: 'docked', reuseActiveConversation: true,
+    layout: 'docked', reuseActiveConversation: true,
     accountId: 'account', activeTaskConversationId: 'personal', activeTaskSnapshot: archived,
     activeTaskReady: undefined, activeTaskConversationState: 'closed', storageStalled: false,
   } as TaskComposerProps;

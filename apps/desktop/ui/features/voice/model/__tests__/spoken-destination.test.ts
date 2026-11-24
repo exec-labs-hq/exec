@@ -33,14 +33,15 @@ test('truncated matches never establish uniqueness and a missing bot never becom
   expect(missing.mock.calls).toHaveLength(2);
 });
 
-test('legacy personal aliases choose New bot when no owned name conflicts', async () => {
+test('a name that matches no bot is refused instead of creating one', async () => {
   const lookup = vi.fn(async () => ({items:[],nextCursor:null}));
-  expect((await spokenDestination({name:'Tasks'}, [], lookup)).destination?.kind).toBe('tasks');
-  expect(lookup).toHaveBeenCalledOnce();
-});
-
-test('a bot named Personal is disambiguated from the legacy personal alias', async () => {
-  const result = await spokenDestination({name:'Personal'}, [], async () => ({items:[{...bot,title:'Personal'}],nextCursor:null}));
+  const result = await spokenDestination({name:'Tasks'}, [], lookup);
   expect(result.destination).toBeUndefined();
   expect(result.output.ok).toBe(false);
+});
+
+test('a bot named Personal is matched like any other name', async () => {
+  const result = await spokenDestination({name:'Personal'}, [], async () => ({items:[{...bot,title:'Personal'}],nextCursor:null}));
+  expect(result.destination).toEqual({ kind: 'tasks', conversationId: bot.conversationId });
+  expect(result.output.ok).toBe(true);
 });

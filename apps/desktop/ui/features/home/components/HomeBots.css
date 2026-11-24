@@ -1,0 +1,54 @@
+/* Home bots: a quiet staggered entrance for rows, and the first-run stage.
+   The stage is CSS only (no timers): five looks are stacked and take turns, so a hidden Home
+   costs nothing. Reduced motion shows one still bot. */
+
+@keyframes home-bot-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.home-bot-row {
+  animation: home-bot-row-in 360ms var(--motion-ease-standard) both;
+  animation-delay: calc(var(--row-index, 0) * 45ms);
+}
+
+@keyframes home-bot-float {
+  from { transform: translateY(2px); }
+  to { transform: translateY(-4px); }
+}
+
+@keyframes home-bot-cycle {
+  0% { opacity: 0; transform: scale(0.55) rotate(-8deg); }
+  4% { opacity: 1; transform: scale(1.08) rotate(0deg); }
+  7% { transform: scale(1); }
+  17% { opacity: 1; transform: scale(1); }
+  21%, 100% { opacity: 0; transform: scale(0.8) rotate(6deg); }
+}
+
+@keyframes home-bot-glow {
+  from { opacity: 0.45; transform: scaleX(0.8); }
+  to { opacity: 0.9; transform: scaleX(1.05); }
+}
+
+.home-bot-stage-float {
+  animation: home-bot-float 2.8s ease-in-out infinite alternate;
+  animation-delay: var(--float-delay, 0ms);
+}
+
+.home-bot-stage-look {
+  opacity: 0;
+  animation: home-bot-cycle 10s var(--motion-ease-standard) infinite;
+  animation-delay: calc(var(--look-index, 0) * 2s);
+}
+
+.home-bot-stage-glow {
+  animation: home-bot-glow 2.8s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-bot-row,
+  .home-bot-stage-float,
+  .home-bot-stage-glow { animation: none !important; }
+  .home-bot-stage-look { animation: none !important; }
+  .home-bot-stage-look[style*='--look-index: 0'] { opacity: 1; }
+}

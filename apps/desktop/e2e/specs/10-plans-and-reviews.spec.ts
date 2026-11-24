@@ -1,8 +1,8 @@
 import { expect, test } from '../fixtures/test.js';
 import { openChangesPanel, openSeededWorkspace } from './support/open-workspace.js';
 
-test.describe('Plans Kanban Board, PlanModal Reader, Open in Editor/Chat & Workspace Code Reviews', () => {
-  test('renders Plans Kanban board, opens PlanModal, switches tabs, and opens plan in workspace chat', async ({
+test.describe('Plans Kanban Board, PlanDrawer Reader, Open in Editor/Chat & Workspace Code Reviews', () => {
+  test('renders Plans Kanban board, opens PlanDrawer, switches tabs, and opens plan in workspace chat', async ({
     page,
     tauriHost,
   }) => {

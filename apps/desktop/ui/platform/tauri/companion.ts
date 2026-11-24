@@ -1,5 +1,6 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
+import type { PersonalAppearanceId } from '../../entities/harness/model/personal-appearance.js';
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 
@@ -11,8 +12,8 @@ export interface CompanionChoice {
 
 /** Destination-only presentation; agent/model lists retain their independent limits. */
 export interface CompanionDestination extends CompanionChoice {
-  kind?: 'new_bot' | 'bot' | 'project';
-  appearance?: 'teal' | 'coral' | 'violet' | 'blue' | 'amber' | 'rose' | 'slate' | 'mint';
+  kind?: 'bot' | 'project';
+  appearance?: PersonalAppearanceId;
 }
 
 /** One rung of a model's effort ladder, weakest first. The id is the agent's own. */
@@ -85,7 +86,7 @@ export interface CompanionState {
   agent?: { harnessId: string; harnessName: string; modelId?: string; modelName?: string };
   /** Present while a lesson is being taught. */
   lesson?: { step: number; total: number };
-  /** One new bot, at most sixteen recent bots and thirty-one projects. */
+  /** At most sixteen recent bots and thirty-one projects. */
   choices?: CompanionDestination[];
   /** The id in `choices` that work goes to now. */
   selected?: string;

@@ -1,8 +1,9 @@
-import type {
-  PersonalAppearanceId,
-  PersonalIdentity,
-  PersonalIdentityErrorCode,
-  PersonalIdentityPatch,
+import {
+  appearanceLook,
+  type PersonalAppearanceId,
+  type PersonalIdentity,
+  type PersonalIdentityErrorCode,
+  type PersonalIdentityPatch,
 } from '../../../entities/harness/model/personal-appearance.js';
 
 export const BOT_NAME_MAX = 48;
@@ -55,7 +56,10 @@ export function buildPatch(identity: PersonalIdentity, draft: IdentityDraft): Pe
   const description = (draft.description ?? '').trim();
   if (description !== (identity.description ?? '')) patch.description = description;
   const current: AppearanceDraft = identity.appearance.isDefault ? 'default' : identity.appearance.preset;
-  if (draft.appearance !== current) patch.appearance = draft.appearance === 'default' ? null : draft.appearance;
+  const sameLook = draft.appearance !== 'default' && current !== 'default'
+    && appearanceLook(draft.appearance).shape === appearanceLook(current).shape
+    && appearanceLook(draft.appearance).color === appearanceLook(current).color;
+  if (draft.appearance !== current && !sameLook) patch.appearance = draft.appearance === 'default' ? null : draft.appearance;
   return Object.keys(patch).length === 0 ? null : patch;
 }
 

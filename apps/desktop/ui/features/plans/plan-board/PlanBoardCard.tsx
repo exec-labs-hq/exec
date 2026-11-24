@@ -8,7 +8,7 @@ import type { PlanBoardItem } from '../model/plan-board.js';
 import { planAttention, planDefaultTab, planKindBadge, planProgress, planReviewAttention } from '../model/plan-presentation.js';
 import { PlanCardChecklist } from './PlanCardChecklist.js';
 
-/** Where the modal opens: the project overview, or one file of the plan. */
+/** Where the drawer opens: the project overview, or one file of the plan. */
 export interface PlanOpenTarget {
   folder: string;
   tab: string;
@@ -64,11 +64,10 @@ export function PlanBoardCard({
             </Tooltip>
           )}
           <span className="tabular-nums">{item.id}</span>
-          {kind !== null && <><span aria-hidden="true">·</span><span data-plan-kind>{kind}</span></>}
+          {kind !== null && <span data-plan-kind className="rounded-sm bg-muted px-1.5 py-px font-medium">{kind}</span>}
           {(attention !== null || review !== null) && (
             <span className="ml-auto flex min-w-0 items-center gap-1.5 font-medium text-warning">
               {review !== null && <span data-plan-review className="shrink-0">{review}</span>}
-              {review !== null && attention !== null && <span aria-hidden="true">·</span>}
               {item.invalidReason !== null
                 ? (
                   // A broken header is rare and its reason is long: the card

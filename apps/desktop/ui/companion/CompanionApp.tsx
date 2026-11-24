@@ -69,8 +69,8 @@ export function CompanionApp(): React.JSX.Element | null {
   // A list with one entry offers nothing to choose, unless that entry is not the one in use yet.
   const onlyAgentInUse = agents.length === 1 && state?.agent?.harnessId === agents[0]?.id;
   const available = useMemo(
-    () => ({ place: choices.length > 0, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
-    [choices.length, agents.length, onlyAgentInUse, models.length],
+    () => ({ place: true, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
+    [agents.length, onlyAgentInUse, models.length],
   );
   const menu = useCompanionMenu(available);
   const { reset } = menu;
@@ -133,12 +133,12 @@ export function CompanionApp(): React.JSX.Element | null {
     />
   );
   // The pill stays where it is while the window grows around it: it is the window's bottom when the menu is above it.
-  const place = open?.side === 'above' ? 'justify-end' : open?.side === 'below' ? 'justify-start' : 'justify-center';
+  const place = open?.side === 'above' ? 'justify-end' : 'justify-start';
   return (
     <div className={`flex h-screen w-screen flex-col items-center p-2 ${place}`}>
       <div className="relative w-full">
         {/* Call controls must paint immediately even while a background WebKit animation clock pauses. */}
-        <div className={`flex w-full justify-center ${leaving ? 'pill-out' : ''}`}>{pill}</div>
+        <div className={leaving ? 'pill-out' : undefined}>{pill}</div>
         {open === null ? null : (
           <VoiceMenuSlot key={open.view} open={open} align={open.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measure}>
             {content(open.view)}

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   models: vi.fn(async (..._args: unknown[]) => ({ models: [] as unknown[] })),
   repoModels: vi.fn(async (..._args: unknown[]) => ({ models: [] as unknown[] })),
 }));
-vi.mock('../../../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModels: mocks.models, getRepositoryHarnessModels: mocks.repoModels }));
+vi.mock('../../../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModelsUnscoped: mocks.models, getRepositoryHarnessModels: mocks.repoModels }));
 vi.mock('../../../../../features/agents/public.js', () => ({ useReadyHarnesses: () => ({ items: mocks.items }) }));
 vi.mock('../../../../../features/voice/public.js', async importOriginal => ({
   ...await importOriginal<typeof import('../../../../../features/voice/public.js')>(),
@@ -35,13 +35,13 @@ let root: Root;
 let pick!: (agent: { harnessId: string; modelId: string | null }) => void;
 let loadModels!: (harnessId: string) => Promise<unknown>;
 
-function Harness({ taskId, scope = 's', repo = 'r1', taskModel = 'sonnet' }: { taskId: string | null; scope?: string | null; repo?: string | null; taskModel?: string | null }) {
+function Harness({ taskId, repo = 'r1', taskModel = 'sonnet' }: { taskId: string | null; repo?: string | null; taskModel?: string | null }) {
   const voice = useConsoleVoiceDestination({
     conversation: { voiceOwnerWindowKey: null, voiceOwnerTab: { kind: 'chat', sessionId: 'c1', harnessId: 'claude-code', selectedModelId: 'sonnet' }, activeTaskSnapshot: taskId ? { readOnly: false, binding: { harnessId: 'claude-code', selectedModelId: taskModel } } : undefined },
     project: { ensure: vi.fn(), startInThread: vi.fn(), submit: submits.project },
     root: {
       currentUser: { id: 'a' }, workspace: { repositories: [{ id: 'r1', name: 'vox' }], threads: [] }, routeState: { isLive: true },
-      taskRuntimeState: { activeTaskConversationId: taskId, taskState: { scopeId: scope } }, homeDraft: { homeAgent: {}, setHomeAgent: home.setHomeAgent },
+      taskRuntimeState: { activeTaskConversationId: taskId, taskState: { loaded: true } }, homeDraft: { homeAgent: {}, setHomeAgent: home.setHomeAgent },
     },
     tasks: { ensure: vi.fn(), submit: submits.task },
     workspace: { activeThread: { id: 't' }, activeRepository: repo ? { id: repo, name: 'vox' } : null },
@@ -50,7 +50,7 @@ function Harness({ taskId, scope = 's', repo = 'r1', taskModel = 'sonnet' }: { t
   loadModels = voice.loadModels;
   return null;
 }
-const show = async (taskId: string | null = null, scope: string | null = 's', repo: string | null = 'r1', taskModel: string | null = 'sonnet'): Promise<void> => { await act(async () => root.render(<Harness taskId={taskId} scope={scope} repo={repo} taskModel={taskModel} />)); };
+const show = async (taskId: string | null = null, _unused: string | null = null, repo: string | null = 'r1', taskModel: string | null = 'sonnet'): Promise<void> => { await act(async () => root.render(<Harness taskId={taskId} repo={repo} taskModel={taskModel} />)); };
 const ready = (modelId: string | null) => ({ binding: { sessionId: 'c1', harnessId: 'claude-code', modelId } });
 
 beforeEach(async () => {
@@ -172,17 +172,15 @@ test('choosing another New bot model replaces its pending model without using a 
   expect(mocks.chooseAgent).toHaveBeenCalledWith({ harnessId: 'claude-code', modelId: 'sonnet' }, 'tasks');
 });
 
-test('models are read in the Tasks scope the way the Composer reads them, else in the open project, else not at all', async () => {
-  mocks.models.mockResolvedValueOnce({ models: [sonnet] });
-  await show(null, 'scope-1', 'r1');
-  await expect(loadModels('claude-code')).resolves.toEqual([sonnet]);
-  expect(mocks.models).toHaveBeenCalledWith('scope-1', 'claude-code');
+test('models are read in the open project, else with no place chosen', async () => {
   mocks.repoModels.mockResolvedValueOnce({ models: [plain] });
   await show(null, null, 'r1');
   await expect(loadModels('claude-code')).resolves.toEqual([plain]);
   expect(mocks.repoModels).toHaveBeenCalledWith('r1', 'claude-code');
+  mocks.models.mockResolvedValueOnce({ models: [sonnet] });
   await show(null, null, null);
-  await expect(loadModels('claude-code')).rejects.toThrow();
+  await expect(loadModels('claude-code')).resolves.toEqual([sonnet]);
+  expect(mocks.models).toHaveBeenCalledWith('claude-code');
 });
 
 test('a spoken request loads an uncached agent catalog on demand so chosen effort is never dropped', async () => {
@@ -191,9 +189,9 @@ test('a spoken request loads an uncached agent catalog on demand so chosen effor
   setModelEffort('lazy-opus', 'high');
   mocks.items = [{ harnessId: 'lazy-agent', displayName: 'Lazy Agent', models: [], capabilities: { modelSelection: 'dynamic' } }];
   mocks.models.mockResolvedValueOnce({ models: [lazyOpus] });
-  await show(null, 'scope-1', 'r1');
+  await show(null, null, null);
   const bound = { binding: { sessionId: 'c-lazy', harnessId: 'lazy-agent', modelId: 'lazy-opus' } };
   await mocks.options?.tasks.submit('analyze architecture', [], 'analyze architecture', bound);
-  expect(mocks.models).toHaveBeenCalledWith('scope-1', 'lazy-agent');
+  expect(mocks.models).toHaveBeenCalledWith('lazy-agent');
   expect(submits.task).toHaveBeenLastCalledWith('analyze architecture', [], 'analyze architecture', bound, 'high');
 });

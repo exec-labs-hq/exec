@@ -18,7 +18,7 @@ test('project Home holds the Swarm draft until its session exists, and a legacy 
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement('div'));
   const props: TaskComposerProps = {
-    accountId: 'account-a', scopeId: 'scope', layout: 'home', reuseActiveConversation: false,
+    accountId: 'account-a', layout: 'home', reuseActiveConversation: false,
     activeTaskConversationId: null, activeTaskSnapshot: undefined, activeTaskReady: undefined,
     activeTaskConversationState: undefined, storageStalled: false,
     onLoadModels: async () => [],
@@ -27,7 +27,7 @@ test('project Home holds the Swarm draft until its session exists, and a legacy 
   };
   const project: NonNullable<TaskComposerProps['homeEntry']> = {
     options: [{ id: 'repo', name: 'Project' }],
-    selectedRepositoryId: 'repo', focusRequest: 0,
+    selectedRepositoryId: 'repo', selectedBotId: null, focusRequest: 0,
     agent: { harnessId: null, modelId: null },
     onChange: vi.fn(), onCapture: vi.fn(), workMode: 'free-flow', onWorkModeChange: vi.fn(),
     onAgentChange: vi.fn(), terminalAgents: [], onTerminalAgentChange: vi.fn(),

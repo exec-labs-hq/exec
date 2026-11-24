@@ -10,21 +10,18 @@ export interface VoiceDestinationState {
   destination: VoiceDestination;
   agentPick: AgentChoice | null;
   selectionRevision: number;
-  newBotRequestId: string;
   chooseDestination: (destination: VoiceDestination) => void;
   chooseAgent: (agent: AgentChoice | null, destinationId: string) => void;
-  promotePersonal: (conversationId: string, expectedRevision: number) => void;
 }
 interface Selection {
   accountId: string | null;
   destination: VoiceDestination | null;
   pick: { scope: string; choice: AgentChoice } | null;
   revision: number;
-  creationId: string;
 }
 const NO_PROJECTS: readonly ProjectOption[] = [];
 const initial = (accountId: string | null, revision: number): Selection => ({
-  accountId, destination: null, pick: null, revision, creationId: crypto.randomUUID(),
+  accountId, destination: null, pick: null, revision,
 });
 
 /** One explicit account-scoped selection. Browsing never participates in the selection transition. */
@@ -50,7 +47,7 @@ export function useVoiceDestination(
     update(value => {
       const pendingTerminal = value.destination?.kind !== 'project' && next.kind === 'project'
         && value.pick?.scope === 'tasks' && value.pick.choice.kind === 'terminal' ? value.pick.choice : null;
-      return { ...value, destination: next, revision: value.revision + 1, creationId: crypto.randomUUID(),
+      return { ...value, destination: next, revision: value.revision + 1,
         pick: pendingTerminal ? { scope: voiceDestinationKey(next), choice: pendingTerminal } : null };
     });
   }, [accountId, update]);
@@ -61,18 +58,9 @@ export function useVoiceDestination(
       const providedScope = target.kind === 'project' && destinationId === target.repositoryId ? targetScope : destinationId;
       if (providedScope !== targetScope || (target.kind === 'tasks' && target.conversationId)) return value;
       return { ...value, pick: choice ? { scope: targetScope, choice } : null,
-        revision: value.revision + 1, creationId: crypto.randomUUID() };
+        revision: value.revision + 1 };
     });
   }, [update]);
-  const promotePersonal = useCallback((conversationId: string, expectedRevision: number) => {
-    update(value => {
-      if (value.revision !== expectedRevision || value.destination?.kind === 'project' || value.destination?.conversationId) {
-        return value;
-      }
-      rememberLastPersonalBot(accountId, conversationId);
-      return { ...value, destination: { kind: 'tasks', conversationId }, pick: null, revision: value.revision + 1 };
-    });
-  }, [accountId, update]);
   return { destination, agentPick: current.pick?.scope === scope ? current.pick.choice : null,
-    selectionRevision: current.revision, newBotRequestId: current.creationId, chooseDestination, chooseAgent, promotePersonal };
+    selectionRevision: current.revision, chooseDestination, chooseAgent };
 }

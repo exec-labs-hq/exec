@@ -18,6 +18,9 @@ test('browser preview keeps inventory and model catalog shapes without host call
   await expect(api.getHarnessModels('thread_1', 'codex')).resolves.toEqual({
     op: 'models.list', harnessId: 'codex', models: [],
   });
+  await expect(api.getHarnessModelsUnscoped('codex')).resolves.toEqual({
+    op: 'models.list', harnessId: 'codex', models: [],
+  });
   expect(mocks.invokeHarness).not.toHaveBeenCalled();
 });
 
@@ -29,10 +32,12 @@ test('native catalog calls retain host deadlines and snake_case payloads', async
   await api.getHarnessInventory();
   await api.getHarnessInventory('codex');
   await api.getHarnessModels('thread_1', 'codex');
+  await api.getHarnessModelsUnscoped('codex');
 
   expect(mocks.invokeHarness.mock.calls).toEqual([
     ['harness_inventory', undefined],
     ['harness_inventory', { harness_id: 'codex' }],
     ['harness_models', { thread_id: 'thread_1', harness_id: 'codex' }],
+    ['harness_models', { harness_id: 'codex' }],
   ]);
 });

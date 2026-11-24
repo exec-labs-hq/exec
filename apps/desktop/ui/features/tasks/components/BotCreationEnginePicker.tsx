@@ -13,7 +13,6 @@ import { BotEffortControl } from './BotEffortControl.js';
 export interface BotCreationAgent { harnessId: string; modelId: string | null }
 export interface BotCreationEnginePickerProps {
   accountId: string | null;
-  scopeId: string | null;
   inventory: readonly AvailableHarness[];
   value: BotCreationAgent | null;
   disabled?: boolean;
@@ -24,17 +23,17 @@ const DEFAULT_MODEL = '';
 const menuStyle = { maxHeight: 216 };
 
 /** Compact prompt-style controls retain the shared selectors' dialog-aware layers. */
-export function BotCreationEnginePicker({ accountId, scopeId, inventory, value, disabled = false, onChange, onReadyChange }: BotCreationEnginePickerProps): React.JSX.Element {
+export function BotCreationEnginePicker({ accountId, inventory, value, disabled = false, onChange, onReadyChange }: BotCreationEnginePickerProps): React.JSX.Element {
   const [open, setOpen] = useState<'agent' | 'model' | 'effort' | null>(null);
   const selected = inventory.find(item => item.harnessId === value?.harnessId) ?? null;
-  const catalog = useBotCreationModels(accountId, scopeId, selected);
+  const catalog = useBotCreationModels(accountId, selected);
   // Null delegates to the agent's configured default, which need not be the first catalog entry.
   const selectedModel = value?.modelId ?? DEFAULT_MODEL;
   const validModel = value?.modelId == null || catalog.models.some(model => model.id === value.modelId);
-  const ready = Boolean(accountId && scopeId && selected && !catalog.loading && !catalog.error && validModel);
+  const ready = Boolean(accountId && selected && !catalog.loading && !catalog.error && validModel);
   const agentLabel = selected ? selected.displayName || selected.harnessId : 'Choose an agent';
   const selectedEntry = catalog.models.find(model => model.id === selectedModel);
-  const effortOwner = accountId && scopeId && selected ? JSON.stringify([accountId, scopeId, selected.harnessId, selectedModel]) : null;
+  const effortOwner = accountId && selected ? JSON.stringify([accountId, selected.harnessId, selectedModel]) : null;
   const { efforts, effort, dirty, setEffort } = useStagedModelEffort(effortOwner, selectedEntry ?? null);
   const chosenEffort = ready && dirty ? effort : null;
   useEffect(() => {

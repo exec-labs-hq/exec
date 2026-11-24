@@ -1,10 +1,6 @@
 import { useId, type ReactNode } from 'react';
-import { BotAvatar } from '../../../components/BotAvatar.js';
-import {
-  PERSONAL_APPEARANCE_IDS,
-  PERSONAL_APPEARANCE_LABELS,
-  type PersonalAppearanceId,
-} from '../../../entities/harness/model/personal-appearance.js';
+import type { PersonalAppearanceId } from '../../../entities/harness/model/personal-appearance.js';
+import { BotAppearancePicker } from './BotAppearancePicker.js';
 import { BOT_DESCRIPTION_MAX, type IdentityDraft } from '../model/identity-editor.js';
 
 export interface BotSetupFormProps {
@@ -63,32 +59,7 @@ export function BotSetupForm({ draft, previewPreset, disabled = false, titleErro
       {engineField}
       <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>
         <legend className="mb-2 type-caption font-medium text-foreground">Icon</legend>
-        <div role="radiogroup" aria-label="Bot icon" className="grid grid-cols-8 gap-1.5">
-          {PERSONAL_APPEARANCE_IDS.map((preset, index) => (
-            <button
-              key={preset}
-              type="button"
-              role="radio"
-              aria-checked={previewPreset === preset}
-              aria-label={PERSONAL_APPEARANCE_LABELS[preset]}
-              tabIndex={previewPreset === preset ? 0 : -1}
-              disabled={disabled}
-              onClick={() => onChange({ ...draft, appearance: preset })}
-              onKeyDown={event => {
-                const offset = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
-                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-                if (!offset || event.altKey || event.metaKey || event.ctrlKey) return;
-                event.preventDefault();
-                const next = (index + offset + PERSONAL_APPEARANCE_IDS.length) % PERSONAL_APPEARANCE_IDS.length;
-                onChange({ ...draft, appearance: PERSONAL_APPEARANCE_IDS[next]! });
-                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
-              }}
-              className={`flex aspect-square min-w-0 items-center justify-center rounded-sm border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50 ${previewPreset === preset ? 'border-primary/70 bg-primary/10' : 'border-transparent bg-muted/50 interactive-surface hover:border-border-strong'}`}
-            >
-              <BotAvatar preset={preset} size="md" />
-            </button>
-          ))}
-        </div>
+        <BotAppearancePicker value={previewPreset} disabled={disabled} onChange={appearance => onChange({ ...draft, appearance })} />
       </fieldset>
     </div>
   );

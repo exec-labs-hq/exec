@@ -32,7 +32,6 @@ export interface PersonalDestinationQuery {
 
 /** One saved bot, created without starting its coding agent or sending a message. */
 export interface PersonalBotCreateRequest {
-  source_thread_id: string;
   conversation_id: string;
   harness_id: string;
   model_id: string | null;

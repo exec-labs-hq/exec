@@ -42,7 +42,21 @@ test('patch carries only changed fields, and null resets appearance', () => {
   expect(buildPatch(base, { description: '', title: ' Research ', appearance: 'default' })).toBeNull();
   expect(buildPatch(base, { description: '', title: 'Design', appearance: 'default' })).toEqual({ title: 'Design' });
   expect(buildPatch(base, { description: '', title: 'Research', appearance: 'coral' })).toEqual({ appearance: 'coral' });
+  expect(buildPatch(base, { description: '', title: 'Research', appearance: 'octagon-teal' })).toEqual({ appearance: 'octagon-teal' });
   expect(buildPatch(identity('a', 'Research', false), { description: '', title: 'Research', appearance: 'default' })).toEqual({ appearance: null });
+});
+
+test('composed equivalent of a stored legacy preset stays clean while a new shape or default commit saves', async () => {
+  const legacyCoral: PersonalIdentity = {
+    conversationId: 'a', title: 'Research', appearance: { preset: 'coral', isDefault: false },
+  };
+  expect(buildPatch(legacyCoral, { description: '', title: 'Research', appearance: 'wedge-coral' })).toBeNull();
+  expect(buildPatch(legacyCoral, { description: '', title: 'Research', appearance: 'pill-coral' })).toEqual({ appearance: 'pill-coral' });
+  const update = vi.fn<PersonalIdentityPort['update']>();
+  const { ref, render } = mount({ accountId: 'u1', identity: legacyCoral }, { get: vi.fn(), update });
+  await render({ accountId: 'u1', identity: legacyCoral });
+  act(() => ref.current!.setDraft({ ...ref.current!.draft, appearance: 'wedge-coral' }));
+  expect(ref.current!.dirty).toBe(false);
 });
 
 test('description edits are a distinct patch and old bots start with empty context', () => {

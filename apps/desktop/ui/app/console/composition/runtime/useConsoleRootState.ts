@@ -35,7 +35,6 @@ export function useConsoleRootState() {
   const pendingHarnessResumeByConversation = useRef<Record<string, Promise<Awaited<ReturnType<typeof createHarnessSession>>> | undefined>>({});
   const pendingManagedWarmConversationId = useRef<string | null>(null);
   const cancelPendingManagedWarm = useRef<(() => void) | null>(null);
-  const taskPendingReadyRef = useRef<Awaited<ReturnType<typeof createHarnessSession>> | null>(null);
   const resumedConversationIds = useRef(new Set<string>());
   const pendingWorkerConversationRef = useRef<{ threadId: string; conversationId: string } | null>(null);
   const homeDraft = useHomeDraft();
@@ -96,7 +95,6 @@ export function useConsoleRootState() {
     setWorkspace,
     storageHealth,
     setTaskState: taskRuntimeState.setTaskState,
-    taskPendingReadyRef,
     taskRuntimeState,
     themeMode,
     toggleTheme,

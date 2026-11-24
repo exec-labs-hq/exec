@@ -15,7 +15,7 @@ import { useConsoleVoiceDestination } from './useConsoleVoiceDestination.js';
 import { useConsolePromptDestination } from './useConsolePromptDestination.js';
 import { useLessonVoice } from '../../../../features/intelligent-ui/public.js';
 import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
-import { getHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
+import { getHarnessModelsUnscoped } from '../../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
 import { openExecConsole } from '../../../../platform/tauri/voice.js';
 import type { HomeLoopDraft } from '../../../../features/home/public.js';
@@ -28,7 +28,7 @@ import type { useConsoleWorkspaceRuntime } from './useConsoleWorkspaceRuntime.js
 interface ConsoleComposerRuntimeInput {
   terminalDelivery?: Parameters<typeof useConsoleVoiceDestination>[0]['terminalDelivery'];
   conversation: ReturnType<typeof useConsoleConversationCore>;
-  openTaskConversation?: (conversationId: string) => Promise<TaskOpenOutcome>;
+  openTaskConversation?: (conversationId: string, keepOpening?: () => boolean) => Promise<TaskOpenOutcome>;
   root: ReturnType<typeof useConsoleRootState>;
   shell: ReturnType<typeof useConsoleShellRuntime>;
   workspace: ReturnType<typeof useConsoleWorkspaceRuntime>;
@@ -47,7 +47,9 @@ export function useConsoleComposerRuntime({
   workspace,
   terminalDelivery,
 }: ConsoleComposerRuntimeInput) {
-  const promptDestination = useConsolePromptDestination({ root, shell, workspace, openTask: openTaskConversation });
+  const promptDestination = useConsolePromptDestination({
+    root, shell, workspace, openTask: openTaskConversation,
+  });
   const { ensureHarnessSession, startBackgroundChat, startFreshHarnessSession } = useEnsureHarnessSession({
     activeThread: workspace.activeThread,
     activeThreadIdRef: workspace.activeThreadIdRef,
@@ -95,7 +97,6 @@ export function useConsoleComposerRuntime({
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
     setRouteDirect: shell.navigateAfterLeaveConfirmed,
     setTaskWorkspaceError: root.taskRuntimeState.setTaskWorkspaceError,
-    taskPendingReadyRef: root.taskPendingReadyRef,
   });
   const taskComposerRuntime = {
     workspaceSelector: promptDestination.workspaceSelector,
@@ -109,10 +110,7 @@ export function useConsoleComposerRuntime({
       : undefined,
     activeTaskPurpose: taskHarness.activeTaskPurpose,
     storageStalled: root.storageHealth === 'stalled',
-    onLoadModels: async (scopeId: string | null, harnessId: string) => {
-      if (!scopeId) throw new Error('Tasks are still loading. Try again in a moment.');
-      return (await getHarnessModels(scopeId, harnessId)).models;
-    },
+    onLoadModels: async (harnessId: string) => (await getHarnessModelsUnscoped(harnessId)).models,
     onEnsureTaskSession: taskHarness.ensureTaskHarnessSession,
     onEngineChange: taskHarness.changeTaskEngine,
     onSubmitText: taskHarness.submitTaskHarnessText,

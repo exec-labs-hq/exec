@@ -15,7 +15,7 @@ export function PlansPage({
   /** Opens the chat that created a plan. */
   onOpenChat: (threadId: string) => void;
   /** Opens a plan file in the center pane of the chat whose worktree holds it. */
-  onOpenPlanFile: (target: PlanFileTarget) => Promise<void>;
+  onOpenPlanFile: (target: PlanFileTarget, isCurrent?: () => boolean) => Promise<void>;
 }): React.JSX.Element {
   const preferredRepositoryId = activeRepositoryId ?? repositories[0]?.id ?? null;
   const [repositoryId, setRepositoryId] = useState<string | null>(preferredRepositoryId);

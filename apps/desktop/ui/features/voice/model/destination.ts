@@ -39,7 +39,7 @@ export type VoiceDestination =
 
 export const TASKS_DESTINATION: VoiceDestination = { kind: 'tasks' };
 
-/** A missing id means New bot for compatibility, never whichever conversation is on screen. */
+/** A missing id means no bot is chosen yet, never whichever conversation is on screen. */
 export const voiceDestinationKey = (destination: VoiceDestination): string => destination.kind === 'project'
   ? `project:${destination.repositoryId}` : destination.conversationId ? `personal:${destination.conversationId}` : 'tasks';
 
@@ -144,7 +144,7 @@ const LABEL_SEPARATOR = ' - ';
 
 /** What the call shows: `Tasks`, or `project - agent`. */
 export function destinationLabel(destination: VoiceDestination, agentName: string | null, personalName?: string | null): string {
-  if (destination.kind === 'tasks') return personalName || (destination.conversationId ? 'Bot' : 'New bot');
+  if (destination.kind === 'tasks') return personalName || (destination.conversationId ? 'Bot' : 'Choose a bot');
   return agentName ? `${destination.repositoryName}${LABEL_SEPARATOR}${agentName}` : destination.repositoryName;
 }
 

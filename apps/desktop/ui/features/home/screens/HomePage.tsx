@@ -18,8 +18,8 @@ export interface HomePageProps {
   onOpenGitHub: () => void;
   onStartFromScratch: () => void;
   onOpenProfile: () => void;
-  /** The inbox: what happened while this person was not looking. */
-  notifications: ReactNode;
+  /** The person's bots, or the first-run invitation to make one. */
+  bots: ReactNode;
 }
 
 /** Feature-owned Home screen with final Workspace contracts. */
@@ -31,7 +31,7 @@ export function HomePage({
   onOpenGitHub,
   onStartFromScratch,
   onOpenProfile,
-  notifications,
+  bots,
 }: HomePageProps): React.JSX.Element {
   const actions = [
     { title: 'Start from scratch', detail: 'New Project', icon: ScaffoldGlyph, action: onStartFromScratch, primary: false },
@@ -74,10 +74,8 @@ export function HomePage({
         ))}
       </div>
 
-      {/* Where Recent Projects used to be. The sidebar already lists every
-          Project, so that section was the same list twice; this is the thing a
-          person actually comes back to Home to find out. */}
-      {notifications}
+      {/* Bots are what a person comes back to Home for; the sidebar already lists every Project. */}
+      {bots}
     </div>
   );
 }

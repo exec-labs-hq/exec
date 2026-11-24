@@ -8,11 +8,11 @@ test('Home preserves Plan, Free flow, Loop setup and terminal routing with attac
   const root = createRoot(document.createElement('div'));
   const free = vi.fn(async () => false); const terminal = vi.fn(async () => true); const loop = vi.fn();
   const input: Parameters<typeof useHomeEntryFlow>[0] = {
-    repositories: [{ id: 'repo', name: 'Exec' }], selectedRepositoryId: 'repo', focusRequest: 0,
+    repositories: [{ id: 'repo', name: 'Exec' }], selectedRepositoryId: 'repo', selectedBotId: null, focusRequest: 0,
     homeAgent: { harnessId: 'codex', modelId: 'model' }, homeTerminalAgent: null,
     homeWorkMode: 'plan', terminalAgents: [], setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
     setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(),
-    onStartTerminalAgentFlow: terminal, onStartLoop: loop, onStartFreeFlow: free,
+    onStartTerminalAgentFlow: terminal, onStartLoop: loop, onStartFreeFlow: free, onStartBotFlow: vi.fn(),
   };
   let entry!: ReturnType<typeof useHomeEntryFlow>;
   function Probe() { entry = useHomeEntryFlow(input); return null; }
@@ -35,5 +35,52 @@ test('Home preserves Plan, Free flow, Loop setup and terminal routing with attac
     await expect(entry.onCapture('Use terminal', 'plan', [], 'Use terminal')).resolves.toBe(true);
     expect(terminal).toHaveBeenCalledWith('repo', input.homeTerminalAgent, 'Use terminal');
     expect(free).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
+test('with no project chosen Home sends the prompt to its bot and nowhere else', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const root = createRoot(document.createElement('div'));
+  const bot = vi.fn(async () => true); const free = vi.fn(); const terminal = vi.fn(); const loop = vi.fn();
+  const input: Parameters<typeof useHomeEntryFlow>[0] = {
+    repositories: [{ id: 'repo', name: 'Exec' }], selectedRepositoryId: null, selectedBotId: 'bot-1', focusRequest: 0,
+    homeAgent: { harnessId: 'codex', modelId: 'model' }, homeTerminalAgent: null,
+    homeWorkMode: 'plan', terminalAgents: [], setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
+    setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(),
+    onStartTerminalAgentFlow: terminal, onStartLoop: loop, onStartFreeFlow: free, onStartBotFlow: bot,
+  };
+  let entry!: ReturnType<typeof useHomeEntryFlow>;
+  function Probe() { entry = useHomeEntryFlow(input); return null; }
+  await act(async () => root.render(<Probe />));
+  try {
+    expect(entry.selectedBotId).toBe('bot-1');
+    await expect(entry.onCaptureBot?.({ text: 'Summarise this', attachments: [] })).resolves.toBe(true);
+    expect(bot).toHaveBeenCalledWith('bot-1', { text: 'Summarise this', attachments: [] });
+    expect(free).not.toHaveBeenCalled(); expect(terminal).not.toHaveBeenCalled(); expect(loop).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
+
+test('a chosen project wins over the bot, and with neither nothing is captured', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const root = createRoot(document.createElement('div'));
+  const bot = vi.fn(async () => true);
+  const base: Parameters<typeof useHomeEntryFlow>[0] = {
+    repositories: [{ id: 'repo', name: 'Exec' }], selectedRepositoryId: 'repo', selectedBotId: 'bot-1', focusRequest: 0,
+    homeAgent: { harnessId: 'codex', modelId: 'model' }, homeTerminalAgent: null,
+    homeWorkMode: 'free-flow', terminalAgents: [], setHomeAgent: vi.fn(), setHomeRepositoryId: vi.fn(),
+    setHomeTerminalAgent: vi.fn(), setHomeWorkMode: vi.fn(),
+    onStartTerminalAgentFlow: vi.fn(), onStartLoop: vi.fn(), onStartFreeFlow: vi.fn(async () => true), onStartBotFlow: bot,
+  };
+  let entry!: ReturnType<typeof useHomeEntryFlow>;
+  function Probe({ input }: { input: typeof base }) { entry = useHomeEntryFlow(input); return null; }
+  await act(async () => root.render(<Probe input={base} />));
+  try {
+    expect(entry.selectedBotId).toBeNull();
+    expect(entry.onCaptureBot).toBeUndefined();
+    await entry.onCapture('Fix audio', 'free-flow', [], 'Fix audio');
+    expect(bot).not.toHaveBeenCalled();
+    await act(async () => root.render(<Probe input={{ ...base, selectedRepositoryId: null, selectedBotId: null }} />));
+    expect(entry.onCapture('Nowhere', 'free-flow', [], 'Nowhere')).toBe(false);
+    expect(bot).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); }
 });

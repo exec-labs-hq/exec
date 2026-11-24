@@ -34,26 +34,27 @@ test('anywhere else the pill keeps its natural width, so it never stretches acro
   expect(classes(pill())).not.toContain('w-full');
 });
 
-test('the tools sit together after the status without a separate open icon', async () => {
-  await show({ agent, agentPicker: { open: false, onToggle: vi.fn() }, modelPicker: model, onOpenConsole: vi.fn(), movesWindow: true });
-  const tools = host.querySelector('[data-testid=pill-tools]')!;
-  const config = host.querySelector('[data-testid=pill-config]')!;
-  expect(config.parentElement).toBe(tools);
-  expect(config.querySelector('[data-testid=agent-picker]')).not.toBeNull();
-  expect(config.querySelector('[data-testid=model-picker]')).not.toBeNull();
-  expect(tools.querySelector('[aria-label="Open in Exec"]')).toBeNull();
-  expect(host.querySelector('[aria-label="Open Exec"]')).not.toBeNull();
-  expect(tools.previousElementSibling?.querySelector('[role=status]')).not.toBeNull();
-  // The agent and model stay together as a compact pair with uniform 4px spacing matching the call controls.
-  expect(tools.className).toContain('gap-1');
-  expect(config.className).toContain('gap-1');
-});
+test('the status and destination sit above the four call controls', async () => {
+  await show({
+    agent, agentPicker: { open: false, onToggle: vi.fn() }, modelPicker: model,
+    onOpenConsole: vi.fn(), movesWindow: true, picker: { open: false, onToggle: vi.fn() },
+  });
+  const status = pill().querySelector('[role=status]');
+  const destination = pill().querySelector('[data-testid=destination-picker]');
+  const config = pill().querySelector('[data-testid=pill-config]');
+  const mute = pill().querySelector('[aria-label="Mute microphone"]');
+  const end = pill().querySelector('[aria-label="End call"]');
+  const row = [...pill().children].find((child) => child.contains(config));
+  const strip = row?.previousElementSibling;
 
-test('with nothing to choose and no Console to open, the tools leave no empty gap behind', async () => {
-  await show({});
-  const tools = host.querySelector('[data-testid=pill-tools]')!;
-  expect(tools.children).toHaveLength(1);
-  expect(tools.children[0]?.children).toHaveLength(0);
-  expect(tools.className).toContain('empty:hidden');
-  expect(tools.children[0]?.className).toContain('empty:hidden');
+  expect(status).not.toBeNull();
+  expect(destination).not.toBeNull();
+  expect(mute).not.toBeNull();
+  expect(end).not.toBeNull();
+  expect(strip?.contains(status)).toBe(true);
+  expect(strip?.contains(destination)).toBe(true);
+  expect(config?.querySelector('[data-testid=agent-picker]')).not.toBeNull();
+  expect(config?.querySelector('[data-testid=model-picker]')).not.toBeNull();
+  expect(row?.contains(mute)).toBe(true);
+  expect(row?.contains(end)).toBe(true);
 });

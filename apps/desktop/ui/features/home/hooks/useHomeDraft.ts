@@ -9,12 +9,14 @@ export interface HomeDraft {
   clearLoopDraftOutsideNewRoute: (route: string) => void;
   homeAgent: HomeAgentSelection;
   homeComposerFocusRequest: number;
+  homeBotId: string | null;
   homeRepositoryId: string | null;
   homeTerminalAgent: TerminalPromptAgent | null;
   homeWorkMode: HomeWorkMode;
   loopDraft: HomeLoopDraft | null;
   pendingComposerPastedText: readonly PromptPastedTextAttachment[];
   pendingComposerText: string;
+  chooseHomeBot: (botId: string) => void;
   prepareRepositoryWork: (repositoryId: string) => void;
   seedPendingComposerDraft: (
     text: string,
@@ -33,6 +35,7 @@ export interface HomeDraft {
 /** Owns Home's choices and one-shot handoffs without starting work itself. */
 export function useHomeDraft(): HomeDraft {
   const [homeRepositoryId, setHomeRepositoryId] = useState<string | null>(null);
+  const [homeBotId, setHomeBotId] = useState<string | null>(null);
   const [homeComposerFocusRequest, setHomeComposerFocusRequest] = useState(0);
   const [homeAgent, setHomeAgent] = useState<HomeAgentSelection>({
     harnessId: null,
@@ -46,6 +49,11 @@ export function useHomeDraft(): HomeDraft {
     PromptPastedTextAttachment[]
   >([]);
 
+  const chooseHomeBot = useCallback((botId: string): void => {
+    setHomeBotId(botId);
+    setHomeRepositoryId(null);
+    setHomeComposerFocusRequest((request) => request + 1);
+  }, []);
   const prepareRepositoryWork = useCallback((repositoryId: string): void => {
     setHomeRepositoryId(repositoryId);
     setHomeWorkMode('plan');
@@ -75,7 +83,9 @@ export function useHomeDraft(): HomeDraft {
 
   return {
     clearLoopDraftOutsideNewRoute,
+    chooseHomeBot,
     homeAgent,
+    homeBotId,
     homeComposerFocusRequest,
     homeRepositoryId,
     homeTerminalAgent,
