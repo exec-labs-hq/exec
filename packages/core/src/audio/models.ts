@@ -33,6 +33,7 @@ export const SILERO_VAD_SHA256 = '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b
 
 /** File name inside the models directory (exec-audiod looks it up by name too). */
 export const SILERO_FILENAME = 'silero_vad.onnx';
+export const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 
 /** Absolute paths to the provisioned model files, for the engine config. */
 export interface ModelPaths {
@@ -76,7 +77,7 @@ export async function ensureModels(opts: EnsureModelsOptions = {}): Promise<Mode
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
 /** True when `path` exists and is exactly the pinned model. */
-async function hasDigest(path: string, expected: string): Promise<boolean> {
+export async function hasDigest(path: string, expected: string): Promise<boolean> {
   try {
     return sha256(await readFile(path)) === expected;
   } catch {
@@ -91,23 +92,29 @@ async function hasDigest(path: string, expected: string): Promise<boolean> {
 const RETRY_NOTE = 'The voice detector model is missing or damaged; it will be downloaded again the next time voice starts.';
 
 /** Fetch `url` to `dest` atomically (temp file + rename), only if it is the pinned model. */
-async function download(fetchFn: typeof fetch, url: string, dest: string, expected: string): Promise<void> {
+export async function download(
+  fetchFn: typeof fetch,
+  url: string,
+  dest: string,
+  expected: string,
+  retryNote: string = RETRY_NOTE,
+): Promise<void> {
   let res: Response;
   try {
     res = await fetchFn(url);
   } catch (err) {
-    throw new Error(`downloading ${url}: ${err instanceof Error ? err.message : String(err)}. ${RETRY_NOTE}`, {
+    throw new Error(`downloading ${url}: ${err instanceof Error ? err.message : String(err)}. ${retryNote}`, {
       cause: err,
     });
   }
   if (!res.ok) {
-    throw new Error(`downloading ${url}: HTTP ${res.status} ${res.statusText}. ${RETRY_NOTE}`);
+    throw new Error(`downloading ${url}: HTTP ${res.status} ${res.statusText}. ${retryNote}`);
   }
-  const bytes = Buffer.from(await res.arrayBuffer());
+  const bytes = await readBoundedBody(res, url, retryNote);
   const actual = sha256(bytes);
   if (actual !== expected) {
     throw new Error(
-      `downloading ${url}: got ${bytes.length} bytes with SHA-256 ${actual}, expected ${expected}. ${RETRY_NOTE}`,
+      `downloading ${url}: got ${bytes.length} bytes with SHA-256 ${actual}, expected ${expected}. ${retryNote}`,
     );
   }
   const tempPath = `${dest}.${process.pid}.${randomUUID()}.tmp`;
@@ -124,4 +131,22 @@ async function download(fetchFn: typeof fetch, url: string, dest: string, expect
     await unlink(tempPath).catch(() => undefined);
     throw err;
   }
+}
+
+async function readBoundedBody(res: Response, url: string, retryNote: string): Promise<Buffer> {
+  const declared = Number(res.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > MAX_MODEL_BYTES) {
+    throw new Error(`downloading ${url}: ${declared} bytes exceeds ${MAX_MODEL_BYTES} limit. ${retryNote}`);
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of res.body) {
+    total += chunk.byteLength;
+    if (total > MAX_MODEL_BYTES) {
+      throw new Error(`downloading ${url}: response exceeds ${MAX_MODEL_BYTES} byte limit. ${retryNote}`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
 }

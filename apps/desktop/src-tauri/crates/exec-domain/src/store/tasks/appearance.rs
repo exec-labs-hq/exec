@@ -1,12 +1,38 @@
 use serde::{Deserialize, Serialize};
 
-/// Frozen fallback pool. Adding a selectable preset must not recolour existing bots.
+/// Frozen fallback pool. Adding a selectable preset must not recolor existing bots.
 const DEFAULTS_V1: &[&str] = &[
     "teal", "coral", "violet", "blue", "amber", "rose", "slate", "mint",
 ];
 /// Explicit choices may grow independently of the frozen default pool.
+/// A choice is either one of these single-word presets or a `<shape>-<color>` pair. The lists below
+/// mirror `entities/harness/model/personal-appearance.ts` in the desktop UI.
 const PRESETS: &[&str] = &[
     "teal", "coral", "violet", "blue", "amber", "rose", "slate", "mint",
+];
+const SHAPES: &[&str] = &[
+    "octagon",
+    "wedge",
+    "hex",
+    "kite",
+    "notch",
+    "pennant",
+    "flag",
+    "gem",
+    "pill",
+    "dome",
+    "ears",
+    "tab",
+    "shield",
+    "arch",
+    "squircle",
+    "scoop",
+    "trapezoid",
+    "snip",
+];
+const COLORS: &[&str] = &[
+    "coral", "amber", "mint", "teal", "sky", "blue", "violet", "rose", "plum", "brown", "slate",
+    "graphite",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -18,6 +44,9 @@ pub struct PersonalAppearance {
 
 pub fn valid_preset(value: &str) -> bool {
     PRESETS.contains(&value)
+        || value
+            .split_once('-')
+            .is_some_and(|(shape, color)| SHAPES.contains(&shape) && COLORS.contains(&color))
 }
 
 pub fn effective_appearance(id: &str, stored: Option<&str>) -> PersonalAppearance {

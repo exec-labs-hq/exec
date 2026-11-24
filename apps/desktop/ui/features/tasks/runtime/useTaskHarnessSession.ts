@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { resolveSessionTarget, type SessionTargetRequest } from '../../conversations/public.js';
 import { openHarnessConversation } from '../../../platform/tauri/harness/conversations.js';
-import { createHarnessSession, invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
+import { invokeHarnessCommand } from '../../../platform/tauri/harness/sessions.js';
 import type { TaskSessionPorts, TaskSessionReady, TaskSessionTicket } from './task-session-ports.js';
 import { useTaskSessionLifetime } from './useTaskSessionLifetime.js';
 import { useTaskMessageSend } from './useTaskMessageSend.js';
@@ -18,8 +18,7 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
   const activeTaskPurpose = useTaskPurpose(ports.userId, ports.activeTaskConversationId, ports.activeTaskPurpose);
   const prepared = useRef(new WeakMap<TaskSessionReady, TaskSessionTicket>());
   const commandTickets = useRef(new Map<string, TaskSessionTicket>());
-  const creation = useRef<{ key: string; requestId: string } | null>(null);
-  const prepare = useCallback((ready: TaskSessionReady, ticket: TaskSessionTicket, liveMessage = false) => {
+  const prepare = useCallback((ready: TaskSessionReady, ticket: TaskSessionTicket) => {
     ticket.assertCurrent();
     // Each preparation crosses independent composer awaits, even when native readiness is cached.
     const submissionReady = { ...ready };
@@ -32,7 +31,7 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
       expectedHarnessId: ready.binding.harnessId, expectedModelId: ready.binding.modelId,
       expectedBindingGeneration: ready.binding.bindingGeneration,
     } };
-    prepared.current.set(submissionReady, { ...owned, liveMessage, ...(ticket.background ? {
+    prepared.current.set(submissionReady, { ...owned, ...(ticket.background ? {
       voiceReceipt: { conversationId: ready.binding.sessionId, requestId: ticket.deliveryId ?? crypto.randomUUID(),
         fingerprint: null, state: 'prepared' as const, outcome: null },
     } : {}) });
@@ -55,13 +54,9 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
     if (notice) ports.setTaskWorkspaceError(notice);
     ports.setRouteDirect('live');
   }, [ports]);
-  const accepted = useCallback((ready: TaskSessionReady, homeOperation: boolean) => {
-    commandTickets.current.delete(ready.binding.sessionId);
-    if (homeOperation && ports.taskPendingReadyRef.current?.binding.sessionId === ready.binding.sessionId) {
-      ports.taskPendingReadyRef.current = null;
-      creation.current = null;
-    }
-  }, [ports.taskPendingReadyRef]);
+  const accepted = useCallback((conversationId: string) => {
+    commandTickets.current.delete(conversationId);
+  }, []);
   const ticketFor = useCallback((ready: TaskSessionReady) => {
     const ticket = prepared.current.get(ready);
     if (!ticket) throw Object.assign(new Error('This chat is no longer open. Your draft was kept.'), { name: 'cancelled' });
@@ -71,11 +66,10 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
   const ensureVoiceTaskSession = useTaskVoiceSession(ports, capture, prepare, engine.isChanging, readiness);
 
   const ensureTaskHarnessSession = useCallback(async (
-    scopeId: string | null, request: SessionTargetRequest, reuseActiveConversation: boolean,
+    request: SessionTargetRequest, reuseActiveConversation: boolean,
   ): Promise<TaskSessionReady> => {
     const ticket = capture();
     ticket.assertCurrent();
-    if (!scopeId) throw new Error('Bots are still loading. Try again in a moment.');
     if (engine.isChanging(request.conversationId)) throw new Error("This bot's agent is changing. Try again when it finishes.");
     const target = resolveSessionTarget(request, {
       conversationId: reuseActiveConversation ? ports.activeTaskConversationId : null,
@@ -91,20 +85,10 @@ export function useTaskHarnessSession(ports: TaskSessionPorts) {
     if (target.kind === 'resume') {
       const ready = readiness.cached(target.conversationId)
         ?? await readiness.resume(target.conversationId, ticket, false);
-      return prepare(ready, ticket, reuseActiveConversation && ports.activeTaskConversationId === ready.binding.sessionId);
+      return prepare(ready, ticket);
     }
-    const key = JSON.stringify([ports.userId, scopeId, target.harnessId, target.modelId]);
-    if (creation.current?.key !== key) creation.current = { key, requestId: crypto.randomUUID() };
-    const attempt = creation.current;
-    const pending = ports.taskPendingReadyRef.current;
-    if (pending?.binding.sessionId === attempt.requestId) return prepare(pending, ticket);
-    const ready = await createHarnessSession(scopeId, target.harnessId, target.modelId, undefined, {
-      purpose: 'personal', requestId: attempt.requestId,
-    });
-    ticket.assertCurrent();
-    ports.harnessReadyByConversation.current[ready.binding.sessionId] = ready;
-    ports.taskPendingReadyRef.current = ready;
-    return prepare(ready, ticket);
+    // Every chat belongs to a bot. A request that names none has nowhere to go.
+    throw new Error('Choose a bot to send this to, or create one first. Your draft was kept.');
   }, [capture, ports, prepare, engine.isChanging, activeTaskPurpose, readiness]);
 
   const invokeTaskHarnessCommand = useCallback(async (

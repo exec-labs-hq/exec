@@ -7,7 +7,7 @@
 //! not talking. Parking is only a lifecycle optimization; it never changes what is heard.
 //!
 //! Parks only when ALL hold: capture is explicitly muted, `watch_speech` (the 3 s post-release
-//! window) is off, no utterance is active, the output ring is empty, and the engine has been
+//! window) and `wake_listen` (listening for the wake phrase) are off, no utterance is active, the output ring is empty, and the engine has been
 //! quiet for `PARK_AFTER`, which outlasts the device tail and the 1 s far-end reference ring.
 //! Wakes BEFORE anything that needs the microphone: an unmute, `watch_speech`, or playback that
 //! needs the echo reference. A wake bumps `capture_epoch`, so the capture pump drops its
@@ -125,7 +125,10 @@ impl CapturePark {
         now: Instant,
     ) {
         self.note_activity(now);
-        if patch.muted == Some(false) || patch.watch_speech == Some(true) {
+        if patch.muted == Some(false)
+            || patch.watch_speech == Some(true)
+            || patch.wake_listen == Some(true)
+        {
             self.wake(counters, out);
         }
     }
@@ -162,6 +165,7 @@ impl CapturePark {
     fn eligible(&self, quiet: &Quiet<'_>) -> bool {
         quiet.config.muted == Some(true)
             && quiet.config.watch_speech != Some(true)
+            && quiet.config.wake_listen != Some(true)
             && quiet.no_active_plays
             && quiet.ring.depth_samples() == 0
     }
@@ -216,6 +220,9 @@ mod onset_tests;
 #[cfg(test)]
 #[path = "capture_park_pump_tests.rs"]
 mod pump_tests;
+#[cfg(test)]
+#[path = "capture_park_switch_tests.rs"]
+mod switch_tests;
 #[cfg(test)]
 #[path = "capture_park_tests.rs"]
 mod tests;

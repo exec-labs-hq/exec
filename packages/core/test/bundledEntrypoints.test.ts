@@ -21,6 +21,7 @@ const EXPECTED_ENTRYPOINTS = [
   'harness-host/main.js',
   'harness-host/mcp/checkExecUiCli.js',
   'harness-host/packs/pi/mcp/extension.js',
+  'voice-input/hey_exec.onnx',
   'voice-input/main.js',
 ];
 

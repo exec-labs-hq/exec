@@ -96,7 +96,7 @@ fn refresh_and_announce(services: &Services, user_id: &str, agents: &TerminalAge
     }
 }
 
-fn announce(services: &Services, revision: u64) {
+pub(super) fn announce(services: &Services, revision: u64) {
     services.events.publish(
         EventScope::Everyone,
         CATALOG_CHANGED,

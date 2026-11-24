@@ -26,11 +26,13 @@ export function PlanReviews({
   repositoryId,
   folder,
   nowMs,
+  editorBusy = false,
   onOpenReport,
 }: {
   repositoryId: string;
   folder: string;
   nowMs: number;
+  editorBusy?: boolean;
   onOpenReport: OpenReport;
 }): React.JSX.Element {
   const reviews = usePlanReviews(repositoryId, folder);
@@ -53,13 +55,13 @@ export function PlanReviews({
   return (
     <div data-plan-reviews className="[&>section:first-child]:mt-0">
       <SettingsGroup title="Latest review" note={findingCounts(latest!)}>
-        <ReportHeader report={latest!} nowMs={nowMs} onOpenReport={onOpenReport} />
+        <ReportHeader report={latest!} nowMs={nowMs} disabled={editorBusy} onOpenReport={onOpenReport} />
         {latest!.invalidReason === null && <ReviewFindingRows findings={latest!.findings} />}
       </SettingsGroup>
       {earlier.length > 0 && (
         <SettingsGroup title="Earlier reviews" note={`${earlier.length}`}>
           {earlier.map((report) => (
-            <EarlierReview key={report.file} report={report} nowMs={nowMs} onOpenReport={onOpenReport} />
+            <EarlierReview key={report.file} report={report} nowMs={nowMs} disabled={editorBusy} onOpenReport={onOpenReport} />
           ))}
         </SettingsGroup>
       )}
@@ -75,9 +77,10 @@ function findingCounts(report: ReviewReport): string | undefined {
 }
 
 /** When, who, and the summary, with the open-in-editor action on the right. */
-function ReportHeader({ report, nowMs, onOpenReport }: {
+function ReportHeader({ report, nowMs, disabled, onOpenReport }: {
   report: ReviewReport;
   nowMs: number;
+  disabled: boolean;
   onOpenReport: OpenReport;
 }): React.JSX.Element {
   const meta = [formatTimeAgo(report.reviewedAt, nowMs), report.reviewer].filter(Boolean).join(' · ');
@@ -98,19 +101,24 @@ function ReportHeader({ report, nowMs, onOpenReport }: {
             </p>
           )}
       </div>
-      <OpenReportAction report={report} onOpenReport={onOpenReport} />
+      <OpenReportAction report={report} disabled={disabled} onOpenReport={onOpenReport} />
     </div>
   );
 }
 
-function OpenReportAction({ report, onOpenReport }: { report: ReviewReport; onOpenReport: OpenReport }): React.JSX.Element | null {
+function OpenReportAction({ report, disabled, onOpenReport }: {
+  report: ReviewReport;
+  disabled: boolean;
+  onOpenReport: OpenReport;
+}): React.JSX.Element | null {
   if (onOpenReport === null) return null;
-  return <IconAction label="Open review in editor" icon={OpenRefGlyph} onClick={() => onOpenReport(report)} />;
+  return <IconAction label="Open review in editor" icon={OpenRefGlyph} disabled={disabled} onClick={() => onOpenReport(report)} />;
 }
 
-function EarlierReview({ report, nowMs, onOpenReport }: {
+function EarlierReview({ report, nowMs, disabled, onOpenReport }: {
   report: ReviewReport;
   nowMs: number;
+  disabled: boolean;
   onOpenReport: OpenReport;
 }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
@@ -129,7 +137,7 @@ function EarlierReview({ report, nowMs, onOpenReport }: {
           <Icon icon={expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
           <span className="min-w-0 flex-1 truncate" title={line}>{line}</span>
         </button>
-        <OpenReportAction report={report} onOpenReport={onOpenReport} />
+        <OpenReportAction report={report} disabled={disabled} onOpenReport={onOpenReport} />
       </div>
       {expanded && (
         <div id={bodyId} className="divide-y divide-border border-t border-border">

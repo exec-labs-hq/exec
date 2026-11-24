@@ -1,6 +1,6 @@
 import type { PersonalDestinationPage, PersonalDestinationQuery } from '../../../platform/tauri/harness/personal-identity.js';
-import { noWorktreeSentence, TASKS_DESTINATION, type ProjectOption, type VoiceDestination } from './destination.js';
-import { matchName, squash } from './voice-match.js';
+import { noWorktreeSentence, type ProjectOption, type VoiceDestination } from './destination.js';
+import { matchName } from './voice-match.js';
 
 type Answer = { output: Record<string, unknown>; destination?: VoiceDestination };
 type Lookup = (query: PersonalDestinationQuery) => Promise<PersonalDestinationPage>;
@@ -12,24 +12,16 @@ export async function spokenDestination(
 ): Promise<Answer> {
   const name = typeof args.name === 'string' ? args.name.trim() : '';
   const kind = args.kind;
-  if (kind !== undefined && kind !== 'bot' && kind !== 'project' && kind !== 'new_bot') return error('Choose a bot or a project.');
-  const personalAlias = kind === undefined && ['tasks', 'task', 'personal', 'newbot'].includes(squash(name));
-  if (kind === 'new_bot') {
-    return { destination: TASKS_DESTINATION, output: { ok: true, workGoesTo: 'New bot' } };
-  }
+  if (kind !== undefined && kind !== 'bot' && kind !== 'project') return error('Choose a bot or a project.');
   if (!name || [...name].length > 80 || /\p{Cc}/u.test(name)) return error('Which bot or project? Say its name.');
   const projectMatch = kind === 'bot' ? { kind: 'none' as const } : matchName(name, projects, project => project.repositoryName);
   const projectHits = projectMatch.kind === 'one' ? [projectMatch.item] : projectMatch.kind === 'many' ? projectMatch.items : [];
   let page: PersonalDestinationPage = { items: [], nextCursor: null };
   if (kind !== 'project') {
     page = await lookup({ query: name, match: 'exact', limit: 16 });
-    if (!personalAlias && page.items.length === 0 && page.nextCursor === null) page = await lookup({ query: name, match: 'prefix', limit: 16 });
-  }
-  if (personalAlias && page.items.length === 0 && page.nextCursor === null && projectHits.length === 0) {
-    return { destination: TASKS_DESTINATION, output: {ok: true, workGoesTo: 'New bot'} };
+    if (page.items.length === 0 && page.nextCursor === null) page = await lookup({ query: name, match: 'prefix', limit: 16 });
   }
   const choices = [
-    ...(personalAlias ? [{kind:'new_bot', name:'New bot'}] : []),
     ...page.items.map(bot => ({ kind: 'bot', name: bot.title })),
     ...projectHits.map(project => ({ kind: 'project', name: project.repositoryName })),
   ];

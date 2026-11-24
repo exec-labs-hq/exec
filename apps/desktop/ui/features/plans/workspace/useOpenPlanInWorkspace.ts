@@ -19,7 +19,7 @@ export interface OpenPlanInWorkspacePorts {
 }
 
 /**
- * A file the plan modal opens, named the way the board knows it and never as
+ * A file the plan drawer opens, named the way the board knows it and never as
  * a path: a plan file by folder and name, or a review report by file name.
  */
 export type PlanFileTarget =
@@ -46,20 +46,26 @@ export function useOpenPlanInWorkspace({
   setWorkspaceTabs,
   openThreadWorkspace,
   setRouteDirect,
-}: OpenPlanInWorkspacePorts): { openPlanInWorkspace: (target: PlanFileTarget) => Promise<void> } {
-  const openPlanInWorkspace = useCallback(async (target: PlanFileTarget): Promise<void> => {
+}: OpenPlanInWorkspacePorts): {
+  openPlanInWorkspace: (target: PlanFileTarget, isCurrent?: () => boolean) => Promise<void>;
+} {
+  const openPlanInWorkspace = useCallback(async (
+    target: PlanFileTarget,
+    isCurrent?: () => boolean,
+  ): Promise<void> => {
     const { threadId } = target;
     const intent = captureExplicitThreadAction();
+    const active = (): boolean => intent.current() && (isCurrent?.() ?? true);
     const noun = 'reviewFile' in target ? 'review' : 'plan file';
     const entry = await resolveWorkspaceFileLink(threadId, relativePath(target));
     if (entry === null) throw new Error(`That ${noun} is not in this plan's workspace.`);
     const metadata = await getFileMetadata(entry.path);
     if (metadata.mode !== 'editable') throw new Error(`That ${noun} cannot be edited here.`);
     const { content } = await readWorkspaceFile(entry.path);
-    if (!intent.current()) return;
+    if (!active()) return;
     try { await intent.recordThreadUse(threadId); }
-    catch (error) { if (intent.current()) throw error; return; }
-    if (!intent.current()) return;
+    catch (error) { if (active()) throw error; return; }
+    if (!active()) return;
     if (activeThreadIdRef.current === threadId) setRouteDirect('live');
     else openThreadWorkspace(threadId);
     setWorkspaceTabs((current) => openMarkdownTab(current, {

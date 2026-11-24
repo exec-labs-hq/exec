@@ -14,8 +14,9 @@ test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deleti
     await composerInput.fill(prompt);
 
     const sendBtn = page.getByRole('button', { name: 'Send task' });
-    await expect(sendBtn).toBeDisabled();
-    await page.getByRole('button', { name: 'Prompt destination: Choose destination', exact: true }).click();
+    // A draft is never homeless: Home sends to the latest bot until another place is chosen.
+    await expect(sendBtn).toBeEnabled();
+    await page.getByRole('button', { name: 'Prompt destination: Investigate flaky CI timeout', exact: true }).click();
     await page.getByRole('dialog', { name: 'Choose prompt destination' })
       .getByRole('button', { name: 'Create bot', exact: true }).click();
 

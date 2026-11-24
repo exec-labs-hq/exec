@@ -11,7 +11,7 @@ import { notifyPersonalIdentityChange } from '../../../tasks/personal-identity-p
 const native = vi.hoisted(() => ({
   sync: vi.fn(async (_state: CompanionState | null) => undefined),
   choose: null as ((pick: CompanionPick) => void) | null,
-  picked: vi.fn(), floating: true, canonicalChange: false,
+  picked: vi.fn(), canonicalChange: false,
 }));
 const agents: AvailableHarness[] = ['codex', 'copilot'].map(harnessId => ({
   harnessId, displayName: harnessId === 'codex' ? 'Codex' : 'Copilot', tier: 'A', detected: true,
@@ -39,28 +39,23 @@ vi.mock('../../../../platform/tauri/companion.js', () => ({
   companionSync: native.sync, onCompanionAction: async () => () => undefined,
   onCompanionChoose: async (fn: (pick: CompanionPick) => void) => { native.choose = fn; return () => undefined; },
 }));
-vi.mock('../../runtime/useVoiceDockMode.js', () => ({ useVoiceDockMode: () => ({
-  docked: !native.floating, portalTarget: document.getElementById('bot-engine-dock'), handleOpenConsole: vi.fn(),
-}) }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
   vi.clearAllMocks(); native.choose = null;
   native.canonicalChange = false; canonicalBot = bot;
-  host = document.createElement('div'); host.id = 'bot-engine-dock'; document.body.append(host); root = createRoot(host);
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-async function mount(mode: 'floating' | 'expanded' | 'collapsed') {
-  native.floating = mode === 'floating';
+async function mount() {
   function Probe() {
     const [pick, setPick] = useState<AgentChoice | null>(null);
-    const [expanded, setExpanded] = useState(mode !== 'collapsed');
     return <VoiceCallPillContainer accountId="account" sessionState="listening" muted={false}
       destination={{ kind: 'tasks', conversationId: bot.conversationId }} projects={[]} open={null} openChatAgent={null}
-      agentPick={pick} tasksAgent={{ openTask: null, home: null }} lesson={null} sidebarOpen={expanded}
-      onExpandSidebar={() => setExpanded(true)} onChooseDestination={vi.fn()}
+      agentPick={pick} tasksAgent={{ openTask: null, home: null }} lesson={null}
+      onChooseDestination={vi.fn()}
       onChooseAgent={next => {
         native.picked(next);
         if (!native.canonicalChange) { setPick(next); return; }
@@ -70,35 +65,23 @@ async function mount(mode: 'floating' | 'expanded' | 'collapsed') {
       onOpenConsole={vi.fn()} onStopLesson={vi.fn()} onMuteChange={vi.fn()} onEnd={vi.fn()} />;
   }
   await act(async () => root.render(<AppTheme><Probe /></AppTheme>));
-  if (mode === 'collapsed') await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Expand sidebar"]')?.click());
 }
 
-test.each(['floating', 'expanded', 'collapsed'] as const)('%s bot controls offer real agent/model changes and display the selected engine', async mode => {
-  await mount(mode);
-  if (mode === 'floating') {
-    const offer = native.sync.mock.lastCall?.[0];
-    expect(offer?.agents?.map(item => item.id)).toEqual(['codex', 'copilot']);
-    expect(offer?.models?.map(item => item.name)).toEqual(['Default model', 'codex Default', 'codex Fast']);
-    await act(async () => native.choose?.({ kind: 'model', id: 'codex-fast' }));
-    expect(native.picked).toHaveBeenLastCalledWith({ harnessId: 'codex', modelId: 'codex-fast' });
-    expect(native.sync.mock.lastCall?.[0]?.model).toBe('codex-fast');
-    await act(async () => native.choose?.({ kind: 'agent', id: 'copilot' }));
-    expect(native.sync.mock.lastCall?.[0]?.agent?.harnessId).toBe('copilot');
-  } else {
-    const model = host.querySelector<HTMLButtonElement>('[data-testid="model-picker"]');
-    expect(model).not.toBeNull();
-    await act(async () => model?.click());
-    const option = [...document.querySelectorAll<HTMLButtonElement>('[role=option]')].find(item => item.textContent?.includes('codex Fast'));
-    expect(option).toBeTruthy();
-    await act(async () => option?.click());
-    expect(native.picked).toHaveBeenLastCalledWith({ harnessId: 'codex', modelId: 'codex-fast' });
-    expect(host.querySelector('[data-testid="model-picker"]')?.getAttribute('aria-label')).toContain('codex Fast');
-  }
+test('bot controls offer real agent and model changes and display the selected engine', async () => {
+  await mount();
+  const offer = native.sync.mock.lastCall?.[0];
+  expect(offer?.agents?.map(item => item.id)).toEqual(['codex', 'copilot']);
+  expect(offer?.models?.map(item => item.name)).toEqual(['Default model', 'codex Default', 'codex Fast']);
+  await act(async () => native.choose?.({ kind: 'model', id: 'codex-fast' }));
+  expect(native.picked).toHaveBeenLastCalledWith({ harnessId: 'codex', modelId: 'codex-fast' });
+  expect(native.sync.mock.lastCall?.[0]?.model).toBe('codex-fast');
+  await act(async () => native.choose?.({ kind: 'agent', id: 'copilot' }));
+  expect(native.sync.mock.lastCall?.[0]?.agent?.harnessId).toBe('copilot');
 });
 
 test('a confirmed native change refreshes the same bot without a speculative agent pick', async () => {
   native.canonicalChange = true;
-  await mount('floating');
+  await mount();
   await act(async () => native.choose?.({ kind: 'model', id: 'codex-fast' }));
   expect(native.sync.mock.lastCall?.[0]).toMatchObject({ selected: 'personal:bot-a', destination: 'Research partner',
     model: 'codex-fast', agent: { harnessId: 'codex', modelId: 'codex-fast' } });

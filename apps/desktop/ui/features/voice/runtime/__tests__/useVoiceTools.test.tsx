@@ -14,6 +14,7 @@ const native = vi.hoisted(() => ({
   handlers: new Map<string, (payload: never) => void>(),
   stops: [] as Array<() => void>,
   harnesses: [] as Array<{ harnessId: string; displayName: string; capabilities?: { modelSelection: string }; models: unknown[] }>,
+  managed: [] as Array<{ id: string; displayName: string }>,
   personalPage: vi.fn(async () => ({ items: [] as unknown[], nextCursor: null as string | null })),
   personalGet: vi.fn(async () => ({ ok: false as const, code: 'unavailable' as const })),
 }));
@@ -38,8 +39,9 @@ vi.mock('../../../agents/public.js', () => ({
 }));
 
 vi.mock('../../../terminal/public.js', () => ({
-  useTerminalAgentCatalog: () => ({ items: [{ id: 'terminal:curated:antigravity', displayName: 'AGY' }] }),
+  useTerminalAgentCatalog: () => ({ items: [{ id: 'terminal:curated:antigravity', displayName: 'AGY' }], managed: native.managed }),
   launchableTerminalAgents: (items: unknown[]) => items,
+  launchableSelectorTerminals: ({ items, managed }: { items: unknown[]; managed: unknown[] }) => [...managed, ...items],
 }));
 
 const screens = {
@@ -69,7 +71,7 @@ function Probe(): null {
   return null;
 }
 let root: ReturnType<typeof createRoot>;
-beforeEach(() => { vi.clearAllMocks(); native.handlers.clear(); native.harnesses = []; native.personalPage.mockResolvedValue({ items: [], nextCursor: null }); native.personalGet.mockResolvedValue({ ok: false, code: 'unavailable' }); root = createRoot(document.createElement('div')); });
+beforeEach(() => { vi.clearAllMocks(); native.handlers.clear(); native.harnesses = []; native.managed = []; native.personalPage.mockResolvedValue({ items: [], nextCursor: null }); native.personalGet.mockResolvedValue({ ok: false, code: 'unavailable' }); root = createRoot(document.createElement('div')); });
 afterEach(async () => { await act(async () => { root.unmount(); }); });
 const mount = async (): Promise<void> => {
   await act(async () => { root.render(<Probe />); });
@@ -79,6 +81,7 @@ const mount = async (): Promise<void> => {
 test('spoken options and selection include native terminal agents with a distinct terminal identity', async () => {
   const { voiceToolResult } = await import('../../../../platform/tauri/voice.js');
   const chooseAgent = vi.fn();
+  native.managed = [{ id: 'terminal:managed:codex', displayName: 'Codex' }];
   function TerminalProbe() {
     useVoiceTools({ ...options(), destination: { kind: 'project', repositoryId: 'r', repositoryName: 'Exec' }, chooseAgent });
     return null;
@@ -87,10 +90,13 @@ test('spoken options and selection include native terminal agents with a distinc
   await settle();
   emit('voice:tool_call', { callId: 'list', name: 'list_options', arguments: '{}' });
   await settle();
-  expect(voiceToolResult).toHaveBeenCalledWith('list', expect.objectContaining({ agents: [{ name: 'AGY (Terminal)', models: [] }] }));
+  expect(voiceToolResult).toHaveBeenCalledWith('list', expect.objectContaining({ agents: [{ name: 'Codex (Terminal)', models: [] }, { name: 'AGY (Terminal)', models: [] }] }));
   emit('voice:tool_call', { callId: 'pick', name: 'choose_agent', arguments: '{"agent":"AGY"}' });
   await settle();
   expect(chooseAgent).toHaveBeenCalledWith({ kind: 'terminal', harnessId: 'terminal:curated:antigravity', modelId: null }, 'r');
+  emit('voice:tool_call', { callId: 'pick-twin', name: 'choose_agent', arguments: '{"agent":"Terminal Codex"}' });
+  await settle();
+  expect(chooseAgent).toHaveBeenCalledWith({ kind: 'terminal', harnessId: 'terminal:managed:codex', modelId: null }, 'r');
 });
 
 test('open shows a named screen and answers with what it shows', async () => {
@@ -172,6 +178,7 @@ test('list_options loads the active bot catalog on demand and reports working ag
     expect(voiceToolResult).toHaveBeenCalledWith('list-bot', expect.objectContaining({
       workGoesTo: 'Research',
       bots: ['Research'],
+      agents: [{ name: 'Codex', models: ['gpt-5'] }],
       working: expect.objectContaining({ agent: 'Codex', model: 'gpt-5', effort: 'Medium', efforts: ['Low', 'Medium', 'High'] }),
     }));
   } finally {
@@ -215,6 +222,6 @@ test('choose_agent on a personal bot resolves its native identity when effective
   await settle();
   expect(pickAgent).not.toHaveBeenCalled();
   expect(voiceToolResult).toHaveBeenCalledWith('bot-terminal', expect.objectContaining({
-    ok: false, error: expect.stringMatching(/terminal agent/i),
+    ok: false, error: expect.stringMatching(/terminal agent/i), agents: ['Codex'],
   }));
 });

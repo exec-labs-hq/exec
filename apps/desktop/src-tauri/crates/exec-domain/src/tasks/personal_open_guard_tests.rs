@@ -96,7 +96,7 @@ fn a_legacy_shared_task_scope_is_never_a_personal_scope() {
     };
     f.tree
         .store
-        .ensure_task_scope("user-1", &candidate)
+        .insert_plain_task_thread("user-1", &candidate)
         .unwrap();
     assert_eq!(list(&f, "user-1", &candidate.id).unwrap_err(), "not_found");
 }

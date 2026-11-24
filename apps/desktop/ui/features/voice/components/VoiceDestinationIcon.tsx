@@ -4,9 +4,8 @@ import { BotAvatar } from '../../../components/BotAvatar.js';
 import { FolderGlyph } from '../../../components/icons/index.js';
 import type { CompanionDestination } from '../../../platform/tauri/companion.js';
 
-export function destinationKind(choice?: CompanionDestination | null): 'new_bot' | 'bot' | 'project' {
-  return choice?.kind ?? (choice?.id.startsWith('personal:') ? 'bot'
-    : choice?.id.startsWith('project:') ? 'project' : 'new_bot');
+export function destinationKind(choice?: CompanionDestination | null): 'bot' | 'project' {
+  return choice?.kind ?? (choice?.id.startsWith('project:') ? 'project' : 'bot');
 }
 
 /** A destination's mark stays independent of the voice status and coding agent. */

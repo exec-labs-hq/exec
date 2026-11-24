@@ -178,7 +178,9 @@ impl TerminalAgentService {
                     return Err(agent_error(REASON_DEFINITION_UNAVAILABLE));
                 }
             }
-            AgentId::Chat(_) => return Err(agent_error(REASON_INVALID)),
+            AgentId::Chat(_) | AgentId::ManagedTerminal(_) => {
+                return Err(agent_error(REASON_INVALID))
+            }
         }
         self.bump_revision();
         Ok(())

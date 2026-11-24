@@ -31,12 +31,15 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
   const [editing, setEditing] = useState<{ accountId: string; conversationId: string } | null>(null);
   useEffect(() => { setEditing(null); }, [props.accountId]);
   const editBot = props.onEditBot ?? (props.accountId ? (conversationId: string) => setEditing({ accountId: props.accountId!, conversationId }) : undefined);
-  const activePersonal = bots.some(bot => bot.conversationId === props.activeTaskConversationId);
-  const activePanel = props.activeTaskConversationId ? activePersonal ? null : 'tasks' : props.activeThreadId ? 'projects' : null;
+  const { onExpand } = props;
+  const onLiveSurface = props.activePage === '' || props.activePage === 'live';
+  const activeEarlier = earlier.some(task => task.conversationId === props.activeTaskConversationId);
+  const activeBot = onLiveSurface && props.activeTaskConversationId !== null && !activeEarlier;
+  const activePanel = props.activeTaskConversationId ? activeEarlier ? 'tasks' : null : props.activeThreadId ? 'projects' : null;
   return (
     <aside className="sidebar relative min-w-0 overflow-hidden bg-sidebar">
       <div
-        className={`flex h-full min-h-0 flex-col gap-2 border-r border-border pb-2.5 pt-2 ${collapsed ? 'px-2' : 'px-3'}`}
+        className={`flex h-full min-h-0 flex-col gap-2 pb-2.5 pt-2 ${collapsed ? 'px-2' : 'px-3'}`}
         style={{ width: collapsed ? 'var(--col-side-collapsed)' : `var(--sidebar-width, ${props.width}px)` }}
       >
         <ExecCommandPalette
@@ -59,13 +62,14 @@ export function SidebarHost(props: SidebarProps): React.JSX.Element {
         />
         {collapsed ? (
           <>
-            {props.onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={props.onExpand} setPanels={controller.setPanels} showEarlierTasks={earlier.length > 0} />}
+            {onExpand && <SidebarCollapsedPanelActions active={activePanel} onExpand={onExpand} setPanels={controller.setPanels} showEarlierTasks={earlier.length > 0} />}
             <SidebarCollapsedBotsRail
               bots={bots}
-              activeId={props.activeTaskConversationId}
-              hasMore={props.taskState.nextCursor !== null}
-              onOpen={props.onOpenTask}
-              onLoadMore={props.onLoadMoreTasks}
+              active={activeBot}
+              onExpand={onExpand && (() => {
+                controller.setPanels({ repositoriesCollapsed: true, tasksCollapsed: false });
+                onExpand();
+              })}
               onNewBot={() => createBot ? createBot('sidebar') : props.onNavigate('new')}
             />
             <div className="-mx-2 mt-auto flex shrink-0 flex-col items-center gap-2">

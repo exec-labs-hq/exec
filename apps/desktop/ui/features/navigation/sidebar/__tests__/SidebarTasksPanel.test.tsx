@@ -29,7 +29,7 @@ test('the empty Bots panel opens bot setup and retires its empty action after a 
       onLoadMoreTasks={vi.fn()}
       panels={{ repositoriesCollapsed: false, tasksCollapsed: false }}
       setPanels={vi.fn()}
-      taskState={{ scopeId: null, tasks, nextCursor: null }}
+      taskState={{ tasks, nextCursor: null }}
     />,
   ));
 

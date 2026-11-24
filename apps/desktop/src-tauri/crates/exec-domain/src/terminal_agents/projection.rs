@@ -62,4 +62,7 @@ pub struct AgentCatalogItem {
 pub struct TerminalAgentCatalog {
     pub revision: u64,
     pub items: Vec<AgentCatalogItem>,
+    /// The terminal view of each Managed chat agent, kept apart from `items` so
+    /// Settings, roles and orchestration never see an agent twice.
+    pub managed_terminals: Vec<AgentCatalogItem>,
 }

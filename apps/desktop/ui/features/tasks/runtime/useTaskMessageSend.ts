@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { sendHarnessText } from '../../../platform/tauri/harness/sessions.js';
 import { isServiceError } from '../../../platform/tauri/client.js';
-import { taskMessageFingerprint, taskSendAttempt, type TaskSendAttempt } from '../model/task-send-attempt.js';
+import { taskSendAttempt, type TaskSendAttempt } from '../model/task-send-attempt.js';
 import type { TaskSessionPorts, TaskSessionReady, TaskSessionTicket } from './task-session-ports.js';
 import { sendTaskVoiceMessage } from './send-task-voice-message.js';
 
@@ -12,7 +12,7 @@ export function useTaskMessageSend(
   ports: TaskSessionPorts,
   ticketFor: (ready: TaskSessionReady) => TaskSessionTicket,
   activate: (conversationId: string, ticket: TaskSessionTicket, notice?: string) => Promise<void>,
-  accepted: (ready: TaskSessionReady, homeOperation: boolean) => void,
+  accepted: (conversationId: string) => void,
 ) {
   const pending = useRef(new Map<string, TaskSendAttempt>());
   const attempts = pending.current;
@@ -30,17 +30,8 @@ export function useTaskMessageSend(
       }
       return sendTaskVoiceMessage(ticket.voiceReceipt, body, ticket, ports.refreshTasks);
     }
-    const homeKey = JSON.stringify([ports.userId, conversationId, 'home']);
-    const home = attempts.get(homeKey);
-    const homeOperation = !ticket.liveMessage || home?.fingerprint === taskMessageFingerprint(body);
-    const requestKey = homeOperation ? homeKey : JSON.stringify([ports.userId, conversationId, 'live']);
-    let attempt: TaskSendAttempt;
-    try {
-      attempt = taskSendAttempt(body, attempts.get(requestKey), !homeOperation);
-    } catch (error) {
-      ports.setTaskWorkspaceError('This message changed. Check the chat before starting a new request.');
-      throw error;
-    }
+    const requestKey = JSON.stringify([ports.userId, conversationId]);
+    const attempt = taskSendAttempt(body, attempts.get(requestKey));
     attempts.set(requestKey, attempt);
     try {
       const body = attempt.body;
@@ -49,7 +40,7 @@ export function useTaskMessageSend(
       await activate(conversationId, ticket);
       ticket.assertCurrent();
       attempts.delete(requestKey);
-      accepted(ready, homeOperation);
+      accepted(conversationId);
     } catch (error) {
       ticket.assertCurrent();
       if (isServiceError(error) && error.code === 'send_delivery_unconfirmed') {

@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import { Switch } from '@astryxdesign/core/Switch';
 
 import { MicGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
+import { useCoreEvent } from '../../../components/hooks/index.js';
 import { restartExec } from '../../../platform/tauri/app.js';
+import type { WakeStatus } from '../../../platform/tauri/event-contract.js';
 import { useVoiceLauncherPreference } from '../../voice/public.js';
 import {
   SettingsButton,
@@ -14,13 +17,18 @@ import {
 import { VoicePicker } from './components/VoicePicker.js';
 import { VoiceShortcutsGroup } from './components/VoiceShortcutsGroup.js';
 import { VoiceStatusChip } from './components/VoiceStatusChip.js';
+import { WakeWordRow } from './components/WakeWordRow.js';
 import { needsRestart } from './model/preferences.js';
+import { wakeOffered } from './model/wake.js';
 import { useVoiceSettings } from './useVoiceSettings.js';
 
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
 export function VoiceSettingsPage(): React.JSX.Element {
   const { view, error, update, dismissError } = useVoiceSettings();
   const launcher = useVoiceLauncherPreference();
+  const [heardWake, setHeardWake] = useState<{ state: WakeStatus; base: typeof view } | null>(null);
+  useCoreEvent('voice:wake_status', ({ state }) => setHeardWake({ state, base: view }));
+  const wakeStatus = heardWake?.base === view ? heardWake.state : (view?.wakeStatus ?? null);
 
   return (
     <>
@@ -80,6 +88,14 @@ export function VoiceSettingsPage(): React.JSX.Element {
                 />
               )}
             />
+            {wakeOffered(wakeStatus) && (
+              <WakeWordRow
+                wanted={view.preferences.wakeWord}
+                voiceOn={view.preferences.enabled}
+                status={wakeStatus}
+                onChange={(wakeWord) => update({ wakeWord })}
+              />
+            )}
             <SettingsRow
               title="Voice sound"
               description="Used across all bots and projects. Press Play to preview a sound; a new choice applies to the current call right away."

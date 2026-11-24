@@ -37,24 +37,21 @@ interface SessionReady {
 
 export const COULDNT_START = "I couldn't send that to the agent.";
 export const TASKS_LOADING = 'Bots are still loading. Try again in a moment.';
-export const NO_PROJECT_OPEN = 'Open a project first, or ask me to use New bot.';
+export const NO_PROJECT_OPEN = 'Open a project first, or choose a bot.';
 
 type Send<Ready> = (text: string, pasted: readonly { text: string }[], display: string, ready: Ready) => Promise<void>;
 
 export interface TasksPorts<Ready extends SessionReady> {
-  scopeId: string | null;
   /** Legacy caller metadata. Explicit personal targeting never reads the conversation on screen. */
   openTask: { conversationId: string; agent: AgentChoice } | null;
   /** The agent Home would use for a new Task. */
   homeAgent: AgentChoice | null;
-  pick?: AgentChoice | null; // A New bot pick; a selected bot keeps its immutable binding.
-  ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
+  pick?: AgentChoice | null; // A selected bot keeps its immutable binding.
+  ensure: (request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
   submit: Send<Ready>;
   /** Native ownership lookup for an explicitly selected bot, independent of loaded sidebar pages. */
   resolvePersonal?: (conversationId: string) => Promise<{ conversationId: string; scopeId: string; agent: AgentChoice }>;
-  ensurePersonal?: (scopeId: string | null, request: SessionTargetRequest, creationRequestId: string, deliveryId: string) => Promise<Ready>;
-  creationRequestId?: string;
-  pinNewAgent?: (agent: AgentChoice) => AgentChoice;
+  ensurePersonal?: (request: SessionTargetRequest, deliveryId: string) => Promise<Ready>;
   onAdmitted?: (conversationId: string) => void;
 }
 

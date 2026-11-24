@@ -24,12 +24,13 @@ use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
 use super::shutdown::{kill_process_tree, wait_or_kill_child};
-use super::{talk_cues, task_status};
+use super::{talk_cues, task_status, wake};
 
 #[path = "auth_admission.rs"]
 mod auth_admission;
 #[path = "call_end.rs"]
 mod call_end;
+pub(super) use call_end::session_for;
 #[path = "live_events.rs"]
 mod live_events;
 #[path = "process_watch.rs"]
@@ -327,6 +328,11 @@ impl VoiceInputBridge {
         self.shared.write_normal(&host::set_spoken_replies(enabled))
     }
 
+    /// Listen for the wake phrase, or stop. The host listens only while it is also signed in.
+    pub fn set_wake_listening(&self, enabled: bool) -> WriteAcceptance {
+        self.shared.write_normal(&host::set_wake_listening(enabled))
+    }
+
     /// Switch the spoken voice for the conversation that is already bound. Empty means default.
     pub async fn set_voice(&self, voice: String) -> WriteAcceptance {
         self.shared.write_normal(&host::set_voice(voice))
@@ -586,6 +592,10 @@ fn reader_main(
             VoiceInputToHost::RealtimeUsageMessage(message) => {
                 shared.records.record(call_record::usage(&message));
             }
+            VoiceInputToHost::WakeStatusMessage(message) => {
+                wake::on_status(&shared.app, &message.state)
+            }
+            VoiceInputToHost::WakeDetectedMessage(_) => wake::on_detected(&shared.app),
             VoiceInputToHost::UnheardSpeechMessage(_) => talk_cues::unheard(&shared.app),
             VoiceInputToHost::AwaitingReplyMessage(_) => talk_cues::awaiting_reply(),
         }
@@ -594,33 +604,6 @@ fn reader_main(
         shared.writer.mark_unhealthy();
         emit_voice_runtime_failure(&shared.app);
     }
-}
-
-/// What the rest of the app calls each situation the voice host can report. Hands-free keeps the
-/// microphone open whatever the voice is doing, so it decides the mode over the state's own.
-pub(super) fn session_for(
-    state: VoiceInputState,
-    hands_free: bool,
-) -> (SessionState, Option<Mode>) {
-    let (state, mode) = match state {
-        VoiceInputState::Idle => (SessionState::Idle, None),
-        VoiceInputState::Listening => (SessionState::PttCapture, Some(Mode::PushToTalk)),
-        VoiceInputState::Arming => (SessionState::PttArming, Some(Mode::PushToTalk)),
-        VoiceInputState::Locked => (SessionState::HandsfreeLocked, Some(Mode::HandsFree)),
-        VoiceInputState::Speaking => (SessionState::Speaking, None),
-        VoiceInputState::Thinking => (SessionState::Thinking, None),
-        // A call that is up while nobody talks: keeps the call on screen between turns.
-        VoiceInputState::Connected => (SessionState::OnCall, None),
-        VoiceInputState::Error => (SessionState::Error, None),
-    };
-    (
-        state,
-        if hands_free {
-            Some(Mode::HandsFree)
-        } else {
-            mode
-        },
-    )
 }
 
 fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &mut ReaderState) {
@@ -671,6 +654,7 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
 
 fn emit_voice_runtime_failure(app: &AppHandle) {
     call_end::clear_screen_surfaces(app);
+    wake::on_host_gone(app);
     let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
 

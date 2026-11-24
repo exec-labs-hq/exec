@@ -13,7 +13,7 @@ function firstOpenFile(files: readonly PlanFile[]): string | null {
 /**
  * The agent-managed checklist, one collapsible group per file. It mirrors the
  * Markdown and is never a control: items cannot be checked from here. The
- * open icon on a group row opens that file in the plan modal.
+ * open icon on a group row opens that file in the plan drawer.
  */
 export function PlanCardChecklist({
   id,

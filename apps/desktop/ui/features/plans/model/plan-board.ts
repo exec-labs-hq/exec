@@ -78,9 +78,9 @@ export interface PlanBoardColumn {
 export const PLAN_BOARD_COLUMN_WIDTH = 316;
 
 export const PLAN_BOARD_COLUMNS: readonly PlanBoardColumn[] = [
+  { id: 'approved', title: 'To do', empty: 'No plans ready to start.' },
   { id: 'drafting', title: 'Drafting', empty: 'Nothing drafting.' },
   { id: 'planned', title: 'Planned', empty: 'Nothing planned.' },
-  { id: 'approved', title: 'To do', empty: 'No plans ready to start.' },
   { id: 'building', title: 'Building', empty: 'Nothing building.' },
   { id: 'reviewing', title: 'In review', empty: 'No plans awaiting review.' },
   { id: 'done', title: 'Done', empty: 'Nothing done yet.' },

@@ -102,7 +102,7 @@ fn orphan_reconciliation_removes_only_unreferenced_scope_directories() {
         archive_commit: None,
         archived_at: None,
     };
-    store.ensure_task_scope("user-1", &thread).unwrap();
+    store.insert_plain_task_thread("user-1", &thread).unwrap();
     live.commit();
 
     let orphan = service.new_scope(&Uuid::new_v4().to_string()).unwrap();
@@ -146,7 +146,7 @@ fn archive_task_conversation_is_durable_and_owner_scoped() {
         archive_commit: None,
         archived_at: None,
     };
-    store.ensure_task_scope("user-1", &thread).unwrap();
+    store.insert_plain_task_thread("user-1", &thread).unwrap();
     scope.commit();
     store
         .create_conversation_binding(NewConversationBinding {
@@ -166,20 +166,13 @@ fn archive_task_conversation_is_durable_and_owner_scoped() {
     assert!(store
         .archive_task_conversation("user-2", "task-1", 2)
         .is_err());
-    assert_eq!(
-        store
-            .tasks_page("user-1", &thread.id, None, 50)
-            .unwrap()
-            .tasks
-            .len(),
-        1
-    );
+    assert_eq!(store.tasks_page("user-1", None, 50).unwrap().tasks.len(), 1);
 
     store
         .archive_task_conversation("user-1", "task-1", 2)
         .unwrap();
     assert!(store
-        .tasks_page("user-1", &thread.id, None, 50)
+        .tasks_page("user-1", None, 50)
         .unwrap()
         .tasks
         .is_empty());
@@ -254,7 +247,7 @@ async fn domain_archival_closes_the_scoped_session_before_hiding_the_task() {
         archived_at: None,
     };
     store
-        .ensure_task_scope("user-1", &thread)
+        .insert_plain_task_thread("user-1", &thread)
         .expect("task scope");
     store
         .create_conversation_binding(NewConversationBinding {

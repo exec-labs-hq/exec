@@ -13,11 +13,11 @@ function tabIcon(id: string): IconType {
 }
 
 /**
- * The plan modal's section tabs, in one row under the title: Overview, each
+ * The plan drawer's section tabs, in one row under the title: Overview, each
  * plan file, then Reviews with its open-findings count. Arrow keys, Home, and
  * End move between tabs and focus follows.
  */
-export function PlanModalNav({
+export function PlanDrawerNav({
   tabs,
   active,
   onSelect,

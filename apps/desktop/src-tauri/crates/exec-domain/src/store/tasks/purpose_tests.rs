@@ -11,7 +11,7 @@ fn task_pages_identify_personal_chats_without_reinterpreting_legacy_history() {
            VALUES('personal','scope','u','Personal','pi','generated',1,2,'personal'),
                  ('legacy','scope','u','Legacy','pi','generated',1,1,NULL);"
     ).unwrap();
-    let page = serde_json::to_value(store.tasks_page("u", "scope", None, 50).unwrap()).unwrap();
+    let page = serde_json::to_value(store.tasks_page("u", None, 50).unwrap()).unwrap();
     assert_eq!(page["tasks"][0]["purpose"], "personal");
     assert!(page["tasks"][1].get("purpose").is_none());
 }

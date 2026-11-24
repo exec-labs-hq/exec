@@ -79,7 +79,7 @@ function canonicalLanguage(locale: string | undefined): string | undefined {
     const [canonical] = Intl.getCanonicalLocales(locale);
     if (canonical === undefined) return undefined;
     const base = canonical.split('-', 1)[0]?.toLowerCase();
-    return base !== undefined && base !== '' ? base : undefined;
+    return base !== undefined && base !== '' && base !== 'und' ? base : undefined;
   } catch {
     // `RangeError` for a structurally invalid tag. Not a language.
     return undefined;

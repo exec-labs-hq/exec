@@ -15,7 +15,6 @@ export const loadTasks = (
 ): Promise<TaskPage> =>
   isBrowserPreview
     ? Promise.resolve({
-        scopeId: 'browser-task-scope',
         tasks: [],
         nextCursor: null,
       })
@@ -36,7 +35,6 @@ export const loadArchivedTasks = (
 ): Promise<TaskPage> =>
   isBrowserPreview
     ? Promise.resolve({
-        scopeId: 'browser-task-scope',
         tasks: [],
         nextCursor: null,
       })

@@ -149,6 +149,7 @@ impl TerminalAgentService {
         Ok(TerminalAgentCatalog {
             revision: self.revision(),
             items,
+            managed_terminals: self.managed_terminal_items(&overrides, platform),
         })
     }
 }

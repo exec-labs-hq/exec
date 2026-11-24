@@ -35,7 +35,7 @@ export function WorkspaceRailShell({ width, onResizeWidth, header, children }: W
         onPointerDown={startWidthDrag}
         className="absolute left-0 top-0 z-20 h-full w-1.5 cursor-col-resize after:absolute after:content-[''] after:inset-y-0 after:left-1/2 after:w-[3px] after:-translate-x-1/2 after:bg-transparent after:transition-colors hover:after:bg-primary/40"
       />
-      <div className="flex h-full min-h-0 flex-col border-l border-border" style={{ width: `var(--right-width, ${width}px)` }}>
+      <div className="flex h-full min-h-0 flex-col" style={{ width: `var(--right-width, ${width}px)` }}>
         {header}
         {children}
       </div>

@@ -66,7 +66,6 @@ export function ConsoleComposerRegion({ ports }: { ports: ConsoleCompositionPort
       hasTaskConversation={Boolean(root.taskRuntimeState.activeTaskConversationId)}
       hasActiveThread={workspace.activeThread !== null}
       task={{
-        scopeId: conversation.activeTask?.scopeId ?? conversation.activeTaskSnapshot?.binding.threadId ?? root.taskRuntimeState.taskState.scopeId,
         runtime: {
           ...composer.taskComposerRuntime,
           voice,

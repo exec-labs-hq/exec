@@ -19,7 +19,6 @@ test('with things to choose, the destination, agent and model are buttons and no
 
 test('pressing one asks which side has room, then makes room for exactly the menu, and only then shows it', async () => {
   native.initial = { ...rich, destination: 'Research', selected: 'personal:research', choices: [
-    { id: 'tasks', name: 'New bot', kind: 'new_bot' },
     { id: 'personal:research', name: 'Research', kind: 'bot', appearance: 'blue' },
     { id: 'project:1', name: 'vox', kind: 'project' },
     { id: 'project:2', name: 'api', kind: 'project' },
@@ -54,7 +53,7 @@ test('the pill is laid out for the side before the window grows, so it does not 
   native.menu.mockImplementation(async () => { layout = ui.host.firstElementChild?.className ?? ''; return 'above'; });
   await mount();
   const root1 = (): string => ui.host.firstElementChild?.className ?? '';
-  expect(root1()).toContain('justify-center');
+  expect(root1()).toContain('justify-start');
   await press('destination-picker');
   expect(layout).toContain('justify-end');
   expect(menu()?.getAttribute('data-side')).toBe('above');
@@ -105,7 +104,7 @@ test('each menu hangs from its own side: places from the left, the agent and mod
   expect(menu()?.className).toContain('right-0');
 });
 
-test('the agent menu is the prompt box\'s own list: Chat and Terminal sections, the current one marked, no settings footer', async () => {
+test('the agent menu is the prompt box\'s own list: Chat and Terminal modes, the current one marked, no settings footer', async () => {
   native.initial = {
     ...rich,
     agents: [
@@ -116,10 +115,13 @@ test('the agent menu is the prompt box\'s own list: Chat and Terminal sections, 
   };
   await mount();
   await press('agent-picker');
-  expect(rows()).toEqual(['CodexSelected', 'Pi', 'Antigravity']);
-  expect(ui.host.textContent).toContain('Chat');
-  expect(ui.host.textContent).toContain('Terminal');
+  const mode = (name: string): Element | undefined =>
+    [...ui.host.querySelectorAll('[role=radio]')].find((radio) => radio.textContent === name);
+  expect(rows()).toEqual(['CodexSelected', 'Pi']);
+  expect(mode('Chat')?.getAttribute('aria-checked')).toBe('true');
   expect(ui.host.textContent).not.toContain('Manage agents');
+  await click(mode('Terminal'));
+  expect(rows()).toEqual(['Antigravity']);
   await click([...ui.host.querySelectorAll('[role=option]')].find((row) => row.textContent === 'Antigravity'));
   expect(native.choose).toHaveBeenCalledWith('agent', 'terminal:curated:antigravity');
 });
@@ -199,6 +201,16 @@ test('a menu that changes size while open is resized in place, not closed and re
   await notifyResize();
   expect(native.calls).toEqual([`side ${200 + MENU_ROOM_PAD}`, `menu ${200 + MENU_ROOM_PAD}`]);
   expect(shown()).toBe(true);
+});
+
+test('the floating picker offers bot creation before any destinations exist', async () => {
+  native.initial = { ...live, choices: [], selected: undefined, destination: 'Choose a bot' };
+  await mount();
+  expect(ui.host.querySelector('[data-testid=destination-picker]')).not.toBeNull();
+  await press('destination-picker');
+  expect(rows()).toEqual([]);
+  await click([...ui.host.querySelectorAll('button')].find(button => button.textContent === 'Create bot'));
+  expect(native.act).toHaveBeenCalledWith('open_bots');
 });
 
 test('a single destination still offers bot creation without unnecessary agent or model pickers', async () => {

@@ -16,7 +16,7 @@ import type { PromptTerminalTabOption } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
 import type { DocumentPromptTarget } from '../model/document-target.js';
-import type { ComposerSwarmChoice } from '../model/composer-ports.js';
+import type { ComposerSwarmChoice, ComposerWorkspaceDraft } from '../model/composer-ports.js';
 
 interface UseComposerSubmissionOptions {
   attachments: readonly PromptAttachment[];
@@ -43,6 +43,7 @@ interface UseComposerSubmissionOptions {
     displayText: string,
     swarm?: ComposerSwarmChoice,
   ) => void | boolean | Promise<void | boolean>;
+  onCaptureBot?: (draft: ComposerWorkspaceDraft) => Promise<boolean>;
   onContextConsumed?: () => void;
   onInvokeCommand: (conversationId: string, commandId: string, commandSlash: string, argumentText: string | null) => Promise<void>;
   onSubmitText: (text: string, pastedText: readonly PromptPastedTextAttachment[], displayText: string, ready: SessionReadyResult, effort: string | null) => Promise<void>;
@@ -53,6 +54,7 @@ interface UseComposerSubmissionOptions {
   onSubmitToTerminalAgent?: (agent: TerminalPromptAgent, text: string) => Promise<void>;
   onSubmitToTerminalTab?: (terminal: PromptTerminalTabOption, text: string) => Promise<void>;
   selectedEffort: string | null;
+  sendError?: ComposerSendError | null;
   setHomeNotice: Dispatch<SetStateAction<'free-flow' | 'terminal-repository-required' | null>>;
   setSendError: Dispatch<SetStateAction<ComposerSendError | null>>;
   setSubmitting: Dispatch<SetStateAction<boolean>>;
@@ -83,6 +85,7 @@ export function useComposerSubmission({
   isSubmitDisabled,
   isUnavailable,
   onCapture,
+  onCaptureBot,
   onContextConsumed,
   onInvokeCommand,
   onSubmitText,
@@ -92,6 +95,7 @@ export function useComposerSubmission({
   onSubmitToTerminalAgent,
   onSubmitToTerminalTab,
   selectedEffort,
+  sendError,
   setHomeNotice,
   setSendError,
   setSubmitting,
@@ -102,11 +106,14 @@ export function useComposerSubmission({
   text,
 }: UseComposerSubmissionOptions) {
   const scopedTarget = documentTarget;
-  const sendComposer = async (draft: string): Promise<void> => {
+  const sendComposer = async (draft: string, transferredAttachments?: readonly PromptAttachment[]): Promise<void> => {
+    const omitContext = transferredAttachments !== undefined || (sendError?.omitContext === true && sendError.text === draft);
+    const context = omitContext ? [] : contextItems;
+    const consumeContext = omitContext ? undefined : onContextConsumed;
     const typed = draft.trim();
-    const withCtx = withContext(contextItems, typed);
+    const withCtx = withContext(context, onCaptureBot ? draft : typed);
     // A chip's pasted body travels like a pasted draft attachment, ahead of the person's own.
-    const attachments = [...contextPastedText(contextItems), ...draftAttachments];
+    const attachments = [...contextPastedText(context), ...(transferredAttachments ?? draftAttachments)];
     const pathAttachmentText = formatPathAttachmentsForSubmit(attachments, withCtx);
     const pastedText = pastedTextAttachments(attachments);
     const displayText = formatAttachmentDisplayForSubmit(attachments, withCtx);
@@ -115,8 +122,8 @@ export function useComposerSubmission({
       setSendError({ message: `Attach up to ${MAX_ATTACHMENTS} files. Remove one and try again.`, text: draft });
       return;
     }
-    if (!terminalAgent && !harnessId) return;
-    if (terminalRequiresRepository) {
+    if (!onCaptureBot && !terminalAgent && !harnessId) return;
+    if (!onCaptureBot && terminalRequiresRepository) {
       setHomeNotice('terminal-repository-required');
       return;
     }
@@ -132,10 +139,17 @@ export function useComposerSubmission({
           ...(modelLabel ? { modelLabel } : {}),
         });
         clearDraft();
-        onContextConsumed?.();
+        consumeContext?.();
         return;
       }
       if (hasPendingSwitch) clearPendingSwitch();
+      if (onCaptureBot) {
+        if (await onCaptureBot({ text: withCtx, attachments })) {
+          clearDraft();
+          consumeContext?.();
+        }
+        return;
+      }
       if (captureMode) {
         const accepted = await onCapture?.(
           terminalAgent ? formatAttachmentsForSubmit(attachments, withCtx) : pathAttachmentText,
@@ -146,21 +160,21 @@ export function useComposerSubmission({
         );
         if (accepted === false) return;
         clearDraft();
-        onContextConsumed?.();
+        consumeContext?.();
         return;
       }
       if (terminalAgent) {
         if (!onSubmitToTerminalAgent) return;
         await onSubmitToTerminalAgent(terminalAgent, formatAttachmentsForSubmit(attachments, withCtx));
         clearDraft();
-        onContextConsumed?.();
+        consumeContext?.();
         return;
       }
       if (terminalDestination) {
         if (!onSubmitToTerminalTab) return;
         await onSubmitToTerminalTab(terminalDestination, formatAttachmentsForSubmit(attachments, withCtx));
         clearDraft();
-        onContextConsumed?.();
+        consumeContext?.();
         return;
       }
       if (attachments.length === 0 && typed.startsWith('/') && !isPassThroughMode && commands.length > 0) {
@@ -183,7 +197,7 @@ export function useComposerSubmission({
       await onSubmitText(pathAttachmentText, pastedText, displayText, ready, selectedEffort);
       acceptSwarm?.(ready.binding.sessionId);
       clearDraft();
-      onContextConsumed?.();
+      consumeContext?.();
     } catch (reason) {
       const code = typeof reason === 'object' && reason !== null && 'code' in reason && typeof reason.code === 'string'
         ? reason.code
@@ -206,7 +220,7 @@ export function useComposerSubmission({
                     : code === 'not_installed'
                       ? `Install ${who}, then try again.`
                       : errorMessage(reason, SEND_FAILURE_FALLBACK);
-      setSendError({ message, text: draft });
+      setSendError({ message, text: draft, ...(omitContext ? { omitContext } : {}) });
     } finally {
       setSubmitting(false);
     }

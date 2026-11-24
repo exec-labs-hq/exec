@@ -276,12 +276,8 @@ fn emit_service_health(app: &AppHandle, health: ServiceHealth) {
     }
 }
 
-/// Start the internal runtime with a bounded retry cycle.
-///
-/// Runtime startup is not a user workflow. The first failures are logged and
-/// recovered silently. Only an exhausted cycle becomes an end-user Exec
-/// recovery state, which prevents transient boot/restart races from becoming
-/// alarming, technical UI.
+/// Start the internal runtime with a bounded retry cycle; only an exhausted
+/// cycle surfaces an end-user recovery state.
 fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
     tauri::async_runtime::spawn(async move {
         for attempt in 1..=VOICE_INPUT_START_ATTEMPTS {
@@ -294,6 +290,7 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
                     );
                     let bridge = Arc::new(bridge);
                     slot.fill(bridge.clone());
+                    voice_input::wake::sync_on_host_ready(&app).await;
                     slot.boot_finished();
                     tray::refresh(&app);
                     emit_service_health(

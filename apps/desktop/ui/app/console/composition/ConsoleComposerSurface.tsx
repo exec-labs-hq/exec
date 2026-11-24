@@ -15,7 +15,6 @@ export interface ConsoleComposerSurfaceProps {
   hasTaskConversation: boolean;
   hasActiveThread: boolean;
   task: {
-    scopeId: string | null;
     runtime: TaskComposerRuntimeProps;
   };
   conversation: HarnessComposerProps;
@@ -54,7 +53,6 @@ export function ConsoleComposerSurface({
           <ComposerOperationStrip status={conversation.operationStatus ?? null} />
           <TaskComposer
             {...task.runtime}
-            scopeId={task.scopeId}
             layout="docked"
             reuseActiveConversation={hasTaskConversation}
             focusRequest={conversation.focusRequest}

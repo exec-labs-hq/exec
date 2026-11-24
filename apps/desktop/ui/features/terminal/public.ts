@@ -23,13 +23,14 @@ export {
   keepTerminalOnRelease,
   type TerminalHandoff,
 } from './runtime/terminalHandoff.js';
-export { sendTerminalContinuation, sendTerminalPrompt } from './runtime/terminalPromptDelivery.js';
+export { confirmTerminalLaunch, sendTerminalContinuation, sendTerminalPrompt } from './runtime/terminalPromptDelivery.js';
 export type { TerminalPaneProps } from './components/TerminalPane.js';
 export { TerminalView } from './components/TerminalView.js';
 export type { TerminalViewProps } from './components/TerminalView.js';
 export type { TerminalArtifact, TerminalArtifactsPort } from './model/artifacts.js';
 export { restartTerminalSession, useTerminalSessionState } from './runtime/useTerminalSessionState.js';
 export {
+  launchableSelectorTerminals,
   launchableTerminalAgents,
   revalidateTerminalAgents,
   useTerminalAgentCatalog,
@@ -39,7 +40,9 @@ export { TERMINAL_AGENT_ERROR_PREFIX } from './runtime/session-owner/public.js';
 export {
   MAX_LAUNCH_PROMPT_LENGTH,
   TERMINAL_SUBMIT_KEY,
+  canLaunchTerminalPrompt,
   findTerminalAgentTab,
+  isManagedTerminalId,
   launchPromptDeliverable,
   terminalPromptKeystrokes,
   terminalPromptSlotId,

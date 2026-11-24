@@ -30,7 +30,7 @@ test('changing an engine retains the bot ID and history, invalidates readiness a
     const updated = update({ bot: snapshot }).bot!;
     expect(updated.binding).toMatchObject({ id: 'bot', harnessId: 'copilot', selectedModelId: 'selected-model', title: 'Research' });
     expect(updated.items).toBe(snapshot.items); expect(updated.turns).toBe(snapshot.turns);
-    const ready = await f.session.ensureVoiceTaskSession('bot', { conversationId: 'bot', ...selection }, 'same-bot', 'next-message');
+    const ready = await f.session.ensureVoiceTaskSession({ conversationId: 'bot', ...selection }, 'next-message');
     expect(ready.binding).toMatchObject({ sessionId: 'bot', ...selection });
     expect(calls.create).not.toHaveBeenCalled();
     expect(f.options.setActiveTaskConversationId).not.toHaveBeenCalled();
@@ -81,8 +81,8 @@ test('new typed and spoken preparation wait until the engine choice has settled'
     calls.update.mockReturnValue(waiting.promise);
     const change = f.session.changeTaskEngine('bot', selection);
     const request = { conversationId: 'bot', harnessId: 'pi', modelId: null };
-    await expect(f.session.ensureVoiceTaskSession('bot', request, 'same-bot', 'message')).rejects.toThrow('agent is changing');
-    await expect(f.session.ensureTaskHarnessSession('bot', request, true)).rejects.toThrow('agent is changing');
+    await expect(f.session.ensureVoiceTaskSession(request, 'message')).rejects.toThrow('agent is changing');
+    await expect(f.session.ensureTaskHarnessSession(request, true)).rejects.toThrow('agent is changing');
     expect(calls.resume).not.toHaveBeenCalled(); expect(calls.create).not.toHaveBeenCalled();
     await act(async () => waiting.resolve(result)); await change;
   } finally { await f.unmount(); }
@@ -92,7 +92,7 @@ test('a delayed old resume cannot poison readiness after the engine update', asy
   const f = await mountSession(); const old = deferred<ReturnType<typeof makeReady>>();
   try {
     calls.resume.mockReturnValueOnce(old.promise);
-    const preparing = f.session.ensureVoiceTaskSession('bot', { conversationId: 'bot', harnessId: 'pi', modelId: null }, 'same-bot', 'old-message').catch(error => error);
+    const preparing = f.session.ensureVoiceTaskSession({ conversationId: 'bot', harnessId: 'pi', modelId: null }, 'old-message').catch(error => error);
     await f.session.changeTaskEngine('bot', selection);
     await act(async () => old.resolve(makeReady('bot')));
     expect(await preparing).toBeInstanceOf(Error);
@@ -101,7 +101,7 @@ test('a delayed old resume cannot poison readiness after the engine update', asy
     f.cache.current.bot = makeReady('bot');
     const next = { ...makeReady('bot'), binding: { ...makeReady('bot').binding, ...selection, bindingGeneration: 2 } };
     calls.resume.mockResolvedValue(next);
-    const ready = await f.session.ensureVoiceTaskSession('bot', { conversationId: 'bot', ...selection }, 'same-bot', 'new-message');
+    const ready = await f.session.ensureVoiceTaskSession({ conversationId: 'bot', ...selection }, 'new-message');
     expect(ready.binding).toMatchObject({ sessionId: 'bot', ...selection, bindingGeneration: 2 });
     expect(calls.create).not.toHaveBeenCalled();
   } finally { await f.unmount(); }
@@ -111,7 +111,7 @@ test('a stale foreground bot selection cannot fall through to creating another c
   const f = await mountSession();
   try {
     f.options.activeTaskConversationId = 'bot'; f.options.activeTaskPurpose = 'personal'; f.options.activeTaskReady = makeReady('bot'); await f.render();
-    await expect(f.session.ensureTaskHarnessSession('bot', { conversationId: 'bot', ...selection }, true)).rejects.toThrow('agent changed');
+    await expect(f.session.ensureTaskHarnessSession({ conversationId: 'bot', ...selection }, true)).rejects.toThrow('agent changed');
     expect(calls.create).not.toHaveBeenCalled();
   } finally { await f.unmount(); }
 });
@@ -120,7 +120,7 @@ test('spoken sends carry the prepared engine generation so native can refuse sta
   const f = await mountSession();
   try {
     const prepared = makeReady('bot'); calls.resume.mockResolvedValue(prepared);
-    const ready = await f.session.ensureVoiceTaskSession('bot', { conversationId: 'bot', harnessId: 'pi', modelId: null }, 'same-bot', 'message');
+    const ready = await f.session.ensureVoiceTaskSession({ conversationId: 'bot', harnessId: 'pi', modelId: null }, 'message');
     await f.session.submitTaskHarnessText('Follow up', [], 'Follow up', ready);
     expect(calls.send.mock.lastCall?.[6]).toMatchObject({ expectedHarnessId: 'pi', expectedModelId: null, expectedBindingGeneration: 1 });
   } finally { await f.unmount(); }
@@ -130,7 +130,7 @@ test('an old prepared message stays invalid after switching away and back to the
   const f = await mountSession();
   try {
     calls.resume.mockResolvedValue(makeReady('bot'));
-    const ready = await f.session.ensureVoiceTaskSession('bot', { conversationId: 'bot', harnessId: 'pi', modelId: null }, 'same-bot', 'old-message');
+    const ready = await f.session.ensureVoiceTaskSession({ conversationId: 'bot', harnessId: 'pi', modelId: null }, 'old-message');
     await f.session.changeTaskEngine('bot', selection);
     calls.update.mockResolvedValue({ ...result, identity: { ...result.identity, harnessId: 'pi', modelId: null } });
     await f.session.changeTaskEngine('bot', { harnessId: 'pi', modelId: null });

@@ -10,8 +10,9 @@ const empty:Workspace={version:1,repositories:[],threads:[]};
 function snapshot(id:string):Workspace{return {...empty,threads:[{id,repositoryId:'repo-1',title:id,branch:id,worktreePath:'/tmp/fixture',state:'active',lastActive:1,pinned:false,createdAt:1,updatedAt:1}]};}
 function pending(){let resolve!:(value:Workspace)=>void;let reject!:(error:Error)=>void;const promise=new Promise<Workspace>((yes,no)=>{resolve=yes;reject=no;});void promise.catch(()=>undefined);return {promise,resolve,reject};}
 let host:HTMLDivElement;let root:Root;let refresh:()=>void;
+let loaded:boolean;
 const listeners=new Map<string,()=>void>();const unlisten=vi.fn();
-function Probe({userId,onSnapshot,onError}:{userId:string|null;onSnapshot:(value:Workspace)=>void;onError?:()=>void}){refresh=useLoopWorkspaceRefresh({userId,onSnapshot,onError});return null;}
+function Probe({userId,onSnapshot,onError}:{userId:string|null;onSnapshot:(value:Workspace)=>void;onError?:()=>void}){({ refresh, loaded } = useLoopWorkspaceRefresh({userId,onSnapshot,onError}));return null;}
 beforeEach(()=>{
   Reflect.set(globalThis,'IS_REACT_ACT_ENVIRONMENT',true);host=document.createElement('div');document.body.append(host);root=createRoot(host);
   mocks.listen.mockImplementation(async(name:string,callback:()=>void)=>{listeners.set(name,callback);return unlisten;});
@@ -26,9 +27,11 @@ test('signed-out ownership clears old workspaces and issues no reads or subscrip
 test('owner mount clears the previous view then hydrates the native workspace',async()=>{
   const read=pending();mocks.load.mockReturnValue(read.promise);const onSnapshot=vi.fn();
   await render('user-a',onSnapshot);
+  expect(loaded).toBe(false);
   expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(empty);expect(mocks.load).toHaveBeenCalledTimes(1);
   await act(async()=>read.resolve(snapshot('a-thread')));
   expect(onSnapshot).toHaveBeenLastCalledWith(snapshot('a-thread'));
+  expect(loaded).toBe(true);
   expect([...listeners.keys()]).toEqual(['exec://loops-changed','exec://loop-run-changed']);
 });
 test('event bursts keep one in-flight read and one trailing refresh',async()=>{
@@ -66,6 +69,8 @@ test('callback updates do not resubscribe or lose an in-flight owner receipt',as
 test('the active owner can retry after a read failure',async()=>{
   mocks.load.mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce(snapshot('a-thread'));
   const onSnapshot=vi.fn();const onError=vi.fn();await render('user-a',onSnapshot,onError);
+  expect(loaded).toBe(false);
   expect(onError).toHaveBeenCalledOnce();await act(async()=>refresh());
+  expect(loaded).toBe(true);
   expect(onSnapshot).toHaveBeenLastCalledWith(snapshot('a-thread'));
 });

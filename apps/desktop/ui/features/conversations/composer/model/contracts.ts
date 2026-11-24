@@ -18,7 +18,7 @@ import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { DocumentPromptTarget } from './document-target.js';
 import type { ComposerOperationStatus } from './operation-status.js';
 import type { ComposerDraftAck, ComposerDraftRequest } from './draft-request.js';
-import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerWorkspaceSelector, ComposerSwarmChoice, ComposerSwarmPort } from './composer-ports.js';
+import type { ComposerMentionSource, ComposerSelectorAccessory, ComposerWorkspaceSelector, ComposerWorkspaceDraft, ComposerSwarmChoice, ComposerSwarmPort } from './composer-ports.js';
 
 export interface RepositoryOption {
   id: string;
@@ -54,7 +54,8 @@ export interface HarnessComposerProps {
   mentionSource?: ComposerMentionSource | null;
   /** One-shot prefill for the scoped target's draft; answered once through `onDraftRequestHandled`. */
   draftRequest?: ComposerDraftRequest | null;
-  onDraftRequestHandled?: (ack: ComposerDraftAck) => void;
+  /** Return 'submit' to send an accepted transfer from this composer. */
+  onDraftRequestHandled?: (ack: ComposerDraftAck) => void | 'submit';
   operationStatus?: ComposerOperationStatus | null;
   layout?: 'home' | 'docked';
   placeholder?: string;
@@ -98,6 +99,8 @@ export interface HarnessComposerProps {
     displayText: string,
     swarm?: ComposerSwarmChoice,
   ) => void | boolean | Promise<void | boolean>;
+  /** Transfers the unformatted draft to a bot that owns its agent and model. */
+  onCaptureBot?: (draft: ComposerWorkspaceDraft) => Promise<boolean>;
   /** The repository-backed Home work mode. Plan is intentionally the default. */
   homeWorkMode?: HomeWorkMode;
   onHomeWorkModeChange?: (workMode: HomeWorkMode) => void;

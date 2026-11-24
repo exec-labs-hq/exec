@@ -60,9 +60,9 @@ export const live: CompanionState = { sessionState: 'speaking', muted: false, de
 const ladder = [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }];
 export const rich: CompanionState = {
   ...live,
-  destination: 'Tasks',
-  choices: [{ id: 'tasks', name: 'Tasks' }, { id: 'project:1', name: 'vox' }, { id: 'project:2', name: 'api' }],
-  selected: 'tasks',
+  destination: 'Research',
+  choices: [{ id: 'personal:research', name: 'Research', kind: 'bot' }, { id: 'project:1', name: 'vox' }, { id: 'project:2', name: 'api' }],
+  selected: 'personal:research',
   agent: { harnessId: 'codex', harnessName: 'Codex' },
   agents: [{ id: 'codex', name: 'Codex' }, { id: 'pi', name: 'Pi' }],
   models: [{ id: 'm1', name: 'GPT One', isDefault: true, efforts: ladder }, { id: 'm2', name: 'GPT Two' }],

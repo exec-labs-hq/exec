@@ -11,11 +11,12 @@ import { callStateText } from '../model/call-state.js';
 import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { splitDestinationLabel } from '../model/destination.js';
 import type { PillAgent } from '../model/agent-identity.js';
-import { VoiceAgentIcons } from './VoiceAgentIcons.js';
+import { VoiceAgentIcons, type VoiceAgentIconsProps } from './VoiceAgentIcons.js';
 import { VoiceModelLabel, VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoicePillOpenButton } from './VoicePillOpenButton.js';
 import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
+import { VoiceWaveform } from './VoiceWaveform.js';
 
 export interface VoiceCallPillProps {
   state: SessionState;
@@ -39,7 +40,7 @@ export interface VoiceCallPillProps {
   /** Where work goes can be changed: the destination becomes a button that opens the list. */
   picker?: { open: boolean; onToggle: () => void } | null;
   /** The agent can be changed: the agent mark becomes a button that opens the list of agents. */
-  agentPicker?: { open: boolean; onToggle: () => void } | null;
+  agentPicker?: VoiceAgentIconsProps['picker'];
   /** The model and effort can be changed: a button beside the agent opens the effort popover. */
   modelPicker?: VoiceModelTriggerProps | null;
   onStopLesson?: () => void;
@@ -64,7 +65,7 @@ const hoverable = (movesWindow: boolean): string => (movesWindow ? 'pointer-even
 const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow ? { 'data-tauri-drag-region': true } : {});
 
 /**
- * Status and destination on the left; agent, model and call controls on the right.
+ * The status and destination sit above the agent, model and call controls.
  * The floating body opens Exec, with each control a separate pointer target. Dragging the body
  * moves its window. End is the solid button so it stays distinct from Mute. A destination picker
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
@@ -81,6 +82,8 @@ export function VoiceCallPill({
     ? { place: destinationLabel, agent: null } : splitDestinationLabel(destinationLabel);
   const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
   const showDestination = picker !== null || !(place === 'Tasks' && agentLabel === null);
+  const showWaveform = !teaching && !endFailed && !feedback && !lines.arming && !lines.unheard;
+  const canStopLesson = lesson !== null && onStopLesson !== undefined;
   const opensConsole = movesWindow && onOpenConsole !== undefined;
   const nativeDrag = movesWindow && !opensConsole;
   const controls = opensConsole ? 'relative pointer-events-none [&_button]:pointer-events-auto' : '';
@@ -92,76 +95,80 @@ export function VoiceCallPill({
       title={configurationError}
       {...dragRegion(nativeDrag)}
       data-dragging={dragging}
-      className={`voice-call-pill relative flex h-12 max-w-full select-none items-center gap-2 rounded-pill border border-border bg-floating-panel p-1 ${movesWindow ? 'w-full' : 'shrink-0'}`}
+      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-sm border border-border bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
-      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} /> : null}
-      <VoiceStatusMark bars={bars} size="md" arming={lines.arming} locked={lines.locked} unheard={lines.unheard}
-        botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined}
-        className={`mx-1 ${quiet(movesWindow)}`} />
-      <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
-        <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-          <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
+      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} radiusClassName="rounded-sm" /> : null}
+      <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-sm bg-muted px-2 ${quiet(movesWindow)}`}>
+        <VoiceStatusMark bars={bars} size="sm" arming={lines.arming} locked={lines.locked} unheard={lines.unheard}
+          botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined} />
+        <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
+          <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+            <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
+          </div>
+          <div className="flex min-w-0 items-center whitespace-nowrap type-micro text-muted-foreground">
+            {lines.detail !== null && <span className={picker !== null ? 'sr-only' : 'truncate'} data-testid="talk-key-hint">{lines.detail}</span>}
+            {showDestination && picker !== null ? (
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={picker.open}
+                aria-label={`Change where work goes. Now ${destinationLabel}.`}
+                title={`${destinationLabel}. Change where work goes.${lines.detail ? ` ${lines.detail}` : ''}`}
+                data-testid="destination-picker"
+                onClick={picker.onToggle}
+                className={`-ml-1.5 flex h-5 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${picker.open ? 'bg-muted text-foreground' : ''} ${focusRing} ${movesWindow ? 'pointer-events-auto' : ''}`}
+              >
+                <span className="truncate">{place}</span>
+                <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={picker.open ? 'rotate-180' : ''} />
+              </button>
+            ) : showDestination && lines.detail === null ? (
+              <span
+                className={`min-w-0 flex-1 truncate ${hoverable(nativeDrag)}`}
+                title={destinationLabel}
+                data-testid="destination"
+                {...dragRegion(nativeDrag)}
+              >
+                <span className="truncate">{place}</span>
+              </span>
+            ) : null}
+          </div>
         </div>
-        <div className="flex min-w-0 items-center whitespace-nowrap type-micro text-muted-foreground">
-          {lines.detail !== null && <span className={picker !== null ? 'sr-only' : 'truncate'} data-testid="talk-key-hint">{lines.detail}</span>}
-          {showDestination && picker !== null ? (
-            <button
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={picker.open}
-              aria-label={`Change where work goes. Now ${destinationLabel}.`}
-              title={`${destinationLabel}. Change where work goes.${lines.detail ? ` ${lines.detail}` : ''}`}
-              data-testid="destination-picker"
-              onClick={picker.onToggle}
-              className={`-ml-1.5 flex h-5 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${picker.open ? 'bg-muted text-foreground' : ''} ${focusRing} ${movesWindow ? 'pointer-events-auto' : ''}`}
-            >
-              <span className="truncate">{place}</span>
-              <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={picker.open ? 'rotate-180' : ''} />
-            </button>
-          ) : showDestination && lines.detail === null ? (
-            <span
-              className={`min-w-0 flex-1 truncate ${hoverable(nativeDrag)}`}
-              title={destinationLabel}
-              data-testid="destination"
-              {...dragRegion(nativeDrag)}
-            >
-              <span className="truncate">{place}</span>
-            </span>
-          ) : null}
-        </div>
+        {showWaveform && <VoiceWaveform listening={bars === 'listening'} />}
       </div>
       {/* Only buttons intercept the body's click target; passive icons and gaps open Exec too. */}
-      <div className={`-mr-1 ml-1 flex shrink-0 items-center gap-1 empty:hidden ${controls}`} data-testid="pill-tools">
-        <div className="flex items-center gap-1 empty:hidden" data-testid="pill-config">
-          <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
-          {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
-            : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
+      <div className="flex h-8 min-w-0 shrink-0 items-center">
+        <div className={`flex min-w-0 flex-2 items-center ${controls}`} data-testid="pill-tools">
+          <div className="flex min-w-0 flex-1 items-center justify-around empty:hidden" data-testid="pill-config">
+            <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
+            {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
+              : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
+          </div>
         </div>
-      </div>
-      <div className={`flex shrink-0 items-center gap-1 ${controls}`}>
-        {lesson !== null && onStopLesson !== undefined ? (
-          <Tooltip content="Stop the lesson" hasHoverIndication={false} isEnabled={!movesWindow}>
-            <button type="button" className={neutral} aria-label="Stop the lesson" onClick={onStopLesson}>
-              <Icon icon={StopGlyph} size="sm" color="inherit" />
+        <div className={`flex min-w-max items-center justify-around ${canStopLesson ? 'flex-3' : 'flex-2'} ${controls}`}>
+          {canStopLesson ? (
+            <Tooltip content="Stop the lesson" hasHoverIndication={false} isEnabled={!movesWindow}>
+              <button type="button" className={neutral} aria-label="Stop the lesson" onClick={onStopLesson}>
+                <Icon icon={StopGlyph} size="sm" color="inherit" />
+              </button>
+            </Tooltip>
+          ) : null}
+          <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} hasHoverIndication={false} isEnabled={!movesWindow}>
+            <button
+              type="button"
+              className={muted ? `${circle} bg-danger/15 text-danger hover:bg-danger/25` : neutral}
+              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+              aria-pressed={muted}
+              onClick={() => onMuteChange(!muted)}
+            >
+              <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
             </button>
           </Tooltip>
-        ) : null}
-        <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} hasHoverIndication={false} isEnabled={!movesWindow}>
-          <button
-            type="button"
-            className={muted ? `${circle} bg-danger/15 text-danger hover:bg-danger/25` : neutral}
-            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-            aria-pressed={muted}
-            onClick={() => onMuteChange(!muted)}
-          >
-            <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
-        <Tooltip content={endLabel} hasHoverIndication={false} isEnabled={!movesWindow}>
-          <button type="button" className={`${circle} bg-danger text-destructive-foreground hover:bg-danger/85`} aria-label={endLabel} onClick={onEnd}>
-            <Icon icon={XGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
+          <Tooltip content={endLabel} hasHoverIndication={false} isEnabled={!movesWindow}>
+            <button type="button" className={`${circle} bg-danger text-destructive-foreground hover:bg-danger/85`} aria-label={endLabel} onClick={onEnd}>
+              <Icon icon={XGlyph} size="sm" color="inherit" />
+            </button>
+          </Tooltip>
+        </div>
       </div>
       {dragging ? <span className="sr-only" role="status">Dragging voice controls. Release to place them in a screen corner.</span> : null}
     </div>

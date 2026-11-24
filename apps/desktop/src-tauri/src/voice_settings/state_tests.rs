@@ -26,6 +26,7 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
         talk_keys: TalkKeys::RightOption,
         voice: Some("Puck".into()),
         spoken_replies: false,
+        wake_word: true,
     };
     assert_eq!(state.set(next.clone()).unwrap(), next);
     // The handle the tap thread already holds sees the change at once.
@@ -74,7 +75,7 @@ fn a_failed_write_leaves_the_running_settings_untouched() {
 
 #[test]
 fn the_view_carries_every_offered_voice_and_the_wire_names_the_page_reads() {
-    let wire = serde_json::to_value(view(VoicePreferences::default())).unwrap();
+    let wire = serde_json::to_value(view(VoicePreferences::default(), None)).unwrap();
     let mut keys: Vec<&str> = wire
         .as_object()
         .unwrap()
@@ -82,7 +83,7 @@ fn the_view_carries_every_offered_voice_and_the_wire_names_the_page_reads() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["active", "preferences", "voices"]);
+    assert_eq!(keys, ["active", "preferences", "voices", "wakeStatus"]);
     assert_eq!(wire["voices"].as_array().unwrap().len(), VOICES.len());
     assert_eq!(wire["voices"][0], "Puck");
 }
@@ -130,4 +131,33 @@ fn a_saved_shortcut_changes_which_physical_keys_talk_on_the_next_event() {
         "the saved key talks at once"
     );
     assert_eq!(event(ROPT, &[]), Some(Gesture::PushToTalkUp));
+}
+
+#[test]
+fn the_wake_word_is_off_until_chosen_and_listens_only_while_voice_is_on() {
+    assert!(!VoicePreferences::default().wake_word);
+    let on = |enabled, wake_word| VoicePreferences {
+        enabled,
+        wake_word,
+        ..Default::default()
+    };
+    assert!(on(true, true).wake_listening());
+    assert!(!on(true, false).wake_listening());
+    // Wrong outcome: a hot microphone for a voice feature the person turned off.
+    assert!(!on(false, true).wake_listening());
+}
+
+#[test]
+fn what_the_voice_host_said_about_the_wake_phrase_reaches_the_page() {
+    let state = VoiceSettingsState::open(&data_root("wake-status"));
+    assert_eq!(
+        state.wake_status(),
+        None,
+        "nothing is known before the host speaks"
+    );
+    state.set_wake_status(Some("listening"));
+    assert_eq!(state.wake_status(), Some("listening"));
+    let wire = serde_json::to_value(view(state.get(), state.wake_status())).unwrap();
+    assert_eq!(wire["wakeStatus"], "listening");
+    assert_eq!(wire["preferences"]["wakeWord"], false);
 }

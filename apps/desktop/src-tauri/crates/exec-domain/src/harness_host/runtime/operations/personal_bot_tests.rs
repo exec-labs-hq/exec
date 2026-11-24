@@ -26,7 +26,6 @@ fn fixture() -> Fixture {
 }
 fn request(id: &str) -> PersonalBotCreate {
     PersonalBotCreate {
-        source_thread_id: None,
         conversation_id: id.into(),
         harness_id: "codex".into(),
         model_id: Some("selected-model".into()),

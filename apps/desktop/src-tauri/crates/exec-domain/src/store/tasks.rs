@@ -8,16 +8,17 @@ mod identity_types;
 mod page;
 mod personal;
 mod personal_scope;
+#[cfg(test)]
+mod plain_thread_fixture;
 mod profile;
 mod runtime;
-mod scope;
 mod sql;
 mod types;
 
 #[cfg(test)]
 mod purpose_tests;
 
-pub use appearance::{AppearancePatch, PersonalAppearance};
+pub use appearance::{valid_preset, AppearancePatch, PersonalAppearance};
 pub use identity_types::{
     PersonalDestinationPage, PersonalIdentity, PersonalIdentityError, PersonalIdentityPatch,
     PersonalIdentityResult, PersonalNameMatch,

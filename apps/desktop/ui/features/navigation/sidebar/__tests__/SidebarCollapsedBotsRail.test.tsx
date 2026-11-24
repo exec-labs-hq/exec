@@ -1,72 +1,88 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { SidebarCollapsedBotsRail } from '../SidebarCollapsedBotsRail.js';
+import { VoiceModeGlyph } from '../../../../components/icons/index.js';
 import type { TaskSummary } from '../../../../entities/harness/model/tasks.js';
 
-vi.mock('@astryxdesign/core/Icon', () => ({ Icon: () => <span /> }));
-vi.mock('@astryxdesign/core/Tooltip', () => ({ Tooltip: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock('@astryxdesign/core/Icon', () => ({ Icon: ({ icon }: { icon: unknown }) => <span data-glyph={icon === VoiceModeGlyph ? 'baymax' : 'other'} /> }));
+vi.mock('@astryxdesign/core/Tooltip', () => ({
+  Tooltip: ({ content, children }: { content: string; children: React.ReactNode }) => <span data-tooltip={content}>{children}</span>,
+}));
 
-const bot = (id: string, title: string, state: TaskSummary['state'], preset: string): TaskSummary => ({
-  conversationId: id, scopeId: 's', title, purpose: 'personal', harnessDisplayName: null, modelDisplayName: null, state, updatedAt: 1,
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const mounted: Array<{ host: HTMLDivElement; root: ReturnType<typeof createRoot> }> = [];
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => entry.root.unmount());
+    entry.host.remove();
+  }
+});
+
+const bot = (id: string, state: TaskSummary['state'], preset: string): TaskSummary => ({
+  conversationId: id, scopeId: 's', title: id, purpose: 'personal', harnessDisplayName: null, modelDisplayName: null, state, updatedAt: 1,
   ...({ appearance: { preset, isDefault: true } } as object),
 });
 
 function mount(props: Partial<React.ComponentProps<typeof SidebarCollapsedBotsRail>> = {}) {
-  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
   document.body.append(host);
-  const handlers = { onOpen: vi.fn(), onLoadMore: vi.fn(), onNewBot: vi.fn() };
-  act(() => createRoot(host).render(
+  const root = createRoot(host);
+  mounted.push({ host, root });
+  const onExpand = vi.fn();
+  const onNewBot = vi.fn();
+  act(() => root.render(
     <SidebarCollapsedBotsRail
-      bots={[bot('a', 'Research', 'idle', 'teal'), bot('b', 'Design', 'needs_attention', 'coral'), bot('c', 'Plan', 'working', 'violet')]}
-      activeId="b"
-      hasMore={false}
-      {...handlers}
+      bots={[bot('a', 'idle', 'teal'), bot('b', 'idle', 'coral')]}
+      active={false}
+      onExpand={onExpand}
+      onNewBot={onNewBot}
       {...props}
     />,
   ));
-  return { host, ...handlers };
+  return { host, onExpand, onNewBot, button: host.querySelector<HTMLButtonElement>('[aria-label^="Bots"]')! };
 }
 
-test('each bot is a labelled button with its avatar, state, and a selected marker', () => {
-  const { host, onOpen } = mount();
-  const buttons = [...host.querySelectorAll<HTMLButtonElement>('nav button')];
-  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Research, Ready', 'Design, Needs you', 'Plan, Working']);
-  expect(buttons.map((b) => b.querySelector('svg')?.getAttribute('data-preset'))).toEqual(['teal', 'coral', 'violet']);
-  expect(buttons[1]!.getAttribute('aria-current')).toBe('true');
-  expect(buttons[0]!.getAttribute('aria-current')).toBeNull();
-  expect(host.querySelectorAll('[data-attention]')).toHaveLength(1);
-  expect(buttons[1]!.querySelector('[data-attention]')).not.toBeNull();
-  act(() => buttons[0]!.click());
-  expect(onOpen).toHaveBeenCalledWith('a');
+test('renders one Bots button however many bots exist, and it expands the sidebar', () => {
+  const { host, button, onExpand } = mount();
+  expect(host.querySelectorAll('button')).toHaveLength(2);
+  act(() => button.click());
+  expect(onExpand).toHaveBeenCalledTimes(1);
 });
 
-test('scrolls independently, pages on request, and keeps New bot outside the scroller', () => {
-  const none = mount();
-  expect(none.host.querySelector('[aria-label="Load more bots"]')).toBeNull();
-  const { host, onLoadMore, onNewBot } = mount({ hasMore: true });
-  const nav = host.querySelector('nav')!;
-  expect(nav.className).toContain('overflow-y-auto');
-  const more = nav.querySelector<HTMLButtonElement>('[aria-label="Load more bots"]')!;
-  act(() => more.click());
-  expect(onLoadMore).toHaveBeenCalledTimes(1);
-  const create = host.querySelector<HTMLButtonElement>('[aria-label="New bot"]')!;
-  expect(nav.contains(create)).toBe(false);
-  act(() => create.click());
+test('New bot stays available, and without an expandable sidebar it is the only entry', () => {
+  const { host, onNewBot } = mount({ onExpand: undefined });
+  expect(host.querySelector('[aria-label^="Bots"]')).toBeNull();
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="New bot"]')!.click());
   expect(onNewBot).toHaveBeenCalledTimes(1);
-  expect(nav.className).toContain('-mx-2');
-  expect(nav.className).toContain('px-2');
 });
 
-test('keyboard navigation reaches every bot without leaving the narrow scroll area', () => {
-  const { host } = mount({ hasMore: true });
-  const buttons = [...host.querySelectorAll<HTMLButtonElement>('nav button')];
-  buttons[0]!.focus();
-  act(() => buttons[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
-  expect(document.activeElement).toBe(buttons[1]);
-  act(() => buttons[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
-  expect(document.activeElement).toBe(buttons.at(-1));
-  act(() => buttons.at(-1)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
-  expect(document.activeElement).toBe(buttons[0]);
+test('always shows the shared Baymax mark, whether or not a bot is open', () => {
+  for (const active of [false, true]) {
+    const { button } = mount({ active });
+    expect(button.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe('baymax');
+    expect(button.querySelector('svg')).toBeNull();
+  }
+});
+
+test('highlights the entry only while active is true', () => {
+  const idle = mount({ active: false }).button;
+  expect(idle.getAttribute('data-active')).toBeNull();
+  expect(idle.getAttribute('aria-current')).toBeNull();
+  const open = mount({ active: true }).button;
+  expect(open.getAttribute('data-active')).toBe('true');
+  expect(open.getAttribute('aria-current')).toBe('true');
+  expect(open.className).toContain('bg-accent');
+});
+
+test('flags attention visually and in the accessible name only while some bot needs it', () => {
+  const idleRail = mount({ bots: [bot('a', 'idle', 'teal'), bot('b', 'working', 'coral')] });
+  expect(idleRail.host.querySelector('[data-attention]')).toBeNull();
+  expect(idleRail.button.getAttribute('aria-label')).toBe('Bots');
+  expect(idleRail.button.closest('[data-tooltip]')?.getAttribute('data-tooltip')).toBe('Bots');
+
+  const attnRail = mount({ bots: [bot('a', 'idle', 'teal'), bot('c', 'needs_attention', 'violet')] });
+  expect(attnRail.host.querySelector('[data-attention]')).not.toBeNull();
+  expect(attnRail.button.getAttribute('aria-label')).toBe('Bots, needs attention');
+  expect(attnRail.button.closest('[data-tooltip]')?.getAttribute('data-tooltip')).toBe('Bots, needs attention');
 });

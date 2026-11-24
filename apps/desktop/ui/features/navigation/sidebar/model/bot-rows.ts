@@ -18,8 +18,3 @@ export function botStateLabel(state: TaskState): 'Ready' | 'Working' | 'Needs yo
   if (state === 'needs_attention') return 'Needs you';
   return state === 'working' || state === 'preparing' ? 'Working' : 'Ready';
 }
-
-/** The name and state a tooltip and an accessible label share. */
-export function botLabel(task: Pick<TaskSummary, 'title' | 'state'>): string {
-  return `${task.title}, ${botStateLabel(task.state)}`;
-}

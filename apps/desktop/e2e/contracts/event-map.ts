@@ -40,6 +40,9 @@ export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   'computer://open-request',
   'computer://action',
   'computer://taken-over',
+  'companion://state',
+  'companion://action',
+  'companion://choose',
   'tauri://resize',
 ]);
 

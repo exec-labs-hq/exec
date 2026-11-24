@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -108,6 +108,10 @@ export async function verifyBundledCoreOutputs(outDir) {
       }
     }
   }
+  const wakeModel = await lstat(path.join(outDir, 'voice-input/hey_exec.onnx')).catch(() => null);
+  if (!wakeModel?.isFile()) {
+    throw new Error('Expected bundled voice-input/hey_exec.onnx asset');
+  }
 }
 
 export async function bundleCore({ root = coreRoot, outDir = path.join(root, 'dist') } = {}) {
@@ -132,6 +136,10 @@ export async function bundleCore({ root = coreRoot, outDir = path.join(root, 'di
         ...(spec.withRequireBanner ? { banner: { js: CJS_REQUIRE_BANNER } } : {}),
       }),
     ),
+  );
+  await cp(
+    path.resolve(root, '../engine/wake-up-model/hey_exec.onnx'),
+    path.join(resolvedOutDir, 'voice-input/hey_exec.onnx'),
   );
 
   await verifyBundledCoreOutputs(resolvedOutDir);

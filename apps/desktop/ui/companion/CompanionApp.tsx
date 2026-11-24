@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { VoiceCallPill } from '../features/voice/components/VoiceCallPill.js';
 import { VoiceLauncherPill } from '../features/voice/components/VoiceLauncherPill.js';
@@ -69,18 +69,33 @@ export function CompanionApp(): React.JSX.Element | null {
   // A list with one entry offers nothing to choose, unless that entry is not the one in use yet.
   const onlyAgentInUse = agents.length === 1 && state?.agent?.harnessId === agents[0]?.id;
   const available = useMemo(
-    () => ({ place: choices.length > 0, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
-    [choices.length, agents.length, onlyAgentInUse, models.length],
+    () => ({ place: true, agent: agents.length > 0 && !onlyAgentInUse, model: models.length > 0 }),
+    [agents.length, onlyAgentInUse, models.length],
   );
   const menu = useCompanionMenu(available);
-  const { reset } = menu;
+  const { reset, close } = menu;
+  const agentTrigger = useRef<HTMLButtonElement>(null);
+  // A button reads as pressed as soon as its menu is asked for, while the one it replaces is still on screen.
+  const asked = menu.next ?? (menu.open?.closing ? null : menu.open);
+  const agentMenuOpen = asked?.kind === 'agent';
+  useEffect(() => {
+    const trigger = agentTrigger.current;
+    if (!agentMenuOpen || !trigger) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      close();
+      trigger.focus();
+    };
+    const doc = trigger.ownerDocument;
+    doc.addEventListener('keydown', onKey);
+    return () => doc.removeEventListener('keydown', onKey);
+  }, [agentMenuOpen, close]);
   // The shell puts the window back with the call, so a menu left open goes with it.
   useEffect(() => { if (sent === null) reset(); }, [sent, reset]);
   if (state === null) return corner === null ? null : <VoiceLauncherPill corner={corner} dragging={dragging} resetSignal={idleReset} onStart={() => companionAct('start_voice')} />;
 
   const act = (action: Parameters<typeof companionAct>[0]) => () => { void companionAct(action).catch(() => undefined); };
-  // A button reads as pressed as soon as its menu is asked for, while the one it replaces is still on screen.
-  const asked = menu.next ?? (menu.open?.closing ? null : menu.open);
   const toggle = (kind: 'place' | 'agent' | 'model') => ({ open: asked?.kind === kind, onToggle: () => menu.toggle(kind) });
   const current = models.find((model) => model.id === state.model);
   const effortLabel = state.effort ? modelEffortLabel(state.effort) : null;
@@ -99,7 +114,7 @@ export function CompanionApp(): React.JSX.Element | null {
       configurationError={state.configurationError}
       talk={talk}
       picker={available.place ? toggle('place') : null}
-      agentPicker={available.agent ? toggle('agent') : null}
+      agentPicker={available.agent ? { ...toggle('agent'), triggerRef: agentTrigger } : null}
       modelPicker={available.model && current ? {
         ...toggle('model'),
         modelName: current.name,
@@ -120,7 +135,7 @@ export function CompanionApp(): React.JSX.Element | null {
   const content = (view: MenuView): React.JSX.Element => view === 'place' ? (
     <VoiceDestinationMenu choices={choices} selectedId={state.selected ?? null} onChoose={(id) => menu.pick('place', id)} onCreateBot={act('open_bots')} />
   ) : view === 'agent' ? (
-    <VoiceAgentMenu agents={agents} selectedId={state.agent?.harnessId ?? null} onChoose={(id) => menu.pick('agent', id)} />
+    <VoiceAgentMenu agents={agents} selectedId={state.agent?.harnessId ?? null} onChoose={(id) => { menu.pick('agent', id); agentTrigger.current?.focus(); }} />
   ) : (
     <VoiceModelMenu
       models={models}
@@ -133,12 +148,12 @@ export function CompanionApp(): React.JSX.Element | null {
     />
   );
   // The pill stays where it is while the window grows around it: it is the window's bottom when the menu is above it.
-  const place = open?.side === 'above' ? 'justify-end' : open?.side === 'below' ? 'justify-start' : 'justify-center';
+  const place = open?.side === 'above' ? 'justify-end' : 'justify-start';
   return (
     <div className={`flex h-screen w-screen flex-col items-center p-2 ${place}`}>
       <div className="relative w-full">
         {/* Call controls must paint immediately even while a background WebKit animation clock pauses. */}
-        <div className={`flex w-full justify-center ${leaving ? 'pill-out' : ''}`}>{pill}</div>
+        <div className={leaving ? 'pill-out' : undefined}>{pill}</div>
         {open === null ? null : (
           <VoiceMenuSlot key={open.view} open={open} align={open.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measure}>
             {content(open.view)}

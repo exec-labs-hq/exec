@@ -84,7 +84,7 @@ export function ConsoleTitleBar({
        clear of them instead of fighting for the same pixels. */
     <header
       className={
-        'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center border-b border-border bg-sidebar/95 pr-2 backdrop-blur-xl select-none ' +
+        'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center bg-sidebar/95 pr-2 backdrop-blur-xl select-none ' +
         (isFullscreen ? 'pl-2' : 'pl-[80px]')
       }
       onMouseDown={onMouseDown}

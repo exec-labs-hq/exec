@@ -36,7 +36,7 @@ export interface TerminalAgentDetail {
 export interface TerminalAgentCatalogItem {
   id: string;
   experience: 'terminal';
-  source: 'curated' | 'custom';
+  source: 'curated' | 'custom' | 'managed';
   displayName: string;
   description: string;
   icon: string;
@@ -55,6 +55,8 @@ export interface TerminalAgentCatalogItem {
 export interface TerminalAgentCatalog {
   revision: number;
   items: TerminalAgentCatalogItem[];
+  /** The terminal view of each Managed chat agent. Absent from older hosts. */
+  managedTerminals?: TerminalAgentCatalogItem[];
 }
 
 export interface TerminalAgentDraft {

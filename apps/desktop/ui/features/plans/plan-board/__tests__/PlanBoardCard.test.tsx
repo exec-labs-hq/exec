@@ -139,7 +139,7 @@ test('collapsed and expanded controls share the card hover without a separate su
   expect(card.querySelectorAll('.interactive-surface')).toHaveLength(0);
 });
 
-test('the progress row toggles the checklist without opening the modal', async () => {
+test('the progress row toggles the checklist without opening the drawer', async () => {
   await render(withChecklists);
   const toggle = host.querySelector<HTMLButtonElement>('[data-plan-toggle]')!;
   expect(toggle.getAttribute('aria-expanded')).toBe('false');

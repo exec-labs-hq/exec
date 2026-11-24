@@ -132,7 +132,9 @@ test('scaffolds a project and reads varied plans as their files move cards acros
 
   // Simulate the native host publishing plans after the repository is opened.
   board.items = [visual, verification, template, malformed, next, ideation];
-  const boardRegion = page.getByRole('region', { name: 'Plan board', exact: true });
+  // While a plan is open the drawer makes the board inert and hidden from assistive tech. A markup
+  // locator still reaches it, so the board can be checked live behind the open reader.
+  const boardRegion = page.locator('[role="region"][aria-label="Plan board"]');
   const lane = (name: PlanLane) => boardRegion.locator(`[data-plan-lane="${name}"]`);
   const visualCardSelector = `[data-plan-card="${visual.folder}"]`;
   const visualCard = boardRegion.locator(visualCardSelector);

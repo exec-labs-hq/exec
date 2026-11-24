@@ -29,6 +29,8 @@ export interface TaskRuntimeWorkspacePort {
 export interface TaskRuntimeStatePort {
   activeTaskConversationId: string | null;
   activeTaskConversationRef: MutableRefObject<string | null>;
+  /** A new account invalidates every in-flight open and archive. */
+  accountId: string | null;
   taskState: TaskState;
   setActiveTaskConversationId: Dispatch<SetStateAction<string | null>>;
   setRestoredConversationSnapshots: Dispatch<SetStateAction<Record<string, HarnessConversationSnapshot>>>;
@@ -54,18 +56,18 @@ export function useTaskRuntime({
   workspace,
 }: UseTaskRuntimeOptions): {
   archiveTask: (conversationId: string) => Promise<void>;
-  /** Resolves how the open ended; only a native-owned conversation is ever shown. */
-  openTaskConversation: (conversationId: string) => Promise<TaskOpenOutcome>;
+  /** Opens a native-owned conversation while its caller still wants it. */
+  openTaskConversation: (conversationId: string, keepOpening?: () => boolean) => Promise<TaskOpenOutcome>;
 } {
   const archivingTasks = useRef(new Set<string>());
   const taskStateRef = useRef(task.taskState);
   taskStateRef.current = task.taskState;
   const mounted = useRef(true);
-  const scopeEpoch = useRef(0);
-  const seenScope = useRef(task.taskState.scopeId);
-  if (seenScope.current !== task.taskState.scopeId) {
-    seenScope.current = task.taskState.scopeId;
-    scopeEpoch.current += 1;
+  const accountEpoch = useRef(0);
+  const seenAccount = useRef(task.accountId);
+  if (seenAccount.current !== task.accountId) {
+    seenAccount.current = task.accountId;
+    accountEpoch.current += 1;
   }
   useEffect(() => {
     mounted.current = true;
@@ -77,14 +79,14 @@ export function useTaskRuntime({
    * Every commit follows the lookup and the leave confirmation, and only if this is still
    * the newest open for this account, mount and navigation intent.
    */
-  const openTaskConversation = useCallback(async (conversationId: string): Promise<TaskOpenOutcome> => {
+  const openTaskConversation = useCallback(async (conversationId: string, keepOpening?: () => boolean): Promise<TaskOpenOutcome> => {
     if (archivingTasks.current.has(conversationId)) return 'unavailable';
     const listed = taskStateRef.current.tasks.some(item => item.conversationId === conversationId);
     const intent = navigation.captureNavigation();
     const sequence = ++openSequence.current;
-    const epoch = scopeEpoch.current;
-    const isCurrent = (): boolean => mounted.current && scopeEpoch.current === epoch
-      && openSequence.current === sequence && intent.current() && !archivingTasks.current.has(conversationId);
+    const epoch = accountEpoch.current;
+    const isCurrent = (): boolean => mounted.current && accountEpoch.current === epoch
+      && (keepOpening?.() ?? true) && openSequence.current === sequence && intent.current() && !archivingTasks.current.has(conversationId);
     try {
       let snapshot: HarnessConversationSnapshot;
       try {
@@ -128,9 +130,8 @@ export function useTaskRuntime({
     if (archivingTasks.current.has(conversationId)
       || !taskStateRef.current.tasks.some(item => item.conversationId === conversationId)) return;
     archivingTasks.current.add(conversationId);
-    const scopeId = taskStateRef.current.scopeId;
-    const epoch = scopeEpoch.current;
-    const isCurrent = (): boolean => mounted.current && scopeEpoch.current === epoch;
+    const epoch = accountEpoch.current;
+    const isCurrent = (): boolean => mounted.current && accountEpoch.current === epoch;
 
     try {
       let leaveConfirmed = false;
@@ -144,16 +145,14 @@ export function useTaskRuntime({
         await archiveTaskConversation(conversationId);
       } catch (error) {
         if (!archiveOutcomeUnknown(error)) throw error;
-        const outcome = await reconcileArchive({ conversationId, previous, scopeId, isCurrent });
+        const outcome = await reconcileArchive({ conversationId, previous, isCurrent });
         if (outcome === 'unproven') throw error;
         if (outcome === 'stale') return;
       }
       if (!isCurrent()) return;
       const removeArchivedTask = (current: TaskState): TaskState => ({
         ...current,
-        tasks: current.scopeId === scopeId
-          ? current.tasks.filter((item) => item.conversationId !== conversationId)
-          : current.tasks,
+        tasks: current.tasks.filter((item) => item.conversationId !== conversationId),
       });
       taskStateRef.current = removeArchivedTask(taskStateRef.current);
       task.setTaskState(removeArchivedTask);

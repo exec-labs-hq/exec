@@ -28,7 +28,7 @@ export function useTerminalTabCommands({
   setWorkspaceTabs,
   workspaceTabs,
 }: UseTerminalTabCommandsOptions): {
-  stageFreshTerminalAgentTab: (thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string) => { threadId: string; slotId: string };
+  stageFreshTerminalAgentTab: (thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string, activate?: boolean) => { threadId: string; slotId: string };
   createTerminalAgentTab: (agentId: string, agentName: string, icon: string) => void;
   createTerminalTab: () => void;
   openTerminalAgentTab: (
@@ -115,7 +115,7 @@ export function useTerminalTabCommands({
   }, [setRouteDirect, setWorkspaceTabs]);
 
   const stageFreshTerminalAgentTab = useCallback((
-    thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string,
+    thread: Pick<Thread, 'id' | 'worktreePath'>, agent: TerminalAgent, prompt?: string, activate = false,
   ): { threadId: string; slotId: string } => {
     if (!stageWorkspaceTabsForThread) throw new Error('This project is no longer open.');
     const slotId = createTerminalSessionId();
@@ -123,7 +123,7 @@ export function useTerminalTabCommands({
       const staged = openTerminalTab(current, {
         slotId, title: nextTerminalAgentTitle(current, agent.name), threadId: thread.id, cwd: thread.worktreePath,
         launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon, prompt },
-      }, { activate: current.activeId === '' });
+      }, { activate: activate || current.activeId === '' });
       return { ...staged, tabs: staged.tabs.map(tab => tab.kind === 'terminal' && tab.slotId === slotId
         ? { ...tab, startOnRetain: true } : tab) };
     });

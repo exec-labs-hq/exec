@@ -1,11 +1,11 @@
 /** Bounded presentation choices. Identity and admission remain native-authorized. */
-import type { PersonalAppearanceId } from '../../../entities/harness/model/personal-appearance.js';
+import { resolveAppearanceId, type PersonalAppearanceId } from '../../../entities/harness/model/personal-appearance.js';
 import type { CompanionDestination } from '../../../platform/tauri/companion.js';
-import { TASKS_DESTINATION, type ProjectOption, type VoiceDestination } from './destination.js';
+import type { ProjectOption, VoiceDestination } from './destination.js';
 
-export const MAX_PLACES = 48;
 export const MAX_PROJECT_PLACES = 31;
 export const MAX_BOT_PLACES = 16;
+export const MAX_PLACES = MAX_PROJECT_PLACES + MAX_BOT_PLACES;
 export const MAX_TEXT_CHARS = 80;
 
 export interface PersonalPlace {
@@ -40,8 +40,8 @@ export function placeChoices(
   destination: VoiceDestination,
   personal: readonly PersonalPlace[] = [],
 ): Place[] {
-  const seen = new Set<string>(['tasks']);
-  const places: Place[] = [{ id: 'tasks', name: 'New bot', kind: 'new_bot', destination: TASKS_DESTINATION }];
+  const seen = new Set<string>();
+  const places: Place[] = [];
   const add = (place: Place): void => {
     if ([...place.id].length > MAX_TEXT_CHARS || /\p{Cc}/u.test(place.id) || seen.has(place.id)) return;
     seen.add(place.id);
@@ -51,7 +51,7 @@ export function placeChoices(
   for (const bot of includeSelected(personal, MAX_BOT_PLACES, bot => bot.conversationId === personalId)) {
     add({
       id: `personal:${bot.conversationId}`, name: plain(bot.title) ?? 'Untitled bot',
-      kind: 'bot', appearance: bot.appearance.preset,
+      kind: 'bot', appearance: resolveAppearanceId(bot.appearance.preset),
       destination: { kind: 'tasks', conversationId: bot.conversationId },
     });
   }

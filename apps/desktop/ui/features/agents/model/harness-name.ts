@@ -21,7 +21,7 @@ export const HARNESS_DISPLAY_NAMES: Record<string, string> = {
 };
 
 export function formatHarnessName(harnessId: string): string {
-  const normalized = (harnessId || "").trim().toLowerCase().replace(/^terminal:curated:/, "");
+  const normalized = (harnessId || "").trim().toLowerCase().replace(/^terminal:(?:curated|managed):/, "");
   if (HARNESS_DISPLAY_NAMES[normalized]) return HARNESS_DISPLAY_NAMES[normalized];
   return harnessId
     .replace(/[_-]+/g, " ")

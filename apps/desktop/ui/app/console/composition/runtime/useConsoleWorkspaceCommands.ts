@@ -117,6 +117,7 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
   });
   const { openThreadConversation } = useThreadConversationNavigation({
     activeThreadId: workspace.activeThreadId,
+    activeThreadReady: workspace.activeThread !== null,
     activeThreadIdRef: workspace.activeThreadIdRef,
     navigate: shell.navigate,
     openSavedConversation: conversation.openSavedConversation,

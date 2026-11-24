@@ -17,6 +17,7 @@ import { promisify } from 'node:util';
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineClient } from '../../src/audio/engineClient.js';
+import type { EngineEventKind } from '../../src/protocol/engine.js';
 import { LiveVoiceInput } from '../../src/voice/live/LiveVoiceInput.js';
 import { LINE_END_QUIET_MS } from '../../src/voice/live/Playback.js';
 import { LIVE_PLAYOUT_BUFFER_MS } from '../../src/voice-input/liveBinding.js';
@@ -59,7 +60,7 @@ class CountingEngine implements EngineLike {
   plays = 0;
   delivered: Buffer[] = [];
   playOutcomes: string[] = [];
-  private readonly listeners = new Set<(ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void>();
+  private readonly listeners = new Set<(ev: { kind: EngineEventKind }) => void>();
 
   constructor(private readonly real: EngineClient) {
     real.onEvent((ev) => this.listeners.forEach((listener) => listener(ev)));
@@ -72,7 +73,7 @@ class CountingEngine implements EngineLike {
 
   onFrame(cb: (pcm: Buffer) => void): () => void { return this.real.onFrame(cb); }
 
-  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end' }) => void): () => void {
+  onEvent(cb: (ev: { kind: EngineEventKind }) => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   }

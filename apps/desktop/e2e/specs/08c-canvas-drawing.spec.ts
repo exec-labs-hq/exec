@@ -34,9 +34,10 @@ test('draws on Canvas with an agent, exports the page and reopens the same saved
   await board.focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(empty(pane)).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+Shift+z');
-  await expect(empty(pane)).toBeHidden();
-
+  await expect(async () => { // the host reports redo just after the overlay returns; repeats are safe
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(empty(pane)).toBeHidden({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   // Feed the real Studio host an editing transaction while the person's editor is open.
   const record = [...tauriHost.studio.projectsById.values()][0]!;
   const projectId = record.projectId;

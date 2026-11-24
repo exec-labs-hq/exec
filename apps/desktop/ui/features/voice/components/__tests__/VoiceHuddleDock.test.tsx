@@ -120,8 +120,10 @@ test('upward popover menus open for destination, agent, and model, pick items, a
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')?.click(); });
   expect(document.querySelector('[data-testid=voice-huddle-menu] [aria-label="Choose coding agent"]')).not.toBeNull();
   const agentOptions = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=voice-huddle-menu] [role=option]')];
+  agentOptions[1]?.focus();
   await act(async () => { agentOptions[1]?.click(); });
   expect(choose).toHaveBeenCalledWith({ kind: 'agent', id: 'claude_code' });
+  expect(document.activeElement).toBe(host.querySelector('[data-testid=agent-picker]'));
   expect(document.querySelector('[data-testid=voice-huddle-menu]')).toBeNull();
 
   // Model & effort menu

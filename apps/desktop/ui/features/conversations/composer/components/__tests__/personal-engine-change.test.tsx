@@ -38,12 +38,12 @@ async function mount() {
   const ensure = vi.fn<WithEngine['onEnsureTaskSession']>();
   const submit = vi.fn<WithEngine['onSubmitText']>();
   let props: WithEngine = {
-    accountId: 'account-a', scopeId: 'bot-scope', layout: 'docked', reuseActiveConversation: true, activeTaskPurpose: 'personal',
+    accountId: 'account-a', layout: 'docked', reuseActiveConversation: true, activeTaskPurpose: 'personal',
     activeTaskConversationId: 'bot-1', activeTaskConversationState: 'idle', storageStalled: false,
     activeTaskSnapshot: { binding: { id: 'bot-1', threadId: 'bot-scope', title: 'Research', harnessId: 'codex',
       selectedModelId: 'codex:default', nativeSessionId: 'native-1', adapterVersion: 'test', state: 'idle',
       createdAt: 1, updatedAt: 1, lastSequence: 3 }, items: [], turns: [] },
-    activeTaskReady: undefined, onLoadModels: async (_scope, id) => inventory.find(item => item.harnessId === id)?.models ?? [],
+    activeTaskReady: undefined, onLoadModels: async id => inventory.find(item => item.harnessId === id)?.models ?? [],
     onEnsureTaskSession: ensure, onSubmitText: submit, onInvokeCommand: vi.fn(), onInterrupt: vi.fn(), onOpenAgentSettings: vi.fn(),
     draftContextId: 'bot-1', draftRequest: { id: 1, targetTabId: 'bot-1', text: 'Keep my draft', replace: true,
       attachments: [{ id: 'notes', kind: 'pasted-text', name: 'Pasted text.txt', text: 'Saved notes' }] },
@@ -60,7 +60,7 @@ async function mount() {
   };
   const applied = vi.fn(props.onEngineChange);
   props.onEngineChange = applied;
-  ensure.mockImplementation(async (_scope, request, reuse) => {
+  ensure.mockImplementation(async (request, reuse) => {
     expect(reuse).toBe(true);
     const binding = props.activeTaskSnapshot!.binding;
     expect(request).toEqual({ conversationId: binding.id, harnessId: binding.harnessId, modelId: binding.selectedModelId });
@@ -161,13 +161,13 @@ test('working bots cannot change engines and choosing the current agent is a no-
 
 test('an explicit native-default binding is not overwritten by an earlier ready model', async () => {
   const view = await mount();
-  const ready = await view.ensure('bot-scope', { conversationId: 'bot-1', harnessId: 'codex', modelId: 'codex:default' }, true);
+  const ready = await view.ensure({ conversationId: 'bot-1', harnessId: 'codex', modelId: 'codex:default' }, true);
   const snapshot = view.props().activeTaskSnapshot!;
   await view.render({ activeTaskReady: ready, activeTaskSnapshot: { ...snapshot,
     binding: { ...snapshot.binding, selectedModelId: null } } });
   expect(view.control('Selected model').textContent).toContain('Default model');
   await view.send();
-  expect(view.ensure).toHaveBeenLastCalledWith('bot-scope', { conversationId: 'bot-1', harnessId: 'codex', modelId: null }, true);
+  expect(view.ensure).toHaveBeenLastCalledWith({ conversationId: 'bot-1', harnessId: 'codex', modelId: null }, true);
 });
 
 test('a late engine success for another bot cannot claim its engine on the current bot', async () => {

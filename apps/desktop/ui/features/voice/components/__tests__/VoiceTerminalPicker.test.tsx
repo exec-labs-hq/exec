@@ -15,12 +15,12 @@ const bot = { conversationId: 'bound-bot', scopeId: 'scope', title: 'Research pa
 vi.mock('../../../terminal/public.js', () => ({
   useTerminalAgentCatalog: () => ({ items: native.terminals }),
   launchableTerminalAgents: (items: typeof terminal[]) => items.filter(item => item.enabled && item.readiness === 'ready'),
+  launchableSelectorTerminals: ({ items }: { items: typeof terminal[] }) => items.filter(item => item.enabled && item.readiness === 'ready'),
 }));
 vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: native.items }),
   formatHarnessName: (id: string) => id, readLastChatAgent: () => null,
 }));
-vi.mock('../../runtime/useVoiceDockMode.js', () => ({ useVoiceDockMode: () => ({ docked: false, portalTarget: null, handleOpenConsole: vi.fn() }) }));
 vi.mock('../../../../platform/tauri/voice-project-agent.js', () => ({ voiceProjectAgentGet: async () => null }));
 vi.mock('../../../../platform/tauri/harness/personal-identity.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../../platform/tauri/harness/personal-identity.js')>(),

@@ -45,6 +45,7 @@ export function AnchoredPopover({
         if (event.key !== 'Escape') return;
         event.preventDefault();
         onClose();
+        anchor.current?.focus();
       }}
     >
       {children}

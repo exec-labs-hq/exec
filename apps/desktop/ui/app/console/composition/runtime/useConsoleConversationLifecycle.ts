@@ -29,6 +29,7 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
     task: {
       activeTaskConversationId: root.taskRuntimeState.activeTaskConversationId,
       activeTaskConversationRef: root.taskRuntimeState.activeTaskConversationRef,
+      accountId: root.currentUser?.id ?? null,
       taskState: root.taskRuntimeState.taskState,
       setActiveTaskConversationId: root.taskRuntimeState.setActiveTaskConversationId,
       setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,

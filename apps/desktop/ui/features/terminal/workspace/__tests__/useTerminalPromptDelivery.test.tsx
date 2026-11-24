@@ -6,6 +6,8 @@ import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/mode
 import type { TerminalPromptAgent } from '../../model/prompt.js';
 import { useTerminalPromptDelivery } from '../useTerminalPromptDelivery.js';
 
+vi.mock('../../runtime/terminalPromptDelivery.js', () => ({ confirmTerminalLaunch: vi.fn(async () => {}) }));
+
 describe('useTerminalPromptDelivery', () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
@@ -169,4 +171,75 @@ describe('useTerminalPromptDelivery', () => {
     expect(openFreshTerminalAgentTab).toHaveBeenCalledWith(projectA, agent, 'Read the full prior transcript at /history.md');
     expect(sendTerminalPrompt).not.toHaveBeenCalled();
   });
+
+  it('types the prompt into a managed terminal that has no launch form (Pi)', async () => {
+    const agent = { id: 'terminal:managed:pi', name: 'Pi', icon: 'pi', acceptsLaunchPrompt: false };
+    const target = { threadId: projectA.id, slotId: 'pi-slot' };
+    const openTerminalAgentTab = vi.fn(() => target);
+    const sendTerminalPrompt = vi.fn(async () => {});
+    let delivery!: ReturnType<typeof useTerminalPromptDelivery>;
+    function Probe(): null {
+      delivery = useTerminalPromptDelivery({
+        activeThread: projectA, navigate: vi.fn(), openTerminalAgentTab,
+        openFreshTerminalAgentTab: vi.fn(), sendTerminalPrompt, workspaceTabs: { tabs: [], activeId: '' },
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    await delivery.submitTerminalAgentPrompt(agent, 'Say hi');
+    expect(openTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(projectA, agent);
+    expect(sendTerminalPrompt).toHaveBeenCalledExactlyOnceWith(target.threadId, target.slotId, 'Pi', 'Say hi');
+  });
+
+  it.each([
+    ['! quoted text', true], ['/ quoted text', true], ['- quoted text', true],
+    ['A prompt while the CLI repaints', false], ['A prompt during first-run setup', false],
+  ])('types %s into a managed terminal when the launch form cannot carry it', async (prompt, acceptsLaunchPrompt) => {
+    const agent = { id: 'terminal:managed:codex', name: 'Codex', icon: 'codex', acceptsLaunchPrompt };
+    const target = { threadId: projectA.id, slotId: 'startup' };
+    const openTerminalAgentTab = vi.fn(() => target);
+    const openFreshTerminalAgentTab = vi.fn(() => target);
+    const sendTerminalPrompt = vi.fn(async () => {});
+    const thread = { ...projectA, state: 'active' as const };
+    let delivery!: ReturnType<typeof useTerminalPromptDelivery>;
+    function Probe(): null {
+      delivery = useTerminalPromptDelivery({
+        activeThread: thread, navigate: vi.fn(), openTerminalAgentTab, openFreshTerminalAgentTab,
+        sendTerminalPrompt, workspaceTabs: { tabs: [], activeId: '' },
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    await delivery.submitTerminalAgentPrompt(agent, prompt);
+    await delivery.prefillTerminalAgentPrompt(agent, prompt, thread.id, true);
+    expect(sendTerminalPrompt).toHaveBeenNthCalledWith(1, thread.id, 'startup', 'Codex', prompt);
+    expect(sendTerminalPrompt).toHaveBeenNthCalledWith(2, thread.id, 'startup', 'Codex', prompt, true);
+  });
+
+  it('launches a supported managed prompt once, then types follow-ups into the running terminal', async () => {
+    const agent = { id: 'terminal:managed:copilot', name: 'Copilot', icon: 'copilot', acceptsLaunchPrompt: true };
+    const target = { threadId: projectA.id, slotId: 'terminal' };
+    const openTerminalAgentTab = vi.fn(() => target);
+    const sendTerminalPrompt = vi.fn(async () => {});
+    let delivery!: ReturnType<typeof useTerminalPromptDelivery>;
+    function Probe({ existing = false }: { existing?: boolean }): null {
+      delivery = useTerminalPromptDelivery({
+        activeThread: projectA, navigate: vi.fn(), openTerminalAgentTab,
+        openFreshTerminalAgentTab: vi.fn(), sendTerminalPrompt, workspaceTabs: {
+          activeId: '', tabs: existing ? [{ kind: 'terminal', ...target,
+            launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon },
+          } as WorkspaceTabsState['tabs'][number]] : [],
+        },
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    await delivery.submitTerminalAgentPrompt(agent, 'Review the draft');
+    expect(openTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(projectA, agent, 'Review the draft');
+    expect(sendTerminalPrompt).not.toHaveBeenCalled();
+    await act(async () => root.render(<Probe existing />));
+    await delivery.submitTerminalTabPrompt({ ...target, agentName: agent.name }, 'Retry');
+    expect(sendTerminalPrompt).toHaveBeenCalledExactlyOnceWith(target.threadId, target.slotId, 'Copilot', 'Retry');
+  });
+
 });

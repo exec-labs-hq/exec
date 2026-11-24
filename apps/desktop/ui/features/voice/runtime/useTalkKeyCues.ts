@@ -14,8 +14,7 @@ export const UNHEARD_HINT_MS = 4_000;
 const KEYS_DOWN: ReadonlySet<SessionState> = new Set(['ptt_capture', 'ptt_arming']);
 
 /**
- * What the talk keys did that the call's own state cannot say. Every window hears the same native
- * events, so the floating pill and the docked call agree without passing anything between them.
+ * What the talk keys did that the call's own state cannot say, from the native voice events.
  */
 export function useTalkKeyCues(): TalkKeyCues {
   const [handsFree, setHandsFree] = useState(false);

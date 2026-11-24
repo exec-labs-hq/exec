@@ -1,5 +1,4 @@
 import { useRef, type FormEvent, type KeyboardEvent } from 'react';
-
 import { showsPromptDestinationPicker } from '../model/prompt-destination.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
 import { WORK_MODES, type HarnessComposerProps } from '../model/contracts.js';
@@ -19,28 +18,22 @@ import { useInterruptIntent } from './useInterruptIntent.js';
 import { useSwarmAvailability } from '../../../orchestration/public.js';
 /** Composes the existing Composer state owners and exposes ready-to-render leaf props. */
 export function useHarnessComposerController(props: HarnessComposerProps) {
-  const { layout = 'docked', homeWorkMode = 'plan' } = props;
+  const { layout = 'docked', homeWorkMode = 'plan', onCaptureBot } = props;
   const repositories = props.repositoryOptions ?? [];
   const selectedRepositoryId = props.selectedRepositoryId ?? null;
   const contextItems = props.contextItems ?? [];
-  const terminalAgents = props.terminalAgents ?? [];
-  const captureMode = props.onCapture !== undefined && selectedRepositoryId !== null;
+  const homeBotSelected = onCaptureBot !== undefined;
+  const captureMode = homeBotSelected || (props.onCapture !== undefined && selectedRepositoryId !== null);
   const scopedTarget = props.documentTarget;
-  const { attachments, clearDraft, setAttachments, setText, text } = useComposerDraftState({
+  const { attachments, clearDraft, clearDraftIfUnchanged, setAttachments, setText, text } = useComposerDraftState({
     initialPastedTextAttachments: props.initialPastedTextAttachments ?? [],
     initialText: props.initialText,
     onInitialPastedTextAttachmentsApplied: props.onInitialPastedTextAttachmentsApplied,
     onInitialTextApplied: props.onInitialTextApplied,
   });
-  useComposerDraftRequest({
-    request: props.draftRequest, onHandled: props.onDraftRequestHandled,
-    scopedTabId: scopedTarget?.tabId ?? props.canvasContextTabId ?? props.draftContextId ?? null, text, setText, setAttachments,
-  });
   const { sendError, setSendError, setSubmitting, submitting } = useComposerSubmissionState();
   const interrupt = useInterruptIntent({
-    activeConversationId: props.activeConversationId,
-    isWorking: props.isWorking,
-    onInterrupt: props.onInterrupt,
+    activeConversationId: props.activeConversationId, isWorking: props.isWorking, onInterrupt: props.onInterrupt,
   });
   const presentation = useComposerPresentationState({ focusRequest: props.focusRequest, isWorking: props.isWorking, text,
     onHomeWorkModeChange: props.onHomeWorkModeChange });
@@ -63,7 +56,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onTerminalAgentChange: props.onTerminalAgentChange,
     releaseTerminalAgent: captureMode && homeWorkMode === 'plan',
     selectedRepositoryId,
-    terminalAgents,
+    terminalAgents: props.terminalAgents ?? [],
   });
   const commands = useComposerCommands({
     activeConversationId: props.activeConversationId,
@@ -102,10 +95,11 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   };
   const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
-  const disabled = props.isSubmitDisabled === true || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
+  const unavailableTerminal = target.terminalUnavailable && !homeBotSelected;
+  const disabled = props.isSubmitDisabled === true || unavailableTerminal || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
     || scopedTarget?.busy === true
-    || (!target.harnessId && !target.terminalAgent && !target.terminalDestination);
+    || (!homeBotSelected && !target.harnessId && !target.terminalAgent && !target.terminalDestination);
   const selectedRepository = repositories.find((repository) => repository.id === selectedRepositoryId) ?? null;
   const filteredRepositories = repositories.filter((repository) => repository.name.toLowerCase().includes(presentation.repositorySearch.trim().toLowerCase()));
   const showWorkModeSelector = layout === 'home' && !!props.onCapture && !!props.onHomeWorkModeChange;
@@ -114,7 +108,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const { sendComposer, submit } = useComposerSubmission({
     attachments,
     captureMode,
-    clearDraft,
+    clearDraft: homeBotSelected ? clearDraftIfUnchanged : clearDraft,
     clearPendingSwitch: target.clearPendingSwitch,
     commands: commands.commands,
     contextItems,
@@ -127,9 +121,9 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     hasPendingSwitch: target.pendingSwitch !== null,
     homeWorkMode,
     isPassThroughMode: commands.isPassThroughMode,
-    isSubmitDisabled: props.isSubmitDisabled === true || target.engineChanging,
+    isSubmitDisabled: props.isSubmitDisabled === true || unavailableTerminal || target.engineChanging,
     isUnavailable: props.isUnavailable,
-    onCapture: props.onCapture,
+    onCapture: props.onCapture, onCaptureBot,
     onContextConsumed: props.onContextConsumed,
     onInvokeCommand: props.onInvokeCommand,
     onSubmitText: props.onSubmitText,
@@ -140,13 +134,18 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     onSubmitToTerminalTab: props.onSubmitToTerminalTab,
     selectedEffort,
     setHomeNotice: presentation.setHomeNotice,
-    setSendError,
+    sendError, setSendError,
     setSubmitting,
     submitting,
     terminalAgent: target.terminalAgent,
     terminalDestination: target.terminalDestination,
     terminalRequiresRepository,
     text,
+  });
+  useComposerDraftRequest({
+    request: props.draftRequest, onHandled: props.onDraftRequestHandled,
+    onSubmit: disabled || props.isWorking || captureMode ? undefined : draft => { void sendComposer(draft.text, draft.attachments ?? []); },
+    scopedTabId: scopedTarget?.tabId ?? props.canvasContextTabId ?? props.draftContextId ?? null, text, setText, setAttachments,
   });
   useComposerExternalRequests({
     activeConversationId: props.activeConversationId,
@@ -274,6 +273,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       selectedRepositoryId,
       selectorRef: presentation.selectorRef,
       showRepositorySelector: layout === 'home' && !!props.onRepositoryChange,
+      hideEngine: homeBotSelected,
       showWorkModeSelector: showWorkModeSelector && selectedRepositoryId !== null,
       terminalAgents: scopedTarget ? [] : target.offeredTerminalAgents,
       workModes: WORK_MODES,

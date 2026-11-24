@@ -80,6 +80,7 @@ async function mountShell() {
       task: {
         activeTaskConversationId: activeTaskId,
         activeTaskConversationRef,
+        accountId: 'account',
         taskState: emptyTaskState(),
         setActiveTaskConversationId,
         setRestoredConversationSnapshots: vi.fn(),

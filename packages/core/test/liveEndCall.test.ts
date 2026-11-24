@@ -30,6 +30,7 @@ async function liveCapture(t: TestContext) {
     bindConversation: async () => unused(), clearBinding: async () => unused(),
     shutdown: async () => unused(), send: unused, diag: unused,
     talkKeys: { pressed: () => undefined, released: () => undefined, reset: () => undefined },
+    wake: { setEnabled: () => undefined },
   };
   const socket = harness.board.sockets[0]!;
   const before = audioFrames(socket).length;

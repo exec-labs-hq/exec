@@ -183,6 +183,13 @@ pub mod host {
         })
     }
 
+    pub fn set_wake_listening(enabled: bool) -> HostToVoiceInput {
+        HostToVoiceInput::SetWakeListeningMessage(SetWakeListeningMessage {
+            t: "set_wake_listening".into(),
+            enabled,
+        })
+    }
+
     pub fn set_spoken_replies(enabled: bool) -> HostToVoiceInput {
         HostToVoiceInput::SetSpokenRepliesMessage(SetSpokenRepliesMessage {
             t: "set_spoken_replies".into(),
@@ -252,6 +259,8 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
         Some("auth_token_required") => decode!(AuthTokenRequiredMessage, AuthTokenRequiredMessage),
         Some("unheard_speech") => decode!(UnheardSpeechMessage, UnheardSpeechMessage),
         Some("awaiting_reply") => decode!(AwaitingReplyMessage, AwaitingReplyMessage),
+        Some("wake_detected") => decode!(WakeDetectedMessage, WakeDetectedMessage),
+        Some("wake_status") => decode!(WakeStatusMessage, WakeStatusMessage),
         _ => Err(serde_json::Error::io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "unknown voice input protocol message",

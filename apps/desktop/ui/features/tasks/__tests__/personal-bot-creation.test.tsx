@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { PersonalBotIdentityResult } from '../../../platform/tauri/harness/personal-identity.js';
-import { usePersonalBotCreation } from '../runtime/usePersonalBotCreation.js';
+import { usePersonalBotCreation, type BotCreationAgent } from '../runtime/usePersonalBotCreation.js';
 import { currentModelEffort, setModelEffort } from '../../conversations/model-effort-public.js';
 
 const create = vi.hoisted(() => vi.fn());
@@ -15,11 +15,11 @@ const result: PersonalBotIdentityResult = { ok: true, identity: {
   harnessId: 'codex', modelId: 'model', appearance: { preset: 'teal', isDefault: false },
 } };
 
-function mount() {
+function mount(agent: BotCreationAgent | null = { harnessId: 'codex', modelId: 'model' }) {
   const onCreated = vi.fn();
   const root = createRoot(document.createElement('div'));
   const ref: { current: ReturnType<typeof usePersonalBotCreation> | null } = { current: null };
-  const props = { accountId: 'account-a', scopeId: 'task-root', agent: { harnessId: 'codex', modelId: 'model' }, onCreated };
+  const props = { accountId: 'account-a', agent, onCreated };
   function Probe(input: typeof props) { ref.current = usePersonalBotCreation(input); return null; }
   const render = (input = props) => act(async () => root.render(<Probe {...input} />));
   cleanups.push(async () => { await act(async () => root.unmount()); });
@@ -37,7 +37,7 @@ test('setup saves explicit metadata on the selected engine without sending a gre
   await view.render({ ...view.props, agent: { harnessId: 'changed-home-agent', modelId: 'other' } });
   await act(async () => view.ref.current!.create());
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    source_thread_id: 'task-root', harness_id: 'claude-code', model_id: 'chosen',
+    harness_id: 'claude-code', model_id: 'chosen',
     title: 'Research', description: 'Check reliable sources.', appearance: 'teal',
   }));
   expect(view.onCreated).toHaveBeenCalledExactlyOnceWith(result.ok ? result.identity : null, 'voice');
@@ -93,6 +93,27 @@ test('an uncertain creation retries the same ID; changed setup receives a new ID
   expect(create.mock.calls[1]![0].conversation_id).toBe(firstId);
   await view.draft('Review accessibility.'); await act(async () => view.ref.current!.create());
   expect(create.mock.calls[2]![0].conversation_id).not.toBe(firstId);
+});
+
+test('setup retries the same bot after a lost reply even if the suggested agent changes', async () => {
+  const created = new Set<string>();
+  create.mockImplementation(async ({ conversation_id }: { conversation_id: string }) => {
+    if (created.has(conversation_id)) return result;
+    created.add(conversation_id);
+    throw new Error('The bot was saved and its reply was lost');
+  });
+  const view = mount(null);
+  await view.render();
+  await act(async () => view.ref.current!.open('voice'));
+  await view.draft();
+  await view.render({ ...view.props, agent: { harnessId: 'codex', modelId: 'model' } });
+  await act(async () => view.ref.current!.create());
+  expect(view.ref.current!.error).toContain('same request');
+  await view.render({ ...view.props, agent: { harnessId: 'claude-code', modelId: 'other' } });
+  await act(async () => view.ref.current!.create());
+  expect(create.mock.calls[1]?.[0]).toEqual(create.mock.calls[0]?.[0]);
+  expect(created.size).toBe(1);
+  expect(view.onCreated).toHaveBeenCalledExactlyOnceWith(result.ok ? result.identity : null, 'voice');
 });
 
 test('a late result or a retained Save callback cannot open a bot in another account', async () => {

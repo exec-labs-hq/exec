@@ -16,7 +16,7 @@ const LOCK_TIMING = {
 
 const SIZES = { lg: 'size-10', md: 'size-8', sm: 'size-7' } as const;
 const PILL_SIZES = { lg: 16, md: 13, sm: 12 } as const;
-const BOT_SIZES = { lg: 'lg', md: 'md', sm: 'sm' } as const;
+const BOT_SIZES = { lg: 'lg', md: 'md', sm: 'xs' } as const;
 
 /**
  * Shared 100x100 SVG ring track so the hold-to-lock sweep and the locked ring share one radius and

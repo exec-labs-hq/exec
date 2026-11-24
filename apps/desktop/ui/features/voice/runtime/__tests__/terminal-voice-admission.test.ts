@@ -12,7 +12,7 @@ type Context = AdmissionContext<{ binding: { sessionId: string } }>;
 const context = (kind: 'tasks' | 'project' = 'project'): Context & { terminal: NonNullable<Context['terminal']> } => ({
   destination: kind === 'tasks' ? { kind: 'tasks' as const } : { kind: 'project' as const, repositoryId: 'r', repositoryName: 'Exec' },
   ready: [{ harnessId: 'pi', name: 'Pi', models: [] }], last: null,
-  tasks: { scopeId: 's', openTask: null, homeAgent: null, ensure, submit: vi.fn() },
+  tasks: { openTask: null, homeAgent: null, ensure, submit: vi.fn() },
   project: null, other: null,
   terminal: { choice, agents: () => [agent], threadId: (id: string) => id === 'r' ? 'thread-r' : null, deliver },
 });
@@ -31,6 +31,21 @@ test('a terminal selection uses the project terminal port without creating a man
   expect(deliver).not.toHaveBeenCalled();
   await admission.submit();
   expect(deliver).toHaveBeenCalledWith(agent, withTerminalBrief('read the README'), 'thread-r');
+});
+
+test('a managed terminal without argv support is given the full request to type', async () => {
+  const openCode = { id: 'terminal:managed:opencode', name: 'OpenCode', icon: 'opencode', acceptsLaunchPrompt: false };
+  const ports = context();
+  ports.terminal.choice = { ...choice, harnessId: openCode.id };
+  ports.terminal.agents = () => [openCode];
+  const deliverTyped = vi.fn(async () => {});
+  ports.terminal.deliver = deliverTyped;
+
+  const admission = await admitVoiceRequest(ports, 'Read the README', id => id);
+  await admission.submit();
+
+  expect(deliverTyped.mock.calls).toEqual([[openCode, withTerminalBrief('Read the README'), 'thread-r']]);
+  expect(ensure).not.toHaveBeenCalled();
 });
 
 test('a drawn-on picture note goes ahead of the words a terminal agent is given', async () => {

@@ -1,5 +1,7 @@
-import type { CSSProperties, Ref } from 'react';
+import { useState, type CSSProperties, type Ref } from 'react';
+import { MessageSquare, SquareTerminal } from 'lucide-react';
 
+import { ModeToggle } from '../../../../components/ModeToggle.js';
 import { CheckGlyph } from '../../../../components/icons/index.js';
 import { Icon } from '@astryxdesign/core/Icon';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
@@ -15,13 +17,23 @@ type HarnessMenuProps = Pick<
   | 'onHarnessChange'
   | 'onPickerChange'
   | 'onTerminalAgentChange'
-  | 'terminalAgent'
   | 'terminalAgents'
 > & {
   /** Only the name and id of an agent are drawn. */
   inventory: ReadonlyArray<Pick<HarnessInventoryItem, 'harnessId' | 'displayName'>>;
   /** Absent where there is no settings page to open (the call pill), which also drops the footer. */
   onOpenAgentSettings?: () => void;
+  selectedTerminalId?: string | null;
+};
+
+type AgentMode = 'chat' | 'terminal';
+const MODE_ITEMS = [
+  { value: 'chat', label: 'Chat', glyph: MessageSquare },
+  { value: 'terminal', label: 'Terminal', glyph: SquareTerminal },
+] as const;
+const MODE_HINTS: Record<AgentMode, string> = {
+  chat: 'Managed chat session',
+  terminal: 'Live CLI in a terminal tab',
 };
 
 /** Where a panel sits and how tall it may grow. The prompt box floats it; the call pill places it itself. */
@@ -61,58 +73,71 @@ export function HarnessPickerPanel({
   onOpenAgentSettings,
   onPickerChange,
   onTerminalAgentChange,
-  terminalAgent,
+  selectedTerminalId,
   terminalAgents = [],
   panelRef,
   style,
   className = '',
 }: HarnessMenuProps & PanelPlacement): React.JSX.Element {
-  const showsSections = inventory.length > 0 && terminalAgents.length > 0;
+  // Both kinds on offer: one kind at a time, opening on the kind already chosen. Otherwise show what exists.
+  const hasModes = inventory.length > 0 && terminalAgents.length > 0;
+  const selectionId = selectedTerminalId ?? harnessId;
+  const selectionMode: AgentMode = selectedTerminalId ? 'terminal' : 'chat';
+  const [view, setView] = useState({ selectionId, mode: selectionMode });
+  // A changed choice resets the view; a refreshed inventory must not interrupt browsing.
+  const mode = view.selectionId === selectionId ? view.mode : selectionMode;
+  if (view.selectionId !== selectionId) setView({ selectionId, mode: selectionMode });
+  const showsChat = !hasModes || mode === 'chat';
+  const showsTerminal = !hasModes || mode === 'terminal';
   return (
     <div
       ref={panelRef}
-      role="listbox"
-      aria-label="Choose coding agent"
       style={style}
       className={`flex w-60 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating ${className}`}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
-      {inventoryLoading && inventory.length === 0 && terminalAgents.length === 0 ? (
-        <PickerMenuSkeleton count={3} />
-      ) : (
-        <>
-          {showsSections && <SectionLabel>Chat</SectionLabel>}
-          {inventory.map((item) => (
-            <button
-              key={item.harnessId}
-              type="button"
-              role="option"
-              aria-selected={!terminalAgent && item.harnessId === harnessId}
-              onClick={() => { onHarnessChange(item.harnessId); onPickerChange(null); }}
-              className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (!terminalAgent && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
-            >
-              <HarnessIcon harnessId={item.harnessId} label="" />
-              <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
-              {!terminalAgent && item.harnessId === harnessId && <span className="text-[11px] text-muted-foreground">Selected</span>}
-            </button>
-          ))}
-          {terminalAgents.length > 0 && <SectionLabel>Terminal</SectionLabel>}
-          {terminalAgents.map((agent) => (
-            <button
-              key={agent.id}
-              type="button"
-              role="option"
-              aria-selected={agent.id === terminalAgent?.id}
-              onClick={() => { onTerminalAgentChange?.(agent); onPickerChange(null); }}
-              className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (agent.id === terminalAgent?.id ? 'bg-muted text-foreground' : 'text-foreground')}
-            >
-              <HarnessIcon harnessId={agent.icon} label="" />
-              <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-              {agent.id === terminalAgent?.id && <span className="text-[11px] text-muted-foreground">Selected</span>}
-            </button>
-          ))}
-        </>
+      {hasModes && (
+        // Outside the scrolling list, so a long list scrolls beneath the toggle instead of taking it along.
+        <div className="shrink-0 px-2 pt-2">
+          <ModeToggle<AgentMode> ariaLabel="Agent mode" value={mode} onChange={(mode) => setView({ selectionId, mode })} items={MODE_ITEMS} showLabels preserveFocus className="w-full" />
+          <p className="px-2 pb-0.5 pt-1.5 type-caption text-muted-foreground">{MODE_HINTS[mode]}</p>
+        </div>
       )}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,transparent,black_6px,black_calc(100%-6px),transparent)]">
+        {!hasModes && terminalAgents.length > 0 && <SectionLabel>Terminal</SectionLabel>}
+        {inventoryLoading && inventory.length === 0 && terminalAgents.length === 0 ? (
+          <PickerMenuSkeleton count={3} />
+        ) : (
+          <div role="listbox" aria-label="Choose coding agent">
+            {showsChat && inventory.map((item) => (
+              <button
+                key={item.harnessId}
+                type="button"
+                role="option"
+                aria-selected={!selectedTerminalId && item.harnessId === harnessId}
+                onClick={() => { onHarnessChange(item.harnessId); onPickerChange(null); }}
+                className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (!selectedTerminalId && item.harnessId === harnessId ? 'bg-muted text-foreground' : 'text-foreground')}
+              >
+                <HarnessIcon harnessId={item.harnessId} label="" />
+                <span className="min-w-0 flex-1 truncate">{item.displayName}</span>
+                {!selectedTerminalId && item.harnessId === harnessId && <span className="text-[11px] text-muted-foreground">Selected</span>}
+              </button>
+            ))}
+            {showsTerminal && terminalAgents.map((agent) => (
+              <button
+                key={agent.id}
+                type="button"
+                role="option"
+                aria-selected={agent.id === selectedTerminalId}
+                onClick={() => { onTerminalAgentChange?.(agent); onPickerChange(null); }}
+                className={'flex h-8 w-full items-center gap-2 rounded-compact-control px-2.5 text-left type-caption transition-colors duration-(--duration-fast) interactive-surface ' + (agent.id === selectedTerminalId ? 'bg-muted text-foreground' : 'text-foreground')}
+              >
+                <HarnessIcon harnessId={agent.icon} label="" />
+                <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                {agent.id === selectedTerminalId && <span className="text-[11px] text-muted-foreground">Selected</span>}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {onOpenAgentSettings && (
         <div className="shrink-0 border-t border-border p-1">

@@ -7,7 +7,7 @@ import { currentModelEffort } from '../../conversations/model-effort-public.js';
 import { BotCreationEnginePicker, type BotCreationAgent } from '../components/BotCreationEnginePicker.js';
 
 const load = vi.hoisted(() => vi.fn());
-vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModels: load }));
+vi.mock('../../../platform/tauri/harness/catalog.js', () => ({ getHarnessModelsUnscoped: load }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
@@ -28,7 +28,7 @@ test('setup defaults remain visible and both selectors preserve exact engine/mod
   const changed = vi.fn();
   function Probe(): React.JSX.Element {
     const [value, setValue] = useState<BotCreationAgent>({ harnessId: 'a', modelId: null });
-    return <BotCreationEnginePicker accountId="account" scopeId="scope" inventory={[agent('a'),agent('b')]} value={value}
+    return <BotCreationEnginePicker accountId="account" inventory={[agent('a'),agent('b')]} value={value}
       onChange={next => { changed(next); setValue(next); }} />;
   }
   await act(async () => root.render(<AppTheme><Probe /></AppTheme>));
@@ -53,7 +53,7 @@ test('setup defaults remain visible and both selectors preserve exact engine/mod
 
 test('a native-default-only agent displays its model honestly without starting discovery', async () => {
   const ready = vi.fn();
-  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account" scopeId="scope"
+  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account"
     inventory={[agent('native',true)]} value={{harnessId:'native',modelId:null}} onChange={vi.fn()} onReadyChange={ready} /></AppTheme>));
   expect(combos()[1]?.textContent).toContain('Default model');
   expect(combos()[1]?.disabled).toBe(true);
@@ -66,7 +66,7 @@ test('a native-default-only agent displays its model honestly without starting d
 test('an unset model stays an explicit native default instead of claiming the first named catalog entry', async () => {
   const changed = vi.fn();
   const selected = { ...agent('a'), models: agent('a').models.map(model => ({ ...model, isDefault: false })) };
-  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account" scopeId="scope"
+  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account"
     inventory={[selected]} value={{ harnessId: 'a', modelId: null }} onChange={changed} /></AppTheme>));
   expect(combos()[1]?.textContent).toContain('Default model');
   expect(combos()[1]?.textContent).not.toContain('a Default');
@@ -79,7 +79,7 @@ test('a catalog failure blocks creation readiness and provides an explicit retry
   const ready = vi.fn();
   load.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({models:[]});
   const selected = { ...agent('a'), models: [] };
-  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account" scopeId="scope"
+  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account"
     inventory={[selected]} value={{harnessId:'a',modelId:null}} onChange={vi.fn()} onReadyChange={ready} /></AppTheme>));
   expect(host.querySelector('[role=alert]')?.textContent).toContain("Couldn't load models");
   expect(ready).toHaveBeenLastCalledWith(false, null);
@@ -95,7 +95,7 @@ test('setup stages a supported effort without changing the shared model preferen
     efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' };
   const selected = { ...agent('a'), models: [model] };
   const ready = vi.fn();
-  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account" scopeId="scope"
+  await act(async () => root.render(<AppTheme><BotCreationEnginePicker accountId="account"
     inventory={[selected]} value={{ harnessId: 'a', modelId: model.id }} onChange={vi.fn()} onReadyChange={ready} /></AppTheme>));
   const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Reasoning effort: Low"]');
   expect(trigger).not.toBeNull();

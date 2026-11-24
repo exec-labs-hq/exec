@@ -58,7 +58,7 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
     void explicit.runExplicitThreadAction(parsed.threadId, () => navigation.navigateAfterLeaveConfirmed(target), confirmLeave);
   };
 
-  const refreshWorkspace = useLoopWorkspaceRefresh({
+  const { refresh: refreshWorkspace, loaded: workspaceLoaded } = useLoopWorkspaceRefresh({
     userId: root.currentUser?.id ?? null,
     onSnapshot: root.setWorkspace,
     onError: () => repositoryFlow.setRepositoryFlowError('Projects could not be loaded. Try again.'),
@@ -67,7 +67,7 @@ export function useConsoleShellRuntime({ root, workspace }: ConsoleShellRuntimeI
     if (kind === 'project') refreshWorkspace();
   }), [refreshWorkspace]);
 
-  return { confirmLeave, ...navigation, ...operation, ...quit, ...repositoryFlow, ...explicit, navigate, navigateExplicitly,
+  return { confirmLeave, ...navigation, ...operation, ...quit, ...repositoryFlow, ...explicit, navigate, navigateExplicitly, workspaceLoaded,
     goBack: () => { explicit.cancelExplicitThreadActions(); navigation.goBack(); },
     goForward: () => { explicit.cancelExplicitThreadActions(); navigation.goForward(); },
   };

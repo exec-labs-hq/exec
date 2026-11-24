@@ -12,7 +12,7 @@ export interface SidebarProps {
   activePage: string;
   /** Icon-only rail shown while the sidebar is toggled closed. */
   collapsed?: boolean;
-  /** Expands the sidebar; used by the collapsed rail's Projects and Earlier tasks entries. */
+  /** Expands the sidebar; used by the collapsed rail's Projects, Earlier tasks, and Bots entries. */
   onExpand?: () => void;
   width: number;
   onResizeWidth: (width: number) => void;
@@ -34,7 +34,6 @@ export interface SidebarProps {
 export type RepositoryAction = 'open' | 'github' | 'quick-start';
 
 export interface SidebarTaskState {
-  scopeId: string | null;
   tasks: TaskSummary[];
   nextCursor: string | null;
 }

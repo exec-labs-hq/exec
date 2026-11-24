@@ -26,7 +26,7 @@ test('queued speech keeps the destination and agent captured when the transcript
   let admit!: ReturnType<typeof useVoiceAdmission>;
   function Probe() {
     admit = useVoiceAdmission({
-      destination, tasks: { scopeId: 'scope', homeAgent: null, openTask: null, ensure: vi.fn(), submit: vi.fn() },
+      destination, tasks: { homeAgent: null, openTask: null, ensure: vi.fn(), submit: vi.fn() },
       project: null, other: { projects: [], pick, loadSaved: vi.fn(), start: vi.fn(), submit: vi.fn() },
     });
     return null;

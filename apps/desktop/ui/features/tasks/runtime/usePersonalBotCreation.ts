@@ -11,7 +11,6 @@ export interface BotCreationAgent { harnessId: string; modelId: string | null }
 export interface BotCreationEffort { modelId: string; effort: string }
 interface Options {
   accountId: string | null;
-  scopeId: string | null;
   agent: BotCreationAgent | null;
   onCreated: (identity: PersonalBotIdentity, origin: BotCreationOrigin) => void;
 }
@@ -51,10 +50,9 @@ export function usePersonalBotCreation(options: Options) {
   }, []);
   const create = useCallback(async (preference?: BotCreationEffort | null) => {
     if (!state || state.owner !== epoch.current || !owner.accountId || pending.current) return;
-    const { scopeId } = latest.current;
     const agent = state.agent ?? latest.current.agent;
-    if (!scopeId || !agent) { setError('Choose a coding agent and wait for your bots to finish loading.'); return; }
-    const payload = { source_thread_id: scopeId, harness_id: agent.harnessId, model_id: agent.modelId,
+    if (!agent) { setError('Choose a coding agent to create this bot.'); return; }
+    const payload = { harness_id: agent.harnessId, model_id: agent.modelId,
       title: state.draft.title.trim(), description: state.draft.description.trim(),
       appearance: state.draft.appearance === 'default' ? 'teal' as const : state.draft.appearance };
     if (titleProblem(payload.title) || descriptionProblem(payload.description)) return;
@@ -63,6 +61,7 @@ export function usePersonalBotCreation(options: Options) {
     const request: PersonalBotCreateRequest = { ...payload, conversation_id: attempt.current.id };
     const ticket = {};
     pending.current = ticket;
+    if (!state.agent) setState({ ...state, agent });
     setSaving(true); setError(null);
     const current = () => mounted.current && epoch.current === owner && pending.current === ticket;
     try {

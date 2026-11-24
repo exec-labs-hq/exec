@@ -43,10 +43,7 @@ export interface HarnessIconProps {
  */
 export function harnessIconKey(harnessId: string | null): string {
   if (!harnessId) return '';
-  const curatedPrefix = 'terminal:curated:';
-  return harnessId.startsWith(curatedPrefix)
-    ? harnessId.slice(curatedPrefix.length)
-    : harnessId;
+  return harnessId.replace(/^terminal:(?:curated|managed):/, '');
 }
 
 export function HarnessIcon({ harnessId, label, size = 'sm' }: HarnessIconProps): React.JSX.Element {

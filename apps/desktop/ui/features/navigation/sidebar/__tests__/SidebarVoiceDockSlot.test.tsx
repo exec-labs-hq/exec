@@ -62,7 +62,7 @@ function makeProps(collapsed: boolean): SidebarProps {
     onStartRepositoryWork: vi.fn(),
     onRemoveThread: vi.fn(),
     onDeleteRepository: vi.fn(),
-    taskState: { scopeId: null, tasks: [], nextCursor: null },
+    taskState: { tasks: [], nextCursor: null },
     onOpenTask: vi.fn(),
   };
 }

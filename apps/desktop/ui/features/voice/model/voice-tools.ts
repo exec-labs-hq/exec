@@ -14,9 +14,9 @@
 
 import {
   noWorktreeSentence,
-  TASKS_DESTINATION,
   type VoiceDestination,
 } from './destination.js';
+import { isPersonalBotDestination, voiceAgentOptions } from './voice-agent-options.js';
 import { chooseAgent } from './voice-choose-agent.js';
 import { matchName, squash } from './voice-match.js';
 import { placeName, type VoiceToolContext, type VoiceToolOutput } from './voice-tool-context.js';
@@ -49,15 +49,18 @@ export function moveTo(context: VoiceToolContext, destination: VoiceDestination)
   context.agentPick = pending;
 }
 
-function listOptions({ destination, projects, ready, agentPick, effective }: VoiceToolContext): VoiceToolOutput {
-  const now = agentPick ?? effective ?? null;
+function listOptions(context: VoiceToolContext): VoiceToolOutput {
+  const { destination, projects, agentPick, effective } = context;
+  const ready = voiceAgentOptions(context);
+  const pick = isPersonalBotDestination(destination) && agentPick?.kind === 'terminal' ? null : agentPick;
+  const now = pick ?? effective ?? null;
   const agent = ready.find((item) => item.harnessId === now?.harnessId);
   const catalog = agent?.catalog ?? [];
   const model = catalog.find((item) => item.id === now?.modelId) ?? catalog.find((item) => item.isDefault) ?? catalog[0];
   return {
     ok: true,
     workGoesTo: placeName(destination),
-    agentChosenOnThisCall: agentPick?.harnessId ?? null,
+    agentChosenOnThisCall: pick?.harnessId ?? null,
     projects: names(projects),
     agents: ready.map((item) => ({ name: item.name, models: item.models })),
     ...(agent ? {
@@ -72,10 +75,6 @@ function listOptions({ destination, projects, ready, agentPick, effective }: Voi
 function switchProject(wanted: string, context: VoiceToolContext): VoiceToolOutput {
   const { projects } = context;
   if (wanted === '') return { ok: false, error: 'Which project?', projects: names(projects) };
-  if (squash(wanted) === 'tasks' || squash(wanted) === 'task') {
-    moveTo(context, TASKS_DESTINATION);
-    return { ok: true, workGoesTo: 'New bot' };
-  }
   const match = matchName(wanted, projects, (project) => project.repositoryName);
   if (match.kind === 'many') {
     return { ok: false, error: 'That could be more than one project. Ask which.', projects: names(match.items) };

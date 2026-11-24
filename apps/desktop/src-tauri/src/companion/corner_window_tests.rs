@@ -34,7 +34,7 @@ fn an_unplugged_monitor_places_on_the_fallback_display_without_overwriting_saved
     let mut sync_moved_persisted = None;
     let corner = apply_with(&store, &[primary], Some(primary), LAUNCHER, false, |at| {
         placed_at = Some(at);
-        let centered = launcher_placement::centered(at, LAUNCHER, FULL);
+        let centered = launcher_placement::centered(at, LAUNCHER, ANCHOR_SIZE);
         sync_moved_persisted = Some(record_move(&store, centered, false));
         Ok(())
     })
@@ -47,7 +47,7 @@ fn an_unplugged_monitor_places_on_the_fallback_display_without_overwriting_saved
         Some(false),
         "a synchronous Moved callback from programmatic placement must not trigger persistence"
     );
-    let centered = launcher_placement::centered((0, 0), LAUNCHER, FULL);
+    let centered = launcher_placement::centered((0, 0), LAUNCHER, ANCHOR_SIZE);
     assert!(
         !record_move(&store, centered, false),
         "a queued Moved callback at the programmatic placement must also be ignored"
@@ -133,7 +133,27 @@ fn a_user_drag_on_the_fallback_display_commits_the_newly_chosen_display_and_corn
     assert_eq!(corner, Corner::BottomRight);
     assert_eq!(
         store.position(),
-        Some(Corner::BottomRight.at(FULL, primary.usable))
+        Some(launcher_placement::centered(
+            Corner::BottomRight.at(FULL, primary.usable),
+            FULL,
+            ANCHOR_SIZE,
+        ))
     );
     assert_eq!(store.corner(), Some(Corner::BottomRight));
+}
+
+#[test]
+fn a_first_call_opens_the_card_in_the_bottom_right_of_the_work_area() {
+    let display = DisplayArea {
+        screen: (0, 0, 1512, 982),
+        usable: (0, 33, 1512, 899),
+    };
+    let store = CompanionStore::default();
+    let corner = apply_with(&store, &[display], Some(display), FULL, false, |at| {
+        assert_eq!(FULL, (250, 120));
+        assert_eq!(at, (1262, 812));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(corner, Corner::BottomRight);
 }

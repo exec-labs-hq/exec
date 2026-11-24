@@ -245,3 +245,34 @@ test('an unknown saved switch keeps its read failure reason through canonical av
   await act(async () => root.render(<Probe swarm={swarm} />));
   expect(seen.tools!.panel.swarmDisabledReason).toBe('Swarm could not be checked. Try again.');
 });
+
+const managedTerminal = { id: 'terminal:managed:codex', name: 'Codex', icon: 'codex' };
+
+test('in split view selecting the same provider in Chat releases the visible Terminal pin', async () => {
+  const onSelectConversation = vi.fn();
+  const destination = {
+    threadId: 'wt', activeConversationId: 'chat', activeConversationTitle: 'Chat', hasMultipleConversations: true,
+    documents: [], selectedDocumentTabId: null,
+    terminalTabs: [{ tabId: 'term', threadId: 'wt', slotId: 'slot', title: 'Codex', agentName: 'Codex',
+      agentId: managedTerminal.id, icon: managedTerminal.icon }],
+    selectedTerminalTabId: 'term',
+    onOpenConversation: async () => true, onNewConversation: vi.fn(), onSelectDocument: vi.fn(),
+    onSelectTerminalTab: vi.fn(), onSelectConversation,
+  };
+  await act(async () => root.render(<Probe canvas={false} destination={destination} terminalAgents={[managedTerminal]} />));
+  expect(seen.selector.aimedTerminalAgent?.id).toBe(managedTerminal.id);
+  await act(async () => seen.selector.onHarnessChange('codex'));
+  expect(onSelectConversation).toHaveBeenCalledOnce();
+  expect(seen.statusStrip.pendingSwitch).toBeNull();
+});
+
+test('a catalog refresh retains an unavailable Terminal selection and draft without falling through to Chat', async () => {
+  await act(async () => root.render(<Probe canvas={false} terminalAgents={[managedTerminal]} />));
+  await act(async () => seen.selector.onTerminalAgentChange(managedTerminal));
+  await type('Review the report');
+  await act(async () => root.render(<Probe canvas={false} terminalAgents={[]} />));
+  await act(async () => seen.form.onSubmit({ preventDefault: vi.fn() } as never));
+  expect(sendChat).not.toHaveBeenCalled();
+  expect(seen.input.text).toBe('Review the report');
+  expect(seen.selector.aimedTerminalAgent).toMatchObject({ id: managedTerminal.id, name: 'Codex (unavailable)' });
+});

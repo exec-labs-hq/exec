@@ -29,7 +29,12 @@ pub const DEFINITION_SCHEMA_VERSION: i64 = 1;
 /// chat:<harness_id>                 chat:claude_code
 /// terminal:curated:<curated_id>     terminal:curated:copilot
 /// terminal:custom:<uuid>            terminal:custom:8f2c...
+/// terminal:managed:<provider_id>    terminal:managed:codex
 /// ```
+///
+/// `terminal:managed:` is the plain terminal view of an agent that is otherwise
+/// a Managed chat agent. It is launch-only: it never enters the curated catalog,
+/// settings, roles or orchestration, which key their agents by the other shapes.
 ///
 /// Parsing happens before any lookup, so a malformed or prefix-swapped id is
 /// rejected before it can reach the store, the filesystem, or a spawn.
@@ -38,11 +43,13 @@ pub enum AgentId {
     Chat(String),
     CuratedTerminal(String),
     CustomTerminal(String),
+    ManagedTerminal(String),
 }
 
 pub const CHAT_PREFIX: &str = "chat:";
 pub const CURATED_TERMINAL_PREFIX: &str = "terminal:curated:";
 pub const CUSTOM_TERMINAL_PREFIX: &str = "terminal:custom:";
+pub const MANAGED_TERMINAL_PREFIX: &str = "terminal:managed:";
 
 impl AgentId {
     pub fn parse(raw: &str) -> Result<Self, ServiceError> {
@@ -67,6 +74,9 @@ impl AgentId {
         }
         if let Some(rest) = raw.strip_prefix(CUSTOM_TERMINAL_PREFIX) {
             return Ok(Self::CustomTerminal(local(rest)?));
+        }
+        if let Some(rest) = raw.strip_prefix(MANAGED_TERMINAL_PREFIX) {
+            return Ok(Self::ManagedTerminal(local(rest)?));
         }
         if let Some(rest) = raw.strip_prefix(CHAT_PREFIX) {
             return Ok(Self::Chat(local(rest)?));

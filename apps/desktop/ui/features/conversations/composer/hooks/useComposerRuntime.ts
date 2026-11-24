@@ -59,7 +59,7 @@ export interface ComposerRuntime extends WorkspaceComposerDestination, ComposerD
   setComposerContext: Setter<ComposerContextItem[]>;
   setComposerSendFailure: Setter<ComposerSendFailure | null>;
   /** Asks the composer to send `text` unless a draft is waiting. Dropped if the composer has not taken it in time. */
-  postComposerSubmitRequest: (text: string) => void;
+  postComposerSubmitRequest: (text: string, options?: { keepDraft?: boolean }) => void;
   setComposerSubmitRequest: Setter<ComposerSubmitRequest | null>;
   setWorkspaceComposerFocusRequest: Setter<number>;
   submitRequest: ComposerSubmitRequest | null;
@@ -129,10 +129,10 @@ export function useComposerRuntime({ home, workspace, lifetimeKey }: UseComposer
     setComposerSubmitRequest((current) => current?.id === id ? null : current);
   }, []);
   const nextSubmitId = useRef(0);
-  const postComposerSubmitRequest = useCallback((text: string) => {
+  const postComposerSubmitRequest = useCallback((text: string, options?: { keepDraft?: boolean }) => {
     nextSubmitId.current += 1;
     const id = nextSubmitId.current;
-    setComposerSubmitRequest({ id, text, keepDraft: true });
+    setComposerSubmitRequest({ id, text, keepDraft: options?.keepDraft ?? true });
     // No composer may be mounted to take it. It must never wait and then send long after the click.
     setTimeout(() => setComposerSubmitRequest((current) => current?.id === id ? null : current), SUBMIT_REQUEST_TTL_MS);
   }, []);

@@ -33,6 +33,8 @@ import { activateLiveInput } from './liveActivation.js';
 import { retireAuthentication } from './hostAuthentication.js';
 import { VoiceCaptureGate } from './captureGate.js';
 import { TalkKeys } from './talkKeys.js';
+import { WakeListening } from './wakeListening.js';
+import { ensureWakeModels, wakeSupported } from '../audio/wakeModels.js';
 import type { Runtime, VoiceBinding, VoiceHostState } from './hostTypes.js';
 
 let runtime: Runtime | null = null;
@@ -86,13 +88,23 @@ const talkKeys = new TalkKeys(state, {
   publish: () => publishSnapshot(),
 });
 
+const wake = new WakeListening({
+  engine: () => runtime?.engine ?? null,
+  ensureEngineStarted: () => runtime?.ensureEngineStarted() ?? Promise.resolve(false),
+  supported: () => wakeSupported(), provision: () => ensureWakeModels(),
+  signedIn: () => accessToken.generation() > 0,
+  busy: () => state.liveCallUp || state.pttHeld || state.handsfreeLocked || talkKeys.isArming || (state.voiceSession !== null && captureGate.open),
+  report: (state) => send({ t: 'wake_status', state }), onWake: () => send({ t: 'wake_detected' }), diag,
+});
+
 const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch, shutdown, fatal, diag,
+  onAuthChanged: () => wake.sync(),
   clearAuthentication: () => { captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
 });
 
 function dispatch(active: Runtime, message: HostToVoiceInput): void {
   dispatchVoiceCommand(state, active, message, {
-    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag, talkKeys,
+    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag, talkKeys, wake,
   });
 }
 
@@ -227,13 +239,15 @@ function publishSnapshot(error: string | null = null): void {
     hands_free: state.handsfreeLocked,
     ...(error ? { error } : {}),
   });
+  wake.sync();
 }
 
 async function boot(): Promise<Runtime> {
   return createHostRuntime({
     accessToken, send, diag, applyCaptureGate, publishSnapshot,
-    onEngineUnavailable: () => publishSnapshot('Microphone input is unavailable.'),
+    onEngineUnavailable: () => { wake.failed('the audio engine stopped'); publishSnapshot('Microphone input is unavailable.'); },
     checkCaptureLimit: () => captureGate.check(), onSpeechStart: () => talkKeys.heardSpeech(),
+    onWake: (score) => wake.heard(score), onWakeFailed: () => wake.failed('the models could not run'),
     running: () => runtime !== null, isShuttingDown: () => state.shuttingDown,
     spokenReplies: () => state.voiceBinding?.spokenReplies ?? false,
     onNoiseReduction: (next) => {
@@ -274,6 +288,7 @@ function errorMessage(error: unknown): string {
 void boot().then(
   (active) => {
     runtime = active;
+    wake.sync();
     input.ready(active);
   },
   (error: unknown) => {

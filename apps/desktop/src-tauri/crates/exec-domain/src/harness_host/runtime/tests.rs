@@ -220,7 +220,7 @@ async fn execution_scope_accepts_code_and_exact_managed_work_directories() {
     let task_path = managed_root.canonicalize().unwrap().join(&task_id);
     std::fs::create_dir_all(&task_path).unwrap();
     store
-        .ensure_task_scope(
+        .insert_plain_task_thread(
             "user-1",
             &Thread {
                 loop_info: None,
@@ -266,7 +266,7 @@ async fn execution_scope_rejects_foreign_and_forged_task_scopes() {
     let forged = temporary.0.join("outside");
     std::fs::create_dir_all(&forged).unwrap();
     store
-        .ensure_task_scope(
+        .insert_plain_task_thread(
             "user-1",
             &Thread {
                 loop_info: None,

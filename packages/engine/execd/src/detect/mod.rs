@@ -22,6 +22,9 @@
 //! always-on microphone path.
 
 pub mod silero;
+mod wake;
+mod wake_debug;
+mod wake_model;
 mod watch;
 
 use crate::output::Outbox;
@@ -42,10 +45,15 @@ use std::time::Duration;
 pub struct DetectConfig {
     /// Ship every frame to the core (true) or gate shipping around speech.
     pub ship_all: bool,
-    /// Hard privacy stop. Muted capture does not leave this detector.
+    /// Hard privacy stop. Muted capture does not leave this detector; only the opt-in
+    /// `watch_speech` and `wake_listen` listeners report (events, never audio).
     pub muted: bool,
     /// While muted, report `speech_start` only (see `watch.rs`).
     pub watch_speech: bool,
+    /// While muted, listen for the wake phrase and report `wake` (never audio).
+    pub wake_listen: bool,
+    /// Directory holding the wake phrase models (see `wake_model.rs`).
+    pub wake_model_dir: Option<String>,
     /// Path to the Silero VAD ONNX model; no path = no perception at all.
     pub silero_model: Option<String>,
     /// Silero probability at/above which a window counts as speech.
@@ -67,6 +75,8 @@ impl Default for DetectConfig {
             ship_all: true,
             muted: false,
             watch_speech: false,
+            wake_listen: false,
+            wake_model_dir: None,
             silero_model: None,
             vad_confidence: 0.7,
             vad_start_ms: 120,
@@ -89,6 +99,12 @@ impl DetectConfig {
         }
         if let Some(v) = patch.watch_speech {
             self.watch_speech = v;
+        }
+        if let Some(v) = patch.wake_listen {
+            self.wake_listen = v;
+        }
+        if let Some(v) = &patch.wake_model_dir {
+            self.wake_model_dir = Some(v.clone());
         }
         if let Some(v) = &patch.silero_model {
             self.silero_model = Some(v.clone());
@@ -251,6 +267,10 @@ pub struct Detector {
     /// The "gating without a VAD" warning is sent once, not per frame.
     gate_warned: bool,
     uplink_resampler: UplinkResampler,
+    /// The wake phrase spotter; exists only while `wake_listen` is on and its models loaded.
+    wake: Option<wake::WakeSpotter>,
+    /// The model directory last tried, so a broken one is reported once, not on every config.
+    wake_attempted: Option<Option<String>>,
 }
 
 impl Detector {
@@ -271,6 +291,8 @@ impl Detector {
             tail_frames_left: 0,
             gate_warned: false,
             uplink_resampler: UplinkResampler::new(),
+            wake: None,
+            wake_attempted: None,
         };
         let patch = ConfigPatch {
             silero_model: cfg.silero_model,
@@ -286,6 +308,7 @@ impl Detector {
         let old_silero = self.cfg.silero_model.clone();
         let old_muted = self.cfg.muted;
         let old_watch = self.cfg.watch_speech;
+        let was_listening = self.cfg.muted && self.cfg.wake_listen;
         self.cfg.apply(patch);
 
         if let Some(vad) = &mut self.vad {
@@ -331,6 +354,7 @@ impl Detector {
                 vad.restart_debounce();
             }
         }
+        self.sync_wake(was_listening, outs);
     }
 
     /// Process one 20 ms frame (320 s16 samples). Appends, in order: VAD
@@ -340,6 +364,9 @@ impl Detector {
         if self.cfg.muted {
             if self.cfg.watch_speech {
                 self.watch_frame(frame, outs);
+            }
+            if self.cfg.wake_listen {
+                self.wake_frame(frame, outs);
             }
             return;
         }
@@ -455,7 +482,11 @@ pub fn run_detector(
         // Config first so a threshold/model change applies to the very next
         // frame; try_recv keeps this non-blocking.
         while let Ok(patch) = cfg_rx.try_recv() {
+            let was_muted = detector.cfg.muted;
             detector.apply_config(&patch, &mut outs);
+            if !was_muted && detector.cfg.muted {
+                while frame_rx.try_recv().is_ok() {}
+            }
             if !send_outs(&out_tx, &mut outs) {
                 return;
             }
@@ -550,248 +581,5 @@ pub(crate) mod test_models {
 // --- tests ----------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use test_models::{load_fixture, silero_model_path};
-
-    fn frames(audio: &[i16]) -> impl Iterator<Item = &[i16]> {
-        audio
-            .as_chunks::<320>()
-            .0
-            .iter()
-            .map(|frame| frame.as_slice())
-    }
-
-    /// Flatten detector output per frame into (frame index, out) pairs.
-    fn run_over(det: &mut Detector, audio: &[i16]) -> Vec<(usize, DetectOut)> {
-        let mut all = Vec::new();
-        let mut outs = Vec::new();
-        for (i, frame) in frames(audio).enumerate() {
-            det.process_frame(&CaptureFrame::from(frame.to_vec()), &mut outs);
-            for o in outs.drain(..) {
-                all.push((i, o));
-            }
-        }
-        all
-    }
-
-    fn events(all: &[(usize, DetectOut)]) -> Vec<(usize, EventKind, Option<f64>)> {
-        all.iter()
-            .filter_map(|(i, o)| match o {
-                DetectOut::Event {
-                    kind, confidence, ..
-                } => Some((*i, *kind, *confidence)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Without any model config, the detector ships 24 kHz provider frames
-    /// with no events or errors. The stateful resampler has one startup-frame
-    /// latency while its filter fills.
-    #[test]
-    fn no_models_means_passthrough() {
-        let mut outs = Vec::new();
-        let mut det = Detector::new(DetectConfig::default(), &mut outs);
-        assert!(outs.is_empty());
-        let audio = vec![100i16; 320 * 50];
-        let all = run_over(&mut det, &audio);
-        assert_eq!(all.len(), 49);
-        assert!(all
-            .iter()
-            .all(|(_, o)| matches!(o, DetectOut::Frame(f) if f.len() == 960)));
-    }
-
-    #[test]
-    fn muted_capture_never_emits_frames_or_perception_events() {
-        let mut outs = Vec::new();
-        let mut det = Detector::new(
-            DetectConfig {
-                muted: true,
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        det.process_frame(&CaptureFrame::from(vec![100i16; 320]), &mut outs);
-        assert!(outs.is_empty(), "muted capture must not leave exec-audiod");
-    }
-
-    #[test]
-    fn muting_resets_uplink_resampler_history() {
-        let mut outs = Vec::new();
-        let mut det = Detector::new(DetectConfig::default(), &mut outs);
-        let frame = CaptureFrame::from(vec![100i16; 320]);
-        det.process_frame(&frame, &mut outs);
-        det.process_frame(&frame, &mut outs);
-        assert!(outs.iter().any(|out| matches!(out, DetectOut::Frame(_))));
-        outs.clear();
-
-        det.apply_config(
-            &ConfigPatch {
-                muted: Some(true),
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        det.apply_config(
-            &ConfigPatch {
-                muted: Some(false),
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        det.process_frame(&frame, &mut outs);
-        assert!(
-            outs.is_empty(),
-            "unmute starts with fresh resampler history"
-        );
-    }
-
-    #[test]
-    fn uplink_frames_are_24khz_pcm_with_stable_duration() {
-        let pcm: Vec<i16> = (0..320).map(|n| n as i16).collect();
-        let mut uplink = UplinkResampler::new();
-        assert!(uplink.process_frame(&pcm).is_none());
-        let bytes = uplink
-            .process_frame(&pcm)
-            .expect("the stream emits one complete 20 ms frame after startup");
-        assert_eq!(bytes.len(), 960);
-    }
-
-    /// Gating without a VAD must fail closed: one warning and no microphone
-    /// frame leaves exec-audiod until a valid Silero model is available.
-    #[test]
-    fn gating_without_vad_fails_closed_with_one_warning() {
-        let mut outs = Vec::new();
-        let mut det = Detector::new(
-            DetectConfig {
-                ship_all: false,
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        let audio = vec![0i16; 320 * 20];
-        let all = run_over(&mut det, &audio);
-        let errors: Vec<_> = all
-            .iter()
-            .filter(|(_, o)| matches!(o, DetectOut::Error(_)))
-            .collect();
-        assert_eq!(errors.len(), 1, "warned exactly once");
-        let frames_out = all
-            .iter()
-            .filter(|(_, o)| matches!(o, DetectOut::Frame(_)))
-            .count();
-        assert_eq!(frames_out, 0);
-    }
-
-    /// A bad model path reports an error and degrades instead of dying.
-    #[test]
-    fn bad_model_path_reports_error_and_degrades() {
-        let mut outs = Vec::new();
-        let det = Detector::new(
-            DetectConfig {
-                silero_model: Some("/nonexistent/silero.onnx".into()),
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        assert_eq!(outs.len(), 1);
-        assert!(det.vad.is_none());
-    }
-
-    /// Full pipeline over the checked-in speech fixture with real models:
-    /// speech_start → speech_end → turn_end (fallback: the synthetic buzz
-    /// is not a semantically complete utterance, so Silero plus the 2 s
-    /// default ceiling closes the turn). Event timing asserted in frames.
-    /// NOTE: synthetic audio validates VAD timing and event plumbing; it
-    /// cannot validate real semantic endpointing — that needs a live human
-    /// test (see PLAN.md Phase 6 checklist).
-    #[test]
-    fn speech_burst_fixture_yields_start_end_turnend() {
-        let Some(silero) = silero_model_path() else {
-            eprintln!("skipping: Silero model not found for fixture test");
-            return;
-        };
-        let mut outs = Vec::new();
-        let mut det = Detector::new(
-            DetectConfig {
-                silero_model: Some(silero),
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        assert!(outs.is_empty(), "models load cleanly: {outs:?}");
-        let audio = load_fixture("speech_burst.wav");
-        let all = run_over(&mut det, &audio);
-        let evs = events(&all);
-        assert_eq!(evs.len(), 3, "exactly three events, got {evs:?}");
-        let (t0, k0, c0) = evs[0];
-        let (t1, k1, c1) = evs[1];
-        let (t2, k2, c2) = evs[2];
-        // Voice occupies ~1.0..1.8 s (frames 50..90); VAD confirms start
-        // ~128 ms in and end ~256 ms after the last voiced window.
-        assert_eq!(k0, EventKind::SpeechStart);
-        assert!((53..=70).contains(&t0), "speech_start at frame {t0}");
-        assert_eq!(c0, None);
-        assert_eq!(k1, EventKind::SpeechEnd);
-        assert!((95..=120).contains(&t1), "speech_end at frame {t1}");
-        assert_eq!(c1, None);
-        // Fallback turn_end: last voice ~frame 93 + 2000 ms ≈ frame 193.
-        assert_eq!(k2, EventKind::TurnEnd);
-        assert!((185..=210).contains(&t2), "turn_end at frame {t2}");
-        assert_eq!(c2, None, "fallback turn ends carry no confidence");
-    }
-
-    /// Gated shipping over the same fixture: nothing ships during the
-    /// leading silence, the pre-roll ships with speech_start, the tail
-    /// closes after speech_end, and the trailing silence ships nothing.
-    #[test]
-    fn gated_shipping_ships_speech_with_preroll_and_tail() {
-        let Some(silero) = silero_model_path() else {
-            eprintln!("skipping: no silero model for gating test");
-            return;
-        };
-        let mut outs = Vec::new();
-        let mut det = Detector::new(
-            DetectConfig {
-                ship_all: false,
-                silero_model: Some(silero),
-                ..Default::default()
-            },
-            &mut outs,
-        );
-        let audio = load_fixture("speech_burst.wav");
-        let all = run_over(&mut det, &audio);
-        let evs = events(&all);
-        let start_at = evs
-            .iter()
-            .find(|(_, k, _)| *k == EventKind::SpeechStart)
-            .map(|(i, _, _)| *i)
-            .expect("speech_start fires");
-        let end_at = evs
-            .iter()
-            .find(|(_, k, _)| *k == EventKind::SpeechEnd)
-            .map(|(i, _, _)| *i)
-            .expect("speech_end fires");
-
-        let shipped: Vec<usize> = all
-            .iter()
-            .filter(|(_, o)| matches!(o, DetectOut::Frame(_)))
-            .map(|(i, _)| *i)
-            .collect();
-        // Nothing ships before the speech_start frame…
-        assert!(shipped.iter().all(|i| *i >= start_at), "leaked early frame");
-        // …but that frame carries the pre-roll: (500+120)/20 = 31 frames.
-        let at_start = shipped.iter().filter(|i| **i == start_at).count();
-        assert_eq!(at_start, 32, "pre-roll (31) + the confirming frame");
-        // The gate closes a tail (250 ms = 13 frames) after speech_end and
-        // stays closed through the trailing silence.
-        let last = *shipped.last().unwrap();
-        assert!(
-            (end_at + 12..=end_at + 14).contains(&last),
-            "last shipped frame {last} vs speech_end {end_at}"
-        );
-        // Sanity: far fewer frames shipped than the ~300 in the fixture.
-        assert!(shipped.len() < 150, "shipped {} frames", shipped.len());
-    }
-}
+#[path = "detect_tests.rs"]
+mod tests;

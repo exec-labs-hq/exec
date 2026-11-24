@@ -12,11 +12,11 @@ import { useRetainedTerminalTabs } from '../../runtime/useRetainedTerminalTabs.j
 import { useTerminalTabCommands } from '../useTerminalTabCommands.js';
 import { useTerminalPromptDelivery } from '../useTerminalPromptDelivery.js';
 
-const native = vi.hoisted(() => ({ owner: null as TerminalSessionOwner | null, write: vi.fn(), ptyWrite: vi.fn(), index: 0 }));
+const native = vi.hoisted(() => ({ owner: null as TerminalSessionOwner | null, write: vi.fn(), ptyWrite: vi.fn(), screen: '', index: 0 }));
 vi.mock('../../../orchestration/public.js', () => ({ orchestrationThreadSessionSeen: vi.fn() }));
 vi.mock('../../runtime/terminalRuntime.js', () => ({
   createTerminalSessionId: () => `slot-${++native.index}`,
-  terminalScreenText: () => '',
+  terminalScreenText: () => native.screen,
   writeOrBufferTerminalOutput: (_threadId: string, _slotId: string, data: Uint8Array) => {
     native.write(data);
   },
@@ -65,7 +65,7 @@ function Probe() {
 }
 
 beforeEach(async () => {
-  vi.useFakeTimers(); localStorage.clear(); native.index = 0; native.write.mockClear(); close.mockClear(); send.mockClear(); native.ptyWrite.mockReset(); starts = []; route = 'home';
+  vi.useFakeTimers(); localStorage.clear(); native.index = 0; native.screen = ''; native.write.mockClear(); close.mockClear(); send.mockClear(); native.ptyWrite.mockReset(); starts = []; route = 'home';
   native.owner = new TerminalSessionOwner({ start: async call => { starts.push(call); await new Promise<void>(resolve => { accept = resolve; }); }, close }, () => 'wire-target');
   root = createRoot(document.createElement('div'));
   await act(async () => root.render(<Probe />));

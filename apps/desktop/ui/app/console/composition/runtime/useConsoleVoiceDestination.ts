@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useReadyHarnesses } from '../../../../features/agents/public.js';
-import { launchableTerminalAgents, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
+import { launchableSelectorTerminals, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
 import { rememberHarnessModels, rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
 import {
@@ -11,10 +11,11 @@ import {
   resolveDefaultPersonalBotId,
   useVoiceAdmission,
   useVoiceDestination,
+  useWakeVoiceStart,
   type AgentChoice,
 } from '../../../../features/voice/public.js';
 import type { SessionTargetRequest } from '../../../../features/conversations/session-target-public.js';
-import { getHarnessModels, getRepositoryHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
+import { getHarnessModelsUnscoped, getRepositoryHarnessModels } from '../../../../platform/tauri/harness/catalog.js';
 import { voiceProjectAgentGet } from '../../../../platform/tauri/voice-project-agent.js';
 import { recordRepositoryUserNavigation } from '../../../../platform/tauri/projects/navigation.js';
 import { useConsolePersonalVoice } from './useConsolePersonalVoice.js';
@@ -42,8 +43,8 @@ interface Input<Ready extends SessionReady> {
   root: ReturnType<typeof useConsoleRootState>;
   /** The Task runtime: the same functions the Task composer sends with. */
   tasks: {
-    ensure: (scopeId: string | null, request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
-    ensureVoice?: (scopeId: string | null, request: SessionTargetRequest, creationRequestId: string, deliveryId: string) => Promise<Ready>;
+    ensure: (request: SessionTargetRequest, reuseOpen: boolean) => Promise<Ready>;
+    ensureVoice?: (request: SessionTargetRequest, deliveryId: string) => Promise<Ready>;
     submit: Send<Ready>;
     changeEngine?: (conversationId: string, selection: AgentChoice) => Promise<void>;
   };
@@ -85,6 +86,7 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     callBotRef.current = { accountId, live: callLive, botId: latestBotId };
   }
   const state = useVoiceDestination(open, projects, accountId, callLive ? callBotRef.current.botId : latestBotId);
+  useWakeVoiceStart({ callLive, latestBotId, currentDestination: state.destination, chooseDestination: state.chooseDestination });
   // Working in a chat's own window is an explicit choice of that chat: Voice starts there, with the
   // chat's agent and model. Never mid-call, which must keep going where it was aimed.
   const repositoryId = workspace.activeRepository?.id ?? null;
@@ -96,9 +98,9 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     // Chosen once per focus of a window, not whenever the selection object changes.
   }, [windowKey]);
   const { items } = useReadyHarnesses();
-  const { items: terminalItems } = useTerminalAgentCatalog();
-  const terminalInventory = useRef(terminalItems);
-  terminalInventory.current = terminalItems;
+  const { items: terminalItems, managed: managedTerminals } = useTerminalAgentCatalog();
+  const terminalInventory = useRef({ items: terminalItems, managed: managedTerminals });
+  terminalInventory.current = { items: terminalItems, managed: managedTerminals };
   const inventory = useRef(items);
   inventory.current = items;
   const browsedHarness = conversation.activeTaskSnapshot?.binding.harnessId ?? conversation.activeTaskReady?.binding.harnessId;
@@ -111,14 +113,12 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     const remembered = rememberedHarnessModels(harnessId);
     return remembered.length > 0 ? remembered : inventory.current.find(item => item.harnessId === harnessId)?.models ?? [];
   }, []);
-  // Read an agent's model catalog the way the Composer does: Tasks in the Tasks scope, else in the open project.
-  const taskScopeId = root.taskRuntimeState.taskState.scopeId;
+  // Read an agent's model catalog the way the Composer does: in the open project, else with no place chosen.
   const projectId = workspace.activeRepository?.id ?? null;
   const loadModels = useCallback(async (harnessId: string) => {
-    if (taskScopeId) return (await getHarnessModels(taskScopeId, harnessId)).models;
     if (projectId) return (await getRepositoryHarnessModels(projectId, harnessId)).models;
-    throw new Error('No place to read models from yet.');
-  }, [taskScopeId, projectId]);
+    return (await getHarnessModelsUnscoped(harnessId)).models;
+  }, [projectId]);
   // A prepared binding already passed admission. Ensure its catalog is known before reading effort so
   // chosen or default reasoning effort is never dropped when the first request beats pill discovery.
   const effortFor = (ready: SessionReady): string | null => {
@@ -144,15 +144,13 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
   );
   const admittedAccount = account.current;
   const isCurrent = (): boolean => Boolean(admittedAccount.id && admittedAccount.active && account.current === admittedAccount);
-  const personal = useConsolePersonalVoice({ accountId: root.currentUser?.id ?? null,
-    creationId: state.newBotRequestId, revision: state.selectionRevision,
-    agent: state.agentPick ?? homeAgent, isCurrent, promote: state.promotePersonal });
+  const personal = useConsolePersonalVoice({ accountId: root.currentUser?.id ?? null, isCurrent });
   const admit = useVoiceAdmission({
     isCurrent,
     destination: state.destination,
     terminal: {
       choice: state.agentPick,
-      agents: () => launchableTerminalAgents(terminalInventory.current).map(agent => ({
+      agents: () => launchableSelectorTerminals(terminalInventory.current).map(agent => ({
         id: agent.id, name: agent.displayName, icon: agent.icon, acceptsLaunchPrompt: agent.acceptsLaunchPrompt,
       })),
       threadId: (repositoryId) => repositoryId === workspace.activeRepository?.id && workspace.activeThread
@@ -170,7 +168,6 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
       },
     },
     tasks: {
-      scopeId: root.taskRuntimeState.taskState.scopeId,
       openTask: null,
       homeAgent,
       pick: state.agentPick,

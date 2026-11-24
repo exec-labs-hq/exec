@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
-import { ExecLogo } from '../components/ExecLogo.js';
+import { AnimatedExecWordmark } from '../features/home/components/AnimatedExecWordmark.js';
 import { StartupStatus } from '../components/StartupStatus.js';
 import { useOrganization } from './OrganizationProvider.js';
 import { MAX_WORKSPACE_NAME_LENGTH } from './types.js';
@@ -23,7 +23,7 @@ function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Ele
   return (
     <main className="col-span-full flex h-full w-full items-center justify-center bg-background px-6 py-10">
       <section className="w-full max-w-[360px] text-center">
-        <ExecLogo className="mx-auto" />
+        <AnimatedExecWordmark className="mx-auto mb-2 scale-150" />
         <div className="mt-3">{children}</div>
       </section>
     </main>

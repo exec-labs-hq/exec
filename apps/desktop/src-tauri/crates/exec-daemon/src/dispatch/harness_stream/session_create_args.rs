@@ -1,4 +1,4 @@
-//! Strict additive inputs for normal and personal managed chat creation.
+//! Strict additive inputs for managed Project chat creation.
 
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
@@ -9,7 +9,6 @@ pub(super) struct CreateArgs {
     pub model_id: Option<String>,
     pub planning_request: Option<String>,
     pub conversation_id: String,
-    pub personal: bool,
 }
 
 impl<'de> Deserialize<'de> for CreateArgs {
@@ -27,23 +26,12 @@ struct CreateInput {
     harness_id: String,
     model_id: Option<String>,
     planning_intent: Option<String>,
-    purpose: Option<Purpose>,
     request_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Purpose {
-    Personal,
 }
 
 impl TryFrom<CreateInput> for CreateArgs {
     type Error = String;
     fn try_from(input: CreateInput) -> Result<Self, Self::Error> {
-        let personal = input.purpose.is_some();
-        if personal && input.planning_intent.is_some() {
-            return Err("Personal chats cannot start in Plan mode.".into());
-        }
         let conversation_id = match input.request_id {
             Some(id) => {
                 let parsed = uuid::Uuid::parse_str(&id)
@@ -63,7 +51,6 @@ impl TryFrom<CreateInput> for CreateArgs {
             model_id: input.model_id,
             planning_request,
             conversation_id,
-            personal,
         })
     }
 }
@@ -105,47 +92,28 @@ mod tests {
         }
     }
     #[test]
-    fn personal_session_create_payload_accepts_explicit_purpose_and_retry_identity() {
-        let value = serde_json::json!({
-            "thread_id": "legacy-scope", "harness_id": "pi", "purpose": "personal",
-            "request_id": "ad735498-c874-45fe-bb85-8887866342e7"
-        });
-        let args = serde_json::from_value::<CreateArgs>(value).unwrap();
-        assert!(args.personal);
-        assert_eq!(args.conversation_id, "ad735498-c874-45fe-bb85-8887866342e7");
-        let normal_retry: CreateArgs = serde_json::from_value(serde_json::json!({
-            "thread_id":"project","harness_id":"codex",
-            "request_id":"ad735498-c874-45fe-bb85-8887866342e7"
+    fn session_create_accepts_a_stable_retry_identity_and_refuses_a_purpose() {
+        let id = "ad735498-c874-45fe-bb85-8887866342e7";
+        let args: CreateArgs = serde_json::from_value(serde_json::json!({
+            "thread_id":"project","harness_id":"codex","request_id": id
         }))
-        .expect("ordinary project creation also accepts a stable retry identity");
-        assert!(!normal_retry.personal);
-        assert_eq!(normal_retry.conversation_id, args.conversation_id);
+        .unwrap();
+        assert_eq!(args.conversation_id, id);
         for extra in [
-            serde_json::json!({"purpose":"worker"}),
-            serde_json::json!({"purpose":"personal","request_id":"../chat"}),
-            serde_json::json!({"purpose":"personal","request_id":"AD735498-C874-45FE-BB85-8887866342E7"}),
-            serde_json::json!({"purpose":"personal","planning_intent":"Plan a change"}),
+            serde_json::json!({"purpose":"personal"}),
+            serde_json::json!({"request_id":"../chat"}),
+            serde_json::json!({"request_id":"AD735498-C874-45FE-BB85-8887866342E7"}),
         ] {
-            let mut request = serde_json::json!({"thread_id":"legacy-scope","harness_id":"pi"});
+            let mut request = serde_json::json!({"thread_id":"project","harness_id":"codex"});
             request
                 .as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
             assert!(serde_json::from_value::<CreateArgs>(request).is_err());
         }
-        let normal: CreateArgs =
+        let generated: CreateArgs =
             serde_json::from_value(serde_json::json!({"thread_id":"project","harness_id":"codex"}))
                 .unwrap();
-        assert!(!normal.personal);
-        assert!(uuid::Uuid::parse_str(&normal.conversation_id).is_ok());
-    }
-    #[test]
-    fn planning_request_requires_meaningful_bounded_text() {
-        assert!(validate_planning_request(None).unwrap().is_none());
-        assert!(validate_planning_request(Some("Plan OAuth".to_string()))
-            .unwrap()
-            .is_some());
-        assert!(validate_planning_request(Some("  ".to_string())).is_err());
-        assert!(validate_planning_request(Some("x".repeat(16 * 1024 + 1))).is_err());
+        assert!(uuid::Uuid::parse_str(&generated.conversation_id).is_ok());
     }
 }

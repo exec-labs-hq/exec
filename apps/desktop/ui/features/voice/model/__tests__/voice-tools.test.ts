@@ -52,10 +52,10 @@ test('spoken filler words, ASR homophones for Exec, and small spelling slips sti
   expect(matchName('klaudecode', ready, (a) => a.name)).toEqual({ kind: 'one', item: ready[0] });
 });
 
-test('"tasks" goes back to Tasks', () => {
+test('a bot is never a project name, so "tasks" is refused and nothing changes', () => {
   const { context, chooseDestination } = setup({ destination: inProject });
-  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toEqual({ ok: true, workGoesTo: 'New bot' });
-  expect(chooseDestination).toHaveBeenCalledWith({ kind: 'tasks' });
+  expect(runVoiceTool('switch_project', { project: 'Tasks' }, context)).toMatchObject({ ok: false });
+  expect(chooseDestination).not.toHaveBeenCalled();
 });
 
 test('a project that cannot take work is refused with the reason, and nothing changes', () => {
@@ -87,9 +87,9 @@ test('an agent with no model named uses its default', () => {
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
-test('in Tasks an agent is chosen the same way, since Tasks has its own agent to change', () => {
+test('with no bot chosen an agent is chosen the same way', () => {
   const { context, chooseAgent } = setup();
-  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'New bot', agent: 'Codex' });
+  expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'No bot chosen', agent: 'Codex' });
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
 });
 
@@ -118,12 +118,10 @@ test('an unknown function is refused', () => {
 test('tools in one run see what the earlier ones did, before anything has re-rendered', () => {
   const { context, chooseAgent } = setup();
   runVoiceTool('switch_project', { project: 'vox' }, context);
-  // Same context object, no re-render in between: "switch to Vox and use Codex" must not be told work goes to Tasks.
+  // Same context object, no re-render in between: "switch to Vox and use Codex" must not be told work goes to a bot.
   expect(runVoiceTool('choose_agent', { agent: 'codex' }, context)).toMatchObject({ ok: true, workGoesTo: 'Vox', agent: 'Codex' });
   expect(chooseAgent).toHaveBeenCalledWith({ harnessId: 'codex', modelId: null });
   expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'Vox', agentChosenOnThisCall: 'codex' });
-  runVoiceTool('switch_project', { project: 'tasks' }, context);
-  expect(runVoiceTool('list_options', {}, context)).toMatchObject({ workGoesTo: 'New bot', agentChosenOnThisCall: null });
 });
 
 test('spoken terminal selection preserves its dispatch kind and exposes no chat models', () => {
@@ -166,4 +164,68 @@ test('matches spoken ASR homophones for newly promoted managed and terminal agen
   expect(runVoiceTool('choose_agent', { agent: 'ohmp' }, context)).toMatchObject({ ok: true, agent: 'OMP' });
   expect(runVoiceTool('choose_agent', { agent: 'prime' }, context)).toMatchObject({ ok: true, agent: 'Prime Agent (Terminal)' });
   expect(runVoiceTool('choose_agent', { agent: 'droyd' }, context)).toMatchObject({ ok: true, agent: 'Droid (Terminal)' });
+});
+
+test('an unqualified provider uses Chat and a mode can come before or after the provider', () => {
+  const { context, chooseAgent } = setup({ destination: inProject, ready: [
+    ...ready,
+    { kind: 'terminal', harnessId: 'terminal:managed:claude_code', name: 'Claude Code (Terminal)', models: [] },
+    { kind: 'terminal', harnessId: 'terminal:managed:codex', name: 'Codex (Terminal)', models: [] },
+  ] });
+  expect(runVoiceTool('choose_agent', { agent: 'Claude' }, context)).toMatchObject({ ok: true, agent: 'Claude Code' });
+  expect(chooseAgent).toHaveBeenLastCalledWith({ harnessId: 'claude_code', modelId: null });
+  for (const name of ['Codex Terminal', 'Terminal Codex', 'Codex (Terminal)']) {
+    expect(runVoiceTool('choose_agent', { agent: name }, context)).toMatchObject({ ok: true, agent: 'Codex (Terminal)' });
+    expect(chooseAgent).toHaveBeenLastCalledWith({ kind: 'terminal', harnessId: 'terminal:managed:codex', modelId: null });
+  }
+  expect(runVoiceTool('choose_agent', { agent: 'Chat Codex' }, context)).toMatchObject({ ok: true, agent: 'Codex' });
+  expect(chooseAgent).toHaveBeenLastCalledWith({ harnessId: 'codex', modelId: null });
+});
+
+test('a personal bot never offers terminal agents, including in selection errors', () => {
+  const { context, chooseAgent } = setup({ destination: { kind: 'tasks', conversationId: 'bot' }, ready: [
+    ...ready,
+    { kind: 'terminal', harnessId: 'terminal:managed:codex', name: 'Codex (Terminal)', models: [] },
+  ] });
+  expect(runVoiceTool('list_options', {}, context)).toMatchObject({
+    agents: [{ name: 'Claude Code', models: ['opus-4', 'sonnet-4'] }, { name: 'Codex', models: [] }],
+  });
+  for (const agent of ['unavailable', 'Terminal Codex']) {
+    expect(runVoiceTool('choose_agent', { agent }, context)).toMatchObject({ ok: false, agents: ['Claude Code', 'Codex'] });
+  }
+  expect(chooseAgent).not.toHaveBeenCalled();
+});
+
+test('spoken offers share the 32-row companion cap and retain the current choice', () => {
+  const chat = [
+    'Claude Code', 'Codex', 'Pi', 'OpenCode', 'Copilot', 'Kimi Code',
+    'Grok Build', 'Antigravity', 'Cursor', 'Muse Code', 'Hermes', 'OMP',
+  ].map((name, index) => ({ harnessId: 'chat-' + index, name, models: [] }));
+  const terminalNames = [
+    ...chat.map(({ name }) => name), 'Prime Agent', 'Droid', 'Mistral Vibe',
+    'Nimbus', 'Gemini', 'Warp', 'Aider', 'Crush', 'Deep Atlas',
+  ];
+  const terminals = terminalNames.map((name, index) => ({
+    kind: 'terminal' as const,
+    harnessId: 'terminal:' + (index < 12 ? 'managed:' : index < 15 ? 'curated:' : 'custom:') + index,
+    name: name + ' (Terminal)',
+    models: [],
+  }));
+  const catalog = [...chat, ...terminals];
+  const { context, chooseAgent } = setup({ destination: inProject, ready: catalog });
+  const offers = () => runVoiceTool('list_options', {}, context).agents;
+  const names = (items: typeof catalog) => items.map(({ name, models }) => ({ name, models }));
+
+  expect(catalog).toHaveLength(33);
+  expect(offers()).toEqual(names(catalog.slice(0, 32)));
+  expect(runVoiceTool('choose_agent', { agent: 'Deep Atlas (Terminal)' }, context)).toMatchObject({ ok: false });
+  expect(chooseAgent).not.toHaveBeenCalled();
+
+  const last = terminals[terminals.length - 1]!;
+  context.agentPick = { kind: 'terminal', harnessId: last.harnessId, modelId: null };
+  expect(offers()).toEqual(names([...catalog.slice(0, 31), last]));
+
+  // The companion reserves a row for an unavailable bound Chat. It is visible but not selectable.
+  context.agentPick = { harnessId: 'retired_chat', modelId: null };
+  expect(offers()).toEqual(names(catalog.slice(0, 31)));
 });

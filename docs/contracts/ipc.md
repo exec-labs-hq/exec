@@ -261,13 +261,13 @@ and expose Content-Range; explicit foreign origins are refused. At most three
 preview reads run concurrently; files over 32 MiB remain available through the
 workspace action but are not downloaded for gallery previews.
 
-Personal chat Browser resources use `browser_task_list {threadId}`, `browser_task_open {threadId, resourceId, reopen?}` and `browser_task_create {threadId}`.
+Bot chat Browser resources use `browser_task_list {threadId}`, `browser_task_open {threadId, resourceId, reopen?}` and `browser_task_create {threadId}`.
 They ask the daemon operation `personal_browser_pages {thread_id}` (native channel and account lease only) for the Task's saved page receipts.
 An account or sign-in change during the call refuses the answer.
 A saved page is recreated only by an explicit `reopen`.
 Create verifies a writable Task and returns `{threadId, resourceId, tab}` for a new, blank person-owned Browser tab. Its webview opens on the first navigation. The tab has no saved address receipt and is excluded from panel restoration.
 
-Personal chat results use `personal_resource_list`, `personal_resource_open` and `personal_resource_save`.
+Bot chat results use `personal_resource_list`, `personal_resource_open` and `personal_resource_save`.
 Requests are strict snake_case: `{thread_id}`, `{thread_id, resource_id, claim?}` and `{thread_id, resource_id, claim?, content, expected_modified_at}`.
 `claim` is `{worker_id, generation, report_revision}`, required only for a file a worker declared.
 No path, root or label is an input, and resources stay derived: there is no resource table.
@@ -277,7 +277,7 @@ The list works with Swarm OFF and no Run, is bounded, and answers `{threadId, ac
 Open answers the same item plus `access` and an `admission` tagged by `type`: `artifact`, `canvas` or `file`.
 A personal file can also be previewed through `open_document` with an optional strict `personal` identity `{thread_id, resource_id, claim}` and an empty `path`.
 Native then mints a capability for exactly that file and registered roots are never widened.
-`authorize_studio_worktree` grants an owned, active personal chat's Task folder as the only root.
+`authorize_studio_worktree` grants an owned, active bot chat's Task folder as the only root.
 Canvas and Artifact calls scoped to that chat may name only that folder, and external clients stay project-only.
 Unsaved personal Canvases live in the native-owned `work_drafts/<thread id>` folder beside the Task folder.
 
@@ -286,12 +286,12 @@ Ordinary result files of the owned Task folder are listed from one bounded no-fo
 Hidden names, key and credential files, the Artifact and Canvas folders and symlinks are never listed.
 `truncated` means the scan hit a bound.
 A listed ordinary file opens and saves by its id alone and is never attributed to a worker.
-`personal_resource_create_markdown {thread_id}` creates an empty Markdown file in the active personal chat and returns its normal editable Open admission. The native command chooses an unused `Untitled.md` or numbered name. It refuses archived, foreign and non-personal scopes.
+`personal_resource_create_markdown {thread_id}` creates an empty Markdown file in the active bot chat and returns its normal editable Open admission. The native command chooses an unused `Untitled.md` or numbered name. It refuses archived, foreign and non-personal scopes.
 A file admission carries `sha256`, and `personal_resource_save` requires both `expected_modified_at` and `expected_sha256` (a missing proof is `invalid_request`).
 The save runs on one pinned descriptor, with the temp file and rename anchored to the held parent folder, and the replaced file's identity checked right before the rename.
 The `open_document` grant carries the checked file's inode, size and modification time, and the shell refuses a descriptor that differs (not a content hash).
 Saves of one file are serialized, and a concurrent one answers `busy` or `conflict`.
-`authorize_studio_worktree` takes optional `allow_read_only`, which an archived personal chat answers with `access: "read_only"`.
+`authorize_studio_worktree` takes optional `allow_read_only`, which an archived bot chat answers with `access: "read_only"`.
 Native read and open commands ask for it, every mutating command refuses it, and the read-only Canvas Host keeps its working folders in the native-owned drafts folder.
 
 `load_workspace` accepts an optional `include_archived: boolean` (default `false`).
@@ -340,8 +340,13 @@ This additive receipt contains no filesystem paths or provider transcript text.
 queries are owner-scoped and retain the existing bounded cursor pagination; they
 never create or require a task execution folder. `start_delete_archived_task`
 accepts `{ conversation_id: string }` and returns a supervised operation snapshot.
-It removes only that archived task's Exec data, preserving its shared task scope.
+It removes only that archived task's Exec data and its own private folder.
 Archive filters use explicit task/project kinds, never ID formats or numeric tests.
+There is no shared Tasks thread or page scope: every chat belongs to one bot with its own
+thread and folder, or to a project. `load_tasks` returns `{ tasks, nextCursor }` only.
+`harness_models` takes `harness_id` alone for unscoped discovery, or adds `thread_id` or
+`repository_id` to read a place's own catalog. `personal_bot_create` takes no source thread,
+and every new chat has a bot or project.
 
 `start_restore_archived_worktree` accepts `{ thread_id: string }` and returns a
 `create_worktree` operation snapshot. It restores the owned worktree at its
@@ -357,7 +362,7 @@ remain untouched and block restoration.
 
 `restore_archived_task` accepts `{ conversation_id: string }` and returns
 `{ conversationId: string }`. It clears only the exact owned Task's archive
-marker, retaining its conversation, provider binding, history and shared scope.
+marker, retaining its conversation, provider binding, history and private folder.
 Restore and permanent deletion use the same exclusive lifecycle admission.
 Unarchive does not automatically start coding turns; unfinished Runs remain
 paused until explicitly continued. Successful UI restores refresh the active
@@ -1653,7 +1658,7 @@ Details are in `orchestration.md`.
 `exec_resolve_notification_target` returns an account-checked `personal_chat` target with a Task thread `chatId`, the chat's `conversationId` that the Tasks list opens, and optional `workId`, `decisionId` and `resultId`.
 The narrower ids are hints validated against that chat; they never grant execution or filesystem access.
 A missing, foreign or unknown notification returns `personal_index` with neutral recovery copy, while valid Loop targets retain their existing routes.
-Personal chat activation opens its existing route and briefly focuses its matching work row.
+Bot chat activation opens its existing route and briefly focuses its matching work row.
 The resolved `conversationId` is opened through `harness_conversation_open`, which checks account ownership natively, so the Task opens even when it is archived or outside the loaded Tasks page.
 Both `harness_conversation_open` and `harness_conversation_snapshot` mark archived Task history with `readOnly: true`; a missing flag in an older snapshot means false.
 Archived history can be read and paged, but native resume/send admission still refuses it and the UI disables work mutations. Active tasks outside the loaded list open normally.

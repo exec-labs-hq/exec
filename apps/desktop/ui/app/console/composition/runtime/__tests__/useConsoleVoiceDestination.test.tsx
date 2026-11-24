@@ -8,7 +8,7 @@ import type * as VoicePublic from '../../../../../features/voice/public.js';
 type Options = {
   terminal: { threadId: (repositoryId: string) => string | null; deliver: (agent: { id: string; name: string; icon: string }, text: string, threadId: string) => Promise<void> };
   destination: { kind: string };
-  tasks: { scopeId: string | null; openTask: unknown; homeAgent: unknown };
+  tasks: { openTask: unknown; homeAgent: unknown };
   project: null | { openChat: unknown; pick: unknown; loadSaved: () => Promise<unknown> };
 };
 const seen = vi.hoisted(() => ({ options: null as unknown, saved: vi.fn(), result: null as unknown, delivery: vi.fn(async () => undefined), record: vi.fn(async (): Promise<void> => undefined), engine: vi.fn(async () => undefined) }));
@@ -43,7 +43,7 @@ function Harness({ scene }: { scene: Scene }) {
         { id: 'thread-r2', repositoryId: 'r2', state: 'active', lastActive: 1 },
       ] },
       routeState: { isLive: scene.isLive ?? true },
-      taskRuntimeState: { activeTaskConversationId: scene.taskId ?? null, taskState: { scopeId: 'scope' } },
+      taskRuntimeState: { activeTaskConversationId: scene.taskId ?? null, taskState: { loaded: true } },
       homeDraft: { homeAgent: home },
       voice: { status: { sessionState: scene.live ? 'listening' : 'idle' } },
     },
@@ -69,7 +69,7 @@ afterEach(async () => { await act(async () => root.unmount()); });
 test('on Home a request goes to Tasks with the agent Home would use, and no project is offered', async () => {
   await show({ isLive: false, owner: chat });
   expect(options().destination).toEqual({ kind: 'tasks' });
-  expect(options().tasks).toMatchObject({ scopeId: 'scope', openTask: null, homeAgent: home });
+  expect(options().tasks).toMatchObject({ openTask: null, homeAgent: home });
   expect(options().project).toBeNull();
 });
 
@@ -223,7 +223,7 @@ test('when personal bots exist Voice selects the last-used bot by default and re
         workspace: { repositories: [repo], threads: [{ id: 't', repositoryId: 'r1', state: 'active', lastActive: 1 }] },
         routeState: { isLive: true },
         voice: { status: { sessionState: live ? 'listening' : 'idle' } },
-        taskRuntimeState: { activeTaskConversationId: null, taskState: { scopeId: 'scope', tasks: list } },
+        taskRuntimeState: { activeTaskConversationId: null, taskState: { loaded: true, tasks: list } },
         homeDraft: { homeAgent: home, setHomeAgent: vi.fn() },
       },
       tasks: { ensure: vi.fn(), submit: vi.fn() },

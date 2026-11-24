@@ -62,7 +62,7 @@ export function useComposerTarget({
   const { items: inventory, status: inventoryStatus } = useReadyHarnesses();
   const scopedTarget = documentTarget;
   const [pickedHarnessId, setPickedHarnessId] = useState<string | null>(activeHarnessId);
-  const [pickedTerminalAgentId, setPickedTerminalAgentId] = useState<string | null>(null);
+  const [pickedTerminalAgent, setPickedTerminalAgent] = useState<TerminalPromptAgent | null>(null);
   const [lastUsed] = useState(readLastChatAgent);
   const [modelId, setModelId] = useState<string | null>(activeModelId);
   const [modelsByHarness, setModelsByHarness] = useState<Record<string, HarnessModel[]>>({});
@@ -74,9 +74,10 @@ export function useComposerTarget({
   const boundConversation = activeConversationId !== null && !scopedTarget;
   const inPlace = engineChange !== undefined && boundConversation;
   const offeredTerminalAgents = terminalAgents;
-  const terminalAgent = !scopedTarget && pickedTerminalAgentId
-    ? offeredTerminalAgents.find((agent) => agent.id === pickedTerminalAgentId) ?? null
-    : null;
+  const explicitTerminal = scopedTarget ? null : pickedTerminalAgent;
+  const offeredTerminal = explicitTerminal ? offeredTerminalAgents.find((agent) => agent.id === explicitTerminal.id) : undefined;
+  const terminalUnavailable = explicitTerminal !== null && !offeredTerminal;
+  const terminalAgent = offeredTerminal ?? explicitTerminal;
   const harnessId = terminalAgent ? null : resolveHarnessId({
     picked: inPlace ? activeHarnessId : pickedHarnessId,
     conversationHarnessId: activeHarnessId,
@@ -97,8 +98,9 @@ export function useComposerTarget({
   const terminalDestination = destination?.terminalTabs.find(
     (terminal) => terminal.tabId === destination.selectedTerminalTabId,
   ) ?? null;
-  const aimedTerminalAgent: TerminalPromptAgent | null = terminalAgent
-    ?? (terminalDestination
+  const aimedTerminalAgent: TerminalPromptAgent | null = terminalUnavailable
+    ? { ...explicitTerminal, name: explicitTerminal.name + ' (unavailable)' }
+    : terminalAgent ?? (terminalDestination
       ? {
         id: terminalDestination.agentId ?? terminalDestination.tabId,
         name: terminalDestination.agentName,
@@ -182,7 +184,7 @@ export function useComposerTarget({
   });
   useReportOnChange(terminalAgent?.id ?? null, () => terminalRef.current?.(terminalAgent));
   useEffect(() => {
-    if (releaseTerminalAgent) setPickedTerminalAgentId(null);
+    if (releaseTerminalAgent) setPickedTerminalAgent(null);
   }, [releaseTerminalAgent]);
 
   const actions = composerTargetActions({
@@ -190,7 +192,7 @@ export function useComposerTarget({
     currentModelId: modelId, currentSelectedModel: selectedModel, currentTerminalAgent: terminalAgent,
     destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange: reportedModelChange,
     onSelectionChange, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
-    setPickedTerminalAgentId, syncedHarnessRef, syncedModelRef,
+    setPickedTerminalAgent, syncedHarnessRef, syncedModelRef,
   });
   const engine = useComposerEngineChange({ config: inPlace ? engineChange : undefined,
     conversationId: activeConversationId, harnessId: activeHarnessId, modelId: activeModelId,
@@ -209,6 +211,6 @@ export function useComposerTarget({
     modelsLoading: modelsLoadingFor === harnessId, offeredTerminalAgents, pendingSwitch: inPlace ? null : pendingSwitch, recordPreparedSession: (forHarnessId: string, loaded: HarnessModel[]) => {
       rememberModelCatalog(forHarnessId, loaded);
       rememberLastChatAgent(forHarnessId, selectedModel);
-    }, selectedModel, terminalAgent, terminalDestination,
+    }, selectedModel, terminalAgent, terminalDestination, terminalUnavailable,
   };
 }

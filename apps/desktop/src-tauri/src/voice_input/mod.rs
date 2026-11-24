@@ -16,3 +16,4 @@ mod shutdown;
 mod talk_cues;
 mod task_status;
 mod tool_output;
+pub(crate) mod wake;

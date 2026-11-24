@@ -91,7 +91,7 @@ test.describe('Paged History Scale, Astryx Token Hygiene & Copy Invariants', () 
     page,
   }) => {
     await page.goto('/console.html');
-    await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Your bots', exact: true })).toBeVisible();
 
     const surfaces = [
       async () => {},

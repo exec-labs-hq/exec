@@ -9,7 +9,7 @@ import { usePlanBoard } from '../runtime/usePlanBoard.js';
 import { usePlanBoardKeyboard } from './hooks/usePlanBoardKeyboard.js';
 import type { PlanOpenTarget } from './PlanBoardCard.js';
 import { PlanBoardLane } from './PlanBoardLane.js';
-import { PlanModal } from './PlanModal.js';
+import { PlanDrawer } from './PlanDrawer.js';
 import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 
 /** One card per plan folder, grouped by the status in its Markdown header. */
@@ -20,14 +20,16 @@ export function PlanBoard({
 }: {
   repositoryId: string | null;
   onOpenChat: (threadId: string) => void;
-  onOpenPlanFile: (target: PlanFileTarget) => Promise<void>;
+  onOpenPlanFile: (target: PlanFileTarget, isCurrent?: () => boolean) => Promise<void>;
 }): React.JSX.Element {
   const { items, truncated, status, announcement, refresh } = usePlanBoard(repositoryId);
   const { boardRef, onBoardKeyDown } = usePlanBoardKeyboard();
   const byLane = useMemo(() => groupPlansByLane(items), [items]);
   const [openTarget, setOpenTarget] = useState<PlanOpenTarget | null>(null);
+  const drawerEpochRef = useRef(0);
   const returnFocusRef = useRef<{ folder: string; element: HTMLElement | null; restore: boolean } | null>(null);
   const openPlan = useCallback((target: PlanOpenTarget) => {
+    drawerEpochRef.current += 1;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const card = boardRef.current?.querySelector(`[data-plan-card="${target.folder.replace(/["\\]/g, '\\$&')}"]`);
     returnFocusRef.current = {
@@ -37,13 +39,18 @@ export function PlanBoard({
     };
     setOpenTarget(target);
   }, [boardRef]);
-  // The modal follows the live card, so a plan that moves lane stays readable.
+  useEffect(() => () => {
+    drawerEpochRef.current += 1;
+  }, []);
+  // The drawer follows the live card, so a plan that moves lane stays readable.
   const opened = openTarget === null ? null : items.find((item) => item.folder === openTarget.folder) ?? null;
-  // A plan that disappears closes the modal for good, rather than reopening
+  // A plan that disappears closes the drawer for good, rather than reopening
   // it if a folder of that name comes back later.
   const openFolderGone = openTarget !== null && status === 'ready' && opened === null;
   useEffect(() => {
-    if (openFolderGone) setOpenTarget(null);
+    if (!openFolderGone) return;
+    drawerEpochRef.current += 1;
+    setOpenTarget(null);
   }, [openFolderGone]);
   useEffect(() => {
     if (openTarget !== null) return;
@@ -94,41 +101,53 @@ export function PlanBoard({
       </div>
     );
   }
+  const drawerOpen = Boolean(opened && openTarget);
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
-      {status === 'error' && (
-        <Banner status="error" title="Couldn't refresh plans." description="Showing the last known plans." container="section" endContent={retry} />
-      )}
-      {truncated && (
-        <Banner status="warning" title="Showing the newest plans." description="This project has more plans than the board can list." container="section" />
-      )}
-      <div
-        ref={boardRef}
-        role="region"
-        tabIndex={0}
-        aria-label="Plan board"
-        onKeyDown={onBoardKeyDown}
-        className="kanban-scroller flex min-h-0 flex-1 gap-4 overflow-x-auto overflow-y-hidden px-5 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      >
-        {PLAN_BOARD_COLUMNS.map((meta) => (
-          <PlanBoardLane key={meta.id} meta={meta} items={byLane[meta.id]} onOpen={openPlan} />
-        ))}
+      <div inert={drawerOpen} aria-hidden={drawerOpen ? 'true' : undefined} className="flex min-h-0 flex-1 flex-col">
+        {status === 'error' && (
+          <Banner status="error" title="Couldn't refresh plans." description="Showing the last known plans." container="section" endContent={retry} />
+        )}
+        {truncated && (
+          <Banner status="warning" title="Showing the newest plans." description="This project has more plans than the board can list." container="section" />
+        )}
+        <div
+          ref={boardRef}
+          role="region"
+          tabIndex={0}
+          aria-label="Plan board"
+          onKeyDown={onBoardKeyDown}
+          className="kanban-scroller flex min-h-0 flex-1 gap-4 overflow-x-auto overflow-y-hidden px-5 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        >
+          {PLAN_BOARD_COLUMNS.map((meta) => (
+            <PlanBoardLane key={meta.id} meta={meta} items={byLane[meta.id]} onOpen={openPlan} />
+          ))}
+        </div>
       </div>
       {opened && openTarget && (
-        <PlanModal
+        <PlanDrawer
+          key={opened.folder}
           repositoryId={repositoryId}
           item={opened}
           tab={openTarget.tab}
           onTabChange={(tab) => setOpenTarget({ folder: opened.folder, tab })}
-          onClose={() => setOpenTarget(null)}
+          onClose={() => {
+            drawerEpochRef.current += 1;
+            setOpenTarget(null);
+          }}
           onOpenChat={(threadId) => {
+            drawerEpochRef.current += 1;
             if (returnFocusRef.current !== null) returnFocusRef.current.restore = false;
             setOpenTarget(null);
             onOpenChat(threadId);
           }}
           onOpenPlanFile={async (target) => {
-            await onOpenPlanFile(target);
+            const epoch = drawerEpochRef.current;
+            const isCurrent = () => drawerEpochRef.current === epoch;
+            await onOpenPlanFile(target, isCurrent);
+            if (!isCurrent()) return;
+            drawerEpochRef.current += 1;
             if (returnFocusRef.current !== null) returnFocusRef.current.restore = false;
             setOpenTarget(null);
           }}

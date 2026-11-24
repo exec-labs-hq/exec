@@ -4,7 +4,7 @@ import { on } from '../../../platform/tauri/events.js';
 import { harnessPersonalIdentityGet } from '../../../platform/tauri/harness/personal-identity.js';
 import { voiceToolResult } from '../../../platform/tauri/voice.js';
 import { formatHarnessName, useReadyHarnesses } from '../../agents/public.js';
-import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../terminal/public.js';
+import { launchableSelectorTerminals, useTerminalAgentCatalog } from '../../terminal/public.js';
 import { createLoopFromVoice } from '../../loops/public.js';
 import { setModelEffort } from '../../conversations/model-effort-public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
@@ -56,14 +56,14 @@ const NO_IDEA = 'There was no idea to pass on. Ask what they would like changed.
  */
 export function useVoiceTools(options: UseVoiceToolsOptions): void {
   const { items } = useReadyHarnesses();
-  const { items: terminals } = useTerminalAgentCatalog();
+  const { items: terminals, managed: managedTerminals } = useTerminalAgentCatalog();
   const ready = useMemo<ReadyAgent[]>(() => [...items.map((item) => ({
     harnessId: item.harnessId,
     name: item.displayName || formatHarnessName(item.harnessId),
     models: item.models.map((model) => model.id),
-  })), ...launchableTerminalAgents(terminals).map((agent) => ({
+  })), ...launchableSelectorTerminals({ items: terminals, managed: managedTerminals }).map((agent) => ({
     kind: 'terminal' as const, harnessId: agent.id, name: `${agent.displayName} (Terminal)`, models: [],
-  }))], [items, terminals]);
+  }))], [items, terminals, managedTerminals]);
 
   // Always read the newest state: a call lasts far longer than one render. The context is the
   // working copy the tools update, rebuilt on every render, which by then includes what they did.

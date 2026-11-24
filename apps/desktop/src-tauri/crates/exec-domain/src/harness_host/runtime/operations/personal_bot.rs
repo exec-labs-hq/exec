@@ -5,7 +5,6 @@ use crate::store::tasks::{PersonalBotProfile, PersonalIdentityError, PersonalIde
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PersonalBotCreate {
-    pub source_thread_id: Option<String>,
     pub conversation_id: String,
     pub harness_id: String,
     pub model_id: Option<String>,
@@ -43,22 +42,6 @@ pub async fn create(
     let _setup = gate.lock().await;
     tokio::task::spawn_blocking(move || {
         let result = (|| {
-            let source = match request.source_thread_id {
-                Some(source) => source,
-                None => {
-                    crate::tasks::load_tasks_for_user(&tasks, &runtime.store, &user, None, 1)
-                        .map_err(|_| PersonalIdentityError::Failed)?
-                        .scope_id
-                }
-            };
-            let source = runtime
-                .store
-                .thread(&user, &source)
-                .map_err(|_| PersonalIdentityError::Failed)?
-                .ok_or(PersonalIdentityError::Unavailable)?;
-            if source.kind != ThreadKind::Task || source.state != "active" {
-                return Err(PersonalIdentityError::Unavailable);
-            }
             tasks
                 .create_personal_with_profile(
                     &runtime.store,

@@ -19,6 +19,21 @@ impl TaskService {
         Ok(Self { root })
     }
 
+    /// A private, empty folder where model catalogs are read when no bot or Project is chosen yet.
+    /// It sits beside the managed bot folders so boot cleanup of unowned bot folders never touches it.
+    pub fn model_discovery_directory(&self) -> Result<PathBuf, String> {
+        let parent = self
+            .root
+            .parent()
+            .ok_or_else(|| "managed Task root is unavailable".to_string())?;
+        let path = parent.join("model-discovery");
+        create_model_discovery_directory(&path)?;
+        if path.canonicalize().ok().as_ref() != Some(&path) {
+            return Err("model discovery folder is unavailable".to_string());
+        }
+        Ok(path)
+    }
+
     pub(super) fn new_scope(&self, scope_id: &str) -> Result<OwnedScopeDirectory, String> {
         validate_scope_id(scope_id)?;
         let path = self.root.join(scope_id);
@@ -40,7 +55,7 @@ impl TaskService {
         })
     }
 
-    /// Create a personal chat: its own Task thread (id `binding.thread_id`, a
+    /// Create a bot chat: its own Task thread (id `binding.thread_id`, a
     /// canonical UUID), private folder, and `purpose = 'personal'` conversation.
     /// The thread and conversation commit in one transaction after the folder
     /// exists, and the folder is removed if they are not kept. A retry of the
@@ -219,6 +234,50 @@ fn create_private_directory(path: &Path) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn create_model_discovery_directory(path: &Path) -> Result<(), String> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    let metadata = path.symlink_metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_dir() {
+        return Err("model discovery path is not a directory".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+        // SAFETY: geteuid has no preconditions.
+        if metadata.uid() != unsafe { libc::geteuid() } {
+            return Err("model discovery directory has a different owner".to_string());
+        }
+        if metadata.mode() & 0o777 != 0o700 {
+            let directory = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(path)
+                .map_err(|error| error.to_string())?;
+            let opened = directory.metadata().map_err(|error| error.to_string())?;
+            if (opened.dev(), opened.ino(), opened.uid())
+                != (metadata.dev(), metadata.ino(), metadata.uid())
+            {
+                return Err("model discovery directory changed".to_string());
+            }
+            directory
+                .set_permissions(std::fs::Permissions::from_mode(0o700))
+                .map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }

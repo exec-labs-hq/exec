@@ -22,7 +22,7 @@ test('browser preview preserves document unavailable actions and close/task resp
   });
   await expect(tasks.archiveTaskConversation('conversation_1')).resolves.toEqual({ conversationId: 'conversation_1' });
   await expect(tasks.loadTasks()).resolves.toEqual({
-    scopeId: 'browser-task-scope', tasks: [], nextCursor: null,
+    tasks: [], nextCursor: null,
   });
   expect(mocks.invokeHarness).not.toHaveBeenCalled();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();

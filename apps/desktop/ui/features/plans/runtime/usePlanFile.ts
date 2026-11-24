@@ -17,7 +17,7 @@ export interface PlanFileState {
 }
 
 /**
- * Loads one plan file for the modal and keeps it current.
+ * Loads one plan file for the drawer and keeps it current.
  *
  * A changed revision reloads in the background while the last text stays on
  * screen. A slow answer for a file the person already left is dropped.

@@ -51,22 +51,22 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
   },
   {
     name: SWITCH_DESTINATION,
-    description: 'Choose where future spoken work goes: a personal bot or project by name, or a new personal bot. Viewing another chat does not change this choice. If names overlap, ask which kind and name.',
+    description: 'Choose where future spoken work goes: a personal bot or project by name. Viewing another chat does not change this choice. If names overlap, ask which kind and name.',
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'The bot or project name as said. Omit only for a new bot.' },
-        kind: { type: 'string', enum: ['bot', 'project', 'new_bot'], description: 'Only supply the kind when the person named it or clarified an ambiguity.' },
+        name: { type: 'string', description: 'The bot or project name as said.' },
+        kind: { type: 'string', enum: ['bot', 'project'], description: 'Only supply the kind when the person named it or clarified an ambiguity.' },
       },
       additionalProperties: false,
     },
   },
   {
     name: SWITCH_PROJECT,
-    description: 'Compatibility function for choosing a project or the default personal workspace. Prefer switch_destination to choose a named bot or project.',
+    description: 'Compatibility function for choosing a project. Prefer switch_destination to choose a named bot or project.',
     parameters: {
       type: 'object',
-      properties: { project: { type: 'string', description: 'The project name as the person said it, or "Tasks".' } },
+      properties: { project: { type: 'string', description: 'The project name as the person said it.' } },
       required: ['project'],
       additionalProperties: false,
     },

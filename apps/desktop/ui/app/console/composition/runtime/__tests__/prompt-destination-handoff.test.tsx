@@ -32,6 +32,7 @@ const openTask = vi.fn<(id: string) => Promise<TaskOpenOutcome>>();
 const confirmLeave = vi.fn<() => Promise<boolean>>();
 const prepareProject = vi.fn<(id: string) => void>();
 const navigate = vi.fn();
+const chooseHomeBot = vi.fn();
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -42,12 +43,12 @@ function deferred<T>() {
 function Probe(): React.ReactNode {
   // Root owners expose many unrelated actions. This fixture supplies exactly the ports this hook reads.
   const ports = {
-    root: { currentUser: { id: accountId }, routeState: { isLive: live },
+    root: { currentUser: { id: accountId }, routeState: { isLive: live, isHome: !live },
       workspace: { repositories: [{ id: 'project', name: 'Project' }] },
       taskRuntimeState: { activeTaskConversationId: activeBotId, activeTaskConversationRef: activeBot,
-        taskState: { scopeId: 'scope', tasks: [], nextCursor: null }, loadMoreTasks: vi.fn() },
-      homeDraft: { homeRepositoryId: homeProjectId, prepareRepositoryWork: prepareProject } },
-    shell: { captureExplicitThreadAction: () => intent, confirmLeave, navigateAfterLeaveConfirmed: navigate },
+        taskState: { loaded: true, tasks: [], nextCursor: null }, loadMoreTasks: vi.fn() },
+      homeDraft: { homeRepositoryId: homeProjectId, homeBotId: null, chooseHomeBot: chooseHomeBot, prepareRepositoryWork: prepareProject } },
+    shell: { workspaceLoaded: true, captureExplicitThreadAction: () => intent, confirmLeave, navigateAfterLeaveConfirmed: navigate },
     workspace: { activeRepository: null }, openTask,
   } as unknown as Parameters<typeof useConsolePromptDestination>[0];
   current = useConsolePromptDestination(ports);
@@ -61,7 +62,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   openTask.mockReset(); confirmLeave.mockReset().mockResolvedValue(true);
-  accountId = 'account'; live = false; activeBotId = null; activeBot.current = null; homeProjectId = null;
+  accountId = 'account'; live = true; activeBotId = 'bot-a'; activeBot.current = 'bot-a'; homeProjectId = null;
   draft = { text: 'Original question', attachments: [attachment] }; contextDraft = draft;
   liveIntent = true; intent = { current: () => liveIntent };
   host = document.createElement('div'); document.body.append(host); view = createRoot(host);

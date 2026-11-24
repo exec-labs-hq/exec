@@ -37,7 +37,7 @@ interface ComposerTargetActionOptions {
   setModelId: StringSetter;
   setPendingSwitch: SwitchSetter;
   setPickedHarnessId: StringSetter;
-  setPickedTerminalAgentId: StringSetter;
+  setPickedTerminalAgent: Dispatch<SetStateAction<TerminalPromptAgent | null>>;
   syncedHarnessRef: MutableRefObject<string | null>;
   syncedModelRef: MutableRefObject<string | null>;
 }
@@ -63,7 +63,7 @@ export function composerTargetActions({
   setModelId,
   setPendingSwitch,
   setPickedHarnessId,
-  setPickedTerminalAgentId,
+  setPickedTerminalAgent,
   syncedHarnessRef,
   syncedModelRef,
 }: ComposerTargetActionOptions) {
@@ -71,12 +71,20 @@ export function composerTargetActions({
     const next = inventory.find((item) => item.harnessId === nextHarnessId) ?? null;
     if (!next) return;
     dismissPicker();
-    if (nextHarnessId === currentHarnessId && !currentTerminalAgent) return;
+    if (nextHarnessId === (boundConversation ? activeHarnessId : currentHarnessId)
+      && (boundConversation || !currentTerminalAgent)) {
+      if (currentTerminalAgent || destination?.selectedTerminalTabId) {
+        setPickedTerminalAgent(null);
+        destination?.onSelectConversation();
+        onClearCommands();
+      }
+      return;
+    }
     if (boundConversation) {
       setPendingSwitch({ harnessId: nextHarnessId, modelId: defaultModel(next), label: next.displayName });
       return;
     }
-    setPickedTerminalAgentId(null);
+    setPickedTerminalAgent(null);
     setPickedHarnessId(nextHarnessId);
     syncedHarnessRef.current = nextHarnessId;
     const available = modelsByHarness[nextHarnessId] ?? next.models ?? [];
@@ -91,10 +99,10 @@ export function composerTargetActions({
   const chooseTerminalAgent = (agent: TerminalPromptAgent): void => {
     const running = destination?.terminalTabs.find((terminal) => terminal.agentId === agent.id);
     if (running) {
-      setPickedTerminalAgentId(null);
+      setPickedTerminalAgent(null);
       destination?.onSelectTerminalTab(running.tabId);
     } else {
-      setPickedTerminalAgentId(agent.id);
+      setPickedTerminalAgent(agent);
       destination?.onSelectConversation();
     }
     onClearCommands();
@@ -118,7 +126,7 @@ export function composerTargetActions({
   };
   const confirmSwitch = (next: ComposerTargetSwitch): void => {
     if (next.harnessId) {
-      setPickedTerminalAgentId(null);
+      setPickedTerminalAgent(null);
       setPickedHarnessId(next.harnessId);
       syncedHarnessRef.current = next.harnessId;
       destination?.onSelectConversation();

@@ -5,7 +5,7 @@ import { planningModePrompt } from '../model/planning-mode-prompt.js';
 import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
-import type { ComposerSwarmChoice } from '../../conversations/public.js';
+import type { ComposerSwarmChoice, ComposerWorkspaceDraft } from '../../conversations/public.js';
 
 export interface HomeAgentSelection {
   harnessId: string | null;
@@ -21,6 +21,8 @@ export interface HomeLoopDraft {
 export interface UseHomeEntryFlowOptions {
   repositories: readonly { id: string; name: string }[];
   selectedRepositoryId: string | null;
+  /** The bot Home sends to when no project is chosen. */
+  selectedBotId: string | null;
   focusRequest: number;
   homeAgent: HomeAgentSelection;
   homeTerminalAgent: TerminalPromptAgent | null;
@@ -32,6 +34,8 @@ export interface UseHomeEntryFlowOptions {
   setHomeWorkMode: (workMode: HomeWorkMode) => void;
   onStartTerminalAgentFlow: (repositoryId: string, agent: TerminalPromptAgent, prompt: string) => void | Promise<boolean>;
   onStartLoop: (draft: HomeLoopDraft) => void;
+  /** Opens the bot and sends the prompt there, so the bot keeps its own agent and model. */
+  onStartBotFlow: (botId: string, draft: ComposerWorkspaceDraft) => Promise<boolean>;
   onStartFreeFlow: (
     repositoryId: string,
     prompt: string,
@@ -50,6 +54,7 @@ export interface UseHomeEntryFlowOptions {
 export function useHomeEntryFlow({
   repositories,
   selectedRepositoryId: selectedRepositoryIdInput,
+  selectedBotId,
   focusRequest,
   homeAgent,
   homeTerminalAgent,
@@ -61,6 +66,7 @@ export function useHomeEntryFlow({
   setHomeWorkMode,
   onStartTerminalAgentFlow,
   onStartLoop,
+  onStartBotFlow,
   onStartFreeFlow,
 }: UseHomeEntryFlowOptions): TaskComposerHomeEntry {
   const options = repositories.map((repository) => ({ id: repository.id, name: repository.name }));
@@ -155,10 +161,12 @@ export function useHomeEntryFlow({
   return {
     options,
     selectedRepositoryId,
+    selectedBotId: selectedRepositoryId ? null : selectedBotId,
     focusRequest,
     agent: homeAgent,
     onChange,
     onCapture,
+    onCaptureBot: !selectedRepositoryId && selectedBotId ? draft => onStartBotFlow(selectedBotId, draft) : undefined,
     workMode: homeWorkMode,
     onWorkModeChange: setHomeWorkMode,
     onAgentChange,

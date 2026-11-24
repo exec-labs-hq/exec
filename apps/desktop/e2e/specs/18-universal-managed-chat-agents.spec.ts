@@ -81,23 +81,33 @@ function configureUniversalCatalog(tauriHost: PlaywrightTauriHost): void {
       editable: false,
     },
   }));
-  tauriHost.overrideCommand('terminal_agent_catalog', async () => ({ revision: 1, items: terminalItems }));
+  const managedTerminals = MANAGED_ROSTER.map(([id, displayName, program], order) => ({
+    ...terminalItems[0]!, id: `terminal:managed:${id}`, source: 'managed' as const, displayName, icon: id, order,
+    acceptsLaunchPrompt: ['codex', 'copilot', 'antigravity_cli'].includes(id),
+    terminal: { ...terminalItems[0]!.terminal, startsAs: program, location: `/opt/homebrew/bin/${program}`, program },
+  }));
+  tauriHost.overrideCommand('terminal_agent_catalog', async () => ({ revision: 1, items: terminalItems, managedTerminals }));
 }
 
 test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
-  test('lists all 12 Managed Chat Agents under Chat and curated TUI agents under Terminal', async ({ page, tauriHost }) => {
+  test('lists managed agents in both modes and curated agents only in Terminal', async ({ page, tauriHost }) => {
     configureUniversalCatalog(tauriHost);
     await openSeededChat(page);
 
     await page.getByRole('button', { name: /^Selected agent:/ }).click();
     const picker = page.getByRole('listbox', { name: 'Choose coding agent' });
     await expect(picker).toBeVisible();
-    await expect(picker.getByText('Chat', { exact: true })).toBeVisible();
-    await expect(picker.getByText('Terminal', { exact: true })).toBeVisible();
+    const modes = page.getByRole('radiogroup', { name: 'Agent mode' });
+    await expect(modes.getByRole('radio', { name: 'Chat', exact: true })).toBeChecked();
 
     for (const [, displayName] of MANAGED_ROSTER) {
       await expect(picker.getByRole('option', { name: new RegExp(`^${displayName}(\\s+Selected)?$`) })).toBeVisible();
     }
+    await expect(picker.getByRole('option', { name: 'Droid', exact: true })).toHaveCount(0);
+    await modes.getByRole('radio', { name: 'Terminal', exact: true }).click();
+    await expect(modes.getByRole('radio', { name: 'Terminal', exact: true })).toBeChecked();
+    await expect(picker.getByRole('option').first()).toHaveText('Claude Code');
+    await expect(picker.getByRole('option')).toHaveCount(MANAGED_ROSTER.length + 2);
     await expect(picker.getByRole('option', { name: 'Prime Agent', exact: true })).toBeVisible();
     await expect(picker.getByRole('option', { name: 'Droid', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -113,6 +123,29 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
     await expect(agentsMenu.getByRole('menuitem', { name: 'Prime Agent', exact: true })).toBeVisible();
     await expect(agentsMenu.getByRole('menuitem', { name: 'Droid', exact: true })).toBeVisible();
   });
+
+  for (const [id, name, supportsPrompt] of [['codex', 'Codex', true], ['opencode', 'OpenCode', false]] as const) {
+    test(`launches ${name} Terminal from the composer without writing keystrokes`, async ({ page, tauriHost }) => {
+      configureUniversalCatalog(tauriHost);
+      await openSeededChat(page);
+      await page.getByRole('button', { name: /^Selected agent:/ }).click();
+      await page.getByRole('radiogroup', { name: 'Agent mode' }).getByRole('radio', { name: 'Terminal', exact: true }).click();
+      await page.getByRole('listbox', { name: 'Choose coding agent' }).getByRole('option', { name, exact: true }).click();
+
+      const composer = page.getByRole('textbox', { name: 'Task for coding agent' });
+      const prompt = 'Summarize the README.';
+      await composer.fill(prompt);
+      await composer.press('Enter');
+      await expect.poll(() => tauriHost.getInvocations('pty_create_agent').map(({ args }) => args)).toMatchObject([
+        { agent_id: `terminal:managed:${id}`, thread_id: 'wt-main', prompt: supportsPrompt ? prompt : null },
+      ]);
+      await expect(page.locator('.xterm')).toContainText('Codex Terminal Agent Ready');
+      await page.getByRole('tab', { name: 'Playwright Integration, chat', exact: true }).click();
+      await expect(composer).toHaveValue(supportsPrompt ? '' : prompt);
+      expect(tauriHost.getInvocations('pty_write')).toHaveLength(0);
+      expect(tauriHost.getInvocations('harness_session_send')).toHaveLength(0);
+    });
+  }
 
   test('runs a full Managed Chat turn on Antigravity with reasoning, tool activity, interactive approval, and streamed answer', async ({ page, tauriHost }) => {
     configureUniversalCatalog(tauriHost);

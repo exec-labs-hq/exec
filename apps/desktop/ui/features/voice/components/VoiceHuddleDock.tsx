@@ -75,6 +75,7 @@ export function VoiceHuddleDock({
   const [openMenu, setOpenMenu] = useState<DockMenuKind | null>(null);
   const [modelView, setModelView] = useState<ModelMenuView>('effort');
   const rootRef = useRef<HTMLDivElement>(null);
+  const agentTrigger = useRef<HTMLButtonElement>(null);
 
   const teaching = lesson !== null && !muted;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
@@ -110,7 +111,11 @@ export function VoiceHuddleDock({
     setModelView('effort');
     setOpenMenu((current) => (current === kind ? null : kind));
   };
-  const pickAndClose = (kind: 'place' | 'agent' | 'model', id: string): void => { setOpenMenu(null); onChoose({ kind, id }); };
+  const pickAndClose = (kind: DockMenuKind, id: string): void => {
+    setOpenMenu(null);
+    if (kind === 'agent') agentTrigger.current?.focus();
+    onChoose({ kind, id });
+  };
 
   const renderControls = (placement?: 'end'): React.JSX.Element => {
     const btn = placement ? collapsedButton : baseButton;
@@ -212,7 +217,7 @@ export function VoiceHuddleDock({
             {showTools ? (
               <div className="flex shrink-0 items-center gap-1" data-testid="pill-tools">
                 <div className="flex shrink-0 items-center gap-1" data-testid="pill-config">
-                  <VoiceAgentIcons agent={agent} compact picker={agents.length > 0 ? { open: openMenu === 'agent', onToggle: () => toggleMenu('agent') } : null} />
+                  <VoiceAgentIcons agent={agent} compact picker={agents.length > 0 ? { open: openMenu === 'agent', triggerRef: agentTrigger, onToggle: () => toggleMenu('agent') } : null} />
                 </div>
                 {currentModel !== undefined ? (
                   <VoiceModelTrigger open={openMenu === 'model'} onToggle={() => toggleMenu('model')} modelName={currentModel.name} efforts={currentModel.efforts ?? []} effort={effort} effortLabel={effort ? modelEffortLabel(effort) : null} />

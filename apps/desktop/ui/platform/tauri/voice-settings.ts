@@ -1,4 +1,5 @@
 import { invokeFinite } from './client.js';
+import type { WakeStatus } from './event-contract.js';
 import { isBrowserPreview } from './runtime.js';
 
 /** The Option key held to talk. Mirrors `hotkey::TalkKeys` in the native shell. */
@@ -12,6 +13,8 @@ export interface VoicePreferences {
   voice: string | null;
   /** Exec answers out loud. When off, voice only turns speech into text for the chat. */
   spokenReplies: boolean;
+  /** Saying "Hey Exec" starts a hands-free call. Off until chosen. */
+  wakeWord: boolean;
 }
 
 /** What Settings renders: the saved choices, whether voice is running now, and the voices on offer. */
@@ -20,13 +23,16 @@ export interface VoiceSettingsView {
   /** Voice starts with the app, so this differs from `preferences.enabled` until a restart. */
   active: boolean;
   voices: readonly string[];
+  /** Whether the wake phrase is being listened for; `null` until the voice host has said. */
+  wakeStatus: WakeStatus | null;
 }
 
 const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
-  preferences: { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true },
+  preferences: { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false },
   active: true,
   voices: PREVIEW_VOICES,
+  wakeStatus: 'off',
 };
 
 /** The last preferences seen, so a hot path can ask "are replies spoken?" without a round trip. */

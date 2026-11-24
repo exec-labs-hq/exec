@@ -41,7 +41,7 @@ const elsewhere = (over: Partial<NonNullable<AdmissionContext<Ready>['other']>> 
   destination: { kind: 'project', repositoryId: 'r2', repositoryName: 'site' },
   ready: [codex, pi],
   last: null,
-  tasks: { scopeId: 'scope', openTask: null, homeAgent: null, ensure: ensureTask, submit: submitTask },
+  tasks: { openTask: null, homeAgent: null, ensure: ensureTask, submit: submitTask },
   project,
   other: { projects, pick: null, loadSaved: loadSavedElsewhere, start: startElsewhere, submit: submitElsewhere, ...over },
 });

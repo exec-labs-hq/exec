@@ -10,6 +10,8 @@ interface InputPorts {
   dispatch(active: Runtime, message: HostToVoiceInput): void;
   shutdown(active: Runtime): Promise<void>;
   clearAuthentication(): Promise<void>;
+  /** Sign-in or sign-out just changed, so anything that depends on it must be re-checked. */
+  onAuthChanged?(): void;
   fatal(message: string): void;
   diag(message: string): void;
 }
@@ -51,11 +53,15 @@ export function attachHostInput(ports: InputPorts): { ready(active: Runtime): vo
     }
     if (message.t === 'auth_session') {
       ports.accessToken.update(message.access_token, message.expires_at, message.generation);
+      ports.onAuthChanged?.();
       return;
     }
     if (message.t === 'auth_cleared') {
       ports.accessToken.clear();
+      ports.onAuthChanged?.();
+      const wakePref = pending.filter((m) => m.t === 'set_wake_listening').slice(-1);
       pending.length = 0;
+      pending.push(...wakePref);
       const previous = retiring;
       const closing = ports.clearAuthentication();
       const timer = setTimeout(() => { failed = true; ports.fatal('Voice did not stop after signing out.'); }, 25_000);

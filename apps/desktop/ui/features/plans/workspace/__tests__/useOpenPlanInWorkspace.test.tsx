@@ -118,3 +118,49 @@ test.each(['newer destination', 'account change', 'unmount'] as const)(
     expect(errors).not.toHaveBeenCalled();
   },
 );
+
+test('closing or switching the plan drawer before file read or thread record finishes cancels navigation', async () => {
+  let releaseRead!: (value: { content: string }) => void;
+  let drawerCurrent = true;
+  mocks.read.mockImplementationOnce(() => new Promise((resolve) => { releaseRead = resolve; }));
+
+  const pendingRead = (open as (target: Parameters<typeof open>[0], isCurrent?: () => boolean) => Promise<void>)(
+    { threadId: 'thread-agent', folder: 'EXE-1-x', file: 'plan.md' },
+    () => drawerCurrent,
+  );
+  await vi.waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1));
+  drawerCurrent = false;
+  releaseRead({ content: '# Plan 1\n' });
+  await pendingRead;
+
+  expect(calls).toEqual([]);
+  expect(tabs.tabs).toEqual([]);
+
+  let rejectRecord!: (reason: Error) => void;
+  let secondCurrent = true;
+  const scopedPorts: OpenPlanInWorkspacePorts = {
+    ...ports,
+    captureExplicitThreadAction: () => ({
+      current: () => true,
+      recordThreadUse: (threadId) => new Promise((_, reject) => {
+        calls.push(`explicit:${threadId}`);
+        rejectRecord = reject;
+      }),
+    }),
+  };
+  function RecordProbe(): null {
+    open = useOpenPlanInWorkspace(scopedPorts).openPlanInWorkspace;
+    return null;
+  }
+  await act(async () => root.render(<RecordProbe />));
+  const pendingRecord = (open as (target: Parameters<typeof open>[0], isCurrent?: () => boolean) => Promise<void>)(
+    { threadId: 'thread-agent', folder: 'EXE-1-x', file: 'plan.md' },
+    () => secondCurrent,
+  );
+  await vi.waitFor(() => expect(calls).toEqual(['explicit:thread-agent']));
+  secondCurrent = false;
+  rejectRecord(new Error('stale failure'));
+  await expect(pendingRecord).resolves.toBeUndefined();
+  expect(calls).toEqual(['explicit:thread-agent']);
+  expect(tabs.tabs).toEqual([]);
+});

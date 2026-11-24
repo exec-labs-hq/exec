@@ -99,3 +99,23 @@ fn an_oversized_file_is_never_read_whole() {
     assert_eq!(load(&path), VoicePreferences::default());
     assert!(path.with_extension("json.corrupt").exists());
 }
+
+#[test]
+fn a_file_from_before_the_wake_word_loads_with_it_off_and_a_saved_choice_is_kept() {
+    let path = temp("wake-word");
+    fs::write(
+        &path,
+        br#"{"enabled":true,"talkKeys":"left_option","spokenReplies":true}"#,
+    )
+    .unwrap();
+    assert!(
+        !load(&path).wake_word,
+        "nothing listens unless it was chosen"
+    );
+    let chosen = VoicePreferences {
+        wake_word: true,
+        ..Default::default()
+    };
+    save(&path, &chosen).unwrap();
+    assert!(load(&path).wake_word);
+}

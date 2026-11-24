@@ -1,21 +1,26 @@
-import { useNotificationOpener } from '../../../features/notifications/public.js';
-import { HomeComposer, HomePage } from '../../../features/home/public.js';
-import { NotificationInbox, TasksNotice } from '../../../features/notifications/public.js';
+import { HomeBots, HomeComposer, HomePage } from '../../../features/home/public.js';
+import { useBotCreation } from '../../../features/tasks/public.js';
+import { TasksNotice } from '../../../features/notifications/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { home, root, shell, conversation, composer } = ports;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation);
+  const createBot = useBotCreation();
+  const destination = composer.promptDestination.home;
+  const taskState = root.taskRuntimeState.taskState;
   return (
     <section className="min-h-0 flex-1 overflow-y-auto" hidden={!root.routeState.isHome}>
       <HomePage
         workspace={root.workspace}
         composer={(
           <HomeComposer
-            scopeId={root.taskRuntimeState.taskState.scopeId}
             taskRuntime={composer.taskComposerRuntime}
+            missingDestination={destination.kind === 'none' ? destination.reason : null}
+            onCreateBot={createBot ? () => createBot('composer', { agent: root.homeDraft.homeAgent.harnessId ? { harnessId: root.homeDraft.homeAgent.harnessId, modelId: root.homeDraft.homeAgent.modelId } : null }) : undefined}
+            onOpenProject={() => void shell.openLocalRepository()}
             repositories={root.workspace.repositories}
-            selectedRepositoryId={root.homeDraft.homeRepositoryId}
+            selectedRepositoryId={destination.kind === 'project' ? destination.id : null}
+            selectedBotId={destination.kind === 'bot' ? destination.id : null}
             focusRequest={root.homeDraft.homeComposerFocusRequest}
             homeAgent={root.homeDraft.homeAgent}
             homeTerminalAgent={root.homeDraft.homeTerminalAgent}
@@ -27,6 +32,7 @@ export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts })
             setHomeWorkMode={root.homeDraft.setHomeWorkMode}
             onStartTerminalAgentFlow={home.startTerminalAgentFlow}
             onStartLoop={composer.startHomeLoop}
+            onStartBotFlow={composer.promptDestination.sendToBot}
             onStartFreeFlow={home.startFreeFlow}
           />
         )}
@@ -34,12 +40,14 @@ export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts })
         onOpenGitHub={() => shell.setRepositoryAction('github')}
         onStartFromScratch={() => shell.setRepositoryAction('quick-start')}
         onOpenProfile={() => shell.navigate('profile')}
-        notifications={
+        bots={
           <>
             <TasksNotice />
-            <NotificationInbox
-              onOpen={(view) => { if (view.action) void openNotice(view.id); }}
-              onViewAll={() => shell.navigate('notifications')}
+            <HomeBots
+              tasks={taskState.tasks}
+              loaded={taskState.loaded}
+              onOpen={(id) => { void ports.lifecycle.openTaskConversation?.(id); }}
+              onCreate={createBot ? () => createBot('composer', { agent: null }) : undefined}
             />
           </>
         }

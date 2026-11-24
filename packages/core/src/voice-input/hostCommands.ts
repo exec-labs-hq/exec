@@ -3,6 +3,7 @@ import { resolveCallVoice } from './binding.js';
 import type { Runtime, VoiceHostState } from './hostTypes.js';
 import type { HostToVoiceInput, VoiceInputToHost } from './protocol.js';
 import type { TalkKeys } from './talkKeys.js';
+import type { WakeListening } from './wakeListening.js';
 
 export interface CommandPorts {
   bindConversation(active: Runtime, id: string | null, model?: string, voice?: string, spoken?: boolean, force?: boolean): Promise<void>;
@@ -12,6 +13,7 @@ export interface CommandPorts {
   send(message: VoiceInputToHost): void;
   diag(message: string): void;
   talkKeys: Pick<TalkKeys, 'pressed' | 'released' | 'reset'>;
+  wake: Pick<WakeListening, 'setEnabled'>;
 }
 
 /**
@@ -105,6 +107,9 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       if (state.voiceBinding && state.voiceBinding.spokenReplies !== message.enabled) {
         void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, undefined, message.enabled);
       }
+      return;
+    case 'set_wake_listening':
+      ops.wake.setEnabled(message.enabled);
       return;
     case 'set_voice': {
       const voice = resolveCallVoice(message.voice, active.cfg.realtimeVoice);

@@ -39,7 +39,6 @@ pub(super) fn dispatch(
                 )?
             } else {
                 load_tasks_for_user(
-                    &services.tasks,
                     &services.store,
                     &principal.user_id,
                     args.cursor.as_deref(),

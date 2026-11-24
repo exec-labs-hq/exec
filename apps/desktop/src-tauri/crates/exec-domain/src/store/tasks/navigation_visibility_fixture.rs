@@ -33,7 +33,7 @@ fn control(store: &Store, scope: &str, id: &str) -> ControlRun {
 pub(super) fn fixture() -> Fixture {
     let store = store();
     let legacy = thread("Tasks", 1);
-    store.ensure_task_scope("user-1", &legacy).unwrap();
+    store.insert_plain_task_thread("user-1", &legacy).unwrap();
     conversation(&store, &legacy.id, "legacy-old", None, 5);
     conversation(&store, &legacy.id, "legacy-new", None, 10);
     let first = personal(&store, "personal-a", 2);

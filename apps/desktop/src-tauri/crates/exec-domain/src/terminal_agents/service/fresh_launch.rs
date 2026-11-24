@@ -43,6 +43,21 @@ impl TerminalAgentService {
                 })
             }
 
+            AgentId::ManagedTerminal(id) => {
+                let (profile, program) = self.managed_terminal_program(store, user_id, &id)?;
+                let args = prompt
+                    .map(|text| {
+                        super::managed_terminals::managed_prompt_args(profile.provider_id, text)
+                    })
+                    .transpose()?
+                    .unwrap_or_default();
+                Ok(ResolvedLaunch {
+                    program,
+                    args,
+                    display_name: profile.display_name.to_string(),
+                })
+            }
+
             AgentId::CustomTerminal(id) => {
                 let qualified = format!("{CUSTOM_TERMINAL_PREFIX}{id}");
                 let stored = store
@@ -93,7 +108,9 @@ impl TerminalAgentService {
         prompt: &str,
     ) -> Result<ResolvedLaunch, ServiceError> {
         match AgentId::parse(agent_id)? {
-            AgentId::Chat(_) | AgentId::CustomTerminal(_) => Err(agent_error(REASON_NO_HEADLESS)),
+            AgentId::Chat(_) | AgentId::CustomTerminal(_) | AgentId::ManagedTerminal(_) => {
+                Err(agent_error(REASON_NO_HEADLESS))
+            }
             AgentId::CuratedTerminal(id) => {
                 // Asked first so a person is told "not supported" rather than
                 // "not installed" for an agent that could never answer anyway.

@@ -117,6 +117,10 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
     case 'retry_voice': return emptyMessage('retry_voice', value) as RetryVoiceMessage | null;
     case 'set_spoken_replies':
       return typeof value.enabled === 'boolean' ? { t: 'set_spoken_replies', enabled: value.enabled } : null;
+    case 'set_wake_listening':
+      return typeof value.enabled === 'boolean' && Object.keys(value).length === 2
+        ? { t: 'set_wake_listening', enabled: value.enabled }
+        : null;
     case 'set_voice':
       return typeof value.voice === 'string' ? { t: 'set_voice', voice: value.voice } : null;
     case 'shutdown': return emptyMessage('shutdown', value) as ShutdownMessage | null;

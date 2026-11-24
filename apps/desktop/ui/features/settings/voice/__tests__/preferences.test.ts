@@ -10,9 +10,10 @@ import {
 } from '../model/preferences.js';
 
 const view = (enabled: boolean, active: boolean): VoiceSettingsView => ({
-  preferences: { enabled, talkKeys: 'left_option', voice: null, spokenReplies: true },
+  preferences: { enabled, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false },
   active,
   voices: ['Puck'],
+  wakeStatus: null,
 });
 
 describe('talk keys', () => {

@@ -47,7 +47,7 @@ export const MSG_PLAY_CHUNK = 0x03;
 
 /** Longest legal message; larger prefixes mean the stream is corrupt. */
 export const MAX_MSG_LEN = 16 * 1024 * 1024;
-
+export const MAX_MODEL_PATH_LEN = 4096;
 // --- control message types ---------------------------------------------------
 
 /** Encoding of one utterance's playback audio, declared in `play_begin`. */
@@ -62,9 +62,10 @@ export interface PlayIdentity {
 /** Which echo-cancellation backend the engine runs (reported in `ready`). */
 export type AecKind = 'webrtc' | 'speex' | 'none';
 
-/** Perception event kinds emitted by the engine's in-process Silero VAD
- * and local silence fallback. */
-export type EngineEventKind = 'speech_start' | 'speech_end' | 'turn_end';
+/** Perception event kinds emitted by the engine's in-process Silero VAD, local silence fallback
+ * and wake phrase spotter (`wake`, or `wake_failed` when its models cannot run). */
+export type EngineEventKind = 'speech_start' | 'speech_end' | 'turn_end' | 'wake' | 'wake_failed';
+const ENGINE_EVENT_KINDS: readonly string[] = ['speech_start', 'speech_end', 'turn_end', 'wake', 'wake_failed'];
 
 /** Native acoustic metrics attached to perception events when the Rust
  * engine has both mic samples and the playback render reference. */
@@ -79,30 +80,20 @@ export interface EchoMetrics {
   echo_correlation?: number;
 }
 
-/**
- * Partial runtime configuration for the engine. Send only the keys you want
- * to change; the engine merges patches and ignores unknown keys. Perception
- * keys take effect as soon as the model paths load (engine-side detector).
- */
+/** Partial runtime configuration for the engine; absent keys keep their prior value. */
 export interface EngineConfigPatch {
-  /** Ship every mic frame (default true); false gates shipping to speech
-   * (speech_start minus preroll … speech_end plus tail). */
+  /** Ship every mic frame (default true); false gates shipping around speech. */
   ship_all?: boolean;
-  /** Hard privacy stop at the exec-audiod boundary. */
+  /** Hard privacy stop; only opt-in `watch_speech` and `wake_listen` emit events (never audio). */
   muted?: boolean;
-  /** While muted, still report `speech_start` and never audio (default false). */
   watch_speech?: boolean;
-  /** Path to the Silero VAD ONNX model (see src/audio/models.ts). */
+  wake_listen?: boolean;
+  wake_model_dir?: string;
   silero_model?: string;
-  /** Silero speech probability threshold, 0..1. */
   vad_confidence?: number;
-  /** Sustained speech before `speech_start`, in ms. */
   vad_start_ms?: number;
-  /** Sustained silence before `speech_end`, in ms. */
   vad_stop_ms?: number;
-  /** Hard silence fallback that forces `turn_end`, in ms. */
   fallback_ms?: number;
-  /** Audio to keep from before `speech_start`, in ms. */
   pre_speech_ms?: number;
 }
 
@@ -312,8 +303,8 @@ export function parseEngineControl(value: unknown): EngineToCoreControl | null {
       return metrics;
     }
     case 'event':
-      if (v.kind === 'speech_start' || v.kind === 'speech_end' || v.kind === 'turn_end') {
-        const ev: EngineToCoreControl = { t: 'event', kind: v.kind };
+      if (typeof v.kind === 'string' && ENGINE_EVENT_KINDS.includes(v.kind)) {
+        const ev: EngineToCoreControl = { t: 'event', kind: v.kind as EngineEventKind };
         if (typeof v.confidence === 'number') ev.confidence = v.confidence;
         for (const key of ['mic_rms', 'far_rms', 'aec_rms', 'echo_correlation'] as const) {
           if (typeof v[key] === 'number') ev[key] = v[key];
@@ -341,7 +332,9 @@ export function parseCoreControl(value: unknown): CoreToEngineControl | null {
       const patch: { t: 'config' } & EngineConfigPatch = { t: 'config' };
       if (typeof v.ship_all === 'boolean') patch.ship_all = v.ship_all;
       if (typeof v.muted === 'boolean') patch.muted = v.muted;
-      if (typeof v.silero_model === 'string') patch.silero_model = v.silero_model;
+      if (typeof v.wake_listen === 'boolean') patch.wake_listen = v.wake_listen;
+      if (typeof v.wake_model_dir === 'string' && v.wake_model_dir.length <= MAX_MODEL_PATH_LEN) patch.wake_model_dir = v.wake_model_dir;
+      if (typeof v.silero_model === 'string' && v.silero_model.length <= MAX_MODEL_PATH_LEN) patch.silero_model = v.silero_model;
       for (const key of [
         'vad_confidence',
         'vad_start_ms',
