@@ -2,32 +2,39 @@ import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
-import { CheckGlyph, DocumentGlyph, LoopGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
-import { MarkdownPreview } from '../../workspace/public.js';
+import { LoopGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
 import { LoopRunAnswerBox } from '../components/LoopRunAnswerBox.js';
+import { LoopRunConversation } from '../components/LoopRunConversation.js';
 import { LoopRunDetails } from '../components/LoopRunDetails.js';
 import { LoopRunIssue } from '../components/LoopRunIssue.js';
 import { LoopRunProgress } from '../components/LoopRunProgress.js';
+import { LoopRunResult } from '../components/LoopRunResult.js';
+import { LoopRunStepper } from '../components/LoopRunStepper.js';
 import { LoopRunTimeline } from '../components/LoopRunTimeline.js';
 import { COLUMN, LoopBackButton, LoopsHeader, LoopsScreen } from '../components/LoopSurfaceLayout.js';
-import { SECTION_LABEL, StatePill } from '../components/LoopSurfaceState.js';
+import { StatePill } from '../components/LoopSurfaceState.js';
 import { loopRunSnapshotState } from '../model/loop-state.js';
 import { formatMoment } from '../model/loop-time-formatters.js';
-import type { LoopRunPageProps } from '../model/run-page.js';
+import type { LoopRunPageProps, LoopRunSnapshot } from '../model/run-page.js';
 import { useLoopRun } from '../runtime/useLoopRun.js';
 import { useLoopRunResume } from '../runtime/useLoopRunResume.js';
+import { useRunNeighbours } from '../runtime/useRunNeighbours.js';
 
 /** Every notice opens this read-only result first; only Resume enters a new session. */
 export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
   const { snapshot, loading, error, refresh } = useLoopRun(props.loopId, props.runId);
   const resume = useLoopRunResume(props, snapshot, refresh);
+  const neighbours = useRunNeighbours(props.loopId, props.runId);
   const workspace = snapshot?.workspace;
   const badge = snapshot ? loopRunSnapshotState(snapshot) : null;
 
   return (
     <LoopsScreen>
       <div className={`${COLUMN} flex flex-col gap-4`}>
-        <LoopBackButton label="Back to Loop" onClick={props.onBack} />
+        <div className="flex items-center justify-between gap-3">
+          <LoopBackButton label="Back to Loop" onClick={props.onBack} />
+          <LoopRunStepper neighbours={neighbours} onOpenRun={(runId) => props.onOpenRun(props.loopId, runId)} />
+        </div>
 
         {snapshot && badge ? (
           <>
@@ -80,38 +87,17 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
 
             {error && <ErrorNotice title={error} />}
 
-            {snapshot.pause ? (
-              <LoopRunIssue pause={snapshot.pause} />
-            ) : (
-              <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
-                <div className="flex items-center gap-2 bg-muted/20 px-4 py-2.5">
-                  <span className="flex text-muted-foreground">
-                    <Icon icon={CheckGlyph} size="xsm" color="inherit" />
-                  </span>
-                  <h2 className={SECTION_LABEL}>Result</h2>
-                </div>
-                <p className="px-4 py-3.5 text-[13px] text-foreground">
-                  {resultLabel(snapshot.run.outcome, snapshot.run.phase)}
-                </p>
-              </section>
+            {snapshot.pause && <LoopRunIssue pause={snapshot.pause} />}
+            {(!snapshot.pause || snapshot.report) && (
+              <LoopRunResult
+                title={resultTitle(snapshot)}
+                report={snapshot.report ?? snapshot.summary}
+                fallback={resultLabel(snapshot.run.outcome, snapshot.run.phase)}
+              />
             )}
-
+            <LoopRunConversation conversationId={workspace?.conversationId ?? null} />
             <LoopRunTimeline events={snapshot.events} />
             {snapshot.pause?.detail && <LoopRunDetails detail={snapshot.pause.detail} />}
-
-            {snapshot.report && (
-              <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
-                <div className="flex items-center gap-2 bg-muted/20 px-4 py-2.5">
-                  <span className="flex text-muted-foreground">
-                    <Icon icon={DocumentGlyph} size="xsm" color="inherit" />
-                  </span>
-                  <h2 className={SECTION_LABEL}>Report</h2>
-                </div>
-                <div className="px-4 py-4">
-                  <MarkdownPreview content={snapshot.report} />
-                </div>
-              </section>
-            )}
 
             <LoopRunProgress state={resume} />
             {((snapshot.pause && (snapshot.run.resumedBy === null || resume.answer.length > 0))
@@ -123,7 +109,7 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
           <>
             <LoopsHeader title="Run" />
             {loading ? (
-              <div role="status" className="rounded-card border border-border bg-card/40 px-4 py-6 text-center text-[12.5px] text-muted-foreground">
+              <div role="status" className="rounded-card border border-border bg-card/40 px-4 py-6 text-center type-caption text-muted-foreground">
                 Loading Run...
               </div>
             ) : (
@@ -142,6 +128,12 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
       </div>
     </LoopsScreen>
   );
+}
+
+function resultTitle({ run, pause }: LoopRunSnapshot): string {
+  if (pause || run.verdict === 'blocked') return 'Report so far';
+  if (run.phase !== 'settled') return 'Result';
+  return run.verdict === 'continue' ? 'Handoff to next Run' : 'Final result';
 }
 
 function resultLabel(outcome: string | null, phase: string): string {

@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot,type Root } from 'react-dom/client';
 import { afterEach,beforeEach,expect,test,vi } from 'vitest';
+import { DiscussionComment } from '../components/DiscussionComment.js';
 import { ProviderLink } from '../components/PullRequestProvider.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
 vi.mock('../../../../platform/tauri/window.js',()=>({openExternalUrl:vi.fn()}));
@@ -33,4 +34,18 @@ test('external opener failures have scoped visible recovery',async()=>{
   await act(async()=>host.querySelector('a')!.click());
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link");
+});
+
+test('comment link errors project to toast without shrinking the timestamp or altering comment row layout', async () => {
+  vi.mocked(openExternalUrl).mockRejectedValue(new Error('unavailable'));
+  await act(async () => root.render(<DiscussionComment comment={{
+    id: 'comment-1', databaseId: null, author: 'Harper Chen', body: 'Can you verify the fallback?',
+    url: 'https://github.com/owner/repo/pull/1#issuecomment-1', createdAt: '2026-11-24T12:00:00Z',
+    path: null, line: null, diffHunk: null,
+  }} />));
+  const link = host.querySelector('a')!;
+  await act(async () => link.click());
+  expect(link.classList.contains('shrink-0')).toBe(true);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link.");
 });

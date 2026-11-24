@@ -1,3 +1,4 @@
+import { decodeLoopRunPage } from '../../ui/features/loops/model/loop-run.js';
 import { decodeLoopRunSnapshot } from '../../ui/features/loops/model/run-page-decode.js';
 import {
   array, boolean as b, count as n, decoded, dictionary, id, integer, json,
@@ -25,10 +26,23 @@ export const serviceError = obj({ code: s, message: s, retryable: b }, {
 });
 export const runPhase = en('queued', 'preparing', 'running', 'needs_human', 'settled');
 const pauseSource = en('user', 'system');
+const verdict = en('achieved', 'continue', 'blocked');
+const runOutcome = en('succeeded', 'failed', 'stopped', 'time_limit_exceeded');
+const loopRunHistory = decoded(obj({
+  items: array(obj({
+    id, loopId: id, pursuitId: nil(id), verdict: nil(verdict), verdictSummary: nil(s), waitingOnPerson: b,
+    userId: id, organizationId: s, repositoryId: id, attemptNo: n, reseatCount: n,
+    trigger: en('chat', 'schedule', 'manual'), threadId: nil(id), parentConversationId: nil(id),
+    phase: runPhase, outcome: nil(runOutcome), briefSnapshot: s, maxRunSeconds: n,
+    reportTimestampMs: integer, scheduledForMs: nil(integer), deadlineAtMs: nil(integer),
+    startedAtMs: nil(integer), endedAtMs: nil(integer), version: n, createdAtMs: integer, updatedAtMs: integer,
+  })),
+  nextCursor: nil(s),
+}), decodeLoopRunPage);
 const loopRun = decoded(obj({
   loop: obj({ id, name: s, goal: s, schedulePaused: b, pauseSource: nil(pauseSource), pauseReason: nil(s) }),
   run: obj({
-    id, number: n, pursuitId: id, phase: runPhase, outcome: nil(s), startedAtMs: nil(integer),
+    id, number: n, pursuitId: id, phase: runPhase, outcome: nil(s), verdict: nil(verdict), startedAtMs: nil(integer),
     endedAtMs: nil(integer), resumedBy: nil(s),
   }),
   pause: nil(obj({
@@ -37,7 +51,7 @@ const loopRun = decoded(obj({
   })),
   events: array(obj({ atMs: integer, kind: s, code: nil(s), text: s })),
   workspace: nil(obj({ threadId: id, branch: s, archived: b, conversationId: nil(s) })),
-  resume: obj({ allowed: b, refusal: nil(s), messageRequired: b }), report: nil(s),
+  resume: obj({ allowed: b, refusal: nil(s), messageRequired: b }), summary: nil(s), report: nil(s),
 }), decodeLoopRunSnapshot);
 const tokens = obj({
   uncachedInputTokens: n, cacheReadTokens: n, cacheWriteTokens: n, outputTokens: n, reasoningTokens: n,
@@ -71,6 +85,7 @@ export const AUTH_EXEC_SCHEMAS = {
     latestRunId: nil(s), latestRunPhase: nil(runPhase), latestRunNeedsHuman: b, latestRunVerdict: nil(s),
   }),
   LoopRunDetail: loopRun,
+  LoopRunListPage: loopRunHistory,
   NotificationRecord: notification,
   NotificationSummary: notificationSummary,
   UsageReport: obj({

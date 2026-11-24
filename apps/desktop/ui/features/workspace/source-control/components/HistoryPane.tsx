@@ -12,6 +12,7 @@ import { CommitHistory } from './CommitHistory.js';
 import {
   CompactIconAction,
   DetailsSection,
+  RowList,
   compactInputClass,
 } from './SourceControlControls.js';
 import { StashRow } from './StashRow.js';
@@ -36,7 +37,7 @@ export function HistoryPane({
     setOpenSection((current) => (current === id ? null : id));
 
   return (
-    <div className="border-b border-border">
+    <div className="flex flex-col gap-2 px-2.5 pt-2">
       <CommitHistory
         key={`commits:${rootPath}:${snapshot.head}`}
         rootPath={rootPath}
@@ -79,11 +80,11 @@ export function HistoryPane({
         {!snapshot.branches.length ? (
           <p className="px-1.5 py-1 text-xs text-muted-foreground">No branches yet.</p>
         ) : (
-          <div className="-mx-1 flex flex-col">
+          <RowList>
             {snapshot.branches.map((item) => (
               <div
                 key={`${item.remote}:${item.name}`}
-                className={`group/branch flex h-6 items-center gap-1.5 rounded-compact-control px-1.5 text-xs ${
+                className={`group/branch flex h-7 items-center gap-1.5 px-2 text-xs ${
                   item.current
                     ? 'bg-accent/60 text-foreground'
                     : 'text-foreground/90 interactive-surface'
@@ -114,7 +115,7 @@ export function HistoryPane({
                 )}
               </div>
             ))}
-          </div>
+          </RowList>
         )}
       </DetailsSection>
 
@@ -152,7 +153,7 @@ export function HistoryPane({
         {!snapshot.stashes.length ? (
           <p className="px-1 py-0.5 text-xs text-muted-foreground">No saved stashes.</p>
         ) : (
-          <div className="-mx-1 flex flex-col gap-0.5">
+          <RowList>
             {snapshot.stashes.map((stash) => (
               <StashRow
                 key={`${stash.reference}:${snapshot.revision}`}
@@ -161,7 +162,7 @@ export function HistoryPane({
                 run={run}
               />
             ))}
-          </div>
+          </RowList>
         )}
       </DetailsSection>
 

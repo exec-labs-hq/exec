@@ -24,7 +24,7 @@ export function LoopRunProgress({ state }: { state: LoopRunResumeState }): React
       {paused && state.nextSnapshot?.pause && (
         <p className="break-words text-[12px] text-muted-foreground">{state.nextSnapshot.pause.issue}</p>
       )}
-      {state.nextSnapshot && <LoopRunTimeline events={state.nextSnapshot.events} />}
+      {state.nextSnapshot && <LoopRunTimeline events={state.nextSnapshot.events} defaultOpen />}
       {state.progressError && (
         <ErrorNotice
           title={state.progressError}

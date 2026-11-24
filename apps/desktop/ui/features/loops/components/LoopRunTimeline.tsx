@@ -1,38 +1,49 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { ClockGlyph } from '../../../components/icons/index.js';
+import { ChevronRightGlyph } from '../../../components/icons/index.js';
 import type { LoopRunEvent } from '../model/run-page.js';
-import { SECTION_LABEL } from './LoopSurfaceState.js';
+import { formatClock } from '../model/run-history.js';
+import { LOOP_CARD } from './LoopCardGroup.js';
 
-export function LoopRunTimeline({ events }: { events: readonly LoopRunEvent[] }): React.JSX.Element {
+/** What the Console did around a Run (queued, prepared, started, finished). Collapsed unless asked for. */
+export function LoopRunTimeline({
+  events,
+  defaultOpen = false,
+}: {
+  events: readonly LoopRunEvent[];
+  defaultOpen?: boolean;
+}): React.JSX.Element {
   return (
-    <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
-      <div className="flex items-center gap-2 bg-muted/20 px-4 py-2.5">
-        <span className="flex text-muted-foreground">
-          <Icon icon={ClockGlyph} size="xsm" color="inherit" />
+    <details className={`group ${LOOP_CARD}`} open={defaultOpen}>
+      <summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3.5 outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span
+          aria-hidden="true"
+          className="flex shrink-0 text-muted-foreground transition-transform duration-(--duration-fast) group-open:rotate-90"
+        >
+          <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
         </span>
-        <h2 className={SECTION_LABEL}>Timeline</h2>
-      </div>
+        <h2 className="type-hint normal-case tracking-normal text-muted-foreground">Activity</h2>
+        <span className="ml-auto type-hint normal-case tracking-normal tabular-nums text-muted-foreground">
+          {events.length} {events.length === 1 ? 'event' : 'events'}
+        </span>
+      </summary>
       {events.length === 0 ? (
-        <p className="px-4 py-3.5 text-[12px] text-muted-foreground">No events recorded yet.</p>
+        <p className="border-t border-border px-3.5 py-3 type-caption text-muted-foreground">No events recorded yet.</p>
       ) : (
-        <ol className="divide-y divide-border/60">
+        <ol className="divide-rows border-t border-border">
           {events.map((event, index) => (
-            <li key={`${event.atMs}:${index}`} className="flex items-start gap-3.5 px-4 py-2.5 text-[12.5px]">
-              <span aria-hidden="true" className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary/80" />
+            <li key={`${event.atMs}:${index}`} className="flex items-start gap-3 px-3.5 py-2.5 type-caption">
               <time
                 dateTime={new Date(event.atMs).toISOString()}
-                className="shrink-0 font-mono text-[11.5px] tabular-nums text-muted-foreground"
+                className="w-14 shrink-0 type-hint normal-case tracking-normal tabular-nums text-muted-foreground"
               >
-                {new Date(event.atMs).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                {formatClock(event.atMs)}
               </time>
-              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
-                {event.text}
-              </span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{event.text}</span>
             </li>
           ))}
         </ol>
       )}
-    </section>
+    </details>
   );
 }

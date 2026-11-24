@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::super::runs::LoopRunSkipReason;
 use super::super::{db_error, Store};
 use super::pursuit::read_startable;
-use super::resume::{resume_gate, Gate};
+use super::resume::{is_waiting_on_person, resume_gate, Gate, RESUMED_BY};
 use crate::loops::failure::{PauseCode, PauseFacts};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -20,6 +20,8 @@ pub struct RunPage {
     pub events: Vec<PageEvent>,
     pub workspace: Option<PageWorkspace>,
     pub resume: PageResume,
+    /// The agent's recap, continuation handoff, or blocked question.
+    pub summary: Option<String>,
     pub report: Option<String>,
 }
 
@@ -42,6 +44,7 @@ pub struct PageRun {
     pub pursuit_id: String,
     pub phase: String,
     pub outcome: Option<String>,
+    pub verdict: Option<String>,
     pub started_at_ms: Option<i64>,
     pub ended_at_ms: Option<i64>,
     /// The Run that resumed this pursuit, when a person already did.
@@ -122,15 +125,13 @@ impl Store {
         let connection = self.lock_connection()?;
         let row = connection
             .query_row(
-                "SELECT lp.name,lp.goal,lp.schedule_state,lp.pause_source,lp.pause_reason,
+                &format!("SELECT lp.name,lp.goal,lp.schedule_state,lp.pause_source,lp.pause_reason,
                         run.attempt_no,run.pursuit_id,run.phase,run.outcome,run.started_at_ms,run.ended_at_ms,
                         run.pause_code,run.pause_summary,run.pause_detail,run.verdict_summary,run.thread_id,
-                        (SELECT later.id FROM runs AS later
-                         WHERE later.loop_id=run.loop_id AND later.resumes_pursuit_id=run.pursuit_id
-                         ORDER BY later.attempt_no LIMIT 1)
+                        {RESUMED_BY},run.verdict
                  FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN repositories AS repo ON repo.id=lp.repository_id AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
-                 WHERE run.id=?1 AND run.loop_id=?2 AND run.user_id=?3 AND run.pursuit_id IS NOT NULL",
+                 WHERE run.id=?1 AND run.loop_id=?2 AND run.user_id=?3 AND run.pursuit_id IS NOT NULL"),
                 params![run_id, loop_id, user_id],
                 |row| {
                     Ok((
@@ -145,6 +146,7 @@ impl Store {
                             started_at_ms: row.get(9)?,
                             ended_at_ms: row.get(10)?,
                             resumed_by: row.get(16)?,
+                            verdict: row.get(17)?,
                         },
                         (row.get::<_, Option<String>>(11)?, row.get::<_, Option<String>>(12)?,
                          row.get::<_, Option<String>>(13)?, row.get::<_, Option<String>>(14)?,
@@ -221,6 +223,7 @@ impl Store {
             pause: pause.clone(),
             workspace,
             resume,
+            summary: verdict_summary,
             report,
         }))
     }
@@ -244,7 +247,8 @@ fn resume_state(
     };
     let gate = resume_gate(connection, user_id, &startable, &run.pursuit_id, now_ms)?;
     // The pursuit's newest paused Run is the only one that can be resumed.
-    let this_run_is_paused = pause.is_some() && run.resumed_by.is_none() && run.phase == "settled";
+    let this_run_is_paused =
+        is_waiting_on_person(&run.phase, pause.is_some(), run.resumed_by.as_deref());
     Ok(match gate {
         Gate::Live(_) => refused("loop_working"),
         Gate::Refused(reason) => refused(reason.code()),

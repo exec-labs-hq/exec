@@ -6,6 +6,7 @@ export interface LoopRun {
   loopId: string;
   pursuitId?: string | null;
   verdict?: string | null;
+  waitingOnPerson?: boolean;
   summary?: string | null;
   userId: string;
   organizationId: string;
@@ -42,7 +43,11 @@ export function decodeLoopRunPage(value: unknown): LoopRunPage {
 
 function decodeRun(value: unknown): LoopRun {
   const run = record(value, 'Run');
+  if (run.waitingOnPerson !== undefined && typeof run.waitingOnPerson !== 'boolean') {
+    throw new Error('run.waitingOnPerson is malformed.');
+  }
   return {
+    ...(run.waitingOnPerson !== undefined && { waitingOnPerson: run.waitingOnPerson }),
     pursuitId: nullableString(run.pursuitId, 'run.pursuitId'), verdict: nullableString(run.verdict, 'run.verdict'), summary: nullableString(run.verdictSummary, 'run.verdictSummary'),
     id: stringValue(run.id, 'run.id'), loopId: stringValue(run.loopId, 'run.loopId'), userId: stringValue(run.userId, 'run.userId'),
     organizationId: stringValue(run.organizationId, 'run.organizationId'), repositoryId: stringValue(run.repositoryId, 'run.repositoryId'),

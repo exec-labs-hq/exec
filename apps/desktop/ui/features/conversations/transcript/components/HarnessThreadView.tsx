@@ -15,8 +15,8 @@ export type { HarnessThreadViewProps } from '../model/harness-thread-view.js';
 export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Element {
   const view = useHarnessThreadView(props);
   // Interactive views in the transcript act through this surface: they send as the person, and open links.
-  const { onSendMessage, workspaceFileLinks, conversationId, initialSnapshot } = props;
-  const send = initialSnapshot?.readOnly === true || view.conversationUnavailable ? undefined : onSendMessage;
+  const { onSendMessage, workspaceFileLinks, conversationId, initialSnapshot, readOnly } = props;
+  const send = readOnly || initialSnapshot?.readOnly === true || view.conversationUnavailable ? undefined : onSendMessage;
   const openUrl = workspaceFileLinks?.openBrowserUrl;
   const host = useMemo(() => ({ send, openUrl, conversationId }), [send, openUrl, conversationId]);
   const { actions, liveTail } = view;
@@ -24,11 +24,14 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
     <IntelligentUiHostContext.Provider value={host}>
     <TranscriptViewport
       scrollRef={liveTail.scrollRef}
+      readOnly={readOnly}
+      scrollLabelledBy={props.scrollLabelledBy}
       onScroll={liveTail.onScroll}
       scrollPaddingBottom={surfaceBottomInset(props.bottomInset ?? 0)}
       resumeState={props.resumeState}
       onStartNewChat={props.onStartNewChat}
       onCompose={props.onCompose}
+      emptyContent={props.emptyContent}
       error={view.error}
       conversationUnavailable={view.conversationUnavailable}
       onRetryLoad={view.retryLoad}
@@ -57,8 +60,8 @@ export function HarnessThreadView(props: HarnessThreadViewProps): React.JSX.Elem
             worktreePath={props.worktreePath}
             decisionsByItemId={view.decisionsByItemId}
             settledByItemId={view.settledByItemId}
-            onOpenAttachment={actions.openAttachment}
-            onRespond={actions.respond}
+            onOpenAttachment={readOnly ? undefined : actions.openAttachment}
+            onRespond={readOnly ? undefined : actions.respond}
             onOpenOutput={view.openOutputBlock}
             onViewChanges={props.onViewChanges}
             onReviewChanges={props.onReviewChanges}

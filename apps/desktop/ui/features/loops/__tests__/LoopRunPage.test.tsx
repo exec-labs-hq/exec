@@ -8,6 +8,10 @@ import type { LoopRunSnapshot } from '../model/run-page.js';
 const mocks = vi.hoisted(() => ({ get: vi.fn(), resume: vi.fn(), handlers: new Map<string, (payload: unknown) => void>() }));
 vi.mock('../api/run-page.js', () => ({ loopRunGet: mocks.get, loopRunResume: mocks.resume }));
 vi.mock('../../../platform/tauri/events.js', () => ({ on: vi.fn((name, handler) => { mocks.handlers.set(name, handler); return Promise.resolve(() => mocks.handlers.delete(name)); }) }));
+vi.mock('../../conversations/transcript/public.js', () => ({
+  HarnessThreadView: ({ conversationId }: { conversationId: string }) => <div data-testid="transcript">{conversationId}</div>,
+  useCopyFeedback: () => ({ copied: false, copy: vi.fn() }),
+}));
 vi.mock('../../workspace/public.js', () => ({ MarkdownPreview: ({ content }: { content: string }) => <p>{content}</p> }));
 let host: HTMLDivElement;
 let root: Root;

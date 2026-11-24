@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "exec-agent-skills",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Standardized skills catalog for AI coding agents operating across the Exec monorepo",
   "skills": [
     {
@@ -78,6 +78,231 @@
       "name": "error-toast",
       "path": ".agents/skills/error-toast/SKILL.md",
       "description": "Implement Toast-only error handling, recovery actions, copy sanitization, and Voice Pill error cues across Exec"
+    },
+    {
+      "name": "ui-accessibility",
+      "path": ".agents/skills/ui-accessibility/SKILL.md",
+      "description": "Keyboard, focus, ARIA, and reduced-motion rules every Exec desktop UI component must meet"
+    },
+    {
+      "name": "ui-avatar",
+      "path": ".agents/skills/ui-avatar/SKILL.md",
+      "description": "Avatars and identity marks in Exec desktop UI - BotAvatar, ProfileAvatar, ModelMakerIcon, logo"
+    },
+    {
+      "name": "ui-badge-pill",
+      "path": ".agents/skills/ui-badge-pill/SKILL.md",
+      "description": "Status pills, count badges, meta chips, and semantic tokens in Exec desktop UI"
+    },
+    {
+      "name": "ui-banner",
+      "path": ".agents/skills/ui-banner/SKILL.md",
+      "description": "Inline status banners in Exec desktop UI using Astryx Banner for persistent section or page messages"
+    },
+    {
+      "name": "ui-button",
+      "path": ".agents/skills/ui-button/SKILL.md",
+      "description": "How buttons look and which button component to use in Exec desktop UI - Astryx Button, SettingsButton, source-control Action, variants, sizes, loading and danger"
+    },
+    {
+      "name": "ui-card",
+      "path": ".agents/skills/ui-card/SKILL.md",
+      "description": "Card and grouped-surface rules for Exec desktop UI - the canonical bordered group, clickable tile cards, hero cards, and when NOT to use a card"
+    },
+    {
+      "name": "ui-clerk-auth",
+      "path": ".agents/skills/ui-clerk-auth/SKILL.md",
+      "description": "Clerk account and sign-in surfaces in Exec desktop - appearance contract, the auth window, and organization gate"
+    },
+    {
+      "name": "ui-code-block",
+      "path": ".agents/skills/ui-code-block/SKILL.md",
+      "description": "Code, diff, and tool-payload display in Exec desktop UI using ReadOnlyCodeBlock and transcript payload blocks"
+    },
+    {
+      "name": "ui-confirm-dialog",
+      "path": ".agents/skills/ui-confirm-dialog/SKILL.md",
+      "description": "Confirmation dialogs for destructive or irreversible actions in Exec desktop UI using Astryx AlertDialog and inline confirms"
+    },
+    {
+      "name": "ui-copy-voice",
+      "path": ".agents/skills/ui-copy-voice/SKILL.md",
+      "description": "Writing rules for all user-facing text in Exec desktop UI - labels, empty states, errors, confirmations, tooltips"
+    },
+    {
+      "name": "ui-design-router",
+      "path": ".agents/skills/ui-design-router/SKILL.md",
+      "description": "START HERE for any Exec desktop UI work (new screen, component, restyle, visual bug, review)"
+    },
+    {
+      "name": "ui-disclosure",
+      "path": ".agents/skills/ui-disclosure/SKILL.md",
+      "description": "Collapsible sections and disclosure headers in Exec desktop UI (PanelDisclosure, FileSection, tool-call rows)"
+    },
+    {
+      "name": "ui-drawer",
+      "path": ".agents/skills/ui-drawer/SKILL.md",
+      "description": "Right-hand side drawers in Exec desktop UI using SideDrawer, for edit or configure flows that keep the page visible"
+    },
+    {
+      "name": "ui-empty-state",
+      "path": ".agents/skills/ui-empty-state/SKILL.md",
+      "description": "Empty, unavailable, and not-yet-configured states in Exec desktop UI using EmptyStateCard hero, slot, and compact variants"
+    },
+    {
+      "name": "ui-error-notice",
+      "path": ".agents/skills/ui-error-notice/SKILL.md",
+      "description": "How errors are shown in Exec desktop UI - ErrorNotice for recoverable failures, field status for validation, Banner for section state, and what never to show"
+    },
+    {
+      "name": "ui-icon-button",
+      "path": ".agents/skills/ui-icon-button/SKILL.md",
+      "description": "Icon-only buttons in Exec desktop UI - IconAction, Astryx Button isIconOnly, close and dismiss buttons, tooltips"
+    },
+    {
+      "name": "ui-icons",
+      "path": ".agents/skills/ui-icons/SKILL.md",
+      "description": "How to use icons in Exec desktop UI - the Glyph catalog, Astryx Icon sizes, and adding a new glyph"
+    },
+    {
+      "name": "ui-key-value-facts",
+      "path": ".agents/skills/ui-key-value-facts/SKILL.md",
+      "description": "Label and value facts, definition grids, and read-only detail blocks in Exec desktop UI"
+    },
+    {
+      "name": "ui-layers-z-index",
+      "path": ".agents/skills/ui-layers-z-index/SKILL.md",
+      "description": "The z-index ladder and overlay placement rules for Exec desktop UI"
+    },
+    {
+      "name": "ui-list-row",
+      "path": ".agents/skills/ui-list-row/SKILL.md",
+      "description": "How lists, indexes, and feeds are built in Exec desktop UI - rows edge to edge inside one group with hairlines, whole-row open targets, trailing chevrons"
+    },
+    {
+      "name": "ui-loading",
+      "path": ".agents/skills/ui-loading/SKILL.md",
+      "description": "Loading, skeleton, spinner, progress, and lazy-surface rules for Exec desktop UI"
+    },
+    {
+      "name": "ui-loops-surfaces",
+      "path": ".agents/skills/ui-loops-surfaces/SKILL.md",
+      "description": "Loops feature UI in Exec desktop - index, templates, configuration drawer, run page, history rows, stepper, tabs, result"
+    },
+    {
+      "name": "ui-menu",
+      "path": ".agents/skills/ui-menu/SKILL.md",
+      "description": "Action menus and context menus in Exec desktop UI using PopoverMenu, PopoverMenuRow, and MenuDivider"
+    },
+    {
+      "name": "ui-modal",
+      "path": ".agents/skills/ui-modal/SKILL.md",
+      "description": "Form and info dialogs in Exec desktop UI using the shared Modal, its density and bare modes, the exec-modal height fix, and ProgressModal for in-flight operations"
+    },
+    {
+      "name": "ui-motion-interaction",
+      "path": ".agents/skills/ui-motion-interaction/SKILL.md",
+      "description": "Hover, focus, pressed, and motion rules for Exec desktop UI including interactive-surface, interactive-card, and duration tokens"
+    },
+    {
+      "name": "ui-page-header",
+      "path": ".agents/skills/ui-page-header/SKILL.md",
+      "description": "Page titles, section headings, eyebrows, back links, and toolbars in Exec desktop UI"
+    },
+    {
+      "name": "ui-page-layout",
+      "path": ".agents/skills/ui-page-layout/SKILL.md",
+      "description": "Page structure for Exec desktop UI - scroll regions, content columns, window shell, rails, and the Settings page"
+    },
+    {
+      "name": "ui-popover",
+      "path": ".agents/skills/ui-popover/SKILL.md",
+      "description": "Anchored popover panels in Exec desktop UI (non-menu content under a trigger, such as a calendar or schedule picker)"
+    },
+    {
+      "name": "ui-radius-elevation",
+      "path": ".agents/skills/ui-radius-elevation/SKILL.md",
+      "description": "Corner radius, border, and shadow rules for Exec desktop UI"
+    },
+    {
+      "name": "ui-segmented-control",
+      "path": ".agents/skills/ui-segmented-control/SKILL.md",
+      "description": "Segmented controls, mode toggles, and filter pills in Exec desktop UI"
+    },
+    {
+      "name": "ui-select",
+      "path": ".agents/skills/ui-select/SKILL.md",
+      "description": "Dropdown selects and pickers in Exec desktop UI - Astryx Selector and CompactSelect"
+    },
+    {
+      "name": "ui-settings-page",
+      "path": ".agents/skills/ui-settings-page/SKILL.md",
+      "description": "Building Settings sections from the shared primitives in features/settings/primitives"
+    },
+    {
+      "name": "ui-ship-checklist",
+      "path": ".agents/skills/ui-ship-checklist/SKILL.md",
+      "description": "Pre-ship checklist and verification steps for any Exec desktop UI change - audits, preview screenshots, a11y pass, tests, file budgets"
+    },
+    {
+      "name": "ui-source-control-surfaces",
+      "path": ".agents/skills/ui-source-control-surfaces/SKILL.md",
+      "description": "Source control, changes, history, and pull request UI in Exec desktop - 24px IDE density controls, file rows, disclosures, diffs"
+    },
+    {
+      "name": "ui-spacing-density",
+      "path": ".agents/skills/ui-spacing-density/SKILL.md",
+      "description": "Control heights, paddings, gaps, and widths for Exec desktop UI so new screens match the compact density"
+    },
+    {
+      "name": "ui-table",
+      "path": ".agents/skills/ui-table/SKILL.md",
+      "description": "Data tables in Exec desktop UI using Astryx Table in compact density, versus hairline row lists"
+    },
+    {
+      "name": "ui-tabs",
+      "path": ".agents/skills/ui-tabs/SKILL.md",
+      "description": "Underlined view tabs in Exec desktop UI (LoopRunTabs pattern) and how they differ from segmented controls and the workspace tab strip"
+    },
+    {
+      "name": "ui-text-input",
+      "path": ".agents/skills/ui-text-input/SKILL.md",
+      "description": "Text fields, textareas, search inputs, and form field layout in Exec desktop UI"
+    },
+    {
+      "name": "ui-toast",
+      "path": ".agents/skills/ui-toast/SKILL.md",
+      "description": "Transient notifications in Exec desktop UI - floating notice stacks, the Studio import toast, the notification bell and inbox"
+    },
+    {
+      "name": "ui-toggle-checkbox",
+      "path": ".agents/skills/ui-toggle-checkbox/SKILL.md",
+      "description": "Switches, checkboxes, and radio choices in Exec desktop UI"
+    },
+    {
+      "name": "ui-tokens-color",
+      "path": ".agents/skills/ui-tokens-color/SKILL.md",
+      "description": "Color and surface tokens for Exec desktop UI, light and dark"
+    },
+    {
+      "name": "ui-tooltip",
+      "path": ".agents/skills/ui-tooltip/SKILL.md",
+      "description": "Tooltips in Exec desktop UI"
+    },
+    {
+      "name": "ui-transcript-thread",
+      "path": ".agents/skills/ui-transcript-thread/SKILL.md",
+      "description": "Chat transcript and harness thread UI in Exec desktop - Thread* primitives, tool-call rows, approval requests, loading and error cards"
+    },
+    {
+      "name": "ui-typography",
+      "path": ".agents/skills/ui-typography/SKILL.md",
+      "description": "Type scale, weights, and text roles for Exec desktop UI"
+    },
+    {
+      "name": "ui-workspace-shell",
+      "path": ".agents/skills/ui-workspace-shell/SKILL.md",
+      "description": "Workspace chrome in Exec desktop - title bar, left rail, tab strip, panes, right panel, detached windows, native pages"
     }
   ]
 }

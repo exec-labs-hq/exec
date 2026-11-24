@@ -19,11 +19,14 @@ export function ProviderLink({
   children,
   check = false,
   className,
+  fallbackClassName,
 }: {
   url: string;
   children: ReactNode;
   check?: boolean;
   className?: string;
+  fallbackClassName?: string;
+  errorClassName?: string;
 }): React.JSX.Element {
   const { webBase } = usePullRequestProvider();
   const [failed, setFailed] = useState(false);
@@ -50,6 +53,6 @@ export function ProviderLink({
       )}
     </>
   ) : (
-    <span>{children}</span>
+    <span className={fallbackClassName}>{children}</span>
   );
 }

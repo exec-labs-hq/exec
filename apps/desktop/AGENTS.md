@@ -87,6 +87,7 @@ ui/
 | **`ui/entities/`** | Cross-feature business models, schemas, and reducers | `< 100 lines` | PURE domain logic. Never import React or UI components here. |
 | **`ui/features/`** | 20 domain-scoped user features (see 2.2) | `< 200 lines` | Must use `public.ts` (or narrow `*-public.ts` lazy barrels). Never deep-import another feature's internals. |
 | **`ui/platform/`** | Host abstraction (Tauri typed IPC & Clerk auth) | `< 200 lines` | All Tauri IPC must use `invokeFinite` (45s watchdog). Never call raw `invoke()`. |
+| **UI skills** | Read `.agents/skills/ui-design-router/SKILL.md` before any UI change | N/A | One skill per component, token, and rule. |
 | **`ui/styles/`** | Astryx design tokens and window geometry CSS | N/A | Single source of truth. Never hardcode hex, raw `rgba()`, or arbitrary radii. |
 
 ### 2.2 Feature Modules (`apps/desktop/ui/features/`)

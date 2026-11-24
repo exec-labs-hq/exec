@@ -45,7 +45,7 @@ function MissingConfiguration(): React.JSX.Element {
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
-        <AnimatedExecWordmark className="mx-auto mb-2 scale-150" />
+        <AnimatedExecWordmark className="mx-auto mb-2" />
         <ErrorNotice persistent title="Sign-in isn't available right now. Please try again." />
       </section>
     </main>
@@ -221,7 +221,7 @@ function OAuthSignIn({
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-2xl flex-col items-start gap-3 text-left">
-        <AnimatedExecWordmark className="mb-2 origin-left scale-150" />
+        <AnimatedExecWordmark className="mb-2" />
         <p className="type-caption text-muted-foreground">
           Build with Exec, from first thought to finished work.
         </p>

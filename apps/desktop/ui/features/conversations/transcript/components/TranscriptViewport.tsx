@@ -9,6 +9,8 @@ import { ThreadLoadingIndicator } from './ThreadLoadingIndicator.js';
 
 interface TranscriptViewportProps {
   scrollRef: MutableRefObject<HTMLDivElement | null>;
+  readOnly?: boolean;
+  scrollLabelledBy?: string;
   onScroll: (event: UIEvent<HTMLDivElement>) => void;
   scrollPaddingBottom: number;
   /** Space a floating panel covers on the right. The scrollbar stays at the edge of the whole view. */
@@ -44,6 +46,8 @@ interface TranscriptViewportProps {
 /** Presents the transcript viewport without owning ledger, scroll, or recovery state. */
 export function TranscriptViewport({
   scrollRef,
+  readOnly = false,
+  scrollLabelledBy,
   onScroll,
   scrollPaddingBottom,
   scrollPaddingRight = 0,
@@ -75,10 +79,14 @@ export function TranscriptViewport({
 }: TranscriptViewportProps): JSX.Element {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <h1 className="sr-only">Coding conversation</h1>
+      {!readOnly && <h1 className="sr-only">Coding conversation</h1>}
       <div
         ref={scrollRef}
-        className="thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto"
+        className={`thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto${readOnly ? ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring' : ''}`}
+        role={readOnly ? 'region' : undefined}
+        tabIndex={readOnly ? 0 : undefined}
+        aria-labelledby={readOnly ? scrollLabelledBy : undefined}
+        aria-label={readOnly && !scrollLabelledBy ? 'Conversation' : undefined}
         style={{ paddingBottom: scrollPaddingBottom, paddingRight: scrollPaddingRight }}
         aria-live="polite"
         onScroll={onScroll}

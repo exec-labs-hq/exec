@@ -40,12 +40,12 @@ interface TranscriptTurnProps {
   worktreePath: string | null | undefined;
   decisionsByItemId: ReadonlyMap<string, PendingHarnessDecision>;
   settledByItemId: ReadonlyMap<string, SettledHarnessDecision>;
-  onOpenAttachment: (
+  onOpenAttachment?: (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
     attachmentIndex: number,
   ) => Promise<void>;
-  onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
+  onRespond?: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
   onOpenOutput?: OpenOutputBlock;
   onViewChanges?: () => void;
   onReviewChanges?: () => void;

@@ -18,7 +18,7 @@ export function WorkspaceFileBadge({ badge }: { badge?: string }): JSX.Element {
   }
   return (
     <span
-      className="flex h-4 w-4 items-center justify-center rounded-[3px] text-[8px] font-bold"
+      className="flex h-4 w-4 items-center justify-center rounded-compact-control text-[8px] font-bold"
       style={{ background: value.bg, color: value.fg }}
     >
       {value.text}

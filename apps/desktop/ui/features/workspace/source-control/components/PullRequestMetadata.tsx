@@ -3,6 +3,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { SemanticToken } from '../../../../components/SemanticToken.js';
 import type { PullRequest } from '../../../../platform/tauri/git/pull-request-types.js';
+import { cardClass } from './SourceControlControls.js';
 import { formatMergeableState, formatReviewDecision } from '../model/format.js';
 import { ProviderLink, usePullRequestProvider } from './PullRequestProvider.js';
 
@@ -12,7 +13,7 @@ export function PullRequestMetadata({ pr }: { pr: PullRequest }): React.JSX.Elem
   const id = useId();
   const status = pr.isDraft ? 'Draft' : pr.state === 'OPEN' ? 'Open' : pr.state === 'MERGED' ? 'Merged' : 'Closed';
   return (
-    <section className="pb-2.5 pt-0.5">
+    <section className={`${cardClass} px-2.5 py-2`}>
       <h2 className="mb-1.5 type-caption font-semibold leading-snug text-foreground">
         <ProviderLink
           url={pr.url}

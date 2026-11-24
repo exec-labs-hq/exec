@@ -4,7 +4,7 @@ import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
 import { planFileReadResponse, planReviewListResponse, WORKSPACE_SCHEMAS } from './workspace-schemas.js';
-import { array, object, type Validator } from './schema.js';
+import { array, object, record, type Validator } from './schema.js';
 import {
   validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
 } from './studio-validators.js';
@@ -46,6 +46,12 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'loop_list':
       if (!Array.isArray(result)) throw new Error('loop_list must return an array');
       for (const item of result) validateGoldenShape('LoopSummary', item);
+      return;
+    case 'loop_get':
+      validateGoldenShape('LoopRunListPage', record(result, command).runs);
+      return;
+    case 'loop_run_list':
+      validateGoldenShape('LoopRunListPage', result);
       return;
     case 'loop_run_get':
       validateGoldenShape('LoopRunDetail', result);

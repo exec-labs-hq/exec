@@ -42,14 +42,20 @@ reference, version, optional schedule and latest Run metadata (`latestRunId`,
 `latestRunPhase`, `latestRunNeedsHuman`, `latestRunVerdict`).
 `loop_get` and `loop_run_list` return bounded cursor Run pages. Run records add
 nullable `pursuitId`, `verdict`, and `verdictSummary` to the saved brief, phase,
-outcome, attempt, conversation binding, and timestamps. History groups
-attempts by pursuit and retains older pages across invalidation.
+outcome, attempt, conversation binding, and timestamps. `waitingOnPerson` is
+true for a settled Run with a pause and no later Run that resumed its pursuit.
+It describes the persisted pause even when resuming is currently unavailable.
+History groups attempts by local day and retains older pages across invalidation.
 
 `loop_run_start {loop_id, request_id}` is idempotent and admits at most one live
 pursuit. `loop_run_get {loop_id, run_id}` returns the immutable report, pause
-facts, saved events, Resume state and owned workspace binding. Plan progress is
-returned by `loop_status`; child facts are returned by `run_list_workers`. Resume and answer
-commands validate the exact paused pursuit and deduplicate the request ID.
+facts, saved events, Resume state and owned workspace binding. Its `run.verdict`
+is `achieved`, `continue`, `blocked`, or null. The nullable `summary` is the
+agent's recap for `achieved`, the handoff note for `continue`, and the agent's
+question for `blocked`. A blocked Run's optional markdown report can describe
+progress while the question is still open. Plan progress comes from
+`loop_status` and child facts from `run_list_workers`. Resume and answer commands
+validate the exact paused pursuit and deduplicate the request ID.
 `loops/run/<loopId>/<runId>` opens a Run directly; malformed routes fall back to
 Loops. Workspace navigation requires a live bound conversation. A settled
 kept worktree stays available from Run history and the sidebar.

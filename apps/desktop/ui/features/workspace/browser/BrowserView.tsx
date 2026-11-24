@@ -175,7 +175,7 @@ function AttachedBrowserView({
             }
             className={`min-h-0 ${
               isConstrained
-                ? 'overflow-hidden rounded-card border border-border shadow-panel'
+                ? 'overflow-hidden rounded-sm border border-border shadow-panel'
                 : 'h-full w-full flex-1'
             }`}
           >

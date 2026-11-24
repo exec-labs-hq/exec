@@ -25,7 +25,7 @@ function GateSurface({ children }: { children: React.ReactNode }): React.JSX.Ele
   return (
     <main className="col-span-full flex h-full w-full items-center justify-center bg-background px-6 py-10">
       <section className="w-full max-w-[360px] text-center">
-        <AnimatedExecWordmark className="mx-auto mb-2 scale-150" />
+        <AnimatedExecWordmark className="mx-auto mb-2" />
         <div className="mt-3">{children}</div>
       </section>
     </main>

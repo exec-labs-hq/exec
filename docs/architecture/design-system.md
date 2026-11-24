@@ -1,5 +1,8 @@
 # Design System Contract
 
+> Agents: the component-by-component rules live in `.agents/skills/ui-*`. Start at `.agents/skills/ui-design-router/SKILL.md`.
+> This file stays the token and contract reference.
+
 Rules derived from the Exec desktop design system audit.
 The single source of truth is `apps/desktop/ui/styles/index.css`.
 Every visual decision must trace to a token defined there.
@@ -192,7 +195,7 @@ Always try to use the component's own props before reaching for Tailwind utiliti
 
 **Astryx + custom surfaces:**
 When wrapping Astryx `Dialog` in a custom shell, apply the `.exec-modal` class.
-This triggers the height-fix rules in `hub.css` that prevent the Astryx Layout from inflating to `max-height`.
+This triggers the height-fix rules in `apps/desktop/ui/styles/console.css` that prevent the Astryx Layout from inflating to `max-height`.
 
 ```tsx
 <Dialog className="exec-modal" ...>
@@ -213,11 +216,11 @@ Always use `<SemanticToken>` from `apps/desktop/ui/components/SemanticToken.tsx`
 
 ## Modal Patterns
 
-**Form modals:** Use the `Modal` component from `hub/modals/Modal.tsx`.
+**Form modals:** Use the `Modal` component from `apps/desktop/ui/components/Modal.tsx`.
 It wraps Astryx `Dialog + Layout + DialogHeader` and applies the `.exec-modal` height fix.
 
 **Loading/progress state:** Never show the full form Modal during an active operation.
-Use `ProgressModal` from `hub/modals/ProgressModal.tsx` instead.
+Use `ProgressModal` from `apps/desktop/ui/features/projects/components/ProgressModal.tsx` instead.
 The ProgressModal bypasses the Astryx Layout chain entirely so its height is governed only by its content.
 
 **Why separate components:**
