@@ -6,6 +6,8 @@ import type { WorkspaceTabsState } from '../../../../entities/workspace-tab/mode
 import type { TerminalPromptAgent } from '../../model/prompt.js';
 import { useTerminalPromptDelivery } from '../useTerminalPromptDelivery.js';
 
+vi.mock('../../runtime/terminalPromptDelivery.js', () => ({ confirmTerminalLaunch: vi.fn(async () => {}) }));
+
 describe('useTerminalPromptDelivery', () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
@@ -169,4 +171,64 @@ describe('useTerminalPromptDelivery', () => {
     expect(openFreshTerminalAgentTab).toHaveBeenCalledWith(projectA, agent, 'Read the full prior transcript at /history.md');
     expect(sendTerminalPrompt).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['! quoted text', true], ['/ quoted text', true], ['- quoted text', true],
+    ['A prompt while the CLI repaints', false], ['A prompt during first-run setup', false],
+  ])('opens a managed terminal with no PTY writes for %s', async (prompt, acceptsLaunchPrompt) => {
+    const agent = { id: 'terminal:managed:codex', name: 'Codex', icon: 'codex', acceptsLaunchPrompt };
+    const target = { threadId: projectA.id, slotId: 'startup' };
+    const openTerminalAgentTab = vi.fn(() => target);
+    const stageFreshTerminalAgentTab = vi.fn(() => target);
+    const sendTerminalPrompt = vi.fn(async () => {});
+    const revealThread = vi.fn();
+    const thread = { ...projectA, state: 'active' as const };
+    let delivery!: ReturnType<typeof useTerminalPromptDelivery>;
+    function Probe(): null {
+      delivery = useTerminalPromptDelivery({
+        activeThread: thread, navigate: vi.fn(), openTerminalAgentTab, openFreshTerminalAgentTab: vi.fn(),
+        stageFreshTerminalAgentTab, sendTerminalPrompt, workspaceTabs: { tabs: [], activeId: '' },
+        revealThread,
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    const composer = await Promise.allSettled([delivery.submitTerminalAgentPrompt(agent, prompt)]);
+    const voice = await Promise.allSettled([
+      delivery.prefillTerminalAgentPrompt(agent, prompt, thread.id, true, { confirmLaunch: true, background: true }),
+    ]);
+    expect(sendTerminalPrompt).not.toHaveBeenCalled();
+    expect(openTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(thread, agent);
+    expect(stageFreshTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(thread, agent, undefined, true);
+    expect(revealThread).toHaveBeenCalledExactlyOnceWith(thread.id);
+    expect(composer[0]).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('not sent') } });
+    expect(voice[0]).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('not sent') } });
+  });
+
+
+  it('launches a supported managed prompt once and refuses typed fallback in the selected terminal', async () => {
+    const agent = { id: 'terminal:managed:copilot', name: 'Copilot', icon: 'copilot', acceptsLaunchPrompt: true };
+    const target = { threadId: projectA.id, slotId: 'terminal' };
+    const openTerminalAgentTab = vi.fn(() => target);
+    const sendTerminalPrompt = vi.fn(async () => {});
+    let delivery!: ReturnType<typeof useTerminalPromptDelivery>;
+    function Probe({ existing = false }: { existing?: boolean }): null {
+      delivery = useTerminalPromptDelivery({
+        activeThread: projectA, navigate: vi.fn(), openTerminalAgentTab,
+        openFreshTerminalAgentTab: vi.fn(), sendTerminalPrompt, workspaceTabs: {
+          activeId: '', tabs: existing ? [{ kind: 'terminal', ...target,
+            launch: { kind: 'agent', agentId: agent.id, agentName: agent.name, icon: agent.icon },
+          } as WorkspaceTabsState['tabs'][number]] : [],
+        },
+      });
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    await delivery.submitTerminalAgentPrompt(agent, 'Review the draft');
+    expect(openTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(projectA, agent, 'Review the draft');
+    await act(async () => root.render(<Probe existing />));
+    await expect(delivery.submitTerminalTabPrompt({ ...target, agentName: agent.name }, 'Retry')).rejects.toThrow('not sent');
+    expect(sendTerminalPrompt).not.toHaveBeenCalled();
+  });
+
 });

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { SquareTerminal } from 'lucide-react';
 
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { ChevronDownGlyph } from '../../../../components/icons/index.js';
@@ -36,6 +37,11 @@ export function HarnessModelPicker({
   nativeDefault = false,
   disabled = false,
 }: HarnessModelPickerProps): React.JSX.Element {
+  const agentTrigger = useRef<HTMLButtonElement>(null);
+  const dismissAgentPicker = (): void => {
+    onPickerChange(null);
+    agentTrigger.current?.focus();
+  };
   const [modelSubview, setModelSubview] = useState<'effort' | 'models'>('effort');
   const harness = terminalAgent ? null : inventory.find((item) => item.harnessId === harnessId) ?? null;
   const remembered = useRememberedHarnessModels(harnessId);
@@ -68,9 +74,15 @@ export function HarnessModelPicker({
 
   return (
     <div className={`flex items-center ${compact ? 'gap-0.5' : 'gap-1'} min-w-0 shrink-0`}>
-      <div className="relative min-w-0">
+      <div className="relative min-w-0" onKeyDown={(event) => {
+        if (picker !== 'harness' || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissAgentPicker();
+      }}>
         <CompactTooltip compact={compact} suppressed={picker === 'harness'} content={selectedAgentLabel ?? 'Choose coding agent'}>
           <button
+            ref={agentTrigger}
             type="button"
             disabled={disabled}
             onClick={() => {
@@ -84,11 +96,11 @@ export function HarnessModelPicker({
             className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-wait disabled:opacity-50"
             aria-haspopup="listbox"
             aria-expanded={picker === 'harness'}
-            aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}` : 'Choose coding agent'}
+            aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}${terminalAgent ? ' (terminal)' : ''}` : 'Choose coding agent'}
             title={compact ? undefined : selectedAgentLabel ?? 'Choose coding agent'}
           >
             {terminalAgent
-              ? <><HarnessIcon harnessId={terminalAgent.icon} label="" />{!compact && <span className="truncate">{terminalAgent.name}</span>}</>
+              ? <><Icon icon={SquareTerminal} size="xsm" color="secondary" /><HarnessIcon harnessId={terminalAgent.icon} label="" />{!compact && <span className="truncate">{terminalAgent.name}</span>}</>
               : harness
                 ? <><HarnessIcon harnessId={harness.harnessId} label="" />{!compact && <span className="truncate">{harness.displayName}</span>}</>
                 : inventoryLoading
@@ -104,9 +116,9 @@ export function HarnessModelPicker({
             inventoryLoading={inventoryLoading}
             onHarnessChange={onHarnessChange}
             onOpenAgentSettings={onOpenAgentSettings}
-            onPickerChange={onPickerChange}
+            onPickerChange={dismissAgentPicker}
             onTerminalAgentChange={onTerminalAgentChange}
-            terminalAgent={terminalAgent}
+            selectedTerminalId={terminalAgent?.id}
             terminalAgents={terminalAgents}
           />
         )}

@@ -1,3 +1,4 @@
+import { companionAct } from '../../../../platform/tauri/companion.js';
 import {
   useHarnessRecoveryCommands,
   useThreadConversationNavigation,
@@ -48,6 +49,10 @@ export function useConsoleWorkspaceCommands({ conversation, root, shell, termina
     openTerminalAgentTab: terminal.openTerminalAgentTab,
     openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab,
     stageFreshTerminalAgentTab: terminal.stageFreshTerminalAgentTab,
+    revealThread: (threadId) => {
+      workspace.openThreadWorkspace(threadId);
+      void companionAct('open_console').catch(() => undefined);
+    },
     sendTerminalPrompt,
     workspaceTabs: workspace.workspaceTabs,
   });

@@ -58,6 +58,7 @@ vi.mock('../../../agents/public.js', () => ({
 vi.mock('../../../terminal/public.js', () => ({
   useTerminalAgentCatalog: () => ({ items: [{ id: 'terminal:curated:agy', displayName: 'AGY' }] }),
   launchableTerminalAgents: (items: unknown[]) => items,
+  launchableSelectorTerminals: ({ items }: { items: unknown[] }) => items,
 }));
 
 const projects: ProjectOption[] = [

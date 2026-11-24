@@ -84,6 +84,13 @@ pub fn prompt_args(
     let profile = descriptor
         .prompt
         .ok_or_else(|| agent_error(REASON_INVALID))?;
+    interactive_prompt_args(profile, prompt)
+}
+
+pub(super) fn interactive_prompt_args(
+    profile: TerminalPromptProfile,
+    prompt: &str,
+) -> Result<Vec<String>, ServiceError> {
     if !launch_prompt_is_deliverable(prompt) {
         return Err(agent_error(REASON_INVALID));
     }

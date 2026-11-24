@@ -234,6 +234,20 @@ test.each([
   await act(async () => { trigger?.click(); });
   const option = host.querySelector<HTMLButtonElement>('[role=option]');
   expect(option?.textContent).toContain(only.name);
+  option?.focus();
   await act(async () => { option?.click(); });
   expect(native.choose).toHaveBeenCalledWith('agent', only.id);
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('Escape closes the floating agent picker and returns focus to its trigger', async () => {
+  native.initial = { ...live, agents: [{ id: 'codex', name: 'Codex' }, { id: 'terminal:managed:codex', name: 'Codex' }] };
+  await mount();
+  const trigger = host.querySelector<HTMLButtonElement>('[data-testid=agent-picker]')!;
+  await act(async () => trigger.click());
+  const option = host.querySelector<HTMLButtonElement>('[role=option]')!;
+  option.focus();
+  await act(async () => option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(trigger);
 });

@@ -1,14 +1,17 @@
+import { isManagedTerminalId } from '../../../terminal/model/prompt.js';
+
 /** The tab facts the decision reads; the full workspace tab union satisfies it structurally. */
 interface DriverTab {
   kind: string;
   threadId?: string | null;
   sessionId?: string | null;
   pausedByArchive?: true;
-  launch?: { kind: string };
+  launch?: { kind: string; agentId?: string };
 }
 
 const isAgentTerminal = (tab: DriverTab): boolean =>
-  tab.kind === 'terminal' && !tab.pausedByArchive && tab.launch?.kind !== 'shell';
+  tab.kind === 'terminal' && !tab.pausedByArchive && tab.launch?.kind !== 'shell'
+  && !(tab.launch?.kind === 'agent' && tab.launch.agentId && isManagedTerminalId(tab.launch.agentId));
 
 /**
  * True when a terminal coding agent, not a managed chat, is who the person is working with on this worktree,

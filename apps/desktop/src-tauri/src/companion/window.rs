@@ -16,8 +16,8 @@ pub(super) mod launcher_placement;
 
 /// Let the live pill finish its 180ms fade before shrinking its native window.
 const EXIT: Duration = Duration::from_millis(220);
-/// The 210 x 104 card plus its 8pt transparent inset on each side.
-pub(super) const WIDTH: f64 = 226.0;
+/// The 234 x 104 card plus its 8pt transparent inset on each side.
+pub(super) const WIDTH: f64 = 250.0;
 pub(super) const HEIGHT: f64 = 120.0;
 /// The complete tab, including its Baymax face. No outer inset separates it from the screen edge.
 pub(super) const LAUNCHER: (i32, i32) = (40, 32);

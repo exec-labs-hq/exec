@@ -84,3 +84,53 @@ fn native_provider_identity_survives_executable_overrides() {
         None
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn terminal_agents_managed_twins_skip_exec_mcp_for_stock_and_override_names() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    use crate::pty::PtyLaunch;
+
+    const CHILD_WORKSPACE: &str = "EXEC_MANAGED_PTY_MCP_TEST_WORKSPACE";
+    if let Some(workspace) = std::env::var_os(CHILD_WORKSPACE).map(PathBuf::from) {
+        for name in ["cursor-agent", "my-cursor-override"] {
+            let command = PtyLaunch::agent(workspace.join(name), Vec::new())
+                .with_workspace_registration("terminal:managed:cursor", &workspace)
+                .into_command(workspace.clone())
+                .unwrap();
+            assert!(command.get_env("EXEC_MCP_PROJECT_ID").is_none(), "{name}");
+            assert!(!workspace.join(".cursor/mcp.json").exists(), "{name}");
+        }
+        let command = PtyLaunch::agent(workspace.join("cursor-agent"), Vec::new())
+            .with_workspace_registration("terminal:curated:cursor", &workspace)
+            .into_command(workspace.clone())
+            .unwrap();
+        assert!(command.get_env("EXEC_MCP_PROJECT_ID").is_some());
+        assert!(workspace.join(".cursor/mcp.json").is_file());
+        return;
+    }
+
+    // Isolate the installed stub and its environment from parallel unit tests.
+    let workspace = tempfile::tempdir().unwrap();
+    let stub = workspace.path().join("exec-mcp");
+    fs::write(&stub, b"").unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    let test = format!(
+        "{}::terminal_agents_managed_twins_skip_exec_mcp_for_stock_and_override_names",
+        module_path!().split_once("::").unwrap().1
+    );
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test])
+        .env(CHILD_WORKSPACE, workspace.path())
+        .env("EXEC_MCP_COMMAND", stub)
+        .env_remove("EXEC_MCP_PROJECT_ID")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}"
+    );
+}

@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { HarnessIcon } from '../../agents/public.js';
@@ -8,7 +9,7 @@ export interface VoiceAgentIconsProps {
   agent: PillAgent | null;
   movesWindow?: boolean;
   /** The agent can be changed: the mark becomes a button that opens the list of agents, as in the prompt box. */
-  picker?: { open: boolean; onToggle: () => void } | null;
+  picker?: { open: boolean; onToggle: () => void; triggerRef?: Ref<HTMLButtonElement> } | null;
   /** Show the agent's name beside its mark when there is horizontal room, such as in the sidebar dock. */
   showName?: boolean;
   /** A sidebar's secondary row follows the prompt toolbar's 24px controls. */
@@ -33,6 +34,7 @@ export function VoiceAgentIcons({ agent, movesWindow = false, picker = null, sho
     return (
       <Tooltip content={`${title}. Change agent.`} hasHoverIndication={false} isEnabled={!movesWindow}>
         <button
+          ref={picker.triggerRef}
           type="button"
           aria-haspopup="listbox"
           aria-expanded={picker.open}

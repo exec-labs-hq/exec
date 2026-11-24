@@ -11,7 +11,7 @@ import { callStateText } from '../model/call-state.js';
 import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { splitDestinationLabel } from '../model/destination.js';
 import type { PillAgent } from '../model/agent-identity.js';
-import { VoiceAgentIcons } from './VoiceAgentIcons.js';
+import { VoiceAgentIcons, type VoiceAgentIconsProps } from './VoiceAgentIcons.js';
 import { VoiceModelLabel, VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoicePillOpenButton } from './VoicePillOpenButton.js';
@@ -40,7 +40,7 @@ export interface VoiceCallPillProps {
   /** Where work goes can be changed: the destination becomes a button that opens the list. */
   picker?: { open: boolean; onToggle: () => void } | null;
   /** The agent can be changed: the agent mark becomes a button that opens the list of agents. */
-  agentPicker?: { open: boolean; onToggle: () => void } | null;
+  agentPicker?: VoiceAgentIconsProps['picker'];
   /** The model and effort can be changed: a button beside the agent opens the effort popover. */
   modelPicker?: VoiceModelTriggerProps | null;
   onStopLesson?: () => void;

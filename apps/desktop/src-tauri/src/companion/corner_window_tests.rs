@@ -150,8 +150,8 @@ fn a_first_call_opens_the_card_in_the_bottom_right_of_the_work_area() {
     };
     let store = CompanionStore::default();
     let corner = apply_with(&store, &[display], Some(display), FULL, false, |at| {
-        assert_eq!(FULL, (226, 120));
-        assert_eq!(at, (1286, 812));
+        assert_eq!(FULL, (250, 120));
+        assert_eq!(at, (1262, 812));
         Ok(())
     })
     .unwrap();

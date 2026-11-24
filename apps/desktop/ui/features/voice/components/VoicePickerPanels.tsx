@@ -22,13 +22,13 @@ export function VoiceAgentMenu({ agents, selectedId, onChoose }: VoiceAgentMenuP
   const terminal = agents
     .filter((agent) => agent.id.startsWith('terminal:'))
     .map((agent) => ({ id: agent.id, name: agent.name, icon: agent.id }));
-  const selectedTerminal = terminal.find((agent) => agent.id === selectedId) ?? null;
+  const selectedTerminalId = selectedId?.startsWith('terminal:') ? selectedId : null;
   return (
     <HarnessPickerPanel
-      harnessId={selectedTerminal ? null : selectedId}
+      harnessId={selectedTerminalId ? null : selectedId}
       inventory={chat}
       terminalAgents={terminal}
-      terminalAgent={selectedTerminal}
+      selectedTerminalId={selectedTerminalId}
       onHarnessChange={onChoose}
       onTerminalAgentChange={(agent) => onChoose(agent.id)}
       onPickerChange={nothing}

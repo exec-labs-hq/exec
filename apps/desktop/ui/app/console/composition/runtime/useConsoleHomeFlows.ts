@@ -7,8 +7,11 @@ import { isServiceError } from '../../../../platform/tauri/client.js';
 import type { ComposerSwarmChoice, PromptPastedTextAttachment } from '../../../../features/conversations/public.js';
 import type { useHomeDraft } from '../../../../features/home/public.js';
 import {
-  launchPromptDeliverable,
+  canLaunchTerminalPrompt,
+  confirmTerminalLaunch,
+  isManagedTerminalId,
   sendTerminalPrompt,
+  TerminalPromptNotSent,
   type TerminalPromptAgent,
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
@@ -178,10 +181,16 @@ export function useConsoleHomeFlows({
       if (!current()) return false;
       acceptedViewKey = JSON.stringify(['live', thread.id]);
       navigation.openThreadWorkspace(thread.id, false);
-      if (agent.acceptsLaunchPrompt && launchPromptDeliverable(outcome)) {
+      const managed = isManagedTerminalId(agent.id);
+      if (canLaunchTerminalPrompt(agent, outcome)) {
         request.terminal ??= terminal.openFreshTerminalAgentTab(thread, agent, outcome);
+        if (managed) await confirmTerminalLaunch(request.terminal.threadId, request.terminal.slotId, agent.name);
       } else {
         request.terminal ??= terminal.openFreshTerminalAgentTab(thread, agent);
+        if (managed) {
+          if (atDestination()) feedback.setError(new TerminalPromptNotSent(agent.name).message);
+          return false;
+        }
         await sendTerminalPrompt(request.terminal.threadId, request.terminal.slotId, agent.name, outcome);
         if (!atDestination()) return false;
       }

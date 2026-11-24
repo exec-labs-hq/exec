@@ -148,6 +148,7 @@ async function mount() {
   const send = () => act(async () => { input().form!.requestSubmit(); });
   const click = (element: HTMLElement) => act(async () => { element.click(); });
   const agent = () => home().querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+  const modeTab = (label: string) => home().querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!;
   const terminalRow = () => [...home().querySelectorAll<HTMLButtonElement>('button[role="option"]')]
     .find(button => button.textContent?.includes(terminal.name))!;
   await render();
@@ -156,7 +157,7 @@ async function mount() {
     waitForOpen = new Promise<void>(resolve => { resume = resolve; });
     return () => act(async () => { resume(); });
   }
-  return { acks, bot, click, ensure, fill, input, onContextConsumed, openTask, pauseOpening, render, send, startTerminal, state, submit, agent, terminalRow };
+  return { acks, bot, click, ensure, fill, input, onContextConsumed, openTask, pauseOpening, render, send, startTerminal, state, submit, agent, modeTab, terminalRow };
 }
 
 test('only the mounted destination applies the draft, preserving both attachment types after a lost reply', async () => {
@@ -223,6 +224,8 @@ test('switching from a project with a Terminal agent to a bot sends the original
   app.state.project = 'project';
   await app.render();
   await app.click(app.agent());
+  // The prompt box lists one kind at a time; Terminal agents sit behind the Terminal tab.
+  await app.click(app.modeTab('Terminal'));
   await app.click(app.terminalRow());
   expect(app.state.terminal?.id).toBe(terminal.id);
   app.state.project = null;

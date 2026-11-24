@@ -15,6 +15,7 @@ const bot = { conversationId: 'bound-bot', scopeId: 'scope', title: 'Research pa
 vi.mock('../../../terminal/public.js', () => ({
   useTerminalAgentCatalog: () => ({ items: native.terminals }),
   launchableTerminalAgents: (items: typeof terminal[]) => items.filter(item => item.enabled && item.readiness === 'ready'),
+  launchableSelectorTerminals: ({ items }: { items: typeof terminal[] }) => items.filter(item => item.enabled && item.readiness === 'ready'),
 }));
 vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: native.items }),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useReadyHarnesses } from '../../../../features/agents/public.js';
-import { launchableTerminalAgents, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
+import { launchableSelectorTerminals, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
 import { rememberHarnessModels, rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
 import {
@@ -98,9 +98,9 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     // Chosen once per focus of a window, not whenever the selection object changes.
   }, [windowKey]);
   const { items } = useReadyHarnesses();
-  const { items: terminalItems } = useTerminalAgentCatalog();
-  const terminalInventory = useRef(terminalItems);
-  terminalInventory.current = terminalItems;
+  const { items: terminalItems, managed: managedTerminals } = useTerminalAgentCatalog();
+  const terminalInventory = useRef({ items: terminalItems, managed: managedTerminals });
+  terminalInventory.current = { items: terminalItems, managed: managedTerminals };
   const inventory = useRef(items);
   inventory.current = items;
   const browsedHarness = conversation.activeTaskSnapshot?.binding.harnessId ?? conversation.activeTaskReady?.binding.harnessId;
@@ -150,7 +150,7 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     destination: state.destination,
     terminal: {
       choice: state.agentPick,
-      agents: () => launchableTerminalAgents(terminalInventory.current).map(agent => ({
+      agents: () => launchableSelectorTerminals(terminalInventory.current).map(agent => ({
         id: agent.id, name: agent.displayName, icon: agent.icon, acceptsLaunchPrompt: agent.acceptsLaunchPrompt,
       })),
       threadId: (repositoryId) => repositoryId === workspace.activeRepository?.id && workspace.activeThread

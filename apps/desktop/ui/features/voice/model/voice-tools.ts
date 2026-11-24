@@ -16,6 +16,7 @@ import {
   noWorktreeSentence,
   type VoiceDestination,
 } from './destination.js';
+import { isPersonalBotDestination, voiceAgentOptions } from './voice-agent-options.js';
 import { chooseAgent } from './voice-choose-agent.js';
 import { matchName, squash } from './voice-match.js';
 import { placeName, type VoiceToolContext, type VoiceToolOutput } from './voice-tool-context.js';
@@ -48,15 +49,18 @@ export function moveTo(context: VoiceToolContext, destination: VoiceDestination)
   context.agentPick = pending;
 }
 
-function listOptions({ destination, projects, ready, agentPick, effective }: VoiceToolContext): VoiceToolOutput {
-  const now = agentPick ?? effective ?? null;
+function listOptions(context: VoiceToolContext): VoiceToolOutput {
+  const { destination, projects, agentPick, effective } = context;
+  const ready = voiceAgentOptions(context);
+  const pick = isPersonalBotDestination(destination) && agentPick?.kind === 'terminal' ? null : agentPick;
+  const now = pick ?? effective ?? null;
   const agent = ready.find((item) => item.harnessId === now?.harnessId);
   const catalog = agent?.catalog ?? [];
   const model = catalog.find((item) => item.id === now?.modelId) ?? catalog.find((item) => item.isDefault) ?? catalog[0];
   return {
     ok: true,
     workGoesTo: placeName(destination),
-    agentChosenOnThisCall: agentPick?.harnessId ?? null,
+    agentChosenOnThisCall: pick?.harnessId ?? null,
     projects: names(projects),
     agents: ready.map((item) => ({ name: item.name, models: item.models })),
     ...(agent ? {

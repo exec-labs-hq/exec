@@ -61,7 +61,7 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
   test('starts Voice, delivers a transcript once and ends the call', async ({ page, tauriHost }) => {
     await openRecoveryChat(page);
     const companion = await page.context().newPage();
-    const frame = { width: 226, height: 120 };
+    const frame = { width: 250, height: 120 };
     let state: unknown = null;
     tauriHost.overrideCommand('companion_state', async () => state);
     tauriHost.overrideCommand('companion_sync', async ({ state: next }) => {
@@ -86,7 +86,7 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     await page.getByRole('button', { name: 'Start voice' }).last().click();
     const voice = companion.getByRole('group', { name: /^Voice call\./ });
     await expect(voice).toBeVisible();
-    expect(await voice.boundingBox()).toMatchObject({ x: 8, y: 8, width: 210, height: 104 });
+    expect(await voice.boundingBox()).toMatchObject({ x: 8, y: 8, width: 234, height: 104 });
     expect(state).toMatchObject({ sessionState: 'listening' });
     expect(tauriHost.getInvocations('wake').at(-1)?.args).toEqual({ mode: 'hands_free' });
     const transcript = { messageId: 'voice-proof-1', text: 'Check the microphone privacy boundary.', createdAt: Date.now() };

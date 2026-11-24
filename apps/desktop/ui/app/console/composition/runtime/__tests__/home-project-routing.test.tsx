@@ -8,7 +8,10 @@ const ports = vi.hoisted(() => ({ createWorktree: vi.fn(), create: vi.fn(), send
 vi.mock('../../../../../platform/tauri/projects/navigation.js', () => ({ recordRepositoryUserNavigation: vi.fn(async () => undefined) }));
 vi.mock('../../../../../platform/tauri/projects/starts.js', () => ({ startCreateThreadWorktree: ports.createWorktree }));
 vi.mock('../../../../../platform/tauri/harness/sessions.js', () => ({ createHarnessSession: ports.create, sendHarnessText: ports.send }));
-vi.mock('../../../../../features/terminal/public.js', () => ({ launchPromptDeliverable: () => true, sendTerminalPrompt: ports.terminalSend }));
+vi.mock('../../../../../features/terminal/public.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../../../features/terminal/public.js')>(),
+  sendTerminalPrompt: ports.terminalSend,
+}));
 
 const thread = { id: 'selected-a', repositoryId: 'repo', worktreePath: '/a' };
 const ready = { binding: { sessionId: 'new-session', harnessId: 'codex', modelId: 'model' } };
@@ -231,4 +234,13 @@ test('project Home refuses to send until Swarm is saved, and a changed switch re
   expect(applyToSession.mock.calls).toEqual([['new-session'], ['new-session']]);
   expect(ports.send).toHaveBeenCalledOnce();
   expect(ports.send.mock.calls[0]?.[6]).toEqual(ports.create.mock.calls[0]?.[4]);
+});
+
+test('Home opens a managed terminal without marking the retained draft as submitted', async () => {
+  const { flow, input } = await setup();
+  const agent = { id: 'terminal:managed:opencode', name: 'OpenCode', icon: 'opencode' };
+  await act(async () => { await expect(flow.startTerminalAgentFlow('repo', agent, 'Keep this draft')).resolves.toBe(false); });
+  expect(input.terminal.openFreshTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(thread, agent);
+  expect(ports.terminalSend).not.toHaveBeenCalled();
+  expect(input.feedback.setError).toHaveBeenCalledWith(expect.stringContaining('not sent'));
 });

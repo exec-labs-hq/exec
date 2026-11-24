@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useComposerRuntime, type ComposerRuntime } from '../useComposerRuntime.js';
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../../../entities/workspace-tab/model/state.js';
 
-vi.mock('../../../../terminal/public.js', () => ({ useTerminalAgentCatalog: () => ({ items: [] }), launchableTerminalAgents: () => [] }));
+vi.mock('../../../../terminal/public.js', () => ({ useTerminalAgentCatalog: () => ({ items: [] }), launchableTerminalAgents: () => [], launchableSelectorTerminals: () => [] }));
 vi.mock('../useComposerClearance.js', () => ({ useComposerClearance: () => ({ composerDockRef: { current: null }, composerClearance: { height: 40, gap: 8 } }) }));
 vi.mock('../../workspace/useMultipleConversationTargets.js', () => ({ useMultipleConversationTargets: () => false }));
 

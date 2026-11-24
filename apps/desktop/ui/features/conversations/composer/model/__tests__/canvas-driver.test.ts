@@ -40,3 +40,9 @@ test('a worker terminal is an agent terminal, and no worktree means no driver', 
   expect(isTerminalDriven([worker, canvas], thread, [worker, canvas])).toBe(true);
   expect(isTerminalDriven([agent], null, [agent])).toBe(false);
 });
+
+test('a managed terminal with no Canvas tools leaves the composer available', () => {
+  const plain = { ...agent, launch: { kind: 'agent', agentId: 'terminal:managed:codex' } };
+  expect(isTerminalDriven([plain, canvas], thread, [plain, canvas])).toBe(false);
+  expect(isTerminalDriven([plain, canvas], thread, [canvas])).toBe(false);
+});

@@ -115,7 +115,7 @@ export function companionState(): Promise<CompanionState | null> {
   return invokeFinite('companion_state');
 }
 
-/** Pill only. Use a control. */
+/** Use a pill control. The Console may also bring its window forward. */
 export function companionAct(action: CompanionAction): Promise<void> {
   if (isBrowserPreview) return Promise.resolve();
   return invokeFinite('companion_action', { action });

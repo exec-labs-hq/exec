@@ -1,5 +1,4 @@
 import { useRef, type FormEvent, type KeyboardEvent } from 'react';
-
 import { showsPromptDestinationPicker } from '../model/prompt-destination.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
 import { WORK_MODES, type HarnessComposerProps } from '../model/contracts.js';
@@ -96,7 +95,8 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   };
   const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
-  const disabled = props.isSubmitDisabled === true || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
+  const unavailableTerminal = target.terminalUnavailable && !homeBotSelected;
+  const disabled = props.isSubmitDisabled === true || unavailableTerminal || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
     || scopedTarget?.busy === true
     || (!homeBotSelected && !target.harnessId && !target.terminalAgent && !target.terminalDestination);
@@ -121,7 +121,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     hasPendingSwitch: target.pendingSwitch !== null,
     homeWorkMode,
     isPassThroughMode: commands.isPassThroughMode,
-    isSubmitDisabled: props.isSubmitDisabled === true || target.engineChanging,
+    isSubmitDisabled: props.isSubmitDisabled === true || unavailableTerminal || target.engineChanging,
     isUnavailable: props.isUnavailable,
     onCapture: props.onCapture, onCaptureBot,
     onContextConsumed: props.onContextConsumed,

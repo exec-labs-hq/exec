@@ -233,6 +233,11 @@ const MANAGED_SESSION_RESUME_PROFILES: &[ManagedSessionResumeProfile] = &[
     },
 ];
 
+/// Every provider with a terminal invocation, in the order the terminal view lists them.
+pub fn managed_session_resume_profiles() -> &'static [ManagedSessionResumeProfile] {
+    MANAGED_SESSION_RESUME_PROFILES
+}
+
 pub fn managed_session_resume_profile(
     provider_id: &str,
 ) -> Option<&'static ManagedSessionResumeProfile> {

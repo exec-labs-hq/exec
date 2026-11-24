@@ -1,12 +1,10 @@
 /**
  * Sending a prompt from the one prompt box to a Terminal agent.
  *
- * The prompt box offers chat agents and Terminal agents in the same selector,
- * so what a person types has to reach either kind. A chat agent takes a
- * structured turn through the Harness Host; a Terminal agent is a full-screen
- * program on a PTY whose only input is the keyboard. So a prompt aimed at one
- * is delivered the way a person would deliver it: typed into the input box the
- * agent is already showing, then submitted with Enter.
+ * Chat agents receive structured turns. Terminal agents can receive a first
+ * prompt through a reviewed interactive launch form. Existing terminal-only
+ * agents retain typed delivery. Managed terminal agents use their reviewed
+ * launch form or open for manual input.
  *
  * **Typed, never pasted.** This used to wrap the prompt in a bracketed-paste
  * sequence, which is how a terminal emulator delivers a paste. That was wrong:
@@ -31,10 +29,8 @@ export interface TerminalPromptAgent {
   /**
    * True when this agent's vendor documents starting it with a prompt.
    *
-   * Answered by native code, which owns the reviewed argument form. A message
-   * delivered that way is a contract - the process starts holding it, or fails
-   * to start - so it is always preferred over typing, which can only infer
-   * when a program began reading its keyboard.
+   * Native code owns the argument form. Successful process launch does not
+   * confirm that the vendor accepted the prompt.
    */
   acceptsLaunchPrompt?: boolean;
 }
@@ -51,14 +47,33 @@ export const MAX_LAUNCH_PROMPT_LENGTH = 16 * 1024;
  *
  * The same rule native code enforces, applied here so the composer picks the
  * delivery that will be accepted rather than finding out by being refused. A
- * message beginning with `-` is an option to every argument parser, so it is
- * typed instead.
+ * message beginning with `-` can be interpreted as an option.
  */
 export function launchPromptDeliverable(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0
     && trimmed.length <= MAX_LAUNCH_PROMPT_LENGTH
     && !trimmed.startsWith('-');
+}
+
+export function isManagedTerminalId(id: string): boolean {
+  return id.startsWith('terminal:managed:');
+}
+
+/** Mirrors the managed argv guard in terminal_agents/service/managed_terminals.rs. */
+export function canLaunchTerminalPrompt(agent: TerminalPromptAgent, text: string): boolean {
+  if (!agent.acceptsLaunchPrompt || !launchPromptDeliverable(text)) return false;
+  if (!isManagedTerminalId(agent.id)) return true;
+  const trimmed = text.trim();
+  return !trimmed.startsWith('!') && !trimmed.startsWith('/') && !trimmed.includes('\0')
+    && new TextEncoder().encode(trimmed).length <= MAX_LAUNCH_PROMPT_LENGTH;
+}
+
+export class TerminalPromptNotSent extends Error {
+  constructor(agentName: string) {
+    super(`Your message was not sent. You can send it from the ${agentName} terminal.`);
+    this.name = 'TerminalPromptNotSent';
+  }
 }
 
 /**

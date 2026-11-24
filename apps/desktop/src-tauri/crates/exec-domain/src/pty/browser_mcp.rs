@@ -103,7 +103,15 @@ pub(super) struct TerminalMcp {
 impl TerminalMcp {
     /// Add nonsecret process context and best-effort legacy registration.
     /// Required native configuration has already succeeded at admission.
-    pub(super) fn prepare(program: &Path, cwd: &Path, trusted: Option<&str>) -> Option<Self> {
+    pub(super) fn prepare(
+        program: &Path,
+        cwd: &Path,
+        trusted: Option<&str>,
+        register_exec_mcp: bool,
+    ) -> Option<Self> {
+        if !register_exec_mcp {
+            return None;
+        }
         let agent = agent_for_launch(program, trusted)?;
         let stub = mcp_registration::stub_from_environment()?;
         if trusted.is_none() && agent == TerminalAgentKind::Cursor {

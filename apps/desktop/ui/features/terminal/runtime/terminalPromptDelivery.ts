@@ -40,7 +40,7 @@ function whenTerminalLive(threadId: string, slotId: string): Promise<string | nu
   });
 }
 
-/** Native accepted the reviewed agent command, including its launch prompt. This does not wait for its work. */
+/** The native PTY started with the requested arguments. Vendor prompt receipt is separate. */
 export async function confirmTerminalLaunch(threadId: string, slotId: string, agentName: string): Promise<void> {
   const wireId = await whenTerminalLive(threadId, slotId);
   const session = terminalOwner.snapshot(threadId, slotId);

@@ -3,7 +3,7 @@ import type { HarnessModel } from '../../../../../../packages/core/src/harness-h
 import type { AvailableHarness } from '../../../entities/harness/model/inventory.js';
 import type { CompanionPick } from '../../../platform/tauri/companion.js';
 import { formatHarnessName } from '../../agents/public.js';
-import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../terminal/public.js';
+import { launchableSelectorTerminals, useTerminalAgentCatalog } from '../../terminal/public.js';
 import type { AgentChoice } from '../model/destination.js';
 import { agentChoices } from '../model/model-choices.js';
 import { usePillModels, type PillModels } from './usePillModels.js';
@@ -14,8 +14,11 @@ export function useVoiceAgentPicker(
   onChoose: (agent: AgentChoice) => void, loadModels: (id: string) => Promise<readonly HarnessModel[]>,
   live: boolean, personalBot = false,
 ): PillModels & { terminalName: string | null } {
-  const { items: catalog } = useTerminalAgentCatalog();
-  const terminals = useMemo(() => personalBot ? [] : launchableTerminalAgents(catalog), [catalog, personalBot]);
+  const { items: catalog, managed: managedTerminals } = useTerminalAgentCatalog();
+  const terminals = useMemo(
+    () => personalBot ? [] : launchableSelectorTerminals({ items: catalog, managed: managedTerminals }),
+    [catalog, managedTerminals, personalBot],
+  );
   const terminal = agent?.kind === 'terminal' ? terminals.find(item => item.id === agent.harnessId) : undefined;
   const managed = usePillModels(items, agent?.kind === 'terminal' ? null : agent, onChoose, loadModels, live, personalBot);
   // A bound Task can outlive its inventory entry. Keep its identity as a no-op row so native can

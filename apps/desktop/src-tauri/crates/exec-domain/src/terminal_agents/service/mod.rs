@@ -4,6 +4,7 @@ pub mod availability;
 mod catalog;
 mod definitions;
 mod fresh_launch;
+mod managed_terminals;
 mod resume;
 
 // ---------------------------------------------------------------------------
@@ -41,7 +42,8 @@ impl TerminalAgentService {
         self.revision.lock().map(|value| *value).unwrap_or(0)
     }
 
-    fn bump_revision(&self) {
+    /// Invalidate cached catalog readers after a terminal executable changes.
+    pub fn bump_revision(&self) {
         if let Ok(mut revision) = self.revision.lock() {
             *revision = revision.wrapping_add(1);
         }

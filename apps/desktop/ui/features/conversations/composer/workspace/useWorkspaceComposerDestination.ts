@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 
 import {
-  launchableTerminalAgents,
+  launchableSelectorTerminals,
   type TerminalPromptAgent,
   useTerminalAgentCatalog,
 } from '../../../terminal/public.js';
@@ -58,16 +58,16 @@ export function useWorkspaceComposerDestination(
     dockActive,
     promptDocument,
   );
-  const { items: terminalAgentCatalog } = useTerminalAgentCatalog();
+  const { items: terminalAgentCatalog, managed: managedTerminals } = useTerminalAgentCatalog();
   const promptTerminalAgents = useMemo<TerminalPromptAgent[]>(
-    () => launchableTerminalAgents(terminalAgentCatalog)
+    () => launchableSelectorTerminals({ items: terminalAgentCatalog, managed: managedTerminals })
       .map((agent) => ({
         id: agent.id,
         name: agent.displayName,
         icon: agent.icon,
         acceptsLaunchPrompt: agent.acceptsLaunchPrompt,
       })),
-    [terminalAgentCatalog],
+    [terminalAgentCatalog, managedTerminals],
   );
   const composerDockInsets = state.activeTaskConversationId || !state.hasActiveThread
     ? { left: 0, right: 0 }

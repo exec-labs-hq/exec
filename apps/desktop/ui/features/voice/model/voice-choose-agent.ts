@@ -7,6 +7,7 @@
  */
 
 import type { AgentChoice, ReadyAgent } from './destination.js';
+import { isPersonalBotDestination, matchVoiceAgent, voiceAgentOptions } from './voice-agent-options.js';
 import { matchEffort, type VoiceModelInfo } from './voice-effort.js';
 import { matchName } from './voice-match.js';
 import { placeName, type VoiceToolContext, type VoiceToolOutput } from './voice-tool-context.js';
@@ -20,7 +21,9 @@ export function chooseAgent(spoken: SpokenChoice, context: VoiceToolContext): Vo
   const { ready, destination } = context;
   if (spoken.agent === '' && spoken.model === '' && spoken.effort === '') return fail('Which agent, model or effort level?');
   if (ready.length === 0) return fail('No coding agent is ready. Connect one in Settings.');
-  const available = ready.map((agent) => agent.name);
+  const personalBot = isPersonalBotDestination(destination);
+  const options = voiceAgentOptions(context);
+  const available = inList(options);
   const changing = spoken.agent !== '' || spoken.model !== '';
   if (changing && context.agentFixed) {
     return fail('This Task keeps its own agent and model. Only the effort level can change here.');
@@ -29,15 +32,20 @@ export function chooseAgent(spoken: SpokenChoice, context: VoiceToolContext): Vo
 
   let agent: ReadyAgent | undefined;
   if (spoken.agent !== '') {
-    const match = matchName(spoken.agent, ready, (item) => item.name);
-    if (match.kind === 'many') return fail('That could be more than one agent. Ask which.', { agents: match.items.map((item) => item.name) });
-    if (match.kind === 'none') return fail(`There is no ready agent called "${spoken.agent}".`, { agents: available });
-    agent = match.item;
+    const match = matchVoiceAgent(spoken.agent, options);
+    if (match.kind === 'many') return fail('That could be more than one agent. Ask which.', { agents: inList(match.items) });
+    if (match.kind === 'one') agent = match.item;
+    else {
+      // Explain an explicit request for a terminal without offering it as a bot choice.
+      const excluded = personalBot ? matchVoiceAgent(spoken.agent, ready) : null;
+      if (excluded?.kind === 'one' && excluded.item.kind === 'terminal') agent = excluded.item;
+      else return fail(`There is no ready agent called "${spoken.agent}".`, { agents: available });
+    }
   } else {
     agent = ready.find((item) => item.harnessId === base?.harnessId);
     if (!agent) return fail('No agent is chosen yet. Say which agent to use.', { agents: available });
   }
-  if (agent.kind === 'terminal' && destination.kind === 'tasks' && Boolean(destination.conversationId)) {
+  if (agent.kind === 'terminal' && personalBot) {
     return fail(`${agent.name} is a terminal agent and can only work in a project, not a personal bot. Switch to a project or choose a coding agent.`, { agents: available });
   }
   if (agent.kind === 'terminal' && (spoken.model !== '' || spoken.effort !== '')) {

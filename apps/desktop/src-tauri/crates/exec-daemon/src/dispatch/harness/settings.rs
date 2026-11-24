@@ -3,6 +3,7 @@ use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
 use super::super::support::{decode, to_json};
+use super::super::terminal_agents;
 use crate::services::Services;
 
 pub(super) fn install_agent(
@@ -60,8 +61,8 @@ pub(super) fn set_executable_path(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     let args: SetExecutableArgs = decode(payload)?;
-    to_json(
-        &services
+    let inventory =
+        services
             .runtime
             .block_on(operations::settings::harness_set_executable_path(
                 services.harness.clone(),
@@ -69,8 +70,10 @@ pub(super) fn set_executable_path(
                 args.harness_id,
                 args.target_id,
                 args.executable_path,
-            ))?,
-    )
+            ))?;
+    services.terminal_agents.bump_revision();
+    terminal_agents::announce(services, services.terminal_agents.revision());
+    to_json(&inventory)
 }
 
 pub(super) fn start_sign_in(

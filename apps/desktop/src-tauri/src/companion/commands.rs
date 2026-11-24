@@ -119,7 +119,7 @@ async fn show_console(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// Pill only. Every control belongs to the call, which the Console owns, so each is passed to it.
+/// Pill controls belong to the call, which the Console owns, so each is passed to it.
 /// Open also brings the Console to the front first; the Console then decides what it shows, because
 /// only it knows which conversation the spoken request went to.
 #[tauri::command(rename_all = "snake_case")]
@@ -129,6 +129,11 @@ pub async fn companion_action(
     action: CompanionAction,
     store: State<'_, CompanionStore>,
 ) -> Result<(), String> {
+    // Voice can reveal a manual terminal handoff from the Console itself.
+    if action == CompanionAction::OpenConsole && webview.label() == CONSOLE_LABEL {
+        called_by(&webview, CONSOLE_LABEL)?;
+        return show_console(app).await;
+    }
     called_by(&webview, COMPANION_LABEL)?;
     if action == CompanionAction::StartVoice && !store.can_start_voice() {
         return Err("Voice is already active or unavailable.".into());

@@ -67,17 +67,18 @@ mod verification;
 
 pub use contract::{
     AgentId, AgentReadiness, CHAT_PREFIX, CURATED_TERMINAL_PREFIX, CUSTOM_TERMINAL_PREFIX,
-    REASON_DEFINITION_UNAVAILABLE, REASON_DISABLED, REASON_INTERNAL, REASON_INVALID,
-    REASON_NON_ZERO_EXIT, REASON_NOT_EXECUTABLE, REASON_NOT_FOUND, REASON_NOT_VERIFIED,
-    REASON_NO_HEADLESS, REASON_TIMED_OUT, REASON_UNSUPPORTED_PLATFORM, TERMINAL_AGENT_ERROR_PREFIX,
+    MANAGED_TERMINAL_PREFIX, REASON_DEFINITION_UNAVAILABLE, REASON_DISABLED, REASON_INTERNAL,
+    REASON_INVALID, REASON_NON_ZERO_EXIT, REASON_NOT_EXECUTABLE, REASON_NOT_FOUND,
+    REASON_NOT_VERIFIED, REASON_NO_HEADLESS, REASON_TIMED_OUT, REASON_UNSUPPORTED_PLATFORM,
+    TERMINAL_AGENT_ERROR_PREFIX,
 };
 #[allow(unused_imports)]
 pub use curated_catalog::{curated_agent, CURATED_TERMINAL_AGENTS};
 #[allow(unused_imports)]
 pub use curated_types::{
     headless_prompt_is_deliverable, launch_prompt_is_deliverable, managed_session_resume_profile,
-    CuratedTerminalAgent, ManagedSessionResumeProfile, Platform, PromptArg, ResumeArg,
-    TerminalHeadlessProfile, TerminalPromptProfile, TerminalResumeProfile,
+    managed_session_resume_profiles, CuratedTerminalAgent, ManagedSessionResumeProfile, Platform,
+    PromptArg, ResumeArg, TerminalHeadlessProfile, TerminalPromptProfile, TerminalResumeProfile,
     MAX_HEADLESS_PROMPT_BYTES, MAX_LAUNCH_PROMPT_BYTES,
 };
 #[allow(unused_imports)]
@@ -105,5 +106,7 @@ use service::now_seconds;
 use verification::extract_version;
 use verification::run_probe;
 
+#[cfg(test)]
+mod managed_terminal_tests;
 #[cfg(test)]
 mod tests;

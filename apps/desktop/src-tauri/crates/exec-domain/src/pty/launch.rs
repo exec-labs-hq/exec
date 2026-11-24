@@ -1,6 +1,7 @@
 //! Platform shell selection and safe command construction.
 
 use super::*;
+use crate::terminal_agents::MANAGED_TERMINAL_PREFIX;
 
 /// Return the best available interactive shell for the current platform.
 fn preferred_shell() -> String {
@@ -67,6 +68,7 @@ pub enum PtyLaunch {
         extra_env: Vec<(String, String)>,
         tool_grant: Option<Box<TerminalToolGrant>>,
         trusted_harness: Option<String>,
+        register_exec_mcp: bool,
     },
 }
 
@@ -80,6 +82,7 @@ impl PtyLaunch {
             extra_env: Vec::new(),
             tool_grant: None,
             trusted_harness: None,
+            register_exec_mcp: true,
         }
     }
 
@@ -131,12 +134,18 @@ impl PtyLaunch {
         self
     }
 
-    /// Curated Antigravity requires explicit workspace registration even when
-    /// the process cwd is set. Call only after validating the owned worktree;
-    /// custom executables never acquire vendor flags based on their filename.
+    /// Apply workspace registration policy after validating the owned worktree.
+    /// Managed terminal launches skip Exec MCP, including legacy registration.
+    /// Curated Antigravity still needs an explicit workspace even with cwd set.
     pub(crate) fn with_workspace_registration(mut self, agent_id: &str, cwd: &Path) -> Self {
-        if agent_id == "terminal:curated:antigravity" {
-            if let Self::Agent { args, .. } = &mut self {
+        if let Self::Agent {
+            args,
+            register_exec_mcp,
+            ..
+        } = &mut self
+        {
+            *register_exec_mcp = !agent_id.starts_with(MANAGED_TERMINAL_PREFIX);
+            if agent_id == "terminal:curated:antigravity" {
                 args.splice(
                     0..0,
                     ["--add-dir".into(), cwd.to_string_lossy().into_owned()],
@@ -180,6 +189,7 @@ impl PtyLaunch {
                 args,
                 extra_env,
                 trusted_harness,
+                register_exec_mcp,
                 ..
             } => {
                 let mut cmd = CommandBuilder::new(&program);
@@ -195,6 +205,7 @@ impl PtyLaunch {
                     &program,
                     &cwd,
                     trusted_harness.as_deref(),
+                    register_exec_mcp,
                 ) {
                     Some(exec_mcp) => exec_mcp.apply(&mut cmd, child_path),
                     None => cmd.env("PATH", child_path),

@@ -3,7 +3,7 @@ import type { AvailableHarness } from '../../../entities/harness/model/inventory
 import { rememberHarnessModels, rememberedHarnessModels } from '../../conversations/harness-catalog-public.js';
 import { currentModelEffort, modelEffortLabel } from '../../conversations/model-effort-public.js';
 import type { VoiceModelInfo } from '../model/voice-effort.js';
-import { matchName } from '../model/voice-match.js';
+import { matchVoiceAgent, voiceAgentOptions } from '../model/voice-agent-options.js';
 import type { VoiceToolContext } from '../model/voice-tool-context.js';
 import { hasModelCatalog } from './useHarnessModels.js';
 
@@ -50,7 +50,7 @@ export function catalogTarget(name: string, args: Record<string, unknown>, conte
   const wants = (key: string): boolean => typeof args[key] === 'string' && args[key].trim() !== '';
   if (name === 'choose_agent' ? !wants('model') && !wants('effort') : name !== 'list_options') return null;
   if (name === 'choose_agent' && wants('agent')) {
-    const match = matchName(String(args.agent), context.ready, (agent) => agent.name);
+    const match = matchVoiceAgent(String(args.agent), voiceAgentOptions(context));
     return match.kind === 'one' ? match.item.harnessId : null;
   }
   return (context.agentPick ?? context.effective ?? null)?.harnessId ?? null;

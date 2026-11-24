@@ -3,7 +3,7 @@
 use super::super::*;
 use crate::orchestration::events::notify_loop_run_changed;
 use crate::store::Store;
-use crate::terminal_agents::TerminalAgentService;
+use crate::terminal_agents::{TerminalAgentService, MANAGED_TERMINAL_PREFIX};
 
 #[allow(clippy::too_many_arguments)]
 pub async fn create_agent(
@@ -38,8 +38,11 @@ pub async fn create_agent(
         // transition lands on an existing Run. A launch prompt is the objective;
         // without one there is nothing durable to name, so the session runs off
         // the board. Board admission is best-effort: a projection write must
-        // never block a person from launching their agent.
-        if let Some(objective) = prompt.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+        // never block a person from launching their agent. Plain managed
+        // terminal launches stay off the board even when argv carries a prompt.
+        if let Some(objective) = prompt.as_deref().map(str::trim).filter(|objective| {
+            !objective.is_empty() && !agent_id.starts_with(MANAGED_TERMINAL_PREFIX)
+        }) {
             if let Ok(Some(admission)) = store.admit_terminal_run(
                 &user_id,
                 &thread_id,

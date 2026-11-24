@@ -4,8 +4,10 @@ import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { confirmTerminalLaunch } from '../runtime/terminalPromptDelivery.js';
 import {
+  canLaunchTerminalPrompt,
   findTerminalAgentTab,
-  launchPromptDeliverable,
+  isManagedTerminalId,
+  TerminalPromptNotSent,
   type TerminalPromptAgent,
 } from '../model/prompt.js';
 
@@ -29,7 +31,13 @@ interface UseTerminalPromptDeliveryOptions {
     agent: TerminalPromptAgent,
     prompt?: string,
   ) => { threadId: string; slotId: string };
-  stageFreshTerminalAgentTab?: UseTerminalPromptDeliveryOptions['openFreshTerminalAgentTab'];
+  stageFreshTerminalAgentTab?: (
+    thread: Pick<Thread, 'id' | 'worktreePath'>,
+    agent: TerminalPromptAgent,
+    prompt?: string,
+    activate?: boolean,
+  ) => { threadId: string; slotId: string };
+  revealThread?: (threadId: string) => void;
   sendTerminalPrompt: (
     threadId: string,
     slotId: string,
@@ -48,6 +56,7 @@ export function useTerminalPromptDelivery({
   openTerminalAgentTab,
   openFreshTerminalAgentTab,
   stageFreshTerminalAgentTab,
+  revealThread,
   sendTerminalPrompt,
   workspaceTabs,
 }: UseTerminalPromptDeliveryOptions): {
@@ -62,11 +71,14 @@ export function useTerminalPromptDelivery({
   ): Promise<void> => {
     if (!activeThread) throw new Error('Open a Project before sending this to a terminal.');
     const running = findTerminalAgentTab(workspaceTabs.tabs, activeThread.id, agent.id);
-    if (!running && agent.acceptsLaunchPrompt && launchPromptDeliverable(text)) {
-      openTerminalAgentTab(activeThread, agent, text);
+    const managed = isManagedTerminalId(agent.id);
+    if (!running && canLaunchTerminalPrompt(agent, text)) {
+      const target = openTerminalAgentTab(activeThread, agent, text);
+      if (managed) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
       return;
     }
     const target = openTerminalAgentTab(activeThread, agent);
+    if (managed) throw new TerminalPromptNotSent(agent.name);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text);
   }, [activeThread, openTerminalAgentTab, sendTerminalPrompt, workspaceTabs.tabs]);
 
@@ -83,22 +95,35 @@ export function useTerminalPromptDelivery({
     if (!thread || (options?.background && thread.state !== 'active')) throw new Error('Open a Project before sending this to a terminal.');
     const openFresh = options?.background ? stageFreshTerminalAgentTab : openFreshTerminalAgentTab;
     if (!openFresh) throw new Error('This project is no longer open.');
-    if (agent.acceptsLaunchPrompt && launchPromptDeliverable(text)) {
+    if (canLaunchTerminalPrompt(agent, text)) {
       const target = openFresh(thread, agent, text);
       if (options?.confirmLaunch) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
       return;
     }
+    if (isManagedTerminalId(agent.id)) {
+      if (options?.background && stageFreshTerminalAgentTab && revealThread) {
+        stageFreshTerminalAgentTab(thread, agent, undefined, true);
+        revealThread(thread.id);
+      } else {
+        openFresh(thread, agent);
+      }
+      throw new TerminalPromptNotSent(agent.name);
+    }
     const target = openFresh(thread, agent);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text, submit);
-  }, [activeThread, openFreshTerminalAgentTab, stageFreshTerminalAgentTab, sendTerminalPrompt, threads]);
+  }, [activeThread, openFreshTerminalAgentTab, stageFreshTerminalAgentTab, revealThread, sendTerminalPrompt, threads]);
 
   const submitTerminalTabPrompt = useCallback(async (
     terminal: TerminalPromptTarget,
     text: string,
   ): Promise<void> => {
-    if (workspaceTabs.tabs.some((tab) => tab.kind === 'terminal' && tab.pausedByArchive
-      && tab.threadId === terminal.threadId && tab.slotId === terminal.slotId)) {
-      throw new Error('Resume this conversation from Agent sessions before sending a message.');
+    const tab = workspaceTabs.tabs.find((tab) => tab.kind === 'terminal'
+      && tab.threadId === terminal.threadId && tab.slotId === terminal.slotId);
+    if (tab?.kind === 'terminal') {
+      if (tab.pausedByArchive) throw new Error('Resume this conversation from Agent sessions before sending a message.');
+      if (tab.launch.kind === 'agent' && isManagedTerminalId(tab.launch.agentId)) {
+        throw new TerminalPromptNotSent(terminal.agentName);
+      }
     }
     await sendTerminalPrompt(terminal.threadId, terminal.slotId, terminal.agentName, text);
   }, [sendTerminalPrompt, workspaceTabs.tabs]);
