@@ -55,7 +55,7 @@ jobs:
 
       - name: Provision pinned wake base models for CI fixture replay
         run: |
-          npm --prefix packages/core exec tsx -- scripts/provision-wake-models.mts
+          npm --prefix packages/core exec tsx -- packages/core/scripts/provision-wake-models.mts
           echo "EXEC_WAKE_MODEL_REQUIRED=1" >> "$GITHUB_ENV"
 
       - name: Verify audio continuity and the native voice path
