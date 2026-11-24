@@ -1,8 +1,8 @@
-import type { EchoMetrics, EngineMetrics } from '../protocol/engine.js';
+import type { EchoMetrics, EngineEventKind, EngineMetrics } from '../protocol/engine.js';
 
 /** A perception event forwarded from the engine. */
 export interface EngineEvent {
-  kind: 'speech_start' | 'speech_end' | 'turn_end';
+  kind: EngineEventKind;
   confidence?: number;
   echo?: EchoMetrics;
 }

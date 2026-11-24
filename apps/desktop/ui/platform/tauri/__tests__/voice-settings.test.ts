@@ -9,6 +9,7 @@ const preferences: VoicePreferences = {
   talkKeys: 'right_option',
   voice: 'cedar',
   spokenReplies: false,
+  wakeWord: false,
 };
 
 afterEach(() => {
@@ -19,7 +20,7 @@ afterEach(() => {
 
 test('native reads and writes go through the finite commands with the exact wire names', async () => {
   Reflect.set(window, '__TAURI_INTERNALS__', {});
-  const view: VoiceSettingsView = { preferences, active: false, voices: ['marin', 'cedar'] };
+  const view: VoiceSettingsView = { preferences, active: false, voices: ['marin', 'cedar'], wakeStatus: null };
   mocks.invokeFinite.mockResolvedValue(view);
   const { voiceSettingsGet, voiceSettingsSet } = await import('../voice-settings.js');
 

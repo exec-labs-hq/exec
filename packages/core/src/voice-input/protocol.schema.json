@@ -308,6 +308,9 @@
           "$ref": "#/definitions/ToolResultMessage"
         },
         {
+          "$ref": "#/definitions/SetWakeListeningMessage"
+        },
+        {
           "$ref": "#/definitions/ShutdownMessage"
         }
       ]
@@ -705,6 +708,24 @@
       ],
       "type": "object"
     },
+    "SetWakeListeningMessage": {
+      "additionalProperties": false,
+      "description": "Turn listening for the wake phrase on or off. While on and signed in, the microphone stays open to the engine, which reports `wake_detected` and never audio. Sent again with every new host.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "t": {
+          "const": "set_wake_listening",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "ShutdownMessage": {
       "additionalProperties": false,
       "properties": {
@@ -895,6 +916,12 @@
         },
         {
           "$ref": "#/definitions/AwaitingReplyMessage"
+        },
+        {
+          "$ref": "#/definitions/WakeDetectedMessage"
+        },
+        {
+          "$ref": "#/definitions/WakeStatusMessage"
         }
       ]
     },
@@ -929,6 +956,48 @@
         "hands_free"
       ],
       "type": "object"
+    },
+    "WakeDetectedMessage": {
+      "additionalProperties": false,
+      "description": "The wake phrase was heard while no call or key press had the microphone.",
+      "properties": {
+        "t": {
+          "const": "wake_detected",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "WakeStatus": {
+      "description": "Whether the wake phrase is being listened for. `unsupported`: this build has no model, so the setting should not be offered. `off`: not wanted, or signed out. `preparing`: wanted, fetching the model. `listening`: the microphone is open to the engine for the phrase. `unavailable`: wanted, but the model or the microphone failed, so nothing will wake.",
+      "enum": [
+        "unsupported",
+        "off",
+        "preparing",
+        "listening",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "WakeStatusMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "$ref": "#/definitions/WakeStatus"
+        },
+        "t": {
+          "const": "wake_status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "state"
+      ],
+      "type": "object"
     }
   },
   "description": "Code-generation root.  Runtime frames are one member of either union.",
@@ -945,6 +1014,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "664066373718bff3ad93be18309726e0a6fce16d255d08189aba0af60c3e9b15",
-  "x-protocol-version": 1715496503
+  "x-protocol-hash": "7d621fcf3762a873aaa7710660bdd4cd7cfa09fc91cce3662d873b02d02b9d1a",
+  "x-protocol-version": 2103582671
 }

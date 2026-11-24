@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   setup: vi.fn(),
   restart: vi.fn(),
   preview: vi.fn(),
+  events: new Map<string, (payload: unknown) => void>(),
 }));
 vi.mock('../../../../platform/tauri/voice-settings.js', () => ({
   voiceSettingsGet: mocks.get,
@@ -23,13 +24,16 @@ vi.mock('../../../../platform/tauri/permissions.js', () => ({
   requestPermissionSetup: mocks.setup,
 }));
 vi.mock('../../../../platform/tauri/app.js', () => ({ restartExec: mocks.restart }));
-vi.mock('../../../../components/hooks/use-core-event.js', () => ({ useCoreEvent: () => undefined }));
+vi.mock('../../../../components/hooks/index.js', () => ({
+  useCoreEvent: (name: string, fn: (payload: unknown) => void) => { mocks.events.set(name, fn); },
+}));
 
-const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true };
-const viewOf = (preferences: VoicePreferences, active = true): VoiceSettingsView => ({
+const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false };
+const viewOf = (preferences: VoicePreferences, active = true, wakeStatus: VoiceSettingsView['wakeStatus'] = 'unsupported'): VoiceSettingsView => ({
   preferences,
   active,
   voices: ['Puck', 'Achird'],
+  wakeStatus,
 });
 const granted: PermissionSnapshot = {
   platform: 'macos',
@@ -213,6 +217,42 @@ test('spoken replies is its own switch, saves only itself, and greys out the voi
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, spokenReplies: true });
   expect(voiceRadio('Juno')?.disabled).toBe(false);
+});
+
+test('the wake word is offered only when this build can listen, and saves only itself', async () => {
+  await open();
+  expect(toggle('Wake word')).toBeUndefined();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  mocks.get.mockResolvedValue(viewOf(base, true, 'off'));
+  await open();
+  expect((toggle('Wake word') as HTMLInputElement)?.checked).toBe(false);
+  expect(text()).toContain('Say "Hey Exec"');
+  await click(toggle('Wake word'));
+  expect(mocks.set).toHaveBeenCalledWith({ ...base, wakeWord: true });
+});
+
+test('the wake word row says what is really happening and is unavailable while voice is off', async () => {
+  mocks.get.mockResolvedValue(viewOf({ ...base, wakeWord: true }, true, 'listening'));
+  await open();
+  expect(text()).toContain('Listening for "Hey Exec"');
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  mocks.get.mockResolvedValue(viewOf({ ...base, enabled: false, wakeWord: true }, true, 'listening'));
+  await open();
+  expect(text()).toContain('Turn on voice to use this.');
+  expect((toggle('Wake word') as HTMLInputElement)?.disabled).toBe(true);
+});
+
+test('a fresh settings view after toggling overrides an earlier wake_status event', async () => {
+  mocks.get.mockResolvedValue(viewOf({ ...base, wakeWord: true }, true, 'preparing'));
+  mocks.set.mockImplementation(async (next: VoicePreferences) => viewOf(next, true, 'off'));
+  await open();
+  await act(async () => { mocks.events.get('voice:wake_status')?.({ state: 'needs_microphone' }); });
+  expect(text()).toContain('microphone access first');
+  await click(toggle('Wake word'));
+  await settle();
+  expect(text()).not.toContain('microphone access first');
 });
 
 test('keeps access management in Permissions without requesting grants from the voice page', async () => {

@@ -30,6 +30,10 @@ pub const EV_STATE_CHANGED: &str = "state:changed";
 pub const EV_VOICE_MUTED: &str = "voice:muted";
 /// The person kept talking after letting go of the talk keys, so it was not heard (empty payload).
 pub const EV_VOICE_UNHEARD: &str = "voice:unheard";
+/// The wake phrase was heard while no call or key press had the microphone (empty payload).
+pub const EV_VOICE_WAKE: &str = "voice:wake";
+/// Whether the wake phrase is being listened for (payload: `{ state }`, see `voice_input::wake`).
+pub const EV_VOICE_WAKE_STATUS: &str = "voice:wake_status";
 /// Mic level for the waveform, batched to 30 Hz so the webview isn't flooded.
 pub const EV_AUDIO_LEVEL: &str = "audio:level";
 /// Something broke; the pill becomes the error dialog (S8).

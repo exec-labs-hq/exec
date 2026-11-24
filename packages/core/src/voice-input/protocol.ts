@@ -2,6 +2,8 @@
  * Coding work stays in the desktop's selected Harness Host conversation. */
 
 import type { ScreenImageMessage } from './screenImage.js';
+import type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage } from './wakeProtocol.js';
+export type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage };
 export { VOICE_INPUT_PROTOCOL_VERSION } from './protocol.generated.js';
 
 export interface HelloMessage {
@@ -160,6 +162,7 @@ export type HostToVoiceInput =
   | DelegationUpdateMessage
   | NarrateMessage | ScreenImageMessage
   | ToolResultMessage
+  | SetWakeListeningMessage
   | ShutdownMessage;
 
 /**
@@ -276,15 +279,6 @@ export interface AuthTokenRequiredMessage {
   observed_generation: number;
 }
 
-/** The person kept talking after letting go of the talk keys, so what they said was not heard. */
-export interface UnheardSpeechMessage {
-  t: 'unheard_speech';
-}
-
-/** A spoken question was sent and nothing has answered it audibly yet: it is being worked on. */
-export interface AwaitingReplyMessage {
-  t: 'awaiting_reply';
-}
 
 export type VoiceInputToHost =
   | ReadyMessage
@@ -299,7 +293,9 @@ export type VoiceInputToHost =
   | FatalMessage
   | AuthTokenRequiredMessage
   | UnheardSpeechMessage
-  | AwaitingReplyMessage;
+  | AwaitingReplyMessage
+  | WakeDetectedMessage
+  | WakeStatusMessage;
 
 /** Code-generation root.  Runtime frames are one member of either union. */
 export interface VoiceInputProtocolSchema {

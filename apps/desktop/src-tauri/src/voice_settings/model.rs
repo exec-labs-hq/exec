@@ -39,6 +39,16 @@ pub struct VoicePreferences {
     pub voice: Option<String>,
     /// Exec answers out loud. When off, voice only turns speech into text for the chat.
     pub spoken_replies: bool,
+    /// Saying "Hey Exec" starts a hands-free call while Exec is running. Off until chosen, because it
+    /// keeps the microphone open to the engine (which reports the phrase and never audio).
+    pub wake_word: bool,
+}
+
+impl VoicePreferences {
+    /// Whether the host should listen for the phrase: only when voice itself is on.
+    pub fn wake_listening(&self) -> bool {
+        self.enabled && self.wake_word
+    }
 }
 
 impl Default for VoicePreferences {
@@ -48,6 +58,7 @@ impl Default for VoicePreferences {
             talk_keys: TalkKeys::default(),
             voice: None,
             spoken_replies: true,
+            wake_word: false,
         }
     }
 }

@@ -53,5 +53,10 @@ jobs:
       - name: Stage the notification helper
         run: npm --prefix apps/desktop run prepare-exec-notify
 
+      - name: Provision pinned wake base models for CI fixture replay
+        run: |
+          npm --prefix packages/core exec tsx -- --eval 'import { ensureWakeModels } from "./src/audio/wakeModels.ts"; await ensureWakeModels({ modelsDir: process.env.HOME + "/.exec/models", env: {} });'
+          echo "EXEC_WAKE_MODEL_REQUIRED=1" >> "$GITHUB_ENV"
+
       - name: Verify audio continuity and the native voice path
         run: bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools

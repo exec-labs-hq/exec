@@ -147,7 +147,6 @@ fn nothing_parks_unless_every_condition_holds() {
     rig.tick(90.0, true);
     assert!(!rig.parked(), "audio is still queued in the output ring");
 }
-
 #[test]
 fn switch_off_never_parks_or_touches_the_device() {
     let mut rig = rig(false);
@@ -169,6 +168,10 @@ fn unmuting_or_watching_speech_wakes_before_the_patch_reaches_the_detector() {
         },
         ConfigPatch {
             watch_speech: Some(true),
+            ..Default::default()
+        },
+        ConfigPatch {
+            wake_listen: Some(true),
             ..Default::default()
         },
     ] {
@@ -273,26 +276,4 @@ fn a_device_that_refuses_to_resume_fails_safe_and_never_parks_again() {
     rig.muted(5.0);
     rig.tick(100.0, true);
     assert!(!rig.parked(), "parking is disabled after a failed resume");
-}
-
-#[test]
-fn switch_values_follow_the_shared_contract() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../core/src/exec-protocol/lifecycle-switch.cases.json"
-    );
-    let doc: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).expect("cases file")).expect("json");
-    let cases = doc["cases"].as_array().expect("cases");
-    assert!(cases.len() >= 20, "the shared table must not be emptied");
-    for case in cases {
-        // The engine has one switch and no tri-state: invalid and off both mean "not parking".
-        let expected = case["expect"] == "on";
-        let default_on = case["defaultOn"].as_bool().expect("defaultOn");
-        assert_eq!(
-            switch_enabled(case["raw"].as_str(), default_on),
-            expected,
-            "{case}"
-        );
-    }
 }

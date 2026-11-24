@@ -201,6 +201,7 @@ test('muting while dialing drops trailing pipe frames, retires the dial, and dia
     applyCaptureGate: () => undefined, shutdown: async () => undefined,
     send: () => undefined, diag: () => undefined,
     talkKeys: { pressed: () => undefined, released: () => undefined, reset: () => undefined },
+    wake: { setEnabled: () => undefined },
   };
   const run = (msg: Parameters<typeof dispatchVoiceCommand>[2]) =>
     dispatchVoiceCommand(state, {} as Runtime, msg, ops);

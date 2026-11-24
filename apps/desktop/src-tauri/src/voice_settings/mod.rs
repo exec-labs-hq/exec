@@ -39,6 +39,8 @@ pub struct VoiceSettingsState {
     path: PathBuf,
     current: Mutex<VoicePreferences>,
     hotkey: Arc<HotkeyConfig>,
+    /// What the voice host last said about the wake phrase; `None` until it has said anything.
+    wake_status: Mutex<Option<&'static str>>,
 }
 
 impl VoiceSettingsState {
@@ -51,6 +53,7 @@ impl VoiceSettingsState {
             path,
             current: Mutex::new(current),
             hotkey,
+            wake_status: Mutex::new(None),
         }
     }
 
@@ -81,6 +84,20 @@ impl VoiceSettingsState {
         Ok(next)
     }
 
+    pub fn wake_status(&self) -> Option<&'static str> {
+        *self
+            .wake_status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set_wake_status(&self, status: Option<&'static str>) {
+        *self
+            .wake_status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = status;
+    }
+
     /// A poisoned lock only means another thread panicked mid-read; the value is still whole.
     fn lock(&self) -> std::sync::MutexGuard<'_, VoicePreferences> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
@@ -99,13 +116,17 @@ pub struct VoiceSettingsView {
     pub preferences: VoicePreferences,
     pub active: bool,
     pub voices: &'static [&'static str],
+    /// Whether the wake phrase is being listened for, or `None` until the voice host has said.
+    /// `unsupported` means this build has no model, so Settings should not offer the choice.
+    pub wake_status: Option<&'static str>,
 }
 
-fn view(preferences: VoicePreferences) -> VoiceSettingsView {
+fn view(preferences: VoicePreferences, wake_status: Option<&'static str>) -> VoiceSettingsView {
     VoiceSettingsView {
         preferences,
         active: voice_input_enabled(),
         voices: &VOICES,
+        wake_status,
     }
 }
 
@@ -120,7 +141,7 @@ pub fn voice_settings_get<R: tauri::Runtime>(
     state: tauri::State<'_, Arc<VoiceSettingsState>>,
 ) -> Result<VoiceSettingsView, ServiceError> {
     console_only(&webview).map_err(forbidden)?;
-    Ok(view(state.get()))
+    Ok(view(state.get(), state.wake_status()))
 }
 
 /// Replace the voice preferences. The whole object is sent so two quick edits cannot merge badly.
@@ -133,9 +154,12 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
 ) -> Result<VoiceSettingsView, ServiceError> {
     console_only(&webview).map_err(forbidden)?;
     let state = state.inner().clone();
-    let previous_voice = state.get().voice;
+    let previous = state.get();
+    let previous_voice = previous.voice.clone();
+    let previous_wake = previous.wake_listening();
     // The write is a few milliseconds of disk IO; keep it off the async runtime.
-    let saved = tauri::async_runtime::spawn_blocking(move || state.set(preferences))
+    let writer = state.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || writer.set(preferences))
         .await
         .map_err(|_| ServiceError::internal())??;
     // Spoken replies take effect on the open conversation at once. With voice off there is no
@@ -152,7 +176,13 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
                 .await;
         }
     }
-    Ok(view(saved))
+    // Listening starts or stops at once, rather than at the next launch. Without microphone access
+    // it is not started, and the status returned below says so.
+    if saved.wake_listening() != previous_wake {
+        let granted = crate::voice_input::wake::microphone_granted().await;
+        crate::voice_input::wake::apply(&state, &slot, granted);
+    }
+    Ok(view(saved, state.wake_status()))
 }
 
 #[cfg(test)]

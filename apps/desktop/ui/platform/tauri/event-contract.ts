@@ -39,6 +39,10 @@ export const EVENTS = {
   voiceMuted: 'voice:muted',
   /** The person kept talking after letting go of the talk keys, so it was not heard. */
   voiceUnheard: 'voice:unheard',
+  /** The wake phrase ("Hey Exec") was heard while no call or key press had the microphone. */
+  voiceWake: 'voice:wake',
+  /** Whether the wake phrase is being listened for. */
+  voiceWakeStatus: 'voice:wake_status',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
   audioLevel: 'audio:level',
   /** Something broke; the pill becomes the error dialog (S8). */
@@ -189,35 +193,42 @@ export interface DockChangedPayload {
   docked: boolean;
 }
 
-export type ServiceName = 'core' | 'audio' | 'auth' | 'editor';
-export type ServiceHealthState = 'healthy' | 'degraded' | 'recovering' | 'unavailable' | 'incompatible';
-export interface ServiceHealthPayload {
-  service: ServiceName;
-  state: ServiceHealthState;
-  message: string;
-  retryable: boolean;
-}
-
 /** Events that carry no data — the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
 // --- typed listener map --------------------------------------------------------
 
+import type {
+  LoopRunChangedPayload,
+  OrchestrationChangedPayload,
+  OrchestrationMessagePayload,
+  PublicUser,
+  ServiceHealthPayload,
+  ServiceHealthState,
+  ServiceName,
+  VoiceWakeStatusPayload,
+  WakeStatus,
+} from './event-contract-wake.js';
+export type {
+  LoopRunChangedPayload,
+  OrchestrationChangedPayload,
+  OrchestrationMessagePayload,
+  PublicUser,
+  ServiceHealthPayload,
+  ServiceHealthState,
+  ServiceName,
+  VoiceWakeStatusPayload,
+  WakeStatus,
+};
+
 /** Event name → payload. `ipc.on()` uses this so a typo'd name or wrong handler
  * shape is a compile error instead of a silently-dead listener. */
-export interface PublicUser {
-  id: string;
-  email: string;
-  email_verified: boolean;
-  display_name: string;
-  given_name: string;
-  family_name: string;
-  avatar_url: string;
-}
 export interface EventPayloadMap {
   'state:changed': StateChangedPayload;
   'voice:muted': VoiceMutedPayload;
   'voice:unheard': EmptyPayload;
+  'voice:wake': EmptyPayload;
+  'voice:wake_status': VoiceWakeStatusPayload;
   'voice:transcript': VoiceTranscriptPayload;
   'voice:narration': VoiceNarrationPayload;
   'voice:tool_call': VoiceToolCallPayload;
@@ -282,17 +293,4 @@ export interface EventPayloadMap {
   // hold only the affected thread; the renderer re-reads its narrow snapshot.
   'exec://orchestration-changed': OrchestrationChangedPayload;
   'exec://orchestration-message': OrchestrationMessagePayload;
-}
-
-export interface OrchestrationChangedPayload {
-  threadId: string;
-}
-
-export interface OrchestrationMessagePayload {
-  threadId: string;
-  runId: string;
-}
-
-export interface LoopRunChangedPayload {
-  runId: string;
 }

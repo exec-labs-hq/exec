@@ -23,6 +23,9 @@ interface BootPorts {
   publishSnapshot(): void;
   checkCaptureLimit?(): void;
   onSpeechStart(): void;
+  /** The engine heard the wake phrase, or could not run its models. */
+  onWake?(confidence?: number): void;
+  onWakeFailed?(): void;
   onEngineUnavailable?(): void;
 }
 
@@ -46,7 +49,10 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     noiseReduction = next;
     ports.onNoiseReduction(next);
   }));
-  engineUnsubscribers.push(engine.onError((error) => ports.diag(`audio engine: ${error.message}`)));
+  engineUnsubscribers.push(engine.onError((error) => {
+    ports.diag(`audio engine: ${error.message}`);
+    if (!engine.available) ports.onEngineUnavailable?.();
+  }));
   engine.config({
     vad_confidence: cfg.sileroVadConfidence,
     vad_start_ms: cfg.sileroVadStartMs,
@@ -84,6 +90,10 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     },
   };
   engineUnsubscribers.push(active.substrate.onSpeechStart(() => ports.onSpeechStart()));
+  engineUnsubscribers.push(engine.onEvent((event) => {
+    if (event.kind === 'wake') ports.onWake?.(event.confidence);
+    else if (event.kind === 'wake_failed') ports.onWakeFailed?.();
+  }));
   ports.applyCaptureGate(active, false);
   ports.send({
     t: 'ready',

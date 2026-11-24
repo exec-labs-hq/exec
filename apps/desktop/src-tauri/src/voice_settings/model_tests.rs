@@ -54,7 +54,10 @@ fn wire_names_are_camel_case_and_stable() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["enabled", "spokenReplies", "talkKeys", "voice"]);
+    assert_eq!(
+        keys,
+        ["enabled", "spokenReplies", "talkKeys", "voice", "wakeWord"]
+    );
     assert_eq!(wire["talkKeys"], "left_option");
     assert!(wire["voice"].is_null());
 }

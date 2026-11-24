@@ -25,13 +25,13 @@
 
 import { AsyncQueue } from '../../core/asyncQueue.js';
 import type { AudioSubstrate } from './audioSubstrate.js';
-import type { EchoMetrics, PlayFormat } from '../../protocol/engine.js';
+import type { EchoMetrics, EngineEventKind, PlayFormat } from '../../protocol/engine.js';
 
 /** The slice of EngineClient the substrate needs. EngineClient satisfies it
  * structurally; tests inject a fake with no real audio device. */
 export interface EngineLike {
   onFrame(cb: (pcm: Buffer) => void): () => void;
-  onEvent(cb: (ev: { kind: 'speech_start' | 'speech_end' | 'turn_end'; echo?: EchoMetrics }) => void): () => void;
+  onEvent(cb: (ev: { kind: EngineEventKind; echo?: EchoMetrics }) => void): () => void;
   play(id: number, chunks: AsyncIterable<Buffer>, format: PlayFormat): Promise<void>;
   flush(): void;
 }

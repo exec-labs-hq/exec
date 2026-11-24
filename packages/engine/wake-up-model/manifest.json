@@ -1,0 +1,618 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-11-23T20:37:22Z",
+  "git_sha": "b7a44fc2ca0eb39c9828cdd8b5bcc09c09331c67",
+  "seed": 20261124,
+  "selected_candidate": "v6",
+  "onnx_file": "hey_exec.onnx",
+  "onnx_bytes": 197124,
+  "onnx_sha256": "3ab174bb71dac50dbdad4f1039371aeeb76e372a02c0c27914ea43bbc5a90386",
+  "base_models": {
+    "melspectrogram.onnx": "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
+    "embedding_model.onnx": "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f"
+  },
+  "splits_sha256": "6cde4629ec05bfc69dd70820d5d9b04373be3424b4d8532cf88b9abe511370eb",
+  "splits_summary": {
+    "train": {
+      "voices": 15,
+      "positive_clips": 135,
+      "negative_clips": 3052
+    },
+    "val": {
+      "voices": 6,
+      "positive_clips": 54,
+      "negative_clips": 187
+    },
+    "test": {
+      "voices": 6,
+      "positive_clips": 54,
+      "negative_clips": 186
+    }
+  },
+  "architecture": {
+    "window": 16,
+    "embed_dim": 96,
+    "hidden": 32,
+    "platt_calibration": [
+      0.28123,
+      1.06237
+    ]
+  },
+  "gate": {
+    "threshold": 0.9,
+    "confirm_chunks": 3,
+    "confirm_window": 4,
+    "cooldown_chunks": 25
+  },
+  "validation_at_selected_gate": {
+    "v3": {
+      "gate": {
+        "threshold": 0.9,
+        "confirm_chunks": 3,
+        "confirm_window": 4,
+        "cooldown_chunks": 25
+      },
+      "recall": {
+        "clean": {
+          "hits": 46,
+          "total": 54,
+          "recall": 0.8519,
+          "ci95": [
+            0.734,
+            0.923
+          ]
+        },
+        "very quiet (-40 dB)": {
+          "hits": 37,
+          "total": 54,
+          "recall": 0.6852,
+          "ci95": [
+            0.5526,
+            0.7932
+          ]
+        },
+        "desk mic + saturation": {
+          "hits": 30,
+          "total": 54,
+          "recall": 0.5556,
+          "ci95": [
+            0.4238,
+            0.68
+          ]
+        },
+        "shoebox room reverb": {
+          "hits": 13,
+          "total": 54,
+          "recall": 0.2407,
+          "ci95": [
+            0.1464,
+            0.3695
+          ]
+        },
+        "cafe babble (10 dB SNR)": {
+          "hits": 11,
+          "total": 54,
+          "recall": 0.2037,
+          "ci95": [
+            0.1177,
+            0.329
+          ]
+        }
+      },
+      "false_wakes": {
+        "synthetic_speech": {
+          "events": 8,
+          "hours": 0.186,
+          "per_hour": 43.047,
+          "ci95": [
+            18.585,
+            84.819
+          ]
+        },
+        "non_speech_events": {
+          "events": 0,
+          "hours": 0.608,
+          "per_hour": 0.0,
+          "ci95": [
+            0.0,
+            6.063
+          ]
+        },
+        "real_human_speech": {
+          "events": 18,
+          "hours": 5.228,
+          "per_hour": 3.443,
+          "ci95": [
+            2.04,
+            5.441
+          ]
+        }
+      }
+    },
+    "v5": {
+      "gate": {
+        "threshold": 0.9,
+        "confirm_chunks": 3,
+        "confirm_window": 4,
+        "cooldown_chunks": 25
+      },
+      "recall": {
+        "clean": {
+          "hits": 49,
+          "total": 54,
+          "recall": 0.9074,
+          "ci95": [
+            0.8009,
+            0.9598
+          ]
+        },
+        "very quiet (-40 dB)": {
+          "hits": 35,
+          "total": 54,
+          "recall": 0.6481,
+          "ci95": [
+            0.5148,
+            0.7618
+          ]
+        },
+        "desk mic + saturation": {
+          "hits": 45,
+          "total": 54,
+          "recall": 0.8333,
+          "ci95": [
+            0.7126,
+            0.9098
+          ]
+        },
+        "shoebox room reverb": {
+          "hits": 43,
+          "total": 54,
+          "recall": 0.7963,
+          "ci95": [
+            0.671,
+            0.8823
+          ]
+        },
+        "cafe babble (10 dB SNR)": {
+          "hits": 32,
+          "total": 54,
+          "recall": 0.5926,
+          "ci95": [
+            0.4597,
+            0.7132
+          ]
+        }
+      },
+      "false_wakes": {
+        "synthetic_speech": {
+          "events": 3,
+          "hours": 0.186,
+          "per_hour": 16.143,
+          "ci95": [
+            3.329,
+            47.175
+          ]
+        },
+        "non_speech_events": {
+          "events": 0,
+          "hours": 0.608,
+          "per_hour": 0.0,
+          "ci95": [
+            0.0,
+            6.063
+          ]
+        },
+        "real_human_speech": {
+          "events": 2,
+          "hours": 5.228,
+          "per_hour": 0.383,
+          "ci95": [
+            0.046,
+            1.382
+          ]
+        }
+      }
+    },
+    "v6": {
+      "gate": {
+        "threshold": 0.9,
+        "confirm_chunks": 3,
+        "confirm_window": 4,
+        "cooldown_chunks": 25
+      },
+      "recall": {
+        "clean": {
+          "hits": 49,
+          "total": 54,
+          "recall": 0.9074,
+          "ci95": [
+            0.8009,
+            0.9598
+          ]
+        },
+        "very quiet (-40 dB)": {
+          "hits": 50,
+          "total": 54,
+          "recall": 0.9259,
+          "ci95": [
+            0.8245,
+            0.9708
+          ]
+        },
+        "desk mic + saturation": {
+          "hits": 48,
+          "total": 54,
+          "recall": 0.8889,
+          "ci95": [
+            0.7781,
+            0.9481
+          ]
+        },
+        "shoebox room reverb": {
+          "hits": 44,
+          "total": 54,
+          "recall": 0.8148,
+          "ci95": [
+            0.6916,
+            0.8962
+          ]
+        },
+        "cafe babble (10 dB SNR)": {
+          "hits": 39,
+          "total": 54,
+          "recall": 0.7222,
+          "ci95": [
+            0.5911,
+            0.8238
+          ]
+        }
+      },
+      "false_wakes": {
+        "synthetic_speech": {
+          "events": 2,
+          "hours": 0.186,
+          "per_hour": 10.762,
+          "ci95": [
+            1.303,
+            38.875
+          ]
+        },
+        "non_speech_events": {
+          "events": 0,
+          "hours": 0.608,
+          "per_hour": 0.0,
+          "ci95": [
+            0.0,
+            6.063
+          ]
+        },
+        "real_human_speech": {
+          "events": 0,
+          "hours": 5.228,
+          "per_hour": 0.0,
+          "ci95": [
+            0.0,
+            0.706
+          ]
+        }
+      }
+    }
+  },
+  "test_at_selected_gate": {
+    "gate": {
+      "threshold": 0.9,
+      "confirm_chunks": 3,
+      "confirm_window": 4,
+      "cooldown_chunks": 25
+    },
+    "recall": {
+      "clean": {
+        "hits": 44,
+        "total": 54,
+        "recall": 0.8148,
+        "ci95": [
+          0.6916,
+          0.8962
+        ]
+      },
+      "quiet (-30 dB)": {
+        "hits": 37,
+        "total": 54,
+        "recall": 0.6852,
+        "ci95": [
+          0.5526,
+          0.7932
+        ]
+      },
+      "very quiet (-40 dB)": {
+        "hits": 32,
+        "total": 54,
+        "recall": 0.5926,
+        "ci95": [
+          0.4597,
+          0.7132
+        ]
+      },
+      "desk mic + saturation": {
+        "hits": 42,
+        "total": 54,
+        "recall": 0.7778,
+        "ci95": [
+          0.6506,
+          0.868
+        ]
+      },
+      "shoebox room reverb": {
+        "hits": 41,
+        "total": 54,
+        "recall": 0.7593,
+        "ci95": [
+          0.6305,
+          0.8536
+        ]
+      },
+      "slow (0.85x, fixed pitch)": {
+        "hits": 40,
+        "total": 54,
+        "recall": 0.7407,
+        "ci95": [
+          0.6107,
+          0.8388
+        ]
+      },
+      "fast (1.20x, fixed pitch)": {
+        "hits": 40,
+        "total": 54,
+        "recall": 0.7407,
+        "ci95": [
+          0.6107,
+          0.8388
+        ]
+      },
+      "higher pitch (+2 st)": {
+        "hits": 43,
+        "total": 54,
+        "recall": 0.7963,
+        "ci95": [
+          0.671,
+          0.8823
+        ]
+      },
+      "lower pitch (-2 st)": {
+        "hits": 39,
+        "total": 54,
+        "recall": 0.7222,
+        "ci95": [
+          0.5911,
+          0.8238
+        ]
+      },
+      "cafe babble (20 dB SNR)": {
+        "hits": 42,
+        "total": 54,
+        "recall": 0.7778,
+        "ci95": [
+          0.6506,
+          0.868
+        ]
+      },
+      "cafe babble (10 dB SNR)": {
+        "hits": 33,
+        "total": 54,
+        "recall": 0.6111,
+        "ci95": [
+          0.4779,
+          0.7296
+        ]
+      }
+    },
+    "false_wakes": {
+      "synthetic_speech": {
+        "events": 3,
+        "hours": 0.19,
+        "per_hour": 15.799,
+        "ci95": [
+          3.258,
+          46.171
+        ]
+      },
+      "non_speech_events": {
+        "events": 0,
+        "hours": 0.608,
+        "per_hour": 0.0,
+        "ci95": [
+          0.0,
+          6.063
+        ]
+      },
+      "real_human_speech": {
+        "events": 16,
+        "hours": 6.997,
+        "per_hour": 2.287,
+        "ci95": [
+          1.307,
+          3.713
+        ]
+      }
+    },
+    "clean_excluding_albert": {
+      "hits": 42,
+      "total": 45,
+      "recall": 0.9333,
+      "ci95": [
+        0.8214,
+        0.9771
+      ]
+    },
+    "candidate_comparison": {
+      "v3": {
+        "clean_recall": {
+          "hits": 46,
+          "total": 54,
+          "recall": 0.8519,
+          "ci95": [
+            0.734,
+            0.923
+          ]
+        },
+        "reverb_recall": {
+          "hits": 21,
+          "total": 54,
+          "recall": 0.3889,
+          "ci95": [
+            0.2704,
+            0.5221
+          ]
+        },
+        "very_quiet_recall": {
+          "hits": 30,
+          "total": 54,
+          "recall": 0.5556,
+          "ci95": [
+            0.4238,
+            0.68
+          ]
+        },
+        "loud_saturated_recall": {
+          "hits": 45,
+          "total": 54,
+          "recall": 0.8333,
+          "ci95": [
+            0.7126,
+            0.9098
+          ]
+        },
+        "synthetic_speech_fa": {
+          "events": 6,
+          "hours": 0.19,
+          "per_hour": 31.597,
+          "ci95": [
+            11.596,
+            68.774
+          ]
+        },
+        "real_human_speech_fa": {
+          "events": 33,
+          "hours": 6.997,
+          "per_hour": 4.716,
+          "ci95": [
+            3.246,
+            6.623
+          ]
+        }
+      },
+      "v5": {
+        "clean_recall": {
+          "hits": 45,
+          "total": 54,
+          "recall": 0.8333,
+          "ci95": [
+            0.7126,
+            0.9098
+          ]
+        },
+        "reverb_recall": {
+          "hits": 43,
+          "total": 54,
+          "recall": 0.7963,
+          "ci95": [
+            0.671,
+            0.8823
+          ]
+        },
+        "very_quiet_recall": {
+          "hits": 33,
+          "total": 54,
+          "recall": 0.6111,
+          "ci95": [
+            0.4779,
+            0.7296
+          ]
+        },
+        "loud_saturated_recall": {
+          "hits": 43,
+          "total": 54,
+          "recall": 0.7963,
+          "ci95": [
+            0.671,
+            0.8823
+          ]
+        },
+        "synthetic_speech_fa": {
+          "events": 7,
+          "hours": 0.19,
+          "per_hour": 36.864,
+          "ci95": [
+            14.821,
+            75.953
+          ]
+        },
+        "real_human_speech_fa": {
+          "events": 3,
+          "hours": 6.997,
+          "per_hour": 0.429,
+          "ci95": [
+            0.088,
+            1.253
+          ]
+        }
+      },
+      "v6": {
+        "clean_recall": {
+          "hits": 44,
+          "total": 54,
+          "recall": 0.8148,
+          "ci95": [
+            0.6916,
+            0.8962
+          ]
+        },
+        "reverb_recall": {
+          "hits": 41,
+          "total": 54,
+          "recall": 0.7593,
+          "ci95": [
+            0.6305,
+            0.8536
+          ]
+        },
+        "very_quiet_recall": {
+          "hits": 32,
+          "total": 54,
+          "recall": 0.5926,
+          "ci95": [
+            0.4597,
+            0.7132
+          ]
+        },
+        "loud_saturated_recall": {
+          "hits": 42,
+          "total": 54,
+          "recall": 0.7778,
+          "ci95": [
+            0.6506,
+            0.868
+          ]
+        },
+        "synthetic_speech_fa": {
+          "events": 3,
+          "hours": 0.19,
+          "per_hour": 15.799,
+          "ci95": [
+            3.258,
+            46.171
+          ]
+        },
+        "real_human_speech_fa": {
+          "events": 16,
+          "hours": 6.997,
+          "per_hour": 2.287,
+          "ci95": [
+            1.307,
+            3.713
+          ]
+        }
+      }
+    }
+  }
+}
