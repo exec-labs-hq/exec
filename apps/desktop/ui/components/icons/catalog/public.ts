@@ -1,6 +1,6 @@
 export {
   AgentSettingsGlyph, BackGlyph, ChevronDownGlyph, ChevronLeftGlyph, ChevronRightGlyph, ChevronsDownGlyph, ChevronsUpGlyph,
-  CollapseGlyph, CopyGlyph, DarkModeGlyph, DatabaseGlyph, DetachGlyph, EditGlyph, ErrorGlyph, ForgetGlyph, ForkGlyph, ForwardGlyph,
+  CollapseGlyph, CopyGlyph, DarkModeGlyph, DatabaseGlyph, DetachGlyph, EditGlyph, ForgetGlyph, ForkGlyph, ForwardGlyph,
   HelpGlyph, InfoGlyph, LightModeGlyph, MemoryGlyph, MemoryStickGlyph, NotificationGlyph, OpenRefGlyph, OrchestrationGlyph,
   PanelToggleGlyph, PinGlyph, PriorityUrgentGlyph, ProfileGlyph, SearchGlyph,
   SearchRowGlyph, SettingsGlyph, ShieldGlyph, SidebarToggleGlyph, SkillsGlyph, TeamGlyph,

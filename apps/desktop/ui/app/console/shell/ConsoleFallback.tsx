@@ -31,7 +31,6 @@ export class ConsoleFallback extends Component<{ children: ReactNode }, State> {
         className="col-span-full fixed inset-0 z-[100] flex h-full w-full min-h-0 items-center justify-center bg-background p-6 text-center"
       >
         <ErrorNotice
-          placement="inline"
           className="w-full max-w-[32rem] text-left shadow-panel"
           title="Exec needs to restart."
           description="The window ran into a problem. Restart Exec to continue."

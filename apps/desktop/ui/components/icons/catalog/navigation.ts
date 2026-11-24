@@ -2,7 +2,6 @@ import type { IconType } from '@astryxdesign/core/Icon';
 import {
   ArrowLeft,
   ArrowRight,
-  BadgeAlert,
   Bell,
   ChartNoAxesCombined,
   ChevronDown,
@@ -66,8 +65,6 @@ export const OpenRefGlyph: IconType = ExternalLink;
 /** Moves a tab into its own window: a window floating over a window, unlike the external link of OpenRefGlyph. */
 export const DetachGlyph: IconType = PictureInPicture2;
 export const PriorityUrgentGlyph: IconType = CircleAlert;
-/** Badge with an exclamation mark, for error notices. */
-export const ErrorGlyph: IconType = BadgeAlert;
 export const SearchRowGlyph: IconType = Search;
 export const WorkspacesRowGlyph: IconType = Clock;
 export const HelpGlyph: IconType = CircleHelp;
