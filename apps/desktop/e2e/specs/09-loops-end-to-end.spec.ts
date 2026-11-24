@@ -96,8 +96,7 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     }
     const next = page.getByRole('button', { name: 'Next Run', exact: true });
     await expect(next).toBeEnabled();
-    await next.focus();
-    await page.keyboard.press('Space');
+    await next.press('Space');
     await expect(page.getByRole('heading', { name: 'Run 2', exact: true })).toBeVisible();
   });
 
