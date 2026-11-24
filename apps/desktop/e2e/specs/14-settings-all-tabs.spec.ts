@@ -2,21 +2,21 @@ import { expect, test } from '../fixtures/test.js';
 import { openRecoverySettings } from './recovery-helpers.js';
 
 test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Skills, Memory, Browser, Permissions & Privacy', () => {
-  test('cancels and confirms Archive deletion using the selected task identity', async ({ page, tauriHost }) => {
+  test('cancels and confirms Archive deletion using the selected bot identity', async ({ page, tauriHost }) => {
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page, 'Archive');
     await settings.getByRole('radio', { name: 'Bots', exact: true }).click();
     await expect(settings.getByText('Old migration draft', { exact: true })).toBeVisible();
     await expect(settings.getByText('Archived Prototype', { exact: true })).toHaveCount(0);
     await settings.getByRole('button', { name: 'Delete Old migration draft', exact: true }).click();
-    const confirmation = page.getByRole('alertdialog', { name: 'Delete archived task?', exact: true });
+    const confirmation = page.getByRole('alertdialog', { name: 'Delete archived bot?', exact: true });
     await expect(confirmation).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirmation).toBeHidden();
     await expect(settings).toBeVisible();
     expect(tauriHost.getInvocations('start_delete_archived_task')).toHaveLength(0);
     await settings.getByRole('button', { name: 'Delete Old migration draft', exact: true }).click();
-    await confirmation.getByRole('button', { name: 'Delete task', exact: true }).click();
+    await confirmation.getByRole('button', { name: 'Delete bot', exact: true }).click();
     await expect(confirmation).toBeHidden();
     await expect(settings.getByText('Old migration draft', { exact: true })).toHaveCount(0);
     expect(tauriHost.getInvocations('start_delete_archived_task')[0]?.args).toEqual({ conversation_id: 'task-conv-archived' });

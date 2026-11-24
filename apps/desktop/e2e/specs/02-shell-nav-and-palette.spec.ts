@@ -52,9 +52,11 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     // A narrow rail stays visible instead of the sidebar disappearing.
     await expect.poll(railWidth).toBe(52);
     await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
-    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'Earlier tasks', 'New bot', 'Settings']) {
+    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'New bot', 'Settings']) {
       await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
     }
+    // Earlier tasks only appears while legacy task rows exist; every seeded row is a bot now.
+    await expect(rail.getByRole('button', { name: 'Earlier tasks', exact: true })).toHaveCount(0);
 
     await home.hover();
     await expect(page.getByRole('tooltip').filter({ hasText: 'Home' })).toBeVisible();

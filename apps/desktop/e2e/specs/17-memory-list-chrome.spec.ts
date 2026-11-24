@@ -57,10 +57,19 @@ test('trajectory event inspector uses sentence-case labels and light-theme surfa
     return {
       textTransform: getComputedStyle(element).textTransform,
       preBackground: pre ? getComputedStyle(pre).backgroundColor : null,
-      expectedSidebar: getComputedStyle(document.documentElement).getPropertyValue('--sidebar').trim(),
+      expectedSidebar: (() => {
+        // Resolve the token itself, so the check follows the theme instead of one hard-coded color.
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--sidebar)';
+        document.body.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      })(),
     };
   });
   expect(inspectorChrome.textTransform).toBe('none');
-  // Light theme --sidebar is #f4f2ec -> rgb(244, 242, 236), never a dark-only black/40 wash.
-  expect(inspectorChrome.preBackground).toBe('rgb(244, 242, 236)');
+  // The inspector sits on the light theme's --sidebar token, never a dark-only black/40 wash.
+  expect(inspectorChrome.expectedSidebar).toMatch(/^rgb\(2[0-9]{2}, 2[0-9]{2}, 2[0-9]{2}\)$/);
+  expect(inspectorChrome.preBackground).toBe(inspectorChrome.expectedSidebar);
 });

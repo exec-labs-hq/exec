@@ -2,18 +2,21 @@ import { expect, test } from '../fixtures/test.js';
 import { openRecoveryChat } from './recovery-helpers.js';
 
 test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Settings', () => {
-  test('renders Home NotificationInbox, opens full Notifications page via bell, filters by source, and marks read', async ({
+  test('Home shows bots, the bell opens the Notifications page, filters by source, and marks read', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
 
-    await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
-    await expect(page.getByText('Something needs a look').first()).toBeVisible();
+    // Home is for bots; the inbox lives behind the bell.
+    await expect(page.getByRole('region', { name: 'Your bots', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Notifications' })).toHaveCount(0);
 
     const bellBtn = page.getByRole('button', { name: /^Notifications/i });
     await expect(bellBtn).toBeVisible();
     await bellBtn.click();
+    await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
+    await expect(page.getByText('Something needs a look').first()).toBeVisible();
 
     await expect.poll(() => tauriHost.getInvocations('exec_mark_notifications_read').length).toBeGreaterThan(0);
     await expect(page.getByRole('button', { name: 'Mark all as read' })).toBeVisible();
@@ -84,6 +87,11 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
     await composer.focus();
     // The composer button and the title bar button are the same action; the composer's comes last.
     await page.getByRole('button', { name: 'Start voice' }).last().click();
+    // While the Console is focused the call lives in its sidebar, not in the corner.
+    await expect(page.locator('#sidebar-voice-dock')).toContainText('Listening');
+    // The corner pill takes over as soon as another app is active.
+    await tauriHost.emit('dock:changed', { docked: false });
+    await expect(page.locator('#sidebar-voice-dock')).not.toContainText('Listening');
     const voice = companion.getByRole('group', { name: /^Voice call\./ });
     await expect(voice).toBeVisible();
     expect(await voice.boundingBox()).toMatchObject({ x: 8, y: 8, width: 234, height: 104 });
