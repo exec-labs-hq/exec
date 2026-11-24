@@ -202,6 +202,8 @@ test.describe('MCP connections: Tools for Exec', () => {
     expect(await tauriHost.invoke('console', 'user_mcp_server_list')).toEqual({ revision: 0, servers: [] });
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
     await expect(settings.getByText('Enabled · Copilot · Managed agent', { exact: true })).toBeVisible();
+    // The first failure's toast leaves once the retry succeeds; wait so the next one is the only match.
+    await expect(toasts(page).getByRole('alert')).toHaveCount(0);
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[1]?.args).toEqual({
       expected_revision: 0, name: 'copilot-tools', harness_id: 'copilot', enabled: true,
       type: 'stdio', command: 'test-mcp-server', args: [],

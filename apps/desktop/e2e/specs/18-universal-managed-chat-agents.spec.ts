@@ -126,7 +126,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
   });
 
   for (const [id, name, supportsPrompt] of [['codex', 'Codex', true], ['opencode', 'OpenCode', false]] as const) {
-    test(`launches ${name} Terminal from the composer without writing keystrokes`, async ({ page, tauriHost }) => {
+    test(`launches ${name} Terminal from the composer and delivers the prompt ${supportsPrompt ? 'as a launch argument' : 'as keystrokes once ready'}`, async ({ page, tauriHost }) => {
       configureUniversalCatalog(tauriHost);
       await openSeededChat(page);
       await page.getByRole('button', { name: /^Selected agent:/ }).click();
@@ -142,8 +142,10 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
       ]);
       await expect(page.locator('.xterm')).toContainText('Codex Terminal Agent Ready');
       await page.getByRole('tab', { name: 'Playwright Integration, chat', exact: true }).click();
-      await expect(composer).toHaveValue(supportsPrompt ? '' : prompt);
-      expect(tauriHost.getInvocations('pty_write')).toHaveLength(0);
+      // Without a launch prompt the text is typed in once the terminal is ready; a launch argument never types.
+      if (!supportsPrompt) await expect.poll(() => tauriHost.getInvocations('pty_write').map(({ args }) => args.data)).toContain(prompt);
+      else expect(tauriHost.getInvocations('pty_write')).toHaveLength(0);
+      await expect(composer).toHaveValue('');
       expect(tauriHost.getInvocations('harness_session_send')).toHaveLength(0);
     });
   }
