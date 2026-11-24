@@ -43,7 +43,6 @@ export {
   canLaunchTerminalPrompt,
   findTerminalAgentTab,
   isManagedTerminalId,
-  TerminalPromptNotSent,
   launchPromptDeliverable,
   terminalPromptKeystrokes,
   terminalPromptSlotId,

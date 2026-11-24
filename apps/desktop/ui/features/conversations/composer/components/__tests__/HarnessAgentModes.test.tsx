@@ -111,3 +111,33 @@ test.each(['Escape', 'selection'])('the composer restores trigger focus after %s
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(document.activeElement).toBe(trigger);
 });
+
+function Controlled(): React.JSX.Element {
+  const [picker, setPicker] = useState<'harness' | 'model' | null>(null);
+  return (
+    <HarnessModelPicker inventory={[]} harnessId={null} modelId={null} models={[]} modelsLoading={false}
+      terminalAgents={terminal} terminalAgent={terminal[0]!} onTerminalAgentChange={() => {}}
+      picker={picker} onPickerChange={setPicker} onHarnessChange={() => {}} onModelChange={() => {}} onOpenAgentSettings={() => {}} />
+  );
+}
+const trigger = (): HTMLButtonElement => host.querySelector('button[aria-haspopup="listbox"]')!;
+
+test('picking an agent with the pointer does not move focus back onto the trigger', async () => {
+  await act(async () => root.render(<Controlled />));
+  await act(async () => trigger().click());
+  const option = host.querySelector('[role="option"]') as HTMLElement;
+  await act(async () => {
+    option.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    option.click();
+  });
+  expect(document.activeElement).not.toBe(trigger());
+});
+
+test('closing the picker with Escape returns focus to the trigger', async () => {
+  await act(async () => root.render(<Controlled />));
+  await act(async () => trigger().click());
+  await act(async () => {
+    host.querySelector('[role="option"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(document.activeElement).toBe(trigger());
+});

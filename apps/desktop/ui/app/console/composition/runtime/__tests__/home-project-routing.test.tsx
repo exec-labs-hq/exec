@@ -236,11 +236,12 @@ test('project Home refuses to send until Swarm is saved, and a changed switch re
   expect(ports.send.mock.calls[0]?.[6]).toEqual(ports.create.mock.calls[0]?.[4]);
 });
 
-test('Home opens a managed terminal without marking the retained draft as submitted', async () => {
+test('Home types the prompt into a managed terminal that has no launch form', async () => {
   const { flow, input } = await setup();
   const agent = { id: 'terminal:managed:opencode', name: 'OpenCode', icon: 'opencode' };
-  await act(async () => { await expect(flow.startTerminalAgentFlow('repo', agent, 'Keep this draft')).resolves.toBe(false); });
+  await act(async () => { await expect(flow.startTerminalAgentFlow('repo', agent, 'Keep this draft')).resolves.toBe(true); });
   expect(input.terminal.openFreshTerminalAgentTab).toHaveBeenCalledExactlyOnceWith(thread, agent);
-  expect(ports.terminalSend).not.toHaveBeenCalled();
-  expect(input.feedback.setError).toHaveBeenCalledWith(expect.stringContaining('not sent'));
+  expect(ports.terminalSend).toHaveBeenCalledOnce();
+  expect(ports.terminalSend.mock.calls[0]?.slice(2)).toEqual(['OpenCode', 'Keep this draft']);
+  expect(input.feedback.setError).not.toHaveBeenCalledWith(expect.stringContaining('not sent'));
 });

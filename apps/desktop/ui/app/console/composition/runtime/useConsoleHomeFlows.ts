@@ -11,7 +11,6 @@ import {
   confirmTerminalLaunch,
   isManagedTerminalId,
   sendTerminalPrompt,
-  TerminalPromptNotSent,
   type TerminalPromptAgent,
   type useTerminalTabCommands,
 } from '../../../../features/terminal/public.js';
@@ -187,10 +186,6 @@ export function useConsoleHomeFlows({
         if (managed) await confirmTerminalLaunch(request.terminal.threadId, request.terminal.slotId, agent.name);
       } else {
         request.terminal ??= terminal.openFreshTerminalAgentTab(thread, agent);
-        if (managed) {
-          if (atDestination()) feedback.setError(new TerminalPromptNotSent(agent.name).message);
-          return false;
-        }
         await sendTerminalPrompt(request.terminal.threadId, request.terminal.slotId, agent.name, outcome);
         if (!atDestination()) return false;
       }

@@ -13,7 +13,7 @@ import {
   type PromptPastedTextAttachment,
 } from '../attachments/public.js';
 import type { PromptTerminalTabOption } from '../model/prompt-destination.js';
-import { TerminalPromptNotSent, type TerminalPromptAgent } from '../../../terminal/public.js';
+import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
 import type { DocumentPromptTarget } from '../model/document-target.js';
 import type { ComposerSwarmChoice, ComposerWorkspaceDraft } from '../model/composer-ports.js';
@@ -203,7 +203,7 @@ export function useComposerSubmission({
         ? reason.code
         : null;
       const who = agentLabel ?? 'this coding agent';
-      const message = reason instanceof TerminalPromptNotSent ? reason.message : code === 'subscription_required'
+      const message = code === 'subscription_required'
         ? `Your ${who} plan doesn't include access right now. Check your ${who} subscription and try again.`
         : code === 'needs_sign_in'
           ? `Sign in to ${who}, then try again.`

@@ -69,13 +69,6 @@ export function canLaunchTerminalPrompt(agent: TerminalPromptAgent, text: string
     && new TextEncoder().encode(trimmed).length <= MAX_LAUNCH_PROMPT_LENGTH;
 }
 
-export class TerminalPromptNotSent extends Error {
-  constructor(agentName: string) {
-    super(`Your message was not sent. You can send it from the ${agentName} terminal.`);
-    this.name = 'TerminalPromptNotSent';
-  }
-}
-
 /**
  * The key that submits what was typed.
  *

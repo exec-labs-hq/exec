@@ -1,5 +1,4 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { TerminalPromptNotSent } from '../../../terminal/public.js';
 import { withTerminalBrief } from '../../model/brief.js';
 import { admitVoiceRequest, inOrder, runAdmittedTurn, type AdmissionContext, type VoiceAdmission } from '../voice-admission.js';
 
@@ -34,19 +33,18 @@ test('a terminal selection uses the project terminal port without creating a man
   expect(deliver).toHaveBeenCalledWith(agent, withTerminalBrief('read the README'), 'thread-r');
 });
 
-test('a managed terminal without argv support opens without a prompt and reports that nothing was sent', async () => {
+test('a managed terminal without argv support is given the full request to type', async () => {
   const openCode = { id: 'terminal:managed:opencode', name: 'OpenCode', icon: 'opencode', acceptsLaunchPrompt: false };
   const ports = context();
   ports.terminal.choice = { ...choice, harnessId: openCode.id };
   ports.terminal.agents = () => [openCode];
-  const openTerminal = vi.fn(async () => { throw new TerminalPromptNotSent(openCode.name); });
-  ports.terminal.deliver = openTerminal;
-  const report = vi.fn();
+  const deliverTyped = vi.fn(async () => {});
+  ports.terminal.deliver = deliverTyped;
 
-  await runAdmittedTurn({ admit: () => admitVoiceRequest(ports, 'Read the README', id => id), report });
+  const admission = await admitVoiceRequest(ports, 'Read the README', id => id);
+  await admission.submit();
 
-  expect(openTerminal.mock.calls).toEqual([[openCode, '', 'thread-r']]);
-  expect(report.mock.calls).toEqual([['failed', 'Your message was not sent. You can send it from the OpenCode terminal.']]);
+  expect(deliverTyped.mock.calls).toEqual([[openCode, withTerminalBrief('Read the README'), 'thread-r']]);
   expect(ensure).not.toHaveBeenCalled();
 });
 

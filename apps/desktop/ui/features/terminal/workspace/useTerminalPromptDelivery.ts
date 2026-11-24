@@ -7,7 +7,6 @@ import {
   canLaunchTerminalPrompt,
   findTerminalAgentTab,
   isManagedTerminalId,
-  TerminalPromptNotSent,
   type TerminalPromptAgent,
 } from '../model/prompt.js';
 
@@ -37,7 +36,6 @@ interface UseTerminalPromptDeliveryOptions {
     prompt?: string,
     activate?: boolean,
   ) => { threadId: string; slotId: string };
-  revealThread?: (threadId: string) => void;
   sendTerminalPrompt: (
     threadId: string,
     slotId: string,
@@ -56,7 +54,6 @@ export function useTerminalPromptDelivery({
   openTerminalAgentTab,
   openFreshTerminalAgentTab,
   stageFreshTerminalAgentTab,
-  revealThread,
   sendTerminalPrompt,
   workspaceTabs,
 }: UseTerminalPromptDeliveryOptions): {
@@ -71,14 +68,12 @@ export function useTerminalPromptDelivery({
   ): Promise<void> => {
     if (!activeThread) throw new Error('Open a Project before sending this to a terminal.');
     const running = findTerminalAgentTab(workspaceTabs.tabs, activeThread.id, agent.id);
-    const managed = isManagedTerminalId(agent.id);
     if (!running && canLaunchTerminalPrompt(agent, text)) {
       const target = openTerminalAgentTab(activeThread, agent, text);
-      if (managed) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
+      if (isManagedTerminalId(agent.id)) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
       return;
     }
     const target = openTerminalAgentTab(activeThread, agent);
-    if (managed) throw new TerminalPromptNotSent(agent.name);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text);
   }, [activeThread, openTerminalAgentTab, sendTerminalPrompt, workspaceTabs.tabs]);
 
@@ -100,30 +95,17 @@ export function useTerminalPromptDelivery({
       if (options?.confirmLaunch) await confirmTerminalLaunch(target.threadId, target.slotId, agent.name);
       return;
     }
-    if (isManagedTerminalId(agent.id)) {
-      if (options?.background && stageFreshTerminalAgentTab && revealThread) {
-        stageFreshTerminalAgentTab(thread, agent, undefined, true);
-        revealThread(thread.id);
-      } else {
-        openFresh(thread, agent);
-      }
-      throw new TerminalPromptNotSent(agent.name);
-    }
     const target = openFresh(thread, agent);
     await sendTerminalPrompt(target.threadId, target.slotId, agent.name, text, submit);
-  }, [activeThread, openFreshTerminalAgentTab, stageFreshTerminalAgentTab, revealThread, sendTerminalPrompt, threads]);
+  }, [activeThread, openFreshTerminalAgentTab, stageFreshTerminalAgentTab, sendTerminalPrompt, threads]);
 
   const submitTerminalTabPrompt = useCallback(async (
     terminal: TerminalPromptTarget,
     text: string,
   ): Promise<void> => {
-    const tab = workspaceTabs.tabs.find((tab) => tab.kind === 'terminal'
-      && tab.threadId === terminal.threadId && tab.slotId === terminal.slotId);
-    if (tab?.kind === 'terminal') {
-      if (tab.pausedByArchive) throw new Error('Resume this conversation from Agent sessions before sending a message.');
-      if (tab.launch.kind === 'agent' && isManagedTerminalId(tab.launch.agentId)) {
-        throw new TerminalPromptNotSent(terminal.agentName);
-      }
+    if (workspaceTabs.tabs.some((tab) => tab.kind === 'terminal' && tab.pausedByArchive
+      && tab.threadId === terminal.threadId && tab.slotId === terminal.slotId)) {
+      throw new Error('Resume this conversation from Agent sessions before sending a message.');
     }
     await sendTerminalPrompt(terminal.threadId, terminal.slotId, terminal.agentName, text);
   }, [sendTerminalPrompt, workspaceTabs.tabs]);

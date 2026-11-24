@@ -1,4 +1,4 @@
-import { canLaunchTerminalPrompt, isManagedTerminalId, TerminalPromptNotSent, type TerminalPromptAgent } from '../../terminal/public.js';
+import type { TerminalPromptAgent } from '../../terminal/public.js';
 import { withTerminalBrief } from '../model/brief.js';
 import { noWorktreeSentence, type AgentChoice, type VoiceDestination } from '../model/destination.js';
 import { VoiceRefusal, type VoiceAdmission } from './voice-admission-contract.js';
@@ -20,20 +20,11 @@ export function admitTerminalVoiceRequest(ports: TerminalVoicePorts, destination
   if (!threadId) throw new VoiceRefusal(noWorktreeSentence(destination.repositoryName));
   return {
     kind: 'terminal', sessionId: null,
-    message: isManagedTerminalId(selected.id)
-      ? `Opened ${selected.name}. Check its terminal. I can’t confirm your message was received.`
-      : `Opened ${selected.name} with your request. Follow its terminal for progress.`,
+    message: `Opened ${selected.name} with your request. Follow its terminal for progress.`,
     submit: async () => {
       const agent = ports.agents().find(candidate => candidate.id === selected.id);
       if (!agent) throw new VoiceRefusal(`${selected.name} isn't ready. Choose another agent on the call.`);
-      const prompt = isManagedTerminalId(agent.id) && !canLaunchTerminalPrompt(agent, text)
-        ? '' : withTerminalBrief(text, note);
-      try {
-        await ports.deliver(agent, prompt, threadId);
-      } catch (reason) {
-        if (reason instanceof TerminalPromptNotSent) throw new VoiceRefusal(reason.message);
-        throw reason;
-      }
+      await ports.deliver(agent, withTerminalBrief(text, note), threadId);
     },
   };
 }

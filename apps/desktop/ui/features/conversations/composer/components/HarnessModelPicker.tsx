@@ -38,9 +38,12 @@ export function HarnessModelPicker({
   disabled = false,
 }: HarnessModelPickerProps): React.JSX.Element {
   const agentTrigger = useRef<HTMLButtonElement>(null);
+  // Focus returns to the trigger only when the picker was driven from the keyboard. Refocusing after a
+  // pointer pick made the browser draw its default focus ring around the trigger.
+  const pointerDriven = useRef(false);
   const dismissAgentPicker = (): void => {
     onPickerChange(null);
-    agentTrigger.current?.focus();
+    if (!pointerDriven.current) agentTrigger.current?.focus();
   };
   const [modelSubview, setModelSubview] = useState<'effort' | 'models'>('effort');
   const harness = terminalAgent ? null : inventory.find((item) => item.harnessId === harnessId) ?? null;
@@ -74,7 +77,7 @@ export function HarnessModelPicker({
 
   return (
     <div className={`flex items-center ${compact ? 'gap-0.5' : 'gap-1'} min-w-0 shrink-0`}>
-      <div className="relative min-w-0" onKeyDown={(event) => {
+      <div className="relative min-w-0" onPointerDownCapture={() => { pointerDriven.current = true; }} onKeyDownCapture={() => { pointerDriven.current = false; }} onKeyDown={(event) => {
         if (picker !== 'harness' || event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
@@ -93,14 +96,14 @@ export function HarnessModelPicker({
               }
               onPickerChange(picker === 'harness' ? null : 'harness');
             }}
-            className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-wait disabled:opacity-50"
+            className="flex h-6 min-w-0 max-w-[144px] shrink items-center gap-1 rounded-sm px-1.5 type-caption text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-ring/70 disabled:cursor-wait disabled:opacity-50"
             aria-haspopup="listbox"
             aria-expanded={picker === 'harness'}
             aria-label={selectedAgentLabel ? `Selected agent: ${selectedAgentLabel}${terminalAgent ? ' (terminal)' : ''}` : 'Choose coding agent'}
             title={compact ? undefined : selectedAgentLabel ?? 'Choose coding agent'}
           >
             {terminalAgent
-              ? <><Icon icon={SquareTerminal} size="xsm" color="secondary" /><HarnessIcon harnessId={terminalAgent.icon} label="" />{!compact && <span className="truncate">{terminalAgent.name}</span>}</>
+              ? <><SquareTerminal aria-hidden="true" className="size-3.5 shrink-0 text-icon-muted" /><HarnessIcon harnessId={terminalAgent.icon} label="" />{!compact && <span className="truncate">{terminalAgent.name}</span>}</>
               : harness
                 ? <><HarnessIcon harnessId={harness.harnessId} label="" />{!compact && <span className="truncate">{harness.displayName}</span>}</>
                 : inventoryLoading

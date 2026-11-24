@@ -60,7 +60,7 @@ function Probe() {
   delivery = useTerminalPromptDelivery({ activeThread: workspace.activeThreadId === other.id ? other : null,
     threads: [target, other], navigate: vi.fn(), openTerminalAgentTab: terminal.openTerminalAgentTab,
     openFreshTerminalAgentTab: terminal.openFreshTerminalAgentTab, stageFreshTerminalAgentTab: terminal.stageFreshTerminalAgentTab,
-    revealThread: workspace.openThreadWorkspace, sendTerminalPrompt: send, workspaceTabs: workspace.workspaceTabs });
+    sendTerminalPrompt: send, workspaceTabs: workspace.workspaceTabs });
   return null;
 }
 
@@ -187,30 +187,3 @@ test('typed fallback starts the background agent before sending and submitting i
   expect(failed).toBeUndefined();
   expect(route).toBe('home'); expect(acknowledged).toBe(true);
 });
-
-test.each(['Ready> ', 'Choose a color scheme\nDark\nLight'])(
-  'a manual Voice handoff reveals the right worktree and sends nothing after delayed output %s', async screen => {
-    await act(async () => workspace.openThreadWorkspace(other.id));
-    const twin = { id: 'terminal:managed:opencode', name: 'OpenCode', icon: 'opencode' };
-    let failure: unknown;
-    await act(async () => {
-      await delivery.prefillTerminalAgentPrompt(twin, 'Read the README', target.id, true, { confirmLaunch: true, background: true })
-        .catch(error => { failure = error; });
-    });
-    expect(failure).toMatchObject({ message: expect.stringContaining('not sent') });
-    expect(workspace.activeThreadId).toBe(target.id);
-    expect(workspace.workspaceTabs.tabs[0]?.id).toBe(workspace.workspaceTabs.activeId);
-    expect(starts).toHaveLength(1);
-    expect(starts[0]).toMatchObject({ threadId: target.id, launch: { kind: 'agent', agentId: twin.id } });
-    expect(starts[0]?.launch).not.toHaveProperty('prompt', expect.any(String));
-    await act(async () => {
-      accept();
-      await vi.advanceTimersByTimeAsync(1_000);
-      native.screen = screen;
-      starts[0]!.onData(new TextEncoder().encode(screen));
-      await vi.advanceTimersByTimeAsync(3_000);
-    });
-    expect(send).not.toHaveBeenCalled();
-    expect(native.ptyWrite).not.toHaveBeenCalled();
-  },
-);
