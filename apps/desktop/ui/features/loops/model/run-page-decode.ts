@@ -39,6 +39,7 @@ export function decodeLoopRunSnapshot(value: unknown): LoopRunSnapshot {
     },
     run: {
       id: id(run.id), number: number(run.number), pursuitId: id(run.pursuitId), phase: phase as LoopRunSnapshot['run']['phase'],
+      verdict: optionalString(run.verdict),
       outcome: optionalString(run.outcome), startedAtMs: optionalNumber(run.startedAtMs), endedAtMs: optionalNumber(run.endedAtMs), resumedBy: optionalString(run.resumedBy),
     },
     pause: pause ? {
@@ -54,6 +55,7 @@ export function decodeLoopRunSnapshot(value: unknown): LoopRunSnapshot {
       conversationId: optionalString(workspace.conversationId),
     } : null,
     resume: { allowed: bool(resume.allowed), refusal: optionalString(resume.refusal), messageRequired: bool(resume.messageRequired) },
+    summary: optionalString(page.summary),
     report: optionalString(page.report),
   };
 }

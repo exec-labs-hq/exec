@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
+import { cardClass, cardHeaderClass } from './SourceControlControls.js';
 
 /** Workspace-style disclosure keeps editors mounted while their section is folded. */
 export function PanelDisclosure({
@@ -12,7 +13,6 @@ export function PanelDisclosure({
   onToggle,
   description,
   nested = false,
-  divided = true,
 }: {
   title: string;
   icon?: IconType;
@@ -22,7 +22,6 @@ export function PanelDisclosure({
   onToggle?: () => void;
   description?: string;
   nested?: boolean;
-  divided?: boolean;
 }): React.JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isOpen = open ?? uncontrolledOpen;
@@ -31,10 +30,8 @@ export function PanelDisclosure({
     <section
       className={
         nested
-          ? '-mx-2.5 border-t border-border'
-          : divided
-            ? 'border-t border-border'
-            : ''
+          ? 'overflow-hidden rounded-compact-control border border-border bg-background/40'
+          : cardClass
       }
     >
       <button
@@ -45,7 +42,7 @@ export function PanelDisclosure({
           if (onToggle) onToggle();
           else setUncontrolledOpen((value) => !value);
         }}
-        className="flex h-7 w-full cursor-pointer items-center gap-1.5 px-2.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cardHeaderClass}
       >
         <span className="flex size-3.5 shrink-0 items-center justify-center">
           <Icon icon={isOpen ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />
@@ -58,7 +55,7 @@ export function PanelDisclosure({
           </span>
         )}
       </button>
-      <div id={id} hidden={!isOpen} className="px-2.5 pb-2.5 pt-1">
+      <div id={id} hidden={!isOpen} className="border-t border-border px-2.5 py-2">
         {children}
       </div>
     </section>

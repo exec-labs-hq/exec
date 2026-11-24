@@ -103,7 +103,7 @@ export function AgentSessionsToolbar({
             onClick={() => onScopeChange('current')}
             className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
               scope === 'current'
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'bg-background text-foreground shadow-inset-hairline'
                 : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >
@@ -116,7 +116,7 @@ export function AgentSessionsToolbar({
             onClick={() => onScopeChange('all')}
             className={`flex-1 rounded-sm py-1 px-2 text-[11px] font-medium outline-none transition-all duration-(--duration-fast) ${
               scope === 'all'
-                ? 'bg-background text-foreground shadow-sm'
+                ? 'bg-background text-foreground shadow-inset-hairline'
                 : 'text-muted-foreground interactive-surface hover:text-foreground'
             }`}
           >

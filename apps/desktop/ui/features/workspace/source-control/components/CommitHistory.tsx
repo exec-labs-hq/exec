@@ -69,7 +69,6 @@ export function CommitHistory({
   return (
     <DetailsSection
       title="Commits"
-      divided={false}
       defaultOpen
       open={open}
       onToggle={onToggle}
@@ -127,7 +126,7 @@ export function CommitHistory({
       )}
 
       {commits.length > 0 && (
-        <ol className="-mx-1 flex flex-col">
+        <ol className="flex flex-col">
           {commits.map((commit, index) => {
             const isSelected = selected === commit.oid;
             const isHead = index === 0 && !allRefs;

@@ -11,6 +11,10 @@ function fixture(): PlaywrightTauriHost {
 }
 const get = (host: PlaywrightTauriHost, runId = 'run-1', loopId = 'loop-1') =>
   host.invoke('console', 'loop_run_get', { loop_id: loopId, run_id: runId }) as Promise<LoopRunSnapshot>;
+const history = async (host: PlaywrightTauriHost) => {
+  const result = await host.invoke('console', 'loop_run_list', { loop_id: 'loop-1' }) as { items: unknown[] };
+  return result.items;
+};
 const resume = (host: PlaywrightTauriHost, request = 'resume-1', extra = {}) => host.invoke('console', 'loop_run_start', {
   loop_id: 'loop-1', resume_pursuit_id: 'pursuit-1', request_id: request, message: 'Keep compatibility columns.', ...extra,
 }) as Promise<LoopResumeReceipt>;
@@ -18,6 +22,8 @@ const resume = (host: PlaywrightTauriHost, request = 'resume-1', extra = {}) => 
 test('resume creates a new pursuit and bound conversation while preserving the source result', async () => {
   const host = fixture();
   const before = await get(host);
+  expect(await history(host)).toMatchObject([{ id: before.run.id, waitingOnPerson: true }]);
+  expect(before.run).toMatchObject({ verdict: 'blocked' });
   const receipt = await resume(host);
   expect(receipt.admitted).toBe(true);
   expect(receipt.runId).not.toBe(before.run.id);
@@ -27,6 +33,10 @@ test('resume creates a new pursuit and bound conversation while preserving the s
   expect(source.report).toBe(before.report);
   expect(source.workspace).toEqual(before.workspace);
   expect(source.run.phase).toBe('settled');
+  expect(await history(host)).toMatchObject([
+    { id: receipt.runId, waitingOnPerson: false },
+    { id: before.run.id, waitingOnPerson: false },
+  ]);
   await expect.poll(async () => (await get(host, receipt.runId!)).run.phase).toBe('running');
   const next = await get(host, receipt.runId!);
   expect(next.run.pursuitId).toBe(next.run.id);

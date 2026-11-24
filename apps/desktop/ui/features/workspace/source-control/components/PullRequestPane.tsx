@@ -12,7 +12,7 @@ import { PullRequestLifecycle } from './PullRequestLifecycle.js';
 import { PullRequestMetadata } from './PullRequestMetadata.js';
 import { PullRequestPicker } from './PullRequestPicker.js';
 import { ProviderLink, PullRequestProvider } from './PullRequestProvider.js';
-import { CompactIconAction, Section } from './SourceControlControls.js';
+import { cardClass, CompactIconAction, Section } from './SourceControlControls.js';
 
 export type PrAccordionSection =
   | 'checks'
@@ -125,7 +125,7 @@ function PullRequestResource({
     return (
       <div className="px-2.5 pt-2">
         <section
-          className="rounded-compact-control border border-border bg-card p-2.5 shadow-inset-hairline"
+          className={`${cardClass} p-2.5`}
           role="status"
         >
           <div className="flex items-center justify-between gap-2">
@@ -139,7 +139,7 @@ function PullRequestResource({
   }
   return (
     <PullRequestProvider snapshot={state.snapshot}>
-      <div className="flex h-8 items-center justify-between gap-1 border-b border-border px-2">
+      <div className="flex h-8 items-center justify-between gap-1 px-2">
         <PullRequestPicker
           rootPath={rootPath}
           repositoryKey={hosting.repositoryKey}
@@ -162,31 +162,30 @@ function PullRequestResource({
         </p>
       )}
       {state.snapshot && !pr && (
-        <Section
-          divided={false}
-          title={number ? `Pull request #${number} was not found` : 'No pull request for this branch'}
-        >
-          {number ? (
-            <p className="text-xs leading-snug text-muted-foreground">
-              Check the pull request number, or choose Current branch to return to this branch.
-            </p>
-          ) : (
-            <PullRequestCreate
-              key={hosting.repositoryKey ?? 'unverified'}
-              base={state.snapshot.defaultBranch ?? base}
-              busy={busy}
-              run={state.run}
-              headOid={headOid}
-              published={published}
-            />
-          )}
-        </Section>
+        <div className="px-2.5 pt-1">
+          <Section
+            title={number ? `Pull request #${number} was not found` : 'No pull request for this branch'}
+          >
+            {number ? (
+              <p className="text-xs leading-snug text-muted-foreground">
+                Check the pull request number, or choose Current branch to return to this branch.
+              </p>
+            ) : (
+              <PullRequestCreate
+                key={hosting.repositoryKey ?? 'unverified'}
+                base={state.snapshot.defaultBranch ?? base}
+                busy={busy}
+                run={state.run}
+                headOid={headOid}
+                published={published}
+              />
+            )}
+          </Section>
+        </div>
       )}
       {pr && (
-        <div key={`${hosting.provider}:${hosting.webBase}:${pr.number}`} className="border-b border-border">
-          <div className="px-2.5 py-2">
-            <PullRequestMetadata pr={pr} />
-          </div>
+        <div key={`${hosting.provider}:${hosting.webBase}:${pr.number}`} className="flex flex-col gap-2 px-2.5 pb-2">
+          <PullRequestMetadata pr={pr} />
 
           {(capabilities.checks || capabilities.files) && (
             <PullRequestFiles
@@ -233,7 +232,7 @@ function PullRequestResource({
             />
           )}
           {!capabilities.comments && !capabilities.threads && !capabilities.reviews && (
-            <p className="border-t border-border px-2.5 py-2.5 text-xs leading-snug text-muted-foreground">
+            <p className={`${cardClass} px-2.5 py-2 text-xs leading-snug text-muted-foreground`}>
               Continue the review on {hosting.label}.{' '}
               <ProviderLink url={pr.url}>Open {hosting.requestName}</ProviderLink>
             </p>

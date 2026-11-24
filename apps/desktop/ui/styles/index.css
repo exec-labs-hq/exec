@@ -893,7 +893,7 @@
   width: 13px;
   height: 13px;
   border: 1px solid var(--color-border-strong);
-  border-radius: 3px;
+  border-radius: var(--radius-compact-control-base);
   display: inline-block;
   position: relative;
   top: 2px;

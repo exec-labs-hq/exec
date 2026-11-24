@@ -2,10 +2,12 @@
 
 use rusqlite::params;
 
-use super::super::runs::{row_to_run, RunCursor, RunListPage, RUN_COLUMNS};
+use super::super::runs::{row_to_run, RunCursor, RunListItem, RunListPage, RUN_COLUMNS};
 use super::super::{db_error, Store};
 use super::loop_rows::read_loop;
+use super::resume::{is_waiting_on_person, RESUMED_BY};
 use super::LoopDetail;
+use crate::loops::failure::PauseCode;
 
 const RUN_PAGE_LIMIT: i64 = 200;
 
@@ -25,7 +27,9 @@ impl Store {
             .ok_or_else(|| "Loop is unavailable.".to_string())?;
         let mut statement = connection
             .prepare(&format!(
-                "SELECT {RUN_COLUMNS}
+                "SELECT {RUN_COLUMNS},run.pause_code,
+                        CASE WHEN run.phase='settled' AND run.pause_code IS NOT NULL
+                             THEN {RESUMED_BY} END AS resumed_by
                  FROM runs AS run
                  WHERE run.loop_id=?1 AND run.user_id=?2
                    AND (?3 IS NULL
@@ -44,7 +48,18 @@ impl Store {
                     cursor.as_ref().map(|cursor| cursor.run_id.as_str()),
                     limit + 1,
                 ],
-                |row| row_to_run(row, 0).map(|record| record.expect("selected Run exists")),
+                |row| {
+                    let run = row_to_run(row, 0)?.expect("selected Run exists");
+                    let pause_code: Option<String> = row.get("pause_code")?;
+                    let resumed_by: Option<String> = row.get("resumed_by")?;
+                    let has_pause = pause_code.as_deref().and_then(PauseCode::parse).is_some();
+                    let waiting_on_person =
+                        is_waiting_on_person(run.phase.as_str(), has_pause, resumed_by.as_deref());
+                    Ok(RunListItem {
+                        run,
+                        waiting_on_person,
+                    })
+                },
             )
             .map_err(db_error)?
             .collect::<Result<Vec<_>, _>>()
@@ -53,8 +68,8 @@ impl Store {
             items.truncate(limit as usize);
             items.last().map(|item| {
                 RunCursor {
-                    attempt_no: item.attempt_no,
-                    run_id: item.id.clone(),
+                    attempt_no: item.run.attempt_no,
+                    run_id: item.run.id.clone(),
                 }
                 .encode()
             })

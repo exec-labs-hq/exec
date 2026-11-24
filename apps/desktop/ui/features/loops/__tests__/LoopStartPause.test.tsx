@@ -7,7 +7,7 @@ const mocks=vi.hoisted(()=>({start:vi.fn(),snapshot:null as LoopRunSnapshot|null
 vi.mock('../api/run-page.js',()=>({loopRunStart:mocks.start}));
 vi.mock('../runtime/useLoopRun.js',()=>({useLoopRun:()=>({snapshot:mocks.snapshot,error:null})}));
 function snapshot(phase:'running'|'needs_human'):LoopRunSnapshot {
-  return {loop:{id:'loop-1',name:'Dependency drift',goal:'Dependencies current',schedulePaused:false,pauseSource:null,pauseReason:null},run:{id:'run-5',number:5,pursuitId:'pursuit-1',phase,outcome:null,startedAtMs:1,endedAtMs:null,resumedBy:null},pause:null,events:[],workspace:{threadId:'thread-1',branch:'loop-worktree',archived:false,conversationId:'conversation-1'},resume:{allowed:phase==='needs_human',refusal:null,messageRequired:false},report:null};
+  return {loop:{id:'loop-1',name:'Dependency drift',goal:'Dependencies current',schedulePaused:false,pauseSource:null,pauseReason:null},run:{id:'run-5',number:5,pursuitId:'pursuit-1',phase,outcome:null,verdict:null,startedAtMs:1,endedAtMs:null,resumedBy:null},pause:null,events:[],workspace:{threadId:'thread-1',branch:'loop-worktree',archived:false,conversationId:'conversation-1'},resume:{allowed:phase==='needs_human',refusal:null,messageRequired:false},summary:null,report:null};
 }
 let host:HTMLDivElement;let root:Root;let current:ReturnType<typeof useLoopRunStart>;
 const startWithRunNavigation: (loopId:string,open?:(threadId:string,conversationId:string)=>void,onOpenRun?:(loopId:string,runId:string)=>void)=>ReturnType<typeof useLoopRunStart> = useLoopRunStart;

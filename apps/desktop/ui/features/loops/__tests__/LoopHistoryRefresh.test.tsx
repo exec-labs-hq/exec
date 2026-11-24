@@ -20,6 +20,15 @@ const run = (number: number): LoopRun => ({
   version: 1, createdAtMs: 1000 * number, updatedAtMs: 2000 * number,
 });
 const newer = run(2); const older = run(1);
+const failed = {
+  ...run(3), outcome: 'failed' as const, verdict: null, waitingOnPerson: true,
+  summary: 'Agent could not reach the log service.',
+};
+const timeLimited = {
+  ...run(4), outcome: 'time_limit_exceeded' as const, verdict: null, waitingOnPerson: true,
+  summary: 'Run reached its time limit.',
+};
+const tab = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) => item.textContent?.startsWith(name))!;
 beforeEach(() => {
   vi.useFakeTimers(); Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   mocks.get.mockImplementation(async (_loop: string, cursor?: string) => ({runs: {items: cursor ? [older] : [newer], nextCursor: cursor ? null : 'older-page'}}));
@@ -50,10 +59,100 @@ test('a Loop change refresh retains loaded older history while updating the late
   expect(host.textContent).toContain('Run #1');
 });
 
-test('a history row expands its saved facts and opens the exact Run on request',async()=>{
- const onOpenRun=vi.fn();await act(async()=>root.render(<LoopRunsSection loopId="loop-1" onOpenRun={onOpenRun}/>));
- const row=host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;expect(row.getAttribute('aria-expanded')).toBe('false');
- await act(async()=>row.click());expect(row.getAttribute('aria-expanded')).toBe('true');
- expect(host.textContent).toContain('Goal for this Run');expect(host.textContent).toContain('Verify the fixture.');
- await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Open Run')!.click());expect(onOpenRun).toHaveBeenCalledWith('run-2');
+test('a history row shows how the Run ended and opens the exact Run on request', async () => {
+  const onOpenRun = vi.fn();
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={onOpenRun} />));
+  const row = host.querySelector<HTMLButtonElement>('button[aria-label^="Open Run 2"]')!;
+  expect(row.textContent).toContain('Completed fixture 2');
+  expect(row.textContent).toContain('Completed');
+  expect(row.textContent).toContain('Run #2');
+  expect(row.textContent).toContain('Manual');
+  expect(row.textContent).toContain('1s');
+  const descriptions = (row.getAttribute('aria-describedby') ?? '').split(' ')
+    .map((id) => host.ownerDocument.getElementById(id)?.textContent);
+  expect(descriptions).toEqual(expect.arrayContaining([
+    'Completed fixture 2', 'Manual', '1s', row.querySelector('time')?.textContent,
+  ]));
+  await act(async () => row.click());
+  expect(onOpenRun).toHaveBeenCalledWith('run-2');
+});
+
+test('rows are plain text when the screen cannot open a Run', async () => {
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" />));
+  expect(host.textContent).toContain('Completed fixture 2');
+  expect(host.querySelector('button[aria-label^="Open Run"]')).toBeNull();
+});
+
+test('the Needs you tab lists only Runs waiting on the person', async () => {
+  mocks.get.mockResolvedValue({ runs: { items: [timeLimited, failed, newer], nextCursor: null } });
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  expect(tab('All runs').textContent).toBe('All runs3');
+  expect(tab('Needs you').textContent).toBe('Needs you2');
+  await act(async () => tab('Needs you').click());
+  expect(tab('Needs you').getAttribute('aria-selected')).toBe('true');
+  expect(host.textContent).toContain('Agent could not reach the log service.');
+  expect(host.querySelector('button[aria-label="Open Run 4, Needs you"]')).not.toBeNull();
+  expect(host.textContent).not.toContain('Completed fixture 2');
+  await act(async () => tab('All runs').click());
+  expect(host.textContent).toContain('Completed fixture 2');
+});
+
+test('the Needs you tab says so when nothing is waiting, and points at older pages when there are some', async () => {
+  mocks.get.mockResolvedValue({ runs: { items: [newer], nextCursor: null } });
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  await act(async () => tab('Needs you').click());
+  expect(host.textContent).toContain('Nothing is waiting on you.');
+
+  mocks.get.mockResolvedValue({ runs: { items: [newer], nextCursor: 'older-page' } });
+  await act(async () => mocks.handlers.get('exec://loops-changed')?.());
+  expect(host.textContent).toContain('Load older Runs to keep looking.');
+});
+
+test('a refresh removes a resolved failure from Needs you and preserves its outcome in All runs', async () => {
+  mocks.get.mockResolvedValue({ runs: { items: [timeLimited, failed], nextCursor: null } });
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  await act(async () => tab('Needs you').click());
+  expect(host.textContent).toContain(failed.summary);
+
+  mocks.get.mockResolvedValue({ runs: { items: [timeLimited, { ...failed, waitingOnPerson: false }], nextCursor: null } });
+  await act(async () => mocks.handlers.get('exec://loops-changed')?.());
+  expect(tab('Needs you').textContent).toBe('Needs you1');
+  expect(host.textContent).not.toContain(failed.summary);
+
+  await act(async () => tab('All runs').click());
+  expect(host.querySelector('button[aria-label="Open Run 3, Failed"]')?.textContent).toContain(failed.summary);
+});
+
+test('both tab counts stay hidden until the final page is loaded', async () => {
+  mocks.get.mockImplementation(async (_loop: string, cursor?: string) => ({
+    runs: { items: cursor ? [older] : [failed], nextCursor: cursor ? null : 'older-page' },
+  }));
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  expect(tab('All runs').textContent).toBe('All runs');
+  expect(tab('Needs you').textContent).toBe('Needs you');
+
+  const load = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Load older Runs')!;
+  await act(async () => load.click());
+  expect(tab('All runs').textContent).toBe('All runs2');
+  expect(tab('Needs you').textContent).toBe('Needs you1');
+});
+
+test('the history panel accepts keyboard focus', async () => {
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  const panel = host.querySelector<HTMLElement>('[role="tabpanel"]')!;
+  expect(panel.tabIndex).toBe(0);
+  panel.focus();
+  expect(host.ownerDocument.activeElement).toBe(panel);
+});
+
+test('the history panel owns pagination', async () => {
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain('Load older Runs');
+});
+
+test('arrow keys move between the history tabs', async () => {
+  await act(async () => root.render(<LoopRunsSection loopId="loop-1" onOpenRun={vi.fn()} />));
+  const all = host.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+  await act(async () => all.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Needs you');
 });

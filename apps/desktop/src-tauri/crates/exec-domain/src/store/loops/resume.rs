@@ -11,8 +11,19 @@ use super::pursuit::{
 };
 use super::schedule::next_due_after_ms;
 use crate::loops::schedule::ScheduleState;
+use crate::runs::RunPhase;
 
 const MAX_MESSAGE_BYTES: usize = 4096;
+
+/// First later Run that resumed the pursuit of the outer `run` row.
+pub(super) const RESUMED_BY: &str = "(SELECT later.id FROM runs AS later
+    WHERE later.loop_id=run.loop_id AND later.user_id=run.user_id
+      AND later.resumes_pursuit_id=run.pursuit_id AND later.attempt_no>run.attempt_no
+    ORDER BY later.attempt_no LIMIT 1)";
+
+pub(super) fn is_waiting_on_person(phase: &str, has_pause: bool, resumed_by: Option<&str>) -> bool {
+    phase == RunPhase::Settled.as_str() && has_pause && resumed_by.is_none()
+}
 
 /// A pursuit that stopped and is waiting for the person: its newest Run settled
 /// with a pause reason and no later pursuit resumed it.

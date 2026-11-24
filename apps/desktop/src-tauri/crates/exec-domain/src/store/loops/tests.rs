@@ -73,8 +73,8 @@ fn a_run_attaches_to_its_loop_and_archiving_keeps_both() {
         .loop_detail("user-1", "loop-1", None, 10)
         .unwrap()
         .unwrap();
-    assert_eq!(detail.runs.items[0].id, "run-1");
-    assert_eq!(detail.runs.items[0].phase, RunPhase::NeedsHuman);
+    assert_eq!(detail.runs.items[0].run.id, "run-1");
+    assert_eq!(detail.runs.items[0].run.phase, RunPhase::NeedsHuman);
 
     let version = detail.loop_record.version;
     assert!(store

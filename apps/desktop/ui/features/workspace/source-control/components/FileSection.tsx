@@ -12,7 +12,7 @@ import type {
   GitWorkspaceFile,
 } from '../../../../platform/tauri/git/source-control-types.js';
 import { ChangedFileRow } from './ChangedFileRow.js';
-import { CompactIconAction } from './SourceControlControls.js';
+import { cardClass, CompactIconAction } from './SourceControlControls.js';
 
 type Run = (action: GitWorkspaceAction) => Promise<boolean>;
 
@@ -62,8 +62,8 @@ export function FileSection({
         : 'Stage all';
 
   return (
-    <section className="border-t border-border">
-      <div className="group/sec flex h-7 items-center justify-between gap-1 pl-2.5 pr-2">
+    <section className={cardClass}>
+      <div className="group/sec flex h-8 items-center justify-between gap-1 pl-2.5 pr-2 interactive-surface">
         <button
           type="button"
           aria-expanded={isOpen}
@@ -113,11 +113,11 @@ export function FileSection({
           </span>
         </div>
       </div>
-      <div hidden={!isOpen} className="px-1.5 pb-1.5">
+      <div hidden={!isOpen} className="border-t border-border">
         {filtered && files.length === 0 ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground">No matching files.</p>
+          <p className="px-2.5 py-1.5 text-xs text-muted-foreground">No matching files.</p>
         ) : (
-          <div className="flex flex-col">
+          <div className="divide-rows">
             {files.map((file) => (
               <ChangedFileRow
                 key={`${file.path}:${revision}`}

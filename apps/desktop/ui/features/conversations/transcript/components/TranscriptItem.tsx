@@ -32,12 +32,12 @@ interface TranscriptItemProps {
   /** Shown between the message and its action footer, only on the footer-bearing message. */
   beforeFooter?: React.ReactNode;
   bottomInset?: number;
-  onOpenAttachment: (
+  onOpenAttachment?: (
     item: HarnessLedgerItem,
     attachments: readonly TranscriptAttachment[],
     attachmentIndex: number,
   ) => Promise<void>;
-  onRespond: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
+  onRespond?: (nativeRequestId: string, response: Record<string, unknown>) => Promise<void>;
   onOpenOutput?: OpenOutputBlock;
   workspaceFileLinks?: WorkspaceFileLinkPort;
   onForkToManaged?: (harnessId: string, displayName: string) => void;
@@ -77,9 +77,9 @@ export function TranscriptItem({
                 name={attachment.name}
                 path={attachment.path}
                 isPastedText={attachment.isPastedText}
-                onClick={() => {
+                onClick={onOpenAttachment && (() => {
                   void onOpenAttachment(item, parsed.attachments, attachmentIndex);
-                }}
+                })}
               />
             ))}
           </div>
@@ -148,6 +148,16 @@ export function TranscriptItem({
         answer={settled.answer}
       />
     ) : null;
+  }
+  if (!onRespond) {
+    const approval = decision.kind === 'approval';
+    return (
+      <div role="status" className="min-w-0 space-y-1 rounded-card border border-border bg-card/40 px-3 py-2.5">
+        <p className="type-micro text-muted-foreground">{approval ? 'Awaiting approval' : 'Awaiting an answer'}</p>
+        <p className="type-caption break-words text-foreground">{approval ? decision.request.title : decision.request.prompt}</p>
+        {approval && <p className="type-mono whitespace-pre-wrap break-words text-muted-foreground">{decision.request.summary}</p>}
+      </div>
+    );
   }
   return decision.kind === 'approval' ? (
     <ThreadApprovalRequest

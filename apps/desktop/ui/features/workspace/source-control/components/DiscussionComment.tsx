@@ -11,13 +11,15 @@ export function DiscussionComment({ comment }: { comment: PrComment }): React.JS
         {comment.author.slice(0, 1).toUpperCase() || '?'}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
-          <span className="truncate text-xs font-medium text-foreground">{comment.author}</span>
+        <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{comment.author}</span>
           <ProviderLink
             url={comment.url}
-            className="shrink-0 type-micro text-muted-foreground no-underline transition-colors duration-(--duration-fast) hover:text-foreground hover:underline"
+            className="shrink-0 text-muted-foreground no-underline transition-colors duration-(--duration-fast) hover:text-foreground hover:underline"
+            fallbackClassName="shrink-0 text-muted-foreground"
+            errorClassName="basis-full break-words text-xs text-danger"
           >
-            <time className="tabular-nums" dateTime={comment.createdAt}>
+            <time className="tabular-nums type-micro" dateTime={comment.createdAt}>
               {comment.createdAt.slice(0, 10)}
             </time>
           </ProviderLink>

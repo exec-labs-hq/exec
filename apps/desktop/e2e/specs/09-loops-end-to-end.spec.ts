@@ -75,14 +75,29 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await expect(page.getByText(/The person says: Keep backward-compatible columns/).first()).toBeVisible();
     await page.getByRole('button', { name: /^Loops/i }).click();
     await page.getByRole('button', { name: /^Nightly Audit/i }).first().click();
-    const sourceHistory = page.getByRole('region', { name: 'Run history' }).getByRole('listitem')
-      .filter({ has: page.getByRole('button', { name: /^Run #1\b/ }) });
-    await sourceHistory.getByRole('button', { name: /^Run #1\b/ }).click();
-    await sourceHistory.getByRole('button', { name: 'Open Run', exact: true }).click();
+    await page.getByRole('region', { name: 'Run history' }).getByRole('button', { name: /^Open Run 1\b/ }).click();
     await expect(page.getByRole('heading', { name: 'Run 1', exact: true })).toBeVisible();
     await expect(page.getByText('Checked 12 modules.')).toBeVisible();
     await expect(page.getByLabel('Your answer (required)')).toHaveCount(0);
     await page.getByRole('button', { name: 'Open resumed run', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Run 2', exact: true })).toBeVisible();
+    const previous = page.getByRole('button', { name: 'Previous Run', exact: true });
+    await expect(previous).toBeEnabled();
+    const history = tauriHost.holdCommand('loop_get');
+    try {
+      await previous.focus();
+      await page.keyboard.press('Enter');
+      await history.waitForCall;
+      await expect(page.getByRole('heading', { name: 'Run 1', exact: true })).toBeVisible();
+      await expect(previous).toHaveAttribute('aria-disabled', 'true');
+      await expect(previous).toBeFocused();
+    } finally {
+      history.release();
+    }
+    const next = page.getByRole('button', { name: 'Next Run', exact: true });
+    await expect(next).toBeEnabled();
+    await next.focus();
+    await page.keyboard.press('Space');
     await expect(page.getByRole('heading', { name: 'Run 2', exact: true })).toBeVisible();
   });
 

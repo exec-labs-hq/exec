@@ -3,14 +3,16 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { SemanticToken } from '../../../components/SemanticToken.js';
-import { ClockGlyph, LoopGlyph } from '../../../components/icons/index.js';
+import { ClockGlyph, LoopGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
 import { on } from '../../../platform/tauri/events.js';
 import { loopGet } from '../api/runs.js';
 import type { LoopRun } from '../model/loop-run.js';
-import { formatMoment } from '../model/loop-time-formatters.js';
+import { filterRuns, groupRunsByDay, runNeedsYou, type RunTab } from '../model/run-history.js';
+import { LoopCardGroup } from './LoopCardGroup.js';
 import { LoopRunHistoryRow } from './LoopRunHistoryRow.js';
-import { SectionHeading } from './LoopSurfaceState.js';
+import { LoopRunTabs, type LoopRunTab } from './LoopRunTabs.js';
+
+const PANEL_ID = 'loop-run-history-panel';
 
 export function LoopRunsSection({
   loopId,
@@ -25,6 +27,7 @@ export function LoopRunsSection({
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<RunTab>('all');
   const generation = useRef(0);
   const reading = useRef(false);
   const loadedOlder = useRef(false);
@@ -68,17 +71,17 @@ export function LoopRunsSection({
     };
   }, [read]);
 
-  const groups = new Map<string, LoopRun[]>();
-  for (const run of runs) {
-    const key = run.pursuitId ?? run.id;
-    groups.set(key, [...(groups.get(key) ?? []), run]);
-  }
+  const visible = filterRuns(runs, tab);
+  const needsYou = runs.filter(runNeedsYou).length;
+  const tabs: readonly LoopRunTab<RunTab>[] = [
+    // A count is only honest once every page is loaded.
+    { id: 'all', label: 'All runs', icon: LoopGlyph, ...(cursor ? {} : { count: runs.length }) },
+    { id: 'needs_you', label: 'Needs you', icon: PriorityUrgentGlyph, ...(cursor ? {} : { count: needsYou }), urgent: true },
+  ];
 
   return (
-    <section className="mt-2 space-y-3" aria-label="Run history">
-      <SectionHeading title="Run history">
-        {runs.length > 0 && <SemanticToken tone="neutral" label={String(runs.length)} />}
-      </SectionHeading>
+    <section className="mt-2 space-y-4" aria-label="Run history">
+      <LoopRunTabs label="Run views" tabs={tabs} active={tab} panelId={PANEL_ID} onChange={setTab} />
       {error && (
         <Banner
           status="error"
@@ -86,41 +89,45 @@ export function LoopRunsSection({
           endContent={<Button label="Try again" size="sm" variant="secondary" onClick={() => void read()} />}
         />
       )}
-      {loading && runs.length === 0 ? (
-        <div role="status" className="rounded-card border border-border bg-card/40 px-4 py-6 text-center text-[12.5px] text-muted-foreground">
-          Loading run history...
-        </div>
-      ) : runs.length === 0 && !error ? (
-        <div className="flex flex-col items-center gap-2 rounded-card border border-border bg-card/40 px-4 py-8 text-center">
-          <span className="flex size-8 items-center justify-center rounded-sm bg-muted/60 text-muted-foreground">
-            <Icon icon={ClockGlyph} size="xsm" color="inherit" />
-          </span>
-          <p className="text-[12.5px] text-muted-foreground">
-            {scheduled ? 'No Runs yet. Use Run now or wait for the schedule.' : 'No Runs yet. Use Run now to start it.'}
-          </p>
-        </div>
-      ) : null}
-      {[...groups].map(([id, items]) => (
-        <div key={id} className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline">
-          <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-4 py-2 text-[11.5px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 font-medium text-foreground/80">
-              <Icon icon={LoopGlyph} size="xsm" color="inherit" />
-              <span>Pursuit - {formatMoment(items[items.length - 1]?.createdAtMs ?? null)}</span>
-            </span>
-            <span className="tabular-nums">{items.length} {items.length === 1 ? 'Run' : 'Runs'}</span>
+      <div
+        id={PANEL_ID}
+        role="tabpanel"
+        aria-labelledby={`${PANEL_ID}-tab-${tab}`}
+        tabIndex={0}
+        className="space-y-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        {loading && runs.length === 0 ? (
+          <div role="status" className="rounded-card border border-border bg-card/40 px-4 py-6 text-center type-caption text-muted-foreground">
+            Loading run history...
           </div>
-          <ul className="divide-y divide-border">
-            {items.map((run) => (
+        ) : visible.length === 0 && !error ? (
+          <div className="flex flex-col items-center gap-2 rounded-card border border-border bg-card/40 px-4 py-8 text-center">
+            <span className="flex size-8 items-center justify-center rounded-sm bg-muted/60 text-muted-foreground">
+              <Icon icon={ClockGlyph} size="xsm" color="inherit" />
+            </span>
+            <p className="type-caption text-muted-foreground">{emptyCopy(tab, runs.length > 0, cursor !== null, scheduled)}</p>
+          </div>
+        ) : null}
+        {groupRunsByDay(visible).map((group) => (
+          <LoopCardGroup key={group.key} title={group.label}>
+            {group.runs.map((run) => (
               <LoopRunHistoryRow key={run.id} run={run} onOpenRun={onOpenRun} />
             ))}
-          </ul>
-        </div>
-      ))}
-      {cursor && (
-        <div className="flex justify-center pt-1">
-          <Button label="Load older Runs" size="sm" variant="secondary" isDisabled={loading} onClick={() => void read(cursor)} />
-        </div>
-      )}
+          </LoopCardGroup>
+        ))}
+        {cursor && (
+          <div className="flex justify-center">
+            <Button label="Load older Runs" size="sm" variant="secondary" isDisabled={loading} onClick={() => void read(cursor)} />
+          </div>
+        )}
+      </div>
     </section>
   );
+}
+
+function emptyCopy(tab: RunTab, hasRuns: boolean, hasOlder: boolean, scheduled: boolean): string {
+  if (tab === 'needs_you' && hasRuns) {
+    return hasOlder ? 'Nothing in the loaded Runs. Load older Runs to keep looking.' : 'Nothing is waiting on you.';
+  }
+  return scheduled ? 'No Runs yet. Use Run now or wait for the schedule.' : 'No Runs yet. Use Run now to start it.';
 }
