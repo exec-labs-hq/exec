@@ -51,46 +51,15 @@ fn insert_conversation(store: &Store, scope_id: &str, id: &str, title: &str, upd
 }
 
 #[test]
-fn task_scope_creation_keeps_the_first_candidate_and_is_user_scoped() {
-    let store = store_with_user();
-    store
-        .connection
-        .lock()
-        .unwrap()
-        .execute(
-            "INSERT INTO users(id,email,updated_at,last_seen_at) \
-             VALUES('user-2','other@example.com',1,1)",
-            [],
-        )
-        .unwrap();
-
-    let first = task_thread(1);
-    let second = task_thread(2);
-    let other = task_thread(3);
-
-    let (winner, inserted) = store.ensure_task_scope("user-1", &first).unwrap();
-    assert!(inserted);
-    assert_eq!(winner.id, first.id);
-    let (winner, inserted) = store.ensure_task_scope("user-1", &second).unwrap();
-    assert!(!inserted);
-    assert_eq!(winner.id, first.id);
-    let (other_winner, inserted) = store.ensure_task_scope("user-2", &other).unwrap();
-    assert!(inserted);
-    assert_eq!(other_winner.id, other.id);
-    assert_eq!(store.task_scope("user-1").unwrap().unwrap().id, first.id);
-    assert_eq!(store.live_task_scope_paths().unwrap().len(), 2);
-}
-
-#[test]
 fn task_page_is_bounded_ordered_and_cursor_paged() {
     let store = store_with_user();
     let scope = task_thread(1);
-    store.ensure_task_scope("user-1", &scope).unwrap();
+    store.insert_plain_task_thread("user-1", &scope).unwrap();
     insert_conversation(&store, &scope.id, "task-newest", "Newest", 30);
     insert_conversation(&store, &scope.id, "task-middle", "Middle", 20);
     insert_conversation(&store, &scope.id, "task-oldest", "Oldest", 10);
 
-    let first = store.tasks_page("user-1", &scope.id, None, 2).unwrap();
+    let first = store.tasks_page("user-1", None, 2).unwrap();
     assert_eq!(
         first
             .tasks
@@ -102,12 +71,10 @@ fn task_page_is_bounded_ordered_and_cursor_paged() {
     assert!(first.next_cursor.is_some());
 
     let second = store
-        .tasks_page("user-1", &scope.id, first.next_cursor.as_deref(), 2)
+        .tasks_page("user-1", first.next_cursor.as_deref(), 2)
         .unwrap();
     assert_eq!(second.tasks.len(), 1);
     assert_eq!(second.tasks[0].title, "Oldest");
     assert!(second.next_cursor.is_none());
-    assert!(store
-        .tasks_page("user-1", &scope.id, Some("bad"), 2)
-        .is_err());
+    assert!(store.tasks_page("user-1", Some("bad"), 2).is_err());
 }

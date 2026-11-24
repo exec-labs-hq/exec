@@ -218,7 +218,6 @@ mod tests {
             tasks.clone(),
             "user-1".into(),
             PersonalBotCreate {
-                source_thread_id: None,
                 conversation_id: bot_id.into(),
                 harness_id: "codex".into(),
                 model_id: None,

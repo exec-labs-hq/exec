@@ -98,7 +98,7 @@ ui/features/<feature-name>/
 8. **`notifications/`**: System notification panel, alert feed, and status indicators.
 9. **`orchestration/`**: Multi-agent delegation, team assignment, and runtime progress trackers.
 10. **`organizations/`**: Org switcher, team membership, invitations, and role management.
-11. **`plans/`**: Plan board, plan modal, plan files, reviews tab. Reads `.exec/plans`. Never touches loops.
+11. **`plans/`**: Plan board, plan drawer, plan files, reviews tab. Reads `.exec/plans`. Never touches loops.
 12. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
 13. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
 14. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).

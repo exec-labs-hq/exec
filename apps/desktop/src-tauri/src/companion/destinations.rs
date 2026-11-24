@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use exec_domain::store::tasks::valid_preset;
+
 use super::choices::{valid_text, DestinationChoice};
 
 /// One new bot, sixteen recent bots, and the existing thirty-one project allowance.
@@ -15,19 +17,6 @@ pub enum DestinationKind {
     Project,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Appearance {
-    Teal,
-    Coral,
-    Violet,
-    Blue,
-    Amber,
-    Rose,
-    Slate,
-    Mint,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlaceChoice {
@@ -36,8 +25,9 @@ pub struct PlaceChoice {
     /// Missing on older renderers; their tasks/project IDs retain their original meaning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<DestinationKind>,
+    /// A bot's avatar preset; checked against the store's own list in `validate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub appearance: Option<Appearance>,
+    pub appearance: Option<String>,
 }
 
 impl From<DestinationChoice> for PlaceChoice {
@@ -62,7 +52,10 @@ pub fn validate(choices: &[PlaceChoice], selected: Option<&str>) -> Result<(), S
             });
             let identity = match kind {
                 DestinationKind::NewBot => choice.id == "tasks" && choice.appearance.is_none(),
-                DestinationKind::Bot => choice.id.strip_prefix("personal:").is_some_and(valid_text),
+                DestinationKind::Bot => {
+                    choice.id.strip_prefix("personal:").is_some_and(valid_text)
+                        && choice.appearance.as_deref().is_none_or(valid_preset)
+                }
                 DestinationKind::Project => {
                     choice.id.strip_prefix("project:").is_some_and(valid_text)
                         && choice.appearance.is_none()

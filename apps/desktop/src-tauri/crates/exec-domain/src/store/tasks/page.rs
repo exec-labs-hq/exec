@@ -7,50 +7,28 @@ use super::types::{TaskCursor, TASK_PAGE_DEFAULT, TASK_PAGE_LIMIT};
 use super::{TaskPage, TaskSummary};
 
 impl Store {
+    /// Visible Tasks across every Task thread the user owns: each personal bot's own thread.
     pub fn tasks_page(
         &self,
         user_id: &str,
-        scope_id: &str,
         cursor: Option<&str>,
         limit: i64,
     ) -> Result<TaskPage, String> {
-        self.tasks_page_with_state(user_id, Some(scope_id), cursor, limit, false)
-    }
-
-    /// Visible Tasks across every Task thread the user owns: the legacy shared
-    /// scope and each personal chat's own thread. `scope_id` is left empty.
-    pub fn tasks_page_all(
-        &self,
-        user_id: &str,
-        cursor: Option<&str>,
-        limit: i64,
-    ) -> Result<TaskPage, String> {
-        self.tasks_page_with_state(user_id, None, cursor, limit, false)
-    }
-
-    pub fn archived_tasks_page_all(
-        &self,
-        user_id: &str,
-        cursor: Option<&str>,
-        limit: i64,
-    ) -> Result<TaskPage, String> {
-        self.tasks_page_with_state(user_id, None, cursor, limit, true)
+        self.tasks_page_with_state(user_id, cursor, limit, false)
     }
 
     pub fn archived_tasks_page(
         &self,
         user_id: &str,
-        scope_id: &str,
         cursor: Option<&str>,
         limit: i64,
     ) -> Result<TaskPage, String> {
-        self.tasks_page_with_state(user_id, Some(scope_id), cursor, limit, true)
+        self.tasks_page_with_state(user_id, cursor, limit, true)
     }
 
     fn tasks_page_with_state(
         &self,
         user_id: &str,
-        scope_id: Option<&str>,
         cursor: Option<&str>,
         limit: i64,
         archived: bool,
@@ -80,23 +58,22 @@ impl Store {
                   AND conversation.selected_model_id IS NOT NULL \
                   AND conversation.selected_model_id<>'' \
                   AND model_label.model_id=conversation.selected_model_id \
-                 WHERE conversation.user_id=?1 AND (?2 IS NULL OR conversation.thread_id=?2) \
+                 WHERE conversation.user_id=?1 \
                    AND {VISIBLE_TASK_CONVERSATION_SQL} \
                    AND conversation.deleted_at IS NULL \
-                   AND ((?6 AND conversation.archived_at IS NOT NULL) OR (NOT ?6 AND conversation.archived_at IS NULL)) \
+                   AND ((?5 AND conversation.archived_at IS NOT NULL) OR (NOT ?5 AND conversation.archived_at IS NULL)) \
                    AND thread.user_id=?1 AND thread.kind='task' \
                    AND thread.state='active' AND thread.deleted_at IS NULL \
-                   AND (?3 IS NULL OR conversation.updated_at < ?3 \
-                     OR (conversation.updated_at = ?3 AND conversation.id < ?4)) \
+                   AND (?2 IS NULL OR conversation.updated_at < ?2 \
+                     OR (conversation.updated_at = ?2 AND conversation.id < ?3)) \
                  ORDER BY conversation.updated_at DESC,conversation.id DESC \
-                 LIMIT ?5"
+                 LIMIT ?4"
             ))
             .map_err(db_error)?;
         let mut tasks = statement
             .query_map(
                 params![
                     user_id,
-                    scope_id,
                     cursor.as_ref().map(|value| value.updated_at),
                     cursor.as_ref().map(|value| value.conversation_id.as_str()),
                     limit + 1,
@@ -119,11 +96,7 @@ impl Store {
         } else {
             None
         };
-        Ok(TaskPage {
-            scope_id: scope_id.unwrap_or_default().to_string(),
-            tasks,
-            next_cursor,
-        })
+        Ok(TaskPage { tasks, next_cursor })
     }
 }
 

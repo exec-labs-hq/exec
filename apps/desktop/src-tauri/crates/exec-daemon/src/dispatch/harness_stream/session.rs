@@ -41,19 +41,6 @@ pub(super) fn dispatch(
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
-            if args.personal {
-                return to_json(&services.runtime.block_on(
-                    session_lifecycle::harness_personal_session_create(
-                        runtime,
-                        services.tasks.clone(),
-                        user_id,
-                        args.thread_id,
-                        args.harness_id,
-                        args.model_id,
-                        args.conversation_id,
-                    ),
-                )?);
-            }
             to_json(
                 &services
                     .runtime

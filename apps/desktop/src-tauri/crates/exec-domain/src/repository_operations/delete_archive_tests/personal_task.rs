@@ -132,10 +132,11 @@ async fn personal_archive_deletion_removes_owned_run_children_and_scope_without_
         "delegated worker private history must be removed"
     );
     assert!(f.repository.join("keep.txt").exists());
-    assert_eq!(
-        f.store.task_scope("user-1").unwrap().unwrap().id,
-        "keep-task-thread"
-    );
+    assert!(f
+        .store
+        .thread("user-1", "keep-task-thread")
+        .unwrap()
+        .is_some());
 }
 
 #[test]

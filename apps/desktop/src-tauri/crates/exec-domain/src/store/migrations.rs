@@ -4162,6 +4162,7 @@ mod tests {
         (77, "875ea86a57fa4465"),
         (78, "560306bf1c2531c9"),
         (79, "7d48e21866b448bf"),
+        (80, "e0e86dc672951100"),
     ];
 
     fn fresh() -> Connection {
@@ -5532,22 +5533,5 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 1, "memory_ingest_outbox table must exist after v56");
-    }
-
-    #[test]
-    #[should_panic(expected = "contiguous and ascending")]
-    fn a_malformed_migration_list_fails_loudly() {
-        let broken = [Migration {
-            version: 2,
-            sql: "",
-            suspends_foreign_keys: false,
-        }];
-        for (index, migration) in broken.iter().enumerate() {
-            assert_eq!(
-                migration.version,
-                index as i64 + 1,
-                "migration list must be contiguous and ascending from 1"
-            );
-        }
     }
 }

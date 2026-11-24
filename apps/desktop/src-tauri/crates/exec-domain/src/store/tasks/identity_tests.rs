@@ -10,7 +10,7 @@ fn personal_identity_default_is_stable_and_shared_with_navigation() {
     assert_eq!(first.harness_id, "codex");
     assert_eq!(first.model_id.as_deref(), Some("gpt"));
     assert_eq!(first, store.personal_identity("u", "alpha").unwrap());
-    let page = store.tasks_page_all("u", None, 50).unwrap();
+    let page = store.tasks_page("u", None, 50).unwrap();
     let row = page
         .tasks
         .iter()
@@ -33,6 +33,27 @@ fn personal_identity_default_is_stable_and_shared_with_navigation() {
             super::appearance::effective_appearance(id, None).preset,
             expected
         );
+    }
+}
+
+#[test]
+fn presets_are_legacy_ids_or_a_known_shape_and_colour() {
+    use super::appearance::valid_preset;
+    for ok in ["mint", "pill-blue", "scoop-graphite", "octagon-teal"] {
+        assert!(valid_preset(ok), "{ok}");
+    }
+    for bad in [
+        "",
+        "pill",
+        "blue-pill",
+        "pill-neon",
+        "pill-blue-blue",
+        "pill_blue",
+        "-blue",
+        "pill-",
+        "Pill-blue",
+    ] {
+        assert!(!valid_preset(bad), "{bad}");
     }
 }
 
@@ -209,7 +230,7 @@ fn personal_identity_schema_denies_legacy_null_purpose_and_unknown_reads_are_saf
         store.personal_identity("u", "beta"),
         Err(PersonalIdentityError::Unavailable)
     );
-    let rows = store.tasks_page_all("u", None, 50).unwrap();
+    let rows = store.tasks_page("u", None, 50).unwrap();
     assert!(rows
         .tasks
         .iter()

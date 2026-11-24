@@ -1,7 +1,6 @@
 //! The call pill, outside the Console window.
 //!
-//! The optional corner tab and live call controls share one native window. With the corner widget
-//! enabled, it stays outside the Console so microphone controls remain in the chosen desktop corner.
+//! The optional idle tab and live call controls share one native window in the chosen desktop corner.
 //!
 //! ```text
 //!   Console (owns the call) -- companion_sync --> shell --> companion window (draws the pill)

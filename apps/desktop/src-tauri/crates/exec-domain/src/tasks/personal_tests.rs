@@ -73,12 +73,6 @@ fn purpose(store: &Store, id: &str) -> Option<String> {
 #[test]
 fn personal_chat_gets_own_thread_folder_and_purpose_atomically_and_idempotently() {
     let (_temp, service, store) = setup();
-    let legacy = load_tasks_for_user(&service, &store, "user-1", None, 10).unwrap();
-    let legacy_dir = service
-        .resolve_execution_directory(&store.task_scope("user-1").unwrap().unwrap())
-        .unwrap();
-    std::fs::write(legacy_dir.join("keep.txt"), "legacy").unwrap();
-
     let id = Uuid::new_v4().to_string();
     let thread = service
         .create_personal_conversation(&store, binding("chat", &id, "user-1"))
@@ -89,26 +83,17 @@ fn personal_chat_gets_own_thread_folder_and_purpose_atomically_and_idempotently(
     );
     assert_eq!(purpose(&store, "chat").as_deref(), Some("personal"));
     let dir = service.resolve_execution_directory(&thread).unwrap();
-    assert_ne!(dir, legacy_dir);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-    assert_eq!(
-        std::fs::read_to_string(legacy_dir.join("keep.txt")).unwrap(),
-        "legacy"
-    );
+    std::fs::write(dir.join("keep.txt"), "mine").unwrap();
 
     let again = service
         .create_personal_conversation(&store, binding("chat", &id, "user-1"))
         .unwrap();
     assert_eq!(again.id, thread.id);
-    assert_eq!(
-        store.task_scope("user-1").unwrap().unwrap().id,
-        legacy.scope_id
-    );
     service.reconcile_orphans(&store).unwrap();
-    assert!(dir.is_dir());
+    assert!(dir.join("keep.txt").is_file());
 
-    let page = load_tasks_for_user(&service, &store, "user-1", None, 10).unwrap();
-    assert_eq!(page.scope_id, legacy.scope_id);
+    let page = load_tasks_for_user(&store, "user-1", None, 10).unwrap();
     assert_eq!(page.tasks.len(), 1);
     assert_eq!(page.tasks[0].scope_id, id);
     store

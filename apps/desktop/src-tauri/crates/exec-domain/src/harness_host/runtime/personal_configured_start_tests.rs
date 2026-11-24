@@ -2,6 +2,29 @@ use super::*;
 use crate::harness_host::runtime::operations::personal_bot::{self, PersonalBotCreate};
 use std::sync::atomic::Ordering;
 
+const CHAT: &str = "ad735498-c874-45fe-bb85-8887866342e7";
+
+struct Fixture {
+    store: Arc<Store>,
+    tasks: Arc<TaskService>,
+    root: tempfile::TempDir,
+}
+
+fn fixture() -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open_in_memory().unwrap());
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO users(id,email,updated_at,last_seen_at)
+           VALUES('user-1','one@example.com',1,1),('user-2','two@example.com',1,1);",
+        )
+        .unwrap();
+    let tasks = Arc::new(TaskService::new(root.path().join("tasks")).unwrap());
+    Fixture { store, tasks, root }
+}
+
 async fn configured() -> (Fixture, Arc<HarnessHostRuntime>) {
     let f = fixture();
     let runtime = Arc::new(HarnessHostRuntime::new(
@@ -15,7 +38,6 @@ async fn configured() -> (Fixture, Arc<HarnessHostRuntime>) {
         f.tasks.clone(),
         "user-1".into(),
         PersonalBotCreate {
-            source_thread_id: Some(f.source.clone()),
             conversation_id: CHAT.into(),
             harness_id: "codex".into(),
             model_id: None,
@@ -187,11 +209,9 @@ async fn personal_engine_handoff_starts_the_selected_agent_in_the_same_bot_with_
     assert_eq!(selected.binding.harness_id.0, "copilot");
     assert_eq!(selected.binding.model_id.as_deref(), Some("chosen"));
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    assert!(
-        super::super::personal_history::context(&f.store, "user-1", CHAT)
-            .unwrap()
-            .contains("Remember Saturn.")
-    );
+    assert!(super::personal_history::context(&f.store, "user-1", CHAT)
+        .unwrap()
+        .contains("Remember Saturn."));
     assert_eq!(
         f.store.personal_identity("user-1", CHAT).unwrap().title,
         "Research"
@@ -209,7 +229,7 @@ async fn personal_engine_handoff_starts_the_selected_agent_in_the_same_bot_with_
 async fn personal_engine_handoff_does_not_own_an_existing_control_run_for_failure_compensation() {
     let (f, runtime) = configured().await;
     let request = || {
-        super::super::prepare_conversation_capability(
+        super::prepare_conversation_capability(
             runtime.store.clone(),
             "user-1".into(),
             CHAT.into(),

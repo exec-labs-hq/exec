@@ -28,7 +28,6 @@ pub struct TaskSummary {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskPage {
-    pub scope_id: String,
     pub tasks: Vec<TaskSummary>,
     pub next_cursor: Option<String>,
 }

@@ -5,7 +5,7 @@ fn bot(n: usize) -> PlaceChoice {
         id: format!("personal:{n}"),
         name: format!("Bot {n}"),
         kind: Some(DestinationKind::Bot),
-        appearance: Some(Appearance::Teal),
+        appearance: Some("teal".into()),
     }
 }
 
@@ -24,12 +24,35 @@ fn typed_marks_cannot_disguise_other_destinations_or_carry_arbitrary_styles() {
     let mut choice = bot(1);
     choice.kind = Some(DestinationKind::Project);
     assert!(validate(&[choice], None).is_err());
-    for raw in [
-        r#"{"id":"personal:1","name":"Bot","kind":"bot","appearance":"url(evil)"}"#,
-        r#"{"id":"personal:1","name":"Bot","kind":"unknown"}"#,
-    ] {
-        assert!(serde_json::from_str::<PlaceChoice>(raw).is_err());
+    assert!(serde_json::from_str::<PlaceChoice>(
+        r#"{"id":"personal:1","name":"Bot","kind":"unknown"}"#
+    )
+    .is_err());
+    for appearance in ["url(evil)", "pill", "pill-neon", "pill-blue-blue", "-blue"] {
+        let mut styled = bot(1);
+        styled.appearance = Some(appearance.into());
+        assert!(validate(&[styled], None).is_err(), "{appearance}");
     }
+}
+
+#[test]
+fn bots_may_carry_legacy_or_shape_and_color_presets() {
+    for appearance in ["teal", "pill-blue", "scoop-graphite"] {
+        let mut choice = bot(1);
+        choice.appearance = Some(appearance.into());
+        assert!(validate(&[choice], None).is_ok(), "{appearance}");
+    }
+    let mut pill_blue = bot(1);
+    pill_blue.appearance = Some("pill-blue".into());
+    let encoded = serde_json::to_string(&pill_blue).unwrap();
+    let decoded: PlaceChoice = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded, pill_blue);
+    assert!(validate(&[decoded], Some("personal:1")).is_ok());
+
+    let mut project = bot(1);
+    project.id = "project:1".into();
+    project.kind = Some(DestinationKind::Project);
+    assert!(validate(&[project], None).is_err());
 }
 
 #[test]

@@ -8,6 +8,10 @@ use super::state::CompanionStore;
 use super::window::{area_of, launcher_placement, FULL, LAUNCHER};
 use super::{frame, CORNER_EVENT};
 
+// Saved origins are expressed relative to the original window size. Keep their centers stable
+// across layout changes so older anchors still select the correct display and corner.
+const ANCHOR_SIZE: (i32, i32) = (388, 64);
+
 #[derive(Debug, Clone, Copy)]
 struct DisplayArea {
     screen: Area,
@@ -34,7 +38,7 @@ fn choose_corner(
     screen: Area,
     infer_corner: bool,
 ) -> Corner {
-    let center = remembered.map(|at| (at.0 + FULL.0 / 2, at.1 + FULL.1 / 2));
+    let center = remembered.map(|at| (at.0 + ANCHOR_SIZE.0 / 2, at.1 + ANCHOR_SIZE.1 / 2));
     if infer_corner {
         return center.map_or_else(Corner::default, |point| Corner::nearest(point, screen));
     }
@@ -66,7 +70,11 @@ pub(super) fn remember_current(
     } else {
         FULL
     };
-    store.remember_position(launcher_placement::centered((at.x, at.y), size, FULL));
+    store.remember_position(launcher_placement::centered(
+        (at.x, at.y),
+        size,
+        ANCHOR_SIZE,
+    ));
     Ok(())
 }
 
@@ -92,7 +100,7 @@ fn apply_with(
     place: impl FnOnce((i32, i32)) -> Result<(), String>,
 ) -> Result<Corner, String> {
     let remembered = store.position();
-    let center = remembered.map(|at| (at.0 + FULL.0 / 2, at.1 + FULL.1 / 2));
+    let center = remembered.map(|at| (at.0 + ANCHOR_SIZE.0 / 2, at.1 + ANCHOR_SIZE.1 / 2));
     let matched_display = center.and_then(|point| {
         displays
             .iter()
@@ -111,7 +119,7 @@ fn apply_with(
         display.usable
     };
     let at = corner.at(size, area);
-    let placed_pill = launcher_placement::centered(at, size, FULL);
+    let placed_pill = launcher_placement::centered(at, size, ANCHOR_SIZE);
     let mut rollback = PreviousPlaced {
         store,
         before: Some(store.placed()),
@@ -126,7 +134,7 @@ fn apply_with(
     Ok(corner)
 }
 
-/// Reuse the saved full-pill coordinates only to identify the display. Corner identity is explicit.
+/// Reuse the saved coordinates to identify the display. Corner identity is explicit.
 pub(super) fn apply(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -192,7 +200,11 @@ pub(super) fn moved(window: &WebviewWindow, position: tauri::PhysicalPosition<i3
     } else {
         FULL
     };
-    let at = launcher_placement::centered((at.x.round() as i32, at.y.round() as i32), size, FULL);
+    let at = launcher_placement::centered(
+        (at.x.round() as i32, at.y.round() as i32),
+        size,
+        ANCHOR_SIZE,
+    );
     if let Some(store) = window.app_handle().try_state::<CompanionStore>() {
         let by_user = super::dismiss::button_down();
         if record_move(&store, at, by_user) {

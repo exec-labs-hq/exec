@@ -60,6 +60,14 @@ pub(super) fn models(
                     args.harness_id,
                 ))
         }
+        (None, None) => services
+            .runtime
+            .block_on(operations::discovery::harness_models_unscoped(
+                services.harness.clone(),
+                services.tasks.clone(),
+                user_id,
+                args.harness_id,
+            )),
         _ => Err(ServiceError::new(
             "invalid_request",
             "Choose one Project or workspace.",
@@ -95,4 +103,25 @@ struct ModelsArgs {
     thread_id: Option<String>,
     repository_id: Option<String>,
     harness_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_without_thread_or_repository_use_the_discovery_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let daemon = crate::boot::boot_test_fixture(root.path()).unwrap();
+        let sibling = daemon.services.private_roots.work_scopes.parent().unwrap();
+        std::fs::write(sibling.join("model-discovery"), b"not a directory").unwrap();
+
+        // A blocked discovery directory proves the unscoped route was reached without starting a provider.
+        let result = models(
+            &daemon.services,
+            "user-1".into(),
+            serde_json::json!({"harness_id": "codex"}),
+        );
+        assert_eq!(result.unwrap_err().code, ServiceError::internal().code);
+    }
 }

@@ -148,3 +148,28 @@ pub(super) fn cancels_ink_on_command(message: &HostToVoiceInput) -> bool {
 pub(super) fn cancels_ink_on_snapshot(state: SessionState, mode: Option<Mode>) -> bool {
     matches!(state, SessionState::Idle | SessionState::Error) || mode == Some(Mode::HandsFree)
 }
+
+pub(in crate::voice_input) fn session_for(
+    state: super::VoiceInputState,
+    hands_free: bool,
+) -> (SessionState, Option<Mode>) {
+    use super::VoiceInputState;
+    let (state, mode) = match state {
+        VoiceInputState::Idle => (SessionState::Idle, None),
+        VoiceInputState::Listening => (SessionState::PttCapture, Some(Mode::PushToTalk)),
+        VoiceInputState::Arming => (SessionState::PttArming, Some(Mode::PushToTalk)),
+        VoiceInputState::Locked => (SessionState::HandsfreeLocked, Some(Mode::HandsFree)),
+        VoiceInputState::Speaking => (SessionState::Speaking, None),
+        VoiceInputState::Thinking => (SessionState::Thinking, None),
+        VoiceInputState::Connected => (SessionState::OnCall, None),
+        VoiceInputState::Error => (SessionState::Error, None),
+    };
+    (
+        state,
+        if hands_free {
+            Some(Mode::HandsFree)
+        } else {
+            mode
+        },
+    )
+}

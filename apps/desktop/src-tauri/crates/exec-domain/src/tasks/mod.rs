@@ -13,6 +13,9 @@ mod personal_resources;
 mod personal_save;
 mod service;
 
+#[cfg(all(test, unix))]
+mod model_discovery_tests;
+
 #[cfg(test)]
 mod personal_receipt_tests;
 

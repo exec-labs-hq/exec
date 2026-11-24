@@ -53,7 +53,6 @@ pub async fn harness_models(
     harness_id: String,
 ) -> Result<ModelsListResult, ServiceError> {
     validate_harness_selection(&harness_id, None)?;
-    let runtime = runtime.clone();
     let scope = owned_execution_scope(
         runtime.store.clone(),
         tasks.clone(),
@@ -61,16 +60,55 @@ pub async fn harness_models(
         thread_id.clone(),
     )
     .await?;
-    let label_user_id = user_id.clone();
+    request_models(
+        runtime,
+        user_id,
+        harness_id,
+        thread_id,
+        scope.working_directory,
+    )
+    .await
+}
+
+/// Model discovery before any bot or Project is chosen. It reads the catalog from a private,
+/// empty folder, so it needs no thread and works on a first run.
+pub async fn harness_models_unscoped(
+    runtime: Arc<HarnessHostRuntime>,
+    tasks: Arc<TaskService>,
+    user_id: String,
+    harness_id: String,
+) -> Result<ModelsListResult, ServiceError> {
+    validate_harness_selection(&harness_id, None)?;
+    let directory = tokio::task::spawn_blocking(move || tasks.model_discovery_directory())
+        .await
+        .map_err(|_| ServiceError::internal())?
+        .map_err(|_| ServiceError::internal())?;
+    request_models(
+        runtime,
+        user_id,
+        harness_id,
+        "model-discovery".to_string(),
+        directory.to_string_lossy().into_owned(),
+    )
+    .await
+}
+
+async fn request_models(
+    runtime: Arc<HarnessHostRuntime>,
+    user_id: String,
+    harness_id: String,
+    thread_id: String,
+    worktree_path: String,
+) -> Result<ModelsListResult, ServiceError> {
     let response = runtime
         .clone()
         .request(
-            user_id,
+            user_id.clone(),
             HarnessRequest::ModelsListRequest(ModelsListRequest {
                 harness_id: HarnessId(harness_id),
                 op: "models.list".into(),
                 thread_id,
-                worktree_path: scope.working_directory,
+                worktree_path,
             }),
         )
         .await?;
@@ -78,7 +116,7 @@ pub async fn harness_models(
         HarnessResponse::ModelsListResult(result) => {
             remember_display_labels(
                 &runtime,
-                &label_user_id,
+                &user_id,
                 &[(result.harness_id.0.clone(), None, result.models.clone())],
             )
             .await;
@@ -118,32 +156,12 @@ pub async fn harness_models_for_repository(
             false,
         ));
     }
-    let response = runtime
-        .clone()
-        .request(
-            user_id.clone(),
-            HarnessRequest::ModelsListRequest(ModelsListRequest {
-                harness_id: HarnessId(harness_id),
-                op: "models.list".into(),
-                thread_id: format!("repository:{repository_id}"),
-                worktree_path: repository.path,
-            }),
-        )
-        .await?;
-    match response {
-        HarnessResponse::ModelsListResult(result) => {
-            remember_display_labels(
-                &runtime,
-                &user_id,
-                &[(result.harness_id.0.clone(), None, result.models.clone())],
-            )
-            .await;
-            Ok(result)
-        }
-        _ => Err(ServiceError::new(
-            "harness_unavailable",
-            "The coding agent did not return its models.",
-            true,
-        )),
-    }
+    request_models(
+        runtime,
+        user_id,
+        harness_id,
+        format!("repository:{repository_id}"),
+        repository.path,
+    )
+    .await
 }

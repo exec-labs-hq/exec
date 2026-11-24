@@ -1,50 +1,9 @@
 //! One bounded setup profile shared by creation and later metadata edits.
-use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{appearance::valid_preset, PersonalIdentityError};
 use crate::store::Store;
-
-impl Store {
-    /// A deliberate engine continuation inherits only its owned personal coordinator's profile.
-    /// The legacy shared Task scope has no personal coordinator and therefore no profile.
-    pub fn personal_profile_for_scope(
-        &self,
-        user: &str,
-        scope: &str,
-    ) -> Result<Option<PersonalBotProfile>, PersonalIdentityError> {
-        let id = {
-            let db = self
-                .lock_connection()
-                .map_err(|_| PersonalIdentityError::Failed)?;
-            db.query_row(
-                &format!(
-                    "SELECT conversation.id FROM conversations AS conversation \
-                 WHERE conversation.thread_id=?1 AND conversation.user_id=?2 \
-                   AND conversation.purpose='personal' AND conversation.deleted_at IS NULL \
-                   AND {} ORDER BY conversation.created_at,conversation.id LIMIT 1",
-                    super::sql::VISIBLE_TASK_CONVERSATION_SQL
-                ),
-                params![scope, user],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-        };
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        let identity = self.personal_identity(user, &id)?;
-        Ok(Some(
-            PersonalBotProfile {
-                title: identity.title,
-                description: identity.description,
-                appearance: identity.appearance.preset,
-            }
-            .validated()?,
-        ))
-    }
-}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

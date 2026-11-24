@@ -121,23 +121,14 @@ fn archived_task_restore_refuses_worker_ids_but_keeps_the_parent_restorable() {
 #[test]
 fn task_lists_and_archives_still_show_roots_across_every_task_thread() {
     let f = fixture();
-    let active = f.store.tasks_page_all("user-1", None, 50).unwrap();
+    let active = f.store.tasks_page("user-1", None, 50).unwrap();
     assert_eq!(active.tasks.len(), 4);
     assert!(active
         .tasks
         .iter()
         .all(|r| !r.conversation_id.contains("child")));
-    for (scope, _, _) in &f.scopes {
-        assert!(f
-            .store
-            .tasks_page("user-1", scope, None, 50)
-            .unwrap()
-            .tasks
-            .iter()
-            .all(|r| !r.conversation_id.contains("child")));
-    }
     archive_rows(&f);
-    let archived = f.store.archived_tasks_page_all("user-1", None, 50).unwrap();
+    let archived = f.store.archived_tasks_page("user-1", None, 50).unwrap();
     assert_eq!(archived.tasks.len(), 4);
     assert!(archived
         .tasks

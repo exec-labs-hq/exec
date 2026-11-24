@@ -56,28 +56,6 @@ pub async fn harness_session_create(
     .await
 }
 
-/// An explicitly personal chat creates its own Task scope and replays one stable identity.
-pub async fn harness_personal_session_create(
-    runtime: Arc<HarnessHostRuntime>,
-    tasks: Arc<TaskService>,
-    user_id: String,
-    source_thread_id: String,
-    harness_id: String,
-    model_id: Option<String>,
-    conversation_id: String,
-) -> Result<SessionReadyResult, ServiceError> {
-    create_personal_conversation(
-        runtime,
-        tasks,
-        user_id,
-        source_thread_id,
-        harness_id,
-        model_id,
-        conversation_id,
-    )
-    .await
-}
-
 pub async fn harness_session_resume(
     runtime: Arc<HarnessHostRuntime>,
     tasks: Arc<TaskService>,

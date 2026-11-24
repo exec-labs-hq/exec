@@ -66,7 +66,7 @@ fn binding<'a>(id: &'a str, thread: &'a str, user: &'a str) -> NewConversationBi
     }
 }
 
-/// Creates a personal chat atomically and returns its thread.
+/// Creates a bot chat atomically and returns its thread.
 fn personal(store: &Store, chat: &str, at: i64) -> Thread {
     let candidate = thread("Chat", at);
     let (created, new) = store
@@ -78,28 +78,6 @@ fn personal(store: &Store, chat: &str, at: i64) -> Thread {
 
 fn titles(page: &super::TaskPage) -> Vec<&str> {
     page.tasks.iter().map(|task| task.title.as_str()).collect()
-}
-
-#[test]
-fn legacy_scope_never_selects_personal_chat_threads() {
-    let store = store();
-    // The personal thread exists first and is older than the legacy scope.
-    personal(&store, "first", 1);
-    assert!(store.task_scope("user-1").unwrap().is_none());
-
-    let legacy = thread("Tasks", 5);
-    let (scope, inserted) = store.ensure_task_scope("user-1", &legacy).unwrap();
-    assert!(inserted);
-    assert_eq!(scope.id, legacy.id);
-
-    personal(&store, "second", 9);
-    assert_eq!(store.task_scope("user-1").unwrap().unwrap().id, legacy.id);
-    let (again, inserted) = store
-        .ensure_task_scope("user-1", &thread("Tasks", 10))
-        .unwrap();
-    assert!(!inserted);
-    assert_eq!(again.id, legacy.id);
-    assert_eq!(store.live_task_scope_paths().unwrap().len(), 3);
 }
 
 #[test]
@@ -153,7 +131,7 @@ fn personal_creation_is_atomic_idempotent_and_owner_scoped() {
 fn listing_spans_all_owned_task_threads_and_hides_worker_conversations() {
     let store = store();
     let legacy = thread("Tasks", 1);
-    store.ensure_task_scope("user-1", &legacy).unwrap();
+    store.insert_plain_task_thread("user-1", &legacy).unwrap();
     let personal_thread = personal(&store, "personal-chat", 2);
     let personal = personal_thread;
     conversation(&store, &legacy.id, "legacy-chat", None, 10);
@@ -185,16 +163,16 @@ fn listing_spans_all_owned_task_threads_and_hides_worker_conversations() {
     }
     conversation(&store, &personal.id, "other-open", Some("personal"), 50);
 
-    let open = store.tasks_page_all("user-1", None, 10).unwrap();
+    let open = store.tasks_page("user-1", None, 10).unwrap();
     assert_eq!(titles(&open), vec!["other-open", "personal-chat"]);
-    let archived = store.archived_tasks_page_all("user-1", None, 10).unwrap();
+    let archived = store.archived_tasks_page("user-1", None, 10).unwrap();
     assert_eq!(titles(&archived), vec!["legacy-chat"]);
     assert!(store
-        .tasks_page_all("user-2", None, 10)
+        .tasks_page("user-2", None, 10)
         .unwrap()
         .tasks
         .is_empty());
-    let scoped = store.tasks_page("user-1", &personal.id, None, 10).unwrap();
+    let scoped = store.tasks_page("user-1", None, 10).unwrap();
     assert_eq!(titles(&scoped), vec!["other-open", "personal-chat"]);
     assert!(store
         .task_archive_candidate("user-1", "personal-chat")

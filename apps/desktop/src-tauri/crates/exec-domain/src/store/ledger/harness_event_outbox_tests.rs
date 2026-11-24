@@ -9,7 +9,7 @@ fn prepared_store(thread_id: &str) -> Store {
     let store = store_with_conversation();
     if thread_id == "task-scope-1" {
         store
-            .ensure_task_scope(
+            .insert_plain_task_thread(
                 "user-1",
                 &Thread {
                     loop_info: None,

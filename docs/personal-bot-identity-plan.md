@@ -35,7 +35,7 @@ Native code owns authentication, ownership, archive/purpose checks, validation a
 
 Migration v77 adds bounded personal appearance metadata. Migration v78 adds a bounded description and creation fingerprint. Earlier migrations and fingerprints remain unchanged. Existing histories are not rebuilt or reparented.
 
-A canonical conversation UUID identifies a bot. The existing user-protected title is its name. Descriptions are limited to 4,000 Unicode scalar values and 16,000 bytes; names retain the 48-grapheme limit. Appearance is one of eight preset IDs, never SVG, CSS or arbitrary image data.
+A canonical conversation UUID identifies a bot. The existing user-protected title is its name. Descriptions are limited to 4,000 Unicode scalar values and 16,000 bytes; names retain the 48-grapheme limit. Appearance is a curated preset ID (one of eight legacy IDs or a `<shape>-<color>` pair), never SVG, CSS or arbitrary image data.
 
 Native identity operations:
 
@@ -64,7 +64,7 @@ Native send and steering paths add the bot name/instructions as structured conte
 | `BotCreationProvider.tsx`, `usePersonalBotCreation.ts` | One account-owned draft, stable retry request, pending guard and origin-aware completion. |
 | `BotCreationEnginePicker.tsx`, `useBotCreationModels.ts` | Shared design-system selectors and finite account/scope/agent-scoped model discovery. |
 | `BotWelcome.tsx`, `PersonalBotHeader.tsx` | Local idle greeting and compact persistent identity. |
-| `SidebarCollapsedBotsRail.tsx` | Individual bot navigation, real scrolling/paging and keyboard access with an invisible native scrollbar. |
+| `SidebarCollapsedBotsRail.tsx` | Single shared Baymax `Bots` entry that expands the sidebar onto the Bots panel, plus `New bot`. |
 | `BotProjectPicker.tsx`, `useConsolePromptDestination.tsx` | Explicit prompt destination navigation and unsent-draft transfer. |
 | `usePersonalBotIdentity.ts`, `personal-identity-changes.ts` | Account-owned detail reads and live invalidation after profile saves. |
 
@@ -80,13 +80,13 @@ Prompt destination changes preserve the latest unsent text and attachments only 
 
 The Voice destination is independent of the page being viewed and independent of the typed prompt destination. Opening a bot, project or Settings cannot redirect a live call.
 
-Every admitted request captures its account epoch, destination revision and conversation. Results, Open, stop and steering keep that owner after navigation or selection changes. A late creation result cannot replace a newer destination choice. Missing, archived, foreign or unavailable explicit targets fail visibly without sending to another bot.
+Every admitted request captures its account epoch, destination revision and conversation. Results, Open, stop and steering keep that owner after navigation or selection changes. Missing, archived, foreign or unavailable explicit targets fail visibly without sending to another bot.
 
-Explicit Create bot opens setup. The compatibility New bot Voice admission path remains idempotent for existing callers: opening Voice alone creates nothing, and first admitted work owns its creation ticket.
+Create bot opens setup. Voice asks the user to choose an existing bot or project before admitting work.
 
-The selected bot's resolved icon owns the animated status mark in floating, expanded and collapsed Voice controls. It reuses the shared blink, wink, gaze and head-tilt sequence, with reduced gaze distance for its visor. Projects and the unconfigured New bot destination retain the original shared mascot. The secondary destination row has only the name and chevron; picker rows still show bot or folder icons. Pickers group Bots and Projects and offer Create bot through the shared setup flow. The selected off-page bot is resolved directly without fetching all history.
+The selected bot's resolved icon owns the animated status mark in floating, expanded and collapsed Voice controls. It reuses the shared blink, wink, gaze and head-tilt sequence, with reduced gaze distance for its visor. Projects and Voice without a selected destination use the shared mascot. The secondary destination row has only the name and chevron; picker rows still show bot or folder icons. Pickers group Bots and Projects and offer Create bot through the shared setup flow. The selected off-page bot is resolved directly without fetching all history.
 
-Destination DTOs remain separate from generic agent/model choices. The bounded companion allowance is 31 project rows, 16 personal rows and one compatibility entry, preserving the selected member of either group. Agent/model/effort limits do not change. Native rejects forged or unoffered choices.
+Destination DTOs remain separate from generic agent/model choices. The bounded companion allowance is 31 project rows and 16 bot rows, preserving the selected member of either group. Agent/model/effort limits do not change. Native rejects forged or unoffered choices.
 
 Spoken selection uses indexed, bounded native name lookup. Ambiguous or truncated matches ask for clarification rather than guessing. `switch_destination` is canonical; `switch_project` and Task aliases remain compatible. Late lookups cannot overwrite a newer account or destination.
 

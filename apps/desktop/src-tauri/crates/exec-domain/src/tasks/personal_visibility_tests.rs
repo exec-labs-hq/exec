@@ -14,9 +14,9 @@ fn personal_coordinator_stays_visible_before_after_grant_and_in_archive_while_ch
         .unwrap();
     let ids = |archived| {
         let page = if archived {
-            store.archived_tasks_page_all("user-1", None, 10)
+            store.archived_tasks_page("user-1", None, 10)
         } else {
-            store.tasks_page_all("user-1", None, 10)
+            store.tasks_page("user-1", None, 10)
         }
         .unwrap();
         page.tasks

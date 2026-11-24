@@ -49,7 +49,7 @@ const DELEGATION = [
   'Delegation policy:',
   'Backend tools and what Exec can do for them when asked:',
   'it hands any coding or computer work to their coding agent, which runs in the background and reports back out loud, including files, code, running commands, research, and current information;',
-  'it switches the project or personal bot that future spoken work goes to by name, or selects New bot;',
+  'it switches the project or personal bot that future spoken work goes to by name;',
   'it picks which coding agent, which of its models, and how much effort it puts in, such as low, medium, high, extra high, or max, depending on the model;',
   'it lists the bots, projects, ready agents, and models they can choose from;',
   'it reports how earlier work is going, even from a previous call;',

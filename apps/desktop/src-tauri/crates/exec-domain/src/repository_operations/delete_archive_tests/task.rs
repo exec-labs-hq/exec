@@ -22,22 +22,15 @@ pub(super) fn fixture() -> Fixture {
 async fn task_archive_deletion_removes_one_chat_and_preserves_shared_scope_and_other_tasks() {
     let f = fixture();
     assert_eq!(
-        f.store
-            .tasks_page("user-1", "thread-1", None, 10)
-            .unwrap()
-            .tasks[0]
-            .conversation_id,
+        f.store.tasks_page("user-1", None, 10).unwrap().tasks[0].conversation_id,
         "other-task"
     );
-    let archived = f
-        .store
-        .archived_tasks_page("user-1", "thread-1", None, 10)
-        .unwrap();
+    let archived = f.store.archived_tasks_page("user-1", None, 10).unwrap();
     assert_eq!(archived.tasks[0].conversation_id, "conversation-1");
     assert_eq!(archived.tasks[0].archived_at, Some(2));
     assert!(f
         .store
-        .archived_tasks_page("other-user", "thread-1", None, 10)
+        .archived_tasks_page("other-user", None, 10)
         .unwrap()
         .tasks
         .is_empty());
@@ -75,16 +68,12 @@ async fn task_archive_deletion_removes_one_chat_and_preserves_shared_scope_and_o
     assert!(f.store.thread("user-1", "thread-1").unwrap().is_some());
     assert!(f
         .store
-        .archived_tasks_page("user-1", "thread-1", None, 10)
+        .archived_tasks_page("user-1", None, 10)
         .unwrap()
         .tasks
         .is_empty());
     assert_eq!(
-        f.store
-            .tasks_page("user-1", "thread-1", None, 10)
-            .unwrap()
-            .tasks
-            .len(),
+        f.store.tasks_page("user-1", None, 10).unwrap().tasks.len(),
         1
     );
 }
@@ -116,21 +105,18 @@ fn archived_task_paging_is_bounded_and_excludes_active_tasks() {
     f.store
         .archive_task_conversation("user-1", "other-task", 20)
         .unwrap();
-    let first = f
-        .store
-        .archived_tasks_page("user-1", "thread-1", None, 1)
-        .unwrap();
+    let first = f.store.archived_tasks_page("user-1", None, 1).unwrap();
     assert_eq!(first.tasks.len(), 1);
     assert_eq!(first.tasks[0].conversation_id, "other-task");
     let second = f
         .store
-        .archived_tasks_page("user-1", "thread-1", first.next_cursor.as_deref(), 1)
+        .archived_tasks_page("user-1", first.next_cursor.as_deref(), 1)
         .unwrap();
     assert_eq!(second.tasks[0].conversation_id, "conversation-1");
     assert!(second.next_cursor.is_none());
     assert!(f
         .store
-        .tasks_page("user-1", "thread-1", None, 1)
+        .tasks_page("user-1", None, 1)
         .unwrap()
         .tasks
         .is_empty());

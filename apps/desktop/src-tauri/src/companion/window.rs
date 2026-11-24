@@ -16,9 +16,9 @@ pub(super) mod launcher_placement;
 
 /// Let the live pill finish its 180ms fade before shrinking its native window.
 const EXIT: Duration = Duration::from_millis(220);
-/// Live pill including its 8pt transparent inset.
-pub(super) const WIDTH: f64 = 388.0;
-pub(super) const HEIGHT: f64 = 64.0;
+/// The 210 x 104 card plus its 8pt transparent inset on each side.
+pub(super) const WIDTH: f64 = 226.0;
+pub(super) const HEIGHT: f64 = 120.0;
 /// The complete tab, including its Baymax face. No outer inset separates it from the screen edge.
 pub(super) const LAUNCHER: (i32, i32) = (40, 32);
 pub(super) const FULL: (i32, i32) = (WIDTH as i32, HEIGHT as i32);
@@ -258,7 +258,3 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
     });
     Ok(false)
 }
-
-const _: () = assert!(WIDTH >= 384.0);
-// The main-style live pill is 48pt plus the transparent 8pt inset on each edge.
-const _: () = assert!(HEIGHT >= 64.0);

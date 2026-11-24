@@ -39,7 +39,9 @@ mod lifecycle;
 mod native_close;
 mod observer;
 pub mod operations;
-mod personal_conversation;
+#[cfg(test)]
+#[path = "personal_configured_start_tests.rs"]
+mod personal_configured_start_tests;
 mod personal_draft_start;
 mod personal_history;
 mod personal_prompt;
@@ -102,7 +104,6 @@ pub use events::{
     classify_session_persistence_fault, is_fatal_session_persistence_fault,
     is_session_persistence_fault, is_turn_local_persistence_fault, SessionFaultScope,
 };
-pub use personal_conversation::create_personal_conversation;
 pub use reconciliation::{schedule_native_reconciliation, text_with_pasted_attachment_paths};
 pub use resume::{
     ensure_harness_session_connected, resume_harness_session, resume_harness_session_serialized,
