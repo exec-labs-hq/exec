@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { MemoryGlyph, SearchGlyph } from '../../../components/icons/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { MemoryCollapsibleProjectGroup } from '../components/MemoryCollapsibleProjectGroup.js';
 import { MemoryCreatePanel } from '../components/MemoryCreatePanel.js';
 import { MemoryEmptyState } from '../components/MemoryEmptyState.js';
@@ -100,24 +101,42 @@ export function MemorySearchScreen({
         />
       )}
       {archive.error && !pendingArchive && <SettingsError message={archive.error} />}
-      {recovery.needsRead && <SettingsButton label="Read latest memories" variant="secondary" busy={recovery.reading} onClick={() => void recovery.refresh()} />}
+      {recovery.needsRead && (
+        <SettingsButton
+          label="Read latest memories"
+          variant="secondary"
+          busy={recovery.reading}
+          onClick={() => {
+            void recovery.refresh().catch(() => {
+              showErrorToast("Couldn't read latest memories. Try again.", 'memory:read-latest');
+            });
+          }}
+        />
+      )}
 
       {list.error && !isEmpty && (
-        <div className="flex items-center justify-between gap-3">
-          <SettingsError message="Memory is unavailable right now." />
-          <SettingsButton label="Retry" variant="secondary" onClick={() => void list.refresh()} />
-        </div>
+        <SettingsError
+          message="Memory is unavailable right now."
+          action={{ label: 'Try again', onClick: () => list.refresh() }}
+        />
       )}
 
       {list.loading && isEmpty ? (
         <MemoryListSkeleton rows={4} hasIcon />
       ) : list.error && isEmpty ? (
-        <MemoryEmptyState
-          icon={MemoryGlyph}
-          title="Could not load memories"
-          description="Please try again."
-          action={<SettingsButton label="Retry" variant="secondary" onClick={() => void list.refresh()} />}
-        />
+        <>
+          <SettingsError
+            title="Could not load memories"
+            message="Memory is unavailable right now."
+            action={{ label: 'Try again', onClick: () => list.refresh() }}
+          />
+          <MemoryEmptyState
+            icon={MemoryGlyph}
+            title="Memories unavailable"
+            description="Saved memories couldn't be loaded right now."
+            action={<SettingsButton label="Try again" variant="secondary" onClick={() => void list.refresh()} />}
+          />
+        </>
       ) : isEmpty ? (
         <MemoryEmptyState
           icon={emptyCopy.action === 'clear_search' ? SearchGlyph : MemoryGlyph}

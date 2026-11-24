@@ -122,28 +122,27 @@ function SourceControlResource({
 
       <div ref={scrollerRef} className="thread-scroller min-h-0 flex-1 overflow-y-auto pb-2">
         {state.error && (
-          <div className="px-2.5 pt-2">
-            <ErrorNotice
-              title="Source control action unavailable"
-              description={state.error}
-              onDismiss={state.dismissError}
-            />
-          </div>
+          <ErrorNotice
+            title="Source control action unavailable"
+            description={state.error}
+            onDismiss={state.dismissError}
+          />
         )}
         {unsavedError && (
-          <div className="px-2.5 pt-2">
-            <ErrorNotice
-              title="Save open files first"
-              description="Save your editor changes before updating these files on disk."
-              onDismiss={() => setUnsavedError(false)}
-            />
-          </div>
+          <ErrorNotice
+            title="Save open files first"
+            description="Save your editor changes before updating these files on disk."
+            onDismiss={() => setUnsavedError(false)}
+          />
         )}
         {state.loading && !snapshot && (
           <LoadingIndicator
             label="Loading repository..."
             className="px-2.5 py-3 text-xs text-muted-foreground"
           />
+        )}
+        {!state.loading && !snapshot && state.error && (
+          <p className="px-2.5 py-3 text-xs text-muted-foreground">Unavailable</p>
         )}
         <div
           role="tabpanel"

@@ -45,19 +45,22 @@ export function OrchestrationSettingsGroup(): React.JSX.Element {
   }, []);
 
   const save = (next: OrchestrationSettings): void => {
-    // Optimistic: the switch reflects the choice immediately, and the stored
-    // answer replaces it, so a change that did not take visibly settles back
-    // rather than appearing to have worked.
+    // Optimistic: the switch reflects the choice immediately, and rolls back if
+    // the save fails so an unsaved change never appears to have taken effect.
+    const previous = settings;
     setSettings(next);
     setError(null);
     orchestrationUpdateSettings(next)
       .then((confirmed) => setSettings(confirmed))
-      .catch(() => setError('That change could not be saved.'));
+      .catch(() => {
+        setSettings(previous);
+        setError('That change could not be saved.');
+      });
   };
 
   return (
     <SettingsGroup title="Delegation" labelledBy="delegation-heading">
-      {error && <div className="px-3.5 py-3"><SettingsError message={error} /></div>}
+      {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
       <SettingsRow
         title="Let a chat delegate work"
         description="When on, a chat can start and coordinate worker agents to read or edit files."

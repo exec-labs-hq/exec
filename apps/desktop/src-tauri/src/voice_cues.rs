@@ -16,12 +16,14 @@ pub(crate) enum VoiceCue {
     Stop,
     Thinking,
     End,
+    Error,
 }
 
 const START_WAV: &[u8] = include_bytes!("../sounds/voice-start.wav");
 const STOP_WAV: &[u8] = include_bytes!("../sounds/voice-stop.wav");
 const THINKING_WAV: &[u8] = include_bytes!("../sounds/voice-thinking.wav");
 const END_WAV: &[u8] = include_bytes!("../sounds/voice-end.wav");
+const ERROR_WAV: &[u8] = include_bytes!("../sounds/voice-error.wav");
 
 /// Cues pending for the player thread. A key press cannot outrun this: presses are seconds apart.
 const QUEUE_DEPTH: usize = 4;
@@ -73,12 +75,14 @@ fn spawn_player() -> Option<SyncSender<VoiceCue>> {
             let stop = apple::load(STOP_WAV);
             let thinking = apple::load(THINKING_WAV);
             let end = apple::load(END_WAV);
+            let error = apple::load(ERROR_WAV);
             for cue in receiver {
                 let sound = match cue {
                     VoiceCue::Start => &start,
                     VoiceCue::Stop => &stop,
                     VoiceCue::Thinking => &thinking,
                     VoiceCue::End => &end,
+                    VoiceCue::Error => &error,
                 };
                 if let Some(sound) = sound {
                     // `play` is a no-op while the same sound is still sounding.
@@ -128,7 +132,7 @@ mod tests {
 
     #[test]
     fn bundled_cues_are_short_wav_files() {
-        for wav in [START_WAV, STOP_WAV, THINKING_WAV, END_WAV] {
+        for wav in [START_WAV, STOP_WAV, THINKING_WAV, END_WAV, ERROR_WAV] {
             let seconds = wav_seconds(wav);
             assert!((0.05..=0.4).contains(&seconds), "cue is {seconds}s");
         }
@@ -141,5 +145,6 @@ mod tests {
         assert!(apple::load(STOP_WAV).is_some());
         assert!(apple::load(THINKING_WAV).is_some());
         assert!(apple::load(END_WAV).is_some());
+        assert!(apple::load(ERROR_WAV).is_some());
     }
 }

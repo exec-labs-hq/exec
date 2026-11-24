@@ -3,6 +3,7 @@ import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useEffect, useRef, useState } from 'react';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { Modal } from '../../../../components/Modal.js';
 import type { WorkspaceEntryNameMode } from '../model/workspace-entry-actions.js';
 
@@ -26,5 +27,5 @@ export function WorkspaceEntryNameDialog({ mode, initialName = '', busy, error, 
   }, [mode]);
   if (!mode) return <></>;
   const copy = COPY[mode];
-  return <Modal open width={400} density="compact" title={copy.title} busy={busy} onClose={onClose} onSubmit={() => onSubmit(name)} footer={<HStack hAlign="end" gap={2}><Button label="Cancel" variant="secondary" size="sm" onClick={onClose} isDisabled={busy} /><Button type="submit" label={mode === 'rename' ? 'Rename' : 'Create'} variant="primary" size="sm" isLoading={busy} isDisabled={!name.trim()} /></HStack>}><VStack gap={3}>{error && <p role="alert" className="rounded-sm border border-destructive/30 px-3 py-2 text-[12px] text-foreground">{error}</p>}<TextInput label={copy.label} ref={inputRef} value={name} onChange={setName} placeholder={copy.placeholder} size="sm" hasAutoFocus isRequired /></VStack></Modal>;
+  return <Modal open width={400} density="compact" title={copy.title} busy={busy} onClose={onClose} onSubmit={() => onSubmit(name)} footer={<HStack hAlign="end" gap={2}><Button label="Cancel" variant="secondary" size="sm" onClick={onClose} isDisabled={busy} /><Button type="submit" label={mode === 'rename' ? 'Rename' : 'Create'} variant="primary" size="sm" isLoading={busy} isDisabled={!name.trim()} /></HStack>}><VStack gap={3}>{error && <ErrorNotice title={error} />}<TextInput label={copy.label} ref={inputRef} value={name} onChange={setName} placeholder={copy.placeholder} size="sm" hasAutoFocus isRequired /></VStack></Modal>;
 }

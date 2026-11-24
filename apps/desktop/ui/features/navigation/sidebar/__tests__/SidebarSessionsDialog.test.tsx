@@ -89,6 +89,19 @@ describe('SidebarSessionsDialog', () => {
     expect(host.querySelector('h3')).toBeNull();
   });
 
+  it('renders an ErrorNotice with Try again instead of infinite loading when loading fails', async () => {
+    const retry = vi.fn(async () => undefined);
+    mocks.useThreadSessions.mockReturnValue({ ...EMPTY_SESSIONS, error: true, retry });
+    await render(24);
+    expect(host.textContent).not.toContain('Loading sessions');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Couldn't load sessions");
+    const tryAgain = [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'Try again');
+    expect(tryAgain).toBeDefined();
+    await act(async () => tryAgain?.click());
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('says how many are shown when there are more than the list holds', async () => {
     mocks.useThreadSessions.mockReturnValue(loaded([row('a'), row('b')], 900));
     await render(900);

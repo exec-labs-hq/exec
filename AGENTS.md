@@ -99,7 +99,7 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | **Process lifecycle & cancellation** | [`docs/architecture/reliability.md`](docs/architecture/reliability.md) |
 | **Auth, Keychain, & Secrets** | [`docs/architecture/security.md`](docs/architecture/security.md) |
 | **Desktop React UI & Astryx** | [`docs/architecture/design-system.md`](docs/architecture/design-system.md) |
-| **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) |
+| **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) and [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md) |
 | **Verification gates & test suites** | [`docs/architecture/testing.md`](docs/architecture/testing.md) |
 | **External research & benchmarks** | [`docs/research/README.md`](docs/research/README.md) |
 
@@ -118,6 +118,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Interactive Probing:** [`.agents/skills/node-repl-testing/SKILL.md`](.agents/skills/node-repl-testing/SKILL.md)
 - **Isolated Desktop QA and WebKit Debugging:** [`.agents/skills/isolated-desktop-qa/SKILL.md`](.agents/skills/isolated-desktop-qa/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
+- **Toast-Only Error Handling & Voice Recovery:** [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md)
 
 ## Specialist Subagents & Review Roles (`.claude/agents/`)
 

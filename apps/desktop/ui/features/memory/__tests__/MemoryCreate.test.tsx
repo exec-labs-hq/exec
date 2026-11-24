@@ -224,21 +224,21 @@ describe('MemorySearchScreen custom memory creation', () => {
 
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('New memory'))?.click());
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save memory'))?.click());
-    expect(host.textContent).toContain('Enter a title for this memory.');
+    expect(document.body.textContent).toContain('Enter a title for this memory.');
 
     await act(async () => setFieldValue(host.querySelector<HTMLInputElement>('#edit-title')!, 'My title'));
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save memory'))?.click());
-    expect(host.textContent).toContain('Enter a lesson for this memory.');
+    expect(document.body.textContent).toContain('Enter a lesson for this memory.');
 
     await act(async () => setFieldValue(host.querySelector<HTMLTextAreaElement>('#edit-body')!, 'My lesson'));
     await act(async () => (Array.from(host.querySelectorAll('[role="radio"]')).find((b) => b.textContent === 'Project') as HTMLElement | undefined)?.click());
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save memory'))?.click());
-    expect(host.textContent).toContain('Choose a project for this memory.');
+    expect(document.body.textContent).toContain('Choose a project for this memory.');
     expect(mocks.createMemory).not.toHaveBeenCalled();
 
     await act(async () => (Array.from(host.querySelectorAll('[role="radio"]')).find((b) => b.textContent === 'Across projects') as HTMLElement | undefined)?.click());
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save memory'))?.click());
-    expect(host.textContent).toContain('A memory with this title and lesson already exists.');
+    expect(document.body.textContent).toContain('A memory with this title and lesson already exists.');
   });
 
   it('guards against double-submit and does not show a save error if onMemoryCreated throws', async () => {
@@ -279,7 +279,7 @@ describe('MemorySearchScreen custom memory creation', () => {
     await settle();
 
     expect(host.querySelector('#edit-title')).toBeNull();
-    expect(host.textContent).not.toContain('Unable to save memory');
+    expect(document.body.textContent).not.toContain('Unable to save memory');
   });
   it('keeps the typed draft when the project filter changes while the panel is open', async () => {
     const render = (activeProjectId: string | null) => act(async () => {

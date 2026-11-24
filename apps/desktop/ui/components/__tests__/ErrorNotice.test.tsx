@@ -13,29 +13,30 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 async function render(props: Partial<ErrorNoticeProps> = {}) {
   await act(async () => root.render(<ErrorNotice title="Couldn't save the canvas" description="Try saving again." {...props} />));
 }
-const button = (label: string) => [...host.querySelectorAll('button')].find(item => item.textContent === label);
+const button = (label: string) => [...document.body.querySelectorAll('button')].find(item => item.textContent === label);
 
-test('an opaque notice announces the message without inventing recovery actions', async () => {
+test('projects error into toast layer without rendering inline DOM in caller host', async () => {
   await render();
-  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-card')).toBe(true);
-  expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't save the canvasTry saving again.");
-  expect(host.querySelector('button')).toBeNull();
+  expect(host.innerHTML).toBe('');
+  expect(document.body.querySelector('[data-exec-toast]')).not.toBeNull();
+  expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't save the canvasTry saving again.");
+  expect(document.body.querySelector('button')).toBeNull();
 });
 
 test('dismissal remains controlled, restores focus and uses a native anchored hint', async () => {
   const dismiss = vi.fn();
   const origin = document.createElement('button'); document.body.prepend(origin); origin.focus();
   await render({ onDismiss: dismiss });
-  const close = host.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!;
+  const close = document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!;
   expect(close.getAttribute('aria-label')).toBe("Dismiss Couldn't save the canvas");
   await act(async () => { close.focus(); close.click(); });
   expect(dismiss).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(origin);
-  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
   expect(document.querySelector('[role="tooltip"]')).toBeNull();
   await render({ title: 'A different action failed', onDismiss: dismiss });
-  expect(host.textContent).toContain('A different action failed');
+  expect(document.body.textContent).toContain('A different action failed');
   origin.remove();
 });
 
@@ -46,9 +47,8 @@ test('pointer dismissal restores outside focus without relying on the legacy glo
   try {
     origin.focus();
     await render({ onDismiss: vi.fn() });
-    const close = host.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!;
+    const close = document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!;
     await act(async () => close.dispatchEvent(new Event('pointerdown', { bubbles: true })));
-    // WebKit does not always focus a button after a pointer action.
     origin.blur();
     await act(async () => close.click());
     expect(document.activeElement).toBe(origin);
@@ -63,10 +63,10 @@ test('failed asynchronous recovery is caught, explained, and clears with the nex
   await render({ action: { label: 'Try again', onClick: retry, failureMessage: "The canvas wasn't saved. Try again." } });
   await act(async () => button('Try again')!.click());
   expect(retry).toHaveBeenCalledOnce();
-  expect(host.textContent).toContain("The canvas wasn't saved. Try again.");
-  expect(host.textContent).not.toContain('raw implementation detail');
+  expect(document.body.textContent).toContain("The canvas wasn't saved. Try again.");
+  expect(document.body.textContent).not.toContain('raw implementation detail');
   await render({ title: 'Another failure' });
-  expect(host.textContent).not.toContain("The canvas wasn't saved.");
+  expect(document.body.textContent).not.toContain("The canvas wasn't saved.");
 });
 
 test('a pending action prevents both duplicate retries and a conflicting secondary action', async () => {
@@ -93,8 +93,8 @@ test('a previous asynchronous action cannot attach its error to a replacement no
   await act(async () => button('Try again')!.click());
   await render({ title: 'New operation failed' });
   await act(async () => reject(new Error('old failure')));
-  expect(host.textContent).toContain('New operation failed');
-  expect(host.textContent).not.toContain('Previous operation failed.');
+  expect(document.body.textContent).toContain('New operation failed');
+  expect(document.body.textContent).not.toContain('Previous operation failed.');
 });
 
 test('a recovery rejected after dismissal cannot affect a newly mounted notification', async () => {
@@ -105,8 +105,8 @@ test('a recovery rejected after dismissal cannot affect a newly mounted notifica
   await act(async () => root.render(null));
   await render({ title: 'Current failure' });
   await act(async () => reject(new Error('late rejection')));
-  expect(host.textContent).toContain('Current failure');
-  expect(host.textContent).not.toContain('Dismissed operation failed.');
+  expect(document.body.textContent).toContain('Current failure');
+  expect(document.body.textContent).not.toContain('Dismissed operation failed.');
 });
 
 test('identical copy with a different retry target admits the new action and fences old completion', async () => {
@@ -123,7 +123,7 @@ test('identical copy with a different retry target admits the new action and fen
   await act(async () => button('Try again')!.click());
   expect(newRetry).toHaveBeenCalledOnce();
   await act(async () => rejectOld(new Error('old rejection')));
-  expect(host.textContent).not.toContain('Old target failed.');
+  expect(document.body.textContent).not.toContain('Old target failed.');
   await act(async () => button('Open Settings')!.click());
   expect(secondary).not.toHaveBeenCalled();
   await act(async () => completeNew());

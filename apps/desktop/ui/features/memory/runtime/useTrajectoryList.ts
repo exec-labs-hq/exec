@@ -84,12 +84,12 @@ export function useTrajectoryList({ activeProjectId }: UseTrajectoryListOptions 
         );
         setNextCursor(data?.next_cursor ?? null);
         setLoadedScope({ projectId, agentFilter });
-      } catch (err) {
+      } catch {
         if (sequence !== requestSequence.current) return;
         setTrajectories([]);
         setNextCursor(null);
         setLoadedScope({ projectId, agentFilter });
-        setError(err instanceof Error ? err.message : 'Failed to load trajectories');
+        setError('Failed to load trajectories');
       } finally {
         if (sequence === requestSequence.current) setLoading(false);
       }

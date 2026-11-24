@@ -16,7 +16,6 @@ interface StopDialogState {
 
 interface StopFailure {
   code?: unknown;
-  message?: unknown;
   retryable?: unknown;
 }
 
@@ -89,7 +88,7 @@ export function useStopConfirmation(refresh: () => Promise<void>) {
       } else {
         setDialog({
           ...current,
-          error: failureMessage(failure),
+          error: STOP_FAILURE_MESSAGE,
           canRetry: failure.retryable === true,
           needsPreviewRefresh: false,
         });
@@ -108,10 +107,4 @@ export function useStopConfirmation(refresh: () => Promise<void>) {
     cancelStop,
     confirmStop,
   };
-}
-
-function failureMessage(error: StopFailure): string {
-  return typeof error.message === 'string' && error.message.trim()
-    ? error.message
-    : STOP_FAILURE_MESSAGE;
 }

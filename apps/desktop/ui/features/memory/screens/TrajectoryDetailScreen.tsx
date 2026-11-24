@@ -19,6 +19,7 @@ import { projectDisplayText } from '../model/project-labels.js';
 import type { ProjectSummary } from '../model/types.js';
 import { sessionStatus, trajectoryTitle } from '../model/trajectory-display.js';
 import { formatMemoryAgentName } from '../model/agent-name.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { BackLink } from '../components/BackLink.js';
 
 export interface TrajectoryDetailScreenProps {
@@ -74,7 +75,8 @@ export function TrajectoryDetailScreen({
   if (error || !trajectory) {
     return (
       <div className="py-8 text-center">
-        <p className="type-caption text-danger">{error ?? 'Session not found'}</p>
+        {error && <ErrorNotice title={error} />}
+        <p className="type-caption text-muted-foreground">Session not found</p>
         <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">
           Go back
         </button>
@@ -160,11 +162,7 @@ export function TrajectoryDetailScreen({
         ) : (
           <div className="p-4 type-caption text-muted-foreground">No events recorded for this session.</div>
         )}
-        {moreError && (
-          <div className="px-3.5 pb-2">
-            <SettingsError message={moreError} />
-          </div>
-        )}
+        {moreError && <SettingsError message={moreError} />}
         {hasMore && (
           <div className="flex justify-center border-t border-border p-2">
             <SettingsButton

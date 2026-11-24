@@ -1,6 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { KeyGlyph, XGlyph } from '../../../../components/icons/index.js';
 import { Modal } from '../../../../components/Modal.js';
 import { hostOf } from '../model/format.js';
@@ -27,12 +28,12 @@ export function SavedPasswordsDialog({ open, onClose }: SavedPasswordsDialogProp
       width={520}
       purpose="info"
       footer={(
-        <div className="flex items-center justify-between gap-2">
-          <span role="alert" className="min-w-0 truncate type-hint text-danger">{error ?? ''}</span>
+        <div className="flex items-center justify-end gap-2">
           <Button label="Done" variant="secondary" size="sm" onClick={onClose} />
         </div>
       )}
     >
+      {error && <ErrorNotice title={error} />}
       {loading && logins.length === 0 ? (
         <p className="px-1 py-4 type-caption text-muted-foreground">Loading saved passwords...</p>
       ) : logins.length === 0 ? (

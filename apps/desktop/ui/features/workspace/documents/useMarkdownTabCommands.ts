@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { openDraftMarkdownTab } from '../../../entities/workspace-tab/model/markdown-tabs.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 
@@ -16,7 +17,10 @@ export function useMarkdownTabCommands({
   setWorkspaceTabs,
 }: UseMarkdownTabCommandsOptions): { createMarkdownTab: () => void } {
   const createMarkdownTab = useCallback((): void => {
-    if (!activeThread) return;
+    if (!activeThread) {
+      showErrorToast('Open a project before creating a Markdown file.', 'workspace:new-md');
+      return;
+    }
     setWorkspaceTabs((current) => openDraftMarkdownTab(current, activeThread.id));
     setRouteDirect('live');
   }, [activeThread, setRouteDirect, setWorkspaceTabs]);

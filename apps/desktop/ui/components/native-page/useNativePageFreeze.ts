@@ -9,6 +9,8 @@ const OVERLAY_SELECTOR = [
   '[role="menu"]',
   '[role="listbox"]',
   '[data-error-notice]',
+  '[data-toast-id]',
+  '[data-exec-standalone-toast]',
   '[role="alert"]',
 ].join(',');
 

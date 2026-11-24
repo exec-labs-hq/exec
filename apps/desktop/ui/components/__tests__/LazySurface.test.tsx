@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppTheme } from '../AppTheme.js';
 import { LazySurfaceBoundary, lazyWithRetry, PaneLoadingFallback } from '../LazySurface.js';
+import { onToastDispatchedForTest } from '../toast.js';
 
 describe('LazySurfaceBoundary + lazyWithRetry', () => {
   let host: HTMLDivElement;
@@ -74,67 +75,79 @@ describe('LazySurfaceBoundary + lazyWithRetry', () => {
       });
     });
 
-    await act(async () => {
-      root.render(
-        <AppTheme>
-          <div data-testid="parent-draft">unsaved-draft-preserved</div>
-          <LazySurfaceBoundary
-            resetKeys={['doc-a']}
-            fallback={<PaneLoadingFallback label="Loading pane" />}
-          >
-            <RecoverableSurface label="Recovered content" />
-          </LazySurfaceBoundary>
-        </AppTheme>,
+    const toasts: string[] = [];
+    const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+    try {
+      await act(async () => {
+        root.render(
+          <AppTheme>
+            <div data-testid="parent-draft">unsaved-draft-preserved</div>
+            <LazySurfaceBoundary
+              resetKeys={['doc-a']}
+              fallback={<PaneLoadingFallback label="Loading pane" />}
+            >
+              <RecoverableSurface label="Recovered content" />
+            </LazySurfaceBoundary>
+          </AppTheme>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const placeholder = host.querySelector('[role="region"][aria-label="Unavailable panel"]');
+      expect(placeholder).not.toBeNull();
+      expect(placeholder?.querySelector('[role="alert"]')).toBeNull();
+      expect(host.querySelector('.astryx-toast[role="alert"]')?.textContent).toContain(
+        'This panel ran into a problem. Try again.',
       );
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="parent-draft"]')?.textContent).toBe(
-      'unsaved-draft-preserved',
-    );
-
-    const retryButton = [...host.querySelectorAll('button')].find(
-      (btn) => btn.textContent?.trim() === 'Try again',
-    );
-    expect(retryButton).toBeDefined();
-
-    await act(async () => {
-      retryButton!.click();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(host.querySelector('[data-testid="recovered"]')?.textContent).toBe('Recovered content');
-    expect(retryAttempts).toBe(2);
-
-    // Verify resetKeys length/value change clears a render error automatically.
-    const CrashOnce = ({ fail }: { fail: boolean }): React.JSX.Element => {
-      if (fail) throw new Error('boom');
-      return <div data-testid="clean-after-key-change">ok</div>;
-    };
-
-    await act(async () => {
-      root.render(
-        <AppTheme>
-          <LazySurfaceBoundary resetKeys={['k1']} fallback={null}>
-            <CrashOnce fail={true} />
-          </LazySurfaceBoundary>
-        </AppTheme>,
+      expect(toasts).toContain('This panel ran into a problem. Try again.');
+      expect(host.querySelector('[data-testid="parent-draft"]')?.textContent).toBe(
+        'unsaved-draft-preserved',
       );
-    });
-    expect(host.querySelector('[role="alert"]')).not.toBeNull();
 
-    await act(async () => {
-      root.render(
-        <AppTheme>
-          <LazySurfaceBoundary resetKeys={['k1', 'k2']} fallback={null}>
-            <CrashOnce fail={false} />
-          </LazySurfaceBoundary>
-        </AppTheme>,
+      const retryButton = [...host.querySelectorAll('button')].find(
+        (btn) => btn.textContent?.trim() === 'Try again',
       );
-    });
-    expect(host.querySelector('[data-testid="clean-after-key-change"]')?.textContent).toBe('ok');
+      expect(retryButton).toBeDefined();
+
+      await act(async () => {
+        retryButton!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(host.querySelector('[data-testid="recovered"]')?.textContent).toBe('Recovered content');
+      expect(retryAttempts).toBe(2);
+
+      // Verify resetKeys length/value change clears a render error automatically.
+      const CrashOnce = ({ fail }: { fail: boolean }): React.JSX.Element => {
+        if (fail) throw new Error('boom');
+        return <div data-testid="clean-after-key-change">ok</div>;
+      };
+
+      await act(async () => {
+        root.render(
+          <AppTheme>
+            <LazySurfaceBoundary resetKeys={['k1']} fallback={null}>
+              <CrashOnce fail={true} />
+            </LazySurfaceBoundary>
+          </AppTheme>,
+        );
+      });
+      expect(host.querySelector('[role="region"][aria-label="Unavailable panel"]')).not.toBeNull();
+
+      await act(async () => {
+        root.render(
+          <AppTheme>
+            <LazySurfaceBoundary resetKeys={['k1', 'k2']} fallback={null}>
+              <CrashOnce fail={false} />
+            </LazySurfaceBoundary>
+          </AppTheme>,
+        );
+      });
+      expect(host.querySelector('[data-testid="clean-after-key-change"]')?.textContent).toBe('ok');
+    } finally {
+      off();
+    }
   });
 });

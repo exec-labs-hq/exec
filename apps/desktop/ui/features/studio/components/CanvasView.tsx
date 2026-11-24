@@ -188,7 +188,7 @@ export function CanvasView(props: CanvasViewProps) {
         </span>
       </div>
     )}
-    <CanvasViewStatus view={view} refusal={refusal}
+    <CanvasViewStatus view={view.state === 'ready' ? { ...view, saveError: null } : view} refusal={refusal}
       opening={view.state === 'ready' && !input} failure={failure} retry={retry}
       onClose={() => props.onClose(props.tab.id)} />
     {performanceQa.probe && performanceQa.snapshot && <CanvasPerformanceQa

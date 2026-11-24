@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { Modal } from '../../../components/Modal.js';
 import type { ReviewDestination, ReviewRequest } from '../model/review-request.js';
 import { reviewModalTitle } from '../model/review-request.js';
@@ -84,11 +85,7 @@ export function ReviewRequestModal({
       )}
     >
       <div className="space-y-4">
-        {error && (
-          <div role="alert" className="rounded-card border border-danger/30 bg-danger/10 px-3.5 py-2.5 type-caption text-danger">
-            {error}
-          </div>
-        )}
+        {error && <ErrorNotice title={error} />}
 
         <div>
           <p className="mb-1.5 px-0.5 type-hint font-medium text-muted-foreground">Coding agent</p>

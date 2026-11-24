@@ -29,13 +29,16 @@ export function useTrajectoryDetail(trajectoryId: string) {
     try {
       const page = await getTrajectory(trajectoryId, { limit: TRAJECTORY_EVENT_PAGE_SIZE });
       if (mine !== request.current) return;
-      if (!page.trajectory) throw new Error('Session not found');
+      if (!page.trajectory) {
+        setError('Session not found');
+        return;
+      }
       setTrajectory(page.trajectory);
       setEvents(page.events);
       setNextCursor(page.next_cursor ?? null);
-    } catch (cause) {
+    } catch {
       if (mine !== request.current) return;
-      setError(cause instanceof Error ? cause.message : 'Failed to load session');
+      setError('Failed to load session');
     } finally {
       if (mine === request.current) setLoading(false);
     }
@@ -62,9 +65,9 @@ export function useTrajectoryDetail(trajectoryId: string) {
         return [...current, ...page.events.filter((event) => !seen.has(event.id))];
       });
       setNextCursor(page.next_cursor ?? null);
-    } catch (cause) {
+    } catch {
       if (mine !== request.current) return;
-      setMoreError(cause instanceof Error ? cause.message : 'Could not load more activity.');
+      setMoreError('Could not load more activity.');
     } finally {
       if (mine === request.current) setLoadingMore(false);
     }

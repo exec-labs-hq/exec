@@ -24,6 +24,7 @@ const TEST_TIMEOUT_MS = 45_000;
 const SWITCH = 'EXEC_OPT_CAPTURE_PARK';
 
 before(async () => {
+  if (process.env.EXEC_SKIP_ENGINE_REBUILD === '1' && existsSync(BINARY)) return;
   const env = { ...process.env, PATH: `${join(homedir(), '.cargo', 'bin')}${delimiter}${process.env.PATH ?? ''}` };
   await promisify(execFile)(
     'cargo',

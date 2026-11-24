@@ -152,12 +152,13 @@ describe('ReviewQueueScreen', () => {
       );
     });
 
-    expect(host.textContent).toContain('Could not load review list');
-    expect(host.textContent).toContain('Network timeout reaching memory daemon');
+    expect(document.body.textContent).toContain('Could not load review list');
+    expect(document.body.textContent).toContain('Network timeout reaching memory daemon');
+    expect(host.textContent).toContain('Review list unavailable');
     expect(host.textContent).not.toContain('Nothing needs review');
 
     const retryButton = Array.from(host.querySelectorAll('button')).find(
-      (btn) => btn.textContent?.includes('Retry'),
+      (btn) => btn.textContent?.includes('Try again'),
     );
     expect(retryButton).toBeDefined();
     await act(async () => {

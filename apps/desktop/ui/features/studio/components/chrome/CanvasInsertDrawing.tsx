@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import type { Editor } from '@exec-studio/core/editor';
 import { drawingLinkPatch, parseDrawingLink } from '@exec-studio/core/sketch';
 import { colorToFill } from '@exec-studio/scene-graph/color';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { Modal } from '../../../../components/Modal.js';
 import { ModeToggle } from '../../../../components/ModeToggle.js';
 import { GitMerge, Link2 } from 'lucide-react';
@@ -97,7 +98,7 @@ export function CanvasInsertDrawing({ editor, pageId, onClose, getCanEdit }: Pro
             className={`${control} resize-y font-mono`} onChange={event => setScript(event.currentTarget.value)} />
         : <input aria-label="Website URL" type="url" maxLength={2048} placeholder="https://example.com" value={address}
             className={control} onChange={event => setAddress(event.currentTarget.value)} />}
-      {error && <p role="alert" className="mt-2 type-caption text-destructive">{error}</p>}
+      {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
     </div>
   </Modal>;
 }

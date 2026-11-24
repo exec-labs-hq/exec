@@ -77,8 +77,8 @@ export function useBrowserSettings(options?: UseBrowserSettingsOptions) {
         setImportResult(result);
         setImportOpen(false);
       })
-      .catch((error: unknown) => {
-        setImportError(error instanceof Error ? error.message : 'Import did not finish. Try again.');
+      .catch(() => {
+        setImportError('Import did not finish. Try again.');
       })
       .finally(() => setImporting(false));
   }, [selectedProfilePath]);
@@ -91,8 +91,8 @@ export function useBrowserSettings(options?: UseBrowserSettingsOptions) {
         setClearedAt(Date.now());
         setClearPending(false);
       })
-      .catch((error: unknown) => {
-        setClearError(error instanceof Error ? error.message : 'Could not clear browsing data. Try again.');
+      .catch(() => {
+        setClearError('Could not clear browsing data. Try again.');
       })
       .finally(() => setClearing(false));
   }, []);

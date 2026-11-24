@@ -2,6 +2,7 @@ import type { JSX, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 
 import type { WorkspaceFileTreeNode } from '../model/file-tree.js';
 import { SEARCH_RESULT_LIMIT, type FileSearchResult } from '../model/file-search.js';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 
 export interface WorkspaceFileSearchResultsProps {
@@ -33,7 +34,10 @@ export function WorkspaceFileSearchResults({
       {loading && results.length === 0 ? (
         <LoadingIndicator label="Searching files" className="px-2 py-2 text-[13px] text-muted-foreground" />
       ) : error ? (
-        <p className="px-2 py-2 text-[13px] text-danger" role="alert">{error}</p>
+        <>
+          <ErrorNotice title={error} />
+          <p className="px-2 py-2 text-[13px] text-muted-foreground">Search unavailable.</p>
+        </>
       ) : results.length === 0 ? (
         <p className="px-2 py-2 text-[13px] text-muted-foreground">No files match your search.</p>
       ) : (

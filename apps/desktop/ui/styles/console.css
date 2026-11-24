@@ -127,8 +127,8 @@ body {
    be stretched to full height by this rule. <dialog> is excluded too: Astryx
    modals render as direct children here, and stretching them to 100% breaks
    the dialog's own height:fit-content sizing (huge empty modals). */
-#root > :where(*:not(.win-nav):not(dialog)),
-#root > [data-astryx-theme] > :where(*:not(.win-nav):not(dialog)) {
+#root > :where(*:not(.win-nav):not(dialog):not([popover])),
+#root > [data-astryx-theme] > :where(*:not(.win-nav):not(dialog):not([popover])) {
   padding-top: 36px;
   min-height: 0;
   height: 100%;

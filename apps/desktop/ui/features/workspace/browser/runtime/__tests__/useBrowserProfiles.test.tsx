@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { TWO_PROFILES, WORK } from '../../__tests__/profileFixtures.js';
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import { useBrowserProfiles, type BrowserProfilesController } from '../useBrowserProfiles.js';
 
 const mocks = vi.hoisted(() => ({
@@ -65,12 +66,16 @@ test('one action runs at a time, even for two clicks in one frame', async () => 
   expect(controller.pending).toBeNull();
 });
 
-test('a failed action reports why and resolves false', async () => {
-  mocks.browserProfileSwitch.mockRejectedValue(new Error('That profile was removed.'));
+test('a failed action hides raw exception details without duplicate imperative toast and resolves false', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  mocks.browserProfileSwitch.mockRejectedValue(new Error('raw internal sqlite details'));
 
   let result = true;
   await act(async () => { result = await controller.switchTo(WORK.id); });
+  off();
 
   expect(result).toBe(false);
-  expect(controller.error).toBe('That profile was removed.');
+  expect(controller.error).toBe('Could not switch profiles. Try again.');
+  expect(toasts).toEqual([]);
 });

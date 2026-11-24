@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import { useCopyFeedback } from '../useCopyFeedback.js';
 
 let root: Root;
@@ -66,12 +67,16 @@ test('unmount clears feedback that has already started', async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test('clipboard failure and unavailable clipboard leave feedback quiet', async () => {
+test('clipboard failure and unavailable clipboard do not fake copied and dispatch error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.uniqueID));
   clipboard(async () => { throw new Error('unavailable'); });
   await act(async () => feedback.copy());
   expect(feedback.copied).toBe(false);
   clipboard();
   await act(async () => feedback.copy());
+  off();
   expect(feedback.copied).toBe(false);
+  expect(toasts).toEqual(['clipboard:copy', 'clipboard:copy']);
   expect(vi.getTimerCount()).toBe(0);
 });

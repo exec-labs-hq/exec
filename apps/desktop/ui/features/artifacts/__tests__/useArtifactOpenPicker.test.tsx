@@ -41,3 +41,10 @@ test('the draft picker ignores never-written allocations but preserves content a
   await act(async () => picker.chooseScope('drafts'));
   expect(picker.rows.map((item) => item.slug)).toEqual(['content', 'unreadable']);
 });
+
+test('draft list failure transitions picker to failed instead of silently showing empty drafts', async () => {
+  list.mockImplementation(({ draft }: { draft?: boolean }) =>
+    draft ? Promise.reject(new Error('disk unreadable')) : Promise.resolve({ artifacts: [row('saved', 1)] }));
+  await act(async () => root.render(<Harness />));
+  expect(picker.state).toBe('failed');
+});

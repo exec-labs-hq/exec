@@ -103,7 +103,8 @@ test('shows the loading, empty, no-repository, and error states from the Design 
 
   setState({ status: 'error' });
   await render();
-  expect(host.textContent).toContain("Couldn't load plans.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain("Couldn't load plans.");
   const retry = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Try again')!;
   await act(async () => { retry.click(); });
   expect(refresh).toHaveBeenCalled();
@@ -113,7 +114,8 @@ test('keeps the last plans visible behind a refresh error and a truncation notic
   setState({ items: [plan('EXE-1', 'planned')], status: 'error', truncated: true });
   await render();
 
-  expect(host.textContent).toContain("Couldn't refresh plans.");
+  expect(host.querySelector('[data-status="error"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain("Couldn't refresh plans.");
   expect(host.textContent).toContain('Showing the newest plans.');
   expect(host.querySelectorAll('[data-plan-card]')).toHaveLength(1);
 });
@@ -234,7 +236,7 @@ test('marks the board and banners inert and aria-hidden while the drawer is open
   await act(async () => { openFirst.focus(); openFirst.click(); });
   const wrapper = boardRegion.closest<HTMLElement>('[inert]');
   expect(wrapper?.getAttribute('aria-hidden')).toBe('true');
-  expect(wrapper?.textContent).toContain("Couldn't refresh plans.");
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain("Couldn't refresh plans.");
   expect(wrapper?.textContent).toContain('Showing the newest plans.');
   expect(live.closest('[inert], [aria-hidden="true"]')).toBeNull();
 

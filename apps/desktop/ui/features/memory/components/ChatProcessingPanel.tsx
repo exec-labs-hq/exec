@@ -45,7 +45,7 @@ export function ChatProcessingPanel({
           />
         </div>
       </div>
-      {error && <div className="px-3.5 pb-3"><ErrorNotice title={error} onDismiss={onDismissError} /></div>}
+      {error && <ErrorNotice title={error} onDismiss={onDismissError} />}
     </SettingsGroup>
   );
 }

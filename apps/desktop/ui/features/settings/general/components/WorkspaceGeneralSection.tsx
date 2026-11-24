@@ -58,7 +58,7 @@ export function WorkspaceGeneralSection({ organization }: { organization: Organi
         control={<SettingsStatus label={organization.verification_status === 'domain_verified' ? 'Verified company domain' : 'Not verified'} tone={organization.verification_status === 'domain_verified' ? 'success' : 'neutral'} />}
       />
       {notice && <p role="status" aria-live="polite" className="px-3.5 py-2.5 type-caption text-muted-foreground">{notice}</p>}
-      {error && <div className="px-3.5 py-2.5"><SettingsError message={error} /></div>}
+      {error && <SettingsError message={error} />}
     </SettingsGroup>
   );
 }

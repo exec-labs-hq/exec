@@ -20,6 +20,7 @@ vi.mock('../../../platform/tauri/app.js', () => ({
   getProcessResources: () => Promise.resolve(null),
 }));
 
+import { onToastDispatchedForTest } from '../../../components/toast.js';
 import { KeepAwakeChip } from '../components/KeepAwakeChip.js';
 import { KEEP_AWAKE_STORAGE_KEY } from '../model/keep-awake.js';
 
@@ -103,11 +104,15 @@ test('it never re-asserts while not wanted', async () => {
   expect(native.calls.length).toBe(before);
 });
 
-test('a native failure shows inactive instead of claiming a hold', async () => {
+test('a native failure shows inactive instead of claiming a hold and dispatches error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
   window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'on');
   native.fail = true;
   await show(0);
+  off();
   expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: On, inactive');
+  expect(toasts).toContain("Couldn't keep Mac awake. Try again.");
 });
 
 test('with nothing chosen it starts on Agent: holds while agents work, not otherwise', async () => {

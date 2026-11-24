@@ -64,10 +64,18 @@ export function TrajectoryListScreen({
 
       {/* Trajectories grouped by day, a loading skeleton, or an empty state */}
       {error ? (
-        <div className="flex items-center justify-between gap-3">
-          <SettingsError message="Memory is unavailable right now." />
-          <SettingsButton label="Try again" variant="secondary" onClick={() => void refresh()} />
-        </div>
+        <>
+          <SettingsError
+            message="Memory is unavailable right now."
+            action={{ label: 'Try again', onClick: () => refresh() }}
+          />
+          <MemoryEmptyState
+            icon={SearchGlyph}
+            title="Trajectories unavailable"
+            description="Sessions couldn't be loaded right now."
+            action={<SettingsButton label="Try again" variant="secondary" onClick={() => void refresh()} />}
+          />
+        </>
       ) : grouped.length > 0 ? (
         grouped.map(({ group, trajectories: items }) => (
           <SettingsGroup key={group} title={group}>

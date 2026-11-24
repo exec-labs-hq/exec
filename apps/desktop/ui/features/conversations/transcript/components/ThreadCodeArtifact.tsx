@@ -1,17 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { showErrorToast } from '../../../../components/toast.js';
 import type { ThreadCodeArtifactProps } from '../model/thread-primitives.js';
 
 /** Bounded code artifact with a direct copy action. */
 export function ThreadCodeArtifact({ filename, language, code }: ThreadCodeArtifactProps): React.JSX.Element {
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
 
   const copy = async (): Promise<void> => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      setCopied(false);
+      showErrorToast("Couldn't copy to clipboard. Try again.", 'clipboard:copy');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1500);
     } catch {
       setCopied(false);
+      showErrorToast("Couldn't copy to clipboard. Try again.", 'clipboard:copy');
     }
   };
 

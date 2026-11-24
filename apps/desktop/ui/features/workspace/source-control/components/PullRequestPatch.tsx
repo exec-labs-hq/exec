@@ -42,7 +42,14 @@ export function PullRequestPatch({
       active = false;
     };
   }, [rootPath, number, path, headOid, repositoryKey]);
-  if (error) return <ErrorNotice title={`Couldn't load the ${label} patch`} description={error} />;
+  if (error) {
+    return (
+      <>
+        <ErrorNotice title={`Couldn't load the ${label} patch`} description={error} />
+        <p className="py-2 text-xs text-muted-foreground">Unavailable</p>
+      </>
+    );
+  }
   if (!result) {
     return (
       <p role="status" className="py-2 text-xs text-muted-foreground">

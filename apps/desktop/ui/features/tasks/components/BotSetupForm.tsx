@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import type { PersonalAppearanceId } from '../../../entities/harness/model/personal-appearance.js';
 import { BotAppearancePicker } from './BotAppearancePicker.js';
 import { BOT_DESCRIPTION_MAX, type IdentityDraft } from '../model/identity-editor.js';
@@ -37,7 +38,12 @@ export function BotSetupForm({ draft, previewPreset, disabled = false, titleErro
           onChange={event => onChange({ ...draft, title: event.target.value })}
           className={`${field} h-9`}
         />
-        {titleError && <p id={`${id}-name-error`} className="type-caption text-destructive">{titleError}</p>}
+        {titleError && (
+          <>
+            <span id={`${id}-name-error`} className="sr-only">{titleError}</span>
+            <ErrorNotice title={titleError} />
+          </>
+        )}
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${id}-description`} className="type-caption font-medium text-foreground">Description</label>
@@ -54,7 +60,12 @@ export function BotSetupForm({ draft, previewPreset, disabled = false, titleErro
           className={`${field} max-h-48 resize-y py-2 leading-relaxed`}
         />
         <p id={`${id}-description-help`} className="type-caption text-muted-foreground">Shared with the coding agent you choose, on every request.</p>
-        {descriptionError && <p id={`${id}-description-error`} className="type-caption text-destructive">{descriptionError}</p>}
+        {descriptionError && (
+          <>
+            <span id={`${id}-description-error`} className="sr-only">{descriptionError}</span>
+            <ErrorNotice title={descriptionError} />
+          </>
+        )}
       </div>
       {engineField}
       <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>

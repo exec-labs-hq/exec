@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getCandidate, getMemory, restoreMemory } from '../api/client.js';
+import { formatMemoryWriteError, memoryErrorMessage } from '../model/draft.js';
 import type { CandidateRelation, CandidateDetail, MemoryRecord, MemoryScopeKind, NoteReadRef, ProjectSummary } from '../model/types.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { SettingsButton, SettingsError } from '../../settings/public.js';
 import { CandidateDraftForm } from '../components/CandidateDraftForm.js';
 import { CandidateDetailHeader } from '../components/CandidateDetailHeader.js';
@@ -57,17 +59,20 @@ export function CandidateDetailScreen({
   const [isDismissing, setIsDismissing] = useState(false);
   const [showDismissModal, setShowDismissModal] = useState(false);
   const [target, setTarget] = useState<MemoryRecord | null>(null);
+  const [targetLoadFailed, setTargetLoadFailed] = useState(false);
+  const [targetAttempt, setTargetAttempt] = useState(0);
   const [showRestoreTarget, setShowRestoreTarget] = useState(false);
   const [pendingRelation, setPendingRelation] = useState<CandidateRelation | null>(null);
   const recovery = useMemoryConflictRecovery(async () => {
     if (!data?.candidate.target_memory_id) return;
     const latest = await getMemory(data.candidate.target_memory_id, data.candidate.scope_id);
     setTarget(latest.memory);
+    setTargetLoadFailed(false);
     setError(null);
   });
   const readLatest = async () => {
     try { await recovery.refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.'); }
+    catch (cause) { setError(memoryErrorMessage(cause, 'Memory is unavailable right now.')); }
   };
 
   const loadData = useCallback(async () => {
@@ -80,8 +85,8 @@ export function CandidateDetailScreen({
       setBodyDraft(res.candidate.body);
       setScopeDraft(res.candidate.scope_kind);
       setScopeIdDraft(res.candidate.scope_kind === 'project' ? res.candidate.scope_id ?? null : projectId ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load suggested lesson');
+    } catch {
+      setError('Failed to load suggested lesson');
     } finally {
       setLoading(false);
     }
@@ -95,15 +100,14 @@ export function CandidateDetailScreen({
     const targetId = data?.candidate.target_memory_id;
     const targetProjectId = data?.candidate.scope_id;
     setTarget(null);
-    if (!targetId) {
-      return;
-    }
+    setTargetLoadFailed(false);
+    if (!targetId) return;
     let cancelled = false;
     void getMemory(targetId, targetProjectId)
-      .then((detail) => { if (!cancelled) setTarget(detail.memory); })
-      .catch(() => { if (!cancelled) setTarget(null); });
+      .then((detail) => { if (!cancelled) { setTarget(detail.memory); setTargetLoadFailed(false); } })
+      .catch(() => { if (!cancelled) { setTarget(null); setTargetLoadFailed(true); } });
     return () => { cancelled = true; };
-  }, [data?.candidate.target_memory_id, data?.candidate.scope_id]);
+  }, [data?.candidate.target_memory_id, data?.candidate.scope_id, targetAttempt]);
 
   const hasEdits =
     data &&
@@ -148,7 +152,7 @@ export function CandidateDetailScreen({
       onBack();
     } catch (err) {
       recovery.capture(err);
-      setError(err instanceof Error ? err.message : 'Failed to approve memory');
+      setError(formatMemoryWriteError(err, "Couldn't approve suggested lesson. Try again."));
     } finally {
       setIsApproving(false);
     }
@@ -169,7 +173,7 @@ export function CandidateDetailScreen({
     } catch (err) {
       recovery.capture(err);
       setShowRestoreTarget(false);
-      setError(err instanceof Error ? err.message : 'Failed to restore memory');
+      setError(formatMemoryWriteError(err, "Couldn't restore memory. Try again."));
     } finally {
       setIsApproving(false);
     }
@@ -190,8 +194,8 @@ export function CandidateDetailScreen({
       await onDismiss(candidateId);
       setShowDismissModal(false);
       onBack();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to dismiss proposal');
+    } catch {
+      setError("Couldn't dismiss suggested lesson. Try again.");
     } finally {
       setIsDismissing(false);
     }
@@ -201,7 +205,8 @@ export function CandidateDetailScreen({
   if (!data) {
     return (
       <div className="py-8 text-center">
-        <p className="type-caption text-danger">{error ?? 'Suggested lesson not found'}</p>
+        {error && <ErrorNotice title={error} />}
+        <p className="type-caption text-muted-foreground">Suggested lesson not found</p>
         <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">
           Go back
         </button>
@@ -226,7 +231,20 @@ export function CandidateDetailScreen({
         ? <MemoryConflictNotice message={error} reading={recovery.reading} onRead={() => void readLatest()} />
         : error && <SettingsError message={error} />}
 
-      {candidate.relation && candidate.relation !== 'new' && <CandidateComparison target={target} proposedBody={bodyDraft} />}
+      {candidate.relation && candidate.relation !== 'new' && (
+        targetLoadFailed ? (
+          <>
+            <SettingsError
+              title="Couldn't load existing memory"
+              message="Load the existing memory before approving this suggestion."
+              action={{ label: 'Try again', onClick: () => setTargetAttempt((n) => n + 1) }}
+            />
+            <p className="type-caption text-muted-foreground">Existing memory unavailable.</p>
+          </>
+        ) : (
+          <CandidateComparison target={target} proposedBody={bodyDraft} />
+        )
+      )}
 
       <EvidenceList evidence={evidence} onOpenTrajectory={onOpenTrajectory} />
 

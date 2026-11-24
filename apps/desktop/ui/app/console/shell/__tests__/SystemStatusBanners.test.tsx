@@ -17,22 +17,24 @@ async function render(props: Partial<SystemStatusBannersProps> = {}) {
 }
 
 test('boot and healthy state stay silent', async () => {
-  await render(); expect(host.textContent).toBe('');
+  await render(); expect(host.innerHTML).toBe('');
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
   await render({ audioHealth: health('audio', 'healthy'), coreHealth: health('core', 'healthy') });
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });
 test('storage trouble remains visible without offering a fake dismissal or recovery', async () => {
   await render({ storageHealth: 'stalled' });
-  expect(host.textContent).toContain('Saving is taking longer than usual.');
-  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-card')).toBe(true);
-  expect(host.querySelector('button')).toBeNull();
+  expect(host.innerHTML).toBe('');
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain('Saving is taking longer than usual.');
+  expect(document.body.querySelector('button')).toBeNull();
 });
 test('audio recovery is scoped, opaque, and does not expose internal health copy', async () => {
   await render({ audioHealth: health('audio', 'unavailable'), coreHealth: health('core', 'healthy') });
-  expect(host.textContent).toContain('Voice is unavailable.');
-  expect(host.textContent).not.toContain('internal implementation detail');
-  await act(async () => host.querySelector<HTMLButtonElement>('button')!.click());
+  expect(host.innerHTML).toBe('');
+  expect(document.body.textContent).toContain('Voice is unavailable.');
+  expect(document.body.textContent).not.toContain('internal implementation detail');
+  await act(async () => document.body.querySelector<HTMLButtonElement>('button')!.click());
   expect(retry).toHaveBeenCalledOnce();
   await render({ audioHealth: health('audio', 'unavailable'), coreHealth: health('core', 'unavailable') });
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });

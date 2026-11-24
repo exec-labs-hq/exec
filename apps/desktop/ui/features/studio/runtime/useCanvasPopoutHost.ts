@@ -61,11 +61,11 @@ export function useCanvasPopoutHost(options: Options) {
       if (!owns(tabId)) return;
       latest.current.setWorkspaceTabs(setDetached(tabId, false));
       latest.current.setRouteDirect?.('live');
-    }).then(keep);
+    }).then(keep).catch(() => undefined);
     void on('studio://popout-tab-change', ({ tabId, ...change }) => {
       if (!owns(tabId)) return;
       latest.current.setWorkspaceTabs((state) => updateCanvasTab(state, tabId, change));
-    }).then(keep);
+    }).then(keep).catch(() => undefined);
     return () => {
       mounted = false;
       stops.forEach((stop) => stop());

@@ -15,7 +15,7 @@ export function useQuitConfirmation(): QuitConfirmation {
 
   const cancelQuitConfirmation = useCallback((): void => {
     setIsQuitConfirmOpen(false);
-    void cancelConsoleClose();
+    void cancelConsoleClose().catch(() => undefined);
   }, []);
   const confirmQuit = useCallback((): Promise<void> => {
     setIsQuitConfirmOpen(false);

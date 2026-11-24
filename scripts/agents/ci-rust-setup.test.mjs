@@ -15,7 +15,7 @@ function setup() {
   return parse(readFileSync(actionURL, 'utf8')).runs.steps;
 }
 
-for (const name of ['desktop-rust']) {
+for (const name of ['desktop-rust', 'voice-audio']) {
   test(`${name} exposes rustup, prepares isolated caches, and bounds parallel build resources in every job`, () => {
     const workflow = parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
     const jobs = Object.entries(workflow.jobs);

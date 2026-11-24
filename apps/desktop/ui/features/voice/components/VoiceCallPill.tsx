@@ -11,6 +11,7 @@ import { callStateText } from '../model/call-state.js';
 import { talkKeyLines, type TalkKeyCues } from '../model/talk-key-lines.js';
 import { splitDestinationLabel } from '../model/destination.js';
 import type { PillAgent } from '../model/agent-identity.js';
+import { pillErrorSummary } from '../model/voice-error-copy.js';
 import { VoiceAgentIcons, type VoiceAgentIconsProps } from './VoiceAgentIcons.js';
 import { VoiceModelLabel, VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
@@ -33,6 +34,8 @@ export interface VoiceCallPillProps {
   lesson?: { step: number; total: number } | null;
   /** Ending the call failed. The call is still live, so say so and make End a retry. */
   endFailed?: boolean;
+  /** The call or summon failed (e.g. offline internet or API unreachable). */
+  callError?: string;
   configurationPending?: boolean;
   configurationError?: string;
   /** Hands-free is locked, or what was just said was not heard. */
@@ -47,6 +50,8 @@ export interface VoiceCallPillProps {
   /** Available in the floating window, where the Console is one click away. */
   onOpenConsole?: () => void;
   onWindowDrag?: () => Promise<void>;
+  onRetryVoice?: () => void;
+  onDismissError?: () => void;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
 }
@@ -71,42 +76,48 @@ const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow 
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
  */
 export function VoiceCallPill({
-  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onMuteChange, onEnd,
+  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, callError, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onRetryVoice, onDismissError, onMuteChange, onEnd,
 }: VoiceCallPillProps): React.JSX.Element {
-  const teaching = lesson !== null && !muted;
+  const errorSummary = callError ? pillErrorSummary(callError) : null;
+  const teaching = lesson !== null && !muted && errorSummary === null;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
   const feedback = configurationPending ? 'Changing agent...' : configurationError ? `Couldn't change agent. ${configurationError}` : '';
-  const text = endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
-  const endLabel = endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
+  const text = errorSummary ? errorSummary.headline : endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
+  const endLabel = errorSummary ? 'Dismiss voice error' : endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
   const { place, agent: agentLabel } = destinationChoice && destinationKind(destinationChoice) !== 'project'
     ? { place: destinationLabel, agent: null } : splitDestinationLabel(destinationLabel);
   const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
-  const showDestination = picker !== null || !(place === 'Tasks' && agentLabel === null);
-  const showWaveform = !teaching && !endFailed && !feedback && !lines.arming && !lines.unheard;
-  const canStopLesson = lesson !== null && onStopLesson !== undefined;
+  const showDestination = errorSummary === null && (picker !== null || !(place === 'Tasks' && agentLabel === null));
+  const showWaveform = !errorSummary && !teaching && !endFailed && !feedback && !lines.arming && !lines.unheard;
+  const canStopLesson = errorSummary === null && lesson !== null && onStopLesson !== undefined;
   const opensConsole = movesWindow && onOpenConsole !== undefined;
   const nativeDrag = movesWindow && !opensConsole;
   const controls = opensConsole ? 'relative pointer-events-none [&_button]:pointer-events-auto' : '';
+  const hoverDetail = callError ?? configurationError;
   return (
     <div
       role="group"
-      aria-label={`${VOICE_LABELS.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}${feedback ? ` ${feedback}` : ''}`}
+      aria-label={`${VOICE_LABELS.call} Work goes to ${destinationLabel}.${callError ? ` ${callError}` : ''}${endFailed ? " Couldn't end the call. Try ending it again." : ''}${feedback ? ` ${feedback}` : ''}`}
       aria-busy={configurationPending || undefined}
-      title={configurationError}
+      title={hoverDetail}
       {...dragRegion(nativeDrag)}
       data-dragging={dragging}
-      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-sm border border-border bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
+      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-sm border ${errorSummary ? 'border-danger/30' : 'border-border'} bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
-      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} radiusClassName="rounded-sm" /> : null}
+      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} title={hoverDetail ? `${hoverDetail} - Open Exec` : 'Open Exec'} radiusClassName="rounded-sm" /> : null}
       <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-sm bg-muted px-2 ${quiet(movesWindow)}`}>
-        <VoiceStatusMark bars={bars} size="sm" arming={lines.arming} locked={lines.locked} unheard={lines.unheard}
+        <VoiceStatusMark bars={bars} size="sm" arming={lines.arming && !errorSummary} locked={lines.locked && !errorSummary} unheard={lines.unheard && !errorSummary} error={Boolean(errorSummary)}
           botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined} />
-        <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
+        <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null && !errorSummary ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
           <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-            <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
+            <VoiceStatusLine text={text} arming={lines.arming && !errorSummary && !endFailed && !feedback} className={errorSummary || endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
           </div>
           <div className="flex min-w-0 items-center whitespace-nowrap type-micro text-muted-foreground">
-            {lines.detail !== null && <span className={picker !== null ? 'sr-only' : 'truncate'} data-testid="talk-key-hint">{lines.detail}</span>}
+            {errorSummary ? (
+              <span className="truncate" data-testid="voice-pill-error-detail">{errorSummary.detail}</span>
+            ) : lines.detail !== null ? (
+              <span className={picker !== null ? 'sr-only' : 'truncate'} data-testid="talk-key-hint">{lines.detail}</span>
+            ) : null}
             {showDestination && picker !== null ? (
               <button
                 type="button"
@@ -137,38 +148,59 @@ export function VoiceCallPill({
       </div>
       {/* Only buttons intercept the body's click target; passive icons and gaps open Exec too. */}
       <div className="flex h-8 min-w-0 shrink-0 items-center">
-        <div className={`flex min-w-0 flex-2 items-center ${controls}`} data-testid="pill-tools">
-          <div className="flex min-w-0 flex-1 items-center justify-around empty:hidden" data-testid="pill-config">
-            <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
-            {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
-              : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
-          </div>
-        </div>
-        <div className={`flex min-w-max items-center justify-around ${canStopLesson ? 'flex-3' : 'flex-2'} ${controls}`}>
-          {canStopLesson ? (
-            <Tooltip content="Stop the lesson" hasHoverIndication={false} isEnabled={!movesWindow}>
-              <button type="button" className={neutral} aria-label="Stop the lesson" onClick={onStopLesson}>
-                <Icon icon={StopGlyph} size="sm" color="inherit" />
+        {errorSummary ? (
+          <div className={`flex flex-1 items-center justify-between gap-2 ${controls}`} data-testid="pill-error-actions">
+            {onRetryVoice ? (
+              <button
+                type="button"
+                onClick={onRetryVoice}
+                className={`${base} h-8 bg-muted px-3 type-button text-foreground hover:bg-border-strong`}
+              >
+                {errorSummary.actionLabel}
+              </button>
+            ) : <span />}
+            <Tooltip content={endLabel} hasHoverIndication={false} isEnabled={!movesWindow}>
+              <button type="button" className={neutral} aria-label={endLabel} onClick={onDismissError ?? onEnd}>
+                <Icon icon={XGlyph} size="sm" color="inherit" />
               </button>
             </Tooltip>
-          ) : null}
-          <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} hasHoverIndication={false} isEnabled={!movesWindow}>
-            <button
-              type="button"
-              className={muted ? `${circle} bg-danger/15 text-danger hover:bg-danger/25` : neutral}
-              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-              aria-pressed={muted}
-              onClick={() => onMuteChange(!muted)}
-            >
-              <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
-            </button>
-          </Tooltip>
-          <Tooltip content={endLabel} hasHoverIndication={false} isEnabled={!movesWindow}>
-            <button type="button" className={`${circle} bg-danger text-destructive-foreground hover:bg-danger/85`} aria-label={endLabel} onClick={onEnd}>
-              <Icon icon={XGlyph} size="sm" color="inherit" />
-            </button>
-          </Tooltip>
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className={`flex min-w-0 flex-2 items-center ${controls}`} data-testid="pill-tools">
+              <div className="flex min-w-0 flex-1 items-center justify-around empty:hidden" data-testid="pill-config">
+                <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
+                {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
+                  : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
+              </div>
+            </div>
+            <div className={`flex min-w-max items-center justify-around ${canStopLesson ? 'flex-3' : 'flex-2'} ${controls}`}>
+              {canStopLesson ? (
+                <Tooltip content="Stop the lesson" hasHoverIndication={false} isEnabled={!movesWindow}>
+                  <button type="button" className={neutral} aria-label="Stop the lesson" onClick={onStopLesson}>
+                    <Icon icon={StopGlyph} size="sm" color="inherit" />
+                  </button>
+                </Tooltip>
+              ) : null}
+              <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} hasHoverIndication={false} isEnabled={!movesWindow}>
+                <button
+                  type="button"
+                  className={muted ? `${circle} bg-danger/15 text-danger hover:bg-danger/25` : neutral}
+                  aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                  aria-pressed={muted}
+                  onClick={() => onMuteChange(!muted)}
+                >
+                  <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
+                </button>
+              </Tooltip>
+              <Tooltip content={endLabel} hasHoverIndication={false} isEnabled={!movesWindow}>
+                <button type="button" className={`${circle} bg-danger text-destructive-foreground hover:bg-danger/85`} aria-label={endLabel} onClick={onEnd}>
+                  <Icon icon={XGlyph} size="sm" color="inherit" />
+                </button>
+              </Tooltip>
+            </div>
+          </>
+        )}
       </div>
       {dragging ? <span className="sr-only" role="status">Dragging voice controls. Release to place them in a screen corner.</span> : null}
     </div>

@@ -3,8 +3,10 @@ import { useEffect } from 'react';
 import { COLUMN, LoopsHeader, LoopsScreen, Pill, Toolbar } from '../../loops/public.js';
 import { SettingsHeader } from '../../settings/primitives/public.js';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { NotificationGlyph } from '../../../components/icons/index.js';
 import { NotificationListSkeleton } from '../../../components/skeletons/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { NotificationList } from '../components/NotificationList.js';
 import { dayBand, openCount, sourceTitle, type NotificationView } from '../model/notification-types.js';
 import { useMarkReadWhileOpen } from '../runtime/useMarkReadWhileOpen.js';
@@ -16,7 +18,7 @@ const SUBTITLE = 'What happened while you were not looking, and what still needs
 
 /** Full inbox. While it is open, whatever is unread is marked read. */
 export function NotificationsPage({ onOpen, embedded = false }: { onOpen: (view: NotificationView) => void; embedded?: boolean }): React.JSX.Element {
-  const { rows, summary, loading, error, filter, setFilter, hasMore, loadMore, markAllRead, dismiss } = useNotifications();
+  const { rows, summary, loading, error, filter, setFilter, hasMore, loadMore, refresh, markAllRead, dismiss } = useNotifications();
   useMarkReadWhileOpen(summary.unread, markAllRead);
   useEffect(() => () => setFilter({ kind: 'all' }), [setFilter]);
   const needsAction = Object.values(summary.openBySource).reduce((total, count) => total + count, 0);
@@ -32,10 +34,20 @@ export function NotificationsPage({ onOpen, embedded = false }: { onOpen: (view:
         <Pill key={source} label={sourceTitle(source)} count={openCount(summary, source)} selected={filter.kind === 'source' && filter.source === source} onSelect={() => setFilter({ kind: 'source', source })} />
       ))}
       <span className="ml-auto">
-        <button type="button" className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground" onClick={() => void markAllRead()}>Mark all as read</button>
+        <button
+          type="button"
+          className="rounded-sm px-1 text-[12.5px] text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:text-foreground"
+          onClick={() => {
+            void markAllRead().then((ok) => {
+              if (!ok) showErrorToast("Couldn't mark notifications as read. Try again.", 'notifications:mark-read');
+            });
+          }}
+        >
+          Mark all as read
+        </button>
       </span>
     </Toolbar></div>
-    {error && <p role="alert" className="mb-3 mt-4 rounded-card border border-border bg-card/40 px-3.5 py-2.5 text-[12.5px] text-muted-foreground">{error}</p>}
+    {error && <ErrorNotice title={error} action={{ label: 'Try again', onClick: refresh }} />}
     {loading && rows.length === 0
       ? <div className="mt-4" aria-busy="true"><NotificationListSkeleton count={5} /></div>
       : rows.length === 0

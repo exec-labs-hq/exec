@@ -8,6 +8,7 @@ import {
   invokeHarnessCommand,
   resumeHarnessSession,
 } from '../../../platform/tauri/harness/sessions.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { openExecConsole } from '../../../platform/tauri/voice.js';
 import {
   HarnessComposer,
@@ -75,7 +76,9 @@ export function StandaloneChatComposer({ tab, working, setTabs, onSent }: Standa
           }}
           onInterrupt={async (conversationId) => { await interruptHarnessSession(conversationId); }}
           // Settings live in the main window: bring it forward on the agents page.
-          onOpenAgentSettings={() => void openExecConsole('settings:agents').catch(() => undefined)}
+          onOpenAgentSettings={() => void openExecConsole('settings:agents').catch(() => {
+            showErrorToast("Couldn't open agent settings in Exec Console. Try again.", 'standalone:agent-settings');
+          })}
         />
       </div>
     </div>

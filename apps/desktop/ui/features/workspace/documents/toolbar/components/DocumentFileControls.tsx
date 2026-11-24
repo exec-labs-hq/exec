@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ErrorNotice } from '../../../../../components/ErrorNotice.js';
 import { documentTitleParts, markdownTitleCanSave, type DocumentFile } from '../model.js';
 
 /** The file name, status, and Save action that share one title draft. */
@@ -47,7 +48,7 @@ export function useDocumentFileControls(file: DocumentFile | null, readOnly: boo
     status: (
       <>
         {file.saving && <span className="shrink-0 type-hint normal-case tracking-normal text-muted-foreground" aria-live="polite">Saving</span>}
-        {file.saveError && <span className="max-w-48 shrink-0 truncate type-hint normal-case tracking-normal text-destructive" role="alert">{file.saveError}</span>}
+        {file.saveError && <ErrorNotice title={file.saveError} />}
       </>
     ),
     save: (

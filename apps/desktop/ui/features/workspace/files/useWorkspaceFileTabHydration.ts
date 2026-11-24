@@ -12,75 +12,82 @@ interface UseWorkspaceFileTabHydrationOptions {
   activeThread: Thread | null;
   setRepositoryFlowError: Dispatch<SetStateAction<string | null>>;
   setWorkspaceTabs: Dispatch<SetStateAction<WorkspaceTabsState>>;
+  workspaceSplit?: { readonly tabId: string } | null;
   workspaceTabs: WorkspaceTabsState;
 }
 
-/** Hydrates the selected unloaded edit or saved Markdown tab, never a background tab. */
+/** Hydrates visible unloaded edit or saved Markdown tabs, never hidden background tabs. */
 export function useWorkspaceFileTabHydration({
   activeRepository,
   activeThread,
   setRepositoryFlowError,
   setWorkspaceTabs,
+  workspaceSplit = null,
   workspaceTabs,
 }: UseWorkspaceFileTabHydrationOptions): void {
+  const splitTabId = workspaceSplit?.tabId ?? null;
   useEffect(() => {
-    const active = workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeId);
-    if (!active) return;
-    if (active.kind === 'edit' && active.content === null && !active.error) {
-      const filePath = active.path;
-      let cancelled = false;
-      void getFileMetadata(filePath)
-        .then(async (metadata) => {
-          if (cancelled) return;
-          if (metadata.mode !== 'editable') {
+    const visibleIds = splitTabId && splitTabId !== workspaceTabs.activeId
+      ? [workspaceTabs.activeId, splitTabId]
+      : [workspaceTabs.activeId];
+    let cancelled = false;
+    for (const visibleId of visibleIds) {
+      const target = workspaceTabs.tabs.find((tab) => tab.id === visibleId);
+      if (!target) continue;
+      if (target.kind === 'edit' && target.content === null && !target.error) {
+        const filePath = target.path;
+        void getFileMetadata(filePath)
+          .then(async (metadata) => {
+            if (cancelled) return;
+            if (metadata.mode !== 'editable') {
+              setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+                metadata,
+                language: metadata.language,
+                readOnly: true,
+                dirty: false,
+                error: null,
+              }));
+              return;
+            }
+            const loaded = await readWorkspaceFile(filePath);
+            if (cancelled) return;
             setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+              content: loaded.content,
+              savedContent: loaded.content,
+              language: loaded.language,
+              readOnly: false,
               metadata,
-              language: metadata.language,
-              readOnly: true,
               dirty: false,
               error: null,
             }));
-            return;
-          }
-          const loaded = await readWorkspaceFile(filePath);
-          if (cancelled) return;
-          setWorkspaceTabs((current) => updateEditTab(current, filePath, {
-            content: loaded.content,
-            savedContent: loaded.content,
-            language: loaded.language,
-            readOnly: false,
-            metadata,
-            dirty: false,
-            error: null,
-          }));
-        })
-        .catch((error: unknown) => {
-          if (cancelled) return;
-          setWorkspaceTabs((current) => updateEditTab(current, filePath, {
-            error: errorMessage(error),
-          }));
-        });
-      return () => { cancelled = true; };
+          })
+          .catch((error: unknown) => {
+            if (cancelled) return;
+            setWorkspaceTabs((current) => updateEditTab(current, filePath, {
+              error: errorMessage(error),
+            }));
+          });
+        continue;
+      }
+      if (target.kind === 'markdown' && target.path && target.metadata === null) {
+        const filePath = target.path;
+        const tabId = target.id;
+        void getFileMetadata(filePath)
+          .then(async (metadata) => {
+            if (cancelled) return;
+            const loaded = await readWorkspaceFile(filePath);
+            if (cancelled) return;
+            setWorkspaceTabs((current) => updateMarkdownTab(current, tabId, {
+              content: loaded.content,
+              savedContent: loaded.content,
+              metadata,
+            }));
+          })
+          .catch((error: unknown) => {
+            if (!cancelled) setRepositoryFlowError(errorMessage(error));
+          });
+      }
     }
-    if (active.kind === 'markdown' && active.path && active.metadata === null) {
-      const filePath = active.path;
-      const tabId = active.id;
-      let cancelled = false;
-      void getFileMetadata(filePath)
-        .then(async (metadata) => {
-          if (cancelled) return;
-          const loaded = await readWorkspaceFile(filePath);
-          if (cancelled) return;
-          setWorkspaceTabs((current) => updateMarkdownTab(current, tabId, {
-            content: loaded.content,
-            savedContent: loaded.content,
-            metadata,
-          }));
-        })
-        .catch((error: unknown) => {
-          if (!cancelled) setRepositoryFlowError(errorMessage(error));
-        });
-      return () => { cancelled = true; };
-    }
-  }, [workspaceTabs.activeId, workspaceTabs.tabs, activeThread, activeRepository]);
+    return () => { cancelled = true; };
+  }, [workspaceTabs.activeId, splitTabId, workspaceTabs.tabs, activeThread, activeRepository]);
 }

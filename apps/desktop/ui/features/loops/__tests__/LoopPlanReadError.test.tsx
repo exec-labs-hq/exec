@@ -19,7 +19,8 @@ async function render(planError: string | null) {
 
 test('an unavailable plan read cannot claim that the Project has no plans', async () => {
   await render("Couldn't load plans.");
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load plans.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain("Couldn't load plans.");
   expect(host.textContent).not.toContain('No plans in this Project yet.');
 });
 

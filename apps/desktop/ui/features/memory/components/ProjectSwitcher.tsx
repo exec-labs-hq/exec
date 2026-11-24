@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { CheckGlyph, ChevronDownGlyph, FolderGlyph } from '../../../components/icons/index.js';
 import { projectLabels, projectLabelText } from '../model/project-labels.js';
 import type { ProjectSummary } from '../model/types.js';
@@ -139,7 +140,7 @@ export function ProjectSwitcher({
         {selectedOption?.detail && <span className="max-w-28 truncate font-normal text-muted-foreground">{selectedOption.detail}</span>}
         <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
       </button>
-      {error && <span role="alert" className="type-hint normal-case tracking-normal text-danger">Projects unavailable</span>}
+      {error && <ErrorNotice title="Projects unavailable" />}
       {open && (
         <div onKeyDown={onMenuKeyDown} className="absolute left-0 top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-card border border-border-strong bg-card p-1.5 shadow-floating">
           {showSearch && (
@@ -192,7 +193,7 @@ export function ProjectSwitcher({
           {error && (
             <div className="mt-1 flex items-center justify-between gap-2 border-t border-border px-2 pt-2">
               <span className="type-caption text-muted-foreground">Projects unavailable</span>
-              {onRetry && <button type="button" onClick={onRetry} className="rounded-sm px-2 py-1 type-caption font-medium text-primary interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Retry</button>}
+              {onRetry && <button type="button" onClick={onRetry} className="rounded-sm px-2 py-1 type-caption font-medium text-primary interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Try again</button>}
             </div>
           )}
         </div>

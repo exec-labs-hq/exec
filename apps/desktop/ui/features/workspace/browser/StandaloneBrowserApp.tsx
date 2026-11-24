@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { StandaloneWindowFrame } from '../../../components/standalone-window/StandaloneWindowFrame.js';
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { browserReattach } from '../../../platform/tauri/browser.js';
@@ -31,14 +32,26 @@ export function StandaloneBrowserApp({
     webviewLabel,
   }));
 
+  const [returnError, setReturnError] = useState<string | null>(null);
+
   const handleReturnToWorkspace = useCallback((): void => {
+    setReturnError(null);
     void browserReattach(webviewLabel).catch((err) => {
       console.error('[browser] failed to return to workspace:', err);
+      setReturnError("Couldn't return this tab to Exec Console. Try again.");
     });
   }, [webviewLabel]);
 
   return (
     <StandaloneWindowFrame title="Exec Browser" onReturn={handleReturnToWorkspace}>
+      {returnError && (
+        <ErrorNotice
+          title="Couldn't return browser tab"
+          description={returnError}
+          action={{ label: 'Try again', onClick: handleReturnToWorkspace }}
+          onDismiss={() => setReturnError(null)}
+        />
+      )}
       <BrowserView tab={tab} isStandalone />
     </StandaloneWindowFrame>
   );

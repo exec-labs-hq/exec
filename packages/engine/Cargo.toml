@@ -30,6 +30,13 @@ codegen-units = 1
 debug = 1
 split-debuginfo = "unpacked"
 
+# Optimize build scripts and proc-macros without debuginfo bloat. Cargo's `test`
+# profile inherits `dev` overrides and shares compiled build scripts and proc-macros
+# with `cargo clippy`.
+[profile.dev.build-override]
+opt-level = 1
+debug = 0
+
 # Strip debug info from third-party dependencies to prevent gigabytes of DWARF bloat
 [profile.dev.package."*"]
 debug = 0

@@ -5,6 +5,7 @@ import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
 import { rememberLastChatAgent } from '../../../features/agents/public.js';
 import { rememberLastPersonalBot } from '../../../features/voice/public.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { BotCreationProvider, CLOSED_PANEL_PRESENTATION, type TaskPanelPresentation } from '../../../features/tasks/public.js';
 import { ConsoleAppLayout } from './ConsoleAppLayout.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -116,7 +117,11 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
       if (!accountId || currentAccount.current !== accountId
         || root.taskRuntimeState.activeTaskConversationRef.current !== conversationId) return;
       composer.voiceDestination.chooseDestination({ kind: 'tasks', conversationId });
-      if (!root.voice.status.live) void root.voice.actions.start().catch(() => undefined);
+      if (!root.voice.status.live) {
+        void root.voice.actions.start().catch(() => {
+          showErrorToast("Couldn't start voice for this bot. Try again.", 'voice:talk-to-bot');
+        });
+      }
     } : undefined,
   });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();

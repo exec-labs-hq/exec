@@ -50,7 +50,8 @@ test('answer failure preserves the typed answer and retry keeps the native quest
   });
   const submit = () => act(async () => input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   await submit();
-  expect(state.host.querySelector('[role="alert"]')?.textContent).toContain('Not sent. Try again.');
+  expect(state.host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain('Not sent. Try again.');
   expect(input.value).toBe('New customers');
   await submit();
   expect(ports.answer.mock.calls[0]).toEqual(ports.answer.mock.calls[1]);
@@ -84,12 +85,14 @@ test('stop admission failure keeps work available and the retry takes a fresh na
   const state = await setup();
   ports.scope.mockRejectedValueOnce(new Error('Unavailable'));
   await act(async () => state.button('Stop Write report').click());
-  expect(state.host.querySelector('[role="alert"]')?.textContent).toBe('Could not stop this work. Try again.');
+  expect(state.host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain('Could not stop this work. Try again.');
   expect(state.button('Stop Check sources').disabled).toBe(false);
   ports.preview.mockResolvedValueOnce({ workerId: 'waiting', treeVersion: 'tree-18', activeDescendantCount: 0 });
   await act(async () => state.button('Stop Write report').click());
   expect(ports.scope.mock.calls).toEqual([['waiting', 'tree-17'], ['waiting', 'tree-18']]);
   expect(state.host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')).toBeNull();
 });
 
 test('a stale tree version refreshes the preview once and stops with the fresh version', async () => {
@@ -120,7 +123,8 @@ test('a failed stop preview sends no stop request and does not block other contr
   ports.preview.mockRejectedValueOnce(new Error('Unavailable'));
   await act(async () => state.button('Stop Write report').click());
   expect(ports.scope).not.toHaveBeenCalled();
-  expect(state.host.querySelector('[role="alert"]')?.textContent).toContain('Try again.');
+  expect(state.host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain('Try again.');
   expect(state.button('Stop Check sources').disabled).toBe(false);
 });
 

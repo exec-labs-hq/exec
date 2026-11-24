@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { subscribeArtifactChanges } from '../../artifacts/runtime/artifact-changes.js';
 import { StopConfirmationDialog, useOptionalOrchestration, useRunForParent } from '../../orchestration/public.js';
 import { ThreadAssistantMessage, TranscriptViewport, liveTailMessageKey, parseMessageAttachments, surfaceBottomInset, useHarnessThreadView } from '../../conversations/transcript/public.js';
@@ -101,7 +102,7 @@ function PersonalTaskSurface(props: LiveTaskChatProps): React.JSX.Element {
           {run?.wakesPausedAtMs != null && <p role="status" aria-label="Work updates" className="type-caption text-muted-foreground">
             Work updates are paused. Send a message to continue.
           </p>}
-          {stop.failure && <p role="alert" className="type-caption text-destructive">{stop.failure}</p>}
+          {stop.failure && <ErrorNotice title={stop.failure} />}
           <StopConfirmationDialog preview={stop.dialog?.preview ?? null} targetTitle={stop.dialog?.title ?? ''}
             checking={stop.dialog?.refreshing === true && stop.confirming} pending={stop.confirming && !stop.dialog?.refreshing}
             error={stop.dialog?.error ?? null} canConfirm needsPreviewRefresh={stop.dialog?.refreshing ?? false}

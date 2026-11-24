@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { showErrorToast } from '../../../components/toast.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { ComposerContextItem } from '../composer/context/public.js';
@@ -6,6 +7,13 @@ import {
   agentSessionGetSourcePath,
   type AgentSessionSourcePathOutcome,
 } from '../../../platform/tauri/harness/agent-sessions.js';
+
+class ForkValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ForkValidationError';
+  }
+}
 
 export interface UseForkContinuationOptions {
   activeRepositoryId: string | null;
@@ -48,15 +56,15 @@ export function useForkContinuation({
       const threadId = capturedThreadId !== undefined ? capturedThreadId : (activeThreadId ?? null);
       const sessionId = sourceTab?.kind === 'chat' && sourceTab.sessionId ? sourceTab.sessionId : '';
 
-      if (!sessionId) throw new Error('The earlier session is unavailable. Open a saved session before forking.');
+      if (!sessionId) throw new ForkValidationError('The earlier session is unavailable. Open a saved session before forking.');
 
       // A failed lookup must surface. Falling back to a generic prompt would hand
       // the new agent no history while looking like it worked.
       const outcome = await agentSessionGetSourcePath(repositoryId, sessionId, threadId);
       if (activeScope.current.threadId !== threadId || (activeScope.current.repositoryId ?? 'all') !== repositoryId) {
-        throw new Error('The active work tree changed. Return to the original work tree and fork again.');
+        throw new ForkValidationError('The active work tree changed. Return to the original work tree and fork again.');
       }
-      if (!outcome?.continuationPrompt.trim()) throw new Error('The earlier session could not be loaded. Try forking again.');
+      if (!outcome?.continuationPrompt.trim()) throw new ForkValidationError('The earlier session could not be loaded. Try forking again.');
       return outcome;
     },
     [activeRepositoryId, activeThreadId],
@@ -89,8 +97,11 @@ export function useForkContinuation({
         setComposerContext([contextItem]);
         requestComposerFocus();
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Could not load the earlier session, so nothing was forked.';
+        const message = error instanceof ForkValidationError
+          ? error.message
+          : 'Could not load the earlier session, so nothing was forked.';
         notifyError?.(message);
+        showErrorToast(message, 'fork:managed');
       }
     },
     [
@@ -112,13 +123,25 @@ export function useForkContinuation({
       const targetThreadId = activeThreadId ?? null;
       const targetRepositoryId = activeRepositoryId ?? 'all';
 
+      let outcome: AgentSessionSourcePathOutcome;
       try {
-        const outcome = await resolveSourceContext(sourceTab, targetRepositoryId, targetThreadId);
-        const continuationPrompt = outcome.continuationPrompt;
-        await prefillTerminalAgentPrompt(agent, continuationPrompt, targetThreadId);
+        outcome = await resolveSourceContext(sourceTab, targetRepositoryId, targetThreadId);
       } catch (error) {
-        const message = error instanceof Error ? error.message : `Failed to start ${agent.name} terminal.`;
+        const message = error instanceof ForkValidationError
+          ? error.message
+          : 'Could not load the earlier session, so nothing was forked.';
         notifyError?.(message);
+        showErrorToast(message, 'fork:terminal');
+        return;
+      }
+
+      try {
+        await prefillTerminalAgentPrompt(agent, outcome.continuationPrompt, targetThreadId);
+      } catch {
+        const label = agent?.name ? `${agent.name} terminal` : 'terminal agent';
+        const message = `Couldn't start ${label}. Try again.`;
+        notifyError?.(message);
+        showErrorToast(message, 'fork:terminal');
       }
     },
     [

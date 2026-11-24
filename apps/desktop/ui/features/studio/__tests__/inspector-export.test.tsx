@@ -123,8 +123,9 @@ test("a failed export or refused clipboard shows safe copy and no success", asyn
   await click([...fixture.container.querySelectorAll<HTMLButtonElement>('section [aria-label="Export format"] [role="radio"]')].find((radio) => radio.textContent === "Tailwind")!);
   await click(fixture.container.querySelector<HTMLButtonElement>('section [aria-label="Copy Tailwind"]')!);
   await flush();
-  expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe(EXPORT_FAILED);
-  expect(fixture.container.textContent).not.toContain("raw host text");
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(EXPORT_FAILED);
+  expect(document.body.textContent).not.toContain("raw host text");
   expect(fixture.container.textContent).not.toContain("Copied.");
 });
 test("Figma export saves every selected layer through the shared native save", async () => {

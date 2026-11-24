@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../../components/toast.js';
 import {
   browserPasswordAnswer,
   browserPasswordFill,
@@ -69,8 +70,10 @@ export function usePasswordPrompt(label: string, url: string) {
         setOpen(false);
         if (save) refresh();
       })
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'Could not save the password. Try again.');
+      .catch(() => {
+        const message = 'Could not save the password. Try again.';
+        setError(message);
+        showErrorToast(message, 'browser:password-save');
       });
   }, [label, offer, refresh]);
 
@@ -78,8 +81,10 @@ export function usePasswordPrompt(label: string, url: string) {
     setError(null);
     void browserPasswordFill(label, id)
       .then(() => setOpen(false))
-      .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : 'Could not fill the password. Try again.');
+      .catch(() => {
+        const message = 'Could not fill the password. Try again.';
+        setError(message);
+        showErrorToast(message, 'browser:password-fill');
       });
   }, [label]);
 

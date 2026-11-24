@@ -84,5 +84,6 @@ test('an unlinked profile offers no sync, and a failure is shown in the menu', a
 
   expect(host.textContent).not.toContain('Sync with Chrome');
   expect(host.textContent).not.toContain('Add profile');
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Could not switch profiles. Try again.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Could not switch profiles. Try again.');
 });

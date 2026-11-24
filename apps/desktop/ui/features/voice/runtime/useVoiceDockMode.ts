@@ -16,6 +16,8 @@ export interface VoiceDockModeInput {
 
 export interface VoiceDockMode {
   docked: boolean;
+  /** True when the Console window itself is focused and uncovered, so inline Console notices are visible. */
+  consoleVisible: boolean;
   portalTarget: HTMLElement | null;
   handleOpenConsole: () => void;
 }
@@ -136,10 +138,12 @@ export function useVoiceDockMode({
     if (!isBrowserPreview) refreshNativeFocus.current?.();
   }, [onOpenConsole]);
 
-  const docked = live && focused && !overlayCovered && resolvedTarget !== null;
+  const consoleVisible = focused && !overlayCovered;
+  const docked = live && consoleVisible && resolvedTarget !== null;
 
   return {
     docked,
+    consoleVisible,
     portalTarget: resolvedTarget,
     handleOpenConsole,
   };

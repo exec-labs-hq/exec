@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { EmptyStateCard } from "../../../../components/EmptyStateCard.js";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { LoadingIndicator } from "../../../../components/LoadingIndicator.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import type { CanvasOpenPickerProps } from "../../model/open-picker.js";
@@ -34,18 +35,27 @@ export function CanvasPaneStatus(
     );
   if (view.state === "failed" || view.state === "missing")
     return (
-      <div className="absolute inset-0 grid place-items-center">
-        <EmptyStateCard
-          className="pointer-events-auto bg-canvas-panel!"
-          title="This canvas couldn't open."
-          description="Try opening it again."
-          action={
-            <ChromeButton tooltip="Retry" onClick={() => void view.retry()}>
-              Try again
-            </ChromeButton>
-          }
-        />
-      </div>
+      <>
+        {view.state === "failed" && (
+          <ErrorNotice
+            title="This canvas couldn't open."
+            description="Try opening it again."
+            action={{ label: "Try again", onClick: () => view.retry() }}
+          />
+        )}
+        <div className="absolute inset-0 grid place-items-center">
+          <EmptyStateCard
+            className="pointer-events-auto bg-canvas-panel!"
+            title="This canvas couldn't open."
+            description="Try opening it again."
+            action={
+              <ChromeButton tooltip="Retry" onClick={() => void view.retry()}>
+                Try again
+              </ChromeButton>
+            }
+          />
+        </div>
+      </>
     );
   if (view.state === "reconnecting")
     return (
@@ -58,18 +68,12 @@ export function CanvasPaneStatus(
     );
   if (view.diskConflict?.files.length)
     return (
-      <div
-        role="alert"
-        className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-card border border-border bg-canvas-panel p-2 shadow-canvas-panel"
-      >
-        <span className="type-caption">{tab.title} changed on disk.</span>
-        <ChromeButton tooltip="Keep" onClick={() => void view.resolveConflict("keep_mine")}>
-          Keep mine
-        </ChromeButton>
-        <ChromeButton tooltip="Reload" onClick={() => void view.resolveConflict("load_disk")}>
-          Load from disk
-        </ChromeButton>
-      </div>
+      <ErrorNotice
+        persistent
+        title={`${tab.title} changed on disk.`}
+        action={{ label: "Keep mine", onClick: () => view.resolveConflict("keep_mine") }}
+        secondaryAction={{ label: "Load from disk", onClick: () => view.resolveConflict("load_disk") }}
+      />
     );
   if (
     view.editor?.graph.getChildren(view.editor.state.currentPageId).length === 0

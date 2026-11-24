@@ -45,7 +45,7 @@ export async function dismissWorkspaceTabViews(tabs: readonly WorkspaceTab[]): P
     }
     if (tab.kind !== 'chat' || !tab.sessionId) continue;
     const dismissal = chatTabDismissal(tab);
-    if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId);
+    if (dismissal.unbindVoice) void unbindVoiceConversation(tab.sessionId).catch(() => undefined);
   }
   return true;
 }
@@ -58,7 +58,7 @@ export function useWorkspaceTabDismissal({ workspaceTabs }: UseWorkspaceTabDismi
     const idSet = new Set(ids);
     const tabs = workspaceTabs.tabs.filter((tab) => idSet.has(tab.id));
     if (!await dismissWorkspaceTabViews(tabs)) return false;
-    if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput();
+    if (idSet.has(workspaceTabs.activeId)) void releaseVoiceInput().catch(() => undefined);
     return true;
   }, [workspaceTabs]);
 

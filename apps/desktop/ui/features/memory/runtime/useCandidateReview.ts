@@ -78,12 +78,12 @@ export function useCandidateReview({ projectId }: UseCandidateReviewOptions = {}
       setCandidates(data?.candidates ?? []);
       setNextCursor(data?.next_cursor ?? null);
       setLoadedProjectId(selectedProjectId);
-    } catch (err) {
+    } catch {
       if (sequence !== requestSequence.current) return;
       setCandidates([]);
       setNextCursor(null);
       setLoadedProjectId(selectedProjectId);
-      setError(err instanceof Error ? err.message : 'Failed to load candidates');
+      setError('Could not load suggested lessons. Try again.');
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
@@ -109,9 +109,9 @@ export function useCandidateReview({ projectId }: UseCandidateReviewOptions = {}
       if (sequence !== requestSequence.current) return;
       setCandidates((current) => [...current, ...page.candidates]);
       setNextCursor(page.next_cursor ?? null);
-    } catch (cause) {
+    } catch {
       if (sequence === requestSequence.current) {
-        setError(cause instanceof Error ? cause.message : 'Failed to load candidates');
+        setError('Could not load suggested lessons. Try again.');
       }
     } finally {
       if (sequence === requestSequence.current) setLoadingMore(false);

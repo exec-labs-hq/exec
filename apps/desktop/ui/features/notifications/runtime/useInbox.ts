@@ -7,6 +7,7 @@ import {
   notificationSummary,
   notificationsMarkRead,
 } from '../api.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { on } from '../../../platform/tauri/events.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import type { InboxFilter, Notification, NotificationSummary } from '../model/contracts.js';
@@ -183,7 +184,13 @@ export function useInbox() {
     writes.current += 1;
     rowsRef.current = rowsRef.current.filter((row) => row.id !== id);
     setRows((previous) => previous.filter((row) => row.id !== id));
-    void notificationDismiss(id).then(settled, settled);
+    void notificationDismiss(id).then(
+      settled,
+      () => {
+        showErrorToast("Couldn't dismiss notification. Try again.", `notifications:dismiss:${id}`);
+        settled();
+      },
+    );
   }, [refresh]);
 
   return useMemo(

@@ -4,6 +4,7 @@ import {
   CONVERSATION_PAGE_SIZE,
   type ConversationListItem,
 } from '../../../../entities/harness/model/conversation.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { listHarnessConversationPage } from '../../../../platform/tauri/harness/conversations.js';
 import { mergeAppend } from '../../model/list.js';
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
@@ -111,8 +112,15 @@ export function usePromptDestinationPicker({
     setSelectionError(false);
     onOpeningChange?.(true);
     try {
-      if (await onOpenConversation(item)) onOpenChange(false);
-      else setSelectionError(true);
+      if (await onOpenConversation(item)) {
+        onOpenChange(false);
+      } else {
+        setSelectionError(true);
+        showErrorToast("Couldn't switch conversation. Try again.", 'dest:select');
+      }
+    } catch {
+      setSelectionError(true);
+      showErrorToast("Couldn't switch conversation. Try again.", 'dest:select');
     } finally {
       setOpeningId(null);
       onOpeningChange?.(false);

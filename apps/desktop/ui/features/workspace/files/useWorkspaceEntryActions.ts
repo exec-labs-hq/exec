@@ -85,8 +85,10 @@ export function useWorkspaceEntryActions({
       setFileActionError('Copying is unavailable in this window.');
       return;
     }
-    void navigator.clipboard.writeText(value).catch(showFileActionError);
-  }, [showFileActionError]);
+    void navigator.clipboard.writeText(value).catch((error: unknown) => {
+      setFileActionError(errorMessage(error, "Couldn't copy path to clipboard. Try again."));
+    });
+  }, []);
 
   const openFileMenu = useCallback((event: MouseEvent<HTMLButtonElement>, target: FileNode): void => {
     event.preventDefault();
@@ -116,11 +118,23 @@ export function useWorkspaceEntryActions({
       case 'open-split-left': onOpenFile(target, { split: 'left' }); return;
       case 'new-file': setNameDialog({ mode: 'file', target, parentPath }); return;
       case 'new-folder': setNameDialog({ mode: 'folder', target, parentPath }); return;
-      case 'copy': if (activeThread) void copyWorkspaceEntry(activeThread.id, target.path).catch(showFileActionError); return;
+      case 'copy':
+        if (activeThread) {
+          void copyWorkspaceEntry(activeThread.id, target.path).catch((error: unknown) => {
+            setFileActionError(errorMessage(error, "Couldn't duplicate this item. Try again."));
+          });
+        }
+        return;
       case 'copy-path': copyText(target.path); return;
       case 'copy-relative-path': if (rootPath) copyText(relativePath(rootPath, target.path)); return;
       case 'open-terminal': onOpenTerminal(parentPath); return;
-      case 'reveal': if (activeThread) void revealWorkspaceEntry(activeThread.id, target.path).catch(showFileActionError); return;
+      case 'reveal':
+        if (activeThread) {
+          void revealWorkspaceEntry(activeThread.id, target.path).catch((error: unknown) => {
+            setFileActionError(errorMessage(error, "Couldn't reveal this item in Finder. Try again."));
+          });
+        }
+        return;
       case 'rename': if (protectAgentDocument()) setNameDialog({ mode: 'rename', target, parentPath }); return;
       case 'delete': if (protectAgentDocument()) setTrashTarget(target); return;
     }

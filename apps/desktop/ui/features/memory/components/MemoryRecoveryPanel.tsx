@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { resolveMemoryConflict } from '../api/client.js';
+import { memoryErrorMessage } from '../model/draft.js';
 import type { MemoryRecoveryConflict } from '../model/recovery.js';
 import type { NoteReadRef, ProjectSummary } from '../model/types.js';
 import { projectDisplayText } from '../model/project-labels.js';
@@ -25,7 +26,7 @@ export function MemoryRecoveryPanel({ conflicts, readRef, projects, onRead }: Pr
       await resolveMemoryConflict({ operation_id: conflict.operation_id, resolution_token: conflict.resolution_token, read_ref: readRef });
       await onRead();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to resolve this interrupted change.');
+      setError(memoryErrorMessage(cause, 'Read the current files again before resolving.'));
     } finally { setBusy(null); }
   };
   return (

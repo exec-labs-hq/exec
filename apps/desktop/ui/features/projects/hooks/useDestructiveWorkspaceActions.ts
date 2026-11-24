@@ -99,8 +99,8 @@ export function useDestructiveWorkspaceActions({
         : workspace.tabsByThreadRef.current[threadId] ?? loadStoredWorkspaceTabs(threadId);
       const threadTabs = savedTabs?.tabs ?? [];
       const sessionIds = new Set(threadTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
-      for (const conversationId of sessionIds) void voice.unbindConversation(conversationId);
-      if (workspace.activeThreadIdRef.current === threadId) void voice.release();
+      for (const conversationId of sessionIds) void voice.unbindConversation(conversationId).catch(() => undefined);
+      if (workspace.activeThreadIdRef.current === threadId) void voice.release().catch(() => undefined);
 
       detachTerminals(new Set([threadId]));
       await terminal.closeThread(threadId);
@@ -147,7 +147,7 @@ export function useDestructiveWorkspaceActions({
       await deleteRepository(repositoryId);
 
       const sessionIds = new Set(repositoryTabs.flatMap((tab) => tab.kind === 'chat' && tab.sessionId ? [tab.sessionId] : []));
-      for (const conversationId of sessionIds) void voice.unbindConversation(conversationId);
+      for (const conversationId of sessionIds) void voice.unbindConversation(conversationId).catch(() => undefined);
       for (const threadId of removedThreadIds) {
         delete workspace.tabsByThreadRef.current[threadId];
         removeStoredWorkspaceTabs(threadId);
@@ -159,7 +159,7 @@ export function useDestructiveWorkspaceActions({
         threads: current.threads.filter((item) => item.repositoryId !== repositoryId),
       }));
       if (workspace.activeThreadIdRef.current && removedThreadIds.has(workspace.activeThreadIdRef.current)) {
-        void voice.release();
+        void voice.release().catch(() => undefined);
         workspace.activeThreadIdRef.current = null;
         flushSync(() => {
           workspace.setActiveThreadId(null);

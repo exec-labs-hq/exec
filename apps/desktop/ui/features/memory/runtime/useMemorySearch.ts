@@ -37,8 +37,8 @@ export function useMemorySearch({ activeProjectId }: UseMemorySearchOptions = {}
           limit: 100,
         });
         setResults(data.results);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Search failed');
+      } catch {
+        setError('Search failed');
       } finally {
         setLoading(false);
       }

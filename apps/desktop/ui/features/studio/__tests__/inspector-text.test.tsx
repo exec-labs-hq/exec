@@ -67,7 +67,8 @@ test("authority lost while the font loads refuses visibly and records nothing", 
   release();
   await flush();
   expect(fixture.editor.graph.getNode(node.id)!.fontFamily).toBe("Inter");
-  expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe(TEXT_REFUSED);
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(TEXT_REFUSED);
   expect(fixture.editor.undo.canUndo).toBe(false);
 });
 test("styles come from the family's catalog faces as distinct weight/italic pairs and set both fields", async () => {

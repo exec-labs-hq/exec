@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Dialog } from '@astryxdesign/core/Dialog';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import type { ProjectDeletionDialogProps } from '../model/project-deletion.js';
 
 /** Project removal remains one native operation; this surface only explains it. */
@@ -31,10 +32,10 @@ export function ProjectDeletionDialog({
               <p>This removes the project from Exec.</p>
               {loopsStatus === 'loading' && <p role="status">Loading project Loops...</p>}
               {loopsStatus === 'error' && (
-                <div>
-                  <p role="alert">Couldn't load this project's Loops. Try again before deleting.</p>
-                  <Button variant="ghost" label="Try again" onClick={onRetry} />
-                </div>
+                <ErrorNotice
+                  title="Couldn't load this project's Loops. Try again before deleting."
+                  action={{ label: 'Try again', onClick: onRetry }}
+                />
               )}
               {loopsStatus === 'ready' && affected.length > 0 && <>
                 <p>All of its Loops will also be deleted:</p>

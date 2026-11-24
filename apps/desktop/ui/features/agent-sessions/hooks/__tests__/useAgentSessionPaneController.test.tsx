@@ -2,6 +2,7 @@ import { act, type JSX } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import type {
   AgentSessionReason,
   AgentSessionSummary,
@@ -146,4 +147,25 @@ test('keeps row failure cleanup, menu targeting, and continuation single-flight 
     await second;
   });
   expect(current?.busyId).toBeNull();
+});
+
+test('catches rejected resume and continuation calls into rowFailure and toast', async () => {
+  const toasts: Array<{ body: string; uniqueID: string }> = [];
+  const off = onToastDispatchedForTest((event) => toasts.push({ body: event.body, uniqueID: event.uniqueID }));
+  const onResume = vi.fn().mockRejectedValueOnce({ code: 'agent_session.timed_out' });
+  const onContinue = vi.fn().mockRejectedValueOnce(new Error('unexpected native panic'));
+  await render(onResume, onContinue);
+
+  await act(async () => current?.resume(session));
+  expect(current?.rowFailure).toEqual({ id: 'session_1', reason: 'timed_out' });
+
+  await act(async () => current?.openContinuation(session));
+  await act(async () => current?.confirmContinuation('pi'));
+  off();
+
+  expect(current?.rowFailure).toEqual({ id: 'session_1', reason: 'internal' });
+  expect(toasts).toEqual([
+    { body: 'That took too long. Try again.', uniqueID: 'session:session_1' },
+    { body: "That didn't work. Try again.", uniqueID: 'session:session_1' },
+  ]);
 });

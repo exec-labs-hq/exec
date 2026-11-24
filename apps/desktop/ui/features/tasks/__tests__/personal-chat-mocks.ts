@@ -11,7 +11,7 @@ export const transcriptMock = async () => ({
   liveTailMessageKey: (await import('../../conversations/transcript/model/stream.js')).liveTailMessageKey,
   surfaceBottomInset,
   harnessErrorMessage,
-  ThreadErrorCard: ({ message }: { message: string }) => createElement('div', { role: 'alert', 'data-thread-error': '' }, message),
+  ThreadErrorCard: (await import('../../conversations/transcript/components/ThreadErrorCard.js')).ThreadErrorCard,
   AssistantMessageFooter: ({ content }: { content: string }) => createElement('div', { 'data-footer': '' }, `footer:${content.length}`),
   UserMessageCopy: ({ children }: { children: unknown }) => createElement('div', null, children as never),
   ThreadAssistantMessage: ({ content }: { content: string }) => createElement('div', { 'data-assistant': '' }, content),

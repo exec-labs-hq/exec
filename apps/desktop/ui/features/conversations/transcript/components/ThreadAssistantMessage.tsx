@@ -12,6 +12,7 @@ import { Markdown } from '@astryxdesign/core/Markdown';
 import { ChevronRight } from 'lucide-react';
 
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { classifyWorkspaceLink } from '../../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
 import { IntelligentUiBlock, hasIntelligentUi, splitMessage } from '../../../intelligent-ui/public.js';
@@ -56,7 +57,9 @@ function TranscriptMarkdownLink({ href, children }: { href: string; children: Re
           if (workspaceFileLinks?.openBrowserUrl) {
             workspaceFileLinks.openBrowserUrl(target.href);
           } else {
-            void openExternalUrl(target.href);
+            void openExternalUrl(target.href).catch(() => {
+              showErrorToast("Couldn't open link in your browser. Try again.", 'transcript:open-url');
+            });
           }
         }}
       >

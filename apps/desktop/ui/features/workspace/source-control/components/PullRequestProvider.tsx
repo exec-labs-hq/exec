@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import type { PullRequestSnapshot } from '../../../../platform/tauri/git/pull-request-types.js';
 import { resolvePullRequestHosting, safeProviderLink, safeCheckLink } from '../model/hosted-providers.js';
 import { openExternalUrl } from '../../../../platform/tauri/window.js';
@@ -42,9 +43,10 @@ export function ProviderLink({
         {children}
       </a>
       {failed && (
-        <span role="alert" className="ml-1 text-xs text-danger">
-          Couldn't open this link. Try again.
-        </span>
+        <ErrorNotice
+          title="Couldn't open this link. Try again."
+          onDismiss={() => setFailed(false)}
+        />
       )}
     </>
   ) : (

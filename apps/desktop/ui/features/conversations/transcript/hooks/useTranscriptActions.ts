@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { getHarnessItemArtifacts } from '../../../../platform/tauri/harness/artifacts.js';
 import { respondToHarnessRequest } from '../../../../platform/tauri/harness/sessions.js';
 import { readWorkspaceFile } from '../../../../platform/tauri/files/content.js';
@@ -72,6 +73,7 @@ export function useTranscriptActions({
     if (!attachment) return;
     const blockId = `attachment-${item.id}-${attachmentIndex}`;
     const title = attachment.name;
+    let readFailed = false;
     if (attachment.path) {
       try {
         const file = await readWorkspaceFile(attachment.path);
@@ -85,6 +87,7 @@ export function useTranscriptActions({
         });
         return;
       } catch {
+        readFailed = true;
         // Fall through only to content attached to this same ledger item.
       }
     } else {
@@ -105,6 +108,7 @@ export function useTranscriptActions({
           return;
         }
       } catch {
+        readFailed = true;
         // Fall through only to content attached to this same ledger item.
       }
     }
@@ -114,6 +118,10 @@ export function useTranscriptActions({
         onOpenOutput(output);
         return;
       }
+    }
+    if (readFailed) {
+      showErrorToast("Couldn't open that attachment. Try again.", 'transcript:attachment');
+      return;
     }
     onOpenOutput({ blockId, title, body: '', artifactId: null, mediaType: 'text/plain', byteCount: 0 });
   }, [onOpenOutput]);

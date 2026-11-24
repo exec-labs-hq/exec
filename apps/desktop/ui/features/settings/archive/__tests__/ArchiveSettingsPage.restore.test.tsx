@@ -144,13 +144,14 @@ test('failed restores keep the item and selection, give safe recovery copy and a
     await page.click('Unarchive Saved work tree');
     expect(page.host.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(page.host.textContent).toContain('2 selected');
-    expect(page.host.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(page.host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       'Move it before unarchiving',
     );
     await page.click('Unarchive Saved work tree');
     expect(mocks.restore).toHaveBeenCalledTimes(2);
     expect(page.host.querySelectorAll('tbody tr')).toHaveLength(1);
-    expect(page.host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await page.close();
   }

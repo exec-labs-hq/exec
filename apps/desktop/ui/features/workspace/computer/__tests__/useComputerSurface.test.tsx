@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import { useComputerSurface, type ComputerSurface } from '../runtime/useComputerSurface.js';
 
 const mocks = vi.hoisted(() => ({
@@ -56,8 +57,15 @@ test('native confirmation returns control to agent', async () => {
   expect(surface.cursor.active).toBe(true);
 });
 
-test('failed takeover reports a visible control error', async () => {
+test('failed takeover reverts takenOver, restores telemetry, and surfaces error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
   mocks.take.mockRejectedValueOnce(new Error('Window could not be moved'));
   await act(async () => surface.takeOver());
-  expect(surface.controlError).toBeTruthy();
+  off();
+  expect(surface.takenOver).toBe(false);
+  expect(surface.controlError).toBe("Couldn't move the app to your screen. Try taking control again.");
+  expect(toasts).toContain("Couldn't move the app to your screen. Try taking control again.");
+  await act(async () => mocks.action?.({ type: 'click', x: 12, y: 18 }));
+  expect(surface.cursor.active).toBe(true);
 });

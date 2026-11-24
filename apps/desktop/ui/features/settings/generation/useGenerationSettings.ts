@@ -19,6 +19,7 @@ export function useGenerationSettings() {
   const [state, setState] = useState<GenerationSettingsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const savingRef = useRef(false);
@@ -32,6 +33,7 @@ export function useGenerationSettings() {
   useEffect(() => {
     let active = true;
     setState({ status: 'loading' });
+    setRefreshFailed(false);
     const force = attempt > 0;
     Promise.all([studioImageModels(force ? { refresh: true } : undefined), studioImageDefault()]).then(
       ([catalog, deviceDefault]) => {
@@ -50,11 +52,15 @@ export function useGenerationSettings() {
 
   const refresh = useCallback(async (): Promise<void> => {
     setRefreshing(true);
+    setRefreshFailed(false);
     try {
       const [catalog, deviceDefault] = await Promise.all([studioImageModels({ refresh: true }), studioImageDefault()]);
       if (liveRef.current) setState({ status: 'ready', catalog, deviceDefault });
     } catch {
-      if (liveRef.current) setState((cur) => (cur.status === 'ready' ? cur : { status: 'failed' }));
+      if (liveRef.current) {
+        setRefreshFailed(true);
+        setState((cur) => (cur.status === 'ready' ? cur : { status: 'failed' }));
+      }
     } finally {
       if (liveRef.current) setRefreshing(false);
     }
@@ -82,5 +88,16 @@ export function useGenerationSettings() {
     ? selectedRef(state.deviceDefault, state.catalog.models, state.catalog.defaultRef)
     : null;
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
-  return { state, selected, saving: savingTarget !== null, savingTarget, saveFailed, refreshing, refresh, choose, retry };
+  return {
+    state,
+    selected,
+    saving: savingTarget !== null,
+    savingTarget,
+    saveFailed,
+    refreshing,
+    refreshFailed,
+    refresh,
+    choose,
+    retry,
+  };
 }

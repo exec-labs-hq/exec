@@ -3,6 +3,7 @@ import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.j
 import { useOptionalOrchestration } from '../../orchestration/public.js';
 import { useSavedCanvasRefresh } from '../../studio/public.js';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LiveTaskChat, type LiveTaskChatProps } from '../components/LiveTaskChat.js';
 import { ResourcePanelDivider } from '../components/ResourcePanelDivider.js';
 import { PersonalBotHeader, type PersonalBotBinding } from '../components/PersonalBotHeader.js';
@@ -183,7 +184,10 @@ function TaskPageHost({
         {hasHeader && <PersonalBotHeader
           binding={identityBinding ? { ...identityBinding, readOnly, onTalk } : null}
           createActions={!replace && !(open && viewing) ? creation.actions : undefined} />}
-        {!open && creation.error && <p role="alert" className="px-3 py-2 type-caption text-danger">{creation.error}</p>}
+        {!botIdentity && resolvedIdentity.failed && (
+          <ErrorNotice title="Couldn't load assistant identity. Try reopening this task." />
+        )}
+        {!open && creation.error && <ErrorNotice title={creation.error} />}
         <div className="relative min-h-0 min-w-0 flex-1">
           <LiveTaskChat {...chat} personalIdentity={identityBinding?.identity} onStateChange={observeState} rightInset={floating && layout.mode === 'docked' ? layout.panelWidth : 0} onOpenResource={openResource} onResultsObserved={observeResults}
             onOverviewObserved={observeOverview} focusWorkerId={focusWorkerId} onWorkerFocused={clearFocus} />

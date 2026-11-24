@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { XGlyph } from '../../../../components/icons/index.js';
 import { Modal } from '../../../../components/Modal.js';
 import { SiteIcon } from '../../../../components/SiteIcon.js';
@@ -29,10 +30,12 @@ export function BrowsingHistoryDialog({ open, onClose }: BrowsingHistoryDialogPr
       return;
     }
     setClearing(true);
-    void history.clearAll().finally(() => {
-      setClearing(false);
-      setConfirmClear(false);
-    });
+    void history.clearAll()
+      .catch(() => false)
+      .finally(() => {
+        setClearing(false);
+        setConfirmClear(false);
+      });
   };
 
   return (
@@ -53,11 +56,11 @@ export function BrowsingHistoryDialog({ open, onClose }: BrowsingHistoryDialogPr
             isLoading={clearing}
             isDisabled={history.entries.length === 0 && !history.query}
           />
-          <span role="alert" className="min-w-0 flex-1 truncate type-hint text-danger">{history.error ?? ''}</span>
           <Button label="Done" variant="secondary" size="sm" onClick={onClose} />
         </div>
       )}
     >
+      {history.error && <ErrorNotice title={history.error} />}
       <SettingsInput
         id="browser-history-search"
         type="search"

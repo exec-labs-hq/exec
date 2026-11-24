@@ -23,7 +23,7 @@ async function render(overrides: Partial<ProjectDeletionDialogProps> = {}) {
   await act(async () => root.render(<ProjectDeletionDialog repository={project} loops={loops} loopsStatus="ready"
     onClose={close} onDeleteRepository={remove} onRetry={retry} {...overrides} />));
 }
-const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent === label);
+const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((item) => item.textContent === label);
 
 test('project confirmation names the project and lists only five Loops with a truthful remainder', async () => {
   await render();
@@ -73,7 +73,8 @@ test('loading cannot hide affected Loops behind an enabled Delete action', async
 
 test('Loop loading failure leaves Cancel and Try again available without destructive admission', async () => {
   await render({loopsStatus: 'error'});
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load this project's Loops.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load this project's Loops.");
   expect(button('Delete project')?.disabled).toBe(true);
   await act(async () => button('Try again')?.click());
   expect(retry).toHaveBeenCalledOnce();

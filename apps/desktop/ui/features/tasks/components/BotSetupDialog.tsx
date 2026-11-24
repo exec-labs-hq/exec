@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { Modal } from '../../../components/Modal.js';
 
 /** Shared compact shell; form fields and persistence stay with the caller. */
@@ -32,7 +33,7 @@ export function BotSetupDialog({ mode, open, saving, canSubmit, error, onSubmit,
       )}
     >
       {children}
-      {error && <p role="alert" className="mt-3 type-caption text-destructive">{error}</p>}
+      {error && <ErrorNotice title={error} />}
     </Modal>
   );
 }

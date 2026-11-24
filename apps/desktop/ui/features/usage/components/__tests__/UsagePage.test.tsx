@@ -69,6 +69,6 @@ test('a failed first read offers a retry instead of zeros', async () => {
   await settle();
 
   expect(host.textContent).toContain('Usage unavailable');
-  expect(host.textContent).toContain('Try again');
+  expect(document.body.textContent).toContain('Try again');
   expect(host.textContent).not.toContain('Tokens processed');
 });

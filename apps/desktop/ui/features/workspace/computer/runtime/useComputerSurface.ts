@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showErrorToast } from '../../../../components/toast.js';
 import {
   computerReturnToSandbox,
   computerTakeOver,
@@ -170,7 +171,11 @@ export function useComputerSurface({
     setCursor((c) => ({ ...c, active: false }));
     setControlError(null);
     void computerTakeOver().catch(() => {
-      setControlError("Couldn’t move the app to your screen. Try taking control again.");
+      takenOverRef.current = false;
+      setTakenOver(false);
+      const message = "Couldn't move the app to your screen. Try taking control again.";
+      setControlError(message);
+      showErrorToast(message, 'computer:take-over');
     });
   }, []);
 
@@ -178,7 +183,9 @@ export function useComputerSurface({
     // Native confirmation is the authority; a failed move keeps human control.
     setControlError(null);
     void computerReturnToSandbox().catch(() => {
-      setControlError("Couldn’t return the app to the agent display. Try again.");
+      const message = "Couldn't return the app to the agent display. Try again.";
+      setControlError(message);
+      showErrorToast(message, 'computer:return');
     });
   }, []);
 

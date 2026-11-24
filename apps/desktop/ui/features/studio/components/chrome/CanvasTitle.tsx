@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, CloudCheck, FileUp, ImagePlus, Layers, Save } from "lucide-react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { PopoverMenu, PopoverMenuRow } from "../../../../components/menu/PopoverMenu.js";
 import { CopyGlyph, EditGlyph, FolderGlyph, XGlyph } from "../../../../components/icons/index.js";
 import { useStudioWorkspace } from "../../runtime/workspace-context.js";
@@ -55,9 +56,12 @@ export function CanvasTitle(
   const importFigFile = () => {
     const projectId = scope?.projectId;
     if (!scope || !projectId || !getCanEdit()) return;
+    setError(null);
     void props.onSettle()
       .then(() => scope.start("import_fig", () => importFig({ project_id: projectId, client_id: props.view.clientId })))
-      .catch(() => undefined);
+      .catch(() => {
+        setError("Couldn't import Figma file. Try again.");
+      });
   };
   return (
     <div className={`relative ${CHROME_BAR} text-foreground`}>
@@ -139,7 +143,7 @@ export function CanvasTitle(
         </div>
       </PopoverMenu>
       {page.actionDialog}
-      {page.exportError && <p role="alert" className="absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption text-destructive shadow-canvas-panel">This page could not be exported. Try again.</p>}
+      {page.exportError && <ErrorNotice title="This page could not be exported. Try again." />}
       {request && (
         <CanvasNameHint request={request} title={props.tab.title} onDismiss={() => { cancel(); owner.nameRequests.clear(props.tab.id); }} onUse={(name) => {
           cancel();
@@ -147,14 +151,15 @@ export function CanvasTitle(
         }} />
       )}
       {actions.notice && (
-        <p role={actions.notice.tone === "error" ? "alert" : "status"}
-          className={`absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption shadow-canvas-panel ${actions.notice.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>
-          {actions.notice.text}
-        </p>
+        actions.notice.tone === "error" ? (
+          <ErrorNotice title={actions.notice.text} />
+        ) : (
+          <p role="status" className="absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption text-muted-foreground shadow-canvas-panel">
+            {actions.notice.text}
+          </p>
+        )
       )}
-      {error && (
-        <p role="alert" className="absolute left-0 top-full mt-2 w-60 rounded-card bg-canvas-panel p-2 type-caption text-destructive shadow-canvas-panel">{error}</p>
-      )}
+      {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import type { ChatWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import {
   useForkContinuation,
@@ -178,10 +179,12 @@ describe('useForkContinuation', () => {
     );
   });
 
-  it('surfaces errors through notifyError callback when prefill fails', async () => {
+  it('surfaces safe fallback copy and toast without leaking raw error.message when prefill fails', async () => {
     mocks.agentSessionGetSourcePath.mockResolvedValueOnce({ continuationPrompt: 'Full session history' });
-    const prefillTerminalAgentPrompt = vi.fn().mockRejectedValue(new Error('Terminal launch failed'));
+    const prefillTerminalAgentPrompt = vi.fn().mockRejectedValue(new Error('Terminal launch failed: /secret/pty'));
     const notifyError = vi.fn();
+    const toasts: Array<{ body: string; uniqueID: string }> = [];
+    const unsubscribe = onToastDispatchedForTest((event) => toasts.push(event));
 
     const { forkToTerminal } = await renderHook({
       activeRepositoryId: 'repo_1',
@@ -197,8 +200,15 @@ describe('useForkContinuation', () => {
     await act(async () => {
       await forkToTerminal({ id: 'codex', name: 'Codex', icon: 'codex' }, sourceTab);
     });
+    unsubscribe();
 
-    expect(notifyError).toHaveBeenCalledWith('Terminal launch failed');
+    expect(notifyError).toHaveBeenCalledWith("Couldn't start Codex terminal. Try again.");
+    expect(notifyError).not.toHaveBeenCalledWith(expect.stringContaining('/secret/pty'));
+    expect(toasts).toEqual([{
+      type: 'error',
+      body: "Couldn't start Codex terminal. Try again.",
+      uniqueID: 'fork:terminal',
+    }]);
   });
 
   it('captures initial threadId synchronously so forkToTerminal passes targetThreadId', async () => {

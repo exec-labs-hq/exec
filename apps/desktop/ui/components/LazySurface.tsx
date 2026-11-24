@@ -14,6 +14,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 
 import { LoadingIndicator } from './LoadingIndicator.js';
 import { RecoveryGlyph } from './icons/index.js';
+import { showErrorToast } from './toast.js';
 
 let lazyRetryEpoch = 0;
 
@@ -97,6 +98,10 @@ export class LazySurfaceBoundary extends Component<BoundaryProps, BoundaryState>
     return { error };
   }
 
+  componentDidCatch(): void {
+    showErrorToast(this.props.title ?? 'This panel ran into a problem. Try again.', 'lazy-surface');
+  }
+
   componentDidMount(): void {
     if (this.state.error && !this.props.inline) this.fallbackRef.current?.focus();
   }
@@ -133,7 +138,8 @@ export class LazySurfaceBoundary extends Component<BoundaryProps, BoundaryState>
     if (this.props.inline) {
       return (
         <span
-          role="alert"
+          role="region"
+          aria-label={this.props.title ?? 'Unavailable preview'}
           className="inline-flex items-center gap-2 rounded-sm border border-border bg-muted/40 px-2 py-1 type-caption text-muted-foreground"
         >
           <span>{this.props.title ?? "Couldn't load preview"}</span>
@@ -146,7 +152,8 @@ export class LazySurfaceBoundary extends Component<BoundaryProps, BoundaryState>
       <div
         ref={this.fallbackRef}
         tabIndex={-1}
-        role="alert"
+        role="region"
+        aria-label={this.props.title ?? 'Unavailable panel'}
         className="flex h-full min-h-0 w-full items-center justify-center bg-background p-4 text-center outline-none"
       >
         <div className="flex max-w-xs flex-col items-center rounded-card border border-border bg-card px-4 py-3 shadow-panel">

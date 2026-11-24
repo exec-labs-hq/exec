@@ -20,8 +20,8 @@ export function useMemoryOverview(): UseMemoryOverviewResult {
       setError(null);
       const data = await fetchMemoryOverview();
       setOverview(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load memory overview');
+    } catch {
+      setError('Failed to load memory overview');
     } finally {
       setLoading(false);
     }

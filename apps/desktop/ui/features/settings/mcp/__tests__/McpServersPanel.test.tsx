@@ -27,7 +27,7 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-const button = (label: string): HTMLButtonElement => Array.from(host.querySelectorAll('button')).find((entry) => entry.textContent === label)!;
+const button = (label: string): HTMLButtonElement => Array.from(document.body.querySelectorAll('button')).find((entry) => entry.textContent === label)!;
 async function render(): Promise<void> { await act(async () => root.render(<McpSettingsPage />)); }
 async function change(id: string, value: string): Promise<void> {
   await act(async () => {
@@ -88,8 +88,8 @@ test('rejects malformed credential JSON locally without echoing its contents', a
   await change('user-mcp-credentials', '{"private-test-value":');
   await act(async () => button('Save server').click());
   expect(api.save).not.toHaveBeenCalled();
-  expect(host.textContent).toContain('Credentials must be a JSON object');
-  expect(host.querySelector('[data-error-notice]')!.textContent).not.toContain('private-test-value');
+  expect(document.body.textContent).toContain('Credentials must be a JSON object');
+  expect(document.body.querySelector('[data-exec-toast]')!.textContent).not.toContain('private-test-value');
   expect(host.querySelector<HTMLTextAreaElement>('#user-mcp-credentials')!.value).toContain('private-test-value');
 });
 
@@ -133,8 +133,8 @@ test('retains an unsuccessful draft and asks for refresh on revision conflicts',
   await render(); await addHttp();
   await act(async () => button('Save server').click());
   expect(host.querySelector<HTMLInputElement>('#user-mcp-name')!.value).toBe('github');
-  expect(host.textContent).toContain('Refresh before saving again');
-  expect(host.textContent).not.toContain('private-native-error');
+  expect(document.body.textContent).toContain('Refresh before saving again');
+  expect(document.body.textContent).not.toContain('private-native-error');
   await act(async () => button('Refresh').click());
   expect(host.querySelector('#user-mcp-name')).toBeNull();
   expect(api.save).toHaveBeenCalledTimes(1);
@@ -144,7 +144,7 @@ test('a failed list never enables writes using an invented revision', async () =
   api.list.mockRejectedValue(new Error('private-native-error'));
   await render();
   expect(button('Add server').disabled).toBe(true);
-  expect(host.textContent).not.toContain('private-native-error');
+  expect(document.body.textContent).not.toContain('private-native-error');
 });
 
 test('changing the destination explains that credentials must be entered again', async () => {
@@ -226,8 +226,8 @@ test('offers a confirmed reset only for damaged settings, and recovers the list 
   api.list.mockRejectedValue({ code: 'mcp_settings_corrupt', retryable: false, message: 'private-native-error' });
   api.reset.mockResolvedValue({ revision: 1, servers: [] });
   await render();
-  expect(host.textContent).toContain('damaged and cannot be read');
-  expect(host.textContent).not.toContain('private-native-error');
+  expect(document.body.textContent).toContain('damaged and cannot be read');
+  expect(document.body.textContent).not.toContain('private-native-error');
   expect(button('Add server').disabled).toBe(true);
   await act(async () => button('Reset saved tools').click());
   expect(api.reset).not.toHaveBeenCalled();
@@ -236,13 +236,13 @@ test('offers a confirmed reset only for damaged settings, and recovers the list 
   await act(async () => button('Reset saved tools').click());
   await act(async () => button('Confirm reset').click());
   expect(api.reset).toHaveBeenCalledTimes(1);
-  expect(host.textContent).not.toContain('Reset saved tools');
+  expect(document.body.textContent).not.toContain('Reset saved tools');
   expect(button('Add server').disabled).toBe(false);
 });
 
 test('does not offer a reset when settings are merely unavailable', async () => {
   api.list.mockRejectedValue({ code: 'mcp_settings_unavailable', retryable: true, message: 'private-native-error' });
   await render();
-  expect(host.textContent).toContain('could not be opened securely');
-  expect(host.textContent).not.toContain('Reset saved tools');
+  expect(document.body.textContent).toContain('could not be opened securely');
+  expect(document.body.textContent).not.toContain('Reset saved tools');
 });

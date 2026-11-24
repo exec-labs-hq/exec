@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { errorMessage } from '../../../../platform/tauri/operations.js';
 import Editor, { type Monaco, type OnMount } from '@monaco-editor/react';
 import type { EditWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
@@ -86,7 +88,12 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
   }, []);
 
   if (tab.error) {
-    return <div className="grid h-full place-items-center p-6 text-[13px] text-danger" role="alert">{tab.error}</div>;
+    return (
+      <div className="grid h-full place-items-center p-6 type-caption text-muted-foreground">
+        <ErrorNotice title={tab.error} />
+        <span>File unavailable.</span>
+      </div>
+    );
   }
   if (tab.content === null) {
     return (
@@ -102,15 +109,23 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
         <span className="rounded-sm bg-muted px-2 py-1 font-mono text-foreground">{relativePath}</span>
         {tab.readOnly && <span>Preview limited to 2 MB</span>}
         {saving && <LoadingIndicator label="Saving file" className="ml-auto text-[11.5px]" />}
-        {saveError && <span className="ml-auto text-danger" role="alert">{saveError}</span>}
+        {saveError && <ErrorNotice title={saveError} onDismiss={() => setSaveError(null)} />}
         {tab.personalSha256 && !tab.readOnly && (
           <button type="button" disabled={!tab.dirty || saving} onClick={() => void save()}
             className="rounded-sm px-2 py-1 interactive-surface hover:text-foreground disabled:opacity-50">Save</button>
         )}
         <button
           type="button"
-          className={(saving || saveError ? '' : 'ml-auto ') + 'rounded-sm px-2 py-1 interactive-surface hover:text-foreground'}
-          onClick={() => void navigator.clipboard.writeText(relativePath)}
+          className={(saving ? '' : 'ml-auto ') + 'rounded-sm px-2 py-1 interactive-surface hover:text-foreground'}
+          onClick={() => {
+            if (!navigator.clipboard?.writeText) {
+              showErrorToast("Couldn't copy path to clipboard. Try again.", 'editor:copy-path');
+              return;
+            }
+            void navigator.clipboard.writeText(relativePath).catch(() => {
+              showErrorToast("Couldn't copy path to clipboard. Try again.", 'editor:copy-path');
+            });
+          }}
         >
           Copy path
         </button>

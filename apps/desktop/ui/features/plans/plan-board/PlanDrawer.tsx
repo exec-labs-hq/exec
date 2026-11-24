@@ -1,6 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { IconAction } from '../../../components/IconAction.js';
 import { useNow } from '../../../components/hooks/use-now.js';
 import { OpenRefGlyph, XGlyph } from '../../../components/icons/index.js';
@@ -8,7 +9,7 @@ import { SideDrawer } from '../../../components/SideDrawer.js';
 import type { PlanBoardItem } from '../model/plan-board.js';
 import { OVERVIEW_TAB, REVIEWS_TAB, planEditorFile, planTabs } from '../model/plan-presentation.js';
 import { usePlanFile } from '../runtime/usePlanFile.js';
-import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
+import { PlanWorkspaceOpenError, type PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 import { PlanDrawerMeta } from './PlanDrawerMeta.js';
 import { PlanDrawerNav } from './PlanDrawerNav.js';
 import { PlanDrawerPane } from './PlanDrawerPane.js';
@@ -52,7 +53,10 @@ export function PlanDrawer({
     try {
       await onOpenPlanFile(target);
     } catch (error) {
-      setEditor({ busy: false, error: error instanceof Error ? error.message : 'Couldn\'t open the file. Try again.' });
+      const message = error instanceof PlanWorkspaceOpenError
+        ? error.message
+        : "Couldn't open the file. Try again.";
+      setEditor({ busy: false, error: message });
       return;
     }
     setEditor({ busy: false, error: null });
@@ -93,7 +97,10 @@ export function PlanDrawer({
           </div>
           <PlanDrawerNav tabs={tabs} active={active} onSelect={selectTab} />
           {editor.error !== null && (
-            <p role="status" data-plan-editor-error className="m-0 shrink-0 px-6 pt-2 text-[12px] text-foreground">{editor.error}</p>
+            <ErrorNotice
+              title={editor.error}
+              onDismiss={() => setEditor((current) => ({ ...current, error: null }))}
+            />
           )}
           <PlanDrawerPane
             repositoryId={repositoryId}

@@ -22,14 +22,11 @@ async function mount(props: Partial<CanvasChromeProps> = {}, owner: Parameters<t
   const Provider = workspace(current, owner);
   await renderLive(fixture, (
     <Provider>
-      <CanvasChrome
-        tab={tab} view={fixture.view} input={null} bottomInset={0} hidden={false}
-        showRulers={false} presetsOpen={false}
+      <CanvasChrome tab={tab} view={fixture.view} input={null} bottomInset={0} hidden={false} showRulers={false} presetsOpen={false}
         contextMenu={null} onDismissContextMenu={() => {}} panels={HIDDEN} onTogglePanel={() => {}} onToggleChrome={() => {}}
-        onToggleRulers={() => {}} onOpenPresets={() => {}} onDismissPresets={() => {}}
-        onCreatePreset={() => {}} onImport={async () => {}} onCopySelection={async () => {}} onPasteAt={async () => {}} onSettle={async () => {}}
-        onClose={() => {}} onObstaclesChange={() => {}} {...props}
-      />
+        onToggleRulers={() => {}} onOpenPresets={() => {}} onDismissPresets={() => {}} onCreatePreset={() => {}}
+        onImport={async () => {}} onCopySelection={async () => {}} onPasteAt={async () => {}} onSettle={async () => {}}
+        onClose={() => {}} onObstaclesChange={() => {}} {...props} />
     </Provider>
   ));
 }
@@ -104,7 +101,8 @@ test("a save failure is announced with fixed copy", async () => {
   fixture = createChromeFixture();
   fixture.view = { ...fixture.view, saveError: "raw failure" } as never;
   await mount();
-  const alert = fixture.container.querySelector('[role="alert"]')!;
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  const alert = document.body.querySelector('[role="alert"]')!;
   expect(alert.textContent).toBe("This canvas could not be saved. Try again.");
 });
 

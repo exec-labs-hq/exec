@@ -68,7 +68,7 @@ const NO_CUES: TalkKeyCues = { handsFree: false, unheard: false };
  * collapsed sidebar rail it renders a compact vertical mini-totem.
  */
 export function VoiceHuddleDock({
-  state, muted, destinationLabel, agent = null, lesson = null, endFailed = false, configurationPending = false, configurationError, talk = NO_CUES,
+  state, muted, destinationLabel, agent = null, lesson = null, configurationPending = false, talk = NO_CUES,
   choices = [], selectedPlaceId = null, agents = [], models = [], selectedModelId = null,
   effort = null, collapsed = false, onExpandSidebar, onChoose, onCreateBot, onStopLesson, onMuteChange, onEnd,
 }: VoiceHuddleDockProps): React.JSX.Element {
@@ -79,10 +79,10 @@ export function VoiceHuddleDock({
 
   const teaching = lesson !== null && !muted;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
-  const feedback = configurationPending ? 'Changing agent...' : configurationError ? `Couldn't change agent. ${configurationError}` : '';
-  const text = endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
-  const statusDetail = `${text}${configurationError && !configurationPending ? `. ${configurationError}` : ''}${lines.detail ? `. ${lines.detail}` : ''}`;
-  const endLabel = endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
+  const feedback = configurationPending ? 'Changing agent...' : '';
+  const text = configurationPending ? 'Changing agent...' : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
+  const statusDetail = `${text}${lines.detail ? `. ${lines.detail}` : ''}`;
+  const endLabel = 'End call';
   const destinationChoice = choices.find(choice => choice.id === selectedPlaceId);
   const parsedLabel = splitDestinationLabel(destinationLabel);
   const { place, agent: agentLabel } = destinationChoice && destinationKind(destinationChoice) !== 'project'
@@ -94,7 +94,7 @@ export function VoiceHuddleDock({
   const showDestination = hasPlacePicker || !(place === 'Tasks' && agentLabel === null);
   const currentModel = models.find((model) => model.id === selectedModelId)
     ?? (agent?.modelId ? models.find((model) => model.id === agent.modelId) : undefined);
-  const groupLabel = `${VOICE_LABELS.call} Work goes to ${destinationLabel}.${endFailed ? " Couldn't end the call. Try ending it again." : ''}${feedback ? ` ${feedback}` : ''}`;
+  const groupLabel = `${VOICE_LABELS.call} Work goes to ${destinationLabel}.${feedback ? ` ${feedback}` : ''}`;
 
   useEffect(() => {
     if (
@@ -151,7 +151,7 @@ export function VoiceHuddleDock({
 
   if (collapsed) {
     return (
-      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} title={configurationError} data-testid="voice-huddle-collapsed" className="flex w-full select-none flex-col items-center gap-2 px-2">
+      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} data-testid="voice-huddle-collapsed" className="flex w-full select-none flex-col items-center gap-2 px-2">
         {onExpandSidebar !== undefined ? (
           <Tooltip content={`${statusDetail} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
             <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" title={`${statusDetail} - ${destinationLabel}. Expand sidebar`} onClick={onExpandSidebar} className={`rounded-pill ${focusRing}`}>
@@ -182,10 +182,10 @@ export function VoiceHuddleDock({
           ) : null}
         </VoiceDockMenu>
       ) : null}
-      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} title={configurationError} data-testid="voice-huddle-dock" className="flex w-full flex-col gap-1.5">
+      <div role="group" aria-label={groupLabel} aria-busy={configurationPending || undefined} data-testid="voice-huddle-dock" className="flex w-full flex-col gap-1.5">
         <div className="flex min-w-0 items-center gap-2">
           <VoiceStatusMark {...mark} size="sm" />
-          <VoiceStatusLine text={text} arming={lines.arming && !endFailed && !feedback} className={`flex-1 ${endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'}`} />
+          <VoiceStatusLine text={text} arming={lines.arming && !feedback} className="flex-1 text-foreground" />
           <div className="flex shrink-0 items-center gap-1">{renderControls()}</div>
         </div>
         {showBottomRow ? (

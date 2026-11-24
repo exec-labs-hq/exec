@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { archiveMemory, restoreMemory } from '../api/client.js';
+import { memoryErrorMessage } from '../model/draft.js';
 import { useMemoryWriteIntent } from './useMemoryWriteIntent.js';
 import type { MemoryRecord, NoteReadRef } from '../model/types.js';
 
@@ -25,7 +26,7 @@ export function useMemoryArchive({ memoryId, readRef, onChanged, onError }: UseM
       onChanged?.(memory);
       return memory;
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : `Unable to ${action} memory`;
+      const message = memoryErrorMessage(cause, `Unable to ${action} memory`);
       setError(message);
       onError?.(cause);
       return null;

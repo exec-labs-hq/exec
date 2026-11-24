@@ -70,4 +70,6 @@ export const CHECKS = [
 
   ...rust('apps/desktop/src-tauri', 'apps/desktop/src-tauri', 'desktop-rust',
     ['--workspace', '--all-targets', '--locked', ...DESKTOP_FEATURES], TAURI_LINT_ENV),
+  ...rust('packages/engine', 'packages/engine', 'voice-audio',
+    ['--workspace', '--all-targets', '--locked']),
 ];

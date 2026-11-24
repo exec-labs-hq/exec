@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
 import { useHarnessThreadView } from '../useHarnessThreadView.js';
 
@@ -103,4 +104,15 @@ test('layout changes during the request are excluded from prepended row height',
   rowHeight = 150;
   await act(async () => { complete(older); await pending; });
   expect(scrollTop).toBe(300);
+});
+
+test('a failed older-page load shows a toast without wiping out loaded items via setError', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.uniqueID));
+  native.page.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { await current.loadOlder(); });
+  off();
+  expect(current.setError).not.toHaveBeenCalled();
+  expect(current.items.map((entry) => entry.sequence)).toEqual([3, 4]);
+  expect(toasts).toEqual(['transcript:older']);
 });

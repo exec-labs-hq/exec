@@ -29,6 +29,9 @@ function destinationIsVisible(ports: LibraryOpenPorts, userId: string | null, th
   return ports.userId === userId && ports.route === 'live' && ports.activeThreadIdRef.current === threadId;
 }
 
+const MISSING_ITEM_MESSAGE = 'This item is no longer on disk. Refresh the library and try again.';
+const NO_WORKSPACE_MESSAGE = 'Open a workspace in this project before opening its files.';
+
 /** Native lookups finish before ownership changes; no command captures the previous worktree. */
 export function useLibraryOpen(ports: LibraryOpenPorts) {
   const latest = useRef(ports);
@@ -50,7 +53,11 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
 
   const open = useCallback(async (item: LibraryItem, location: LibraryLocation): Promise<void> => {
     if (request.current || latest.current.route !== 'library' || !latest.current.userId
-      || item.locationKey !== location.key || item.missing) return;
+      || item.locationKey !== location.key) return;
+    if (item.missing) {
+      setFailure({ message: MISSING_ITEM_MESSAGE, scope: scope.current });
+      return;
+    }
     const ticket = Symbol('library-open');
     request.current = ticket;
     const userId = latest.current.userId;
@@ -61,7 +68,10 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
     try {
       if (!(await latest.current.confirmLeave()) || !current()) return;
       const ownerId = item.ownerThreadId ?? location.threadId;
-      if (!ownerId) throw new Error('Open a workspace in this project before opening its files.');
+      if (!ownerId) {
+        setFailure({ message: NO_WORKSPACE_MESSAGE, scope: capturedScope });
+        return;
+      }
       const p = latest.current;
       const cached = p.activeThreadIdRef.current === ownerId
         ? p.workspaceTabsRef.current
@@ -128,9 +138,16 @@ export function useLibraryOpen(ports: LibraryOpenPorts) {
   const openBrowserUrl = useCallback(async (item: LibraryItem, location: LibraryLocation, url: string): Promise<void> => {
     const trimmed = url.trim();
     if (!trimmed || request.current || latest.current.route !== 'library' || !latest.current.userId
-      || item.locationKey !== location.key || item.missing) return;
+      || item.locationKey !== location.key) return;
+    if (item.missing) {
+      setFailure({ message: MISSING_ITEM_MESSAGE, scope: scope.current });
+      return;
+    }
     const ownerId = item.ownerThreadId ?? location.threadId;
-    if (!ownerId) return;
+    if (!ownerId) {
+      setFailure({ message: NO_WORKSPACE_MESSAGE, scope: scope.current });
+      return;
+    }
     const ticket = Symbol('library-open-browser');
     request.current = ticket;
     const capturedScope = scope.current;

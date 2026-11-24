@@ -11,6 +11,7 @@ import {
 import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
 import { AnimatedExecWordmark } from "../features/home/components/AnimatedExecWordmark.js";
+import { ErrorNotice } from "../components/ErrorNotice.js";
 import { LoadingIndicator } from "../components/LoadingIndicator.js";
 import { PillLoaderStatus } from "../components/PillLoaderStatus.js";
 import {
@@ -45,15 +46,16 @@ function MissingConfiguration(): React.JSX.Element {
     <main className="flex min-h-screen w-full items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-[360px] flex-col items-center justify-center text-center">
         <AnimatedExecWordmark className="mx-auto mb-2 scale-150" />
-        <p className="mt-3 type-caption text-muted-foreground">
-          Sign-in isn't available right now. Please try again.
-        </p>
+        <ErrorNotice persistent title="Sign-in isn't available right now. Please try again." />
       </section>
     </main>
   );
 }
 
+const OAUTH_RECOVERY_COPY = "Sign-in couldn't be completed. Please try signing in again.";
+
 function AuthApp(): React.JSX.Element {
+  const [callbackError, setCallbackError] = useState<string | null>(null);
   if (!publishableKey) return <MissingConfiguration />;
   return (
     <TauriClerkProvider
@@ -63,7 +65,7 @@ function AuthApp(): React.JSX.Element {
     >
       <ClerkSessionBridge />
       <ReloadOnAuthSessionChange />
-      <NativeOAuthCallbackBridge />
+      <NativeOAuthCallbackBridge onCallbackError={setCallbackError} />
       <ClerkLoading>
         <AuthProviderState state="loading" />
       </ClerkLoading>
@@ -73,7 +75,10 @@ function AuthApp(): React.JSX.Element {
       </ClerkFailed>
       <Show when="signed-out">
         <RevealAuthWindow />
-        <OAuthSignIn />
+        <OAuthSignIn
+          callbackError={callbackError}
+          onClearCallbackError={() => setCallbackError(null)}
+        />
       </Show>
       <Show when="signed-in">
         <main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
@@ -99,11 +104,19 @@ function ReloadOnAuthSessionChange(): null {
   return null;
 }
 
-function NativeOAuthCallbackBridge(): null {
+function NativeOAuthCallbackBridge({
+  onCallbackError,
+}: {
+  onCallbackError: (error: string | null) => void;
+}): null {
   const accept = (callbackUrl: string): void => {
-    if (!desktopOAuth.acceptCallback(callbackUrl)) {
-      console.error("[auth] Ignored an unexpected native OAuth callback");
+    if (desktopOAuth.acceptCallback(callbackUrl)) {
+      onCallbackError(null);
+      return;
     }
+    console.error("[auth] Ignored an unexpected native OAuth callback");
+    desktopOAuth.reset();
+    onCallbackError(OAUTH_RECOVERY_COPY);
   };
 
   useCoreEvent("auth:oauth-callback", (callbackUrl) => {
@@ -120,12 +133,19 @@ function NativeOAuthCallbackBridge(): null {
         console.error(
           "[auth] Could not restore the pending OAuth callback",
         );
+        onCallbackError(OAUTH_RECOVERY_COPY);
       });
   }, []);
   return null;
 }
 
-function OAuthSignIn(): React.JSX.Element {
+function OAuthSignIn({
+  callbackError,
+  onClearCallbackError,
+}: {
+  callbackError: string | null;
+  onClearCallbackError: () => void;
+}): React.JSX.Element {
   const { isLoaded, signIn } = useSignIn();
   const [activeProvider, setActiveProvider] = useState<
     "github" | "google" | null
@@ -136,14 +156,26 @@ function OAuthSignIn(): React.JSX.Element {
     text: string;
   } | null>(null);
 
+  useEffect(() => {
+    if (callbackError) setActiveProvider(null);
+  }, [callbackError]);
+
   const authenticate = async (provider: "github" | "google"): Promise<void> => {
     if (!isLoaded) return;
     if (activeProvider) {
       if (activeProvider === provider && canReopen) {
-        await desktopOAuth.reopen();
+        try {
+          await desktopOAuth.reopen();
+        } catch {
+          setMessage({
+            kind: "error",
+            text: "Couldn't open your browser for sign-in. Try again.",
+          });
+        }
       }
       return;
     }
+    onClearCallbackError();
     setActiveProvider(provider);
     desktopOAuth.reset();
     setMessage(null);
@@ -182,6 +214,10 @@ function OAuthSignIn(): React.JSX.Element {
     });
   }, [activeProvider, canReopen]);
 
+  const displayedMessage = callbackError
+    ? { kind: "error" as const, text: callbackError }
+    : message;
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6">
       <section className="flex w-full max-w-2xl flex-col items-start gap-3 text-left">
@@ -205,10 +241,16 @@ function OAuthSignIn(): React.JSX.Element {
             onClick={authenticate}
           />
         </div>
-        {message && (message.kind === "error" ? (
-          <p className="type-caption text-destructive" role="alert">{message.text}</p>
+        {displayedMessage && (displayedMessage.kind === "error" ? (
+          <ErrorNotice
+            title={displayedMessage.text}
+            onDismiss={() => {
+              onClearCallbackError();
+              setMessage((current) => (current?.kind === "error" ? null : current));
+            }}
+          />
         ) : (
-          <LoadingIndicator label={message.text} className="type-caption text-muted-foreground" />
+          <LoadingIndicator label={displayedMessage.text} className="type-caption text-muted-foreground" />
         ))}
       </section>
     </main>

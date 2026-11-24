@@ -16,6 +16,7 @@
     "test": "tsx --test test/*.test.ts test/integration/*.test.ts",
     "test:integration": "tsx --test test/integration/*.test.ts",
     "test:voice-integration": "tsx --test test/integration/voicePlayback.native.ts test/integration/capturePark.native.ts",
+    "test:voice-integration:shard": "node scripts/run-voice-integration-shard.mjs",
     "protocol": "node scripts/gen-protocol.mjs",
     "protocol:check": "node scripts/gen-protocol.mjs --check",
     "exec-protocol:check": "node ../../scripts/protocol/generate-execd-inventory.mjs --check && node ../../scripts/protocol/check-execd-protocol-contract.mjs",

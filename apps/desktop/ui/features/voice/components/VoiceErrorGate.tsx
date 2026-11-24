@@ -1,6 +1,7 @@
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
-import { errorMessage } from '../../../platform/tauri/operations.js';
+import { GENERIC_FAILURE_MESSAGE } from '../../../platform/tauri/operations.js';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
+import { sanitizeVoiceError } from '../model/voice-error-copy.js';
 
 const END_FAILED_COPY = "Couldn't end the call. Try again.";
 
@@ -13,9 +14,10 @@ export interface VoiceErrorGateProps {
   onEnd?: () => void | Promise<void>;
   onRetryVoice: () => void | Promise<void>;
   onOpenSettings: () => void;
+  onDismiss?: () => void;
 }
 
-/** Presents the Voice-specific recovery action without obscuring the core gate. */
+/** Projects Voice-specific recovery errors into the window Toast layer without inline banners. */
 export function VoiceErrorGate({
   sessionState,
   error,
@@ -24,31 +26,37 @@ export function VoiceErrorGate({
   onEnd,
   onRetryVoice,
   onOpenSettings,
+  onDismiss,
 }: VoiceErrorGateProps): React.JSX.Element | null {
   const micPermission = error?.kind === 'microphone_permission' && (sessionState === 'idle' || sessionState === 'error');
-  if (!error || (!endFailed && !micPermission && sessionState !== 'error')) return null;
+  const admissionFailed = error?.kind === 'voice_admission_failed' && (sessionState === 'idle' || sessionState === 'error');
+  if (!error || (!endFailed && !micPermission && !admissionFailed && sessionState !== 'error')) return null;
   const retryEnd = endFailed && onEnd !== undefined;
   const description = retryEnd
     ? END_FAILED_COPY
     : micPermission
-      ? (error.message || 'Microphone access is not granted. Open Permissions to allow it.')
-      : errorMessage(error);
+      ? sanitizeVoiceError(error.message, 'Microphone access is not granted. Open Permissions to allow it.')
+      : sanitizeVoiceError(error.message, GENERIC_FAILURE_MESSAGE);
+  const canRetryVoice = !retryEnd && !micPermission && (voiceUnavailable || admissionFailed || error.kind !== 'voice_input_boot');
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[104px] z-30 px-8">
-      <div className="pointer-events-auto mx-auto w-full max-w-[720px]">
-        <ErrorNotice
-          title="Voice needs attention"
-          description={description}
-          className="my-2 shadow-panel"
-          action={retryEnd ? { label: 'Try again', onClick: onEnd,
-            failureMessage: END_FAILED_COPY }
-            : micPermission ? { label: 'Open Permissions', onClick: onOpenSettings }
-            : voiceUnavailable ? { label: 'Try again', onClick: onRetryVoice,
-              failureMessage: "Voice couldn't reconnect. You can continue using text and try again." } : undefined}
-          secondaryAction={!micPermission && error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
-        />
-      </div>
-    </div>
+    <ErrorNotice
+      persistent={micPermission || error.transient === false}
+      title="Voice needs attention"
+      description={description}
+      onDismiss={onDismiss}
+      action={retryEnd
+        ? { label: 'Try again', onClick: onEnd, failureMessage: END_FAILED_COPY }
+        : micPermission
+          ? { label: 'Open Permissions', onClick: onOpenSettings }
+          : canRetryVoice
+            ? {
+              label: 'Try again',
+              onClick: onRetryVoice,
+              failureMessage: "Voice couldn't reconnect. You can continue using text and try again.",
+            }
+            : undefined}
+      secondaryAction={!micPermission && error.fix_deeplink ? { label: 'Open Settings', onClick: onOpenSettings } : undefined}
+    />
   );
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { StandaloneWindowFrame } from '../../../components/standalone-window/StandaloneWindowFrame.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { updateArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import { updateDiffTab } from '../../../entities/workspace-tab/model/diff-tabs.js';
 import { updateEditTab } from '../../../entities/workspace-tab/model/file-tabs.js';
@@ -97,6 +99,7 @@ function StandaloneTab({ stashKey }: { stashKey: string }): React.JSX.Element {
     await studioPopoutReturn().catch((error: unknown) => {
       returning.current = false;
       console.error('[tab-window] failed to return:', error);
+      setReturnError("Couldn't return this tab to Exec Console. Try again.");
     });
   }, [stash, stashKey]);
 
@@ -130,8 +133,13 @@ function StandaloneTab({ stashKey }: { stashKey: string }): React.JSX.Element {
 
   if (!tab || !stash) {
     return (
-      <StandaloneWindowFrame title="Exec" onReturn={() => void studioPopoutReturn().catch(noop)}>
-        <p role="alert" className="px-4 py-6 type-caption text-muted-foreground">This tab is no longer available.</p>
+      <StandaloneWindowFrame
+        title="Exec"
+        onReturn={() => void studioPopoutReturn().catch(() => {
+          showErrorToast("Couldn't return this tab to Exec Console. Try again.", 'tab-window:return');
+        })}
+      >
+        <p className="px-4 py-6 type-caption text-muted-foreground">This tab is no longer available.</p>
       </StandaloneWindowFrame>
     );
   }
@@ -141,7 +149,14 @@ function StandaloneTab({ stashKey }: { stashKey: string }): React.JSX.Element {
 
   return (
     <StandaloneWindowFrame title={tab.title} onReturn={() => void returnToWorkspace()}>
-      {returnError && <p role="alert" className="shrink-0 px-4 py-2 type-caption text-danger">{returnError}</p>}
+      {returnError && (
+        <ErrorNotice
+          title="Couldn't return tab"
+          description={returnError}
+          action={{ label: 'Try again', onClick: returnToWorkspace }}
+          onDismiss={() => setReturnError(null)}
+        />
+      )}
       {/* Absolute inside a flexed box: the content gets a definite size in any engine. */}
       <div className="relative min-h-0 flex-1">
         <div className={tab.kind === 'terminal' || tab.kind === 'markdown' ? READING_FRAME : 'absolute inset-0'}>

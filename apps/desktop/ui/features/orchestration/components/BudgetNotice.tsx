@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { orchestrationRaiseRunBudget } from '../api/messages.js';
 
 /** The run reached its limit on agents; a person decides whether it may go on. */
@@ -12,8 +13,12 @@ export function BudgetNotice({ runId, onRaised }: { runId: string; onRaised: () 
         size="sm"
         variant="secondary"
         clickAction={async () => {
-          await orchestrationRaiseRunBudget(runId, 100);
-          onRaised();
+          try {
+            await orchestrationRaiseRunBudget(runId, 100);
+            onRaised();
+          } catch {
+            showErrorToast("Couldn't raise the agent limit. Try again.", 'orch:budget');
+          }
         }}
       />
     </div>

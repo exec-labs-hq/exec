@@ -1,6 +1,7 @@
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { SquareKanban } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -84,7 +85,8 @@ export function PlanBoard({
   if (status === 'error' && items.length === 0) {
     return (
       <div className="grid min-h-0 flex-1 place-items-center px-6">
-        <Banner status="error" title="Couldn't load plans." container="card" className="w-full max-w-[320px]" endContent={retry} />
+        <ErrorNotice title="Couldn't load plans." action={{ label: 'Try again', onClick: () => refresh() }} />
+        {retry}
       </div>
     );
   }
@@ -107,7 +109,11 @@ export function PlanBoard({
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{announcement}</p>
       <div inert={drawerOpen} aria-hidden={drawerOpen ? 'true' : undefined} className="flex min-h-0 flex-1 flex-col">
         {status === 'error' && (
-          <Banner status="error" title="Couldn't refresh plans." description="Showing the last known plans." container="section" endContent={retry} />
+          <ErrorNotice
+            title="Couldn't refresh plans."
+            description="Showing the last known plans."
+            action={{ label: 'Try again', onClick: () => refresh() }}
+          />
         )}
         {truncated && (
           <Banner status="warning" title="Showing the newest plans." description="This project has more plans than the board can list." container="section" />

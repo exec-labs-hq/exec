@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { exportCode, exportFig, exportPng } from "../../api/files.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import {
@@ -108,12 +109,13 @@ export function ExportControls({
       </ChromeButton>
       {hint && <p className="type-caption text-muted-foreground">{hint}</p>}
       {notice && (
-        <p
-          role={notice.tone === "error" ? "alert" : "status"}
-          className={`type-caption ${notice.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {notice.text}
-        </p>
+        notice.tone === "error" ? (
+          <ErrorNotice title={notice.text} onDismiss={() => setLocal(null)} />
+        ) : (
+          <p role="status" className="type-caption text-muted-foreground">
+            {notice.text}
+          </p>
+        )
       )}
     </div>
   );

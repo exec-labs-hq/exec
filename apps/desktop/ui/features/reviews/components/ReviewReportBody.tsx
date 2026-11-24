@@ -1,3 +1,4 @@
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { formatTimeAgo } from '../../../components/time-ago.js';
 import {
   findingLocation,
@@ -21,13 +22,16 @@ export function ReviewReportBody({
   nowMs: number;
   /** Open a finding's repository-relative file. */
   onOpenPath?: (path: string) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   if (report.invalidReason !== null) {
     return (
-      <p data-review-invalid role="alert" className="m-0 text-[12px] leading-[17px] text-foreground">
-        <span className="font-medium text-warning">{`${report.file} has a problem. `}</span>
-        {`${report.invalidReason}.`}
-      </p>
+      <>
+        <ErrorNotice
+          title={`${report.file} has a problem.`}
+          description={`${report.invalidReason}.`}
+        />
+        <p className="m-0 text-[12px] text-muted-foreground">Review report unavailable.</p>
+      </>
     );
   }
   const meta = [formatTimeAgo(report.reviewedAt, nowMs), report.reviewer].filter(Boolean).join(' · ');

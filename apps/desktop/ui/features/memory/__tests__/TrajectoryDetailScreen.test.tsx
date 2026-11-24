@@ -124,8 +124,8 @@ describe('TrajectoryDetailScreen processing', () => {
     mocks.processTrajectory.mockRejectedValue(new Error('private detail'));
     await open();
     await click('Process: Session s1');
-    expect(host.textContent).toContain("Couldn't start processing. Please try again.");
-    expect(host.textContent).not.toContain('private detail');
+    expect(document.body.textContent).toContain("Couldn't start processing. Please try again.");
+    expect(document.body.textContent).not.toContain('private detail');
     expect(token()).toBe('Skipped');
     expect((button('Process: Session s1') as HTMLButtonElement).disabled).toBe(false);
   });

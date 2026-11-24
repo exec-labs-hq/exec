@@ -16,7 +16,7 @@ export function LoopsTemplatesRoute({
         onUseTemplate={controller.startFromTemplate}
         onBack={() => onNavigate('loops')}
       />
-      <LoopsNotice text={controller.notice ?? controller.error} onDismiss={controller.dismiss} />
+      <LoopsNotice text={controller.notice} onDismiss={controller.dismiss} />
     </>
   );
 }

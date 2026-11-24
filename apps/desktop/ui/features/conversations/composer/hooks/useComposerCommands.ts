@@ -106,7 +106,7 @@ export function useComposerCommands({
   const onTextChanged = (next: string, extractedPaths: boolean): void => {
     const startsCommand = extractedPaths ? next.trim().startsWith('/') : next.startsWith('/');
     if (!captureMode && !terminalAgent && startsCommand && !isPassThroughMode && commands.length === 0) {
-      void ensureSession();
+      void ensureSession().catch(() => undefined);
     }
   };
 

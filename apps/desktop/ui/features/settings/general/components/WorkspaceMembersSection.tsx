@@ -95,7 +95,7 @@ export function WorkspaceMembersSection({ organization }: { organization: Organi
         );
       })}
       {cursor && <div className="px-3.5 py-3"><SettingsButton label="Show more" busy={loading} busyLabel="Loading..." onClick={() => { void load(cursor); }} /></div>}
-      {error && <div className="px-3.5 py-2.5"><SettingsError message={error} /></div>}
+      {error && <SettingsError message={error} />}
     </SettingsGroup>
   );
 }

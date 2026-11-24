@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconAction } from '../../../../components/IconAction.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import {
   CheckGlyph,
   ChevronsDownGlyph,
@@ -40,7 +41,8 @@ export function ToolDisclosureScope({
         copyTimerRef.current = null;
       }, 2000);
     } catch {
-      // Ignore clipboard write failures gracefully
+      setCopied(false);
+      showErrorToast("Couldn't copy to clipboard. Try again.", 'clipboard:copy');
     }
   };
 

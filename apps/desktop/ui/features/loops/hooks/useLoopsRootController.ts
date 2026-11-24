@@ -1,6 +1,7 @@
 import { subscribeLoopsNotice } from '../runtime/route-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import {
   loopArchive,
   loopCreate,
@@ -55,16 +56,23 @@ export function useLoopsRootController({
     if (route.kind === 'new' && draftNotice) setNotice(draftNotice);
   }, [draftNotice, route.kind]);
 
-  const run = useCallback(async (work: () => Promise<void | false>, success?: string): Promise<void> => {
+  const run = useCallback(async (
+    work: () => Promise<void | false>,
+    options: { success?: string; failureMessage: string; toastId: string },
+  ): Promise<void> => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       if (await work() === false) return;
       if (!mounted.current) return;
       await refresh();
-      if (success) setNotice(success);
-    } catch (failure) {
-      if (mounted.current) setError(errorText(failure));
+      if (options.success) setNotice(options.success);
+    } catch {
+      if (mounted.current) {
+        setError(options.failureMessage);
+        showErrorToast(options.failureMessage, options.toastId);
+      }
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -76,20 +84,37 @@ export function useLoopsRootController({
       if (!mounted.current) return;
       drafts.setDraft(null);
       onNavigate('loops');
-    }, 'Loop created');
+    }, {
+      success: 'Loop created',
+      failureMessage: "Couldn't create the Loop. Try again.",
+      toastId: 'loop:create',
+    });
   }, [drafts, onNavigate, run]);
 
-  const updateLoop = useCallback((target: LoopView, draft: LoopDraft, state = target.state): void => {
+  const updateLoop = useCallback((
+    target: LoopView,
+    draft: LoopDraft,
+    state = target.state,
+    failureMessage = "Couldn't save the Loop. Try again.",
+    toastId = 'loop:save',
+  ): void => {
     void run(async () => {
       await loopUpdate(target.id, target.version, toScheduleDefinition(draft), state);
       if (!mounted.current) return;
       drafts.setDraft(null);
-    }, 'Loop saved');
+    }, {
+      success: 'Loop saved',
+      failureMessage,
+      toastId,
+    });
   }, [drafts, run]);
 
   const togglePause = useCallback((target: LoopView): void => {
     const state = target.state === 'paused' ? 'enabled' : 'paused';
-    updateLoop(target, draftFromLoop(target), state);
+    const failureMessage = state === 'paused'
+      ? "Couldn't pause the Loop. Try again."
+      : "Couldn't resume the Loop. Try again.";
+    updateLoop(target, draftFromLoop(target), state, failureMessage, 'loop:pause');
   }, [updateLoop]);
 
   const deleteConfirmed = useCallback((): void => {
@@ -104,7 +129,11 @@ export function useLoopsRootController({
       if (currentRoute.kind === 'loop' && currentRoute.loopId === target.id) {
         onNavigateAfterLeaveConfirmed('loops');
       }
-    }, 'Loop deleted');
+    }, {
+      success: 'Loop deleted',
+      failureMessage: "Couldn't delete the Loop. Try again.",
+      toastId: 'loop:delete',
+    });
   }, [confirmDelete, onConfirmLeave, onNavigateAfterLeaveConfirmed, run]);
 
   const dismiss = useCallback(() => {
@@ -126,14 +155,6 @@ export function useLoopsRootController({
     togglePause,
     updateLoop,
   };
-}
-
-function errorText(error: unknown): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string' && message) return message;
-  }
-  return 'That could not be completed. Try again.';
 }
 
 export type LoopsRootController = ReturnType<typeof useLoopsRootController>;

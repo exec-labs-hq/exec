@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { showErrorToast } from '../../../components/toast.js';
 import { SettingsButton, SettingsGroup, SettingsRow, SettingsStatus } from '../../settings/public.js';
 import { memoryToolsView, type MemoryToolsAction } from '../model/source-memory-tools.js';
 import type { SourceDescriptor, SourceMcpConfigResult } from '../model/types.js';
@@ -12,7 +13,7 @@ export interface SourceMemoryToolsProps {
 const ACTION_LABEL: Record<Exclude<MemoryToolsAction, null>, string> = {
   set_up: 'Set up',
   update: 'Update',
-  retry: 'Retry',
+  retry: 'Try again',
 };
 
 export function SourceMemoryTools({ source, onSetup }: SourceMemoryToolsProps): React.JSX.Element {
@@ -29,8 +30,10 @@ export function SourceMemoryTools({ source, onSetup }: SourceMemoryToolsProps): 
       const result = await onSetup(source.id);
       setLastResult(result ?? null);
       setConfirmOpen(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Setup did not finish. Try again.');
+    } catch {
+      const message = 'Setup did not finish. Try again.';
+      setError(message);
+      showErrorToast(message, `memory:mcp:${source.id}`);
     } finally {
       setIsConfiguring(false);
     }

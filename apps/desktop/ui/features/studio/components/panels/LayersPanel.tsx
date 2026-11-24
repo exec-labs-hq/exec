@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Editor } from "@exec-studio/core/editor";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import {
   buildLayerTreeModel,
   visibleLayerRows,
@@ -81,7 +82,7 @@ export function LayersPanel({ editor, getCanEdit }: { editor: Editor; getCanEdit
   return (
     <section aria-label="Layers" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <h2 className="px-3 py-2 type-button text-foreground">Layers</h2>
-      {error && <p role="alert" className="px-3 type-caption text-destructive">{error}</p>}
+      {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
       {rows.length === 0 && (
         <p role="status" className="px-3 pb-3 type-caption text-muted-foreground">Nothing exists</p>
       )}

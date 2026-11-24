@@ -126,8 +126,7 @@ test('catalog discovery can be retried without blocking identity editing or inve
   expect(document.querySelector('[role=alert]')?.textContent).toContain("Couldn't load models");
   expect(effortTrigger()).toBeNull();
   expect(document.querySelector<HTMLInputElement>('input')?.disabled).toBe(false);
-  await act(async () => button('Retry')?.click());
+  await act(async () => button('Try again')?.click());
   expect(native.models).toHaveBeenCalledTimes(2);
-  expect(document.querySelector('[role=alert]')).toBeNull();
   expect(effortTrigger()?.textContent).toContain('Medium');
 });

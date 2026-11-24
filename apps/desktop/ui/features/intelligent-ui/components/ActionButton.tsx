@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { isExternalHttpUrl } from '../../../entities/workspace/model/workspace-link.js';
 import { openExternalUrl } from '../../../platform/tauri/window.js';
 import { useIntelligentUiHost } from '../runtime/host.js';
@@ -44,11 +45,43 @@ export function ActionButton({ props }: { props: Props }): React.JSX.Element {
     timer.current = setTimeout(() => setDone(false), FEEDBACK_MS);
   };
   const run = (): void => {
-    if (action === 'send') host.send?.(payload);
-    else if (action === 'copy') void navigator.clipboard.writeText(payload).catch(() => undefined);
-    else if (host.openUrl) host.openUrl(url);
-    else void openExternalUrl(url);
-    acknowledge();
+    if (action === 'send') {
+      try {
+        const result: unknown = host.send?.(payload);
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+          void Promise.resolve(result).then(acknowledge, () => {
+            showErrorToast("Couldn't send message. Try again.", 'iui:send');
+          });
+        } else {
+          acknowledge();
+        }
+      } catch {
+        showErrorToast("Couldn't send message. Try again.", 'iui:send');
+      }
+      return;
+    }
+    if (action === 'copy') {
+      if (!navigator.clipboard?.writeText) {
+        showErrorToast("Couldn't copy to clipboard. Try again.", 'iui:copy');
+        return;
+      }
+      void navigator.clipboard.writeText(payload).then(acknowledge, () => {
+        showErrorToast("Couldn't copy to clipboard. Try again.", 'iui:copy');
+      });
+      return;
+    }
+    try {
+      const result: unknown = host.openUrl ? host.openUrl(url) : openExternalUrl(url);
+      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(result).then(acknowledge, () => {
+          showErrorToast("Couldn't open link in your browser. Try again.", 'iui:open-url');
+        });
+      } else {
+        acknowledge();
+      }
+    } catch {
+      showErrorToast("Couldn't open link in your browser. Try again.", 'iui:open-url');
+    }
   };
   return (
     <button

@@ -31,5 +31,6 @@ test('external opener failures have scoped visible recovery',async()=>{
   vi.mocked(openExternalUrl).mockRejectedValue(new Error('unavailable'));
   await act(async()=>root.render(<ProviderLink url="https://github.com/owner/repo">Repository</ProviderLink>));
   await act(async()=>host.querySelector('a')!.click());
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link");
 });

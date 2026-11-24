@@ -3,6 +3,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Switch } from '@astryxdesign/core/Switch';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { BrowserGlyph, CheckGlyph } from '../../../../components/icons/index.js';
 import { ProfileAvatar } from '../../../../components/ProfileAvatar.js';
 import { Modal } from '../../../../components/Modal.js';
@@ -57,20 +58,21 @@ export function ImportFromBrowserDialog({
       width={520}
       purpose="form"
       footer={(
-        <div className="flex items-center justify-between gap-2">
-          <span role="alert" className="min-w-0 truncate type-hint text-danger">{importError ?? ''}</span>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button label="Cancel" variant="secondary" size="sm" onClick={onCancel} isDisabled={importing} />
-            <Button type="submit" label="Import" variant="primary" size="sm" isDisabled={!canImport} isLoading={importing} />
-          </div>
+        <div className="flex items-center justify-end gap-2">
+          <Button label="Cancel" variant="secondary" size="sm" onClick={onCancel} isDisabled={importing} />
+          <Button type="submit" label="Import" variant="primary" size="sm" isDisabled={!canImport} isLoading={importing} />
         </div>
       )}
     >
+      {importError && <ErrorNotice title={importError} />}
       <section aria-label="Browser and profile">
         {loadingSources ? (
           <p className="px-1 py-4 type-caption text-muted-foreground">Looking for your browsers...</p>
         ) : sourcesError ? (
-          <p role="alert" className="px-1 py-4 type-caption text-danger">{sourcesError}</p>
+          <>
+            <ErrorNotice title={sourcesError} />
+            <p className="px-1 py-4 type-caption text-muted-foreground">Browsers unavailable.</p>
+          </>
         ) : (
           <div className="flex flex-col gap-4">
             {sources.map((browser) => (

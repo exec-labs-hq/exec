@@ -42,7 +42,7 @@ export function MemoryConfirmDialog({
       </div>}
     >
       <p data-autofocus="true" tabIndex={-1} className="type-hint normal-case tracking-normal text-muted-foreground">{description}</p>
-      {error && <div className="mt-3"><SettingsError message={error} /></div>}
+      {error && <SettingsError message={error} />}
     </Modal>
   );
 }

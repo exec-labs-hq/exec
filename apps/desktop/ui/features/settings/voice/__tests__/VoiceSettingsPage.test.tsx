@@ -140,7 +140,7 @@ test('choosing a variant saves its ID, and choosing the default saves null', asy
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: 'Achird' });
   expect(mocks.preview).toHaveBeenLastCalledWith('Achird');
-  expect(text()).toContain("Couldn't play that sample");
+  expect(document.body.textContent).toContain("Couldn't play that sample");
   await click(voiceRadio('Default'));
   await settle();
   expect(mocks.set).toHaveBeenLastCalledWith({ ...base, voice: null });
@@ -183,14 +183,15 @@ test('a failed save says so and shows what the app really has', async () => {
   await click(radio('Right Option'));
   await settle();
   await settle();
-  expect(text()).toContain('Could not save that change');
+  expect(document.body.textContent).toContain('Could not save that change');
   expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
 });
 
 test('a failed first load is an error, not an empty page', async () => {
   mocks.get.mockRejectedValue(new Error('down'));
   await open();
-  expect(text()).toContain('Could not load your voice settings');
+  expect(document.body.textContent).toContain('Could not load your voice settings');
+  expect(text()).toContain('Voice settings unavailable.');
   expect(keycaps()).toEqual([]);
 });
 

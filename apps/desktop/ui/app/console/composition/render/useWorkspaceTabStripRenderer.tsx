@@ -13,6 +13,7 @@ import {
 } from '../../../../features/orchestration/public.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import { usePendingCanvasTitles } from '../../../../features/studio/public.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { browserDetach } from '../../../../platform/tauri/browser.js';
 import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
@@ -138,7 +139,11 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
         // A document an agent is writing stays here, so its output lands in the one visible copy.
         if (isGenericDetachable(tab) && tab.id !== document.documentAgent.state.run?.tabId) return () => { void document.detachWorkspaceTab(tab.id); };
         if (tab.kind === 'browser' && !tab.detached) {
-          return () => { void browserDetach(tab.webviewLabel, tab.url).catch(() => {}); };
+          return () => {
+            void browserDetach(tab.webviewLabel, tab.url).catch(() => {
+              showErrorToast("Couldn't move tab to a separate window. Try again.", 'browser:detach');
+            });
+          };
         }
         return undefined;
       }}

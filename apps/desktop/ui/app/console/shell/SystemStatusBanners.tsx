@@ -24,6 +24,7 @@ export function SystemStatusBanners({
     <>
       {storageHealth !== 'healthy' && (
         <ErrorNotice
+          persistent
           status="warning"
           title="Saving is taking longer than usual."
           description={storageHealth === 'stalled'

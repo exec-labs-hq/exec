@@ -1,6 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { OpenRefGlyph } from '../../../components/icons/index.js';
 import type { LoopRunResumeState } from '../runtime/useLoopRunResume.js';
 import { LoopRunTimeline } from './LoopRunTimeline.js';
@@ -25,10 +26,10 @@ export function LoopRunProgress({ state }: { state: LoopRunResumeState }): React
       )}
       {state.nextSnapshot && <LoopRunTimeline events={state.nextSnapshot.events} />}
       {state.progressError && (
-        <div className="flex items-center justify-between gap-3">
-          <p role="alert" className="text-[12px] text-destructive">{state.progressError}</p>
-          <Button label="Try again" variant="secondary" size="sm" onClick={() => void state.retryProgress()} />
-        </div>
+        <ErrorNotice
+          title={state.progressError}
+          action={{ label: 'Try again', onClick: () => state.retryProgress() }}
+        />
       )}
       {(paused || complete) && (
         <Button

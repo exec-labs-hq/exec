@@ -14,6 +14,7 @@ vi.mock('../../../workspace/public.js', () => ({
 }));
 
 import { PlanDrawer } from '../PlanDrawer.js';
+import { PlanWorkspaceOpenError } from '../../workspace/useOpenPlanInWorkspace.js';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -52,7 +53,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   onOpenPlanFile.mockResolvedValue(undefined);
 });
 
@@ -151,9 +152,10 @@ test('each review opens its own file in the editor, disables open actions while 
   await act(async () => { resolveOpen(); });
   expect(actions().map((action) => action.disabled)).toEqual([false, false]);
 
-  onOpenPlanFile.mockRejectedValueOnce(new Error('That review is not in this plan\'s workspace.'));
+  onOpenPlanFile.mockRejectedValueOnce(new PlanWorkspaceOpenError('That review is not in this plan\'s workspace.'));
   await act(async () => { actions()[0]!.click(); });
-  expect(document.querySelector('[data-plan-editor-error]')?.textContent).toBe('That review is not in this plan\'s workspace.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('That review is not in this plan\'s workspace.');
 });
 
 test('reviews cannot be opened when no chat on this machine holds the plan', async () => {

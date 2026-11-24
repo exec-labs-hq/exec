@@ -51,7 +51,8 @@ describe('TrajectoryListScreen', () => {
     await act(async () => {
       root.render(<TrajectoryListScreen activeProjectId="p1" onOpenTrajectory={vi.fn()} />);
     });
-    expect(host.textContent).toContain('Memory is unavailable right now.');
+    expect(document.body.textContent).toContain('Memory is unavailable right now.');
+    expect(host.textContent).toContain('Trajectories unavailable');
     expect(host.textContent).not.toContain('No trajectories recorded yet');
     expect(Array.from(host.querySelectorAll('button')).some((button) => button.textContent === 'Try again')).toBe(true);
   });
@@ -210,8 +211,8 @@ describe('TrajectoryListScreen', () => {
       mocks.processTrajectory.mockRejectedValue(new Error('private detail'));
       await show();
       await act(async () => process()?.click());
-      expect(host.textContent).toContain("Couldn't start processing. Please try again.");
-      expect(host.textContent).not.toContain('private detail');
+      expect(document.body.textContent).toContain("Couldn't start processing. Please try again.");
+      expect(document.body.textContent).not.toContain('private detail');
       expect(token()).toBe('Skipped');
     });
 

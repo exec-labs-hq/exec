@@ -1,7 +1,7 @@
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { CheckGlyph, DocumentGlyph, LoopGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
 import { MarkdownPreview } from '../../workspace/public.js';
 import { LoopRunAnswerBox } from '../components/LoopRunAnswerBox.js';
@@ -78,7 +78,7 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
               )}
             />
 
-            {error && <Banner status="error" title={error} />}
+            {error && <ErrorNotice title={error} />}
 
             {snapshot.pause ? (
               <LoopRunIssue pause={snapshot.pause} />
@@ -127,11 +127,15 @@ export function LoopRunPage(props: LoopRunPageProps): React.JSX.Element {
                 Loading Run...
               </div>
             ) : (
-              <Banner
-                status="error"
-                title={error ?? 'This Run is unavailable.'}
-                endContent={<Button label="Try again" variant="secondary" size="sm" onClick={() => void refresh()} />}
-              />
+              <>
+                <ErrorNotice
+                  title={error ?? 'This Run is unavailable.'}
+                  action={{ label: 'Try again', onClick: () => refresh() }}
+                />
+                <div className="flex justify-center py-6">
+                  <Button label="Try again" variant="secondary" size="sm" onClick={() => void refresh()} />
+                </div>
+              </>
             )}
           </>
         )}

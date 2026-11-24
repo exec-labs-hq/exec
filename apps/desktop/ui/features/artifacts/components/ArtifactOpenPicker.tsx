@@ -1,4 +1,5 @@
 import { FileCode2, FilePen, Search, Trash2, X } from 'lucide-react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { Modal } from '../../../components/Modal.js';
 import { ModeToggle } from '../../../components/ModeToggle.js';
 import { LoadingIndicator } from '../../../components/LoadingIndicator.js';
@@ -84,24 +85,16 @@ export function ArtifactOpenPicker({
             </div>
           )}
           {picker.state === 'failed' && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-2 px-3 py-2 type-caption text-muted-foreground"
-            >
-              <span>Artifacts could not be loaded.</span>
-              <button
-                type="button"
-                onClick={picker.retry}
-                className="rounded-sm border border-border px-2 py-1 type-button text-foreground interactive-surface"
-              >
-                Retry
-              </button>
-            </div>
+            <>
+              <ErrorNotice
+                title="Artifacts could not be loaded."
+                action={{ label: 'Try again', onClick: picker.retry }}
+              />
+              <p className="px-3 py-2 type-caption text-muted-foreground">Unavailable</p>
+            </>
           )}
           {picker.deleteFailed && (
-            <p role="alert" className="px-3 py-2 type-caption text-muted-foreground">
-              That draft could not be deleted. Try again.
-            </p>
+            <ErrorNotice title="That draft could not be deleted. Try again." />
           )}
           {picker.state === 'ready' && picker.totalInScope === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 px-6 pb-4 text-center">

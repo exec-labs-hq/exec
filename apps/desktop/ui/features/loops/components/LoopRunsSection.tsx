@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { SemanticToken } from '../../../components/SemanticToken.js';
 import { ClockGlyph, LoopGlyph } from '../../../components/icons/index.js';
 import { on } from '../../../platform/tauri/events.js';
@@ -80,10 +80,9 @@ export function LoopRunsSection({
         {runs.length > 0 && <SemanticToken tone="neutral" label={String(runs.length)} />}
       </SectionHeading>
       {error && (
-        <Banner
-          status="error"
+        <ErrorNotice
           title={error}
-          endContent={<Button label="Try again" size="sm" variant="secondary" onClick={() => void read()} />}
+          action={{ label: 'Try again', onClick: () => read() }}
         />
       )}
       {loading && runs.length === 0 ? (

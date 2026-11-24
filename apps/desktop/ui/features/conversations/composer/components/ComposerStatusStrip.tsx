@@ -46,15 +46,16 @@ export function ComposerStatusStrip({
   return (
     <>
       {sendError && (
-        <div className="mb-2 w-full min-w-0">
-          <ErrorNotice
-            title={sendError.title ?? "Couldn’t send that message"}
-            description={sendError.message}
-            onDismiss={onDismissError}
-            action={sendError.text.trim() ? { label: 'Try again', onClick: retryFailedMessage,
-              failureMessage: "Your message wasn't sent. Try again when you're ready." } : undefined}
-          />
-        </div>
+        <ErrorNotice
+          title={sendError.title ?? "Couldn't send that message"}
+          description={sendError.message}
+          onDismiss={onDismissError}
+          action={sendError.text.trim() ? {
+            label: 'Try again',
+            onClick: retryFailedMessage,
+            failureMessage: "Your message wasn't sent. Try again when you're ready.",
+          } : undefined}
+        />
       )}
       {(pendingSwitch || armedSwitch) && (
         <ComposerStatusPanel

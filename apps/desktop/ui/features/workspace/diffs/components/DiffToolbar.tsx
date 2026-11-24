@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ChevronRightGlyph } from '../../../../components/icons/index.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import type { DiffBreadcrumb } from '../model/diff-contracts.js';
 
 interface DiffToolbarProps {
@@ -29,7 +30,21 @@ export function DiffToolbar({ breadcrumb, content, mode, onModeChange, split, on
       </nav>
       <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => onSplitChange(false)} aria-pressed={!split}>Inline</button>
       <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => onSplitChange(true)} aria-pressed={split}>Split</button>
-      <button type="button" className="rounded-sm px-2 py-1 interactive-surface" onClick={() => void navigator.clipboard.writeText(content)}>Copy</button>
+      <button
+        type="button"
+        className="rounded-sm px-2 py-1 interactive-surface"
+        onClick={() => {
+          if (!navigator.clipboard?.writeText) {
+            showErrorToast("Couldn't copy to clipboard. Try again.", 'diff:copy');
+            return;
+          }
+          void navigator.clipboard.writeText(content).catch(() => {
+            showErrorToast("Couldn't copy to clipboard. Try again.", 'diff:copy');
+          });
+        }}
+      >
+        Copy
+      </button>
       <div className="flex overflow-hidden rounded-card border border-border">
         <button type="button" className={'px-2 py-1 ' + (mode === 'diff' ? 'bg-accent text-foreground' : 'interactive-surface')} onClick={() => onModeChange('diff')}>Diff</button>
         <button type="button" className={'px-2 py-1 ' + (mode === 'edit' ? 'bg-accent text-foreground' : 'interactive-surface')} onClick={() => onModeChange('edit')}>Edit</button>

@@ -50,8 +50,8 @@ test('retains selectable configuration and safe recovery guidance when clipboard
   api.copy.mockRejectedValue(new Error('private clipboard failure'));
   await act(async () => button('Show config')!.click());
   await act(async () => button('Copy configuration')!.click());
-  expect(host.textContent).toContain('Select the configuration and copy it manually.');
-  expect(host.textContent).not.toContain('private clipboard failure');
+  expect(document.body.textContent).toContain('Select the configuration and copy it manually.');
+  expect(document.body.textContent).not.toContain('private clipboard failure');
   expect(host.querySelector('textarea')!.value).toBe(config);
   expect(button('Copy configuration')!.disabled).toBe(false);
 });

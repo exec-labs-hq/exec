@@ -35,9 +35,11 @@ import { VoiceCaptureGate } from './captureGate.js';
 import { TalkKeys } from './talkKeys.js';
 import { WakeListening } from './wakeListening.js';
 import { ensureWakeModels, wakeSupported } from '../audio/wakeModels.js';
+import { classifyDictationFailure, VoiceFailureLatch } from './failureState.js';
 import type { Runtime, VoiceBinding, VoiceHostState } from './hostTypes.js';
 
 let runtime: Runtime | null = null;
+const failure = new VoiceFailureLatch();
 const state: VoiceHostState = {
   voiceSession: null, liveInput: null, liveSpeaking: false, liveThinking: false, liveCallUp: false,
   captureWasOpen: false, voiceBinding: null, voiceSessionGeneration: 0,
@@ -99,12 +101,21 @@ const wake = new WakeListening({
 
 const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch, shutdown, fatal, diag,
   onAuthChanged: () => wake.sync(),
-  clearAuthentication: () => { captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
+  clearAuthentication: () => { failure.clear(); captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
 });
 
 function dispatch(active: Runtime, message: HostToVoiceInput): void {
   dispatchVoiceCommand(state, active, message, {
-    bindConversation, clearBinding, applyCaptureGate, shutdown, send, diag, talkKeys, wake,
+    bindConversation, clearBinding, applyCaptureGate, clearFailure: () => failure.clear(), shutdown, send, diag, talkKeys, wake,
+  });
+}
+
+function failVoice(message: string): void {
+  failure.trip(message, state, runtime, {
+    resetTalkKeys: () => talkKeys.reset(),
+    applyCaptureGate: (active, publish) => applyCaptureGate(active, publish),
+    disposeCaptureGate: () => captureGate.dispose(),
+    publishSnapshot,
   });
 }
 
@@ -121,6 +132,7 @@ async function bindConversation(
   forceRestart = false,
 ): Promise<void> {
   if (state.shuttingDown) return;
+  failure.clear();
   const previous = state.voiceBinding;
   const binding = resolveBinding(
     previous,
@@ -168,17 +180,15 @@ async function bindConversation(
     substrate: active.substrate, voiceAdapter: active.voiceAdapter, cfg: active.cfg,
     noiseReduction: active.noiseReduction, model: binding.model, voice: binding.voice,
     target: dictationTarget, isTarget: () => state.voiceBinding?.conversationId === dictationTarget,
-    send, publishUnavailable: () => publishSnapshot('Microphone input is temporarily unavailable.'),
+    send, publishUnavailable: () => failVoice(classifyDictationFailure()),
     newId: randomUUID, muted: state.voiceMuted,
   });
   state.voiceSession = next;
-  try {
-    await next.start();
-    publishSnapshot();
-  } catch (error) {
+  try { await next.start(); publishSnapshot(); }
+  catch (error) {
     if (state.voiceSession === next) state.voiceSession = null;
     diag(`voice input unavailable (${errorMessage(error)})`);
-    publishSnapshot('Microphone input is temporarily unavailable.');
+    failVoice(classifyDictationFailure(error));
   }
 }
 
@@ -189,10 +199,10 @@ function startLive(active: Runtime, binding: VoiceBinding): void {
     voice: binding.voice, substrate: active.substrate, apiBaseUrl: active.apiBaseUrl,
     accessToken: () => accessToken.require(30), voiceAdapter: active.voiceAdapter,
     send, newId: randomUUID, log: diag,
-    onSpeaking: (speaking) => { state.liveSpeaking = speaking; publishSnapshot(); },
-    onThinking: (thinking) => { state.liveThinking = thinking; publishSnapshot(); },
-    onCall: (up) => { state.liveCallUp = up; if (!up) state.liveThinking = false; publishSnapshot(); },
-    onUnavailable: () => publishSnapshot(VOICE_UNAVAILABLE),
+    onSpeaking: (speaking) => { state.liveSpeaking = speaking; publishSnapshot(failure.active); },
+    onThinking: (thinking) => { state.liveThinking = thinking; publishSnapshot(failure.active); },
+    onCall: (up) => { state.liveCallUp = up; if (up) failure.clear(); else state.liveThinking = false; publishSnapshot(failure.active); },
+    onUnavailable: (reason) => failVoice(reason ?? VOICE_UNAVAILABLE),
   });
   state.liveInput = live;
   activateLiveInput(live, captureGate.open, state.pttHeld);
@@ -209,35 +219,21 @@ async function stopLive(): Promise<void> {
 }
 
 async function clearBinding(active: Runtime): Promise<void> {
-  state.voiceBinding = null;
-  state.voiceSessionGeneration += 1;
-  const session = state.voiceSession;
-  state.voiceSession = null;
-  await session?.stop();
-  await stopLive();
-  state.pttHeld = false;
-  state.handsfreeLocked = false;
-  applyCaptureGate(active);
+  failure.clear(); state.voiceBinding = null; state.voiceSessionGeneration += 1;
+  const session = state.voiceSession; state.voiceSession = null;
+  await session?.stop(); await stopLive();
+  state.pttHeld = false; state.handsfreeLocked = false; applyCaptureGate(active);
 }
 
-function publishSnapshot(error: string | null = null): void {
+function publishSnapshot(error: string | null = failure.active): void {
   const binding = state.voiceBinding;
   const snapshot = snapshotState({
-    handsfreeLocked: state.handsfreeLocked,
-    held: state.pttHeld,
-    arming: talkKeys.isArming,
-    muted: state.voiceMuted,
-    speaking: state.liveSpeaking,
-    thinking: state.liveThinking,
-    callUp: state.liveCallUp,
+    handsfreeLocked: state.handsfreeLocked, held: state.pttHeld, arming: talkKeys.isArming,
+    muted: state.voiceMuted, speaking: state.liveSpeaking, thinking: state.liveThinking, callUp: state.liveCallUp,
   });
   send({
-    t: 'voice_snapshot',
-    ...(binding?.conversationId ? { conversation_id: binding.conversationId } : {}),
-    state: error ? 'error' : snapshot,
-    muted: state.voiceMuted,
-    hands_free: state.handsfreeLocked,
-    ...(error ? { error } : {}),
+    t: 'voice_snapshot', ...(binding?.conversationId ? { conversation_id: binding.conversationId } : {}),
+    state: error ? 'error' : snapshot, muted: state.voiceMuted, hands_free: state.handsfreeLocked, ...(error ? { error } : {}),
   });
   wake.sync();
 }
@@ -245,16 +241,12 @@ function publishSnapshot(error: string | null = null): void {
 async function boot(): Promise<Runtime> {
   return createHostRuntime({
     accessToken, send, diag, applyCaptureGate, publishSnapshot,
-    onEngineUnavailable: () => { wake.failed('the audio engine stopped'); publishSnapshot('Microphone input is unavailable.'); },
+    onEngineUnavailable: () => { wake.failed('the audio engine stopped'); failVoice('Microphone input is unavailable.'); },
     checkCaptureLimit: () => captureGate.check(), onSpeechStart: () => talkKeys.heardSpeech(),
     onWake: (score) => wake.heard(score), onWakeFailed: () => wake.failed('the models could not run'),
     running: () => runtime !== null, isShuttingDown: () => state.shuttingDown,
     spokenReplies: () => state.voiceBinding?.spokenReplies ?? false,
-    onNoiseReduction: (next) => {
-      if (!runtime) return;
-      runtime.noiseReduction = next;
-      if (state.voiceBinding) void bindConversation(runtime, state.voiceBinding.conversationId);
-    },
+    onNoiseReduction: (next) => { if (runtime) { runtime.noiseReduction = next; if (state.voiceBinding) void bindConversation(runtime, state.voiceBinding.conversationId); } },
   });
 }
 

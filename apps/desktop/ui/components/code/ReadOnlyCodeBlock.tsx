@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { showErrorToast } from "../toast.js";
 export function ReadOnlyCodeBlock({
   code,
   language,
@@ -10,9 +11,7 @@ export function ReadOnlyCodeBlock({
   label: string;
   onCopy: () => Promise<void>;
 }) {
-  const [feedback, setFeedback] = useState<"idle" | "copied" | "failed">(
-    "idle",
-  );
+  const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const live = useRef(true);
   useEffect(() => {
@@ -26,14 +25,14 @@ export function ReadOnlyCodeBlock({
     try {
       await onCopy();
       if (!live.current) return;
-      setFeedback("copied");
+      setCopied(true);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
-        setFeedback("idle");
+        setCopied(false);
         timer.current = null;
       }, 1500);
     } catch {
-      if (live.current) setFeedback("failed");
+      showErrorToast("Couldn't copy code. Try again.", "code:copy");
     }
   };
   return (
@@ -55,17 +54,12 @@ export function ReadOnlyCodeBlock({
           onClick={() => void copy()}
           className="rounded-sm px-2 py-1 type-button text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {feedback === "copied" ? "Copied" : "Copy"}
+          {copied ? "Copied" : "Copy"}
         </button>
       </header>
       <pre className="max-h-80 overflow-auto bg-sidebar px-2.5 py-2 type-mono text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
         {code}
       </pre>
-      {feedback === "failed" && (
-        <p role="alert" className="px-3 py-2 type-caption text-destructive">
-          This code could not be copied. Try again.
-        </p>
-      )}
     </section>
   );
 }

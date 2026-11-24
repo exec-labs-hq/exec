@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { AgentSessionsSkeleton } from '../../../../components/skeletons/index.js';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
@@ -51,13 +52,14 @@ export function AgentSessionsList({
       ) : view.initialLoading ? (
         <AgentSessionsSkeleton />
       ) : view.failure ? (
-        <div className="px-2 py-2" role="alert">
-          <p className="text-[13px] text-foreground">{COPY.fullFailure}</p>
-          <p className="mt-1 text-[12px] text-muted-foreground">{COPY.fullFailureDetail}</p>
-          <button type="button" onClick={view.refresh} className={`${TEXT_BUTTON} mt-1.5`}>
-            {COPY.tryAgain}
-          </button>
-        </div>
+        <>
+          <ErrorNotice
+            title={COPY.fullFailure}
+            description={COPY.fullFailureDetail}
+            action={{ label: COPY.tryAgain, onClick: view.refresh }}
+          />
+          <AgentSessionEmptyState title="Sessions unavailable" />
+        </>
       ) : view.rows.length === 0 ? (
         <AgentSessionEmptyState
           title={scope === 'all' ? COPY.emptyAll : COPY.empty}

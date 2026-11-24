@@ -30,7 +30,7 @@ export function PromptDestinationConversationChoices({
   loading,
   loadError,
   openingId,
-  selectionError,
+  selectionError: _selectionError,
   loadMore,
   retryFirstPage,
   selectConversation,
@@ -52,7 +52,6 @@ export function PromptDestinationConversationChoices({
         {selecting ? <LoadingIndicator size="sm" label="Opening conversation" visuallyHidden className="shrink-0" /> : selected ? <Icon icon={CheckGlyph} size="xsm" color="inherit" /> : null}
       </button>;
     })}
-    {selectionError && <p className="px-2 py-1.5 type-caption text-danger" role="status">Couldn&apos;t open this conversation. Try again.</p>}
     {loadError && items.length > 0 && <button type="button" onClick={loadMore}
       disabled={loading !== 'idle' || !hasNextPage}
       className="flex h-8 w-full items-center rounded-sm px-2 text-left type-button text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface disabled:cursor-wait disabled:opacity-60">Try again</button>}

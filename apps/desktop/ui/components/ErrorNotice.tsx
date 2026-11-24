@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { Icon } from '@astryxdesign/core/Icon';
-import { XGlyph } from './icons/index.js';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Toast, useToast } from '@astryxdesign/core/Toast';
+import { Theme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import { ExecToastCard, type ExecToastCardAction } from './ExecToastCard.js';
+import {
+  DEFAULT_ERROR_TOAST_MS,
+  DEFAULT_INFO_TOAST_MS,
+  ExecToastModeContext,
+  safeToastText,
+} from './toast.js';
 
 export interface ErrorNoticeAction {
   label: string;
-  onClick: () => void | Promise<void>;
+  onClick: () => unknown;
   failureMessage?: string;
 }
 
@@ -15,11 +24,15 @@ export interface ErrorNoticeProps {
   action?: ErrorNoticeAction;
   secondaryAction?: ErrorNoticeAction;
   onDismiss?: () => void;
+  persistent?: boolean;
   className?: string;
 }
 
-/** Opaque, controlled recovery notice. The caller owns retries and dismissal. */
-export function ErrorNotice(props: ErrorNoticeProps): React.JSX.Element {
+/**
+ * Controlled toast error projection.
+ * Renders zero inline DOM (`null`) and projects the error into the Astryx Toast layer.
+ */
+export function ErrorNotice(props: ErrorNoticeProps): React.JSX.Element | null {
   const [target, setTarget] = useState({
     title: props.title,
     description: props.description,
@@ -41,38 +54,35 @@ export function ErrorNotice(props: ErrorNoticeProps): React.JSX.Element {
       generation: target.generation + 1,
     });
   }
-  return <ErrorNoticeSurface key={target.generation} {...props} />;
+  return <ErrorNoticeToast key={target.generation} {...props} />;
 }
 
-function statusDotClass(status: 'error' | 'warning' | 'info'): string {
-  switch (status) {
-    case 'warning':
-      return 'bg-warning ring-warning/15';
-    case 'info':
-      return 'bg-primary ring-primary/15';
-    default:
-      return 'bg-destructive ring-destructive/15';
-  }
-}
-
-function ErrorNoticeSurface({
+function ErrorNoticeToast({
   title,
   description,
   status = 'error',
   action,
   secondaryAction,
   onDismiss,
-  className = '',
-}: ErrorNoticeProps): React.JSX.Element {
+  persistent,
+}: ErrorNoticeProps): React.JSX.Element | null {
+  const mode = useContext(ExecToastModeContext);
+  const instanceId = useId();
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeAction, setActiveAction] = useState<number | null>(null);
+  const [autoHidden, setAutoHidden] = useState(false);
   const activeFlight = useRef<symbol | null>(null);
   const focusOrigin = useRef<HTMLElement | null>(null);
-  useEffect(() => () => { activeFlight.current = null; }, []);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
-  const runAction = async (next: ErrorNoticeAction, index: number) => {
+  useEffect(() => () => {
+    activeFlight.current = null;
+  }, []);
+
+  const runAction = async (next: ErrorNoticeAction, index: number): Promise<void> => {
     if (activeFlight.current !== null) return;
-    const flight = Symbol('notice-action');
+    const flight = Symbol('toast-notice-action');
     activeFlight.current = flight;
     setActiveAction(index);
     setActionError(null);
@@ -80,7 +90,7 @@ function ErrorNoticeSurface({
       await next.onClick();
     } catch {
       if (activeFlight.current === flight) {
-        setActionError(next.failureMessage ?? "That didn't work. Try again.");
+        setActionError(safeToastText(next.failureMessage ?? "That didn't work. Try again."));
       }
     } finally {
       if (activeFlight.current === flight) {
@@ -90,23 +100,60 @@ function ErrorNoticeSurface({
     }
   };
 
-  const dismiss = () => {
-    onDismiss?.();
+  const handleManualDismiss = (): void => {
+    onDismissRef.current?.();
+    if (!onDismissRef.current) setAutoHidden(true);
     if (focusOrigin.current?.isConnected) focusOrigin.current.focus();
   };
 
-  const effectiveStatus = actionError ? 'error' : status;
-  const borderClass = effectiveStatus === 'error'
-    ? 'border-destructive/20'
-    : effectiveStatus === 'warning'
-      ? 'border-warning/25'
-      : 'border-border-strong';
+  const handleAutoDismiss = (): void => {
+    if (onDismissRef.current) onDismissRef.current();
+    else setAutoHidden(true);
+  };
 
-  return (
-    <div
-      data-error-notice
-      role="alert"
-      className={`flex min-w-0 items-start gap-2.5 rounded-card border ${borderClass} bg-card px-3.5 py-2.5 text-card-foreground shadow-inset-hairline ${className}`}
+  const effectiveTone = actionError ? 'error' : status;
+  const toastType = effectiveTone === 'info' ? 'info' : 'error';
+  const unrecoverable = persistent ?? (
+    !onDismiss && (action?.label === 'Restart Exec' || action?.label === 'Quit Exec')
+  );
+  const showDismiss = Boolean(onDismiss);
+  const cleanTitle = safeToastText(title);
+  const cleanDesc = description ? safeToastText(description, '') : '';
+  const actionLabels = `${action?.label ?? ''}|${secondaryAction?.label ?? ''}`;
+
+  const actions: ExecToastCardAction[] = [];
+  if (secondaryAction) {
+    actions.push({
+      label: secondaryAction.label,
+      onClick: () => void runAction(secondaryAction, 1),
+      busy: activeAction === 1,
+      disabled: activeAction !== null,
+      primary: false,
+    });
+  }
+  if (action) {
+    actions.push({
+      label: action.label,
+      onClick: () => void runAction(action, 0),
+      busy: activeAction === 0,
+      disabled: activeAction !== null,
+      primary: true,
+    });
+  }
+
+  const renderCard = (dismissFromViewport?: () => void): React.JSX.Element => (
+    <ExecToastCard
+      tone={effectiveTone}
+      title={cleanTitle}
+      description={cleanDesc}
+      actionError={actionError}
+      actions={actions}
+      showDismiss={showDismiss}
+      dismissAriaLabel={`Dismiss ${cleanTitle}`}
+      onDismiss={() => {
+        if (!onDismissRef.current) dismissFromViewport?.();
+        handleManualDismiss();
+      }}
       onFocusCapture={(event) => {
         if (event.relatedTarget instanceof HTMLElement && !event.currentTarget.contains(event.relatedTarget)) {
           focusOrigin.current = event.relatedTarget;
@@ -117,48 +164,103 @@ function ErrorNoticeSurface({
           focusOrigin.current = document.activeElement;
         }
       }}
-    >
-      <span
-        aria-hidden="true"
-        className={`mt-[6px] size-2 shrink-0 rounded-pill ring-4 ${statusDotClass(effectiveStatus)}`}
-      />
-      <div className="min-w-0 flex-1">
-        <p className="min-w-0 break-words text-[13px] font-medium leading-snug text-foreground">{title}</p>
-        {description && (
-          <p className="mt-0.5 min-w-0 break-words text-[12.5px] leading-snug text-muted-foreground">{description}</p>
-        )}
-        {actionError && (
-          <p className="mt-1 min-w-0 break-words text-[12px] font-medium leading-snug text-destructive">{actionError}</p>
-        )}
-      </div>
-      {(action || secondaryAction || onDismiss) && (
-        <div className="flex shrink-0 items-center gap-1.5 self-center">
-          {[action, secondaryAction].map((next, index) => next && (
-            <button
-              key={index}
-              type="button"
-              disabled={activeAction !== null}
-              aria-busy={activeAction === index}
-              onClick={() => void runAction(next, index)}
-              className="flex h-6 shrink-0 items-center gap-1.5 rounded-sm border border-border-strong bg-muted px-2.5 text-[12px] font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-45"
-            >
-              {activeAction === index && <span aria-hidden="true" className="size-3 animate-spin rounded-pill border border-current border-t-transparent" />}
-              {next.label}
-            </button>
-          ))}
-          {onDismiss && (
-            <button
-              type="button"
-              aria-label={`Dismiss ${title}`}
-              title="Dismiss notification"
-              onClick={dismiss}
-              className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-            >
-              <Icon icon={XGlyph} size="xsm" color="inherit" />
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+    />
   );
+
+  if (mode === 'disabled' || autoHidden) return null;
+  if (mode === 'layered') {
+    return (
+      <LayeredToastProjection
+        uniqueID={`error-notice:${instanceId}`}
+        type={toastType}
+        isAutoHide={!unrecoverable}
+        autoHideDuration={toastType === 'info' ? DEFAULT_INFO_TOAST_MS : DEFAULT_ERROR_TOAST_MS}
+        announceText={[cleanTitle, cleanDesc, actionError].filter(Boolean).join(' ')}
+        revisionKey={`${cleanTitle}|${cleanDesc}|${actionError ?? ''}|${activeAction ?? 'idle'}|${showDismiss}|${actionLabels}`}
+        renderCard={renderCard}
+        onAutoHide={handleAutoDismiss}
+        onManualHide={handleManualDismiss}
+      />
+    );
+  }
+
+  if (typeof document === 'undefined') return null;
+  const standaloneMode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  return createPortal(
+    <div data-exec-standalone-toast="" className="pointer-events-auto fixed right-4 bottom-4 z-[500] max-w-[356px]">
+      <Theme theme={neutralTheme} mode={standaloneMode}>
+        <Toast
+          type={toastType}
+          body={[cleanTitle, cleanDesc, actionError].filter(Boolean).join(' ')}
+          isAutoHide={!unrecoverable}
+          autoHideDuration={toastType === 'info' ? DEFAULT_INFO_TOAST_MS : DEFAULT_ERROR_TOAST_MS}
+          onDismiss={(reason) => {
+            if (reason === 'auto') handleAutoDismiss();
+            else handleManualDismiss();
+          }}
+          renderContent={() => renderCard()}
+        />
+      </Theme>
+    </div>,
+    document.body,
+  );
+}
+
+function LayeredToastProjection({
+  uniqueID,
+  type,
+  isAutoHide,
+  autoHideDuration,
+  announceText,
+  revisionKey,
+  renderCard,
+  onAutoHide,
+  onManualHide,
+}: {
+  uniqueID: string;
+  type: 'error' | 'info';
+  isAutoHide: boolean;
+  autoHideDuration: number;
+  announceText: string;
+  revisionKey: string;
+  renderCard: (dismiss: () => void) => React.JSX.Element;
+  onAutoHide: () => void;
+  onManualHide: () => void;
+}): null {
+  const showToast = useToast();
+  const [reprojectNonce, setReprojectNonce] = useState(0);
+  const renderRef = useRef(renderCard);
+  renderRef.current = renderCard;
+  const autoHideRef = useRef(onAutoHide);
+  autoHideRef.current = onAutoHide;
+  const manualHideRef = useRef(onManualHide);
+  manualHideRef.current = onManualHide;
+  const unmountingRef = useRef(false);
+  const dismissRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const dismiss = showToast({
+      uniqueID,
+      type,
+      body: announceText,
+      isAutoHide,
+      autoHideDuration,
+      renderContent: ({ dismiss: close }) => renderRef.current(close),
+      onHide: (reason) => {
+        if (unmountingRef.current) return;
+        if (reason === 'auto') autoHideRef.current();
+        else if (!isAutoHide) setReprojectNonce((n) => n + 1);
+        else manualHideRef.current();
+      },
+    });
+    dismissRef.current = dismiss;
+  }, [showToast, uniqueID, type, isAutoHide, autoHideDuration, announceText, revisionKey, reprojectNonce]);
+
+  useEffect(() => () => {
+    unmountingRef.current = true;
+    dismissRef.current?.();
+    dismissRef.current = null;
+  }, []);
+
+  return null;
 }

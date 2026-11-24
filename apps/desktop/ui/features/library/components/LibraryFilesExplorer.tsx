@@ -177,7 +177,10 @@ export function LibraryFilesExplorer({
               {preview.loadingPreview ? (
                 <LibraryDocumentBodySkeleton />
               ) : preview.previewError ? (
-                <SettingsError message={preview.previewError} action={{ label: 'Retry', onClick: preview.retry }} />
+                <>
+                  <SettingsError message={preview.previewError} action={{ label: 'Try again', onClick: preview.retry }} />
+                  <p className="type-caption text-muted-foreground">Preview unavailable.</p>
+                </>
               ) : isMarkdownFile(selectedItem) ? (
                 <MarkdownPreview
                   content={preview.previewText || `*${selectedItem.title}*`}

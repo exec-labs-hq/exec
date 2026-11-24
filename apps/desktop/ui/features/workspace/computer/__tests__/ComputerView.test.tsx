@@ -17,9 +17,10 @@ vi.mock('../runtime/useComputerSurface.js', () => ({
 vi.mock('@astryxdesign/core/Icon', () => ({ Icon: () => null }));
 vi.mock('../components/TakeOverHoverButton.js', () => ({ TakeOverHoverButton: () => null }));
 
-test('control failures are visible without claiming the window was moved', () => {
+test('control failures render no inline alert and keep status truthful without claiming the window was moved', () => {
   const markup = renderToStaticMarkup(<ComputerView tab={{ id: 'computer', kind: 'computer', title: 'Computer' } as ComputerWorkspaceTab} />);
-  expect(markup).toContain('role="alert"');
-  expect(markup).toContain('Could not move the app. Try again.');
+  expect(markup).not.toContain('role="alert"');
+  expect(markup).toContain('role="status"');
+  expect(markup).toContain('Check app control');
   expect(markup).not.toContain('Calculator is on your screen');
 });

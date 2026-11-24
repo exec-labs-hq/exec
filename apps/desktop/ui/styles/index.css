@@ -565,35 +565,34 @@
   --color-icon-gray: color-mix(in srgb, var(--foreground) 70%, transparent);
 }
 
-/* Astryx tooltips inherit its body text by default, which is too large for a
-   compact transient hint. Scope Exec's smaller hint step to the component so
-   body typography elsewhere remains unchanged. */
+/* Scope Exec's smaller hint step to tooltips and neutral floating card chrome to toasts. */
 .astryx-tooltip {
   --text-body-size: var(--type-hint-size);
   --text-body-leading: var(--type-hint-line-height);
 }
 
-/* A run blocked by unresolved review is guidance, not a destructive failure.
-   Astryx offers only global info and error toast variants, so the body marker
-   scopes this compact review reminder without restyling other notifications. */
-.astryx-toast:has(.plan-run-blocked-toast) {
-  --text-body-size: var(--type-hint-size);
-  --text-body-leading: var(--type-hint-line-height);
-  background-color: var(--secondary);
+.astryx-toast:has([data-exec-toast]) {
+  background-color: var(--floating-panel);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-compact-control-base);
-  box-shadow: var(--panel-shadow);
+  border-radius: var(--radius);
+  box-shadow: var(--inset-hairline-shadow), var(--floating-shadow);
+  color: var(--foreground);
+  padding-block: 10px;
+  padding-inline: 12px;
+  width: 356px;
 }
 
-.plan-run-blocked-toast {
-  align-items: center;
-  color: var(--overlay-foreground);
-  display: inline-flex;
-  gap: var(--spacing-2);
+:root[data-theme='light'] .astryx-toast:has([data-exec-toast]),
+[data-theme='light'] .astryx-toast:has([data-exec-toast]) {
+  box-shadow: var(--canvas-panel-shadow);
 }
 
-.astryx-toast:has(.plan-run-blocked-toast) .astryx-button {
-  color: var(--overlay-foreground);
+.astryx-toast:has([data-exec-toast]) [data-astryx-media] {
+  color-scheme: inherit;
+  color: var(--foreground);
+  --color-text-primary: var(--foreground);
+  --color-icon-primary: var(--foreground);
+  --color-accent: var(--accent);
 }
 
 /* --- product typography utilities ------------------------------------------

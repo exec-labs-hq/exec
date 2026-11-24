@@ -73,3 +73,6 @@ write("voice-stop.wav", thump(90.0, 0.002))
 # Stall pulse sits in a warm low register below human speech formants at a subtle level.
 write("voice-thinking.wav", pulse([146.8, 196.0], 0.085, 0.24), 0.24)
 write("voice-end.wav", chime([784.0, 523.0], 0.1, 0.3), 0.25)
+# Error cue: two crisp descending minor-third low-mid pulses (~220 -> 174.6 Hz) so failures
+# (offline internet, API unreachable, dropped call, blocked mic) are unmistakable without looking.
+write("voice-error.wav", pulse([220.0, 174.6], 0.09, 0.26), 0.42)

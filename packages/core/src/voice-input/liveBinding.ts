@@ -47,8 +47,8 @@ export interface LiveBindingArgs {
   onThinking?(thinking: boolean): void;
   /** A call came up or went down, so the host can keep it visible between turns. */
   onCall(up: boolean): void;
-  /** The conversation could not be reached after retries. */
-  onUnavailable(): void;
+  /** The conversation could not be reached after retries, or dropped unexpectedly. */
+  onUnavailable(reason?: string): void;
   newId(): string;
   /** Lifecycle breadcrumbs for the host log. Never the person's words. */
   log?(message: string): void;

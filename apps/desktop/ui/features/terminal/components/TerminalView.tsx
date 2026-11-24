@@ -1,6 +1,7 @@
 /** A terminal as a center Workspace surface, with agent recovery controls. */
 import { useLayoutEffect } from 'react';
 import { agentStatusCopy } from '../../agents/public.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LazySurfaceBoundary, lazyWithRetry } from '../../../components/LazySurface.js';
 import type { AgentReason } from '../../../platform/tauri/terminal/catalog.js';
 import type { TerminalArtifactsPort } from '../model/artifacts.js';
@@ -40,7 +41,7 @@ function workerSentence(displayName: string, liveness?: string, failureCode?: st
     return `${displayName} process was terminated. No active terminal session is running.`;
   }
   if (failureCode) {
-    return `${displayName} ended: ${failureCode}.`;
+    return `${displayName} stopped unexpectedly.`;
   }
   if (liveness === 'ready') {
     return `${displayName} finished its delegated task.`;
@@ -99,7 +100,8 @@ export function TerminalView({
   const failureCopy = failure && isAgent ? agentStatusCopy(displayName, 'error', failure as AgentReason) : null;
   const canRestart = isAgent && stopped && failure !== 'definition_unavailable' && failure !== 'disabled';
   const hasOutput = (session?.outputBytes ?? 0) > 0;
-  const shouldMountPane = !pausedByArchive && !isQueuedWorker && !(isWorker && stopped && !hasOutput);
+  const isShellSpawnFailure = launch.kind === 'shell' && stopped && Boolean(failure) && !hasOutput;
+  const shouldMountPane = !pausedByArchive && !isQueuedWorker && !isShellSpawnFailure && !(isWorker && stopped && !hasOutput);
   const workerPtyId = launch.kind === 'worker' ? launch.ptyId : null;
 
   useLayoutEffect(() => {
@@ -155,6 +157,20 @@ export function TerminalView({
         onClose={onClose}
         canRestart={false}
       />
+    );
+  }
+
+  if (isShellSpawnFailure) {
+    return (
+      <div className="flex h-full min-h-0 items-center justify-center bg-background p-6">
+        <p className="type-caption text-muted-foreground">Terminal unavailable</p>
+        <ErrorNotice
+          title="Couldn't start terminal"
+          description="Try starting the terminal again."
+          action={{ label: 'Try again', onClick: () => restartTerminalSession(threadId, slotId) }}
+          secondaryAction={onClose ? { label: 'Close', onClick: onClose } : undefined}
+        />
+      </div>
     );
   }
 

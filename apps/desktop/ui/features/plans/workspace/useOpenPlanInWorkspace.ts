@@ -5,6 +5,13 @@ import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/s
 import { getFileMetadata, readWorkspaceFile } from '../../../platform/tauri/files/content.js';
 import { resolveWorkspaceFileLink } from '../../../platform/tauri/files/entries.js';
 
+export class PlanWorkspaceOpenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PlanWorkspaceOpenError';
+  }
+}
+
 export interface OpenPlanInWorkspacePorts {
   captureExplicitThreadAction: () => {
     current: () => boolean;
@@ -58,9 +65,9 @@ export function useOpenPlanInWorkspace({
     const active = (): boolean => intent.current() && (isCurrent?.() ?? true);
     const noun = 'reviewFile' in target ? 'review' : 'plan file';
     const entry = await resolveWorkspaceFileLink(threadId, relativePath(target));
-    if (entry === null) throw new Error(`That ${noun} is not in this plan's workspace.`);
+    if (entry === null) throw new PlanWorkspaceOpenError(`That ${noun} is not in this plan's workspace.`);
     const metadata = await getFileMetadata(entry.path);
-    if (metadata.mode !== 'editable') throw new Error(`That ${noun} cannot be edited here.`);
+    if (metadata.mode !== 'editable') throw new PlanWorkspaceOpenError(`That ${noun} cannot be edited here.`);
     const { content } = await readWorkspaceFile(entry.path);
     if (!active()) return;
     try { await intent.recordThreadUse(threadId); }

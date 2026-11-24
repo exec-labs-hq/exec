@@ -57,8 +57,16 @@ export function ProcessingScreen({
   let body: ReactNode;
   if (!status) {
     body = overview.failed
-      ? <ErrorNotice title="Couldn't load processing" description="Try again to see the latest status."
-        action={{ label: 'Try again', onClick: () => void overview.refresh() }} />
+      ? (
+        <>
+          <ErrorNotice
+            title="Couldn't load processing"
+            description="Try again to see the latest status."
+            action={{ label: 'Try again', onClick: () => void overview.refresh() }}
+          />
+          <p className="py-8 text-center type-caption text-muted-foreground">Processing status unavailable.</p>
+        </>
+      )
       : <p role="status" className="type-caption text-muted-foreground">Checking progress...</p>;
   } else {
     const attention = status.chats.filter((chat) => NEEDS_ATTENTION.includes(chat.processing.state));

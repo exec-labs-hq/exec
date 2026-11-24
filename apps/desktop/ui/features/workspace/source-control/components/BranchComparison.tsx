@@ -86,11 +86,7 @@ export function BranchComparison({
           disabled={busy || !base.trim()}
         />
       </form>
-      {error && (
-        <div className="mt-2">
-          <ErrorNotice title="Couldn't compare these branches" description={error} />
-        </div>
-      )}
+      {error && <ErrorNotice title="Couldn't compare these branches" description={error} />}
       {result && (
         <div className="mt-2">
           <p className="mb-1.5 truncate rounded-compact-control bg-muted/50 px-2 py-1 font-mono type-micro text-muted-foreground">

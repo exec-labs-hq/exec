@@ -56,22 +56,20 @@ export function ProjectFlowOverlays({
   const { loops, status, refresh } = useLoops();
   return (
     <>
-      {(repositoryFlowError || taskWorkspaceError) && (
-        <div className="fixed left-1/2 top-12 z-[90] flex max-h-[calc(100dvh-64px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 flex-col gap-2 overflow-y-auto">
-          {repositoryFlowError && <ErrorNotice
-            title="Couldn't complete that action"
-            description={repositoryFlowError}
-            onDismiss={onDismissRepositoryFlowError}
-            className="shadow-floating"
-            action={onRetryRepositoryFlowError ? { label: 'Try again', onClick: onRetryRepositoryFlowError } : undefined}
-          />}
-          {taskWorkspaceError && <ErrorNotice
-            title="Tasks could not be updated"
-            description={taskWorkspaceError}
-            onDismiss={onDismissTaskWorkspaceError}
-            className="shadow-floating"
-          />}
-        </div>
+      {repositoryFlowError && (
+        <ErrorNotice
+          title="Couldn't complete that action"
+          description={repositoryFlowError}
+          onDismiss={onDismissRepositoryFlowError}
+          action={onRetryRepositoryFlowError ? { label: 'Try again', onClick: onRetryRepositoryFlowError } : undefined}
+        />
+      )}
+      {taskWorkspaceError && (
+        <ErrorNotice
+          title="Tasks could not be updated"
+          description={taskWorkspaceError}
+          onDismiss={onDismissTaskWorkspaceError}
+        />
       )}
       {repositoryFlowBusy && <span className="sr-only" role="status">Adding Project…</span>}
       {repositoryOperation && repositoryAction === null && (

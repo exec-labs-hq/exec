@@ -13,6 +13,7 @@ import {
 import type { Editor } from "@exec-studio/core/editor";
 import { fontManager } from "@exec-studio/core/text/fonts";
 import type { SceneNode } from "@exec-studio/scene-graph";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { engineStyle, styleChoices, styleKey } from "../../model/text-style.js";
 import { selectedNodes, shared } from "../../model/selection.js";
 import { applyToNodes } from "../../runtime/apply-edit.js";
@@ -189,11 +190,7 @@ export function InspectorText({
           </ChromeButton>
         ))}
       </div>
-      {notice && (
-        <p role="alert" className="type-caption text-destructive">
-          {notice}
-        </p>
-      )}
+      {notice && <ErrorNotice title={notice} onDismiss={() => setNotice(null)} />}
     </section>
   );
 }

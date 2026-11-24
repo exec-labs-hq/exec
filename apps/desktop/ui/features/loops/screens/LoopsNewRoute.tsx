@@ -39,7 +39,7 @@ export function LoopsNewRoute({
         draft={current}
         projects={projects}
         busy={controller.busy}
-        error={controller.error}
+        error={null}
         onChange={controller.setDraft}
         onCancel={() => {
           controller.setDraft(null);
@@ -47,7 +47,7 @@ export function LoopsNewRoute({
         }}
         onSubmit={() => controller.createLoop(current)}
       />
-      <LoopsNotice text={controller.notice ?? controller.error} onDismiss={controller.dismiss} />
+      <LoopsNotice text={controller.notice} onDismiss={controller.dismiss} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../components/LoadingIndicator.js';
 import { useThemeMode } from '../../../components/AppTheme.js';
 import type { ArtifactViewProps } from '../model/contracts.js';
@@ -75,13 +76,10 @@ export function ArtifactView({
   const openPicker = onOpenArtifact ? () => setPickerOpen(true) : undefined;
 
   const readOnly = tab.readOnly === true;
+  const errorNotice = session.notice?.kind === 'error' ? session.notice.message : null;
   const strip = (() => {
-    // What just went wrong outranks what is merely true, so a failed action is never hidden behind the version banner.
-    if (session.notice) {
-      return { message: session.notice, tone: 'alert' as const, actions: [{ label: 'Dismiss', onClick: session.clearNotice }] };
-    }
-    if (session.refreshFailed) {
-      return { message: 'Could not refresh. Showing the last loaded version.', actions: [{ label: 'Try again', onClick: () => void session.reload() }] };
+    if (session.notice?.kind === 'info') {
+      return { message: session.notice.message, actions: [{ label: 'Dismiss', onClick: session.clearNotice }] };
     }
     if (historical && loadedVersionId && loadedVersionId === tab.versionId) {
       const versionId = loadedVersionId;
@@ -98,6 +96,21 @@ export function ArtifactView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
+      {errorNotice && <ErrorNotice title={errorNotice} onDismiss={session.clearNotice} />}
+      {!errorNotice && session.refreshFailed && (
+        <ErrorNotice
+          title="Could not refresh. Showing the last loaded version."
+          action={{ label: 'Try again', onClick: () => void session.reload() }}
+        />
+      )}
+      {session.status === 'failed' && (
+        <ErrorNotice
+          title="This artifact could not be loaded."
+          description={tab.versionId ? 'The version you were viewing may no longer exist.' : 'Try loading it again.'}
+          action={{ label: 'Try again', onClick: () => void session.reload() }}
+          secondaryAction={tab.versionId ? { label: 'Show latest', onClick: () => onSelectVersion?.(tab.id, null) } : undefined}
+        />
+      )}
       <ArtifactChrome
         tab={{ ...tab, versionId: loadedVersionId }}
         snapshot={snapshot}
@@ -126,8 +139,8 @@ export function ArtifactView({
       {session.status === 'failed' && (
         <div className="flex flex-1 items-center justify-center p-6">
           <EmptyStateCard
-            title="This artifact could not be loaded."
-            description={tab.versionId ? 'The version you were viewing may no longer exist.' : 'Try loading it again.'}
+            title="Artifact unavailable"
+            description="Reload to try opening this artifact again."
             action={
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => void session.reload()} className="inline-flex h-7 items-center rounded-sm border border-border px-3 type-button text-foreground interactive-surface">

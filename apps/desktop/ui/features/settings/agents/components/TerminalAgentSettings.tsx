@@ -5,6 +5,7 @@ import { removeTerminalAgent, type TerminalAgentCatalogItem } from '../../../../
 import { HarnessIcon, agentStatusCopy } from '../../../agents/public.js';
 import { revalidateTerminalAgents, useTerminalAgentCatalog } from '../../../terminal/public.js';
 import { BackGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { SettingsButton, SettingsEmpty, SettingsGroup, SettingsStatus } from '../../primitives/public.js';
 import { SettingsRowSkeleton } from '../../../../components/skeletons/index.js';
 import { NEW_TERMINAL_AGENT_DRAFT } from '../model/terminal-agent.js';
@@ -66,11 +67,15 @@ function TerminalAgentDetail({ agent, onSelect }: { agent: TerminalAgentCatalogI
                 label="Remove agent"
                 variant="danger"
                 onClick={() => {
-                  void removeTerminalAgent(agent.id).then(() => {
-                    revalidateTerminalAgents();
-                    closeEditor();
-                    onSelect(null);
-                  });
+                  void removeTerminalAgent(agent.id)
+                    .then(() => {
+                      revalidateTerminalAgents();
+                      closeEditor();
+                      onSelect(null);
+                    })
+                    .catch(() => {
+                      showErrorToast(`Couldn't remove ${agent.displayName}. Try again.`, `terminal-agent:remove:${agent.id}`);
+                    });
                 }}
               />
             </div>

@@ -1,3 +1,4 @@
+import { MemoryWriteConflict } from '../api/checkedWrite.js';
 import type { MemoryRecord, MemoryScopeKind } from './types.js';
 
 export const CREATE_MEMORY_SUBMIT_LABEL = 'Save memory';
@@ -86,7 +87,17 @@ export function buildMemoryDraftPayload(draft: MemoryFormDraft): {
   };
 }
 
+export function memoryErrorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof MemoryWriteConflict) {
+    return cause.message;
+  }
+  return fallback;
+}
+
 export function formatMemoryWriteError(cause: unknown, fallback = 'Unable to save memory.'): string {
+  if (cause instanceof MemoryWriteConflict) {
+    return cause.message;
+  }
   if (cause instanceof Error) {
     if (/same content/i.test(cause.message)) {
       return 'A memory with this title and lesson already exists.';
@@ -96,9 +107,6 @@ export function formatMemoryWriteError(cause: unknown, fallback = 'Unable to sav
     }
     if (/no usable project checkout/i.test(cause.message)) {
       return 'This project folder is not available on this Mac.';
-    }
-    if (cause.message.trim()) {
-      return cause.message;
     }
   }
   return fallback;

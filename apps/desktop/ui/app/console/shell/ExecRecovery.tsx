@@ -13,7 +13,7 @@ export function ExecRecovery({ state, message, onRestart, onQuit }: ExecRecovery
   const incompatible = state === 'incompatible';
   return (
     <ErrorNotice
-      className="w-full max-w-[400px] shadow-panel"
+      persistent
       status={recovering ? 'info' : 'error'}
       title={recovering ? 'Exec is reconnecting.' : incompatible ? 'Update Exec to continue' : 'Exec needs to restart.'}
       description={incompatible ? 'Install the latest version of Exec, then reopen it to continue.' : message}

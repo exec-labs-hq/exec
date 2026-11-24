@@ -35,8 +35,8 @@ export interface LiveVoiceInputDeps {
   onDiagnostic?(line: string): void;
   /** What was said, as the service heard and spoke it. For captions and diagnostics. */
   onTranscript?(role: 'user' | 'assistant', text: string): void;
-  /** Connecting failed after retries. */
-  onUnavailable(): void;
+  /** Connecting failed after retries, or an active connection dropped unexpectedly. */
+  onUnavailable(reason?: string): void;
   newId(): string;
   socketFactory?: RealtimeSocketFactory;
   instructions?: string;

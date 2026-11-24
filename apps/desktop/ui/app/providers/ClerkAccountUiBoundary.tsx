@@ -94,19 +94,16 @@ export function ClerkAccountUiBoundary({ preloadUserProfile, children }: ClerkAc
     <ClerkAccountUiContext.Provider value={value}>
       {children}
       {loadFailed && (
-        <div className="fixed left-1/2 top-12 z-[90] flex w-full max-w-md -translate-x-1/2 flex-col px-4">
-          <ErrorNotice
-            className="shadow-floating"
-            title="Couldn't open account settings"
-            description="Check your connection and try again."
-            action={{
-              label: 'Try again',
-              onClick: retryOpenUserProfile,
-              failureMessage: "Account settings still couldn't be opened. Check your connection and try again.",
-            }}
-            onDismiss={() => setLoadFailed(false)}
-          />
-        </div>
+        <ErrorNotice
+          title="Couldn't open account settings"
+          description="Check your connection and try again."
+          action={{
+            label: 'Try again',
+            onClick: retryOpenUserProfile,
+            failureMessage: "Account settings still couldn't be opened. Check your connection and try again.",
+          }}
+          onDismiss={() => setLoadFailed(false)}
+        />
       )}
     </ClerkAccountUiContext.Provider>
   );

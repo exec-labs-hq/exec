@@ -12,6 +12,7 @@ import {
   type PermissionKind,
 } from '../../../platform/tauri/permissions.js';
 import { CheckGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 import type { PermissionSnapshot, PermissionState } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/use-core-event.js';
 import {
@@ -117,9 +118,12 @@ export function usePermissionGrants(): {
     try {
       setPermissions(await requestPermissionSetup(permission));
     } catch {
-      // A failed setup handoff cannot establish a denial. Show the recovery
-      // state, where the person can deliberately retry.
-      setPermissions(UNKNOWN_SNAPSHOT);
+      // A failed setup handoff must not clobber already-verified permission states.
+      const grant = GRANTS.find((item) => item.id === permission);
+      showErrorToast(
+        `Couldn't open ${grant?.title ?? 'system'} permission settings. Try again.`,
+        `perm:setup:${permission}`,
+      );
     } finally {
       setSettingUp(null);
     }

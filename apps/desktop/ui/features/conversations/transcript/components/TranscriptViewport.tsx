@@ -1,7 +1,7 @@
 import type { JSX, MutableRefObject, ReactNode, UIEvent } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { PillLoaderStatus } from '../../../../components/PillLoaderStatus.js';
 import { ThreadTranscriptSkeleton } from '../../../../components/skeletons/index.js';
 import { ConversationWelcome } from './ConversationWelcome.js';
@@ -70,7 +70,7 @@ export function TranscriptViewport({
   hasIncompleteOutput,
   isTurnLocalFault = false,
   onRetryPersistence,
-  reconnecting,
+  reconnecting: _reconnecting,
   decisionError,
 }: TranscriptViewportProps): JSX.Element {
   return (
@@ -96,7 +96,18 @@ export function TranscriptViewport({
           )}
           {error ? (
             <div className="my-auto flex flex-1 flex-col items-center justify-center gap-3 py-12">
-              <p className="text-center type-caption text-danger" role="alert">{error}</p>
+              <ErrorNotice
+                title={error}
+                action={conversationUnavailable
+                  ? (onCloseConversation
+                    ? { label: 'Close tab', onClick: onCloseConversation }
+                    : onStartNewChat
+                      ? { label: 'Start new chat', onClick: onStartNewChat }
+                      : undefined)
+                  : onRetryLoad
+                    ? { label: 'Try again', onClick: onRetryLoad }
+                    : undefined}
+              />
               {conversationUnavailable
                 ? onCloseConversation && <Button label="Close tab" variant="secondary" size="sm" onClick={onCloseConversation} />
                 : onRetryLoad && <Button label="Try again" variant="secondary" size="sm" onClick={onRetryLoad} />}
@@ -130,42 +141,14 @@ export function TranscriptViewport({
               {transcriptContent}
               {liveTailContent}
               {hasIncompleteOutput && (
-                <Banner
-                  status="error"
-                  container="card"
+                <ErrorNotice
                   title={isTurnLocalFault ? 'This turn did not finish.' : 'The latest response was not saved completely.'}
                   description="Your saved history is available. Send a new message to continue."
-                  endContent={(
-                    <div className="flex shrink-0 items-center gap-1">
-                      {isTurnLocalFault ? (
-                        onRetryPersistence && (
-                          <Button
-                            label="Reconnect and continue"
-                            isLoading={reconnecting}
-                            isDisabled={reconnecting}
-                            onClick={onRetryPersistence}
-                            size="sm"
-                          />
-                        )
-                      ) : (
-                        <>
-                          {onRetryPersistence && (
-                            <Button
-                              label="Try again"
-                              isLoading={reconnecting}
-                              isDisabled={reconnecting}
-                              onClick={onRetryPersistence}
-                              size="sm"
-                            />
-                          )}
-                          {onStartNewChat && <Button label="Start new chat" onClick={onStartNewChat} size="sm" variant="ghost" />}
-                        </>
-                      )}
-                    </div>
-                  )}
+                  action={onRetryPersistence ? { label: isTurnLocalFault ? 'Reconnect and continue' : 'Try again', onClick: onRetryPersistence } : undefined}
+                  secondaryAction={!isTurnLocalFault && onStartNewChat ? { label: 'Start new chat', onClick: onStartNewChat } : undefined}
                 />
               )}
-              {decisionError && <p className="type-caption text-danger" role="alert">{decisionError}</p>}
+              {decisionError && <ErrorNotice title={decisionError} />}
               {isWorking && <ThreadLoadingIndicator label="Working" startedAt={workingSince} />}
             </div>
           )}

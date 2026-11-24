@@ -167,12 +167,11 @@ export const TranscriptTurn = memo(function TranscriptTurn({
   });
   const handleCopyAllResponse = async (): Promise<void> => {
     const text = serializeTurnResponse(turn);
-    if (!text || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Ignore clipboard write failures gracefully
+    if (!text) return;
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      throw new Error('Clipboard unavailable');
     }
+    await navigator.clipboard.writeText(text);
   };
   // Thoughts and tool calls share one timeline until a message interrupts it.
   const rowGroups: HarnessTranscriptRow[][] = [];

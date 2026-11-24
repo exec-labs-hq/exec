@@ -100,7 +100,7 @@ test('a failed list hides the raw cause and retries once only after an explicit 
   expect(document.body.textContent).toContain('Canvases could not be loaded. Try again.');
   expect(document.body.textContent).not.toContain('/private/account/secret');
   expect(savedLists()).toHaveLength(1);
-  await click('Retry');
+  await click('Try again');
   expect(savedLists()).toHaveLength(2);
   expect(button('Canvas one')).toBeDefined();
 });
@@ -152,7 +152,7 @@ test.each(['null', 'throw'] as const)('an Open %s leaves the picker available wi
   expect(dismiss).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain('This canvas could not be opened. Try again.');
   expect(document.body.textContent).not.toContain('/private/open/secret');
-  await click('Retry');
+  await click('Try again');
   await click('Canvas one');
   expect(openCanvas).toHaveBeenCalledTimes(2);
   expect(openCanvas.mock.calls[1]![2]).toBe(openCanvas.mock.calls[0]![2]);

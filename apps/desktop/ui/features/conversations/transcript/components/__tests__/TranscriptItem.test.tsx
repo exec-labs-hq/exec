@@ -98,7 +98,9 @@ test('retains recovered, safe error, activity, approval, and question rendering'
   expect(host.textContent).toContain('Recovered response');
 
   await render(item({ kind: 'error', source: 'host', payloadJson: 'not-json' }));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('This coding task could not finish.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[data-thread-error]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('This coding task could not finish.');
 
   await render(item({
     kind: 'error',
@@ -112,7 +114,9 @@ test('retains recovered, safe error, activity, approval, and question rendering'
       },
     }),
   }));
-  expect(host.querySelector('[data-thread-error]')?.textContent).toBe('Your Kimi Code plan does not include access right now.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[data-thread-error]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('Your Kimi Code plan does not include access right now.');
 
   await render(item({
     kind: 'error',
@@ -122,7 +126,10 @@ test('retains recovered, safe error, activity, approval, and question rendering'
       failure: { code: 'internal_error', message: 'IPC bridge rejected handshake', retryable: false },
     }),
   }));
-  expect(host.querySelector('[data-thread-error]')?.textContent).toBe('This coding task could not finish.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('[data-thread-error]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('This coding task could not finish.');
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).not.toContain('IPC bridge');
 
   await render(item({
     kind: 'activity',

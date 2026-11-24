@@ -30,7 +30,7 @@ export function useArtifactOpenPicker({ threadId, onSelect, onDismiss }: Options
     setState('loading');
     void Promise.all([
       artifactProjectList({ thread_id: threadId }),
-      artifactProjectList({ thread_id: threadId, draft: true }).catch(() => ({ artifacts: [] })),
+      artifactProjectList({ thread_id: threadId, draft: true }),
     ])
       .then(([saved, drafts]) => {
         if (cancelled) return;

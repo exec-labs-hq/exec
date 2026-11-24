@@ -57,7 +57,7 @@ it('keeps a stale resolution blocked until an explicit fresh read', async () => 
   resolve.mockRejectedValue(new Error('Read the current files again before resolving.'));
   await act(async () => root.render(<MemoryDetailScreen memoryId="m1" onBack={vi.fn()} onOpenTrajectory={vi.fn()} />));
   await act(async () => button('Keep current files')?.click());
-  expect(host.textContent).toContain('Read the current files again before resolving.');
+  expect(document.body.textContent).toContain('Read the current files again before resolving.');
   expect(getMemory).toHaveBeenCalledTimes(1);
   expect(updateMemory).not.toHaveBeenCalled();
   await act(async () => button('Edit')?.click());

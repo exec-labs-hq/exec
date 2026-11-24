@@ -69,12 +69,12 @@ export function SettingsEmpty({
   );
 }
 
-/** A failure the user can act on. Always announced, never only coloured. */
+/** A failure the user can act on. Projected into the window Toast layer. */
 export function SettingsError({ message, title = 'Settings need attention', action, onDismiss }: {
   message: string;
   title?: string;
   action?: ErrorNoticeAction;
   onDismiss?: () => void;
-}): React.JSX.Element {
-  return <ErrorNotice title={title} description={message} action={action} onDismiss={onDismiss} className="mt-3" />;
+}): React.JSX.Element | null {
+  return <ErrorNotice title={title} description={message} action={action} onDismiss={onDismiss} />;
 }

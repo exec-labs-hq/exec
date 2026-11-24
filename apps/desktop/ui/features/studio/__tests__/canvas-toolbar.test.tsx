@@ -74,14 +74,16 @@ test("the import button starts the native import and a refusal shows fixed copy"
   await mount({ onImport });
   await click(byLabel(fixture, "Import image (I)"));
   expect(onImport).toHaveBeenCalledTimes(1);
-  expect(fixture.container.textContent).toContain(IMPORT_FAILED);
-  expect(fixture.container.textContent).not.toContain("/private");
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(IMPORT_FAILED);
+  expect(document.body.textContent).not.toContain("/private");
 });
 
 test("a terminal native import failure is shown without a click error", async () => {
   fixture = createFixture();
   await mount({ importError: IMPORT_FAILED });
-  expect(fixture.container.textContent).toContain("can't be added");
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("can't be added");
 });
 
 test("a paused session cannot start an import", async () => {

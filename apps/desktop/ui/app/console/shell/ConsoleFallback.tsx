@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
+import { AnimatedExecWordmark } from '../../../features/home/components/AnimatedExecWordmark.js';
 import { quitExec, restartExec } from '../../../platform/tauri/app.js';
 import { logPaneFault } from './pane-fault-log.js';
 
@@ -30,8 +31,9 @@ export class ConsoleFallback extends Component<{ children: ReactNode }, State> {
       <div
         className="col-span-full fixed inset-0 z-[100] flex h-full w-full min-h-0 items-center justify-center bg-background p-6 text-center"
       >
+        <AnimatedExecWordmark className="scale-150" />
         <ErrorNotice
-          className="w-full max-w-[32rem] text-left shadow-panel"
+          persistent
           title="Exec needs to restart."
           description="The window ran into a problem. Restart Exec to continue."
           action={{ label: 'Restart Exec', onClick: restartExec,

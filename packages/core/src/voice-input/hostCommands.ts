@@ -9,6 +9,7 @@ export interface CommandPorts {
   bindConversation(active: Runtime, id: string | null, model?: string, voice?: string, spoken?: boolean, force?: boolean): Promise<void>;
   clearBinding(active: Runtime): Promise<void>;
   applyCaptureGate(active: Runtime): void;
+  clearFailure?(): void;
   shutdown(active: Runtime): Promise<void>;
   send(message: VoiceInputToHost): void;
   diag(message: string): void;
@@ -43,12 +44,14 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       if (message.conversation_id && state.voiceBinding?.conversationId === message.conversation_id) void ops.clearBinding(active);
       return;
     case 'release_voice':
+      ops.clearFailure?.();
       ops.talkKeys.reset();
       state.pttHeld = false;
       state.handsfreeLocked = false;
       ops.applyCaptureGate(active);
       return;
     case 'end_call':
+      ops.clearFailure?.();
       ops.talkKeys.reset();
       state.pttHeld = false;
       state.handsfreeLocked = false;
@@ -57,22 +60,29 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       return;
     case 'toggle_capture':
+      ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       state.pttHeld = !state.pttHeld;
       ops.applyCaptureGate(active);
       return;
     case 'ptt_start':
+      ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       ops.talkKeys.pressed();
       state.pttHeld = true;
       ops.applyCaptureGate(active);
       return;
     case 'ptt_stop':
+      if (!state.pttHeld) {
+        ops.talkKeys.released();
+        return;
+      }
       state.pttHeld = false;
       ops.applyCaptureGate(active);
       ops.talkKeys.released();
       return;
     case 'handsfree_start':
+      ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       ops.talkKeys.reset();
       state.handsfreeLocked = true;
@@ -83,6 +93,7 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       return;
     case 'handsfree_toggle':
+      ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       ops.talkKeys.reset();
       {
@@ -144,8 +155,11 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       return;
     case 'retry_voice':
+      ops.clearFailure?.();
       if (state.voiceBinding) {
         void ops.bindConversation(active, state.voiceBinding.conversationId, undefined, undefined, state.voiceBinding.spokenReplies, true);
+      } else {
+        ops.applyCaptureGate(active);
       }
       return;
     case 'shutdown':

@@ -8,7 +8,6 @@ import type {
 import { MoreGlyph } from '../../../components/icons/index.js';
 import {
   AGENT_SESSIONS_COPY as COPY,
-  actionFailureCopy,
   resumeStatusCopy,
   resumeUnavailableCopy,
 } from '../model/copy.js';
@@ -30,7 +29,7 @@ export function AgentSessionRow({
   session,
   selected,
   busy,
-  failure,
+  failure: _failure,
   onActivate,
   onContinue,
   onOpenMenu,
@@ -120,12 +119,6 @@ export function AgentSessionRow({
       >
         <Icon icon={MoreGlyph} size="xsm" color="inherit" />
       </button>
-
-      {failure && (
-        <p className="px-2.5 pb-1 text-[11px] text-danger" role="alert">
-          {actionFailureCopy(failure)}
-        </p>
-      )}
     </div>
   );
 }

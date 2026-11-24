@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, SlidersHorizontal } from "lucide-react";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { visiblePanels } from "../../runtime/canvas-panels.js";
 import { useCanEdit } from "../../runtime/useLiveSession.js";
@@ -149,15 +150,8 @@ function CanvasChromeBody(props: CanvasChromeProps) {
         </>
       )}
       <CanvasImportToast toast={props.importToast ?? null} onDismiss={props.onDismissImportToast} />
-      <CanvasFileStatus offset={Boolean(props.importToast)} />
-      {props.view.saveError && (
-        <p
-          role="alert"
-          className="pointer-events-auto absolute left-1/2 top-13 -translate-x-1/2 rounded-card border border-border bg-canvas-panel p-2 type-caption text-destructive shadow-canvas-panel"
-        >
-          This canvas could not be saved. Try again.
-        </p>
-      )}
+      <CanvasFileStatus />
+      {props.view.saveError && <ErrorNotice title="This canvas could not be saved. Try again." />}
     </div>
   );
 }

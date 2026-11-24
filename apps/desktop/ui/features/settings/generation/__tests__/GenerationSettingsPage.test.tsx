@@ -25,7 +25,7 @@ const catalog: StudioImageCatalog = {
 let host: HTMLDivElement;
 let root: Root;
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-const button = (label: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === label);
+const button = (label: string) => [...document.body.querySelectorAll('button')].find((item) => item.textContent === label);
 const rowFor = (title: string) => [...host.querySelectorAll('p.font-medium')]
   .find((item) => item.textContent === title)?.closest('div.px-3\\.5') ?? null;
 
@@ -103,7 +103,7 @@ test('a refused save leaves the previous default and announces failure', async (
   await open();
   await act(async () => { button('Use as default')!.click(); });
   await settle();
-  expect(host.textContent).toContain("Couldn't save");
+  expect(document.body.textContent).toContain("Couldn't save");
   expect(rowFor('Alpha')?.textContent).toContain('Default');
 });
 
@@ -130,7 +130,8 @@ test('switching back from a custom default uses the row button with no header re
 test('an unavailable catalog offers a retry that loads again', async () => {
   mocks.models.mockRejectedValueOnce(new Error('offline'));
   await open();
-  expect(host.textContent).toContain('Models are unavailable');
+  expect(document.body.textContent).toContain('Models are unavailable');
+  expect(host.textContent).toContain('Models unavailable');
   await act(async () => { button('Try again')!.click(); });
   await settle();
   expect(host.textContent).toContain('Beta');

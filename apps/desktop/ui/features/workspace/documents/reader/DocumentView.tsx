@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 
+import { showErrorToast } from '../../../../components/toast.js';
 import { documentUrl } from '../../../../platform/tauri/documents.js';
 import { openWorkspacePathExternal, revealWorkspacePath } from '../../../../platform/tauri/files/system.js';
 import type { PdfZoomMode } from '../pdf/model/contracts.js';
@@ -36,7 +37,14 @@ export function DocumentView({ path, personal, displayName, oversizeText = false
   const url = useMemo(() => source ? documentUrl(source.capabilityId) : null, [source]);
   const format = state.phase === 'notice' ? state.format : (source?.format ?? formatFromPath(path));
   const name = source?.name ?? displayName ?? path.split('/').pop() ?? 'Document';
-  const external = personal ? null : { open: () => void openWorkspacePathExternal(path), reveal: () => void revealWorkspacePath(path) };
+  const external = personal ? null : {
+    open: () => void openWorkspacePathExternal(path).catch(() => {
+      showErrorToast("Couldn't open document in default app. Try again.", 'doc:open-external');
+    }),
+    reveal: () => void revealWorkspacePath(path).catch(() => {
+      showErrorToast("Couldn't reveal document in Finder. Try again.", 'doc:reveal');
+    }),
+  };
   const zoomable = source?.viewerKind === 'pdf' || source?.viewerKind === 'image';
   const isPdf = source?.viewerKind === 'pdf';
 
