@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { openRecoveryChat } from './recovery-helpers.js';
+import { toasts } from '../fixtures/toasts.js';
 
 test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Settings', () => {
   test('Home shows bots, the bell opens the Notifications page, filters by source, and marks read', async ({
@@ -129,11 +130,11 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
       kind: 'voice_unavailable', message: "Voice isn't available right now. You can keep using text.", transient: false,
     });
     await tauriHost.emit('state:changed', { state: 'error', mode: null, session_id: null });
-    await expect(page.getByText('Voice needs attention', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(toasts(page).getByText('Voice needs attention', { exact: true })).toBeVisible();
+    await toasts(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await expect.poll(() => tauriHost.getInvocations('retry_voice').length).toBe(1);
     await tauriHost.emit('state:changed', { state: 'idle', mode: null, session_id: null });
-    await expect(page.getByText('Voice needs attention', { exact: true })).toBeHidden();
+    await expect(toasts(page).getByText('Voice needs attention', { exact: true })).toBeHidden();
     await expect(page.getByRole('button', { name: 'Start voice' }).last()).toBeVisible();
   });
 });

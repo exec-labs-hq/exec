@@ -3,6 +3,7 @@ import { expect, test } from '../fixtures/test.js';
 import { installGenerationImages, seedGenerations } from './support/library-generations.js';
 import { installPlayableGenerations } from './support/library-playable.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
+import { toasts } from '../fixtures/toasts.js';
 
 async function openGenerations(page: Page): Promise<void> {
   await page.goto('/console.html');
@@ -105,10 +106,10 @@ test.describe('Library generated images', () => {
   test('shows an empty generations tab and recovers a listing failure', async ({ page, tauriHost }) => {
     tauriHost.failNext('library_list_generations', { code: 'unavailable', message: 'Images unavailable.' });
     await openGenerations(page);
-    await expect(page.getByRole('alert')).toContainText('Generations could not be loaded');
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(toasts(page).getByRole('alert')).toContainText('Generations could not be loaded');
+    await toasts(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.getByText('No generations found', { exact: true })).toBeVisible();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(toasts(page).getByRole('alert')).toHaveCount(0);
     expect(tauriHost.getInvocations('library_list_generations').length).toBeGreaterThan(1);
   });
 

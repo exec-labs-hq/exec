@@ -86,8 +86,18 @@ if [[ "$last_gc_day" != "$today_utc" ]]; then
   printf '%s\n' "$today_utc" > "$gc_marker"
 fi
 
+cargo_target="$desktop_target"
+case "${EXEC_CI_CARGO_TARGET:-desktop}" in
+  desktop) cargo_target="$desktop_target" ;;
+  engine) cargo_target="$engine_target" ;;
+  *)
+    printf 'prepare-rust-cache.sh: invalid EXEC_CI_CARGO_TARGET=%s (expected desktop or engine)\n' "${EXEC_CI_CARGO_TARGET}" >&2
+    exit 1
+    ;;
+esac
+
 {
-  printf 'CARGO_TARGET_DIR=%s\n' "$desktop_target"
+  printf 'CARGO_TARGET_DIR=%s\n' "$cargo_target"
   printf 'EXEC_SIDECAR_CARGO_TARGET_DIR=%s\n' "$desktop_target"
   printf 'EXEC_ENGINE_CARGO_TARGET_DIR=%s\n' "$engine_target"
   printf 'CARGO_INCREMENTAL=0\n'

@@ -32,6 +32,16 @@ test('voice-audio splits lint, engine tests, sharded native loopback, and host r
     assert.ok(job.steps.some((step) => step.uses === './.github/actions/setup-rust'), `${jobId} must setup-rust`);
     assert.ok(job.steps.some((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? ''))),
       `${jobId} must prepare isolated per-runner Cargo cache`);
+    for (const step of job.steps) {
+      assert.doesNotMatch(String(step.run ?? ''), /\bsource\s+<\(/,
+        `${jobId}: macOS /bin/bash 3.2 cannot source process substitutions`);
+    }
+  }
+
+  for (const engineJobId of ['engine-lint', 'engine-tests', 'voice-integration']) {
+    const cacheStep = ci.jobs[engineJobId].steps.find((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? '')));
+    assert.equal(cacheStep?.env?.EXEC_CI_CARGO_TARGET, 'engine',
+      `${engineJobId} must select the isolated engine Cargo target cache`);
   }
 
   // Shard matrix check for native loopback integration

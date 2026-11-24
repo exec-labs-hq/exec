@@ -3,6 +3,7 @@ import { HARNESS_CAPABILITIES } from '../host/harness-task-handlers.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import { emitHarnessEvent } from './helpers/workspace-harness-events.js';
 import { openSeededChat } from './helpers/workspace-open.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const EFFORTS = [{ id: 'low' }, { id: 'medium' }, { id: 'high' }] as const;
 
@@ -275,7 +276,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
     await emit({ kind: 'turn', nativeTurnId: 'nt-kimi-1', status: 'failed' });
     await emit({ kind: 'phase_changed', phase: 'failed' });
 
-    const threadError = page.locator('[data-thread-error]');
+    const threadError = toasts(page).getByRole('alert').filter({ hasText: exactVendorError });
     await expect(threadError).toBeVisible();
     await expect(threadError).toContainText(exactVendorError);
 
@@ -286,7 +287,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
     await composer.fill('Retry after sign-in check');
     await composer.press('Enter');
 
-    const composerNotice = page.locator('[data-error-notice]');
+    const composerNotice = toasts(page).getByRole('alert').filter({ hasText: 'Sign in to Kimi Code, then try again.' });
     await expect(composerNotice).toBeVisible();
     await expect(composerNotice).toContainText('Sign in to Kimi Code, then try again.');
   });

@@ -113,11 +113,11 @@ it('opens the editor with the body fetched on demand', async () => {
   await view.done();
 });
 
-it('says so when the body cannot be read, and opens nothing', async () => {
-  mocks.getSkill.mockRejectedValue({ message: 'That skill is unavailable.' });
+it('says so with fixed copy, never the host message, when the body cannot be read, and opens nothing', async () => {
+  mocks.getSkill.mockRejectedValue({ message: 'secret-host-detail' });
   const view = await mount();
   await act(async () => view.button('Edit')?.click());
-  expect(view.onError).toHaveBeenCalledWith('That skill is unavailable.');
+  expect(view.onError).toHaveBeenCalledExactlyOnceWith('That skill could not be opened.');
   expect(view.host.querySelector('textarea')).toBeNull();
   await view.done();
 });

@@ -102,7 +102,7 @@ test('loading shows the skeleton and an offline catalog shows the failure with T
   const retry = vi.fn();
   state = base({ catalog: { status: 'error', catalog: null, stale: false, retry }, choice: { ref: null, source: 'none' } });
   await render();
-  expect(host.textContent).toContain("Couldn't load models");
+  expect(document.body.textContent).toContain("Couldn't load models");
   await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click());
   expect(retry).toHaveBeenCalledOnce();
 });
@@ -122,7 +122,7 @@ test('the default checkbox saves the model with params its enums still allow, an
   expect(state.persist).toHaveBeenCalledExactlyOnceWith('a', { resolution: '1K' });
   vi.mocked(state.persist).mockResolvedValueOnce(false);
   await act(async () => box().click());
-  expect(host.textContent).toContain("Couldn't save the default. Try again.");
+  expect(document.body.textContent).toContain("Couldn't save the default. Try again.");
   expect(box().getAttribute('aria-checked')).toBe('false');
 });
 

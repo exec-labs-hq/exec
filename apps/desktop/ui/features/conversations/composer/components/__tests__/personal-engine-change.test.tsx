@@ -127,7 +127,7 @@ test('a failed engine change keeps the binding and attachments and lets the pers
   const view = await mount();
   view.change.mockRejectedValueOnce(new Error('This agent is unavailable. Try again.'));
   await view.choose('model', 'codex Other');
-  expect(view.host.textContent).toContain("Couldn't change the bot's coding agent");
+  expect(document.body.textContent).toContain("Couldn't change the bot's coding agent");
   expect(view.control('Selected model').textContent).toContain('codex Default');
   expect(view.draft()).toBe('Keep my draft');
   expect(view.host.textContent).toContain('Pasted text.txt');
@@ -143,7 +143,7 @@ test('late account results cannot change the current selection or show an old fa
   await view.choose('model', 'codex Other');
   await view.render({ accountId: 'account-b' });
   await act(async () => fail(new Error('Old account failure')));
-  expect(view.host.textContent).not.toContain('Old account failure');
+  expect(document.body.textContent).not.toContain('Old account failure');
   expect(view.control('Selected model').textContent).toContain('codex Default');
   expect(view.control('Selected model').disabled).toBe(false);
   expect(view.draft()).toBe('Keep my draft');
@@ -204,7 +204,7 @@ test('unknown task purposes cannot accidentally fork while their native identity
   await view.render({ activeTaskPurpose: undefined });
   await view.choose('model', 'codex Other');
   expect(view.host.textContent).not.toContain('New chat');
-  expect(view.host.textContent).toContain('still loading');
+  expect(document.body.textContent).toContain('still loading');
   expect(view.control('Selected model').textContent).toContain('codex Default');
   expect(view.applied).not.toHaveBeenCalled();
 });

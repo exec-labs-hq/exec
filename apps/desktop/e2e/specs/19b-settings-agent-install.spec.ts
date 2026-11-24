@@ -6,6 +6,7 @@ import { expect, test } from '../fixtures/test.js';
 import { HARNESS_CAPABILITIES } from '../host/harness-task-handlers.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import { openRecoverySettings } from './recovery-helpers.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const CODEX_GUIDE = 'https://developers.openai.com/codex/cli/';
 
@@ -82,7 +83,7 @@ test.describe('Settings > Agents: vendor installation', () => {
       const settings = await openManagedAgent(page);
       await settings.getByRole('button', { name: 'Install', exact: true }).click();
 
-      await expect(settings.getByText(failure.message, { exact: true })).toBeVisible();
+      await expect(toasts(page).getByText(failure.message, { exact: true })).toBeVisible();
       await expect(settings.getByText('Installing the latest Codex', { exact: true })).toHaveCount(0);
       await expect(settings.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
       expectNoEnablement(tauriHost);

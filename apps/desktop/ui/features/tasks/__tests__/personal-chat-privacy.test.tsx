@@ -156,7 +156,7 @@ test('root turn errors render sanitized error copy in PersonalTaskChat while nes
   ports.view.mockReturnValue(chatView(items, { state: 'failed' }));
   const state = await mountChat(); cleanup = state.unmount;
 
-  expect(state.host.textContent).toContain('Model "muse-ember-1.0" does not exist or you lack access');
-  expect(state.host.textContent).not.toContain(SECRET);
+  expect(document.body.textContent).toContain('Model "muse-ember-1.0" does not exist or you lack access');
+  expect(document.body.textContent).not.toContain(SECRET);
   expect(serializePersonalContent(projectPersonalContent(items, { conversationId: 'personal' }))).not.toContain('muse-ember-1.0');
 });

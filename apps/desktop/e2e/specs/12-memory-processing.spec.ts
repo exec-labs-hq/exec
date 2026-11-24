@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures/test.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const CHAT = 'Ensure every unary IPC call uses invokeFinite.';
 const SESSION = 'Session sess-1';
@@ -151,7 +152,7 @@ test('a failed start is explained in plain words on a narrow screen without over
   await openChat(page);
   await page.setViewportSize({ width: 820, height: 844 });
   await page.getByRole('button', { name: `Process: ${SESSION}`, exact: true }).click();
-  await expect(page.getByText("Couldn't start processing. Please try again.", { exact: true })).toBeVisible();
+  await expect(toasts(page).getByText("Couldn't start processing. Please try again.", { exact: true })).toBeVisible();
   await expect(page.getByText('private implementation detail')).toHaveCount(0);
   await expect(page.getByRole('button', { name: `Process: ${SESSION}`, exact: true })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);

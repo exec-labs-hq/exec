@@ -39,11 +39,9 @@ jobs:
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
-        run: |
-          set -euo pipefail
-          bash ../../scripts/ci/prepare-rust-cache.sh
-          source <(grep '^EXEC_ENGINE_CARGO_TARGET_DIR=' "$GITHUB_ENV")
-          echo "CARGO_TARGET_DIR=${EXEC_ENGINE_CARGO_TARGET_DIR}" >> "$GITHUB_ENV"
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash ../../scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build dependencies
         env:
@@ -80,11 +78,9 @@ jobs:
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
-        run: |
-          set -euo pipefail
-          bash scripts/ci/prepare-rust-cache.sh
-          source <(grep '^EXEC_ENGINE_CARGO_TARGET_DIR=' "$GITHUB_ENV")
-          echo "CARGO_TARGET_DIR=${EXEC_ENGINE_CARGO_TARGET_DIR}" >> "$GITHUB_ENV"
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build dependencies
         env:
@@ -138,11 +134,9 @@ jobs:
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
-        run: |
-          set -euo pipefail
-          bash scripts/ci/prepare-rust-cache.sh
-          source <(grep '^EXEC_ENGINE_CARGO_TARGET_DIR=' "$GITHUB_ENV")
-          echo "CARGO_TARGET_DIR=${EXEC_ENGINE_CARGO_TARGET_DIR}" >> "$GITHUB_ENV"
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build dependencies
         env:

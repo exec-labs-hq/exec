@@ -64,13 +64,15 @@ async function refresh(turns: HarnessLedgerTurn[]) {
   current = snapshot(turns);
   await act(async () => mocks.resync.mock.calls[0]?.[0]('qa'));
 }
-const reconnect = () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Reconnect and continue');
+const toastText = () => [...document.body.querySelectorAll('[data-exec-standalone-toast]')].map(node => node.textContent ?? '').join(' ');
+const reconnect = () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-exec-standalone-toast] button')]
+  .find(button => button.textContent === 'Reconnect and continue');
 it('connects an unavailable conversation to its owner close action', async () => {
   mocks.page.mockRejectedValueOnce({ code: 'conversation_unavailable' });
   const onClose = vi.fn();
   await act(async () => root.render(<HarnessThreadView conversationId="qa"
     initialSnapshot={current} onCloseConversation={onClose} />));
-  expect(host.textContent).toContain('This conversation is no longer available.');
+  expect(toastText()).toContain('This conversation is no longer available.');
   const close = [...host.querySelectorAll('button')].find(button => button.textContent === 'Close tab');
   expect(close).toBeDefined();
   await act(async () => close?.click());
@@ -81,7 +83,7 @@ it('removes historical recovery below a newer completed turn while preserving bo
   expect(reconnect()).toBeDefined();
   await refresh([old, fresh]);
   expect(reconnect()).toBeUndefined();
-  expect(host.textContent).not.toContain('This turn did not finish.');
+  expect(toastText()).not.toContain('This turn did not finish.');
   expect(host.textContent).toContain('Saved old-failed');
   expect(host.textContent).toContain('Saved new-completed');
   await fail('turn'); // A delayed historical event cannot make the newest turn fail.
@@ -95,9 +97,9 @@ it('keeps recovery for the latest affected turn, including after an older event 
 });
 it.each(['session', 'global'] as const)('retains unresolved %s recovery even when newer history is healthy', async scope => {
   await render(); await fail(scope); await refresh([old, fresh]);
-  expect(host.textContent).toContain('Your saved history is available.');
+  expect(toastText()).toContain('Your saved history is available.');
   await fail('turn', old.id);
-  expect(host.textContent).toContain('Your saved history is available.');
+  expect(toastText()).toContain('Your saved history is available.');
 });
 it('retains a turn fault without an attributable turn ID', async () => {
   current = snapshot([old, fresh]); await render(); await fail('turn', null);

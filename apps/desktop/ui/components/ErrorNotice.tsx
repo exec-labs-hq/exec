@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Toast, useToast } from '@astryxdesign/core/Toast';
 import { Theme } from '@astryxdesign/core/theme';
@@ -54,10 +54,14 @@ export function ErrorNotice(props: ErrorNoticeProps): React.JSX.Element | null {
       generation: target.generation + 1,
     });
   }
-  return <ErrorNoticeToast key={target.generation} {...props} />;
+  // The projection must NOT remount when the target changes: callers pass inline closures, so a keyed
+  // remount on every parent render churns the toast layer (a card is shown and dismissed within one
+  // tick, which Astryx leaves stuck on screen). The generation only resets the per-target action state.
+  return <ErrorNoticeToast generation={target.generation} {...props} />;
 }
 
 function ErrorNoticeToast({
+  generation,
   title,
   description,
   status = 'error',
@@ -65,13 +69,24 @@ function ErrorNoticeToast({
   secondaryAction,
   onDismiss,
   persistent,
-}: ErrorNoticeProps): React.JSX.Element | null {
+}: ErrorNoticeProps & { generation: number }): React.JSX.Element | null {
   const mode = useContext(ExecToastModeContext);
   const instanceId = useId();
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeAction, setActiveAction] = useState<number | null>(null);
   const [autoHidden, setAutoHidden] = useState(false);
+  const [seenGeneration, setSeenGeneration] = useState(generation);
   const activeFlight = useRef<symbol | null>(null);
+  if (seenGeneration !== generation) {
+    setSeenGeneration(generation);
+    setActionError(null);
+    setActiveAction(null);
+    setAutoHidden(false);
+  }
+  // A new target fences the old flight: its completion can no longer touch this notice.
+  useLayoutEffect(() => {
+    activeFlight.current = null;
+  }, [generation]);
   const focusOrigin = useRef<HTMLElement | null>(null);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -258,8 +273,12 @@ function LayeredToastProjection({
 
   useEffect(() => () => {
     unmountingRef.current = true;
-    dismissRef.current?.();
+    const dismiss = dismissRef.current;
     dismissRef.current = null;
+    // Astryx finishes a toast's exit on the row's grid-template-rows transitionend. A card dismissed
+    // before its enter transition has started never fires it and stays on screen forever, so the
+    // dismissal waits briefly for the row to open.
+    if (dismiss) setTimeout(dismiss, 100);
   }, []);
 
   return null;

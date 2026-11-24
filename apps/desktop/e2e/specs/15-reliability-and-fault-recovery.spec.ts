@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { openRecoveryChat } from './recovery-helpers.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const FORBIDDEN_JARGON = /\b(sidecar|local service|handshake|transport|rejected|bridge)\b/i;
 
@@ -30,7 +31,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
       retryable: true,
     });
 
-    await expect(page.getByText('Exec needs to restart.')).toBeVisible();
+    await expect(toasts(page).getByText('Exec needs to restart.')).toBeVisible();
     const bodyText = await page.locator('body').innerText();
     expect(bodyText).not.toMatch(FORBIDDEN_JARGON);
     expect(bodyText).not.toContain('\u2014');
@@ -44,7 +45,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
       message: 'Exec is reconnecting.',
       retryable: false,
     });
-    await expect(page.getByText('Exec is reconnecting.')).toBeVisible();
+    await expect(toasts(page).getByText('Exec is reconnecting.')).toBeVisible();
 
     await tauriHost.emit('service:health', {
       service: 'core',
@@ -52,7 +53,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
       message: 'Exec is ready.',
       retryable: false,
     });
-    await expect(page.getByText('Exec is reconnecting.')).toBeHidden();
+    await expect(toasts(page).getByText('Exec is reconnecting.')).toBeHidden();
   });
 
   test('renders SystemStatusBanners for stalled storage and unavailable audio without blocking workspace', async ({
@@ -64,7 +65,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
     await composer.fill('Keep this draft while saving is stalled.');
 
     await tauriHost.emit('harness:storage-health', { state: 'stalled' });
-    await expect(page.getByText('Saving is taking longer than usual.')).toBeVisible();
+    await expect(toasts(page).getByText('Saving is taking longer than usual.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send task', exact: true })).toBeDisabled();
     await expect(composer).toHaveValue('Keep this draft while saving is stalled.');
 
@@ -126,7 +127,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
 
     await tauriHost.emit('window:close-requested', {});
     await expect(page.getByRole('heading', { name: 'Quit Exec?' })).toBeVisible();
-    await page.getByRole('button', { name: 'Quit', exact: true }).click();
+    await page.getByRole('button', { name: 'Quit Exec', exact: true }).click();
     await expect.poll(() => tauriHost.getInvocations('quit_exec').length).toBe(1);
 
     // Measure committed route transitions, with instrumentation required to exist.
@@ -158,7 +159,7 @@ test.describe('Phase 4: Reliability, Fault Recovery, Storage Health, Quit Confir
     });
 
     await page.goto('/console.html');
-    await expect(page.getByRole('heading', { name: 'Workspace unavailable', exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Workspace unavailable', { exact: true })).toBeVisible();
 
     await tauriHost.emit('service:health', {
       service: 'core',

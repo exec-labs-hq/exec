@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { openProjectDeletion, revealSeededRepository } from './support/workspace-actions.js';
+import { toasts } from '../fixtures/toasts.js';
 
 test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deletion', () => {
   test('carries a Home draft into a new personal Bot and sends it there', async ({
@@ -58,10 +59,10 @@ test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deleti
     await page.getByRole('button', { name: /Clone from GitHub/i }).click();
     await expect(page.getByText('Clone GitHub repository')).toBeVisible();
 
-    const urlInput = page.getByLabel('Repository URL');
+    const urlInput = page.getByRole('textbox', { name: /^Repository URL/ });
     await urlInput.fill('not-a-valid-url');
     await page.getByRole('button', { name: /Clone repository/i }).click();
-    await expect(page.getByText('Enter a valid HTTPS or SSH Git repository URL.').first()).toBeVisible();
+    await expect(toasts(page).getByText('Enter a valid HTTPS or SSH Git repository URL.')).toBeVisible();
 
     await urlInput.fill('https://github.com/exec/audio-engine.git');
     await page.getByRole('button', { name: /Clone repository/i }).click();
@@ -153,7 +154,7 @@ test.describe('Home Composer Entry Flows, Repository Onboarding & Project Deleti
     tauriHost.failNext('delete_repository', { code: 'delete_failed', message: 'Project could not be deleted. Try again.', retryable: true });
     const dialog = await openProjectDeletion(page);
     await dialog.getByRole('button', { name: 'Delete project', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText("Couldn't complete that action. Try again.");
+    await expect(toasts(page).getByRole('alert')).toContainText("Couldn't complete that action. Try again.");
     expect(tauriHost.getInvocations('delete_repository')).toHaveLength(1);
     expect(tauriHost.state.workspace.repositories).toHaveLength(1);
     expect(tauriHost.state.loops.definitions).toEqual(before);

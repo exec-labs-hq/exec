@@ -1,6 +1,7 @@
 import { mintClerkSessionJwt } from '../fixtures/clerk-fapi.js';
 import { countMainFrameNavigations, installAuthEventProbe, readAuthEventProbe } from '../fixtures/auth-event-probes.js';
 import { expect, test } from '../fixtures/test.js';
+import { toasts } from '../fixtures/toasts.js';
 
 test.describe('Phase 0.5: Auth Races, Epoch Fencing, Role Downgrades & Multi-Window Isolation', () => {
   test('offline remote revocation failure during sign-out still clears local session and stays signed out', async ({
@@ -153,7 +154,7 @@ test.describe('Phase 0.5: Auth Races, Epoch Fencing, Role Downgrades & Multi-Win
 
     await page.goto('/console.html');
     await expect(
-      page.getByText("Couldn't read your saved sign-in. Try again or reset your saved sign-in."),
+      toasts(page).getByText("Couldn't read your saved sign-in. Try again or reset your saved sign-in."),
     ).toBeVisible();
 
     tauriHost.state.auth.storageReadError = false;

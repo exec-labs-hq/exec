@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   set: vi.fn(),
   permissions: vi.fn(),
   setup: vi.fn(),
-  restart: vi.fn(),
+  restart: vi.fn(async () => undefined),
   preview: vi.fn(),
   events: new Map<string, (payload: unknown) => void>(),
 }));

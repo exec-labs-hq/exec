@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import { touchNoteExternally } from '../host/memory-notes.js';
 import { MEMORY_TITLE, openSeededMemoryDetail, startEditing } from './support/memory-detail.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const LESSON = 'Always invoke finite host commands through invokeFinite with the 45s watchdog.';
 
@@ -64,7 +65,7 @@ test.describe('Memory Search, CRUD, Optimistic Conflict Recovery, Review Queue &
     const fresh = structuredClone(note.read_ref);
     await page.getByRole('button', { name: 'Save changes' }).click();
 
-    const notice = page.getByRole('alert').filter({ hasText: 'Your draft is kept' });
+    const notice = toasts(page).getByRole('alert').filter({ hasText: 'Your draft is kept' });
     await expect(notice).toBeVisible();
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('My conflicting title');
     await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
@@ -235,7 +236,7 @@ test.describe('Memory Search, CRUD, Optimistic Conflict Recovery, Review Queue &
     await expect(page.getByText('Interrupted replacement.', { exact: true })).toBeVisible();
     touchNoteExternally(note, tauriHost.state.nowSec + 2, { body: 'Latest human edit stays authoritative.' });
     await page.getByRole('button', { name: 'Keep current files', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: /changed/ })).toBeVisible();
+    await expect(toasts(page).getByRole('alert').filter({ hasText: /changed/ })).toBeVisible();
     expect(tauriHost.state.memory.recoveryConflicts[0]!.state).toBe('conflict');
     await page.getByRole('button', { name: 'Read current files again', exact: true }).click();
     await expect(page.getByText('Latest human edit stays authoritative.').first()).toBeVisible();

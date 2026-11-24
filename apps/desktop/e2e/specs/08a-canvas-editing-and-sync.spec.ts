@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures/test.js';
 import { openMainWorktree, createCanvas, drawFrame, showLayers } from './studio-helpers.js';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { toasts } from '../fixtures/toasts.js';
 
 test.setTimeout(60_000);
 
@@ -233,7 +234,7 @@ test.describe('Exec Canvas Editing, Real Bundled Studio Host Child Sync, Undo/Re
       expect(disk).not.toBe(memory);
       await writeFile(file, disk);
       await tauriHost.studio.call('files.changed', { projectId: record.projectId, paths: [relative] });
-      const conflict = page.getByRole('alert').filter({ hasText: 'changed on disk.' });
+      const conflict = toasts(page).getByRole('alert').filter({ hasText: 'changed on disk.' });
       await expect(conflict).toBeVisible();
       await conflict.getByRole('button', { name: 'Keep mine', exact: true }).click();
       await expect(conflict).toHaveCount(0);

@@ -155,7 +155,7 @@ test('a failed interruption clears Stopping and reports a retryable error', asyn
 
   await click(cancelButton());
 
-  expect(host.textContent).toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).toContain('Could not stop the task. Try again.');
   expect(host.querySelector('button[aria-label="Stopping task"]')).toBeNull();
   expect(cancelButton().disabled).toBe(false);
 });
@@ -165,18 +165,18 @@ test('a failed interruption is not shown after changing conversations', async ()
   await render({ conversationId: 'conversation_1', isWorking: true, onInterrupt });
 
   await click(cancelButton());
-  expect(host.textContent).toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).toContain('Could not stop the task. Try again.');
 
   await render({ conversationId: 'conversation_2', isWorking: true, onInterrupt });
-  expect(host.textContent).not.toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).not.toContain('Could not stop the task. Try again.');
 });
 
 test('a newly opened managed agent session with null conversationId does not show a stopping failure', async () => {
   const onInterrupt = vi.fn(async () => undefined);
   await render({ conversationId: null, isWorking: false, onInterrupt });
 
-  expect(host.textContent).not.toContain('Could not stop the task');
-  expect(host.textContent).not.toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).not.toContain('Could not stop the task');
+  expect(document.body.textContent).not.toContain('Could not stop the task. Try again.');
 });
 
 test('a failed interruption can be dismissed', async () => {
@@ -184,12 +184,12 @@ test('a failed interruption can be dismissed', async () => {
   await render({ conversationId: 'conversation_1', isWorking: true, onInterrupt });
 
   await click(cancelButton());
-  expect(host.textContent).toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).toContain('Could not stop the task. Try again.');
 
-  const dismiss = host.querySelector('button[aria-label*="Dismiss"]') ?? host.querySelector('button[aria-label*="dismiss"]');
-  if (!(dismiss instanceof HTMLButtonElement)) throw new Error('Expected a dismiss button on the error banner.');
+  const dismiss = document.body.querySelector('[data-exec-toast] button[aria-label*="ismiss"]');
+  if (!(dismiss instanceof HTMLButtonElement)) throw new Error('Expected a dismiss button on the error toast.');
   await click(dismiss);
 
-  expect(host.textContent).not.toContain('Could not stop the task. Try again.');
+  expect(document.body.textContent).not.toContain('Could not stop the task. Try again.');
 });
 

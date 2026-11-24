@@ -82,8 +82,8 @@ test('loads public configuration and revokes the selected connection', async () 
 test('does not render host error contents and retains a retry action', async () => {
   api.list.mockRejectedValue(new Error('secret-test-credential'));
   await render();
-  expect(host.textContent).toContain('Connections could not be loaded');
-  expect(host.textContent).not.toContain('secret-test-credential');
+  expect(document.body.textContent).toContain('Connections could not be loaded');
+  expect(document.body.textContent).not.toContain('secret-test-credential');
   expect(button('Refresh').disabled).toBe(false);
 });
 
