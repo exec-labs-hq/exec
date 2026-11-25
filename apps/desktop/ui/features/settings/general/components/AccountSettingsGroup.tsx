@@ -4,7 +4,8 @@ import { useState } from 'react';
 
 import { useClerkAccountProfile } from '../../../../platform/clerk/clerk-account-ui.js';
 import { ProfileGlyph } from '../../../../components/icons/index.js';
-import { SettingsButton, SettingsEmpty, SettingsGroup, SettingsRow, SettingsStatus } from '../../primitives/public.js';
+import { showErrorToast } from '../../../../components/toast.js';
+import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsRow, SettingsStatus } from '../../primitives/public.js';
 import { SettingsRowSkeleton } from '../../../../components/skeletons/index.js';
 import { signOutDesktopClerk } from '../../../../platform/clerk/clerk-sign-out.js';
 
@@ -62,7 +63,16 @@ export function AccountSettingsGroup(): React.JSX.Element {
         control={(
           <>
             {email && <SettingsStatus label={verified ? 'Verified' : 'Unverified'} tone={verified ? 'success' : 'attention'} />}
-            <SettingsButton label="Manage account" busy={openingProfile} busyLabel="Opening..." onClick={() => void openUserProfile()} />
+            <SettingsButton
+              label="Manage account"
+              busy={openingProfile}
+              busyLabel="Opening..."
+              onClick={() => {
+                void openUserProfile().catch(() => {
+                  showErrorToast("Couldn't open account settings right now. Try again.", 'account:profile');
+                });
+              }}
+            />
           </>
         )}
       />
@@ -71,7 +81,7 @@ export function AccountSettingsGroup(): React.JSX.Element {
         description="Signing out closes your account here. Your local Projects and conversations stay on this device."
         control={<SettingsButton label={signingOut ? 'Signing out...' : 'Sign out'} variant="danger" disabled={signingOut} onClick={() => void signOutDevice()} />}
       />
-      {signOutError && <p className="type-caption text-destructive" role="alert">{signOutError}</p>}
+      {signOutError && <SettingsError message={signOutError} onDismiss={() => setSignOutError(null)} />}
     </SettingsGroup>
   );
 }

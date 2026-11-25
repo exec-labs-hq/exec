@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryWriteConflict } from '../api/checkedWrite.js';
 import { getCandidate, getMemory } from '../api/client.js';
 import type { CandidateDetail } from '../model/types.js';
 import { CandidateDetailScreen } from '../screens/CandidateDetailScreen.js';
@@ -49,7 +50,7 @@ describe('CandidateDetailScreen action errors', () => {
       confirmed_count: 0, created_by: { kind: 'user' }, helpful_count: 0, harmful_count: 0,
       created_at: 1, updated_at: 1, read_ref: readRef,
     }, evidence: [], events: [] });
-    const onApprove = vi.fn().mockRejectedValue(Object.assign(new Error('Memory changed. Read it again.'), { code: 'conflict' }));
+    const onApprove = vi.fn().mockRejectedValue(new MemoryWriteConflict());
     const onBack = vi.fn();
     await act(async () => root.render(<CandidateDetailScreen candidateId="candidate-1"
       onApprove={onApprove} onDismiss={vi.fn()} onBack={onBack} />));
@@ -65,14 +66,14 @@ describe('CandidateDetailScreen action errors', () => {
       title: 'Edited suggestion', read_ref: readRef, operation_id: expect.any(String),
     }));
     expect(host.querySelector<HTMLInputElement>('#candidate-title')?.value).toBe('Edited suggestion');
-    expect(host.textContent).toContain('Memory changed. Read it again.');
+    expect(document.body.textContent).toContain('This memory changed. Your draft is kept. Read it again before saving.');
     expect(getMemory).toHaveBeenCalledTimes(1); expect(onBack).not.toHaveBeenCalled();
     const approve = () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Replace memory'));
     expect(approve()?.disabled).toBe(true);
     const original = await vi.mocked(getMemory).mock.results[0]!.value;
     const freshRef = { ...readRef, revision: 5, read_token: 'latest-token', content_hash: 'latest-digest' };
     vi.mocked(getMemory).mockResolvedValue({ ...original, memory: { ...original.memory, body: 'Fresh comparison content', read_ref: freshRef } });
-    await act(async () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('Read latest memory'))?.click());
+    await act(async () => Array.from(document.body.querySelectorAll('button')).find((button) => button.textContent?.includes('Read latest memory'))?.click());
     expect(host.querySelector<HTMLInputElement>('#candidate-title')?.value).toBe('Edited suggestion');
     expect(host.textContent).toContain('Fresh comparison content');
     expect(onApprove).toHaveBeenCalledTimes(1);
@@ -159,9 +160,9 @@ describe('CandidateDetailScreen action errors', () => {
     expect(getMemory).toHaveBeenCalledWith('memory-1', 'project-1');
   });
 
-  it('keeps the draft visible and lets approval retry after a transient failure', async () => {
+  it('keeps the draft visible and lets approval retry after a transient failure without leaking raw errors', async () => {
     const onApprove = vi.fn()
-      .mockRejectedValueOnce(new Error('Could not save this lesson.'))
+      .mockRejectedValueOnce(new Error('SQLITE_BUSY: database is locked'))
       .mockResolvedValueOnce(undefined);
     const onBack = vi.fn();
     await act(async () => {
@@ -172,12 +173,40 @@ describe('CandidateDetailScreen action errors', () => {
       .find((button) => button.textContent?.includes('Approve memory'));
     await act(async () => approve()?.click());
 
-    expect(host.textContent).toContain('Could not save this lesson.');
+    expect(document.body.textContent).toContain("Couldn't approve suggested lesson. Try again.");
+    expect(document.body.textContent).not.toContain('SQLITE_BUSY');
     expect(host.querySelector('#candidate-title')).not.toBeNull();
     expect(approve()).toBeDefined();
 
     await act(async () => approve()?.click());
     expect(onApprove).toHaveBeenCalledTimes(2);
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('surfaces targetLoadFailed with Try again when loading the existing memory fails', async () => {
+    vi.mocked(getCandidate).mockResolvedValueOnce({
+      ...detail,
+      candidate: { ...detail.candidate, relation: 'replaces', target_memory_id: 'memory-1' },
+    });
+    vi.mocked(getMemory)
+      .mockRejectedValueOnce(new Error('disk read error'))
+      .mockResolvedValueOnce({
+        memory: {
+          id: 'memory-1', scope_kind: 'project', scope_id: 'project-1', title: 'Recovered target',
+          body: 'Loaded after retry', labels: [], refs: [], status: 'active', revision: 1,
+          confirmed_count: 0, created_by: { kind: 'user' }, helpful_count: 0, harmful_count: 0,
+          created_at: 1, updated_at: 1,
+        },
+        evidence: [], events: [],
+      });
+
+    await act(async () => {
+      root.render(<CandidateDetailScreen candidateId="candidate-1" onApprove={vi.fn()} onDismiss={vi.fn()} onBack={vi.fn()} />);
+    });
+    expect(document.body.textContent).toContain("Couldn't load existing memory");
+    const tryAgain = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Try again');
+    expect(tryAgain).toBeDefined();
+    await act(async () => tryAgain?.click());
+    expect(host.textContent).toContain('Loaded after retry');
   });
 });

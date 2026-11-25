@@ -14,6 +14,7 @@ export function useConsoleWorkspaceHydration(
     activeRepository: workspace.activeRepository,
     activeThread: workspace.activeThread,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
+    workspaceSplit: workspace.workspaceSplit,
     workspaceTabs: workspace.workspaceTabs,
   };
   useWorkspaceFileTabHydration({ ...ports, setRepositoryFlowError });

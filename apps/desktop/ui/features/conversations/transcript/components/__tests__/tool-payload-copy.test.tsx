@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { HarnessContentBlock } from '../../../../../entities/harness/model/content.js';
 import type { HarnessArtifactRange } from '../../../../../entities/harness/model/artifacts.js';
 import { readHarnessArtifactRange } from '../../../../../platform/tauri/harness/artifacts.js';
@@ -127,18 +128,19 @@ test('genuine multipart output copies original parts in order without its stored
   expect(read.mock.calls).toEqual([['middle', 0, 65536]]);
 });
 
-test.each(['Input', 'Output'] as const)('%s copy failure replaces the top-bar label and retries from zero', async (title) => {
+test.each(['Input', 'Output'] as const)('%s copy failure dispatches error toast without inline alert and retries from zero', async (title) => {
   const text = 'a'.repeat(65536) + 'complete';
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.uniqueID));
   await show([artifact()], title);
   read.mockClear();
   read.mockResolvedValueOnce(range(text)).mockRejectedValueOnce(new Error('Cannot read saved output'));
   await clickCopy(title.toLowerCase());
   expect(writeText).not.toHaveBeenCalled();
-  const alert = host.querySelector('[role="alert"]');
-  expect(alert?.textContent).toBe('Could not copy this content, try copying again');
-  expect(alert?.closest('header')).not.toBeNull();
-  expect(copyButton(title.toLowerCase()).contains(alert)).toBe(true);
-  expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(copyButton(title.toLowerCase()).textContent).toBe('Copy');
+  expect(toasts).toEqual(['clipboard:copy']);
+  off();
   read.mockClear();
   read.mockImplementation(async (id, offset, length) => range(text, id, offset, length));
   await clickCopy(title.toLowerCase());

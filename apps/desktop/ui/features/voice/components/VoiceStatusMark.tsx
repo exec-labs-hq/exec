@@ -78,6 +78,8 @@ export interface VoiceStatusMarkProps {
   locked?: boolean;
   /** What was just said was not heard: the circle turns to a warning. */
   unheard?: boolean;
+  /** The call or summon failed: the circle turns to an alert tone. */
+  error?: boolean;
   className?: string;
   /** Only an explicit bot destination replaces the shared Voice mascot. */
   botPreset?: string;
@@ -85,9 +87,9 @@ export interface VoiceStatusMarkProps {
 
 /** The call's animated bot or shared mascot, with the existing hold-to-lock ring and clasp. */
 export function VoiceStatusMark({
-  bars, size, arming = false, locked = false, unheard = false, className = '', botPreset,
+  bars, size, arming = false, locked = false, unheard = false, error = false, className = '', botPreset,
 }: VoiceStatusMarkProps): React.JSX.Element {
-  const tone = unheard ? 'bg-warning/15 text-warning' : bars === 'resting' ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary';
+  const tone = error ? 'bg-danger/15 text-danger' : unheard ? 'bg-warning/15 text-warning' : bars === 'resting' ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary';
   const strokeWidth = RING_STROKE[size];
   return (
     <span className={`relative flex shrink-0 items-center justify-center rounded-pill ${SIZES[size]} ${tone} ${className}`} style={LOCK_TIMING}>

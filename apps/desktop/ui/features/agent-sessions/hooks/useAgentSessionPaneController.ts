@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import type {
   AgentSessionReason,
   AgentSessionSummary,
 } from '../../../entities/agent-session/model/contracts.js';
+import { actionFailureCopy, reasonOf } from '../model/copy.js';
 import {
   groupAgentSessionsByDate,
   isAgentSessionDateGroupCollapsedByDefault,
@@ -79,7 +81,14 @@ export function useAgentSessionPaneController({
       setRowFailure(null);
       try {
         const reason = await onResume(session, effectiveRepositoryId);
-        if (reason) setRowFailure({ id: session.id, reason });
+        if (reason) {
+          setRowFailure({ id: session.id, reason });
+          showErrorToast(actionFailureCopy(reason), `session:${session.id}`);
+        }
+      } catch (error) {
+        const reason = reasonOf(error);
+        setRowFailure({ id: session.id, reason });
+        showErrorToast(actionFailureCopy(reason), `session:${session.id}`);
       } finally {
         setBusyId(null);
       }
@@ -150,9 +159,17 @@ export function useAgentSessionPaneController({
       const session = continuing;
       setContinuing(null);
       setBusyId(session.id);
+      setRowFailure(null);
       try {
         const reason = await onContinue(session, destinationAgentId, effectiveRepositoryId);
-        if (reason) setRowFailure({ id: session.id, reason });
+        if (reason) {
+          setRowFailure({ id: session.id, reason });
+          showErrorToast(actionFailureCopy(reason), `session:${session.id}`);
+        }
+      } catch (error) {
+        const reason = reasonOf(error);
+        setRowFailure({ id: session.id, reason });
+        showErrorToast(actionFailureCopy(reason), `session:${session.id}`);
       } finally {
         continuationInFlight.current = false;
         setBusyId(null);

@@ -74,11 +74,11 @@ describe('Activity loads in pages', () => {
 
     await act(async () => button('Show 20 more')?.click());
     expect(rows()).toBe(20);
-    expect(host.textContent).toContain('Memory is unavailable right now.');
+    expect(document.body.textContent).toContain('Could not load more activity.');
 
     await act(async () => button('Show 20 more')?.click());
     expect(rows()).toBe(25);
-    expect(host.textContent).not.toContain('Memory is unavailable right now.');
+    expect(document.body.textContent).not.toContain('Could not load more activity.');
   });
 
   it('never repeats an event a page returns twice', async () => {

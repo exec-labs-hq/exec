@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { canvasFramePreset } from "@exec-studio/core/exec-frame-presets";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import type { CanvasChromeProps, CanvasPreset } from "../../model/chrome.js";
 import { ChromeButton } from "./ChromeButton.js";
 const presets: readonly CanvasPreset[] = [
@@ -58,9 +59,10 @@ export function CanvasPresets(
         );
       })}
       {refused && (
-        <p role="alert" className="px-2 pt-1 type-caption text-destructive">
-          This canvas can't be edited right now.
-        </p>
+        <ErrorNotice
+          title="This canvas can't be edited right now."
+          onDismiss={() => setRefused(false)}
+        />
       )}
     </section>
   );

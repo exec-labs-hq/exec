@@ -273,7 +273,7 @@ npm --prefix apps/desktop run test:e2e:contracts
 
 ## Voice audio integration
 
-Run the hardware-free voice regression locally with the same gates used by `.github/workflows/voice-audio.yml`:
+CI splits `.github/workflows/voice-audio.yml` into parallel cached jobs (`engine-lint`, `engine-tests`, 2-way matrix-sharded `voice-integration`, and `voice-host-tests`) backed by `scripts/ci/prepare-rust-cache.sh` and `packages/core/scripts/run-voice-integration-shard.mjs`. Run the hardware-free voice regression locally with `agent-verify`:
 
 ```bash
 bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools

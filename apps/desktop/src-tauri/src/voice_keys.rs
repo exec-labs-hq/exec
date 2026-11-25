@@ -25,6 +25,18 @@ pub(crate) fn spawn_voice_key_source(
             eprintln!("[hotkey] ptt down");
             if let Some(session) = slot.get("voice key") {
                 on_ptt_down(&app, &session, &tracker);
+            } else {
+                voice_cues::play(voice_cues::VoiceCue::Error);
+                ipc::emit_all(
+                    &app,
+                    ipc::EV_ERROR,
+                    ErrorEvent {
+                        kind: "voice_admission_failed".into(),
+                        message: "Voice isn't ready yet. Try again in a moment.".into(),
+                        fix_deeplink: None,
+                        transient: true,
+                    },
+                );
             }
         }
     };
@@ -120,11 +132,12 @@ fn activate(
         match acceptance {
             Some(WriteAcceptance::Rejected) => {
                 eprintln!("[hotkey] voice could not start: runtime is unavailable");
+                voice_cues::play(voice_cues::VoiceCue::Error);
                 ipc::emit_all(
                     &app,
                     ipc::EV_ERROR,
                     ErrorEvent {
-                        kind: "voice".into(),
+                        kind: "voice_admission_failed".into(),
                         message: "Voice couldn't start. Try again.".into(),
                         fix_deeplink: None,
                         transient: true,
@@ -180,6 +193,7 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
         permissions::PermissionState::Granted => true,
         permissions::PermissionState::NotGranted => {
             eprintln!("[hotkey] voice unavailable: microphone permission is not granted");
+            voice_cues::play(voice_cues::VoiceCue::Error);
             ipc::emit_all(
                 app,
                 ipc::EV_ERROR,
@@ -195,6 +209,7 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
         }
         permissions::PermissionState::Unknown => {
             eprintln!("[hotkey] voice unavailable: microphone permission could not be verified");
+            voice_cues::play(voice_cues::VoiceCue::Error);
             ipc::emit_all(
                 app,
                 ipc::EV_ERROR,

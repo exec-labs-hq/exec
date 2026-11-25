@@ -9,6 +9,7 @@ import {
   onBrowserState,
 } from '../../../../platform/tauri/browser.js';
 import { useNativePageBounds } from '../../../../components/native-page/useNativePageBounds.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { initialBrowserSurfaceState, type BrowserSurfaceState } from '../model/types.js';
 import { useNativeBrowserPage } from './useNativeBrowserPage.js';
 import { setUsableBounds } from './usableRect.js';
@@ -137,16 +138,28 @@ export function useBrowserSurface(
     const trimmed = url.trim();
     if (!trimmed || unavailable) return;
     setState((current) => ({ ...current, loading: true }));
-    if (opened) void browserNavigate(label, trimmed);
-    else setOpenUrl(trimmed);
+    if (opened) {
+      void browserNavigate(label, trimmed).catch(() => {
+        setState((current) => ({ ...current, loading: false }));
+        showErrorToast("Couldn't open that address. Check the URL and try again.", 'browser:navigate');
+      });
+    } else {
+      setOpenUrl(trimmed);
+    }
   }, [label, opened, unavailable]);
 
   const back = useCallback((): void => {
-    if (opened) void browserBack(label);
+    if (!opened) return;
+    void browserBack(label).catch(() => {
+      showErrorToast("Couldn't go back. Try again.", 'browser:back');
+    });
   }, [label, opened]);
 
   const forward = useCallback((): void => {
-    if (opened) void browserForward(label);
+    if (!opened) return;
+    void browserForward(label).catch(() => {
+      showErrorToast("Couldn't go forward. Try again.", 'browser:forward');
+    });
   }, [label, opened]);
 
   const reload = useCallback((): void => {
@@ -157,6 +170,7 @@ export function useBrowserSurface(
     void browserReload(label).catch((error: unknown) => {
       resetMissingNativePage();
       console.error('[browser] native reload cleanup will finish through bounded recovery:', error);
+      showErrorToast("Couldn't reload the page. Try again.", 'browser:reload');
     });
   }, [label, opened, recreateNativePage, resetMissingNativePage]);
 

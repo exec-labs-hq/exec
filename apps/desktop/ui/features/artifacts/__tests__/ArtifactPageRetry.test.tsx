@@ -2,7 +2,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ArtifactView } from '../components/ArtifactView.js';
 import { listeners, mocks } from './support/view-mocks.js';
-import { button, flush, mount, page, setupView, snapshot, tab, teardownView } from './support/view-harness.js';
+import { button, flush, mount, setupView, snapshot, tab, teardownView } from './support/view-harness.js';
 import type { ArtifactOpenSnapshot } from '../../../platform/tauri/artifacts.js';
 
 vi.mock('../../../platform/tauri/artifacts.js', async () => (await import('./support/view-mocks.js')).artifactsModule);
@@ -25,13 +25,13 @@ test('Refresh retries a failed native page open using the refreshed snapshot tok
   mocks.open.mockResolvedValueOnce(snapshot({ pageToken: 'expired' })).mockResolvedValue(snapshot({ pageToken: 'fresh' }));
   mocks.pageOpen.mockRejectedValueOnce(new Error('token expired')).mockResolvedValue('artifact-retry');
   await mount(<ArtifactView tab={tab()} />);
-  expect(page().textContent).toContain('Could not show this artifact. Try Refresh.');
+  expect(document.body.textContent).toContain('Could not show this artifact. Try Refresh.');
 
   await act(async () => button('Refresh').click());
   await flush();
   expect(mocks.pageOpen).toHaveBeenCalledTimes(2);
   expect(mocks.pageOpen).toHaveBeenLastCalledWith('fresh', expect.anything());
-  expect(page().textContent).not.toContain('Could not show this artifact. Try Refresh.');
+  expect(document.body.textContent).not.toContain('Could not show this artifact. Try Refresh.');
   await mount(<div />);
   expect(mocks.pageRelease).toHaveBeenCalledWith('artifact-retry');
 });
@@ -70,11 +70,11 @@ test('successful native recovery clears the obsolete version-load failure', asyn
   await mount(<ArtifactView tab={tab()} />);
   await act(async () => button('Refresh').click());
   await flush();
-  expect(page().textContent).toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).toContain('Could not show this version. Try Refresh.');
   await act(async () => pending.reject(missingPage));
   await flush();
   expect(mocks.pageOpen).toHaveBeenCalledTimes(2);
-  expect(page().textContent).not.toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).not.toContain('Could not show this version. Try Refresh.');
 });
 
 test('native recovery preserves unrelated action errors', async () => {
@@ -88,7 +88,7 @@ test('native recovery preserves unrelated action errors', async () => {
   await act(async () => pending.reject(missingPage));
   await flush();
   expect(mocks.pageOpen).toHaveBeenCalledTimes(2);
-  expect(page().textContent).toContain('Could not download report.csv.');
+  expect(document.body.textContent).toContain('Could not download report.csv.');
 });
 
 test('a failed snapshot Refresh never reloads or reopens the previous authorized view', async () => {
@@ -99,7 +99,7 @@ test('a failed snapshot Refresh never reloads or reopens the previous authorized
   await flush();
   expect(mocks.pageReload).not.toHaveBeenCalled();
   expect(mocks.pageOpen).toHaveBeenCalledTimes(1);
-  expect(page().textContent).toContain('Could not refresh. Showing the last loaded version.');
+  expect(document.body.textContent).toContain('Could not refresh. Showing the last loaded version.');
 });
 
 test.each(['version', 'unmount'] as const)('a snapshot Refresh superseded by %s cannot reload the page', async change => {
@@ -157,7 +157,7 @@ test('an unsuccessful native recovery reports the failure and waits for the next
   await flush();
 
   expect(mocks.pageOpen).toHaveBeenCalledTimes(2);
-  expect(page().textContent).toContain('Could not show this artifact. Try Refresh.');
+  expect(document.body.textContent).toContain('Could not show this artifact. Try Refresh.');
   await flush();
   expect(mocks.pageOpen).toHaveBeenCalledTimes(2);
 });
@@ -170,7 +170,7 @@ test('Refresh recovers a failed version load even when its snapshot token is unc
   mocks.pageLoad.mockRejectedValueOnce(new Error('navigation failed'));
   await mount(<ArtifactView tab={current} />);
   await mount(<ArtifactView tab={{ ...current, versionId: 'v1' }} />);
-  expect(page().textContent).toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).toContain('Could not show this version. Try Refresh.');
 
   await act(async () => button('Refresh').click());
   await flush();
@@ -178,7 +178,7 @@ test('Refresh recovers a failed version load even when its snapshot token is unc
   expect(mocks.pageOpen).toHaveBeenLastCalledWith('historical', expect.anything());
   expect(mocks.pageRelease).toHaveBeenCalledExactlyOnceWith('old-page');
   expect(mocks.pageReload).not.toHaveBeenCalled();
-  expect(page().textContent).not.toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).not.toContain('Could not show this version. Try Refresh.');
 });
 
 test('loading a newer view successfully clears only the obsolete version-load error', async () => {
@@ -189,11 +189,11 @@ test('loading a newer view successfully clears only the obsolete version-load er
   mocks.pageLoad.mockRejectedValueOnce(new Error('navigation failed'));
   await mount(<ArtifactView tab={current} />);
   await mount(<ArtifactView tab={{ ...current, versionId: 'v1' }} />);
-  expect(page().textContent).toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).toContain('Could not show this version. Try Refresh.');
 
   await mount(<ArtifactView tab={current} />);
   expect(mocks.pageLoad).toHaveBeenLastCalledWith('artifact-page-0', 'latest');
-  expect(page().textContent).not.toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).not.toContain('Could not show this version. Try Refresh.');
 });
 
 test('returning to the last shown version supersedes a pending version load and ignores its late failure', async () => {
@@ -214,5 +214,5 @@ test('returning to the last shown version supersedes a pending version load and 
   await flush();
   expect(mocks.pageReload).toHaveBeenCalledExactlyOnceWith('artifact-page-0');
   expect(mocks.pageOpen).toHaveBeenCalledTimes(1);
-  expect(page().textContent).not.toContain('Could not show this version. Try Refresh.');
+  expect(document.body.textContent).not.toContain('Could not show this version. Try Refresh.');
 });

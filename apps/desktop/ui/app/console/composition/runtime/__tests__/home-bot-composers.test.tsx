@@ -171,7 +171,8 @@ test('only the mounted destination applies the draft, preserving both attachment
   expect(app.bot().querySelector('textarea')?.value).toBe(text);
   expect(app.bot().textContent).toContain('notes.md');
   expect(app.bot().textContent).toContain(pasteName);
-  const retry = [...app.bot().querySelectorAll('button')].find(button => button.textContent === 'Try again')!;
+  const retry = [...document.body.querySelectorAll<HTMLButtonElement>('[data-exec-toast] button, [data-exec-standalone-toast] button')]
+    .find(button => button.textContent === 'Try again')!;
   await app.click(retry);
   expect(app.submit).toHaveBeenCalledTimes(2);
   for (const attempt of app.submit.mock.calls) {

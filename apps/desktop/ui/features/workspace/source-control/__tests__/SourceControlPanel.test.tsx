@@ -80,7 +80,7 @@ test('blocks staging unsaved buffers and excludes them from stage all', async ()
   await click('Stage all');
   expect(api.run).toHaveBeenCalledWith('/repo', expect.objectContaining({ kind: 'stage', paths: ['new.ts'] }));
   await click('Pull');
-  expect(host.textContent).toContain('Save open files first');
+  expect(document.body.textContent).toContain('Save open files first');
   expect(api.run).toHaveBeenCalledTimes(1);
 });
 
@@ -97,7 +97,7 @@ test('preserves commit draft after failure and across sidebar views', async () =
   expect(host.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]')?.value).toBe(
     'Keep my careful message',
   );
-  expect(host.textContent).toContain("Couldn't complete that action");
+  expect(document.body.textContent).toContain("Couldn't complete that action");
 });
 
 test('ignores a late repository response after the workspace root changes', async () => {
@@ -146,7 +146,7 @@ test('fences an unknown Git outcome until an explicit refresh successfully recon
   await act(async () => root.render(<SourceControlPanel {...props} />));
   await click('Fetch');
   expect(button('Repository actions').hasAttribute('disabled')).toBe(true);
-  expect(host.textContent).toContain('could not be confirmed');
+  expect(document.body.textContent).toContain('could not be confirmed');
   await act(async () => window.dispatchEvent(new Event('focus')));
   expect(button('Repository actions').hasAttribute('disabled')).toBe(true);
   await click('Refresh');

@@ -59,6 +59,7 @@ function HookHarness({ refresh, target = worker }: { refresh: () => Promise<void
       <button type="button" onClick={() => { void stop.requestStop(target); }}>Request stop</button>
       <button type="button" onClick={() => { void stop.confirmStop(); }}>Confirm stop</button>
       <output>{stop.dialog?.preview.treeVersion ?? 'no preview'}</output>
+      <span data-error>{stop.dialog?.error ?? ''}</span>
     </>
   );
 }
@@ -125,5 +126,22 @@ describe('useStopConfirmation', () => {
     expect(host.querySelector('output')?.textContent).toBe('tree-running');
     await click(1);
     expect(mocks.stopScope).toHaveBeenLastCalledWith('w_q1', 'tree-running');
+  });
+
+  it('never leaks raw error.message on stop failure', async () => {
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    mocks.stopScope.mockRejectedValueOnce({ code: 'internal_error', message: 'IPC transport rejected SIGTERM', retryable: true });
+    await act(async () => {
+      root.render(<HookHarness refresh={refresh} />);
+    });
+    await act(async () => {
+      (host.querySelectorAll('button')[0] as HTMLButtonElement).click();
+    });
+    await act(async () => {
+      (host.querySelectorAll('button')[1] as HTMLButtonElement).click();
+    });
+    const renderedError = host.querySelector('[data-error]')?.textContent ?? '';
+    expect(renderedError).toBe('The work could not be stopped. Review the current work and try again if it is still active.');
+    expect(renderedError).not.toContain('IPC');
   });
 });

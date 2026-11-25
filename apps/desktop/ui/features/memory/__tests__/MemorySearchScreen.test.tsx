@@ -84,9 +84,10 @@ describe('MemorySearchScreen', () => {
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
 
-    expect(host.textContent).toContain('Could not load memories');
+    expect(document.body.textContent).toContain('Could not load memories');
+    expect(host.textContent).toContain('Memories unavailable');
     expect(host.textContent).not.toContain('No memories in Vox yet');
-    const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Retry');
+    const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Try again');
     expect(retry).toBeDefined();
     mocks.listMemories.mockResolvedValueOnce({ memories: [], counts: { active: 0, archived: 0, all: 0 } });
     await act(async () => retry?.click());

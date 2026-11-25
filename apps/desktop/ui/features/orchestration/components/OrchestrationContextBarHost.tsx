@@ -1,6 +1,7 @@
 /** Connects the durable orchestration snapshot to the context-bar presentation. */
 import { useCallback, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import { orchestrationAcknowledgeRun, orchestrationResumeWakes } from '../api/runs.js';
 import { workerChatSessionId, type WorkerView } from '../model/contracts.js';
@@ -134,13 +135,23 @@ export function OrchestrationContextBarHost({
         stopRequestState={isCheckingStop ? 'checking' : hasStopPreviewError ? 'error' : 'idle'}
         {...(context.shape !== 'leaf'
           ? {
-            onContinue: () => { void orchestrationResumeWakes(run.runId, run.threadId).then(() => refresh()); },
+            onContinue: () => {
+              void orchestrationResumeWakes(run.runId, run.threadId)
+                .then(() => refresh())
+                .catch(() => {
+                  showErrorToast("Couldn't resume agent run. Try again.", 'orch:resume-wakes');
+                });
+            },
           }
           : {})}
         onDismiss={() => {
           dismissContextBar(dismissKey);
           if (context.shape !== 'leaf') {
-            void orchestrationAcknowledgeRun(run.runId, run.threadId).then(() => refresh());
+            void orchestrationAcknowledgeRun(run.runId, run.threadId)
+              .then(() => refresh())
+              .catch(() => {
+                showErrorToast("Couldn't dismiss agent run notice. Try again.", 'orch:acknowledge');
+              });
           }
         }}
       />

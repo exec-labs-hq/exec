@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { PopoverMenu, PopoverMenuRow, MenuDivider } from "../../../../components/menu/PopoverMenu.js";
+import { showErrorToast } from "../../../../components/toast.js";
 import { BringToFront, ClipboardPaste, CopyPlus, FileDown, Frame, Group, ImageDown, ImagePlus, LockOpen, Scan, Scissors, SendToBack, SquareDashedMousePointer, Trash2, Ungroup } from "lucide-react";
 import { exportFig, exportPng } from "../../api/files.js";
 import { drawingLink } from "@exec-studio/core/sketch";
@@ -59,17 +61,25 @@ export function CanvasContextMenu(props: Props) {
       setError("That change could not be made. Try again.");
     }
   };
-  const swallow = (work: Promise<void>) => void work.catch(() => undefined);
+  const reportAfterDismiss = (work: Promise<void>, message: string, id: string) => {
+    void work.catch(() => {
+      showErrorToast(message, id);
+    });
+  };
   /** Cut deletes exactly what was copied, and only when the copy succeeded. */
-  const cut = () => swallow(props.onCopySelection().then(() => {
-    const now = [...editor.state.selectedIds];
-    if (props.getCanEdit() && now.length === ids.length && now.every((id, index) => id === ids[index])) editor.deleteSelected();
-  }));
-  /** Input settles first; a refused start (another dialog is open) or a failure reaches the chrome status, never this closed menu. */
+  const cut = () => {
+    void props.onCopySelection().then(() => {
+      const now = [...editor.state.selectedIds];
+      if (props.getCanEdit() && now.length === ids.length && now.every((id, index) => id === ids[index])) editor.deleteSelected();
+    }).catch(() => undefined);
+  };
+  /** Input settles first; a refused start (another dialog is open) or a failure reaches the chrome status or toast, never this closed menu. */
   const exportSelection = (start: (projectId: string) => Promise<unknown>) => {
     const projectId = scope?.projectId;
     if (!scope || !projectId) return;
-    void props.onSettle().then(() => start(projectId)).catch(() => undefined);
+    void props.onSettle().then(() => start(projectId)).catch(() => {
+      showErrorToast("Couldn't export selection. Try again.", "canvas:export");
+    });
   };
   const exportPngAction = () => exportSelection((projectId) =>
     scope!.start("export_png", () => exportPng({ project_id: projectId, node_id: one!, scale: 2 })));
@@ -79,8 +89,13 @@ export function CanvasContextMenu(props: Props) {
   const hidden = selectionFlagIsSet(editor, "visible");
   /** Copies derived text; a layer with nothing to export copies nothing and says so. */
   const copyText = (text: string | null) => {
-    if (!text) return setError("Nothing was copied. Try again.");
-    void navigator.clipboard.writeText(text).catch(() => setError("Nothing was copied. Try again."));
+    if (!text || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+      showErrorToast("Nothing was copied. Try again.", "canvas:copy-text");
+      return;
+    }
+    void navigator.clipboard.writeText(text).catch(() => {
+      showErrorToast("Couldn't copy to clipboard. Try again.", "canvas:copy-text");
+    });
   };
   const copyPng = () => {
     const owner = event.nativeEvent.view;
@@ -89,7 +104,10 @@ export function CanvasContextMenu(props: Props) {
     const current = () => active.current.current && active.current.event === event && (props.isCurrent?.() ?? true);
     void copyCanvasPng(owner, editor, ids, props.onSettle, current).then(
       () => { if (current()) dismiss(); },
-      () => { if (current()) setError("Nothing was copied. Try a smaller selection."); },
+      () => {
+        if (current()) setError("Nothing was copied. Try a smaller selection.");
+        else showErrorToast("Nothing was copied. Try a smaller selection.", "canvas:copy-png");
+      },
     ).finally(() => { copying.current = false; });
   };
   const row = (label: string, icon: typeof CopyGlyph, run: () => void, shortcut?: string, enabled = true, editing = true) => (
@@ -113,8 +131,8 @@ export function CanvasContextMenu(props: Props) {
       <div data-canvas-theme-scope>
         {ids.length === 0 ? (
           <>
-            {row("Paste here", ClipboardPaste, () => swallow(props.onPasteAt(event.documentPoint)), "⌘V")}
-            {props.onImportAt && row("Import image here", ImagePlus, () => swallow(props.onImportAt!(event.documentPoint)), "I")}
+            {row("Paste here", ClipboardPaste, () => { void props.onPasteAt(event.documentPoint).catch(() => undefined); }, "⌘V")}
+            {props.onImportAt && row("Import image here", ImagePlus, () => { void props.onImportAt!(event.documentPoint).catch(() => undefined); }, "I")}
             {row("Select all", SquareDashedMousePointer, () => editor.selectAll(), "⌘A", true, false)}
             {row("Zoom to fit", Scan, () => editor.zoomToFit(), "⇧1", true, false)}
             {focus && <MenuDivider />}
@@ -122,10 +140,10 @@ export function CanvasContextMenu(props: Props) {
           </>
         ) : (
           <>
-            {link && row("Open link in browser", ExternalLink, () => swallow(openExternalUrl(link.href)), undefined, true, false)}
-            {row("Copy", CopyGlyph, () => swallow(props.onCopySelection()), "⌘C", true, false)}
+            {link && row("Open link in browser", ExternalLink, () => reportAfterDismiss(openExternalUrl(link.href), "Couldn't open link in your browser. Try again.", "canvas:open-link"), undefined, true, false)}
+            {row("Copy", CopyGlyph, () => { void props.onCopySelection().catch(() => undefined); }, "⌘C", true, false)}
             {row("Cut", Scissors, cut, "⌘X")}
-            {row("Paste", ClipboardPaste, () => swallow(props.onPasteAt()), "⌘V")}
+            {row("Paste", ClipboardPaste, () => { void props.onPasteAt().catch(() => undefined); }, "⌘V")}
             <MenuDivider />
             {row("Duplicate", CopyPlus, () => editor.duplicateSelected(), "⌘D")}
             {row("Delete", Trash2, () => editor.deleteSelected(), "⌫")}
@@ -151,7 +169,7 @@ export function CanvasContextMenu(props: Props) {
             {row("Export as Figma file", FileDown, exportFigAction, undefined, Boolean(scope) && ids.length <= MAX_CODE_NODES, false)}
           </>
         )}
-        {error && <p role="alert" className="px-2 py-1 type-caption text-destructive">{error}</p>}
+        {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
       </div>
     </PopoverMenu>
   );

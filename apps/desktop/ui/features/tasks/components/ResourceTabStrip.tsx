@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { TaskResourceCreateMenu } from './TaskResourceCreateMenu.js';
 import { IconAction } from '../../../components/IconAction.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { usePendingCanvasTitles } from '../../studio/public.js';
 import { WorkspaceTabItem, WorkspaceTabListFrame, WorkspaceTabStripFrame, WorkspaceTabStripIcon, loadIconManifest, type IconManifest } from '../../workspace/tabs/public.js';
 import { PopoverMenu, PopoverMenuRow } from '../../../components/menu/PopoverMenu.js';
@@ -45,7 +46,7 @@ export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect
   const [manifest, setManifest] = useState<IconManifest | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void loadIconManifest().then((loaded) => { if (!cancelled) setManifest(loaded); });
+    void loadIconManifest().then((loaded) => { if (!cancelled) setManifest(loaded); }).catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
   useEffect(() => { if (activeKey) containers.current.get(activeKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [activeKey]);
@@ -117,5 +118,9 @@ export function ResourceTabStrip({ entries: resources, activeKey, mode, onSelect
 function browserDetachFor(entry: PanelEntry): (() => void) | undefined {
   const tab = entry.tab;
   if (!tab || entry.status !== 'ready' || tab.kind !== 'browser' || tab.detached) return undefined;
-  return () => { void browserDetach(tab.webviewLabel, tab.url).catch(() => {}); };
+  return () => {
+    void browserDetach(tab.webviewLabel, tab.url).catch(() => {
+      showErrorToast("Couldn't move tab to a separate window. Try again.", 'task:detach');
+    });
+  };
 }

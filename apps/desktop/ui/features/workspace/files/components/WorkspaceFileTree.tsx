@@ -7,6 +7,7 @@ import type {
 } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import type { WorkspaceFileTreeNode } from '../model/file-tree.js';
@@ -72,7 +73,10 @@ export function WorkspaceFileTree({
         loading ? (
           <LoadingIndicator label="Loading files" className="px-2 py-2 text-[13px] text-muted-foreground" />
         ) : error ? (
-          <p className="px-2 py-2 text-[13px] text-danger" role="alert">{error}</p>
+          <>
+            <ErrorNotice title={error} />
+            <p className="px-2 py-2 text-[13px] text-muted-foreground">Files unavailable.</p>
+          </>
         ) : tree.length === 0 ? (
           <p className="px-2 py-2 text-[13px] text-muted-foreground">
             {rootPath ? 'This worktree is empty.' : 'Files appear here once a repository is connected.'}

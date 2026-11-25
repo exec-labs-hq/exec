@@ -120,7 +120,7 @@ test("formatImportToast formats 100 MB, 64 MP, unsupported format, and strips un
   expect(formatImportToast(null, 1)?.description).toBe(IMPORT_FAILED);
 });
 
-test("CanvasImportToast auto-dismisses after 8s, pauses while hovered, and stays visible when chrome is hidden", async () => {
+test("CanvasImportToast auto-dismisses, pauses while hovered, and projects into Toast even when chrome is hidden", async () => {
   vi.useFakeTimers();
   chrome = createChromeFixture();
   const onDismiss = vi.fn();
@@ -146,7 +146,8 @@ test("CanvasImportToast auto-dismisses after 8s, pauses while hovered, and stays
   };
   await renderLive(chrome, <Provider><CanvasChrome {...props} /></Provider>);
 
-  const alert = chrome.container.querySelector<HTMLElement>('[role="alert"]')!;
+  expect(chrome.container.querySelector('[role="alert"]')).toBeNull();
+  const alert = document.body.querySelector<HTMLElement>('[role="alert"]')!;
   expect(alert).not.toBeNull();
   expect(alert.textContent).toContain("Max 100 MB");
   expect(alert.textContent).toContain('"hero-shot.heic" is 128 MB');
@@ -263,7 +264,8 @@ test("CanvasFileStatus renders structured 100 MB toast when Replace image fails 
     </ExportScope>
   ));
   await act(async () => chrome!.container.querySelector<HTMLButtonElement>("button")!.click());
-  const alert = chrome.container.querySelector('[role="alert"]')!;
+  expect(chrome.container.querySelector('[role="alert"]')).toBeNull();
+  const alert = document.body.querySelector('[role="alert"]')!;
   expect(alert.textContent).toContain("Can't replace image");
   expect(alert.textContent).toContain("Max 100 MB");
   expect(alert.textContent).toContain('"replacement.png" is 135 MB');

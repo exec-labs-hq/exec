@@ -533,7 +533,7 @@ fn reader_main(
                                 shared.publish_auth(session.token.clone(), session.expires_at);
                             });
                         }
-                        Ok(None) => {}
+                        Ok(None) => auth_admission::clear_auth(&shared.writer),
                         Err(error) => {
                             eprintln!("[voice-input] auth token request failed: {error}");
                         }
@@ -618,38 +618,33 @@ fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &
             },
         );
     }
-    if reader.last_error != message.error {
-        if let Some(error) = &message.error {
-            emit_all(
-                &shared.app,
-                EV_ERROR,
-                ErrorEvent {
-                    kind: "voice".into(),
-                    message: error.clone(),
-                    fix_deeplink: None,
-                    transient: true,
-                },
-            );
-        }
-        reader.last_error.clone_from(&message.error);
+    let fresh_error = reader.last_error != message.error && message.error.is_some();
+    if let (true, Some(error)) = (fresh_error, &message.error) {
+        let payload = ErrorEvent {
+            kind: "voice".into(),
+            message: error.clone(),
+            fix_deeplink: None,
+            transient: true,
+        };
+        emit_all(&shared.app, EV_ERROR, payload);
     }
+    reader.last_error.clone_from(&message.error);
     let (state, mode) = session_for(message.state, message.hands_free);
     if matches!(state, SessionState::Idle | SessionState::Error) {
         call_end::clear_screen_surfaces(&shared.app);
     } else if call_end::cancels_ink_on_snapshot(state, mode) {
         crate::screen::ink::cancel(&shared.app);
     }
-    let was_hands_free = shared.state_tx.borrow().mode == Some(Mode::HandsFree);
-    talk_cues::hands_free_changed(was_hands_free, mode == Some(Mode::HandsFree));
-    shared.broadcast(
-        state,
-        mode,
-        if state == SessionState::Idle {
-            None
-        } else {
-            message.conversation_id
-        },
-    );
+    let (was_state, was_hf) = {
+        let cur = shared.state_tx.borrow();
+        (cur.state, cur.mode == Some(Mode::HandsFree))
+    };
+    let is_hf = mode == Some(Mode::HandsFree);
+    talk_cues::snapshot_cues(was_state, state, was_hf, is_hf, fresh_error);
+    let conv_id = (state != SessionState::Idle)
+        .then_some(message.conversation_id)
+        .flatten();
+    shared.broadcast(state, mode, conv_id);
 }
 
 fn emit_voice_runtime_failure(app: &AppHandle) {

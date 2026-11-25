@@ -32,10 +32,11 @@ test('external opener failures have scoped visible recovery',async()=>{
   vi.mocked(openExternalUrl).mockRejectedValue(new Error('unavailable'));
   await act(async()=>root.render(<ProviderLink url="https://github.com/owner/repo">Repository</ProviderLink>));
   await act(async()=>host.querySelector('a')!.click());
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link");
 });
 
-test('comment link errors get a full row without shrinking the timestamp', async () => {
+test('comment link errors project to toast without shrinking the timestamp or altering comment row layout', async () => {
   vi.mocked(openExternalUrl).mockRejectedValue(new Error('unavailable'));
   await act(async () => root.render(<DiscussionComment comment={{
     id: 'comment-1', databaseId: null, author: 'Harper Chen', body: 'Can you verify the fallback?',
@@ -44,9 +45,7 @@ test('comment link errors get a full row without shrinking the timestamp', async
   }} />));
   const link = host.querySelector('a')!;
   await act(async () => link.click());
-  const alert = host.querySelector('[role="alert"]')!;
   expect(link.classList.contains('shrink-0')).toBe(true);
-  expect(alert.parentElement).toBe(link.parentElement);
-  expect(alert.classList.contains('basis-full')).toBe(true);
-  expect(alert.textContent).toContain("Couldn't open this link.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this link.");
 });

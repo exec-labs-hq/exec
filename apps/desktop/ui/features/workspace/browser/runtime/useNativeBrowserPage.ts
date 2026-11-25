@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import { browserCreate, browserRelease, browserSetVisible } from '../../../../platform/tauri/browser.js';
 import { rectOf, type NativePageRect } from '../../../../components/native-page/useNativePageBounds.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { claimNativePage, isNativePageUnowned, ownsNativePage, relinquishNativePage } from './nativePageOwner.js';
 import {
   isTaskCreationRetired,
@@ -81,6 +82,7 @@ export function useNativeBrowserPage({
         if (!ownsNativePage(label, claim)) return;
         console.error('[browser] browserCreate failed:', err);
         onMissing();
+        showErrorToast("Couldn't open browser page. Try again.", 'browser:create');
       });
     };
     const hole = holeRef.current;

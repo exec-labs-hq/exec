@@ -17,7 +17,7 @@ interface ToolPayloadCodeBlockProps {
 
 /** One card for parameters and results, independent of how their full content is stored. */
 export function ToolPayloadCodeBlock({
-  presented, onCopy, copyState, copyError, empty, message, unavailable,
+  presented, onCopy, copyState, copyError: _copyError, empty, message, unavailable,
 }: ToolPayloadCodeBlockProps): React.JSX.Element {
   return (
     <section data-tool-payload-code="true"
@@ -25,10 +25,10 @@ export function ToolPayloadCodeBlock({
       aria-label={`${presented.title} content`}>
       <header className="flex h-7 min-w-0 items-center justify-end border-b border-border px-2">
         <button type="button" aria-label={`Copy ${presented.title.toLowerCase()}`}
-          title={unavailable ?? copyError ?? (empty ? 'No content to copy' : `Copy complete ${presented.title.toLowerCase()}`)}
+          title={unavailable ?? (empty ? 'No content to copy' : `Copy complete ${presented.title.toLowerCase()}`)}
           disabled={empty || unavailable !== null || copyState === 'copying'} aria-busy={copyState === 'copying'} onClick={onCopy}
-          className={`min-w-0 truncate rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:cursor-default disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${copyError !== null ? 'text-destructive' : copyState === 'copied' ? 'text-success' : 'text-muted-foreground'}`}>
-          <span role={copyError !== null ? 'alert' : undefined} aria-live="polite">{copyError !== null ? 'Could not copy this content, try copying again' : copyState === 'copying' ? 'Copying...' : copyState === 'copied' ? 'Copied' : 'Copy'}</span>
+          className={`min-w-0 truncate rounded-sm px-1.5 py-0.5 type-hint normal-case tracking-normal transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground disabled:cursor-default disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${copyState === 'copied' ? 'text-success' : 'text-muted-foreground'}`}>
+          <span aria-live="polite">{copyState === 'copying' ? 'Copying...' : copyState === 'copied' ? 'Copied' : 'Copy'}</span>
         </button>
       </header>
       <div className="overflow-hidden bg-sidebar px-2 py-1.5 type-mono">

@@ -72,7 +72,17 @@ export class GeminiRealtimeHost implements RealtimeHost {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.clearIdleTurnTimer();
+        this.setState('error');
+        socket.close();
+        reject(new Error('The voice service took too long to start.'));
+      }, 10_000);
+      timer.unref?.();
       socket.onOpen(() => {
+        clearTimeout(timer);
         if (this.closeRequested) { socket.close(); settled = true; resolve(); return; }
         this.setState('live');
         this.send(buildGeminiHostStartFrame(model, voice, this.options.instructions, tools));
@@ -80,11 +90,13 @@ export class GeminiRealtimeHost implements RealtimeHost {
         resolve();
       });
       socket.onError((err) => {
+        clearTimeout(timer);
         this.clearIdleTurnTimer();
         this.setState('error');
         if (!settled) { settled = true; reject(err); }
       });
       socket.onClose(() => {
+        clearTimeout(timer);
         this.clearIdleTurnTimer();
         this.flushTranscripts();
         this.flushUsage();

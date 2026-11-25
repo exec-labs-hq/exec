@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import { openMainWorktree } from './studio-helpers.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
+import { toasts } from '../fixtures/toasts.js';
 
 test.setTimeout(60_000);
 
@@ -83,7 +84,7 @@ test.describe('Library artifacts and canvases use workspace viewers', () => {
     tauriHost.failNext('artifact_project_read_file', { code: 'io_failed', message: 'Cannot read artifact source.' });
     await page.getByRole('button', { name: 'Source files', exact: true }).click();
     await page.getByRole('menuitem', { name: 'index.html', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'This file could not be read.' })).toBeVisible();
+    await expect(toasts(page).getByRole('alert').filter({ hasText: 'This file could not be read.' })).toBeVisible();
     await expect(page.getByLabel('Source of index.html')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to preview', exact: true }).click();
     await page.getByRole('button', { name: 'Source files', exact: true }).click();
@@ -124,7 +125,7 @@ test.describe('Library artifacts and canvases use workspace viewers', () => {
       thread_id: 'wt-main', slug: artifact.slug,
     });
     await row.click();
-    await expect(page.getByRole('alert').filter({ hasText: 'This item could not be opened.' })).toBeVisible();
+    await expect(toasts(page).getByRole('alert').filter({ hasText: 'This item could not be opened.' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
     expect(tauriHost.getInvocations('artifact_project_open')).toHaveLength(0);
     expect(tauriHost.getInvocations('start_create_worktree')).toHaveLength(0);

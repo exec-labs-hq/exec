@@ -4,6 +4,7 @@ import { useLoopConfigurationOptions } from '../runtime/useLoopConfigurationOpti
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { budgetMaximum, draftProblem, type LoopConfigurationProps, type LoopDraft } from '../model/loop-configuration.js';
 import { LoopBackButton, LoopsHeader, NARROW_COLUMN } from './LoopSurfaceLayout.js';
 import { LoopConfigurationDefinition } from './LoopConfigurationDefinition.js';
@@ -58,7 +59,12 @@ export function LoopConfigurationForm({
         <LoopConfigurationPolicy section="budget" draft={draft} onUpdate={update} />
         <LoopConfigurationPlan draft={draft} options={options} onUpdate={update} />
         <LoopConfigurationPolicy section="worktree" draft={draft} onUpdate={update} />
-        {(showProblem && problem) || error ? <p className="text-[11.5px] text-destructive" role="alert">{error ?? problem}</p> : null}
+        {(error ?? (showProblem ? problem : null)) ? (
+          <ErrorNotice
+            title={(error ?? problem)!}
+            onDismiss={showProblem && !error ? () => setShowProblem(false) : undefined}
+          />
+        ) : null}
         <div className="flex items-center justify-end gap-2 pt-1">
           <Button label="Cancel" variant="secondary" size="sm" onClick={onCancel} />
           <Button label={submitLabel} variant="primary" size="sm" isDisabled={busy} onClick={() => { if (problem) { setShowProblem(true); return; } onSubmit(); }} />

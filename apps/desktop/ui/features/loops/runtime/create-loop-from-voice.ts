@@ -43,12 +43,10 @@ export async function createLoopFromVoice(
       startedNow,
       ...(startNote ? { note: startNote } : {}),
     };
-  } catch (error) {
+  } catch {
     return {
       ok: false,
-      error: error instanceof Error && error.message
-        ? error.message
-        : "Couldn't create the Loop right now. Try again.",
+      error: "Couldn't create the Loop right now. Try again.",
     };
   }
 }

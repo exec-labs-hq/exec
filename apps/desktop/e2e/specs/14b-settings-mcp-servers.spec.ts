@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import type { UserMcpServersSnapshot } from '../../ui/platform/tauri/user-mcp-servers.js';
 import { openRecoverySettings } from './recovery-helpers.js';
+import { toasts } from '../fixtures/toasts.js';
 
 // Exercises the production renderer and IPC adapter against the contract-validating host.
 // Credential storage and launching a native agent belong to the native integration tests.
@@ -110,7 +111,7 @@ test.describe('MCP connections: Tools for Exec', () => {
       url: 'https://other.example/mcp',
     });
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('These servers changed in another window. Refresh before saving again.', { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('These servers changed in another window. Refresh before saving again.', { exact: true })).toBeVisible();
     await expect(settings.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('my-draft');
     await expect(settings.getByRole('textbox', { name: 'Server address', exact: true })).toHaveValue('https://draft.example/mcp');
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[1]?.args).toEqual({
@@ -194,13 +195,15 @@ test.describe('MCP connections: Tools for Exec', () => {
     await settings.getByRole('textbox', { name: 'Command', exact: true }).fill('test-mcp-server');
     tauriHost.failNext('user_mcp_server_upsert', { code: 'invalid_mcp_settings', message: 'private-save-diagnostic', retryable: false });
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('Check the server name, address, arguments and credential format.', { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Check the server name, address, arguments and credential format.', { exact: true })).toBeVisible();
     await expect(settings).not.toContainText('private-save-diagnostic');
     await expect(settings.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('copilot-tools');
     await expect(settings.getByRole('textbox', { name: 'Command', exact: true })).toHaveValue('test-mcp-server');
     expect(await tauriHost.invoke('console', 'user_mcp_server_list')).toEqual({ revision: 0, servers: [] });
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
     await expect(settings.getByText('Enabled · Copilot · Managed agent', { exact: true })).toBeVisible();
+    // The first failure's toast leaves once the retry succeeds; wait so the next one is the only match.
+    await expect(toasts(page).getByRole('alert')).toHaveCount(0);
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[1]?.args).toEqual({
       expected_revision: 0, name: 'copilot-tools', harness_id: 'copilot', enabled: true,
       type: 'stdio', command: 'test-mcp-server', args: [],
@@ -212,7 +215,7 @@ test.describe('MCP connections: Tools for Exec', () => {
     await connection.selectOption('http');
     await settings.getByRole('textbox', { name: 'Server address', exact: true }).fill('https://terminal.example/mcp?token=query-test-value');
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('Check the server name, address, arguments and credential format.', { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Check the server name, address, arguments and credential format.', { exact: true })).toBeVisible();
     await expect(settings.getByRole('textbox', { name: 'Server address', exact: true })).toHaveValue('https://terminal.example/mcp?token=query-test-value');
     expect(await tauriHost.invoke('console', 'user_mcp_server_list')).toEqual(before);
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[2]?.args).toEqual({
@@ -231,7 +234,7 @@ test.describe('MCP connections: Tools for Exec', () => {
     tauriHost.failNext('user_mcp_server_list', { code: 'mcp_settings_unavailable', message: 'private-storage-diagnostic', retryable: true });
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page, 'MCP connections');
-    await expect(settings.getByText('Your saved tool settings could not be opened securely. Unlock your device and try again.', { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Your saved tool settings could not be opened securely. Unlock your device and try again.', { exact: true })).toBeVisible();
     await expect(settings.getByRole('button', { name: 'Add server', exact: true })).toBeDisabled();
     await expect(settings).not.toContainText('private-storage-diagnostic');
     expect(tauriHost.getInvocations('user_mcp_server_upsert')).toHaveLength(0);
@@ -248,7 +251,7 @@ test.describe('MCP connections: Tools for Exec', () => {
     tauriHost.failNext('user_mcp_server_list', { code: 'mcp_settings_corrupt', message: 'private-storage-diagnostic', retryable: false });
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page, 'MCP connections');
-    await expect(settings.getByText('Your saved tool settings are damaged and cannot be read. Reset them to continue.', { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText('Your saved tool settings are damaged and cannot be read. Reset them to continue.', { exact: true })).toBeVisible();
     await expect(settings).not.toContainText('private-storage-diagnostic');
     await expect(settings.getByRole('button', { name: 'Add server', exact: true })).toBeDisabled();
     await settings.getByRole('button', { name: 'Reset saved tools', exact: true }).click();

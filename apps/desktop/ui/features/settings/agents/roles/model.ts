@@ -165,10 +165,6 @@ export function sortRoles(a: Role, b: Role): number {
   return a.name.localeCompare(b.name);
 }
 
-export function roleErrorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = String((error as { message: unknown }).message);
-    if (message) return message;
-  }
+export function roleErrorMessage(_error: unknown, fallback: string): string {
   return fallback;
 }

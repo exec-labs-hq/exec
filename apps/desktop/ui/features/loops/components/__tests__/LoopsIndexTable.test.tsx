@@ -91,7 +91,7 @@ test('LoopsPage surfaces a retryable error banner instead of empty onboarding wh
       </LoopsProvider>,
     ),
   );
-  expect(host.textContent).toContain("Couldn't load Loops.");
+  expect(document.body.textContent).toContain("Couldn't load Loops.");
   expect(host.textContent).not.toContain('Start from a template');
   const retry = [...host.querySelectorAll('button')].find((btn) => btn.textContent === 'Try again');
   expect(retry).toBeDefined();

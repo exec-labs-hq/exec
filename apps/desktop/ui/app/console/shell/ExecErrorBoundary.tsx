@@ -5,6 +5,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { logPaneFault } from './pane-fault-log.js';
 import { RecoveryGlyph } from '../../../components/icons/index.js';
 import { bumpLazyRetryEpoch } from '../../../components/LazySurface.js';
+import { showErrorToast } from '../../../components/toast.js';
 
 interface Props {
   children: ReactNode;
@@ -21,7 +22,10 @@ export class ExecErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): Partial<State> { return { error }; }
 
-  componentDidCatch(error: Error): void { logPaneFault(this.props.scope, error); }
+  componentDidCatch(error: Error): void {
+    logPaneFault(this.props.scope, error);
+    showErrorToast('This panel ran into a problem. Try again.', `pane-fault:${this.props.scope}`);
+  }
 
   componentDidMount(): void {
     if (this.state.error) this.fallbackRef.current?.focus();
@@ -47,7 +51,7 @@ export class ExecErrorBoundary extends Component<Props, State> {
     if (!this.state.error) return createElement(Fragment, { key: this.state.nonce }, this.props.children);
     return createElement(
       'div',
-      { ref: this.fallbackRef, tabIndex: -1, role: 'alert', className: 'flex h-full min-h-0 items-center justify-center p-4 text-center outline-none' },
+      { ref: this.fallbackRef, tabIndex: -1, role: 'region', 'aria-label': 'Panel recovery', className: 'flex h-full min-h-0 items-center justify-center p-4 text-center outline-none' },
       createElement(
         'div',
         { className: 'flex max-w-xs flex-col items-center rounded-card border border-border bg-card px-4 py-3 shadow-panel' },

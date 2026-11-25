@@ -1,6 +1,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { HarnessContentBlock } from '../../../../../entities/harness/model/content.js';
 import { ToolCallRow } from '../ToolCallRow.js';
 import { ToolDisclosureScope } from '../ToolDisclosureScope.js';
@@ -128,5 +129,22 @@ test('renders Copy all response even when there are no tool details', async () =
     expect(host.querySelector('button[aria-label="Copy all response"]')).toBeTruthy();
     expect(host.querySelector('button[aria-label="Expand all tool calls"]')).toBeNull();
   });
+});
+
+test('does not fake Copied checkmark and shows error toast when copy fails', async () => {
+  const onCopy = vi.fn().mockRejectedValueOnce(new Error('denied'));
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.uniqueID));
+  await mounted(async (host, show) => {
+    await show(
+      <ToolDisclosureScope hasToolDetails={false} onCopyAllResponse={onCopy}>
+        <p>Assistant text message only</p>
+      </ToolDisclosureScope>,
+    );
+    await click(host.querySelector('button[aria-label="Copy all response"]'));
+    expect(host.querySelector('button[aria-label="Copied"]')).toBeNull();
+    expect(toasts).toEqual(['clipboard:copy']);
+  });
+  off();
 });
 

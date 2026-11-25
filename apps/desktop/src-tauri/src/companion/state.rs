@@ -51,6 +51,9 @@ pub struct CompanionState {
     /// Ending the call failed while it is still live.
     #[serde(default, skip_serializing_if = "is_false")]
     pub end_failed: bool,
+    /// Plain text explaining a failed call or voice summon when `session_state == "error"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_error: Option<String>,
     /// The current conversation's engine is changing; its last identity remains visible.
     #[serde(default, skip_serializing_if = "is_false")]
     pub configuration_pending: bool,
@@ -145,8 +148,23 @@ impl CompanionState {
 
     /// Refuse anything the pill could not honestly show.
     pub fn validate(&self) -> Result<(), String> {
-        if !SESSION_STATES.contains(&self.session_state.as_str()) {
+        let is_error_state = self.session_state == "error";
+        if !is_error_state && !SESSION_STATES.contains(&self.session_state.as_str()) {
             return Err("That call state is not valid.".into());
+        }
+        if is_error_state && self.call_error.is_none() {
+            return Err("An error call state must include an explanation.".into());
+        }
+        if !is_error_state && self.call_error.is_some() {
+            return Err("Only an error call state may include a call error.".into());
+        }
+        if let Some(error) = &self.call_error {
+            if error.trim().is_empty()
+                || error.chars().count() > MAX_CONFIGURATION_ERROR_CHARS
+                || error.chars().any(char::is_control)
+            {
+                return Err("That voice error message is not valid.".into());
+            }
         }
         let destination = self.destination.trim();
         if destination.is_empty()
@@ -186,6 +204,8 @@ impl CompanionState {
 #[serde(rename_all = "snake_case")]
 pub enum CompanionAction {
     StartVoice,
+    RetryVoice,
+    DismissError,
     Mute,
     Unmute,
     End,

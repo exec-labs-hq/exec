@@ -131,10 +131,11 @@ describe('ProjectSwitcher', () => {
       onChange={vi.fn()}
     />));
 
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Projects unavailable');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Projects unavailable');
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')?.click());
     expect(host.textContent).toContain('Projects unavailable');
-    await act(async () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Retry')?.click());
+    await act(async () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Try again')?.click());
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

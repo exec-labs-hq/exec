@@ -70,3 +70,16 @@ test('the shell asking the window to close returns the canvas, and an account ch
   expect(m.closeTab).toHaveBeenCalledTimes(1);
   expect(m.ret).toHaveBeenCalledTimes(2);
 });
+
+test('surfaces a single toast with retry when returning to workspace fails', async () => {
+  m.ret.mockRejectedValueOnce(new Error('window closed'));
+  await act(async () => back().click());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  const toasts = document.body.querySelectorAll('[data-exec-toast]');
+  expect(toasts).toHaveLength(1);
+  expect(toasts[0]?.textContent).toContain("Canvas couldn't return to the workspace. Try again.");
+  const retry = [...document.body.querySelectorAll<HTMLButtonElement>('[data-exec-toast] button')]
+    .find((btn) => btn.textContent === 'Try again')!;
+  await act(async () => retry.click());
+  expect(m.ret).toHaveBeenCalledTimes(2);
+});

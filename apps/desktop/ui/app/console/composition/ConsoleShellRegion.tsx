@@ -4,6 +4,7 @@ import { ConsoleSidebarRegion } from '../shell/ConsoleSidebarRegion.js';
 import { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import type { ComponentProps } from 'react';
 import { QuitConfirmation } from '../shell/QuitConfirmation.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { ProjectFlowOverlays, RepositoryWorktreePicker } from '../../../features/projects/public.js';
 import { settingsTabForRoute } from '../../../features/settings/public.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -49,7 +50,11 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
         onOpenUsage={() => shell.navigate('settings:usage')}
         settingsActive={routeState.isSettingsRoute}
         onToggleSettings={() => (routeState.isSettingsRoute ? shell.closeSettings() : shell.navigate('settings'))}
-        onToggleVoice={root.voiceInputEnabled ? () => void root.voice.actions.toggle() : undefined}
+        onToggleVoice={root.voiceInputEnabled ? () => {
+          void root.voice.actions.toggle().catch(() => {
+            showErrorToast("Couldn't start voice. Check permissions or network and try again.", 'voice:toggle');
+          });
+        } : undefined}
         voiceLive={root.voice.status.live}
         onMouseDown={onTitleBarMouseDown}
         onDoubleClick={onTitleBarDoubleClick}

@@ -66,7 +66,7 @@ Try opening it again.
 
 [Try again]
 ```
-- Displayed inline in the chat content area.
+- Projected into the window's `ToastViewport` via `<ErrorNotice>` or `showErrorToast` (never inline in the chat content area); keep a calm neutral placeholder in the pane when an initial load has no data.
 - Scoped to the failed action - clicking "Try again" retries only that action.
 - Does not restart Exec or dismiss to home.
 
@@ -78,7 +78,7 @@ Restart Exec to continue.
 
 [Restart Exec]  [Quit Exec]
 ```
-- Opaque full-window overlay (`z-[100]`, `bg-background`), above Settings and action notices.
+- Calm neutral backdrop (`z-[100]`, `bg-background`) paired with a persistent, non-dismissible Toast (`<ErrorNotice persistent ... />`) in the top-layer `ToastViewport`.
 - Shown only after bounded internal recovery has been exhausted.
 - No "Dismiss" button - the session is unrecoverable without a restart.
 
@@ -124,11 +124,14 @@ Bad: "Running git clone with --recurse-submodules", "Executing scaffold pipeline
 The phase field (shown below the progress bar) shows the internal phase name with underscores replaced by spaces.
 This is acceptable because it is small, secondary, and technical context that developers expect.
 
-## Error Banners
+## Toast-Only Error Surface Contract
 
-Use `ErrorNotice` from `ui/components/ErrorNotice.tsx`. It wraps the Astryx
-`Banner` in an opaque token-based surface and owns action progress, caught action
-failures, and an accessible close control. Do not build custom error divs.
+All user-facing errors across Exec Console, Auth, and standalone windows are surfaced exclusively through Exec Toast (`ui/components/ExecToastCard.tsx`, `ui/components/toast.tsx`, and `ui/components/ErrorNotice.tsx`). Never build inline error banners, inline `<p role="alert">` error text, or custom floating alert divs inside layouts, modals, drawers, or panels. Agents implementing or modifying any error path must follow [`.agents/skills/error-toast/SKILL.md`](../../.agents/skills/error-toast/SKILL.md).
+
+- **Unified Visual Anatomy (`ExecToastCard.tsx` + `ui/styles/index.css`)**: Calm `--floating-panel` card (`border-strong`, `rounded-card`, `shadow-floating`) with a soft `20px` leading status badge, `13px` title, optional `12px` muted description, compact top-right `X` dismiss button, compact single-row height when actionless, and seamless bottom-right action buttons (`mt-3`, no divider line and no secondary footer band) when actions are present.
+- **Imperative errors** (event handlers, shortcuts, async mutations): call `showErrorToast(message, uniqueIDOrOptions)` from `ui/components/toast.tsx`.
+- **Controlled recovery errors** (stateful `error` owners with retry or dismissal): render `<ErrorNotice>` from `ui/components/ErrorNotice.tsx` (or `<SettingsError>`), which renders `null` inline and projects the message, optional `Try again` / `Restart Exec` / `Quit Exec` bottom action, and controlled `onDismiss` into the window's `ToastViewport`.
+- **Voice failures**: play the distinct `VoiceCue::Error` audio cue (`voice-error.wav`) immediately; in Exec Console surface the recovery Toast (`VoiceErrorGate` / `showErrorToast`), and when Exec is in the background keep the floating Companion Voice Pill actionable (`Try again` / `Permissions` + `Dismiss`).
 
 ```tsx
 <ErrorNotice

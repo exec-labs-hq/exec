@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
 
 interface ProgressModalProps {
@@ -85,7 +86,7 @@ export function ProgressModal({
             <button type="button" disabled={cancelling} onClick={onCancel} className="rounded-sm bg-destructive/10 px-3 py-1.5 text-[12px] font-medium text-destructive transition-colors duration-(--duration-fast) hover:bg-destructive/15 disabled:opacity-40">{cancelling ? 'Stopping…' : 'Stop and close'}</button>
           </div>
         </div>}
-        {operation.terminalError && <div className="border-t border-border px-5 py-4"><p role="alert" className="text-[12px] text-foreground">{errorMessage(operation.terminalError)}</p></div>}
+        {Boolean(operation.terminalError) && <ErrorNotice title={errorMessage(operation.terminalError)} />}
       </div>
     </div>
   );

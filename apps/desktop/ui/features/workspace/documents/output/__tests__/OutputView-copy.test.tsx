@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { HarnessArtifactRange } from '../../../../../entities/harness/model/artifacts.js';
 import type { OutputWorkspaceTab } from '../../../../../entities/workspace-tab/model/types.js';
 import { readHarnessArtifactRange } from '../../../../../platform/tauri/harness/artifacts.js';
@@ -84,13 +85,17 @@ test('multipart Copy includes interleaved inline parts and later artifacts not l
   ]);
 });
 
-test('failed complete-content Copy displays an error and never writes the loaded prefix', async () => {
+test('failed complete-content Copy dispatches an error toast and never writes the loaded prefix', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
   const text = 'x'.repeat(65536) + 'remaining content';
   read.mockImplementation(async (id, offset, length) => range(text, id, offset, length));
   await show();
   read.mockClear();
   read.mockResolvedValueOnce(range(text)).mockRejectedValueOnce(new Error('Cannot read remaining output'));
   await copy();
+  off();
   expect(writeText).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/copy|read|output/i);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toasts.some((msg) => /copy|read|output/i.test(msg))).toBe(true);
 });

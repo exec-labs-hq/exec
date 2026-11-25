@@ -131,13 +131,14 @@ test('a draft can be duplicated but has no project folder to show or copy; a sav
   expect(mocks.reveal).toHaveBeenCalledWith(expect.objectContaining({ slug: 'sprint-metrics', draft: undefined }));
 });
 
-test('a failed duplicate is reported on the page', async () => {
+test('a failed duplicate is reported as a toast', async () => {
   mocks.open.mockResolvedValue(snapshot());
   await mount(<ArtifactView tab={tab()} onDuplicate={vi.fn().mockRejectedValue(new Error('no'))} />);
   await act(async () => button('Artifact actions').click());
   await act(async () => menuItem('Duplicate artifact').click());
   await flush();
-  expect(page().querySelector('[role="alert"]')?.textContent).toContain('Could not duplicate this artifact.');
+  expect(page().querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Could not duplicate this artifact.');
 });
 
 

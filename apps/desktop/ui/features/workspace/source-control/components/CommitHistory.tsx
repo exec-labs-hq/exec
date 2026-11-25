@@ -115,14 +115,12 @@ export function CommitHistory({
         />
       </div>
 
-      {state.error && (
-        <div className="mb-2">
-          <ErrorNotice title="Couldn't load commits" description={state.error} />
-        </div>
-      )}
+      {state.error && <ErrorNotice title="Couldn't load commits" description={state.error} />}
 
-      {!state.loading && !commits.length && !state.error && (
-        <p className="px-1 py-1 text-xs text-muted-foreground">No commits yet.</p>
+      {!state.loading && !commits.length && (
+        <p className="px-1 py-1 text-xs text-muted-foreground">
+          {state.error ? 'Unavailable' : 'No commits yet.'}
+        </p>
       )}
 
       {commits.length > 0 && (
@@ -226,9 +224,10 @@ export function CommitHistory({
             />
           </div>
           {patchError ? (
-            <div className="p-2">
+            <>
               <ErrorNotice title="Couldn't load this commit" description="Choose the commit again to try again." />
-            </div>
+              <p className="px-2 py-2 text-xs text-muted-foreground">Unavailable</p>
+            </>
           ) : patch === null ? (
             <p role="status" className="px-2 py-2 text-xs text-muted-foreground">
               Loading patch...

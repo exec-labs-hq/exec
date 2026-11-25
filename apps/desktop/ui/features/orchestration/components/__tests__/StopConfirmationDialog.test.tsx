@@ -131,4 +131,26 @@ describe('StopConfirmationDialog', () => {
     expect(host.textContent).toContain('Stop worker?');
     expect(host.textContent).toContain('Its parent orchestrator will be notified.');
   });
+
+  it('projects stop failure into a toast with zero inline alert markup', async () => {
+    await act(async () => {
+      root.render(
+        <StopConfirmationDialog
+          preview={workerPreview}
+          targetTitle="Research worker"
+          checking={false}
+          pending={false}
+          error="Could not stop this worker. Try again."
+          canConfirm
+          needsPreviewRefresh={false}
+          onCancel={vi.fn()}
+          onConfirm={vi.fn()}
+        />,
+      );
+    });
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('Could not stop this worker. Try again.');
+    expect(host.querySelector('button[type="submit"]')?.textContent).toBe('Try again');
+  });
 });

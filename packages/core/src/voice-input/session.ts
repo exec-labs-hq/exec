@@ -59,6 +59,7 @@ export class VoiceInputSession implements DialedDictation {
   private transcriptSequence = 0;
   private recovery: Promise<void> | null = null;
   private recoveryFailures = 0;
+  private lastRecoveryAt = 0;
   private readonly maxRecoveryFailures = 3;
   private unavailableReported = false;
   private authGeneration: number | undefined;
@@ -158,17 +159,27 @@ export class VoiceInputSession implements DialedDictation {
   }
 
   private async recoverOnce(reason: RolloverReason): Promise<void> {
+    const now = (this.deps.now ?? Date.now)();
+    // If the previous rollover immediately dropped again (<2s), count it as a consecutive failure
+    // so an upstream error after WebSocket upgrade cannot spin in a 0ms reconnect storm.
+    if (this.lastRecoveryAt > 0 && now - this.lastRecoveryAt < 2_000) {
+      this.recoveryFailures += 1;
+    } else {
+      this.recoveryFailures = 0;
+    }
     while (!this.stopped && this.recoveryFailures < this.maxRecoveryFailures) {
+      if (this.recoveryFailures > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 250 * 2 ** (this.recoveryFailures - 1)));
+      }
+      if (this.stopped) return;
       try {
         await this.manager.rollover(reason);
         if (this.stopped) return;
         this.runtime.setHost(this.manager.host);
-        this.recoveryFailures = 0;
+        this.lastRecoveryAt = (this.deps.now ?? Date.now)();
         return;
       } catch {
         this.recoveryFailures += 1;
-        if (this.recoveryFailures >= this.maxRecoveryFailures) break;
-        await new Promise<void>((resolve) => setTimeout(resolve, 250 * 2 ** (this.recoveryFailures - 1)));
       }
     }
     if (!this.stopped && !this.unavailableReported) {

@@ -41,25 +41,27 @@ async function run(action: "import_fig" | "export_fig", result: typeof failed | 
 
 test("a failed import reports fixed copy, never the raw failure", async () => {
   await run("import_fig", { ...failed });
-  const alert = fixture.container.querySelector('[role="alert"]')!;
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  const alert = document.body.querySelector('[role="alert"]')!;
   expect(alert.textContent).toContain("This Figma file could not be added. Try again.");
-  expect(fixture.container.textContent).not.toContain("raw host text");
+  expect(document.body.textContent).not.toContain("raw host text");
 });
 
 test("a failed export reports its own copy", async () => {
   await run("export_fig", { ...failed });
-  expect(fixture.container.querySelector('[role="alert"]')!.textContent).toContain("This Figma file could not be exported. Try again.");
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')!.textContent).toContain("This Figma file could not be exported. Try again.");
 });
 
 test("a completed file action shows nothing", async () => {
   await run("export_fig", { ...done });
-  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });
 
 test("Dismiss hides a failure until the next action", async () => {
   await run("import_fig", { ...failed });
-  await act(async () => fixture.container.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click());
-  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => document.body.querySelector<HTMLButtonElement>('button[aria-label^="Dismiss"]')!.click());
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
   await act(async () => fixture.container.querySelector<HTMLButtonElement>("button")!.click());
-  expect(fixture.container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
 });

@@ -1,6 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { WarningGlyph } from '../../../components/icons/index.js';
 import { MarkdownPreview } from '../../workspace/public.js';
 import type { ReviewReport } from '../../reviews/public.js';
@@ -64,10 +65,15 @@ export function PlanDrawerPane({
           <p role="status" className="m-0 py-6 text-center text-[12px] text-muted-foreground">Loading</p>
         )}
         {activeFile !== null && file.status === 'error' && (
-          <div role="alert" className="flex items-center gap-3 py-2 text-[12px] text-foreground">
-            <span>Couldn&apos;t open this file.</span>
-            <Button label="Try again" variant="secondary" size="sm" onClick={() => void file.reload()} />
-          </div>
+          <>
+            <ErrorNotice
+              title="Couldn't open this file."
+              action={{ label: 'Try again', onClick: () => file.reload() }}
+            />
+            <div className="flex justify-center py-6">
+              <Button label="Try again" variant="secondary" size="sm" onClick={() => void file.reload()} />
+            </div>
+          </>
         )}
         {activeFile !== null && file.status === 'ready' && (
           <div>

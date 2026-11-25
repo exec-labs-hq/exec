@@ -5,20 +5,38 @@
  * How it fits: each React root wraps its window here → Astryx sets the shared
  * data attributes/context → index.css maps canonical Exec tokens into Astryx.
  */
+import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Theme, type ThemeMode } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { ExecToastBridge, ExecToastModeContext } from './toast.js';
 
 export interface AppThemeProps {
   children: React.ReactNode;
   mode?: ThemeMode;
+  /** Disable top-layer toast viewport on tiny non-console surfaces such as the companion pill. */
+  withLayers?: boolean;
 }
 
+const TOAST_CONFIG = { position: 'bottomEnd' as const, maxVisible: 4 };
+
 /** Apply the shared Astryx runtime contract without declaring design values. */
-export function AppTheme({ children, mode = 'dark' }: AppThemeProps): React.JSX.Element {
+export function AppTheme({ children, mode = 'dark', withLayers = true }: AppThemeProps): React.JSX.Element {
   return (
     <Theme theme={neutralTheme} mode={mode}>
-      {children}
+      <ExecToastModeContext.Provider value={withLayers ? 'layered' : 'disabled'}>
+        {withLayers ? (
+          <LayerProvider toast={TOAST_CONFIG}>
+            <ExecToastBridge enabled />
+            {children}
+          </LayerProvider>
+        ) : (
+          <>
+            <ExecToastBridge enabled={false} />
+            {children}
+          </>
+        )}
+      </ExecToastModeContext.Provider>
     </Theme>
   );
 }
@@ -53,9 +71,11 @@ function readStoredMode(fallback: AppearanceMode): AppearanceMode {
 export function ThemeProvider({
   children,
   defaultMode = 'dark',
+  withLayers = true,
 }: {
   children: React.ReactNode;
   defaultMode?: AppearanceMode;
+  withLayers?: boolean;
 }): React.JSX.Element {
   const [mode, setModeState] = useState<AppearanceMode>(() => readStoredMode(defaultMode));
 
@@ -85,7 +105,7 @@ export function ThemeProvider({
 
   return (
     <ThemeModeContext.Provider value={value}>
-      <AppTheme mode={mode}>{children}</AppTheme>
+      <AppTheme mode={mode} withLayers={withLayers}>{children}</AppTheme>
     </ThemeModeContext.Provider>
   );
 }

@@ -135,10 +135,11 @@ test('a complete image previews at its 256 KiB bound and can be opened locally',
   expect(mocks.openHarnessArtifactLocal).toHaveBeenCalledWith('artifact_1');
 });
 
-test('failed range reads retain the accessible error copy', async () => {
+test('failed range reads surface toast and render zero inline alert', async () => {
   mocks.readHarnessArtifactRange.mockRejectedValueOnce(new Error('unavailable'));
   await render();
 
   await click('Inspect');
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Could not load this saved output.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain('Could not load this saved output.');
 });

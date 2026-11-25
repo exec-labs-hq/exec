@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showErrorToast } from '../../../../components/toast.js';
 import type { OutputContentPart } from '../../../../entities/workspace-tab/model/output-content.js';
 import { OutputCopyError, readOutputContent } from '../api/read-output-content.js';
 
@@ -60,7 +61,9 @@ export function useOutputCopy(sources: readonly OutputContentPart[]) {
       controller.abort();
       if (active.current !== controller) return;
       setState('idle');
-      setError(cause instanceof OutputCopyError ? cause.message : 'Could not copy this content. Try Copy again.');
+      const message = cause instanceof OutputCopyError ? cause.message : "Couldn't copy to clipboard. Try again.";
+      setError(message);
+      showErrorToast(message, 'clipboard:copy');
     } finally {
       // Consume a pending source rejection if clipboard permission failed before data was ready.
       void content?.catch(() => {});

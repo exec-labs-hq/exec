@@ -239,7 +239,8 @@ test('select all supports mixed selection and bulk deletion retains failures for
       'one work tree',
     );
     expect(host.textContent).toContain('two work tree');
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       'Could not delete one item',
     );
     expect(

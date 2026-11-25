@@ -20,6 +20,7 @@ import { ToolCalls } from './ToolCalls.js';
 import { TranscriptInterruption } from './TranscriptInterruption.js';
 import type { EndReason, LiveVoiceInputDeps, UpdateKind } from './voiceInputTypes.js';
 import { spokenText } from './spoken.js';
+import { classifyVoiceFailure, VOICE_DROPPED_MESSAGE } from './voiceErrorCopy.js';
 
 export type { EndReason, LiveVoiceInputDeps, UpdateKind } from './voiceInputTypes.js';
 const CONNECT_ATTEMPTS = 2;
@@ -30,8 +31,7 @@ export class LiveVoiceInput {
   private sessionId = '';
   private connecting: Promise<boolean> | null = null;
   private dialing: LiveSession | null = null;
-  private dialGeneration = 0;
-  private dialFailed = false;
+  private dialGeneration = 0; private dialFailed = false; private connectedAt = 0; private rapidDrops = 0;
   private micOpen = false;
   private pushToTalk = false;
   private stopped = false;
@@ -52,8 +52,7 @@ export class LiveVoiceInput {
   private readonly unsubscribers: Array<() => void> = [];
   private readonly interruptions = new TranscriptInterruption(() => {
     this.pttStage.reset();
-    if (this.micOpen && !this.pushToTalk) this.playback.takeFloor();
-    else this.playback.interrupt();
+    if (this.micOpen && !this.pushToTalk) this.playback.takeFloor(); else this.playback.interrupt();
     this.activity.turnEnded();
   });
   constructor(private readonly deps: LiveVoiceInputDeps) {
@@ -111,7 +110,7 @@ export class LiveVoiceInput {
     this.interruptions.reset(); if (!locking) this.echoGate.reset();
     this.micOpen = true;
     this.pushToTalk = pushToTalk;
-    this.dialFailed = false;
+    this.dialFailed = false; this.rapidDrops = 0;
     this.idle.clear();
     // Unmuted first: opening the turn can report speech, and the API ignores speech while muted.
     this.session?.unmute();
@@ -146,11 +145,7 @@ export class LiveVoiceInput {
 
   narrate(id: string, text: string): void { this.touch(); this.narrator.say(id, text); }
   toolResult(callId: string, output: unknown): void { this.touch(); this.desktop.answer(callId, output); }
-  screenImage(base64Jpeg: string): void {
-    this.touch();
-    if (this.session?.state === 'live') this.session.sendImage(base64Jpeg);
-    else if ((this.micOpen || this.connecting !== null) && !this.dialFailed && !this.stopped) this.preBuffer.setImage(base64Jpeg);
-  }
+  screenImage(base64Jpeg: string): void { this.touch(); if (this.session?.state === 'live') this.session.sendImage(base64Jpeg); else if ((this.micOpen || this.connecting !== null) && !this.dialFailed && !this.stopped) this.preBuffer.setImage(base64Jpeg); }
   stopSpeaking(): void { this.pttStage.reset(); const requested = this.narrator.cancel(); this.playback.hush(requested); }
   bargeIn(): void { this.pttStage.reset(); this.interruptions.force(); }
   private flushPttStage(): void {
@@ -175,6 +170,7 @@ export class LiveVoiceInput {
 
   private async dial(): Promise<boolean> {
     const generation = this.dialGeneration;
+    let lastError: unknown = null;
     for (let attempt = 1; attempt <= CONNECT_ATTEMPTS && !this.stopped && generation === this.dialGeneration; attempt += 1) {
       const session = createLiveSession(this.deps);
       const taskVoice = new TaskVoice(session, this.playback, () => this.activity.talking, (reason) => this.deps.onDiagnostic?.(`a spoken update was not delivered (${reason})`));
@@ -207,7 +203,8 @@ export class LiveVoiceInput {
           onTool: (event) => { if (!this.stopped && generation === this.dialGeneration) { this.touch(); tools.handle(event); } },
           onState: (state) => this.onState(session, state),
         }).finally(() => { if (this.dialing === session) this.dialing = null; });
-      } catch {
+      } catch (err) {
+        lastError = err;
         tools.cancelAll(); call.cancelAll(); await session.close().catch(() => undefined);
         if (this.stopped || generation !== this.dialGeneration) return false;
         if (attempt < CONNECT_ATTEMPTS) await sleep(this.deps.retryDelayMs ?? 400);
@@ -217,7 +214,7 @@ export class LiveVoiceInput {
         tools.cancelAll(); call.cancelAll(); await session.close().catch(() => undefined); return false;
       }
       this.session = session; this.call = call; this.taskVoice = taskVoice; this.tools = tools;
-      this.sessionId = this.deps.newId();
+      this.sessionId = this.deps.newId(); this.connectedAt = Date.now();
       this.deps.onSessionStarted({ id: this.sessionId, startedAt: Date.now() });
       if (this.activity.talking) session.userSpeech(true);
       for (const pcm of this.preBuffer.drain()) { if (!this.uplink.send(session, pcm)) return false; }
@@ -232,7 +229,7 @@ export class LiveVoiceInput {
     }
     this.preBuffer.clear();
     if (!this.stopped && generation === this.dialGeneration) {
-      this.dialFailed = true; this.activity.reset(); this.deps.onUnavailable();
+      this.dialFailed = true; this.activity.reset(); this.deps.onUnavailable(classifyVoiceFailure(lastError));
     }
     return false;
   }
@@ -245,7 +242,12 @@ export class LiveVoiceInput {
 
   private onState(session: LiveSession, state: LiveState): void {
     if (state !== 'error' || this.session !== session) return;
-    void this.hangUp('connection_lost').then(() => { if (this.micOpen && !this.stopped) void this.connect(); });
+    this.rapidDrops = Date.now() - this.connectedAt < 2_000 ? this.rapidDrops + 1 : 1;
+    const reopen = this.micOpen && !this.stopped && this.rapidDrops < 2;
+    void this.hangUp('connection_lost').then(() => {
+      if (this.stopped) return;
+      if (reopen) void this.connect(); else { this.dialFailed = true; this.deps.onUnavailable(VOICE_DROPPED_MESSAGE); }
+    });
   }
 
   private async hangUp(reason: EndReason): Promise<void> {
@@ -290,7 +292,7 @@ export class LiveVoiceInput {
 
   private inputFailed(): void {
     void this.hangUp('connection_lost');
-    this.dialFailed = true; this.preBuffer.clear(); this.deps.onUnavailable();
+    this.dialFailed = true; this.preBuffer.clear(); this.deps.onUnavailable(VOICE_DROPPED_MESSAGE);
   }
 
   private touch(): void { this.idle.touch(this.session !== null && !this.stopped); }

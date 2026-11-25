@@ -11,7 +11,13 @@ vi.mock('../../source-control/public.js', () => ({
     return <div data-testid="source-control">Native source control</div>;
   },
 }));
-vi.mock('../../../reviews/public.js', () => ({ WorkspaceReviewSection: () => <div>Existing AI review</div> }));
+let reviewSectionProps: { onOpenPath?: (relativePath: string) => Promise<boolean> } | undefined;
+vi.mock('../../../reviews/public.js', () => ({
+  WorkspaceReviewSection: (props: { onOpenPath?: (relativePath: string) => Promise<boolean> }) => {
+    reviewSectionProps = props;
+    return <div>Existing AI review</div>;
+  },
+}));
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -45,7 +51,7 @@ test('a missing local PR file has scoped recovery instead of silent failure', as
     unsavedChanges={[]} onOpenChange={vi.fn()} onOpenUnsavedChange={vi.fn()}
     onOpenWorkspacePath={async () => false} onRequestReview={vi.fn()} />));
   await act(async () => panel.onOpenPath?.('remote-only.ts'));
-  expect(host.textContent).toContain('This file is not available in the current worktree.');
+  expect(document.body.textContent).toContain('This file is not available in the current worktree.');
 });
 
 test('no active project leaves a useful empty state', async () => {
@@ -54,4 +60,16 @@ test('no active project leaves a useful empty state', async () => {
     onOpenWorkspacePath={async () => false} onRequestReview={vi.fn()} />));
   expect(host.querySelector('[data-testid="source-control"]')).toBeNull();
   expect(host.textContent).toContain('Open a project to use source control.');
+});
+
+test('review section path navigation routes through openPath recovery handler', async () => {
+  await act(async () => root.render(<WorkspaceRightPanelChanges rootPath="/repo" repository={null} thread={null} changesVersion={0}
+    unsavedChanges={[]} onOpenChange={vi.fn()} onOpenUnsavedChange={vi.fn()}
+    onOpenWorkspacePath={async () => { throw new Error('fs failure'); }} onRequestReview={vi.fn()} />));
+  let opened = true;
+  await act(async () => {
+    opened = await (reviewSectionProps?.onOpenPath?.('src/missing.ts') ?? Promise.resolve(true));
+  });
+  expect(opened).toBe(false);
+  expect(document.body.textContent).toContain("Couldn't open this file. Try opening it from All files.");
 });

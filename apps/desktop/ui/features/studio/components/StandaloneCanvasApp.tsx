@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { StandaloneWindowFrame } from '../../../components/standalone-window/StandaloneWindowFrame.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { studioPopoutReportTabChange, studioPopoutReturn } from '../../../platform/tauri/studio/popout.js';
 import type { CanvasTabChange } from '../model/contracts.js';
 import { applyTabChange, type CanvasPopoutPayload } from '../runtime/popout-payload.js';
@@ -25,8 +27,8 @@ export function StandaloneCanvasApp({ payload }: { payload: CanvasPopoutPayload 
   const onTabChange = useCallback((change: CanvasTabChange): void => {
     const { tabId: _tabId, ...fields } = change;
     setTab((current) => applyTabChange(current, fields));
-    void studioPopoutReportTabChange(change).catch((error: unknown) => {
-      console.error('[canvas] could not report a change to the workspace:', error);
+    void studioPopoutReportTabChange(change).catch(() => {
+      showErrorToast("Couldn't sync canvas tab changes. Try again.", 'canvas:tab-sync');
     });
   }, []);
   return (
@@ -44,15 +46,17 @@ export function StandaloneCanvasApp({ payload }: { payload: CanvasPopoutPayload 
 function CanvasWindow({ tab }: { tab: CanvasPopoutPayload['tab'] }): React.JSX.Element {
   const owner = useStudioWorkspace();
   const returning = useRef(false);
+  const [returnError, setReturnError] = useState<string | null>(null);
   const returnToWorkspace = useCallback(async (): Promise<void> => {
     if (returning.current) return;
     returning.current = true;
+    setReturnError(null);
     try {
       // A canvas that will not close stays here, with its recovery notice, rather than being lost.
       if (!(await owner.closeTab(tab.id))) return;
       await studioPopoutReturn();
-    } catch (error) {
-      console.error('[canvas] failed to return to the workspace:', error);
+    } catch {
+      setReturnError("Canvas couldn't return to the workspace. Try again.");
     } finally {
       returning.current = false;
     }
@@ -60,14 +64,25 @@ function CanvasWindow({ tab }: { tab: CanvasPopoutPayload['tab'] }): React.JSX.E
   usePopoutReturnRequests(returnToWorkspace);
   return (
     <StandaloneWindowFrame title={tab.title} onReturn={() => void returnToWorkspace()}>
-      <CanvasView
-        tab={tab}
-        bottomInset={0}
-        isVisible
-        onActivate={noop}
-        onClose={() => void returnToWorkspace()}
-        isFocused={hasFocus}
-      />
+      <div className="flex h-full min-h-0 flex-col">
+        {returnError && (
+          <ErrorNotice
+            title={returnError}
+            action={{ label: 'Try again', onClick: returnToWorkspace }}
+            onDismiss={() => setReturnError(null)}
+          />
+        )}
+        <div className="min-h-0 flex-1">
+          <CanvasView
+            tab={tab}
+            bottomInset={0}
+            isVisible
+            onActivate={noop}
+            onClose={() => void returnToWorkspace()}
+            isFocused={hasFocus}
+          />
+        </div>
+      </div>
     </StandaloneWindowFrame>
   );
 }

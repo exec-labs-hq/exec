@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { FolderGlyph } from '../../../components/icons/index.js';
 import {
   fileIconName,
@@ -60,8 +61,8 @@ export function WorkspaceRightPanelFiles({
         onReplaceQueryChange={search.setReplaceQuery} onIncludeGlobsChange={search.setIncludeGlobs}
         onExcludeGlobsChange={search.setExcludeGlobs}
       />}
-      {tabIsFiles && actions.fileActionError && !actions.nameDialog && !actions.trashTarget && (
-        <p className="mx-2 rounded-sm border border-destructive/30 px-3 py-2 text-[12px] text-foreground" role="alert">{actions.fileActionError}</p>
+      {actions.fileActionError && !actions.nameDialog && !actions.trashTarget && (
+        <ErrorNotice title={actions.fileActionError} />
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {tabIsFiles && search.query.trim() ? (

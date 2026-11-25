@@ -1,6 +1,7 @@
 import { ChevronDown, Frame, Hand, ImagePlus, MessageSquare, MousePointer2, Pencil, Type } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Tool } from "@exec-studio/core/editor/types";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { IMPORT_FAILED } from "../../model/import-notice.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
@@ -119,9 +120,7 @@ export function CanvasToolbar(
         locked={props.toolLocked} toggleLock={props.onToggleToolLock}
         style={props.getDrawingStyle?.(active)} onStyle={props.onDrawingStyleChange} />}
       {(error ?? props.importError) && (
-        <span role="alert" className="shrink-0 rounded-card bg-canvas-panel p-2 type-caption text-destructive">
-          {error ?? props.importError}
-        </span>
+        <ErrorNotice title={(error ?? props.importError)!} onDismiss={error ? () => setError(null) : undefined} />
       )}
     </div>
   );

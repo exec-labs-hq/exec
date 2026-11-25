@@ -2,6 +2,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import {
   EditGlyph,
   FolderGlyph,
@@ -103,7 +104,7 @@ export function LoopDetailPage({
           />
         )}
         {startStatus && <p role="status" className="text-[12px] text-muted-foreground">{startStatus}</p>}
-        {startError && <p role="alert" className="text-[12px] text-destructive">{startError}</p>}
+        {startError && <ErrorNotice title={startError} />}
 
         <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
           <div className="flex items-center gap-2 bg-muted/20 px-4 py-2.5">

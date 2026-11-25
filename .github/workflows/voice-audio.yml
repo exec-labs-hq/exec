@@ -13,15 +13,53 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  CARGO_BUILD_JOBS: 2
-  RUST_TEST_THREADS: 2
+  CARGO_BUILD_JOBS: 4
+  RUST_TEST_THREADS: 4
 
 jobs:
-  voice-audio:
-    name: Voice audio integration
+  engine-lint:
+    name: Voice & Audio - Engine Lint & Format (Rust)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
-    timeout-minutes: 20
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/engine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Locate macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash ../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Install native audio build dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install meson ninja cmake pkgconf
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint audio engine with Clippy (strict zero-warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all
+
+  engine-tests:
+    name: Voice & Audio - Engine & Wake Tests (Rust & Python)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,11 +71,16 @@ jobs:
         with:
           node-version: 22
 
+      - name: Locate macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
       - name: Setup Rust toolchain
         uses: ./.github/actions/setup-rust
 
-      - name: Locate macOS Clang runtime libraries
-        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Prepare isolated Rust build cache
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build dependencies
         env:
@@ -48,15 +91,95 @@ jobs:
       - name: Install Core dependencies
         run: npm --prefix packages/core ci
 
-      # The desktop crate's Tauri build requires every bundled resource to exist. The verify gates
-      # drop the sidecars and the harness bundle, but not this helper, so it is built here.
-      - name: Stage the notification helper
-        run: npm --prefix apps/desktop run prepare-exec-notify
-
       - name: Provision pinned wake base models for CI fixture replay
         run: |
+          set -euo pipefail
           npm --prefix packages/core exec tsx -- packages/core/scripts/provision-wake-models.mts
           echo "EXEC_WAKE_MODEL_REQUIRED=1" >> "$GITHUB_ENV"
 
-      - name: Verify audio continuity and the native voice path
-        run: bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools
+      - name: Run audio engine unit and integration tests
+        working-directory: packages/engine
+        run: cargo test --workspace --locked
+
+      - name: Run wake model and physical audio capture diagnostics tests
+        run: |
+          set -euo pipefail
+          node --test scripts/qa/voice-physical.test.mjs
+          (cd packages/engine/wake-up-model && PY="./.venv/bin/python"; [ -x "$PY" ] || PY="python3"; PYTHONDONTWRITEBYTECODE=1 "$PY" -m unittest discover -s . -p "test_*.py")
+
+  voice-integration:
+    name: Voice & Audio - Native Loopback (Shard ${{ matrix.shard }}/2)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Locate macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        env:
+          EXEC_CI_CARGO_TARGET: engine
+        run: bash scripts/ci/prepare-rust-cache.sh
+
+      - name: Install native audio build dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install meson ninja cmake pkgconf
+
+      - name: Install Core dependencies
+        run: npm --prefix packages/core ci
+
+      - name: Build exec-audiod binary in cached target directory
+        run: cargo build --manifest-path packages/engine/Cargo.toml --locked --bin exec-audiod
+
+      - name: Run native voice loopback shard ${{ matrix.shard }}/2
+        env:
+          EXEC_SKIP_ENGINE_REBUILD: 1
+        run: npm --prefix packages/core run test:voice-integration:shard -- --shard=${{ matrix.shard }}/2
+
+  voice-host-tests:
+    name: Voice & Audio - Host Recording & Cues (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 15
+    env:
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}'
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Locate macOS Clang runtime libraries
+        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain
+        uses: ./.github/actions/setup-rust
+
+      - name: Prepare isolated Rust build cache
+        run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Run native voice call recording, cue, and companion tests
+        run: cargo test --locked -p app-native --bin app-native -- voice_input::call_record voice_cues voice_input::talk_cues companion::state voice_keys

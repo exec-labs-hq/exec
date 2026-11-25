@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryWriteConflict } from '../api/checkedWrite.js';
 import { getMemory, restoreMemory, updateMemory } from '../api/client.js';
 import { MemoryDetailScreen } from '../screens/MemoryDetailScreen.js';
 
@@ -20,7 +21,7 @@ beforeEach(() => {
     created_by: { kind: 'user' }, helpful_count: 0, harmful_count: 0, created_at: 1, updated_at: 1,
     ...{ read_ref: readRef },
   }, evidence: [], events: [] });
-  vi.mocked(updateMemory).mockRejectedValue(Object.assign(new Error('Memory changed. Read it again before saving.'), { code: 'conflict' }));
+  vi.mocked(updateMemory).mockRejectedValue(new MemoryWriteConflict());
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllMocks(); });
 
@@ -35,13 +36,13 @@ it('pins a save to the displayed read reference and retains a conflicting draft'
   await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save changes'))?.click());
   expect(updateMemory).toHaveBeenCalledWith(expect.objectContaining({ read_ref: readRef, operation_id: expect.any(String) }));
   expect(host.querySelector<HTMLInputElement>('#edit-title')?.value).toBe('My unsaved draft');
-  expect(host.textContent).toContain('Memory changed. Read it again before saving.');
+  expect(document.body.textContent).toContain('This memory changed. Your draft is kept. Read it again before saving.');
   expect(getMemory).toHaveBeenCalledTimes(1);
 });
 
 it('requires an explicit fresh read and preserves the draft during conflict recovery', async () => {
   await act(async () => root.render(<MemoryDetailScreen memoryId="m1" projectId="proj_a" onBack={vi.fn()} onOpenTrajectory={vi.fn()} />));
-  const button = (label: string) => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+  const button = (label: string) => Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
   await act(async () => button('Edit')?.click());
   const title = host.querySelector<HTMLInputElement>('#edit-title')!;
   await act(async () => {
@@ -50,8 +51,9 @@ it('requires an explicit fresh read and preserves the draft during conflict reco
   });
   await act(async () => button('Save changes')?.click());
   expect(button('Save changes')?.disabled).toBe(true);
-  const notice = host.querySelector('[role="alert"]');
-  expect(notice?.textContent).toContain('Memory changed. Read it again before saving.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  const notice = document.body.querySelector('[role="alert"]');
+  expect(notice?.textContent).toContain('This memory changed. Your draft is kept. Read it again before saving.');
   expect(notice?.querySelector('button')?.textContent).toContain('Read latest memory');
   const original = await vi.mocked(getMemory).mock.results[0]!.value;
   const latestRef = { ...readRef, revision: 4, content_hash: 'new-digest', read_token: 'new-token' };
@@ -68,10 +70,10 @@ it('requires an explicit fresh read and preserves the draft during conflict reco
 it('shows a restore conflict and offers a fresh read without retrying the mutation', async () => {
   const original = await vi.mocked(getMemory)('m1', 'proj_a');
   vi.mocked(getMemory).mockResolvedValue({ ...original, memory: { ...original.memory, status: 'archived' } });
-  vi.mocked(restoreMemory).mockRejectedValue(Object.assign(new Error('This memory changed.'), { code: 'conflict' }));
+  vi.mocked(restoreMemory).mockRejectedValue(new MemoryWriteConflict());
   await act(async () => root.render(<MemoryDetailScreen memoryId="m1" projectId="proj_a" onBack={vi.fn()} onOpenTrajectory={vi.fn()} />));
   await act(async () => Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Restore')?.click());
-  expect(host.textContent).toContain('This memory changed.');
-  expect(host.textContent).toContain('Read latest memory');
+  expect(document.body.textContent).toContain('This memory changed.');
+  expect(document.body.textContent).toContain('Read latest memory');
   expect(restoreMemory).toHaveBeenCalledTimes(1);
 });

@@ -105,7 +105,7 @@ export function usePlanBoard(repositoryId: string | null): PlanBoardState {
       token.current += 1;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshIfVisible);
-      void listener.then((off) => off());
+      void listener.then((off) => off()).catch(() => undefined);
     };
   }, [load, repositoryId]);
 

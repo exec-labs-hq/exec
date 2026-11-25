@@ -1,6 +1,6 @@
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LoopsGridSkeleton } from '../../../components/skeletons/index.js';
 import { LoopsIndexTable } from '../components/LoopsIndexTable.js';
 import { LoopsIndexToolbar } from '../components/LoopsIndexToolbar.js';
@@ -47,14 +47,12 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
       <LoopsScreen>
         <div className={`${COLUMN} flex min-h-full flex-1 flex-col`}>
           <LoopsHeader title="Loops" subtitle="Loops run until their goal is achieved." />
+          <ErrorNotice
+            title="Couldn't load Loops."
+            action={{ label: 'Try again', onClick: () => controller.refresh() }}
+          />
           <div className="grid min-h-0 flex-1 place-items-center py-12">
-            <Banner
-              status="error"
-              title="Couldn't load Loops."
-              container="card"
-              className="w-full max-w-[340px]"
-              endContent={retry}
-            />
+            {retry}
           </div>
         </div>
       </LoopsScreen>
@@ -80,15 +78,11 @@ export function LoopsPage(props: LoopsPageProps): React.JSX.Element {
               onOpenTemplates={props.onOpenTemplates}
             />
             {controller.status === 'error' && (
-              <div className="mb-3">
-                <Banner
-                  status="error"
-                  title="Couldn't refresh Loops."
-                  description="Showing the last known Loops."
-                  container="section"
-                  endContent={retry}
-                />
-              </div>
+              <ErrorNotice
+                title="Couldn't refresh Loops."
+                description="Showing the last known Loops."
+                action={{ label: 'Try again', onClick: () => controller.refresh() }}
+              />
             )}
             <LoopsIndexToolbar
               loopsCount={controller.allLoops.length}

@@ -14,7 +14,18 @@ const countNote = (count: number): string => `${count} ${count === 1 ? 'model' :
 /** Which models Exec uses to create media. Image is the first kind; others join it as their own groups. */
 export function GenerationSettingsPage(): React.JSX.Element {
   const [query, setQuery] = useState('');
-  const { state, selected, saving, savingTarget, saveFailed, refreshing, refresh, choose, retry } = useGenerationSettings();
+  const {
+    state,
+    selected,
+    saving,
+    savingTarget,
+    saveFailed,
+    refreshing,
+    refreshFailed,
+    refresh,
+    choose,
+    retry,
+  } = useGenerationSettings();
 
   const renderRows = (models: readonly StudioImageModel[]) => models.map((model) => (
     <GenerationModelRow
@@ -48,17 +59,29 @@ export function GenerationSettingsPage(): React.JSX.Element {
       {saveFailed && (
         <SettingsError title="Couldn't save" message="Your default did not change. Try again." />
       )}
+      {refreshFailed && state.status === 'ready' && (
+        <SettingsError
+          title="Couldn't refresh models"
+          message="Showing the previously loaded list. Try again."
+          action={{ label: 'Try again', onClick: refresh }}
+        />
+      )}
       {state.status === 'loading' && (
         <SettingsGroup title="Image" labelledBy="generation-image-heading">
           <SettingsRowSkeleton count={4} hasAvatar={true} />
         </SettingsGroup>
       )}
       {state.status === 'failed' && (
-        <SettingsError
-          title="Models are unavailable"
-          message="Check your connection, then try again."
-          action={{ label: 'Try again', onClick: retry }}
-        />
+        <>
+          <SettingsError
+            title="Models are unavailable"
+            message="Check your connection, then try again."
+            action={{ label: 'Try again', onClick: retry }}
+          />
+          <SettingsGroup title="Image" labelledBy="generation-image-heading">
+            <SettingsEmpty title="Models unavailable" description="Image models couldn't be loaded right now." />
+          </SettingsGroup>
+        </>
       )}
       {state.status === 'ready' && (() => {
         const { recommended, more, filtered } = partitionModels(state.catalog.models, query);

@@ -49,13 +49,13 @@ function useArtifactEvent(
 export function useArtifactSession(tab: ArtifactWorkspaceTab) {
   const [snapshot, setSnapshot] = useState<ArtifactOpenSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; kind: 'info' | 'error' } | null>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
   const loadSeq = useRef(0);
 
   const showNotice = useCallback((message: string, autoClear = false) => {
     window.clearTimeout(noticeTimer.current);
-    setNotice(message);
+    setNotice({ message, kind: autoClear ? 'info' : 'error' });
     if (autoClear) noticeTimer.current = window.setTimeout(() => setNotice(null), NOTICE_MS);
   }, []);
   const clearNotice = useCallback(() => {
@@ -63,7 +63,7 @@ export function useArtifactSession(tab: ArtifactWorkspaceTab) {
     setNotice(null);
   }, []);
   const clearNoticeIf = useCallback((message: string) => {
-    setNotice((current) => current === message ? null : current);
+    setNotice((current) => current?.message === message ? null : current);
   }, []);
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 

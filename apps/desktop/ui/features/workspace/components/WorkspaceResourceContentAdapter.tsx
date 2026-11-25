@@ -6,6 +6,7 @@
  * through this component, so a viewer cannot drift between hosts.
  */
 import type { WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LazySurfaceBoundary, lazyWithRetry, PaneLoadingFallback } from '../../../components/LazySurface.js';
 import { LargeFileView } from '../documents/large-file/public.js';
 import { MarkdownDocumentView } from '../documents/markdown/public.js';
@@ -80,7 +81,7 @@ export interface WorkspaceResourceContentAdapterProps {
 }
 
 function ResourceUnsupported(): React.JSX.Element {
-  return <p role="alert" className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
+  return <p className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
 }
 
 export function WorkspaceResourceContentAdapter({
@@ -133,7 +134,12 @@ export function WorkspaceResourceContentAdapter({
   }
   if (tab.kind === 'canvas') {
     if (!onActivateCanvas || !onCloseCanvas || !onIsCanvasFocused) {
-      return <div role="alert" className="flex h-full items-center justify-center type-caption text-muted-foreground">Canvas could not be opened.</div>;
+      return (
+        <div className="flex h-full items-center justify-center type-caption text-muted-foreground">
+          <ErrorNotice title="Canvas could not be opened." />
+          <span>Canvas unavailable.</span>
+        </div>
+      );
     }
     if (tab.detached) {
       return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;

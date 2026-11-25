@@ -171,7 +171,7 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
 
     await tauriHost.emit('window:close-requested', {});
     await expect(page.getByRole('heading', { name: 'Quit Exec?' })).toBeVisible();
-    await page.getByRole('button', { name: 'Quit', exact: true }).click();
+    await page.getByRole('button', { name: 'Quit Exec', exact: true }).click();
     expect(tauriHost.getInvocations('quit_exec').length).toBe(1);
   });
 });

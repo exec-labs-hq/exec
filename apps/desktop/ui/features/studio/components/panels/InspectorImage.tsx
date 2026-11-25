@@ -1,5 +1,6 @@
 import type { Editor } from "@exec-studio/core/editor";
 import type { ImageScaleMode } from "@exec-studio/scene-graph";
+import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { fileOperationNotice } from "../../model/export-targets.js";
 import { formatImportToast } from "../../model/import-notice.js";
 import { imageProvenance, provenanceLine } from "../../model/image-provenance.js";
@@ -102,12 +103,12 @@ export function InspectorImage({
           </div>
         );
       })}
-      {(error || notice) && (
-        <p
-          role={error || notice?.tone === "error" ? "alert" : "status"}
-          className={`type-caption ${error || notice?.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {error ?? notice?.text}
+      {(error || notice?.tone === "error") && (
+        <ErrorNotice title={(error ?? notice?.text)!} />
+      )}
+      {!error && notice && notice.tone !== "error" && (
+        <p role="status" className="type-caption text-muted-foreground">
+          {notice.text}
         </p>
       )}
     </section>

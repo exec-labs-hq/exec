@@ -72,7 +72,8 @@ test('a refused resume keeps the answer and shows the reason', async () => {
   await render(); await answer();
   await act(async () => resumeButton().click());
   expect(host.querySelector('textarea')!.value).toBe('Use registry A.');
-  expect(host.textContent).toContain('The next run is due in less than 10 minutes.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('The next run is due in less than 10 minutes.');
   expect(openWorkspace).not.toHaveBeenCalled();
 });
 
@@ -98,7 +99,8 @@ test('an existing live Run from another pursuit is never opened as this resume',
   mocks.resume.mockResolvedValue({ runId: 'unrelated-run', admitted: false, reasonCode: 'already_running' });
   await render(); await answer();
   await act(async () => resumeButton().click());
-  expect(host.textContent).toContain('The Loop is working.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('The Loop is working.');
   expect(host.querySelector('textarea')!.value).toBe('Use registry A.');
   expect(openWorkspace).not.toHaveBeenCalled();
 });
@@ -106,14 +108,16 @@ test('an existing live Run from another pursuit is never opened as this resume',
 test('an answer exceeding the native byte limit cannot be submitted', async () => {
   await render(); await answer('🙂'.repeat(1100));
   expect(resumeButton().disabled).toBe(true);
-  expect(host.textContent).toContain('Keep your answer within 4 KiB.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('Keep your answer within 4 KiB.');
   expect(mocks.resume).not.toHaveBeenCalled();
 });
 
 test('a failed Run read offers recovery and reveals no stale result', async () => {
   mocks.get.mockRejectedValueOnce(new Error('unavailable'));
   await render();
-  expect(host.textContent).toContain("Couldn't load this Run. Try again.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain("Couldn't load this Run. Try again.");
   expect(host.textContent).not.toContain('Choose the registry.');
   const retry = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Try again')!;
   await act(async () => retry.click());

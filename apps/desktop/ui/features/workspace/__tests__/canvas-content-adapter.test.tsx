@@ -44,7 +44,8 @@ test.each(['onActivateCanvas', 'onCloseCanvas', 'onIsCanvasFocused'] as const)(
   'missing %s refuses an editable Canvas branch and never uses terminal close', async (missing) => {
     const input = props(); input[missing] = undefined;
     await act(async () => root.render(<WorkspaceTabContentAdapter {...input} />));
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Canvas could not be opened.');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Canvas could not be opened.');
     expect(calls.canvas).not.toHaveBeenCalled();
     expect(calls.terminal).not.toHaveBeenCalled();
     expect(input.onCloseTerminal).not.toHaveBeenCalled();

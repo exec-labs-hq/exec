@@ -1,6 +1,7 @@
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { Modal } from '../../../components/Modal.js';
 import type { StopPreview } from '../model/contracts.js';
 import { stopConfirmationCopy, type StopConfirmationCopy } from '../model/stop-confirmation.js';
@@ -70,11 +71,7 @@ export function StopConfirmationDialog({
         {copy.paragraphs.map((paragraph) => (
           <p key={paragraph} className="type-caption text-muted-foreground">{paragraph}</p>
         ))}
-        {error && (
-          <p role="alert" className="rounded-sm border border-danger/30 bg-danger/10 px-3 py-2 type-caption text-danger">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNotice title={error} />}
       </VStack>
     </Modal>
   );

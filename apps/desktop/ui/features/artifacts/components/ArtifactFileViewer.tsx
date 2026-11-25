@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../components/LoadingIndicator.js';
 
 interface ArtifactFileViewerProps {
@@ -37,7 +38,12 @@ export function ArtifactFileViewer({ folder, path, readFile, onClose }: Artifact
         </button>
       </div>
       {!current && <div className="p-3"><LoadingIndicator label={`Loading ${path}`} labelClassName="type-caption text-muted-foreground" /></div>}
-      {current?.failed && <p role="alert" className="p-3 type-caption text-muted-foreground">This file could not be read.</p>}
+      {current?.failed && (
+        <>
+          <ErrorNotice title="This file could not be read." />
+          <p className="p-3 type-caption text-muted-foreground">Preview unavailable.</p>
+        </>
+      )}
       {current && !current.failed && (
         <pre aria-label={`Source of ${path}`} className="min-h-0 flex-1 overflow-auto p-3 type-mono text-foreground">
           <code>{current.content}</code>

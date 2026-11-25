@@ -6,6 +6,7 @@ fn state(session: &str, destination: &str) -> CompanionState {
         muted: false,
         destination: destination.into(),
         end_failed: false,
+        call_error: None,
         configuration_pending: false,
         configuration_error: None,
         agent: None,
@@ -52,10 +53,28 @@ fn unknown_fields_are_refused_on_the_wire() {
 
 #[test]
 fn only_the_five_pill_controls_are_actions() {
-    for name in ["mute", "unmute", "end", "open_console", "stop_lesson"] {
+    for name in [
+        "mute",
+        "unmute",
+        "end",
+        "open_console",
+        "stop_lesson",
+        "retry_voice",
+        "dismiss_error",
+    ] {
         assert!(serde_json::from_str::<CompanionAction>(&format!("\"{name}\"")).is_ok());
     }
     assert!(serde_json::from_str::<CompanionAction>("\"quit\"").is_err());
+}
+
+#[test]
+fn error_state_is_accepted_when_explained_by_call_error() {
+    let mut s = state("error", "Tasks");
+    assert!(s.validate().is_err(), "error without call_error is refused");
+    s.call_error = Some("No internet connection. Check your network and try again.".into());
+    assert!(s.validate().is_ok());
+    s.call_error = Some("line\nbreak".into());
+    assert!(s.validate().is_err());
 }
 
 #[test]

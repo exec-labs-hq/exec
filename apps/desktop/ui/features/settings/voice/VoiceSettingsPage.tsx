@@ -4,6 +4,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { MicGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import type { WakeStatus } from '../../../platform/tauri/event-contract.js';
 import { useVoiceLauncherPreference } from '../../voice/public.js';
@@ -42,7 +43,9 @@ export function VoiceSettingsPage(): React.JSX.Element {
       {error && <SettingsError title="Voice settings" message={error} onDismiss={dismissError} />}
 
       {!view ? (
-        !error && (
+        error ? (
+          <p className="py-8 text-center type-caption text-muted-foreground">Voice settings unavailable.</p>
+        ) : (
           <SettingsGroup>
             <SettingsRowSkeleton count={3} hasAvatar={false} />
           </SettingsGroup>
@@ -67,7 +70,17 @@ export function VoiceSettingsPage(): React.JSX.Element {
               <SettingsRow
                 title={view.preferences.enabled ? 'Restart to turn voice on' : 'Restart to turn voice off'}
                 description="Voice starts and stops with Exec, so this applies the next time it opens."
-                control={<SettingsButton label="Restart Exec" variant="primary" onClick={() => void restartExec()} />}
+                control={(
+                  <SettingsButton
+                    label="Restart Exec"
+                    variant="primary"
+                    onClick={() => {
+                      void restartExec().catch(() => {
+                        showErrorToast("Couldn't restart Exec automatically. Quit and reopen Exec manually.", 'voice:restart');
+                      });
+                    }}
+                  />
+                )}
               />
             )}
             <SettingsRow

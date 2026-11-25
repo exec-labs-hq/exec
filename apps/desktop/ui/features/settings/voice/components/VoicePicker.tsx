@@ -1,5 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { CheckGlyph, PlayGlyph, StopGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { SettingsStatus } from '../../primitives/public.js';
@@ -79,9 +80,7 @@ export function VoicePicker({ voices, value, disabled, onChange }: {
         })}
       </div>
       {state.phase === 'failed' && (
-        <p role="status" className="mt-1.5 type-hint normal-case tracking-normal text-muted-foreground">
-          Couldn't play that sample. Check your connection and try again.
-        </p>
+        <ErrorNotice title="Couldn't play that sample" description="Check your connection and try again." />
       )}
     </div>
   );

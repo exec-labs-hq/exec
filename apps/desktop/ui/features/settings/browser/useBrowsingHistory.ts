@@ -64,12 +64,18 @@ export function useBrowsingHistory(open: boolean) {
     });
   }, [load, query]);
 
-  const clearAll = useCallback((): Promise<void> => (
-    browserHistoryClear().then(() => {
+  const clearAll = useCallback(async (): Promise<boolean> => {
+    setError(null);
+    try {
+      await browserHistoryClear();
       setEntries([]);
       setHasMore(false);
-    })
-  ), []);
+      return true;
+    } catch {
+      setError('Could not clear browsing history. Try again.');
+      return false;
+    }
+  }, []);
 
   return { query, setQuery, entries, hasMore, loading, error, loadMore, remove, clearAll };
 }

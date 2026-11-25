@@ -102,7 +102,8 @@ test("authority lost while input settles refuses visibly, starts nothing and rep
   release();
   await flush();
   expect(replaceImage).not.toHaveBeenCalled();
-  expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe(REPLACE_REFUSED);
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(REPLACE_REFUSED);
   expect(fixture.container.textContent).not.toContain("Image replaced.");
 });
 test("a failed native start shows safe copy and paused authority disables Replace and fit mode", async () => {
@@ -112,7 +113,8 @@ test("a failed native start shows safe copy and paused authority disables Replac
   await section();
   await click(byLabel(fixture, "Replace image 1"));
   await flush();
-  expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe(REPLACE_FAILED);
+  expect(fixture.container.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(REPLACE_FAILED);
   await section(() => false);
   expect(byLabel<HTMLButtonElement>(fixture, "Replace image 1").disabled).toBe(true);
   expect(byLabel<HTMLSelectElement>(fixture, "Image 1 fit mode").disabled).toBe(true);

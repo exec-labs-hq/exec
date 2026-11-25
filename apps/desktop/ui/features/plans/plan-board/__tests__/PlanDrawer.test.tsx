@@ -12,6 +12,7 @@ vi.mock('../../../workspace/public.js', () => ({
 }));
 
 import { PlanDrawer } from '../PlanDrawer.js';
+import { PlanWorkspaceOpenError } from '../../workspace/useOpenPlanInWorkspace.js';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -51,7 +52,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   mocks.planFileRead.mockResolvedValue(PLAN_TEXT);
   onOpenPlanFile.mockResolvedValue(undefined);
 });
@@ -149,10 +150,15 @@ test('Open in editor opens the active file in its workspace, or plan.md from the
   expect(onOpenPlanFile).toHaveBeenLastCalledWith({ threadId: 'thread_1', folder: 'EXE-42-port-config', file: 'technical-prd-01-port.md' });
 
   await render('overview');
-  onOpenPlanFile.mockRejectedValueOnce(new Error('That plan file is no longer in its workspace.'));
+  onOpenPlanFile.mockRejectedValueOnce(new PlanWorkspaceOpenError('That plan file is not in this plan\'s workspace.'));
   await act(async () => { button('Open in editor')!.click(); });
   expect(onOpenPlanFile).toHaveBeenLastCalledWith({ threadId: 'thread_1', folder: 'EXE-42-port-config', file: 'plan.md' });
-  expect(text()).toContain('That plan file is no longer in its workspace.');
+  expect(text()).toContain('That plan file is not in this plan\'s workspace.');
+
+  onOpenPlanFile.mockRejectedValueOnce(new Error('EACCES: /private/worktree/plan.md'));
+  await act(async () => { button('Open in editor')!.click(); });
+  expect(text()).toContain("Couldn't open the file. Try again.");
+  expect(text()).not.toContain('/private/worktree');
 });
 
 test('Open in editor is absent when no chat on this machine holds the plan', async () => {
@@ -169,17 +175,18 @@ test('Open chat goes to the linked chat and is absent without one', async () => 
   expect(button('Open chat')).toBeUndefined();
 });
 
-test('shows an inline error with Try again when a file cannot be read', async () => {
+test('projects a toast error with Try again when a file cannot be read', async () => {
   mocks.planFileRead.mockRejectedValueOnce(new Error('gone')).mockResolvedValueOnce('# Back\n');
   await render('plan.md');
 
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Couldn't open this file.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain("Couldn't open this file.");
   await act(async () => { button('Try again')!.click(); });
   expect(document.querySelector('[data-markdown]')?.textContent).toBe('# Back\n');
 });
 
 test('Escape and the scrim close the drawer once, after its exit motion', async () => {
-  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   await render('overview', plan(), 'first');
   flushTimers();
   await act(async () => {

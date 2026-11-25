@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { planLaneTitle } from '../../plans/public.js';
 import { defaultLoopSettings } from '../model/contracts.js';
 import type { LoopDraft } from '../model/loop-configuration.js';
@@ -21,7 +21,7 @@ export function LoopConfigurationPlan({draft, options, onUpdate}: {draft: LoopDr
       {draft.planRef && !options.plans.some((item) => item.folder === draft.planRef) && <option value={draft.planRef}>{draft.planRef} (unavailable)</option>}
       {options.plans.map((item) => <option key={item.folder} value={item.folder}>{item.id} {item.title} ({planLaneTitle(item.lane)})</option>)}
     </select>} />}
-    {options.planError && <div role="alert" className="px-3.5 pb-3 text-[12px] text-destructive">{options.planError}<Button label="Try again" size="sm" variant="secondary" onClick={options.retryPlans} /></div>}
+    {options.planError && <ErrorNotice title={options.planError} action={{ label: 'Try again', onClick: options.retryPlans }} />}
     <p className="px-3.5 pb-3 text-[12px] text-muted-foreground">{options.planLoading ? 'Loading plans...' : options.planError ? '' : (policy === 'none' ? 'The agent works without a checklist. Best for short, single-step tasks.' : options.plans.length === 0 ? 'No plans in this Project yet.' : '')}</p>
   </Panel>;
 }

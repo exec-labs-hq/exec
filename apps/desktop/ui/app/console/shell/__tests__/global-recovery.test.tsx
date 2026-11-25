@@ -14,33 +14,34 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllMocks(); });
-const button = (label: string) => [...host.querySelectorAll('button')].find(item => item.textContent === label);
+const button = (label: string) => [...document.body.querySelectorAll('button')].find(item => item.textContent === label);
 
 test('exhausted recovery restarts or quits through the supplied controlled actions', async () => {
   const restart = vi.fn(); const quit = vi.fn();
   await act(async () => root.render(<ExecRecovery state="unavailable" message="Exec could not reconnect."
     onRestart={restart} onQuit={quit} />));
-  expect(host.textContent).toContain('Exec needs to restart.');
+  expect(host.innerHTML).toBe('');
+  expect(document.body.textContent).toContain('Exec needs to restart.');
   expect(button('Try again')).toBeUndefined();
   expect(button('Retry')).toBeUndefined();
   await act(async () => button('Restart Exec')!.click());
   await act(async () => button('Quit Exec')!.click());
   expect(restart).toHaveBeenCalledOnce(); expect(quit).toHaveBeenCalledOnce();
-  expect(host.querySelector('button[title="Dismiss notification"]')).toBeNull();
+  expect(document.body.querySelector('button[title="Dismiss notification"]')).toBeNull();
 });
 
 test('bounded reconnection does not admit duplicate restart actions', async () => {
   await act(async () => root.render(<ExecRecovery state="recovering" message="Exec is reconnecting."
     onRestart={vi.fn()} onQuit={vi.fn()} />));
   expect(button('Restart Exec')).toBeUndefined();
-  expect(host.textContent).toContain('Exec is reconnecting.');
+  expect(document.body.textContent).toContain('Exec is reconnecting.');
 });
 
 test('incompatible versions explain the update path without offering a restart that cannot fix it', async () => {
   const restart = vi.fn(); const quit = vi.fn();
   await act(async () => root.render(<ExecRecovery state="incompatible" message="Version details"
     onRestart={restart} onQuit={quit} />));
-  expect(host.textContent).toContain('Install the latest version of Exec');
+  expect(document.body.textContent).toContain('Install the latest version of Exec');
   expect(button('Restart Exec')).toBeUndefined();
   await act(async () => button('Quit Exec')!.click());
   expect(quit).toHaveBeenCalledOnce(); expect(restart).not.toHaveBeenCalled();
@@ -51,8 +52,9 @@ test('a render fault keeps diagnostics out of user copy and uses native lifecycl
   function Broken(): never { throw new Error('internal secret-like diagnostic detail'); }
   try {
     await act(async () => root.render(<ConsoleFallback><Broken /></ConsoleFallback>));
-    expect(host.textContent).not.toContain('internal secret-like diagnostic detail');
-    expect(host.textContent).not.toContain('Nothing was lost');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('internal secret-like diagnostic detail');
+    expect(document.body.textContent).not.toContain('Nothing was lost');
     expect(host.querySelector('pre')).toBeNull();
     await act(async () => button('Restart Exec')!.click());
     await act(async () => button('Quit Exec')!.click());

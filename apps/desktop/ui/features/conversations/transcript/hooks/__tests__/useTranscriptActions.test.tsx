@@ -2,6 +2,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { HarnessContentBlock } from '../../../../../entities/harness/model/content.js';
 import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
 import { useTranscriptActions, type TranscriptOutput } from '../useTranscriptActions.js';
@@ -149,6 +150,19 @@ test('keeps attachment identity by item and pasted-text position before falling 
     mediaType: 'text/plain',
     byteCount: 13,
   });
+
+  const beforeFailureCount = outputs.length;
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.uniqueID));
+  mocks.readWorkspaceFile.mockRejectedValueOnce(new Error('not available'));
+  await act(async () => current?.openAttachment(
+    item([]),
+    [{ name: 'missing.ts', path: '/repo/missing.ts', isPastedText: false }],
+    0,
+  ));
+  off();
+  expect(outputs).toHaveLength(beforeFailureCount);
+  expect(toasts).toEqual(['transcript:attachment']);
 });
 
 test('records one successful decision response and retains the existing failure and reconnect recovery semantics', async () => {

@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import type { TerminalArtifact, TerminalArtifactsPort } from '../../model/artifacts.js';
 import { TerminalView, type TerminalViewProps } from '../TerminalView.js';
 
@@ -181,7 +182,9 @@ test('Save in the terminal artifacts popover publishes the draft and refreshes t
   expect(host.querySelector('button[aria-label="2 artifacts"]')).not.toBeNull();
 });
 
-test('needs-name and failure outcomes surface inline inside the popover', async () => {
+test('needs-name outcome surfaces in popover while save failure dispatches error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
   const port = createPort({
     changedSince: vi.fn().mockResolvedValue([draftArtifact]),
     save: vi.fn().mockResolvedValueOnce('needs-name').mockRejectedValueOnce(new Error('disk')),
@@ -204,7 +207,9 @@ test('needs-name and failure outcomes surface inline inside the popover', async 
   await act(async () => {
     saveButton.click();
   });
-  expect(dialog.querySelector('p[role="status"]')?.textContent).toBe('Could not save this artifact. Try again.');
+  off();
+  expect(dialog.querySelector('p[role="status"]')).toBeNull();
+  expect(toasts).toContain('Could not save this artifact. Try again.');
 });
 
 const worker = { kind: 'worker' as const, workerId: 'w1', roleId: 'r', roleName: 'Reviewer', ptyId: null };
@@ -220,4 +225,29 @@ test('a queued worker with no process yet still says it is waiting', async () =>
   mockSessionState.mockReturnValue({ state: 'idle', outputBytes: 0, lastFailure: null });
   await renderView({ launch: worker, workerOutcome: { liveness: 'queued', failureCode: null, report: null, reportSource: null, reportRevision: null } });
   expect(host.textContent).toContain('waiting in the queue');
+});
+
+test('plain shell spawn failure projects ErrorNotice toast with Try again without duplicate toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  mockSessionState.mockReturnValue({ state: 'closed', outputBytes: 0, lastFailure: 'internal', generation: 1 });
+  await renderView({ launch: { kind: 'shell' }, title: 'Terminal' });
+  off();
+
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toasts).toEqual([]);
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Couldn't start terminal");
+  const retryBtn = [...document.body.querySelectorAll('button')].find((el) => el.textContent === 'Try again')!;
+  await act(async () => retryBtn.click());
+  expect(mockRestart).toHaveBeenCalledWith('thread-1', 'slot-1');
+});
+
+test('worker failure status hides raw snake_case failure codes', async () => {
+  mockSessionState.mockReturnValue({ state: 'closed', outputBytes: 64, lastFailure: 'worker_crashed' });
+  await renderView({
+    launch: { ...worker, ptyId: 'pty-1' },
+    workerOutcome: { liveness: 'failed', failureCode: 'sandbox_pipe_broken', report: null, reportSource: null, reportRevision: null },
+  });
+  expect(host.textContent).toContain('Reviewer stopped unexpectedly.');
+  expect(host.textContent).not.toContain('sandbox_pipe_broken');
 });

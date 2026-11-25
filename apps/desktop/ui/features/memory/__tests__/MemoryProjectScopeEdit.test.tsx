@@ -71,7 +71,7 @@ it('does not save a Project memory without choosing a project', async () => {
     .find((button) => button.textContent?.includes('Save changes'))?.click());
 
   expect(updateMemory).not.toHaveBeenCalled();
-  expect(host.textContent).toContain('Choose a project for this memory.');
+  expect(document.body.textContent).toContain('Choose a project for this memory.');
 });
 
 it('shows the new project name after moving a memory to another project', async () => {

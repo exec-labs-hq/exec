@@ -2,6 +2,7 @@ import React from 'react';
 import { BackGlyph } from '../../../components/icons/index.js';
 import {
   SettingsButton,
+  SettingsError,
   SettingsGroup,
 } from '../../settings/public.js';
 import { SourceStatusCard } from '../components/SourceStatusCard.js';
@@ -50,32 +51,27 @@ export function SourcesScreen({
         <SettingsButton
           label="Sync all now"
           variant="secondary"
-          onClick={syncAll}
+          onClick={() => void syncAll()}
           busy={loading}
         />
       </div>
 
+      {error && (
+        <SettingsError
+          title="Could not load memory sources"
+          message={error}
+          action={{ label: 'Try again', onClick: () => refresh() }}
+        />
+      )}
+
       {error && managedAgents.length === 0 && terminalAgents.length === 0 ? (
-        <div className="flex flex-col items-center justify-center min-h-[300px] w-full text-center px-6 py-12 rounded-sm border border-destructive/30 bg-destructive/5 my-auto">
-          <div className="flex size-14 items-center justify-center rounded-sm bg-destructive/10 text-destructive mb-4 shadow-panel">
-            <svg className="size-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
-          <h3 className="text-base font-semibold tracking-tight text-foreground">
-            Could not load memory sources
-          </h3>
-          <p className="mt-1.5 max-w-sm text-xs text-muted-foreground leading-relaxed">
-            {error}
-          </p>
-          <div className="mt-5">
-            <SettingsButton
-              label="Retry"
-              variant="secondary"
-              onClick={() => void refresh()}
-            />
-          </div>
-        </div>
+        <EmptyStateCard
+          variant="hero"
+          title="Memory sources unavailable"
+          description="Sources couldn't be loaded right now."
+          action={<SettingsButton label="Try again" variant="secondary" onClick={() => void refresh()} />}
+          className="min-h-[300px] w-full my-auto"
+        />
       ) : loading && managedAgents.length === 0 && terminalAgents.length === 0 ? (
         <MemoryListSkeleton rows={4} hasIcon={true} />
       ) : managedAgents.length === 0 && terminalAgents.length === 0 ? (

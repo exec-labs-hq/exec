@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type { HarnessModel, HarnessModelEffort } from '../../../../../../packages/core/src/harness-host/protocol.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { useReadyHarnesses } from '../../agents/public.js';
 import { defaultModelEffort, modelEffortLabel } from '../../conversations/public.js';
 import { launchableTerminalAgents, useTerminalAgentCatalog } from '../../terminal/public.js';
@@ -92,7 +93,11 @@ export function useReviewAgentSelection(
       })
       .catch(() => {
         if (!active) return;
-        setLiveModels(fallbackModels ?? []);
+        const fallback = fallbackModels ?? [];
+        setLiveModels(fallback);
+        if (fallback.length === 0) {
+          showErrorToast("Couldn't load reviewer models. Using default model.", 'review:models');
+        }
       })
       .finally(() => {
         if (active) setLoadingModels(false);

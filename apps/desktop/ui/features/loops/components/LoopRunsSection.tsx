@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { ClockGlyph, LoopGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
 import { on } from '../../../platform/tauri/events.js';
 import { loopGet } from '../api/runs.js';
@@ -83,10 +83,9 @@ export function LoopRunsSection({
     <section className="mt-2 space-y-4" aria-label="Run history">
       <LoopRunTabs label="Run views" tabs={tabs} active={tab} panelId={PANEL_ID} onChange={setTab} />
       {error && (
-        <Banner
-          status="error"
+        <ErrorNotice
           title={error}
-          endContent={<Button label="Try again" size="sm" variant="secondary" onClick={() => void read()} />}
+          action={{ label: 'Try again', onClick: () => read() }}
         />
       )}
       <div

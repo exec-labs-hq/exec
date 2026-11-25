@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useClerkAccountProfile } from '../../../platform/clerk/clerk-account-ui.js';
 import { useOrganization } from '../../../organization/OrganizationProvider.js';
 import { CheckGlyph, ChevronDownGlyph, ProfileGlyph, SettingsGlyph } from '../../../components/icons/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 
 /** Account and workspace identity control, with its keyboard-operable menu. */
 export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () => void }): React.JSX.Element {
@@ -57,7 +58,13 @@ export function SidebarAccountButton({ onOpenSettings }: { onOpenSettings?: () =
       if (onOpenSettings) onOpenSettings();
       return;
     }
-    void openUserProfile();
+    try {
+      void Promise.resolve(openUserProfile()).catch(() => {
+        showErrorToast("Couldn't open account settings. Try again.", 'account:profile');
+      });
+    } catch {
+      showErrorToast("Couldn't open account settings. Try again.", 'account:profile');
+    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent): void => {

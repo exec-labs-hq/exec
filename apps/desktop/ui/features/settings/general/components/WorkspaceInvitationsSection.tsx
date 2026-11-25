@@ -82,7 +82,7 @@ export function WorkspaceInvitationsSection({ organization }: { organization: Or
             </div>
           </SettingsRow>
           {notice && <p role="status" aria-live="polite" className="px-3.5 py-2.5 type-caption text-muted-foreground">{notice}</p>}
-          {inviteError && <div className="px-3.5 py-2.5"><SettingsError message={inviteError} /></div>}
+          {inviteError && <SettingsError message={inviteError} />}
         </SettingsGroup>
       )}
       <SettingsGroup title="Pending invitations" labelledBy="workspace-invitations-heading">
@@ -97,7 +97,7 @@ export function WorkspaceInvitationsSection({ organization }: { organization: Or
           />
         ))}
         {cursor && <div className="px-3.5 py-3"><SettingsButton label="Show more" busy={loading} busyLabel="Loading..." onClick={() => { void load(cursor); }} /></div>}
-        {loadError && <div className="px-3.5 py-2.5"><SettingsError message={loadError} /></div>}
+        {loadError && <SettingsError message={loadError} />}
       </SettingsGroup>
     </>
   );

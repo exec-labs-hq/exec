@@ -12,6 +12,7 @@ import { getState } from '../../../platform/tauri/state.js';
 import { voiceSettingsGet } from '../../../platform/tauri/voice-settings.js';
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 
 const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'listening',
@@ -47,6 +48,10 @@ export interface VoiceRuntimeActions {
   end: () => Promise<void>;
   release: () => Promise<void>;
   retry: () => Promise<void>;
+  /** Reconnect and start hands-free voice from a pill error recovery control. */
+  retryCall: () => Promise<void>;
+  /** Clear a surfaced voice error so the launcher or ready state returns cleanly. */
+  dismissError: () => void;
   setMuted: (muted: boolean) => void;
   /** Hang up a live call, or start one. The one action every Voice button runs. */
   toggle: () => Promise<void>;
@@ -69,7 +74,10 @@ export function useVoiceRuntime({
   const [error, setError] = useState<ErrorPayload | null>(null);
   const [muted, setMutedState] = useState(false);
   const startPending = useRef(false);
-  const unavailable = error?.message === "Voice isn't available right now. You can keep using text.";
+  const unavailable = error !== null
+    && error.kind !== 'voice_input_boot'
+    && error.kind !== 'microphone_permission'
+    && error.kind !== END_FAILED.kind;
 
   useCoreEvent('error', setError);
   useCoreEvent('voice:muted', ({ muted: nextMuted }) => setMutedState(nextMuted));
@@ -90,7 +98,7 @@ export function useVoiceRuntime({
       if (state) setSessionState((current) => (current === 'idle' ? state.state : current));
       if (snapshotError) setError((current) => current ?? snapshotError);
       setMutedState(snapshotMuted);
-    });
+    }).catch(() => undefined);
   }, []);
 
   useCoreEvent('state:changed', (payload) => {
@@ -109,7 +117,23 @@ export function useVoiceRuntime({
     }
   });
 
-  const retry = useCallback(() => retryVoice(), []);
+  const dismissError = useCallback((): void => {
+    setError(null);
+    setSessionState((current) => (current === 'error' ? 'idle' : current));
+  }, []);
+  const retry = useCallback(async (): Promise<void> => {
+    await retryVoice();
+    setError(null);
+  }, []);
+  const retryCall = useCallback(async (): Promise<void> => {
+    setError(null);
+    try {
+      await retryVoice();
+      await wake('hands_free');
+    } catch {
+      showErrorToast("Voice couldn't reconnect. Check your connection and try again.", 'voice:retry');
+    }
+  }, []);
   const release = useCallback(() => releaseVoiceInput(), []);
   // A hang up that fails leaves the call as it is, with its controls, and says so so it can be retried.
   const end = useCallback(async (): Promise<void> => {
@@ -124,6 +148,10 @@ export function useVoiceRuntime({
     setMutedState(nextMuted);
     void setVoiceMuted(nextMuted).catch(() => {
       setMutedState((current) => (current === nextMuted ? !nextMuted : current));
+      showErrorToast(
+        nextMuted ? "Couldn't mute microphone. Try again." : "Couldn't unmute microphone. Try again.",
+        'voice:mute',
+      );
     });
   }, []);
   const activate = useCallback((): Promise<void> => (
@@ -149,7 +177,7 @@ export function useVoiceRuntime({
   const toggle = useCallback((): Promise<void> => (live ? end() : activate()), [live, end, activate]);
 
   return {
-    actions: { activate, start, end, release, retry, setMuted, toggle },
+    actions: { activate, start, end, release, retry, retryCall, dismissError, setMuted, toggle },
     status: { error, liveSessionId, muted, sessionState, unavailable, live },
   };
 }

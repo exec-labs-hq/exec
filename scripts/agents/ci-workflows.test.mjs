@@ -10,7 +10,7 @@ import test from 'node:test';
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
 const coreNames = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio'];
-const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'studio'];
+const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'studio', 'voice-audio'];
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
 ]));
@@ -48,7 +48,7 @@ for (const name of names) {
   });
 }
 
-for (const name of ['desktop-rust']) {
+for (const name of ['desktop-rust', 'voice-audio']) {
   test(`${name} Clippy checks the committed dependency graph`, () => {
     const checks = commands(name, 'clippy');
     assert.ok(checks.length > 0, `${name} must run Clippy`);
@@ -140,12 +140,14 @@ test('desktop-rust tests every workspace package once with locked dependencies a
   }
 });
 
-test('desktop-rust disables Homebrew auto-update on every brew install step', () => {
-  const brewSteps = steps('desktop-rust').filter((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
-  assert.ok(brewSteps.length > 0, 'expected at least one brew install step in desktop-rust');
-  for (const step of brewSteps) {
-    assert.equal(String(step.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
-      `disable Homebrew auto-update in CI step "${step.name ?? step.run}"`);
+test('desktop-rust and voice-audio disable Homebrew auto-update on every brew install step', () => {
+  for (const workflowName of ['desktop-rust', 'voice-audio']) {
+    const brewSteps = steps(workflowName).filter((step) => /\bbrew\s+install\b/.test(String(step.run ?? '')));
+    assert.ok(brewSteps.length > 0, `expected at least one brew install step in ${workflowName}`);
+    for (const step of brewSteps) {
+      assert.equal(String(step.env?.HOMEBREW_NO_AUTO_UPDATE ?? ''), '1',
+        `disable Homebrew auto-update in ${workflowName} CI step "${step.name ?? step.run}"`);
+    }
   }
 });
 
@@ -165,6 +167,9 @@ test('TAURI_CONFIG matches across desktop-rust CI jobs, agent-verify, and pre-co
     assert.ok(jobConfig, `desktop-rust.${jobId} must define TAURI_CONFIG`);
     assert.deepEqual(JSON.parse(jobConfig), expected, `desktop-rust.${jobId} TAURI_CONFIG drifted`);
   }
+  const voiceHostConfig = workflows['voice-audio'].jobs['voice-host-tests']?.env?.TAURI_CONFIG;
+  assert.ok(voiceHostConfig, 'voice-audio.voice-host-tests must define TAURI_CONFIG');
+  assert.deepEqual(JSON.parse(voiceHostConfig), expected, 'voice-audio.voice-host-tests TAURI_CONFIG drifted');
 });
 
 for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {

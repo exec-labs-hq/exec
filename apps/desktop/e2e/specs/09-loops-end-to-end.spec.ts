@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import type { LoopRunSnapshot } from '../../ui/features/loops/model/run-page.js';
-
+import { toasts } from '../fixtures/toasts.js';
 test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resume & Lifecycle', () => {
   test('renders Loops index table, filters by search query, and opens LoopDetailPage', async ({
     page,
@@ -223,7 +223,7 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await answer.fill('Preserve the compatibility column.');
     tauriHost.failNext('loop_run_start', { code: 'unavailable', message: 'The run could not be started.', retryable: true });
     await page.getByRole('button', { name: 'Resume Run' }).click();
-    await expect(page.getByRole('alert')).toHaveText("Couldn't confirm the resume. Try again with the same answer.");
+    await expect(toasts(page).getByRole('alert')).toHaveText("Couldn't confirm the resume. Try again with the same answer.");
     await expect(answer).toHaveValue('Preserve the compatibility column.');
     const first = tauriHost.getInvocations('loop_run_start')[0]!.args;
     expect(first).toMatchObject({ resume_pursuit_id: 'pursuit-1', message: 'Preserve the compatibility column.' });
@@ -242,9 +242,9 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await expect.poll(() => tauriHost.getInvocations('loop_list').length).toBeGreaterThanOrEqual(1);
     tauriHost.failNext('loop_list', { code: 'unavailable', message: 'Engine starting.', retryable: true });
     await page.getByRole('button', { name: /^Loops/i }).click();
-    await expect(page.getByText("Couldn't load Loops.")).toBeVisible();
+    await expect(toasts(page).getByText("Couldn't load Loops.")).toBeVisible();
     await expect(page.getByText('Start from a template')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Try again' }).click();
+    await toasts(page).getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByRole('button', { name: /^Nightly Audit/i }).first()).toBeVisible();
     await page.getByRole('button', { name: /^Nightly Audit/i }).first().click();
     await page.getByRole('button', { name: 'View Run' }).click();

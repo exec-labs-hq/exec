@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { BrowserChrome } from './components/BrowserChrome.js';
 import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
+import { showErrorToast } from '../../../components/toast.js';
 import { BrowserInspectorBar } from './components/BrowserInspectorBar.js';
 import { BrowserStartPage } from './components/BrowserStartPage.js';
 import { PasswordButton } from './components/PasswordButton.js';
@@ -55,6 +56,7 @@ function DetachedBrowserView({ tab }: { tab: BrowserWorkspaceTab }): React.JSX.E
       onReturn={() => {
         void browserReattach(tab.webviewLabel).catch((err) => {
           console.error('[browser] failed to bring the browser back:', err);
+          showErrorToast("Couldn't bring the browser tab back. Try again.", 'browser:reattach');
         });
       }}
     />
@@ -87,19 +89,16 @@ function AttachedBrowserView({
   // Grabbing elements, the console, and a window of its own all need a page.
   const toggleInspector = useCallback((): void => {
     if (!surface.opened) return;
-    setInspectorActive((active) => {
-      const next = !active;
-      if (next) {
-        void browserEval(tab.webviewLabel, buildInspectorScript()).catch(() => {});
-      } else {
-        void browserEval(
-          tab.webviewLabel,
-          '(() => { if (window.__exec_inspector_teardown) window.__exec_inspector_teardown(); })()',
-        ).catch(() => {});
-      }
-      return next;
+    const next = !inspectorActive;
+    setInspectorActive(next);
+    const script = next
+      ? buildInspectorScript()
+      : '(() => { if (window.__exec_inspector_teardown) window.__exec_inspector_teardown(); })()';
+    void browserEval(tab.webviewLabel, script).catch(() => {
+      setInspectorActive(!next);
+      showErrorToast("Couldn't toggle element inspector. Try again.", 'browser:inspector');
     });
-  }, [surface.opened, tab.webviewLabel]);
+  }, [inspectorActive, surface.opened, tab.webviewLabel]);
 
   const cancelInspector = useCallback((): void => {
     setInspectorActive(false);
@@ -113,12 +112,14 @@ function AttachedBrowserView({
     if (!surface.opened) return;
     void browserOpenDevTools(tab.webviewLabel).catch((err) => {
       console.error('[browser] failed to open native devtools console:', err);
+      showErrorToast("Couldn't open developer tools. Try again.", 'browser:devtools');
     });
   }, [surface.opened, tab.webviewLabel]);
 
   const moveBrowserToSeparateWindow = useCallback((): void => {
     void browserDetach(tab.webviewLabel, tab.url).catch((err) => {
       console.error('[browser] failed to move browser view to separate window:', err);
+      showErrorToast("Couldn't move tab to a separate window. Try again.", 'browser:detach');
     });
   }, [tab.webviewLabel, tab.url]);
 

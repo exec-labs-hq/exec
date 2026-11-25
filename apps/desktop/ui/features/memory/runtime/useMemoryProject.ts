@@ -65,11 +65,11 @@ export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOp
       if (sequence !== requestSequence.current) return;
       setProjects(next);
       setLoadedUserId(selectedUserId);
-    } catch (cause) {
+    } catch {
       if (sequence !== requestSequence.current) return;
       setProjects([]);
       setLoadedUserId(selectedUserId);
-      setError(cause instanceof Error ? cause.message : 'Memory projects are unavailable right now.');
+      setError('Memory projects are unavailable right now.');
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }

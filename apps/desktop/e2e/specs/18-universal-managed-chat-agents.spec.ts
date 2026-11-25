@@ -3,6 +3,7 @@ import { HARNESS_CAPABILITIES } from '../host/harness-task-handlers.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import { emitHarnessEvent } from './helpers/workspace-harness-events.js';
 import { openSeededChat } from './helpers/workspace-open.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const EFFORTS = [{ id: 'low' }, { id: 'medium' }, { id: 'high' }] as const;
 
@@ -125,7 +126,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
   });
 
   for (const [id, name, supportsPrompt] of [['codex', 'Codex', true], ['opencode', 'OpenCode', false]] as const) {
-    test(`launches ${name} Terminal from the composer without writing keystrokes`, async ({ page, tauriHost }) => {
+    test(`launches ${name} Terminal from the composer and delivers the prompt ${supportsPrompt ? 'as a launch argument' : 'as keystrokes once ready'}`, async ({ page, tauriHost }) => {
       configureUniversalCatalog(tauriHost);
       await openSeededChat(page);
       await page.getByRole('button', { name: /^Selected agent:/ }).click();
@@ -141,8 +142,10 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
       ]);
       await expect(page.locator('.xterm')).toContainText('Codex Terminal Agent Ready');
       await page.getByRole('tab', { name: 'Playwright Integration, chat', exact: true }).click();
-      await expect(composer).toHaveValue(supportsPrompt ? '' : prompt);
-      expect(tauriHost.getInvocations('pty_write')).toHaveLength(0);
+      // Without a launch prompt the text is typed in once the terminal is ready; a launch argument never types.
+      if (!supportsPrompt) await expect.poll(() => tauriHost.getInvocations('pty_write').map(({ args }) => args.data)).toContain(prompt);
+      else expect(tauriHost.getInvocations('pty_write')).toHaveLength(0);
+      await expect(composer).toHaveValue('');
       expect(tauriHost.getInvocations('harness_session_send')).toHaveLength(0);
     });
   }
@@ -275,7 +278,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
     await emit({ kind: 'turn', nativeTurnId: 'nt-kimi-1', status: 'failed' });
     await emit({ kind: 'phase_changed', phase: 'failed' });
 
-    const threadError = page.locator('[data-thread-error]');
+    const threadError = toasts(page).getByRole('alert').filter({ hasText: exactVendorError });
     await expect(threadError).toBeVisible();
     await expect(threadError).toContainText(exactVendorError);
 
@@ -286,7 +289,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
     await composer.fill('Retry after sign-in check');
     await composer.press('Enter');
 
-    const composerNotice = page.locator('[data-error-notice]');
+    const composerNotice = toasts(page).getByRole('alert').filter({ hasText: 'Sign in to Kimi Code, then try again.' });
     await expect(composerNotice).toBeVisible();
     await expect(composerNotice).toContainText('Sign in to Kimi Code, then try again.');
   });

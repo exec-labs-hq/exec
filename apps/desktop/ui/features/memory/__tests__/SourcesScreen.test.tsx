@@ -143,12 +143,14 @@ describe('SourcesScreen', () => {
       await new Promise((r) => setTimeout(r, 50));
     });
 
-    expect(host.textContent).toContain('Could not load memory sources');
-    expect(host.textContent).toContain('Daemon unreachable');
+    expect(document.body.textContent).toContain('Could not load memory sources');
+    expect(document.body.textContent).toContain('Memory sources are unavailable right now. Try again.');
+    expect(document.body.textContent).not.toContain('Daemon unreachable');
+    expect(host.textContent).toContain('Memory sources unavailable');
     expect(host.textContent).not.toContain('No memory sources found');
 
     const retryButton = Array.from(host.querySelectorAll('button')).find(
-      (b) => b.textContent?.includes('Retry'),
+      (b) => b.textContent?.includes('Try again'),
     );
     expect(retryButton).toBeDefined();
 

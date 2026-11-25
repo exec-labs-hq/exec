@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ContentLevel, SourceDescriptor, SourceMcpConfigResult } from '../model/types.js';
 import {
   SettingsButton,
+  SettingsError,
   SettingsGroup,
   SettingsRow,
   SettingsSegmented,
@@ -47,20 +48,32 @@ export function SourceDetailScreen({
   const [showPurgeModal, setShowPurgeModal] = useState(false);
   const [isPurging, setIsPurging] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const reportFailure = (message: string) => {
+    setActionError(message);
+  };
+
   const handleSync = async () => {
+    setActionError(null);
     try {
       setIsSyncing(true);
       await onSyncSource(source.id);
+    } catch {
+      reportFailure("Couldn't sync this memory source. Try again.");
     } finally {
       setIsSyncing(false);
     }
   };
 
   const handlePurge = async () => {
+    setActionError(null);
     try {
       setIsPurging(true);
       await onPurgeData(source.id);
       setShowPurgeModal(false);
+    } catch {
+      reportFailure("Couldn't remove imported session data. Try again.");
     } finally {
       setIsPurging(false);
     }
@@ -103,6 +116,10 @@ export function SourceDetailScreen({
         </div>
       </div>
 
+      {actionError && !showPurgeModal && (
+        <SettingsError message={actionError} onDismiss={() => setActionError(null)} />
+      )}
+
       <SettingsGroup title="Collection">
         <SettingsRow
           title="Collect sessions"
@@ -113,7 +130,12 @@ export function SourceDetailScreen({
                 { value: 'on', label: 'On' },
                 { value: 'off', label: 'Off' },
               ]}
-              onChange={(v) => onToggleEnabled(source.id, v === 'on')}
+              onChange={(v) => {
+                setActionError(null);
+                void onToggleEnabled(source.id, v === 'on').catch(() => {
+                  reportFailure("Couldn't update session collection. Try again.");
+                });
+              }}
               ariaLabel="Toggle session collection"
             />
           }
@@ -131,7 +153,12 @@ export function SourceDetailScreen({
                   { value: 'visible_content', label: 'Messages & tools' },
                   { value: 'tools_and_output', label: 'Full activity' },
                 ]}
-                onChange={(lvl) => onContentLevelChange(source.id, lvl)}
+                onChange={(lvl) => {
+                  setActionError(null);
+                  void onContentLevelChange(source.id, lvl).catch(() => {
+                    reportFailure("Couldn't update content capture level. Try again.");
+                  });
+                }}
                 ariaLabel="Select content capture level"
               />
             }
@@ -198,8 +225,12 @@ export function SourceDetailScreen({
         confirmLabel="Remove data"
         isDanger={true}
         isBusy={isPurging}
+        error={showPurgeModal ? actionError : null}
         onConfirm={handlePurge}
-        onCancel={() => setShowPurgeModal(false)}
+        onCancel={() => {
+          setShowPurgeModal(false);
+          setActionError(null);
+        }}
       />
 
     </div>

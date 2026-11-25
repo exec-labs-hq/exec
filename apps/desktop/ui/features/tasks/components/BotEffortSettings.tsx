@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import type { useBotEffortDraft } from '../runtime/useBotEffortDraft.js';
 import { BotEffortControl } from './BotEffortControl.js';
 
@@ -18,10 +19,12 @@ export function BotEffortSettings({ value, disabled }: {
         {value.model && <BotEffortControl modelName={value.model.displayName} efforts={value.efforts}
           effort={value.effort} onEffortChange={value.setEffort} open={open} onOpenChange={setOpen} disabled={disabled || value.loading} />}
       </div>
-      {value.error ? <p role="alert" className="type-micro text-destructive">{value.error}{' '}
-        <button type="button" disabled={disabled} onClick={value.retry}
-          className="rounded-sm px-1 font-medium text-primary outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Retry</button>
-      </p> : <p role={value.loading ? 'status' : undefined} className="type-micro text-muted-foreground">
+      {value.error ? (
+        <ErrorNotice
+          title={value.error}
+          action={disabled ? undefined : { label: 'Try again', onClick: value.retry }}
+        />
+      ) : <p role={value.loading ? 'status' : undefined} className="type-micro text-muted-foreground">
         {value.loading ? 'Loading effort options...' : value.efforts.length > 0
           ? 'Saved for this model on this device, across bots and projects.'
           : value.model ? 'This model manages its own reasoning effort.' : 'Effort options are unavailable for this model.'}

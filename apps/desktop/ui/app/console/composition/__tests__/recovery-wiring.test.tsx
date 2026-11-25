@@ -1,3 +1,5 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { ConsoleMainRegion } from '../ConsoleMainRegion.js';
@@ -63,12 +65,29 @@ test('critical recovery stays global and voice recovery preserves its asynchrono
   expect(scene.props.children[3].props.onStopLesson).toBe(lessonStop);
 });
 
-test('critical recovery covers the window above Settings and floating project errors', () => {
-  const scene = CoreRecoveryOverlay({ state: 'unavailable', message: 'Exec could not reconnect.',
-    onRestart: vi.fn(), onQuit: vi.fn() });
-  expect(scene.props.className).toContain('fixed');
-  expect(scene.props.className).toContain('z-[100]');
-  const markup = renderToStaticMarkup(scene);
-  expect(markup.match(/role="alert"/g)).toHaveLength(1);
-  expect(markup).not.toContain('Dismiss notification');
+test('critical recovery covers the window above Settings and floating project errors', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(
+        <CoreRecoveryOverlay
+          state="unavailable"
+          message="Exec could not reconnect."
+          onRestart={vi.fn()}
+          onQuit={vi.fn()}
+        />,
+      );
+    });
+    expect(host.firstElementChild?.className).toContain('fixed');
+    expect(host.firstElementChild?.className).toContain('z-[100]');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('Dismiss notification');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

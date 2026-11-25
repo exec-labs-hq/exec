@@ -152,14 +152,15 @@ function PullRequestResource({
         {refreshControl}
       </div>
       {state.error && (
-        <div className="px-2.5 pt-2">
-          <ErrorNotice title="Pull request action unavailable" description={state.error} onDismiss={state.dismissError} />
-        </div>
+        <ErrorNotice title="Pull request action unavailable" description={state.error} onDismiss={state.dismissError} />
       )}
       {state.loading && !state.snapshot && (
         <p role="status" className="px-2.5 py-2.5 text-xs text-muted-foreground">
           Loading pull request...
         </p>
+      )}
+      {!state.loading && !state.snapshot && state.error && (
+        <p className="px-2.5 py-2.5 text-xs text-muted-foreground">Unavailable</p>
       )}
       {state.snapshot && !pr && (
         <div className="px-2.5 pt-1">

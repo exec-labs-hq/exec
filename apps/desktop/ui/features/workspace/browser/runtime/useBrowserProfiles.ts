@@ -31,10 +31,6 @@ export interface BrowserProfilesController {
   remove: (id: string) => Promise<boolean>;
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
 /**
  * The browser's profiles, and switching, adding, syncing, and removing them.
  *
@@ -83,8 +79,8 @@ export function useBrowserProfiles(): BrowserProfilesController {
         done?.(value);
         return true;
       })
-      .catch((cause: unknown) => {
-        setError(messageOf(cause, fallback));
+      .catch(() => {
+        setError(fallback);
         return false;
       })
       .finally(() => {

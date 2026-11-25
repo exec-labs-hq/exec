@@ -29,7 +29,6 @@ import {
 import {
   organizationBootstrap,
   organizationCreate,
-  organizationMutationGet,
 } from '../features/organizations/api.js';
 import type { OrganizationBootstrap, OrganizationSummary } from '../features/organizations/model/contracts.js';
 import { getClerkAuthEpoch, syncClerkSession } from '../platform/tauri/auth.js';
@@ -37,10 +36,8 @@ import { normalizeCommandError } from '../platform/tauri/client.js';
 import { publishActivatedSession, publishNativeSession } from '../platform/clerk/clerk-native-session.js';
 import type { ServiceError } from '../platform/tauri/operations.js';
 import { useCoreEvent } from '../components/hooks/index.js';
-
-/** How long to keep polling an uncertain provider outcome before giving up. */
-const RECONCILE_POLL_INTERVAL_MS = 1_500;
-const RECONCILE_MAX_ATTEMPTS = 20;
+import { showErrorToast } from '../components/toast.js';
+import { pollOrganizationReconciliation } from './reconcile-organization.js';
 
 /**
  * The finite gate state.
@@ -232,22 +229,16 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
   const awaitReconciliation = useCallback(async (operationId: string) => {
     const current = generation.current;
     setState({ kind: 'reconciling', operationId });
-    for (let attempt = 0; attempt < RECONCILE_MAX_ATTEMPTS; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, RECONCILE_POLL_INTERVAL_MS));
-      if (current !== generation.current || !mounted.current) return;
-      try {
-        const result = await organizationMutationGet(operationId);
-        if (current !== generation.current || !mounted.current) return;
-        if (result.operation.status === 'succeeded' && result.organization) {
-          await activate(result.organization.id);
-          return;
-        }
-        if (result.operation.status === 'failed') break;
-      } catch {
-        // A transient read failure is not an outcome. Keep polling within bounds.
-      }
+    const outcome = await pollOrganizationReconciliation(
+      operationId,
+      () => current === generation.current && mounted.current,
+    );
+    if (outcome.kind === 'aborted') return;
+    if (outcome.kind === 'succeeded') {
+      await activate(outcome.organizationId);
+      return;
     }
-    if (current !== generation.current || !mounted.current) return;
+    showErrorToast("Couldn't create workspace. Try again.", 'org:create');
     await refresh();
   }, [activate, refresh]);
 

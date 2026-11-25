@@ -83,13 +83,16 @@ test('an approval takes the place of the running line, answers in one tap and su
     expect(host.querySelector('[role="status"]')).toBeNull();
     expect(host.querySelector('button[aria-controls]')).toBeNull();
     expect(host.querySelector('svg.lucide-octagon-alert')).toBeNull();
-    expect(host.querySelector('[role="alert"] h2')?.textContent).toBe('Write Essay.md?');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('[role="region"][aria-label="Decision required"] h2')?.textContent).toBe('Write Essay.md?');
     await press(host, 'Allow once');
-    expect(host.querySelector('p[role="alert"]')?.textContent).toContain("Couldn't send your answer");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[data-exec-standalone-toast] [role="alert"]')?.textContent).toContain("Couldn't send your answer");
     await press(host, 'Allow once');
     expect(respond).toHaveBeenLastCalledWith('request', { decision: 'once', allow: true });
     await render({ ...base, activities: steps });
     expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.querySelector('[data-exec-standalone-toast]')).toBeNull();
     expect(status(host).textContent).toBe('pwd');
   } finally { await cleanup(); }
 });
@@ -157,22 +160,21 @@ test('a finished document replaces the last step with its result; follow-up acti
   } finally { await cleanup(); }
 });
 
-test('a failure shows a warning icon, its label and its reason; its actions stay visible', async () => {
+test('a failure keeps the row neutral, projects a toast, and keeps its actions visible', async () => {
   const retry = vi.fn();
   const { host, cleanup } = await mount({ ...base, state: 'failed', label: 'Codex could not finish',
     detail: 'Sign in to this coding agent in Agent settings, then try again.',
     actions: [{ kind: 'retry', label: 'Try again', onClick: retry }] });
   try {
-    expect(host.querySelector('.lucide-triangle-alert')).not.toBeNull();
-    // styles/index.css turns every svg inside a hovered button foreground; the warning must opt out.
-    expect(host.querySelector('.lucide-triangle-alert')!.getAttribute('class')).toContain('text-danger!');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('.text-danger')).toBeNull();
     expect(host.querySelector('.bg-danger')).toBeNull();
-    expect(status(host).querySelector('span.text-danger')?.textContent).toBe('Codex could not finish');
-    // The reason is visible text, not screen-reader-only: "could not finish" alone cannot be acted on.
+    expect(status(host).querySelector('span.text-foreground')?.textContent).toBe('Codex could not finish');
     expect(status(host).querySelector('.sr-only')).toBeNull();
     expect(status(host).querySelector('span.text-muted-foreground')?.textContent).toContain('Sign in to this coding agent');
+    expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('Codex could not finish');
+    expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain('Sign in to this coding agent');
     expect(host.querySelector<HTMLElement>('button[aria-label="Try again"]')!.parentElement!.className).toContain('opacity-100');
-    // Hovering an action only tints its background; the icon never flips to white.
     expect(host.querySelector('button[aria-label="Try again"]')!.className).not.toContain('hover:text-foreground');
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Try again"]')!.click());
     expect(retry).toHaveBeenCalledOnce();

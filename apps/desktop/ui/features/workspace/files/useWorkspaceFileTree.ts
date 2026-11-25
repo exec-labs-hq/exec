@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { readDirectory } from '../../../platform/tauri/files/entries.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import {
@@ -35,7 +36,7 @@ export function useWorkspaceFileTree<IconManifest>({
 
   useEffect(() => {
     let active = true;
-    void loadIconManifest().then((manifest) => { if (active) setIcons(manifest); });
+    void loadIconManifest().then((manifest) => { if (active) setIcons(manifest); }).catch(() => undefined);
     return () => { active = false; };
   }, [loadIconManifest]);
 
@@ -78,9 +79,9 @@ export function useWorkspaceFileTree<IconManifest>({
       setTree((nodes) => updateWorkspaceFileTreeNode(nodes, folder.path, (node) => ({
         ...node, loading: false, expanded: true, children,
       })));
-    } catch (error) {
+    } catch {
       if (generation !== treeGeneration.current) return;
-      setTreeError(errorMessage(error));
+      showErrorToast("Couldn't open that folder. Try again.", `tree:${folder.path}`);
       setTree((nodes) => updateWorkspaceFileTreeNode(nodes, folder.path, (node) => ({ ...node, loading: false })));
     }
   }, []);

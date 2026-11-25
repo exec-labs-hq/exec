@@ -129,8 +129,9 @@ describe('ProcessingScreen', () => {
     await act(async () => {
       root.render(<ProcessingScreen projects={[]} projectId="p1" onViewChange={onViewChange} onNavigate={onNavigate} />);
     });
-    expect(host.textContent).toContain("Couldn't load processing");
-    await act(async () => Array.from(host.querySelectorAll('button')).find((candidate) => candidate.textContent === 'Try again')?.click());
+    expect(document.body.textContent).toContain("Couldn't load processing");
+    expect(host.textContent).toContain('Processing status unavailable.');
+    await act(async () => Array.from(document.body.querySelectorAll('button')).find((candidate) => candidate.textContent === 'Try again')?.click());
     expect(host.textContent).toContain("You're all caught up.");
   });
 
@@ -157,8 +158,8 @@ describe('ProcessingScreen', () => {
     mocks.processTrajectory.mockRejectedValue(new Error('private detail'));
     await open(status({ chats: [row('a', 'couldnt_finish', { reason: 'bad_output' })] }));
     await click('Try again: Session native-a');
-    expect(host.textContent).toContain("Couldn't start processing. Please try again.");
-    expect(host.textContent).not.toContain('private detail');
+    expect(document.body.textContent).toContain("Couldn't start processing. Please try again.");
+    expect(document.body.textContent).not.toContain('private detail');
     expect(button('Try again: Session native-a')).toBeDefined();
   });
 

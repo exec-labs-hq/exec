@@ -50,8 +50,9 @@ test('failed native cleanup is visible and preserves provider state for retry', 
   const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === 'Sign out');
   await act(async () => button?.click());
   expect(mocks.signOut).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't remove your saved sign-in");
-  expect(host.textContent).not.toContain('private diagnostic');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't remove your saved sign-in");
+  expect(document.body.textContent).not.toContain('private diagnostic');
 });
 
 test('Manage account triggers account profile open and shows Opening... while loading', async () => {

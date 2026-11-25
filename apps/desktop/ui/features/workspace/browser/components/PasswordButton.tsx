@@ -108,7 +108,6 @@ export function PasswordButton({ label, url, onManage }: PasswordButtonProps): R
               </button>
             </>
           )}
-          {prompt.error && <p role="alert" className="mt-2 text-[11px] text-danger">{prompt.error}</p>}
         </div>
       )}
     </div>

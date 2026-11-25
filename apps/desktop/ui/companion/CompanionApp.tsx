@@ -99,6 +99,7 @@ export function CompanionApp(): React.JSX.Element | null {
   const toggle = (kind: 'place' | 'agent' | 'model') => ({ open: asked?.kind === kind, onToggle: () => menu.toggle(kind) });
   const current = models.find((model) => model.id === state.model);
   const effortLabel = state.effort ? modelEffortLabel(state.effort) : null;
+  const hasCallError = Boolean(state.callError);
   const pill = (
     <VoiceCallPill
       state={state.sessionState as SessionState}
@@ -110,12 +111,13 @@ export function CompanionApp(): React.JSX.Element | null {
       agent={state.agent ?? null}
       lesson={state.lesson ?? null}
       endFailed={state.endFailed === true}
+      callError={state.callError}
       configurationPending={state.configurationPending === true}
       configurationError={state.configurationError}
       talk={talk}
-      picker={available.place ? toggle('place') : null}
-      agentPicker={available.agent ? { ...toggle('agent'), triggerRef: agentTrigger } : null}
-      modelPicker={available.model && current ? {
+      picker={!hasCallError && available.place ? toggle('place') : null}
+      agentPicker={!hasCallError && available.agent ? { ...toggle('agent'), triggerRef: agentTrigger } : null}
+      modelPicker={!hasCallError && available.model && current ? {
         ...toggle('model'),
         modelName: current.name,
         efforts: current.efforts ?? [],
@@ -125,6 +127,8 @@ export function CompanionApp(): React.JSX.Element | null {
       onStopLesson={act('stop_lesson')}
       onOpenConsole={act('open_console')}
       onWindowDrag={companionDrag}
+      onRetryVoice={act('retry_voice')}
+      onDismissError={act('dismiss_error')}
       onMuteChange={(muted) => act(muted ? 'mute' : 'unmute')()}
       onEnd={act('end')}
     />

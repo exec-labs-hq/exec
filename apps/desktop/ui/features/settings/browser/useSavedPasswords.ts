@@ -31,9 +31,9 @@ export function useSavedPasswords(open: boolean) {
   const remove = useCallback((login: BrowserSavedLogin): void => {
     setError(null);
     setLogins((rows) => rows.filter((row) => row.id !== login.id));
-    void browserPasswordDelete(login.id).catch((cause: unknown) => {
+    void browserPasswordDelete(login.id).catch(() => {
       setLogins((rows) => [...rows, login].sort((a, b) => hostOf(a.origin).localeCompare(hostOf(b.origin))));
-      setError(cause instanceof Error ? cause.message : 'Could not delete that password. Try again.');
+      setError('Could not delete that password. Try again.');
     });
   }, []);
 

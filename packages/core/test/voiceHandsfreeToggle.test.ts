@@ -78,9 +78,10 @@ test('release after toggle on closes the gate; toggle then re-enables', () => {
   run(TOGGLE);
   run({ t: 'ptt_stop' });
   assert.equal(state.handsfreeLocked, true, 'ptt release does not drop hands-free');
+  assert.deepEqual(gates, [true], 'a key-up with no hold in progress does not re-apply the gate');
   run({ t: 'release_voice' });
   run(TOGGLE);
-  assert.deepEqual(gates, [true, true, false, true]);
+  assert.deepEqual(gates, [true, false, true]);
 });
 
 /** Contract (docs/contracts/ipc.md): expiry closes capture but keeps the call; the next toggle is a fresh request. */

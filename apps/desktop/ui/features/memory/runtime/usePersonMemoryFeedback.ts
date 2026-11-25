@@ -11,8 +11,8 @@ export function usePersonMemoryFeedback(memoryId: string, onError: (message: str
       setBusy(true); onError(null);
       await submitMemoryFeedback({ memory_id: memoryId, rating });
       setValue(rating);
-    } catch (cause) {
-      onError(cause instanceof Error ? cause.message : 'Unable to record feedback');
+    } catch {
+      onError('Memory is unavailable right now.');
     } finally { setBusy(false); }
   };
   return { value, setValue, busy, submit };

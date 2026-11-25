@@ -21,7 +21,7 @@ test('a failed close keeps the owning tab and a storage failure does not break t
   await click('Close Report');
   expect(closeGuard).toHaveBeenCalledOnce();
   expect(tabs()).toHaveLength(1);
-  expect(panel()!.textContent).toContain('Could not close');
+  expect(document.body.textContent).toContain('Could not close');
   closeGuard.mockResolvedValue(true);
   await click('Close Report');
   expect(tabs()).toHaveLength(0);

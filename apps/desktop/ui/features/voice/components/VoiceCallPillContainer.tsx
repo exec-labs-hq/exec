@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { formatHarnessName, readLastChatAgent, useReadyHarnesses } from '../../agents/public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import type { CompanionPick } from '../../../platform/tauri/companion.js';
-import type { SessionState } from '../../../platform/tauri/event-contract.js';
+import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { voiceProjectAgentGet, type ProjectVoiceAgent } from '../../../platform/tauri/voice-project-agent.js';
 import {
   destinationLabel,
@@ -27,6 +27,9 @@ import { useVoiceLauncherPreference } from '../runtime/useVoiceLauncherPreferenc
 import { VoiceHuddleDock } from './VoiceHuddleDock.js';
 import { usePersonalDestinations } from '../runtime/usePersonalDestinations.js';
 import { useVoiceEngineChange } from '../runtime/useVoiceEngineChange.js';
+import { pillErrorSummary, sanitizeVoiceError } from '../model/voice-error-copy.js';
+
+const PILL_TRANSIENT_ERROR_MS = 6_000;
 
 export interface VoiceCallPillContainerProps {
   accountId?: string | null;
@@ -51,6 +54,11 @@ export interface VoiceCallPillContainerProps {
   lesson: { step: number; total: number } | null;
   /** The kind of the current voice error, if any. Only `voice_end_failed` is shown on the pill. */
   errorKind?: string | null;
+  /** Full voice error payload so the floating pill can explain failures when Exec is in the background. */
+  error?: ErrorPayload | null;
+  onRetryVoice?: () => void;
+  onDismissError?: () => void;
+  onOpenPermissions?: () => void;
   /** Whether the Console's left sidebar is currently expanded. */
   sidebarOpen?: boolean;
   /** Expands the Console's left sidebar when a call starts or the collapsed dock is clicked. */
@@ -161,13 +169,33 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     else if (!configuration.pending) models.choose(pick);
   }, [choosePlace, models.choose, configuration.pending]);
   const talk = useTalkKeyCues();
-  const { docked, portalTarget, handleOpenConsole } = useVoiceDockMode({
+  const { docked, consoleVisible, portalTarget, handleOpenConsole } = useVoiceDockMode({
     live,
     sidebarOpen: props.sidebarOpen ?? true,
     overlayCovered: props.overlayCovered ?? false,
     ...(props.onExpandSidebar ? { onExpandSidebar: props.onExpandSidebar } : {}),
     onOpenConsole: props.onOpenConsole,
   });
+  const activeError = !live && !consoleVisible && props.error && props.error.kind !== 'voice_end_failed' && (
+    sessionState === 'error'
+    || props.error.kind === 'microphone_permission'
+    || props.error.kind === 'voice_admission_failed'
+  ) ? props.error : null;
+  const callError = activeError ? sanitizeVoiceError(activeError.message) : null;
+  const { onDismissError, onRetryVoice, onOpenPermissions } = props;
+  useEffect(() => {
+    if (!activeError?.transient || !onDismissError) return undefined;
+    const timer = setTimeout(() => onDismissError(), PILL_TRANSIENT_ERROR_MS);
+    return () => clearTimeout(timer);
+  }, [activeError, onDismissError]);
+  const handlePillRetry = useCallback((): void => {
+    if (callError && pillErrorSummary(callError, activeError?.kind).opensPermissions && onOpenPermissions) {
+      handleOpenConsole();
+      onOpenPermissions();
+      return;
+    }
+    onRetryVoice?.();
+  }, [callError, activeError?.kind, onOpenPermissions, handleOpenConsole, onRetryVoice]);
   useCompanionPill(
     live && !docked
       ? {
@@ -178,14 +206,18 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         choices, ...(selected === undefined ? {} : { selected }),
         ...(offer ?? {}),
       }
-      : null,
+      : callError !== null
+        ? { sessionState: 'error', muted: props.muted, destination: label, callError }
+        : null,
     {
       onMuteChange: props.onMuteChange, onEnd: props.onEnd, onStopLesson: props.onStopLesson,
       onOpenConsole: handleOpenConsole, onChoose,
+      onRetryVoice: handlePillRetry,
+      ...(onDismissError ? { onDismissError } : {}),
       ...(props.onCreateBot ? { onOpenBots: props.onCreateBot } : {}),
       ...(props.onStart ? { onStart: props.onStart } : {}),
     },
-    !live && props.launcherAvailable === true && launcher.enabled,
+    !live && callError === null && props.launcherAvailable === true && launcher.enabled,
     models.waiting,
   );
 

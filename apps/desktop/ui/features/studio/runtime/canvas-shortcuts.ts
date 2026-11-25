@@ -1,4 +1,5 @@
 import type { Tool } from '@exec-studio/core/editor';
+import { showErrorToast } from '../../../components/toast.js';
 import type { CanvasViewProps } from '../model/contracts.js';
 import type { CanvasPanel } from '../model/chrome.js';
 import type { StudioProjectView } from '../model/project-view.js';
@@ -45,7 +46,16 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
   }
   // Saving an unsaved canvas is not an edit, so it works on a read-only canvas too.
   if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's' && current.tab.draft && !current.tab.readOnly) {
-    event.preventDefault(); void workspaceRef.current?.publishNamed(current.tab.id);
+    event.preventDefault();
+    void workspaceRef.current?.publishNamed(current.tab.id)
+      .then((outcome) => {
+        if (outcome === 'failed') {
+          showErrorToast('This canvas could not be saved. Try again.', 'canvas:save');
+        }
+      })
+      .catch(() => {
+        showErrorToast('This canvas could not be saved. Try again.', 'canvas:save');
+      });
     return;
   }
   const key = event.key.toLowerCase();

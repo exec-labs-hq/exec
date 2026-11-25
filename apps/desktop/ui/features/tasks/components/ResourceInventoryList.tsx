@@ -1,5 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph, FileGlyph } from '../../../components/icons/index.js';
 import { PANEL_COPY, RESOURCE_KIND_LABEL } from '../model/resource-panel-copy.js';
 import type { PanelInventoryItem } from '../model/resource-panel-ports.js';
@@ -31,10 +32,15 @@ export function ResourceInventoryList({ inventory, onOpen }: {
         </button>
       ))}
       {failed && (
-        <div role="alert" className="flex items-center justify-between gap-2 px-4 py-1.5 type-caption text-danger">
-          <span>{PANEL_COPY.inventoryFailed}</span>
-          <button type="button" onClick={inventory.refresh} className="shrink-0 rounded-sm px-1.5 py-0.5 text-foreground interactive-surface focus-visible:ring-2 focus-visible:ring-ring">Try again</button>
-        </div>
+        <>
+          <ErrorNotice
+            title={PANEL_COPY.inventoryFailed}
+            action={{ label: 'Try again', onClick: inventory.refresh }}
+          />
+          <div className="px-4 py-1.5">
+            <button type="button" onClick={inventory.refresh} className="shrink-0 rounded-sm px-1.5 py-0.5 type-caption text-muted-foreground interactive-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">Try again</button>
+          </div>
+        </>
       )}
       {inventory.truncated && <p role="status" className="px-4 py-1.5 type-caption text-muted-foreground">Showing the latest files. More may exist in this task.</p>}
     </OverviewSection>

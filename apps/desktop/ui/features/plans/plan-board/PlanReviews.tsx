@@ -2,6 +2,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 import { useId, useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { IconAction } from '../../../components/IconAction.js';
 import { ChevronDownGlyph, ChevronRightGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
 import { formatTimeAgo } from '../../../components/time-ago.js';
@@ -41,10 +42,15 @@ export function PlanReviews({
   if (reports === null) {
     return reviews.status === 'error'
       ? (
-        <div role="alert" className="flex items-center gap-3 py-2 text-[12px] text-foreground">
-          <span>Couldn&apos;t load the reviews.</span>
-          <Button label="Try again" variant="secondary" size="sm" onClick={() => void reviews.refresh()} />
-        </div>
+        <>
+          <ErrorNotice
+            title="Couldn't load the reviews."
+            action={{ label: 'Try again', onClick: () => reviews.refresh() }}
+          />
+          <div className="flex justify-center py-6">
+            <Button label="Try again" variant="secondary" size="sm" onClick={() => void reviews.refresh()} />
+          </div>
+        </>
       )
       : <p role="status" className="m-0 py-6 text-center text-[12px] text-muted-foreground">Loading</p>;
   }
@@ -95,10 +101,10 @@ function ReportHeader({ report, nowMs, disabled, onOpenReport }: {
             </>
           )
           : (
-            <p data-review-invalid role="alert" className="m-0 text-[12px] leading-[17px] text-foreground">
-              <span className="font-medium text-warning">{`${report.file} needs a fix. `}</span>
-              {`${report.invalidReason}.`}
-            </p>
+            <>
+              <ErrorNotice title={`${report.file} needs a fix.`} description={`${report.invalidReason}.`} />
+              <p className="m-0 truncate text-[12px] leading-[17px] text-muted-foreground">{report.file}</p>
+            </>
           )}
       </div>
       <OpenReportAction report={report} disabled={disabled} onOpenReport={onOpenReport} />
@@ -149,7 +155,7 @@ function EarlierReview({ report, nowMs, disabled, onOpenReport }: {
               </>
             )
             : (
-              <p role="alert" className="m-0 px-3.5 py-2 text-[12px] text-foreground">{`${report.invalidReason}.`}</p>
+              <ErrorNotice title={`${report.file} needs a fix.`} description={`${report.invalidReason}.`} />
             )}
         </div>
       )}

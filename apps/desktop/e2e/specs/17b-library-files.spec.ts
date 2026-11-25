@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const ROOT = '/workspace/.exec-threads/repo-1/wt-main';
 
@@ -48,8 +49,8 @@ test.describe('Library Files reader and workspace integration', () => {
     await hold.waitForCall;
     await expect(page.getByRole('status', { name: 'Loading document preview' })).toBeVisible();
     hold.release();
-    await expect(page.getByRole('alert').filter({ hasText: 'This file preview could not be loaded.' })).toBeVisible();
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(toasts(page).getByRole('alert').filter({ hasText: 'This file preview could not be loaded.' })).toBeVisible();
+    await toasts(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await expect(page.locator('div[aria-label="Document preview"]').getByRole('heading', { name: 'Exec Monorepo' })).toBeVisible();
     expect(tauriHost.getInvocations('start_create_worktree')).toHaveLength(0);
   });
@@ -91,11 +92,11 @@ test.describe('Library Files reader and workspace integration', () => {
     await page.goto('/console.html');
     await page.getByRole('button', { name: 'Library', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Files could not be loaded');
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(toasts(page).getByRole('alert')).toContainText('Files could not be loaded');
+    await toasts(page).getByRole('button', { name: 'Try again', exact: true }).click();
     await page.getByRole('tab', { name: /^Files/ }).click();
     await expect(page.getByRole('button', { name: 'Preview file: README.md', exact: true })).toBeVisible();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(toasts(page).getByRole('alert')).toHaveCount(0);
   });
 
   test('refreshes externally edited content and ignores a late read after selection changes', async ({ page, tauriHost }) => {

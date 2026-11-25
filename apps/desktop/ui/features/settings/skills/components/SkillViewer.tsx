@@ -74,7 +74,7 @@ function FilePane({ skill, path, size, body, error }: { skill: string; path: str
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {error ? <div className="p-4"><SettingsError message={error} /></div>
+        {error ? <><SettingsError message={error} /><p className="p-4 type-caption text-muted-foreground">Skill unavailable.</p></>
           : body === null ? <p className="p-5 type-caption text-muted-foreground">Loading…</p>
           : markdown && mode === 'preview' ? <SkillMarkdown body={body} />
           : <div className="h-full"><LazySurfaceBoundary resetKeys={[path]} fallback={<PaneLoadingFallback label="Loading file" />}><LazyReadOnlyCodeView path={`skill-viewer/${skill}/${path}`} value={body} /></LazySurfaceBoundary></div>}
@@ -102,7 +102,7 @@ function SkillFolder({ target, onBack }: SkillViewerProps & { target: Extract<Sk
   return (
     <div data-settings-fill className="flex min-h-0 flex-1 flex-col">
       <Header target={target} onBack={onBack} detail={count === undefined ? undefined : `${count} ${count === 1 ? 'file' : 'files'}`} />
-      {state.listError ? <SettingsError message={state.listError} /> : (
+      {state.listError ? <><SettingsError message={state.listError} /><p className="py-4 type-caption text-muted-foreground">Skill unavailable.</p></> : (
         <div className={CARD}>
           <nav aria-label="Files" className="flex w-[232px] shrink-0 flex-col border-r border-border bg-muted/40">
             <div className="flex h-10 shrink-0 items-center px-4 type-hint normal-case tracking-normal text-muted-foreground">Files</div>

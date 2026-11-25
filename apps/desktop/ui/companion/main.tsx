@@ -11,7 +11,7 @@ document.body.style.background = 'transparent';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider>
+    <ThemeProvider withLayers={false}>
       <CompanionApp />
     </ThemeProvider>
   </StrictMode>,

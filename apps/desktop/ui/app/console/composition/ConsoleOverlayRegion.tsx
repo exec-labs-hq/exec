@@ -15,7 +15,11 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
   const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation);
-  const openVoiceSettings = useCallback(() => shell.navigate('perms'), [shell.navigate]);
+  const dismissVoiceError = voice.actions.dismissError;
+  const openVoiceSettings = useCallback(() => {
+    dismissVoiceError();
+    shell.navigate('perms');
+  }, [dismissVoiceError, shell.navigate]);
   const startVoice = voice.actions.start;
   const startFromLauncher = useCallback(async () => {
     try {
@@ -39,7 +43,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       {(coreUnavailable || coreRecovering || coreIncompatible) && (
         <CoreRecoveryOverlay
           state={coreRecovering ? 'recovering' : coreIncompatible ? 'incompatible' : 'unavailable'}
-          message={errorMessage(health.core, 'Exec is preparing.')}
+          message={coreUnavailable ? 'Restart Exec to continue.' : errorMessage(health.core, 'Exec is preparing.')}
           onRestart={restartExec}
           onQuit={shell.confirmQuit}
         />
@@ -52,6 +56,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         voiceUnavailable={voice.status.unavailable}
         onRetryVoice={voice.actions.retry}
         onOpenSettings={openVoiceSettings}
+        onDismiss={voice.actions.dismissError}
       />
       <VoiceCallPillContainer
         onCreateBot={createBot ? () => {
@@ -65,6 +70,10 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         sessionState={voice.status.sessionState}
         muted={voice.status.muted}
         errorKind={voice.status.error?.kind ?? null}
+        error={voice.status.error}
+        onRetryVoice={() => void voice.actions.retryCall()}
+        onDismissError={voice.actions.dismissError}
+        onOpenPermissions={openVoiceSettings}
         destination={ports.composer.voiceDestination.destination}
         projects={ports.composer.voiceDestination.projects}
         open={ports.composer.voiceDestination.open}

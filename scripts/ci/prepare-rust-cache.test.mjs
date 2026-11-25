@@ -44,11 +44,23 @@ function runPrepare(root, cacheRoot, runnerName, extraEnv = {}) {
   } else {
     env.RUNNER_NAME = runnerName;
   }
-  const result = spawnSync('bash', [scriptPath], { encoding: 'utf8', env });
+  const result = spawnSync('/bin/bash', [scriptPath], { encoding: 'utf8', env });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   return parseEnvFile(githubEnv);
 }
+
+test('EXEC_CI_CARGO_TARGET=engine points CARGO_TARGET_DIR at engine-target under macOS /bin/bash', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-engine-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cacheRoot = join(root, 'cache');
+
+  const engineExported = runPrepare(root, cacheRoot, 'exec-macos-arm64-2', {
+    EXEC_CI_CARGO_TARGET: 'engine',
+  });
+  assert.equal(engineExported.CARGO_TARGET_DIR, engineExported.EXEC_ENGINE_CARGO_TARGET_DIR);
+  assert.notEqual(engineExported.CARGO_TARGET_DIR, engineExported.EXEC_SIDECAR_CARGO_TARGET_DIR);
+});
 
 test('separate RUNNER_NAME values produce disjoint target directories and disable incremental builds', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-'));

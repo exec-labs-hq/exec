@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/test.js';
 import { emitHarnessEvent } from './helpers/workspace-harness-events.js';
 import { openSeededChat } from './helpers/workspace-open.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const TURN = 'turn-stream-1';
 const ANSWER = 'The circular buffer is bounded to 64 KiB.';
@@ -162,10 +163,10 @@ test.describe('Conversations, Composer, Streaming Events, Approvals, Questions &
     await tauriHost.emit('harness:persistence-failure', {
       conversationId: 'conv-main', execTurnId: 'conv-main-turn-1', category: 'write_failed', scope: 'turn',
     });
-    await expect(page.getByText('This turn did not finish.')).toBeVisible();
+    await expect(toasts(page).getByText('This turn did not finish.')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Reconnect and continue' }).click();
+    await toasts(page).getByRole('button', { name: 'Reconnect and continue' }).click();
     await expect.poll(() => tauriHost.getInvocations('harness_session_resume').map((call) => call.args.conversation_id)).toContain('conv-main');
-    await expect(page.getByText('This turn did not finish.')).toHaveCount(0);
+    await expect(toasts(page).getByText('This turn did not finish.')).toHaveCount(0);
   });
 });

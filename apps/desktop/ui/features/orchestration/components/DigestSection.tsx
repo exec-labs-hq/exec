@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { orchestrationChildrenPage } from '../api/messages.js';
 import { digestLabel, type ChildrenPage, type DigestRow, type PageCursor, type RosterRow } from '../model/digest.js';
 import { BudgetNotice } from './BudgetNotice.js';
@@ -19,23 +20,42 @@ export interface DigestSectionProps {
  */
 export function DigestSection({ runId, version, onBudgetRaised }: DigestSectionProps): React.JSX.Element | null {
   const [page, setPage] = useState<ChildrenPage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setFailed(false);
     orchestrationChildrenPage({ runId }).then(
       (next) => {
-        if (!cancelled) setPage(next);
+        if (!cancelled) {
+          setPage(next);
+          setFailed(false);
+        }
       },
       () => {
-        // The tree above stays usable without its digest.
+        if (!cancelled) setFailed(true);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [runId, version]);
+  }, [runId, version, attempt]);
 
-  if (!page) return null;
+  if (!page) {
+    if (!failed) return null;
+    return (
+      <>
+        <ErrorNotice
+          title="Couldn't load agent summary."
+          action={{ label: 'Try again', onClick: () => setAttempt((count) => count + 1) }}
+        />
+        <div className="flex justify-end border-t border-border px-3 py-2">
+          <Button label="Try again" variant="ghost" size="sm" onClick={() => setAttempt((count) => count + 1)} />
+        </div>
+      </>
+    );
+  }
   return (
     <>
       {page.digest.length > 0 && (
@@ -55,15 +75,17 @@ function DigestItem({ runId, row }: { runId: string; row: DigestRow }): React.JS
   const [rows, setRows] = useState<RosterRow[]>([]);
   const [cursor, setCursor] = useState<PageCursor | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = (after: PageCursor | null): void => {
     setLoading(true);
+    setFailed(false);
     orchestrationChildrenPage({ runId, state: row.state, ...(after ? { page: after } : {}) })
       .then((next) => {
         setRows((held) => (after ? [...held, ...next.children] : next.children));
         setCursor(next.page);
       })
-      .catch(() => undefined)
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   };
 
@@ -89,7 +111,16 @@ function DigestItem({ runId, row }: { runId: string; row: DigestRow }): React.JS
               <span className="min-w-0 flex-1 truncate type-caption text-foreground">{child.title}</span>
             </li>
           ))}
-          {cursor && (
+          {failed && (
+            <li className="pl-6 pr-3">
+              <ErrorNotice
+                title="Couldn't load agents."
+                action={{ label: 'Try again', onClick: () => load(cursor) }}
+              />
+              <Button label="Try again" variant="ghost" size="sm" isDisabled={loading} onClick={() => load(cursor)} />
+            </li>
+          )}
+          {cursor && !failed && (
             <li className="pl-6 pr-3">
               <Button label="Show more" variant="ghost" size="sm" isDisabled={loading} onClick={() => load(cursor)} />
             </li>

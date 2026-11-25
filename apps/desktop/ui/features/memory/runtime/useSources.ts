@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { showErrorToast } from '../../../components/toast.js';
 import {
   configureSource,
   configureSourceMcp,
@@ -56,8 +57,8 @@ export function useSources(): UseSourcesResult {
       setError(null);
       const list = await listSources();
       setSources(Array.isArray(list) ? list : ((list as unknown as { sources?: SourceDescriptor[] })?.sources ?? []));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load sources');
+    } catch {
+      setError('Memory sources are unavailable right now. Try again.');
     } finally {
       setLoading(false);
     }
@@ -68,40 +69,76 @@ export function useSources(): UseSourcesResult {
   }, [refresh]);
 
   const syncAll = useCallback(async () => {
-    await startSync();
-    await refresh();
+    try {
+      setError(null);
+      await startSync();
+      await refresh();
+    } catch {
+      setError("Couldn't sync memory sources. Try again.");
+    }
   }, [refresh]);
 
   const syncSource = useCallback(
     async (sourceId: string) => {
-      await startSync(sourceId);
-      await refresh();
+      try {
+        setError(null);
+        await startSync(sourceId);
+        await refresh();
+      } catch (err) {
+        setError("Couldn't sync memory source. Try again.");
+        throw err;
+      }
     },
     [refresh],
   );
 
   const toggleSource = useCallback(async (sourceId: string, enabled: boolean) => {
-    const updated = await configureSource({ source_id: sourceId, enabled });
-    setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+    try {
+      setError(null);
+      const updated = await configureSource({ source_id: sourceId, enabled });
+      setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+    } catch (err) {
+      setError("Couldn't update session collection. Try again.");
+      throw err;
+    }
   }, []);
 
   const setContentLevel = useCallback(
     async (sourceId: string, content_level: ContentLevel) => {
-      const updated = await configureSource({ source_id: sourceId, content_level });
-      setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+      try {
+        setError(null);
+        const updated = await configureSource({ source_id: sourceId, content_level });
+        setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+      } catch (err) {
+        setError("Couldn't update content capture level. Try again.");
+        throw err;
+      }
     },
     [],
   );
 
   const triggerRefresh = useCallback(async (sourceId: string) => {
-    const updated = await refreshSourceIpc(sourceId);
-    setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+    try {
+      setError(null);
+      const updated = await refreshSourceIpc(sourceId);
+      setSources((curr) => curr.map((s) => (s.id === sourceId ? updated : s)));
+    } catch {
+      const message = "Couldn't refresh memory source. Try again.";
+      setError(message);
+      showErrorToast(message, `memory:refresh:${sourceId}`);
+    }
   }, []);
 
   const purgeSource = useCallback(
     async (sourceId: string) => {
-      await deleteSourceData(sourceId);
-      await refresh();
+      try {
+        setError(null);
+        await deleteSourceData(sourceId);
+        await refresh();
+      } catch (err) {
+        setError("Couldn't remove imported session data. Try again.");
+        throw err;
+      }
     },
     [refresh],
   );
@@ -117,8 +154,15 @@ export function useSources(): UseSourcesResult {
 
   const startImportSession = useCallback(
     async (sourceId: string) => {
-      await startImport(sourceId);
-      await refresh();
+      try {
+        setError(null);
+        await startImport(sourceId);
+        await refresh();
+      } catch {
+        const message = "Couldn't start history import. Try again.";
+        setError(message);
+        showErrorToast(message, `memory:import:${sourceId}`);
+      }
     },
     [refresh],
   );

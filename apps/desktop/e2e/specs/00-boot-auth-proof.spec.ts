@@ -43,11 +43,15 @@ test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out 
     expect(tauriHost.getInvocations('clerk_oauth_callback_url').length).toBeGreaterThanOrEqual(1);
     expect(tauriHost.getOpenedExternalUrls()[0]).toContain('https://clerk.exec.test/v1/oauth_authorize');
 
+    // The signed-in session makes the auth window reload itself (ReloadOnAuthSessionChange). Wait for
+    // that reload so the next navigation is not interrupted by it.
+    const authReloaded = page.waitForEvent('load');
     await tauriHost.emit('auth:oauth-callback', 'exec://auth/callback?rotating_token_nonce=nonce_e2e_1');
 
     await expect(page.getByText('Opening Exec')).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('sync_clerk_session').length).toBeGreaterThan(0);
     expect(tauriHost.state.auth.clientTokens.get('clerk.exec.test')).toBe('client_jwt_e2e_1');
+    await authReloaded;
 
     await page.goto('/console.html');
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();

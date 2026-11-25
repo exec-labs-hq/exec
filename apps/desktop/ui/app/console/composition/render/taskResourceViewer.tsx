@@ -24,7 +24,7 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
   return (entry: PanelEntry, context: TaskViewerContext): React.JSX.Element => {
     const tab = entry.tab;
     if (!tab || !isWorkspaceResourceTab(tab) || !['edit', 'artifact', 'canvas', 'browser'].includes(tab.kind)) {
-      return <p role="alert" className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
+      return <p className="px-4 py-6 type-caption text-muted-foreground">This result cannot be shown here.</p>;
     }
     const detachedKey = tab.detachedWindow;
     if (detachedKey) return <DetachedWindowPane detail={tab.title} onReturn={() => context.lifecycle.detach.returnTab(detachedKey)} />;

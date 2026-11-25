@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../components/toast.js';
 import { IntelligentUiBlock } from '../components/IntelligentUiBlock.js';
 
 const mocks = vi.hoisted(() => ({ openExternalUrl: vi.fn<(url: string) => Promise<void>>() }));
@@ -41,4 +42,20 @@ test('ActionButton open blocks loopback auth port 47821 and credentialed URLs, t
   expect(buttonByText('Guide').title).toBe('https://example.com/guide');
   await act(async () => buttonByText('Guide').click());
   expect(mocks.openExternalUrl).toHaveBeenCalledExactlyOnceWith('https://example.com/guide');
+});
+
+test('ActionButton copy does not show Copied when clipboard write rejects and dispatches error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+  await act(async () => root.render(<IntelligentUiBlock source={'<button action="copy" text="secret">Copy token</button>'} streaming={false} stateKey={null} />));
+  await act(async () => buttonByText('Copy token').click());
+  expect(host.textContent).toBe('Copy token');
+  expect(toasts).toContain("Couldn't copy to clipboard. Try again.");
+
+  await act(async () => buttonByText('Copy token').click());
+  off();
+  expect(host.textContent).toBe('Copied');
 });

@@ -59,13 +59,11 @@ export function RepositorySetup({
           </button>
         </div>
         {error && (
-          <div className="mt-3">
-            <ErrorNotice
-              title="Couldn't initialize this folder"
-              description={error}
-              onDismiss={onDismiss}
-            />
-          </div>
+          <ErrorNotice
+            title="Couldn't initialize this folder"
+            description={error}
+            onDismiss={onDismiss}
+          />
         )}
       </div>
     </section>

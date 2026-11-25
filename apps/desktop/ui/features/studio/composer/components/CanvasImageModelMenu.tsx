@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
@@ -78,10 +79,13 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
       />}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
         {!sections && catalog.status === 'error' ? (
-          <div className="flex items-center justify-between gap-2 px-2 py-2">
-            <span className="type-caption text-muted-foreground">Couldn&apos;t load models</span>
-            <button type="button" onClick={catalog.retry} className="h-6 rounded-sm px-1.5 type-caption text-foreground interactive-surface">Try again</button>
-          </div>
+          <>
+            <ErrorNotice title="Couldn't load models" action={{ label: 'Try again', onClick: catalog.retry }} />
+            <div className="flex items-center justify-between gap-2 px-2 py-2">
+              <span className="type-caption text-muted-foreground">Models unavailable</span>
+              <button type="button" onClick={catalog.retry} className="h-6 rounded-sm px-1.5 type-caption text-foreground interactive-surface">Try again</button>
+            </div>
+          </>
         ) : !sections ? (
           <PickerMenuSkeleton count={4} />
         ) : (
@@ -123,7 +127,7 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
             <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-sm border border-border-strong text-[10px] leading-none">{isDefault && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}</span>
             Use as default for this canvas
           </button>
-          {saveFailed && <p role="alert" className="px-2 pb-1 type-caption text-destructive">{SAVE_FAILED}</p>}
+          {saveFailed && <ErrorNotice title={SAVE_FAILED} onDismiss={() => setSaveFailed(false)} />}
         </div>
       )}
     </div>

@@ -75,6 +75,11 @@
       "description": "Enforce memory footprint, bundle isolation, WASM/GPU handle lifetime, scale-to-zero, and bounded cache discipline"
     },
     {
+      "name": "error-toast",
+      "path": ".agents/skills/error-toast/SKILL.md",
+      "description": "Implement Toast-only error handling, recovery actions, copy sanitization, and Voice Pill error cues across Exec"
+    },
+    {
       "name": "ui-accessibility",
       "path": ".agents/skills/ui-accessibility/SKILL.md",
       "description": "Keyboard, focus, ARIA, and reduced-motion rules every Exec desktop UI component must meet"

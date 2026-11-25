@@ -73,10 +73,10 @@ test('expanded card renders status, destination, Mute/Unmute, End call, and Stop
   expect(stop).toHaveBeenCalledTimes(1);
 
   const muted = await show({ muted: true, endFailed: true });
-  expect(host.querySelector('[role=status]')?.textContent).toBe('End failed');
+  expect(host.querySelector('[role=status]')?.textContent).toBe('Muted');
   await act(async () => { button('Unmute microphone').click(); });
   expect(muted.mute).toHaveBeenCalledWith(false);
-  await act(async () => { button("Retry ending call. Couldn't end the call.").click(); });
+  await act(async () => { button('End call').click(); });
   expect(muted.end).toHaveBeenCalledTimes(1);
 });
 

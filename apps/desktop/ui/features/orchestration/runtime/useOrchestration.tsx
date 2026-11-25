@@ -75,7 +75,7 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     void refresh();
     const listener = on('exec://orchestration-changed', () => void refresh());
-    return () => { void listener.then((off) => off()); };
+    return () => { void listener.then((off) => off()).catch(() => undefined); };
   }, [refresh]);
 
   useEffect(() => {

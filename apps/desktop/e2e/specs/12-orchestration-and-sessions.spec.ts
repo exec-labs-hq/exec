@@ -3,6 +3,7 @@ import { appendWorker } from '../host/orchestration-stop.js';
 import { openSeededWorkspace } from './support/open-workspace.js';
 import { AGENTS_TRIGGER } from './support/orchestration-context.js';
 import { seedManagedTree } from './support/orchestration-tree.js';
+import { toasts } from '../fixtures/toasts.js';
 
 test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage Dashboard', () => {
   test('renders OrchestrationContextBar, opens the agents panel, and stops the work with the previewed tree_version', async ({
@@ -54,7 +55,7 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
 
     await expect.poll(() => tauriHost.getInvocations('orchestration_stop_scope').length).toBe(1);
     expect(tauriHost.getInvocations('orchestration_stop_scope')[0]!.args).toMatchObject({ tree_version: 'tv-1' });
-    await expect(dialog.getByRole('alert')).toHaveText('The work changed. Review the current affected work before stopping.');
+    await expect(toasts(page).getByRole('alert')).toHaveText('The work changed. Review the current affected work before stopping.');
     await expect(dialog.getByText('This will stop the root orchestrator and 2 active workers.')).toBeVisible();
     expect(tauriHost.getInvocations('orchestration_stop_preview')).toHaveLength(2);
     expect(tauriHost.state.orchestration.threadRun.workers.every((w) => w.liveness === 'working')).toBe(true);

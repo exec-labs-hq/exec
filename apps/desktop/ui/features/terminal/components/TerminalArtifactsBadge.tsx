@@ -4,6 +4,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
 import { ArtifactsGlyph } from '../../../components/icons/index.js';
+import { showErrorToast } from '../../../components/toast.js';
 import type { TerminalArtifact, TerminalArtifactsPort } from '../model/artifacts.js';
 
 const HOVER_CLOSE_DELAY_MS = 120;
@@ -79,7 +80,7 @@ export function TerminalArtifactsBadge({
       const text = await work();
       if (text) setNotice({ id: artifact.artifactId, text });
     } catch {
-      setNotice({ id: artifact.artifactId, text: failure });
+      showErrorToast(failure, `terminal-artifact:${artifact.artifactId}`);
     }
   };
 

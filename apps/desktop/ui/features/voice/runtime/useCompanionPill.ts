@@ -19,6 +19,8 @@ export interface CompanionPillHandlers {
   /** The person picked a place, agent, model or effort from the pill. The id is one the Console offered. */
   onChoose: (pick: CompanionPick) => void;
   onStart?: () => Promise<boolean | void>;
+  onRetryVoice?: () => void;
+  onDismissError?: () => void;
 }
 
 /** Native accepts at most this many Unicode code points for the destination. */
@@ -77,6 +79,7 @@ export function useCompanionPill(
   const muted = state?.muted;
   const destination = state === null || state === undefined ? undefined : companionDestination(state.destination);
   const endFailed = state?.endFailed === true;
+  const callError = state?.callError;
   const configurationPending = state?.configurationPending === true;
   const configurationError = state?.configurationError;
   const agent = state?.agent;
@@ -104,10 +107,10 @@ export function useCompanionPill(
       };
     const next = sessionState === undefined || muted === undefined || destination === undefined
       ? null
-      : { sessionState, muted, destination, ...(endFailed ? { endFailed } : {}),
+      : { sessionState, muted, destination, ...(endFailed ? { endFailed } : {}), ...(callError ? { callError } : {}),
         ...(configurationPending ? { configurationPending } : {}), ...(configurationError ? { configurationError } : {}),
         ...agentField, ...lesson, ...places, ...agents, ...models };
-    const steady = `${sessionState}|${muted}|${endFailed}|${step}/${total}|${configurationPending}|${configurationError ?? ''}`;
+    const steady = `${sessionState}|${muted}|${endFailed}|${callError ?? ''}|${step}/${total}|${configurationPending}|${configurationError ?? ''}`;
     let current = true;
     const push = (): void => {
       pushed.current = next === null ? null : { models: 'models' in next, steady };
@@ -120,7 +123,7 @@ export function useCompanionPill(
     const wait = switching ? setTimeout(push, MODELS_WAIT_MS) : undefined;
     if (!switching) push();
     return () => { current = false; clearTimeout(wait); };
-  }, [sessionState, muted, destination, endFailed, configurationPending, configurationError, agentKey, step, total, choicesKey, selected, agentsKey, modelsKey, model, effort, launcher]);
+  }, [sessionState, muted, destination, endFailed, callError, configurationPending, configurationError, agentKey, step, total, choicesKey, selected, agentsKey, modelsKey, model, effort, launcher]);
 
   // Hide on unmount only: the effect above must not flicker the window between state changes.
   useEffect(() => () => { void companionSync(null).catch(() => undefined); }, []);
@@ -135,6 +138,8 @@ export function useCompanionPill(
       else if (action === 'stop_lesson') latest.current.onStopLesson();
       else if (action === 'open_console') latest.current.onOpenConsole();
       else if (action === 'open_bots') latest.current.onOpenBots?.();
+      else if (action === 'retry_voice') latest.current.onRetryVoice?.();
+      else if (action === 'dismiss_error') latest.current.onDismissError?.();
       else if (action === 'start_voice' && canStart.current && !starting.current && latest.current.onStart) {
         starting.current = true;
         const resetIdle = (): void => {

@@ -138,8 +138,8 @@ test('a floating ErrorNotice over an open browser page freezes it until dismisse
   ));
   const page = host.querySelector<HTMLElement>('[data-page]');
   if (page) page.getBoundingClientRect = () => new DOMRect(275, 84, 725, 680);
-  const notice = host.querySelector<HTMLElement>('[data-error-notice]');
-  if (notice) notice.getBoundingClientRect = () => new DOMRect(120, 48, 520, 88);
+  const notice = document.body.querySelector<HTMLElement>('[role="alert"]');
+  if (notice) notice.getBoundingClientRect = () => new DOMRect(620, 560, 360, 88);
   await settle();
 
   expect(mocks.browserSnapshot).toHaveBeenCalledWith('tab-1');

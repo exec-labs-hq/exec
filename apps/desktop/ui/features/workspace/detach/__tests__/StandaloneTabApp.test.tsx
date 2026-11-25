@@ -33,6 +33,7 @@ vi.mock('../StandaloneChatComposer.js', () => ({ StandaloneChatComposer: () => <
 const terminals = vi.hoisted(() => ({ capture: vi.fn(), adopt: vi.fn() }));
 vi.mock('../../../terminal/public.js', () => ({ captureTerminalHandoff: terminals.capture, adoptTerminalHandoff: terminals.adopt }));
 
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import { readStash, writeStash } from '../model.js';
 import { StandaloneTabApp } from '../StandaloneTabApp.js';
 
@@ -75,7 +76,8 @@ test('a hand-back that cannot be stored keeps the window open with a notice', as
   await act(async () => native.handlers.get('studio://popout-close-requested')!());
   setItem.mockRestore();
   expect(native.ret).not.toHaveBeenCalled();
-  expect(host.querySelector('[role=alert]')?.textContent).toContain('could not be handed back');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('could not be handed back');
 });
 
 test('a chat window shows the workspace composer under the transcript', async () => {
@@ -157,4 +159,22 @@ test('an artifact window wires version selection, rename, restore and draft save
   expect((adapter.props!.tab as { versionId: string | null }).versionId).toBeNull();
   await act(async () => { await call('onSaveArtifactDraft')('a1', 'Saved'); });
   expect(artifacts.saveDraft).toHaveBeenCalledWith('a1', 'Saved');
+});
+
+test('a studioPopoutReturn rejection projects ErrorNotice toast without duplicate toast and allows retrying', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  native.ret.mockRejectedValueOnce(new Error('popout close failed'));
+  writeStash(KEY, { tab: { id: 'e1', kind: 'edit', title: 'a.ts' } as never, worktreePath: '/w' });
+  await render();
+  await act(async () => native.handlers.get('studio://popout-close-requested')!());
+  off();
+
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toasts).toEqual([]);
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Couldn't return this tab to Exec Console");
+  const retry = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!;
+  await act(async () => retry.click());
+  expect(native.ret).toHaveBeenCalledTimes(2);
 });

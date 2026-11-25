@@ -2,6 +2,7 @@ import type { OutputContentPart } from '../../../../entities/workspace-tab/model
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { HarnessContentBlock } from '../../../../entities/harness/model/content.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { getHarnessConversationPageBefore } from '../../../../platform/tauri/harness/snapshots.js';
 import { latestTurnStartedAt, mergeHarnessLedgerItems, mergeHarnessLedgerTurns } from '../model/ledger.js';
 import {
@@ -168,7 +169,9 @@ export function useHarnessThreadView({
       sync.setTurns((current) => mergeHarnessLedgerTurns(current, page.turns));
       sync.setSubagentTasks(page.tasks ?? []);
     } catch {
-      if (epoch === olderRequestEpoch.current) sync.setError('Could not load earlier conversation history. Try again.');
+      if (epoch === olderRequestEpoch.current) {
+        showErrorToast('Could not load earlier conversation history. Try again.', 'transcript:older');
+      }
     } finally {
       if (epoch === olderRequestEpoch.current) setLoadingOlder(false);
     }

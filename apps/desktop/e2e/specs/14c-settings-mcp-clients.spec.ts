@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures/test.js';
 import { openRecoverySettings } from './recovery-helpers.js';
+import { toasts } from '../fixtures/toasts.js';
 
 // Production renderer and finite IPC against the validating host. Native tests own
 // credential storage, vendor-specific config formats and real MCP session authority.
@@ -131,15 +132,18 @@ test('retains approval and configuration on failures and allows deliberate retry
   await settings.getByRole('checkbox', { name: 'Canvas', exact: true }).check();
   tauriHost.failNext('mcp_client_create', new Error('private device diagnostic'));
   await settings.getByRole('button', { name: 'Approve connection', exact: true }).click();
-  await expect(settings.getByText(/The connection could not be updated/)).toBeVisible();
+  await expect(toasts(page).getByText(/The connection could not be updated/)).toBeVisible();
   await expect(settings.getByText('private device diagnostic')).toHaveCount(0);
   await expect(settings.getByRole('textbox', { name: 'Connection name', exact: true })).toHaveValue('Retry connection');
+  // The toast floats over the page's action row until it hides, like it would for a person waiting.
+  await page.mouse.move(0, 0);
+  await expect(toasts(page).getByRole('alert')).toHaveCount(0);
   await settings.getByRole('button', { name: 'Approve connection', exact: true }).click();
   await expect(settings.getByText('Ready to connect', { exact: true })).toBeVisible();
   await settings.getByText('Setup instructions', { exact: true }).click();
   tauriHost.failNext('mcp_client_config', new Error('private setup diagnostic'));
   await settings.getByRole('button', { name: 'Show config', exact: true }).click();
-  await expect(settings.getByText('Setup instructions could not be loaded. Try again.', { exact: true })).toBeVisible();
+  await expect(toasts(page).getByText('Setup instructions could not be loaded. Try again.', { exact: true })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Copy configuration', exact: true })).toBeDisabled();
   await settings.getByRole('button', { name: 'Show config', exact: true }).click();
   await expect(settings.getByRole('textbox', { name: 'Configuration', exact: true })).toBeVisible();
@@ -149,7 +153,7 @@ test('retains approval and configuration on failures and allows deliberate retry
     } });
   });
   await settings.getByRole('button', { name: 'Copy configuration', exact: true }).click();
-  await expect(settings.getByText('Could not copy. Select the configuration and copy it manually.', { exact: true })).toBeVisible();
+  await expect(toasts(page).getByText('Could not copy. Select the configuration and copy it manually.', { exact: true })).toBeVisible();
   await expect(settings.getByRole('textbox', { name: 'Configuration', exact: true })).toHaveValue(/mcp-client-1/);
   await expect(settings.getByText('private clipboard diagnostic')).toHaveCount(0);
 });

@@ -34,6 +34,7 @@ test('every CI lint step has a pre-commit check', () => {
     'desktop-e2e': ['npm run lint:e2e', 'npm run typecheck:e2e'],
     studio: ['npm run lint', 'npm run typecheck'],
     'desktop-rust': ['cargo fmt', 'cargo clippy'],
+    'voice-audio': ['cargo fmt', 'cargo clippy'],
   };
   for (const [workflow, steps] of Object.entries(required)) {
     const covered = CHECKS.filter((check) => check.ci === workflow).map((check) => [check.command, ...check.args].join(' '));

@@ -187,17 +187,17 @@ test('surfaces ErrorNotice on 8s timeout or rejection and recovers cleanly on Tr
   await renderProvider(scriptLoader);
   await act(async () => { host.querySelector('button')!.click(); });
   await act(async () => { await vi.advanceTimersByTimeAsync(CLERK_UI_LOAD_TIMEOUT_MS); });
-  expect(host.querySelector('[data-error-notice]')?.parentElement?.classList.contains('z-[90]')).toBe(true);
-  expect(host.querySelector('[data-error-notice]')?.textContent).toContain("Couldn't open account settings");
-  expect(host.querySelector('[data-error-notice]')?.textContent).toContain('Check your connection and try again.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Couldn't open account settings");
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain('Check your connection and try again.');
 
-  const tryAgain = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!;
+  const tryAgain = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!;
   await act(async () => { tryAgain().click(); });
-  expect(host.querySelector('[data-error-notice]')?.textContent).toContain("Account settings still couldn't be opened. Check your connection and try again.");
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Account settings still couldn't be opened. Check your connection and try again.");
 
   await act(async () => { tryAgain().click(); });
   expect(scriptLoader).toHaveBeenCalledTimes(3);
-  expect(host.querySelector('[data-error-notice]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-toast]')).toBeNull();
   expect(ui.controls.openModal).toHaveBeenCalledWith('userProfile', expect.any(Object));
 });
 

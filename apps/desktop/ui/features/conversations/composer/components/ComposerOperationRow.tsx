@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import type { ComposerOperationStatus } from '../model/operation-status.js';
 import { SHELL_LABEL, type ToolRowParts } from '../model/tool-row-parts.js';
@@ -8,7 +8,6 @@ const chipClass = 'inline-block h-5 min-w-0 truncate rounded-sm bg-muted px-1.5 
 
 function Leading({ status }: { status: ComposerOperationStatus }) {
   if (status.state === 'working') return <LoadingIndicator label={status.label} visuallyHidden />;
-  if (status.state === 'failed') return <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger!" strokeWidth={1.75} />;
   const tone = status.state === 'completed' ? 'bg-success' : 'bg-muted-foreground/50';
   return <span aria-hidden="true" className={`mx-[5px] size-1.5 shrink-0 rounded-pill ${tone}`} />;
 }
@@ -21,9 +20,8 @@ function Summary({ status, step }: { status: ComposerOperationStatus; step: Tool
       {step.chip && <span title={step.chip} className={chipClass}>{step.chip}</span>}
     </>;
   }
-  const failed = status.state === 'failed';
   return <>
-    <span className={'shrink-0 type-caption font-medium ' + (failed ? 'text-danger' : 'text-foreground')}>{status.label}</span>
+    <span className="shrink-0 type-caption font-medium text-foreground">{status.label}</span>
     {status.detail && <span className="min-w-0 truncate type-caption text-muted-foreground">{status.detail}</span>}
   </>;
 }
@@ -41,7 +39,15 @@ export function ComposerOperationRow({ status, step, open, canExpand, panelId, o
   onToggle: () => void;
   toggleRef: React.Ref<HTMLButtonElement>;
 }) {
+  const retryAction = status.actions.find((action) => action.kind === 'retry');
   return <div className="group/row flex h-9 shrink-0 items-center pr-1">
+    {status.state === 'failed' && (
+      <ErrorNotice
+        title={status.label}
+        description={status.detail ?? undefined}
+        action={retryAction ? { label: retryAction.label, onClick: retryAction.onClick } : undefined}
+      />
+    )}
     <button ref={toggleRef} type="button" onClick={onToggle} disabled={!canExpand}
       aria-expanded={canExpand ? open : undefined} aria-controls={canExpand ? panelId : undefined}
       title={status.detail ?? undefined}

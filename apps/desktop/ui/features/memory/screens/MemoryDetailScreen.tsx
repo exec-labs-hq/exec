@@ -9,6 +9,7 @@ import {
   createInitialMemoryDraft,
   draftFromMemoryRecord,
   formatMemoryWriteError,
+  memoryErrorMessage,
   validateMemoryDraft,
   type MemoryFormDraft,
 } from '../model/draft.js';
@@ -23,6 +24,7 @@ import { useMemoryWriteIntent } from '../runtime/useMemoryWriteIntent.js';
 import { useMemoryConflictRecovery } from '../runtime/useMemoryConflictRecovery.js';
 import { useMemoryArchive } from '../runtime/useMemoryArchive.js';
 import { usePersonMemoryFeedback } from '../runtime/usePersonMemoryFeedback.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { BackLink } from '../components/BackLink.js';
 import {
   SettingsError,
@@ -67,7 +69,7 @@ export function MemoryDetailScreen({
   });
   const readLatest = async () => {
     try { await recovery.refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.'); }
+    catch (cause) { setError(memoryErrorMessage(cause, 'Memory is unavailable right now.')); }
   };
 
   const loadData = useCallback(async () => {
@@ -78,8 +80,8 @@ export function MemoryDetailScreen({
       setData(response);
       feedback.setValue(response.person_feedback ?? null);
       setDraft(draftFromMemoryRecord(response.memory, projectId));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.');
+    } catch {
+      setError('Memory is unavailable right now.');
     } finally {
       setLoading(false);
     }
@@ -90,7 +92,7 @@ export function MemoryDetailScreen({
     readRef: data?.memory.read_ref,
     onError: (cause) => {
       recovery.capture(cause);
-      setError(cause instanceof Error ? cause.message : 'Unable to change memory');
+      setError(memoryErrorMessage(cause, 'Unable to change memory'));
       setShowArchiveDialog(false);
     },
     onChanged: (memory) => {
@@ -148,7 +150,8 @@ export function MemoryDetailScreen({
   if (!data) {
     return (
       <div className="py-8 text-center">
-        <p className="type-caption text-danger">{error ?? 'Memory not found'}</p>
+        {error && <ErrorNotice title={error} />}
+        <p className="type-caption text-muted-foreground">Memory not found</p>
         <button type="button" onClick={onBack} className="interactive-surface mt-4 type-button text-foreground">Go back</button>
       </div>
     );

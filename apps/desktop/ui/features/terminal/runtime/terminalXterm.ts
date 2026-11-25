@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Terminal, type ILink, type ITheme } from '@xterm/xterm';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { ptyResize, ptyWrite } from '../../../platform/tauri/terminal/pty.js';
 import { openExternalUrl } from '../../../platform/tauri/window.js';
 import {
@@ -40,6 +41,14 @@ export function terminalTheme(): ITheme {
     brightBlue: cssVar('--terminal-ansi-blue', 'blue'), brightMagenta: cssVar('--terminal-ansi-magenta', 'magenta'),
     brightCyan: cssVar('--terminal-ansi-cyan', 'cyan'), brightWhite: cssVar('--terminal-ansi-bright-white', 'white'),
   };
+}
+
+function guardPtyCall(call: () => unknown, onError?: () => void): void {
+  try {
+    void Promise.resolve(call()).catch(() => onError?.());
+  } catch {
+    onError?.();
+  }
 }
 
 export function terminalViewRecord(threadId: string, slotId: string): TerminalViewRecord {
@@ -80,7 +89,9 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
           activate(_event: MouseEvent, text: string) {
             const handler = linkHandlers.get(`${threadId}:${slotId}`);
             if (handler) handler(text);
-            else void openExternalUrl(text);
+            else guardPtyCall(() => openExternalUrl(text), () => {
+              showErrorToast("Couldn't open link in your browser. Try again.", 'terminal:open-url');
+            });
           },
         });
       }
@@ -94,11 +105,11 @@ export function terminalViewRecord(threadId: string, slotId: string): TerminalVi
     linkProvider,
     input: term.onData((data) => {
       const wireId = terminalOwner.snapshot(threadId, slotId)?.wireId;
-      if (wireId) void ptyWrite(wireId, data);
+      if (wireId) guardPtyCall(() => ptyWrite(wireId, data));
     }),
     resize: term.onResize(({ cols, rows }) => {
       const wireId = terminalOwner.snapshot(threadId, slotId)?.wireId;
-      if (wireId) void ptyResize(wireId, Math.max(MIN_RESIZE_COLS, cols), Math.max(MIN_RESIZE_ROWS, rows));
+      if (wireId) guardPtyCall(() => ptyResize(wireId, Math.max(MIN_RESIZE_COLS, cols), Math.max(MIN_RESIZE_ROWS, rows)));
     }),
   };
   const slots = views.get(threadId) ?? new Map<string, TerminalViewEntry>();

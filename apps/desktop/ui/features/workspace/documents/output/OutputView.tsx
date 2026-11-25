@@ -9,6 +9,7 @@
 import { useMemo } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Check as CheckGlyph, Copy as CopyGlyph } from 'lucide-react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 
 import { formatByteCount, useOutputCopy } from '../../../conversations/transcript/public.js';
@@ -73,11 +74,14 @@ export function OutputView({ tab, bottomInset }: OutputViewProps): React.JSX.Ele
         )}
       </div>
 
-      {copy.error !== null && <p role="alert" className="border-b border-border px-3 py-2 type-caption text-destructive">{copy.error}</p>}
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
         {error !== null ? (
           <div className="flex h-full min-h-[200px] items-center justify-center text-center p-6">
-            <p className="type-caption text-danger" role="alert">{error}</p>
+            <ErrorNotice
+              title={error}
+              action={!complete && hasArtifacts ? { label: 'Try again', onClick: () => loadMore() } : undefined}
+            />
+            <p className="type-caption text-muted-foreground">Output unavailable.</p>
           </div>
         ) : body === null ? (
           loading ? (

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import { showErrorToast } from '../../../../components/toast.js';
 import { errorMessage } from '../../../../platform/tauri/operations.js';
 import {
   readWorkspaceFileRange,
@@ -56,14 +58,14 @@ export function LargeFileView({ metadata }: LargeFileViewProps): React.JSX.Eleme
         <HStack gap={2} vAlign="end">
           <div className="min-w-0 flex-1"><TextInput label="Search in file" value={query} onChange={setQuery} placeholder="Search bounded file chunks" /></div>
           <Button label="Search" size="sm" variant="secondary" isLoading={searching} isDisabled={searching} onClick={search} />
-          <Button label="Open externally" size="sm" variant="ghost" onClick={() => void openWorkspacePathExternal(metadata.path)} />
+          <Button label="Open externally" size="sm" variant="ghost" onClick={() => void openWorkspacePathExternal(metadata.path).catch(() => { showErrorToast("Couldn't open file in default app. Try again.", 'file:open-external'); })} />
         </HStack>
         <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
           <span>Read-only large file</span><span>·</span><span>{(metadata.size / 1024 / 1024).toFixed(1)} MiB</span>
           {chunk && <><span>·</span><span>Bytes {chunk.offset.toLocaleString()}–{chunk.nextOffset.toLocaleString()}</span></>}
         </div>
       </div>
-      {error && <div role="alert" className="border-b border-destructive/30 px-3 py-2 text-[12px]">{error}</div>}
+      {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
       {matches.length > 0 && (
         <div className="max-h-36 overflow-auto border-b border-border" aria-label="Search results">
           {matches.map((match) => <button key={match.offset} type="button" className="block w-full border-b border-border/50 px-3 py-1.5 text-left text-[11px] interactive-surface" onClick={() => load(match.offset, true)}><span className="mr-2 text-muted-foreground">{match.offset}</span>{match.preview}</button>)}
@@ -73,7 +75,11 @@ export function LargeFileView({ metadata }: LargeFileViewProps): React.JSX.Eleme
         <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-5" tabIndex={0}>{chunk.content}</pre>
       ) : (
         <div className="grid min-h-0 flex-1 place-items-center p-3">
-          <LoadingIndicator label="Loading file content" className="font-mono text-[12px] text-muted-foreground" />
+          {loading ? (
+            <LoadingIndicator label="Loading file content" className="font-mono text-[12px] text-muted-foreground" />
+          ) : (
+            <p className="type-caption text-muted-foreground">File preview unavailable.</p>
+          )}
         </div>
       )}
       <div className="flex items-center justify-between border-t border-border px-3 py-2">
@@ -82,7 +88,7 @@ export function LargeFileView({ metadata }: LargeFileViewProps): React.JSX.Eleme
           setHistory((values) => values.slice(0, -1)); load(previous);
         }} />
         <HStack gap={1}>
-          <Button label="Reveal in Finder" size="sm" variant="ghost" onClick={() => void revealWorkspacePath(metadata.path)} />
+          <Button label="Reveal in Finder" size="sm" variant="ghost" onClick={() => void revealWorkspacePath(metadata.path).catch(() => { showErrorToast("Couldn't reveal file in Finder. Try again.", 'file:reveal'); })} />
           <Button label="Next chunk" size="sm" variant="secondary" isLoading={loading} isDisabled={!chunk || chunk.eof || loading} onClick={() => chunk && load(chunk.nextOffset, true)} />
         </HStack>
       </div>

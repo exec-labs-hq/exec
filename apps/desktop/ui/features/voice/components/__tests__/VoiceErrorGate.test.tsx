@@ -17,33 +17,39 @@ async function render(sessionState: 'error' | 'idle' = 'error', fix = true) {
     error={{ message: "Voice isn't available right now. You can keep using text.", fix_deeplink: fix ? 'perms' : undefined } as never}
     onRetryVoice={retry} onOpenSettings={settings} />));
 }
-const button = (label: string) => [...host.querySelectorAll('button')].find(item => item.textContent === label);
-test('voice failures share the opaque recovery surface with only supplied actions', async () => {
+const button = (label: string) => [...document.body.querySelectorAll('button')].find(item => item.textContent === label);
+
+test('voice failures project into the toast layer without rendering inline banners', async () => {
   await render();
-  expect(host.querySelector('[data-error-notice]')?.classList.contains('bg-card')).toBe(true);
+  expect(host.innerHTML).toBe('');
+  expect(document.body.querySelector('[data-exec-toast]')).not.toBeNull();
   await act(async () => button('Open Settings')!.click());
   expect(settings).toHaveBeenCalledOnce(); expect(retry).not.toHaveBeenCalled();
-  await render('idle'); expect(host.querySelector('[role="alert"]')).toBeNull();
+  await render('idle'); expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });
-test('rejected voice retry stays scoped and explains the next action', async () => {
+
+test('failed voice retry stays scoped inside the toast and explains the next action', async () => {
   retry.mockRejectedValueOnce(new Error('internal native detail'));
   await render();
   await act(async () => button('Try again')!.click());
   expect(retry).toHaveBeenCalledOnce();
-  expect(host.textContent).toContain("Voice couldn't reconnect. You can continue using text and try again.");
-  expect(host.textContent).not.toContain('internal native detail');
+  expect(document.body.textContent).toContain("Voice couldn't reconnect. You can continue using text and try again.");
+  expect(document.body.textContent).not.toContain('internal native detail');
   expect(button('Try again')).toBeDefined();
 });
-test('a failed end stays visible while the call is live and retry ends the call, not reconnects', async () => {
+
+test('a failed end projects a toast while the call is live and retry ends the call, not reconnects', async () => {
   const end = vi.fn().mockResolvedValue(undefined);
   await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false} endFailed
     error={{ kind: 'voice_end_failed', message: "Couldn't end the call. Try again.", transient: true }}
     onRetryVoice={retry} onEnd={end} onOpenSettings={settings} />));
-  expect(host.textContent).toContain("Couldn't end the call. Try again.");
+  expect(host.innerHTML).toBe('');
+  expect(document.body.textContent).toContain("Couldn't end the call. Try again.");
   await act(async () => button('Try again')!.click());
   expect(end).toHaveBeenCalledOnce(); expect(retry).not.toHaveBeenCalled();
 });
-test('a microphone permission failure while idle shows its message and opens Permissions', async () => {
+
+test('a microphone permission failure while idle projects a toast and opens Permissions', async () => {
   const micError = {
     kind: 'microphone_permission',
     message: 'Microphone access is not granted. Open Permissions to allow it.',
@@ -51,11 +57,12 @@ test('a microphone permission failure while idle shows its message and opens Per
   };
   await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
     error={micError} onRetryVoice={retry} onOpenSettings={settings} />));
-  expect(host.textContent).toContain('Microphone access is not granted. Open Permissions to allow it.');
+  expect(host.innerHTML).toBe('');
+  expect(document.body.textContent).toContain('Microphone access is not granted. Open Permissions to allow it.');
   await act(async () => button('Open Permissions')?.click());
   expect(settings).toHaveBeenCalledOnce();
   expect(retry).not.toHaveBeenCalled();
   await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false}
     error={micError} onRetryVoice={retry} onOpenSettings={settings} />));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });

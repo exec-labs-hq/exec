@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../components/toast.js';
 import { stubMeasuredHole } from './holeLayout.js';
 
 import { StandaloneBrowserApp } from '../StandaloneBrowserApp.js';
@@ -101,4 +102,23 @@ test('the page is pinned to the window, whatever width the console grid columns 
   const classes = host.querySelector('main')?.className.split(' ');
   expect(classes).toContain('fixed');
   expect(classes).toContain('inset-0');
+});
+
+test('projects ErrorNotice toast without duplicate toast when browserReattach rejects', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.browserReattach.mockRejectedValueOnce(new Error('reattach failed'));
+
+  await act(async () => {
+    root.render(<StandaloneBrowserApp webviewLabel="browser-1" initialUrl="https://example.com" />);
+  });
+  await act(async () => {
+    host.querySelector<HTMLButtonElement>('button[aria-label="Return to workspace"]')?.click();
+  });
+  off();
+
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toasts).toEqual([]);
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Couldn't return this tab to Exec Console");
 });

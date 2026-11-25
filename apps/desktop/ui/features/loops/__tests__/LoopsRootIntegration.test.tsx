@@ -174,7 +174,8 @@ test('LoopsRoot recovers from initial load error, navigates across Index -> Deta
   const onOpenWorkspace = vi.fn();
   await act(async () => root.render(<Shell onOpenWorkspace={onOpenWorkspace} />));
 
-  expect(host.textContent).toContain("Couldn't load Loops.");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent).toContain("Couldn't load Loops.");
   expect(host.textContent).not.toContain('Start from a template');
 
   const retryBtn = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!;

@@ -131,8 +131,10 @@ async function mount(options: {
   };
   await render({});
 
-  const alert = (): HTMLElement | null =>
-    container.querySelector('[role="alert"]') as HTMLElement | null;
+  const alert = (): HTMLElement | null => {
+    assert.equal(container.querySelector('[role="alert"]'), null, 'composer must never render inline alerts');
+    return document.body.querySelector('[data-exec-standalone-toast] [role="alert"]') as HTMLElement | null;
+  };
 
   const textarea = (): HTMLTextAreaElement =>
     container.querySelector('textarea') as unknown as HTMLTextAreaElement;
@@ -181,7 +183,7 @@ test('composer send failure shows a scoped error without backend diagnostics', a
   assert.equal(view.attempts.length, 0, 'nothing was sent');
   const banner = view.alert();
   assert.ok(banner, 'a failed send must produce a visible alert, not silence');
-  assert.match(view.alertText(), /Couldn’t send that message/, 'the person is told what failed');
+  assert.match(view.alertText(), /Couldn['’]t send that message/, 'the person is told what failed');
   assert.doesNotMatch(view.alertText(), new RegExp(NATIVE_MESSAGE), 'backend diagnostics stay out of the UI');
 
   act(() => { view.root.unmount(); });

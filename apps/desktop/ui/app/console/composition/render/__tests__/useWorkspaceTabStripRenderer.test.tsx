@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { onToastDispatchedForTest } from '../../../../../components/toast.js';
 import type { WorkspaceTab } from '../../../../../entities/workspace-tab/model/state.js';
 import { useWorkspaceTabStripRenderer } from '../useWorkspaceTabStripRenderer.js';
 
@@ -94,4 +95,16 @@ test('a canvas tab offers detach only while it is not already in a separate wind
   const canvas = { id: 'c1', kind: 'canvas', title: 'Design', projectId: 'p1', slug: 's', threadId: 'th', pageId: null } as WorkspaceTab;
   expect(captured.getDetach!(canvas)).toBeTypeOf('function');
   expect(captured.getDetach!({ ...canvas, detached: true } as WorkspaceTab)).toBeUndefined();
+});
+
+test('browser detach failure from tab strip dispatches error toast', async () => {
+  const toasts: string[] = [];
+  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
+  captured.browserDetach.mockRejectedValueOnce(new Error('window creation failed'));
+  const browser = { id: 'b1', kind: 'browser', title: 'Docs', webviewLabel: 'browser-1', url: 'https://docs.test' } as WorkspaceTab;
+  await act(async () => {
+    captured.getDetach!(browser)!();
+  });
+  off();
+  expect(toasts).toContain("Couldn't move tab to a separate window. Try again.");
 });

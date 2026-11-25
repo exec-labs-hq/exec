@@ -123,7 +123,7 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
         </header>
 
         {error && <SettingsError message={error} />}
-        {errors.length > 0 && <SettingsError message={errors[0]!} action={{ label: 'Retry', onClick: onRetry }} />}
+        {errors.length > 0 && <SettingsError message={errors[0]!} action={{ label: 'Try again', onClick: onRetry }} />}
 
         {!hasLocations ? (
           <EmptyStateCard

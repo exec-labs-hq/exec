@@ -92,8 +92,11 @@ test('a file that is gone says so, and a broken report says what to fix', async 
   await render(vi.fn().mockResolvedValue(false));
 
   expect(host.querySelector('[data-review-status]')?.textContent).toBe('Needs a fix');
-  expect(host.querySelector('[data-review-invalid]')?.textContent)
-    .toBe('20261003-143015-ab12.md has a problem. The id does not match the file name (line 3).');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent)
+    .toContain('20261003-143015-ab12.md has a problem.');
+  expect(document.body.querySelector('[data-exec-standalone-toast]')?.textContent)
+    .toContain('The id does not match the file name (line 3).');
   await act(async () => (host.querySelector('button[aria-label="Open review file"]') as HTMLButtonElement).click());
   expect(host.querySelector('[role="status"]')?.textContent).toBe('That file is no longer in this workspace.');
 });

@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures/test.js';
 import { appendInMonaco, expandTreeFolder, openFilesPanel, pressSave, openTreeFile, WORKTREE } from './helpers/workspace-files.js';
 import { emitHarnessEvent } from './helpers/workspace-harness-events.js';
 import { fileAction, installPdfDocument, nameEntry } from './support/file-acceptance.js';
+import { toasts } from '../fixtures/toasts.js';
 
 const INDEX = `${WORKTREE}/src/index.ts`;
 const INDEX_SOURCE = "export const APP_NAME = 'Exec Console';\nexport function greet(): string {\n  return APP_NAME;\n}\n";
@@ -33,13 +34,13 @@ test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Docum
 
     tauriHost.failNext('write_file', { code: 'fs_error', message: 'The repository file could not be saved.' });
     await pressSave(page);
-    await expect(page.getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toBeVisible();
+    await expect(toasts(page).getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toBeVisible();
     expect(tauriHost.state.workspace.files.get(INDEX)?.content).toBe(INDEX_SOURCE);
 
     await pressSave(page);
     await expect.poll(() => tauriHost.getInvocations('write_file').length).toBe(2);
     expect(tauriHost.state.workspace.files.get(INDEX)?.content).toBe(`${INDEX_SOURCE}export const RETRY = 2;`);
-    await expect(page.getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toHaveCount(0);
+    await expect(toasts(page).getByRole('alert').filter({ hasText: /could(n't| not) .*sav/i })).toHaveCount(0);
   });
 
   test('filters the tree with Search files', async ({ page }) => {
@@ -244,7 +245,7 @@ test.describe('Right Panel Files Tree, Monaco Code Editor, Diffs, Markdown Docum
     await fileAction(page, 'renamed-acceptance.ts', 'Delete');
     tauriHost.failNext('trash_workspace_entry', { code: 'fs_error', message: 'The item could not be moved to Trash.', retryable: true });
     await trash.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-    await expect(trash.getByRole('alert')).toHaveText("Couldn't complete that action. Try again.");
+    await expect(toasts(page).getByRole('alert')).toHaveText("Couldn't complete that action. Try again.");
     expect(tauriHost.state.workspace.files.has(`${WORKTREE}/renamed-acceptance.ts`)).toBe(true);
     await trash.getByRole('button', { name: 'Move to Trash', exact: true }).click();
     await expect(trash).toHaveCount(0);

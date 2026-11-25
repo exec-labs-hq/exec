@@ -85,12 +85,12 @@ test('unsupported installation opens the official guide, and browser failure is 
   mocks.openExternalUrl.mockRejectedValue(new Error('browser unavailable'));
   await click('Install');
   expect(mocks.openExternalUrl).toHaveBeenCalledExactlyOnceWith('https://vendor.example/install');
-  expect(host.textContent).toContain('Could not open the installation guide. Try again.');
+  expect(document.body.textContent).toContain('Could not open the installation guide. Try again.');
 });
 
 test('a failed terminal launch offers a retry without a waiting card', async () => {
   mocks.installHarness.mockRejectedValue({ code: 'harness_install_launch_failed' });
   await click('Install');
-  expect(host.textContent).toContain('Could not start the install. Try again.');
+  expect(document.body.textContent).toContain('Could not start the install. Try again.');
   expect(host.textContent).not.toContain('Follow installation in Terminal');
 });

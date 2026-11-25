@@ -32,7 +32,7 @@ export function LoopsIndexRoute({
         onClose={() => controller.setDescribing(false)}
         onContinue={controller.startFromSentence}
       />
-      <LoopsNotice text={controller.notice ?? controller.error} onDismiss={controller.dismiss} />
+      <LoopsNotice text={controller.notice} onDismiss={controller.dismiss} />
     </>
   );
 }

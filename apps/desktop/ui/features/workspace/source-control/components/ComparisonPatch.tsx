@@ -45,9 +45,10 @@ export function ComparisonPatch({
         <Action onClick={onClose}>Close patch</Action>
       </div>
       {error ? (
-        <div className="p-2.5">
+        <>
           <ErrorNotice title="Couldn't load the comparison patch" description={error} />
-        </div>
+          <p className="px-2.5 py-3 text-xs text-muted-foreground">Unavailable</p>
+        </>
       ) : patch === null ? (
         <p role="status" className="px-2.5 py-3 text-xs text-muted-foreground">
           Loading patch...

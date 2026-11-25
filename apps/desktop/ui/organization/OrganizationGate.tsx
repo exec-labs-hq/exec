@@ -13,7 +13,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
 import { AnimatedExecWordmark } from '../features/home/components/AnimatedExecWordmark.js';
+import { ErrorNotice } from '../components/ErrorNotice.js';
 import { StartupStatus } from '../components/StartupStatus.js';
+import { showErrorToast } from '../components/toast.js';
 import { useOrganization } from './OrganizationProvider.js';
 import { MAX_WORKSPACE_NAME_LENGTH } from './types.js';
 import type { OrganizationSummary } from './types.js';
@@ -35,17 +37,19 @@ function GateStatus(): React.JSX.Element {
   return <StartupStatus />;
 }
 
-/** One calm recovery state with the same geometry as the primary setup action. */
+/** Calm neutral recovery surface while projecting the workspace failure to Toast. */
 function GateRecovery({ onRetry }: { onRetry: () => Promise<void> }): React.JSX.Element {
   return (
-    <div role="alert" className="text-center">
-      <h1 className="type-display text-foreground">Workspace unavailable</h1>
-      <p className="mt-2 type-caption text-muted-foreground">
-        Exec couldn&apos;t load your workspace right now.
-      </p>
+    <div className="text-center">
+      <ErrorNotice
+        title="Workspace unavailable"
+        description="Exec couldn't load your workspace right now."
+        action={{ label: 'Try again', onClick: onRetry }}
+      />
+      <StartupStatus />
       <Button
         label="Try again"
-        variant="primary"
+        variant="secondary"
         size="md"
         className="mt-6 w-full"
         clickAction={() => onRetry()}
@@ -89,7 +93,10 @@ function CreateWorkspace({
         setBusy(true);
         // The provider owns the outcome, including the reconciling path. It
         // never resubmits, so this form does not re-enable on a slow response.
-        void create(trimmed);
+        void create(trimmed).catch(() => {
+          setBusy(false);
+          showErrorToast("Couldn't create workspace. Try again.", 'org:create');
+        });
       }}
     >
       <h1 className="text-center type-display text-foreground">{heading}</h1>

@@ -40,7 +40,7 @@ export function useMemoryList({ activeProjectId }: UseMemoryListOptions = {}) {
       setLoadedProjectId(projectId);
       setLoadedStatus(status);
       setLoadedQuery(query.trim());
-    } catch (cause) {
+    } catch {
       if (sequence !== requestSequence.current) return;
       setMemories([]);
       setCounts(null);
@@ -48,7 +48,7 @@ export function useMemoryList({ activeProjectId }: UseMemoryListOptions = {}) {
       setLoadedProjectId(projectId);
       setLoadedStatus(status);
       setLoadedQuery(query.trim());
-      setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.');
+      setError('Memory is unavailable right now.');
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
@@ -80,9 +80,9 @@ export function useMemoryList({ activeProjectId }: UseMemoryListOptions = {}) {
       setMemories((current) => [...current, ...page.memories]);
       setCounts(page.counts);
       setNextCursor(page.next_cursor ?? null);
-    } catch (cause) {
+    } catch {
       if (sequence === requestSequence.current) {
-        setError(cause instanceof Error ? cause.message : 'Memory is unavailable right now.');
+        setError('Memory is unavailable right now.');
       }
     } finally {
       if (sequence === requestSequence.current) setLoadingMore(false);

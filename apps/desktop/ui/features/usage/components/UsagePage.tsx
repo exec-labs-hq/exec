@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { UsageGlyph } from '../../../components/icons/index.js';
-import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsRow, SettingsSegmented } from '../../settings/primitives/public.js';
+import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsSegmented } from '../../settings/primitives/public.js';
 import { usageNotices } from '../model/notices.js';
 import { DEFAULT_USAGE_PERIOD, USAGE_PERIODS, type UsagePeriod } from '../model/period.js';
 import type { UsageMetric } from '../model/summarize.js';
@@ -33,15 +33,10 @@ export function UsagePage(): React.JSX.Element {
         )}
       />
       {error && (
-        <SettingsGroup>
-          <SettingsRow
-            title={summary ? "Couldn't refresh usage" : 'Usage unavailable'}
-            description={summary ? 'Showing the last successful read.' : 'Nothing is shown until usage has been read.'}
-            control={<SettingsButton label="Try again" onClick={refresh} variant="secondary" />}
-          >
-            <SettingsError message={error} />
-          </SettingsRow>
-        </SettingsGroup>
+        <>
+          <SettingsError message={error} action={{ label: 'Try again', onClick: refresh }} />
+          {!summary && <p className="py-8 text-center type-caption text-muted-foreground">Usage unavailable.</p>}
+        </>
       )}
       {!summary && !error && <UsageSkeleton />}
       {notices.length > 0 && (

@@ -28,6 +28,7 @@ const SURFACES = [
   'components/VoiceStatusMark.tsx',
   'components/VoiceBars.tsx',
   'model',
+  'runtime/useVoiceEngineChange.ts',
   'runtime/voice-admission.ts',
   'runtime/useVoiceAdmission.ts',
   'runtime/useVoiceDestination.ts',

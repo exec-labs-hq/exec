@@ -22,7 +22,7 @@ function Row({ row, metric, whole, view }: { row: UsageRow; metric: UsageMetric;
       <p className="flex items-baseline justify-between gap-3">
         <span className="truncate type-caption font-medium text-foreground">{row.name}</span>
         <span className="shrink-0 type-caption tabular-nums text-foreground">
-          {unpriced ? '—' : formatMetric(row, metric)}
+          {unpriced ? '-' : formatMetric(row, metric)}
           <span className="ml-2 inline-block w-9 text-right text-muted-foreground">{formatShare(value, whole)}</span>
         </span>
       </p>

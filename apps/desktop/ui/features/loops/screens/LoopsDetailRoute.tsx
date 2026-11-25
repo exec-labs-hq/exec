@@ -71,7 +71,7 @@ export function LoopsDetailRoute({
         onDelete={controller.deleteConfirmed}
       />
 
-      <LoopsNotice text={controller.notice ?? controller.error} onDismiss={controller.dismiss} />
+      <LoopsNotice text={controller.notice} onDismiss={controller.dismiss} />
     </>
   );
 }
@@ -94,7 +94,7 @@ function EditLoopRoute({
       draft={loopDraft}
       projects={projects}
       busy={controller.busy}
-      error={controller.error}
+      error={null}
       editing
       onChange={controller.setDraft}
       onCancel={() => controller.setDraft(null)}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { showErrorToast } from '../../../components/toast.js';
 import { keepAwakeSupported, setKeepAwake } from '../../../platform/tauri/app.js';
 import { DEFAULT_KEEP_AWAKE_MODE, KEEP_AWAKE_STORAGE_KEY, parseKeepAwakeMode, shouldStayAwake, type KeepAwakeMode } from '../model/keep-awake.js';
 
@@ -41,8 +42,20 @@ export function useKeepAwake(workingAgents: number): {
     let cancelled = false;
     const apply = (): void => {
       void setKeepAwake(wanted)
-        .then((value) => { if (!cancelled) setHeld(value); })
-        .catch(() => { if (!cancelled) setHeld(false); });
+        .then((value) => {
+          if (cancelled) return;
+          setHeld(value);
+          if (wanted && !value) {
+            showErrorToast("Couldn't keep Mac awake. Try again.", 'keep-awake');
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setHeld(false);
+          if (wanted) {
+            showErrorToast("Couldn't keep Mac awake. Try again.", 'keep-awake');
+          }
+        });
     };
     apply();
     if (!wanted) return () => { cancelled = true; };

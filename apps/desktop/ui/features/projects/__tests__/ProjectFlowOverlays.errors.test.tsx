@@ -29,32 +29,30 @@ async function render(overrides: Partial<ProjectFlowOverlaysProps> = {}) {
   await act(async () => root.render(<ProjectFlowOverlays {...props as ProjectFlowOverlaysProps} />));
 }
 
-test('simultaneous errors share one stacked viewport with opaque surfaces', async () => {
+test('simultaneous errors project into the toast layer without inline wrapper DOM', async () => {
   await render();
-  expect(host.querySelectorAll('.fixed')).toHaveLength(1);
-  expect(host.querySelector('.fixed')?.classList.contains('flex-col')).toBe(true);
-  const surfaces = host.querySelectorAll('[data-error-notice]');
+  expect(host.querySelector('.fixed')).toBeNull();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  const surfaces = document.body.querySelectorAll('[data-exec-toast]');
   expect(surfaces).toHaveLength(2);
-  for (const surface of surfaces) {
-    expect(surface.classList.contains('bg-card')).toBe(true);
-    expect(surface.classList.contains('rounded-card')).toBe(true);
-  }
+  expect(document.body.textContent).toContain('Canvas could not be closed. Try again.');
+  expect(document.body.textContent).toContain('Task was not updated.');
 });
 
 test('dismissing an error is controlled and a replacement error remains visible', async () => {
   await render({ taskWorkspaceError: null });
-  const close = host.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]');
+  const close = document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]');
   expect(close).not.toBeNull();
   await act(async () => close!.click());
   expect(dismissRepository).toHaveBeenCalledOnce();
   expect(dismissTask).not.toHaveBeenCalled();
   await render({ repositoryFlowError: 'Canvas could not be saved. Try again.', taskWorkspaceError: null });
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Canvas could not be saved');
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Canvas could not be saved');
 });
 
 test('the recovery action retries only the supplied operation', async () => {
   await render({ taskWorkspaceError: null });
-  const button = [...host.querySelectorAll('button')].find(item => item.textContent === 'Try again');
+  const button = [...document.body.querySelectorAll('button')].find(item => item.textContent === 'Try again');
   await act(async () => button!.click());
   expect(retry).toHaveBeenCalledOnce();
   expect(dismissRepository).not.toHaveBeenCalled();
@@ -63,5 +61,5 @@ test('the recovery action retries only the supplied operation', async () => {
 test('cleared errors remove the notification viewport', async () => {
   await render({ repositoryFlowError: null, taskWorkspaceError: null });
   expect(host.querySelector('.fixed')).toBeNull();
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });

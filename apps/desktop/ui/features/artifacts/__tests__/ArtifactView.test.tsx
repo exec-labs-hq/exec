@@ -71,9 +71,10 @@ test('an earlier version is read-only with a Restore action; a failed restore is
   await act(async () => byText('Restore this version').click());
   await flush();
   expect(onRestore).toHaveBeenCalledWith(current.id, 'v1');
-  expect(page().querySelector('[role="alert"]')?.textContent).toContain('Could not restore this version.');
+  expect(page().querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Could not restore this version.');
 
-  await act(async () => byText('Dismiss').click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!.click());
   await act(async () => byText('Back to latest').click());
   expect(onSelectVersion).toHaveBeenLastCalledWith(current.id, null);
 });
@@ -100,7 +101,8 @@ test('source files are read on demand, and a read failure is shown', async () =>
   await act(async () => button('Source files').click());
   await act(async () => menuItem('index.html').click());
   await flush();
-  expect(page().querySelector('[role="alert"]')?.textContent).toContain('could not be read');
+  expect(page().querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('could not be read');
 });
 
 test('a slow answer for an older request never replaces a newer one', async () => {
@@ -127,8 +129,8 @@ test('a failed refresh keeps the last good page and says so', async () => {
   await act(async () => listeners.get('artifact://updated')!({ threadId: 'thread-1', artifactId: ID, slug: 'sprint-metrics', draft: false, versionId: 'v3' }));
   await flush();
   expect(mocks.pageRelease).not.toHaveBeenCalled();
-  expect(page().textContent).toContain('Could not refresh. Showing the last loaded version.');
-  expect(page().textContent).not.toContain('could not be loaded');
+  expect(document.body.textContent).toContain('Could not refresh. Showing the last loaded version.');
+  expect(document.body.textContent).not.toContain('could not be loaded');
 });
 
 test('only changes to this exact artifact refresh the view', async () => {
@@ -152,7 +154,7 @@ test('the first load failing offers retry, and a vanished pinned version offers 
   const onSelectVersion = vi.fn();
   const current = tab({ versionId: 'v9' });
   await mount(<ArtifactView tab={current} onSelectVersion={onSelectVersion} />);
-  expect(page().textContent).toContain('This artifact could not be loaded.');
+  expect(document.body.textContent).toContain('This artifact could not be loaded.');
   await act(async () => byText('Show latest').click());
   expect(onSelectVersion).toHaveBeenCalledWith(current.id, null);
 
@@ -169,7 +171,7 @@ test('a failed historical selection never labels the last good page as the reque
   await mount(<ArtifactView tab={current} onRestoreVersion={onRestore} />);
   await mount(<ArtifactView tab={{ ...current, versionId: 'v1' }} onRestoreVersion={onRestore} />);
   expect(mocks.pageLoad).not.toHaveBeenCalled();
-  expect(page().textContent).toContain('Could not refresh. Showing the last loaded version.');
+  expect(document.body.textContent).toContain('Could not refresh. Showing the last loaded version.');
   expect(page().textContent).not.toContain('Viewing v1');
   expect(byText('Restore this version')).toBeUndefined();
 });

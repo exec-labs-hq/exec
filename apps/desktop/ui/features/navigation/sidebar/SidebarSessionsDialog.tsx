@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { Modal } from '../../../components/Modal.js';
 import { PillLoader } from '../../../components/PillLoader.js';
 import { PillLoaderStatus } from '../../../components/PillLoaderStatus.js';
@@ -65,7 +66,8 @@ export function SidebarSessionsDialog({
 
   const shown = live.sessions.length;
   const total = Math.max(live.counts.total, expectedTotal);
-  const loading = shown === 0 && expectedTotal > 0;
+  const failed = Boolean(live.error) && shown === 0;
+  const loading = !failed && shown === 0 && expectedTotal > 0;
 
   const loadNextPage = (): void => {
     if (!hasMore || loadingMore) return;
@@ -133,6 +135,15 @@ export function SidebarSessionsDialog({
         </div>
       )}
       <div onScroll={handleScroll} className="-mx-1 max-h-[60vh] overflow-y-auto">
+        {failed && (
+          <>
+            <ErrorNotice
+              title="Couldn't load sessions"
+              action={live.retry ? { label: 'Try again', onClick: live.retry } : undefined}
+            />
+            <p className="px-2 py-6 text-center type-caption text-muted-foreground">Sessions unavailable.</p>
+          </>
+        )}
         {loading && (
           <div className="flex h-56 items-center justify-center">
             <PillLoaderStatus label="Loading sessions" />

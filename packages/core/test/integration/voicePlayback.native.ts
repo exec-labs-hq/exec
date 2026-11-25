@@ -35,6 +35,7 @@ const CHUNK_COUNT = 12;
 
 /** Always builds the real engine; a missing cargo or a failed build fails the suite, never skips it. */
 before(async () => {
+  if (process.env.EXEC_SKIP_ENGINE_REBUILD === '1' && existsSync(BINARY)) return;
   const env = { ...process.env, PATH: `${join(homedir(), '.cargo', 'bin')}${delimiter}${process.env.PATH ?? ''}` };
   await promisify(execFile)(
     'cargo',

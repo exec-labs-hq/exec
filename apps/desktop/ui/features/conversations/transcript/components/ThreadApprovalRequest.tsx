@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ShieldQuestion } from 'lucide-react';
+import { showErrorToast } from '../../../../components/toast.js';
 import type { ThreadApprovalRequestProps } from '../model/thread-primitives.js';
 
 /** One focused, harness-supplied approval request. */
@@ -26,6 +27,8 @@ export function ThreadApprovalRequest({
     setSubmitting(true);
     try {
       await onSubmit(selected);
+    } catch {
+      showErrorToast('Could not send your response. Try again.', 'transcript:approval');
     } finally {
       setSubmitting(false);
     }

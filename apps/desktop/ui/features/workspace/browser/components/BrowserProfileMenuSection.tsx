@@ -1,5 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { CheckGlyph, ImportGlyph, NewGlyph, RefreshGlyph } from '../../../../components/icons/index.js';
 import { ProfileAvatar } from '../../../../components/ProfileAvatar.js';
 import type { BrowserProfilesController } from '../runtime/useBrowserProfiles.js';
@@ -83,7 +84,7 @@ export function BrowserProfileMenuSection({ controller, onClose, onImport }: Bro
           <span>Import from Chrome...</span>
         </button>
       )}
-      {error && <p role="alert" className="px-2.5 py-1 text-[11px] text-danger">{error}</p>}
+      {error && <ErrorNotice title={error} />}
 
       <div className="my-1 h-px bg-border" role="separator" />
     </>

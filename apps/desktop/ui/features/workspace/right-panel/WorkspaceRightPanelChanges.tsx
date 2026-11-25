@@ -34,31 +34,32 @@ export function WorkspaceRightPanelChanges({
   unsavedChanges,
 }: WorkspaceRightPanelChangesProps): React.JSX.Element {
   const [navigationError, setNavigationError] = useState<string | null>(null);
-  const openPath = (path: string): void => {
+  const openPath = (path: string): Promise<boolean> => {
     setNavigationError(null);
-    void onOpenWorkspacePath(path)
+    return onOpenWorkspacePath(path)
       .then((opened) => {
-        if (!opened)
+        if (!opened) {
           setNavigationError(
             'This file is not available in the current worktree.',
           );
+        }
+        return opened;
       })
-      .catch(() =>
+      .catch(() => {
         setNavigationError(
           "Couldn't open this file. Try opening it from All files.",
-        ),
-      );
+        );
+        return false;
+      });
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-sidebar text-foreground">
       {navigationError && (
-        <div className="shrink-0 px-3 pt-2">
-          <ErrorNotice
-            title="Couldn't open file"
-            description={navigationError}
-            onDismiss={() => setNavigationError(null)}
-          />
-        </div>
+        <ErrorNotice
+          title="Couldn't open file"
+          description={navigationError}
+          onDismiss={() => setNavigationError(null)}
+        />
       )}
       {unsavedChanges.length > 0 && (
         <section
@@ -115,7 +116,7 @@ export function WorkspaceRightPanelChanges({
       <WorkspaceReviewSection
         repositoryId={repository?.id ?? null}
         threadId={thread?.id ?? null}
-        onOpenPath={onOpenWorkspacePath}
+        onOpenPath={openPath}
       />
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { ErrorNotice } from '../../../../../components/ErrorNotice.js';
 import { errorMessage } from '../../../../../platform/tauri/operations.js';
 import { useExpandableComposer } from '../../../../conversations/composer/expandable/public.js';
 import { useHarnessSelection } from '../../../../conversations/composer/selection/public.js';
@@ -82,7 +83,7 @@ export function MarkdownDocumentComposer({
   return (
     <div className="w-full">
       {recovery && <DocumentComposerRecovery recovery={recovery} />}
-      {terminalSendError && <p className="mx-auto mb-1.5 max-w-[680px] type-caption text-danger" role="status">{terminalSendError}</p>}
+      {terminalSendError && <ErrorNotice title={terminalSendError} onDismiss={() => setTerminalSendError(null)} />}
       <form
         ref={composerRef}
         onSubmit={(event) => {

@@ -122,7 +122,11 @@ test('saving a draft artifact in the split-screen viewer refreshes the file list
 test('a failed file read says so and offers Try again', async () => {
   const list = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue(files);
   await render(props({ inventory: { list } }));
-  expect(panel()!.querySelector('[role="alert"]')!.textContent).toContain('could not be loaded');
+  expect(panel()!.querySelector('[role="alert"]')).toBeNull();
+  const toasts = [...document.body.querySelectorAll('[data-exec-standalone-toast] [role="alert"]')]
+    .map((node) => node.textContent ?? '')
+    .join(' ');
+  expect(toasts).toContain('could not be loaded');
   await click('Try again');
   expect(text()).toContain('Report');
 });

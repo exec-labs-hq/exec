@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
+import { showErrorToast } from '../../../../components/toast.js';
 import type { ThreadQuestionRequestProps } from '../model/thread-primitives.js';
 
 /** One native free-form question with optional native suggestions. */
@@ -18,6 +19,8 @@ export function ThreadQuestionRequest({
     setSubmitting(true);
     try {
       await onSubmit(value);
+    } catch {
+      showErrorToast('Could not send your response. Try again.', 'transcript:question');
     } finally {
       setSubmitting(false);
     }

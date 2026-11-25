@@ -1,4 +1,5 @@
 import { FilePen, Frame, Search, X } from 'lucide-react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { Modal } from '../../../../components/Modal.js';
 import { ModeToggle } from '../../../../components/ModeToggle.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
@@ -18,7 +19,6 @@ const SCOPE_COPY = {
     empty: 'No saved canvases', detail: 'Save a canvas to find it here.',
   },
 } as const;
-const retryRow = 'flex items-center justify-between gap-2 px-3 py-2 type-caption text-muted-foreground';
 
 /** A compact, self-framed palette: search on top, a Drafts or Saved list, Escape or X to close. */
 export function CanvasOpenPicker(props: CanvasOpenPickerProps) {
@@ -42,10 +42,10 @@ export function CanvasOpenPicker(props: CanvasOpenPickerProps) {
       <p className="mx-3 shrink-0 border-b border-border py-3 type-micro text-muted-foreground">{copy.heading}</p>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
       {picker.state === 'loading' && <div className={note}><LoadingIndicator label="Loading canvases" labelClassName="type-caption text-muted-foreground" /></div>}
-      {picker.state === 'failed' && <div role="alert" className={retryRow}>
-        <span>Canvases could not be loaded. Try again.</span>
-        <ChromeButton tooltip="Retry" onClick={picker.retry}>Retry</ChromeButton>
-      </div>}
+      {picker.state === 'failed' && <>
+        <ErrorNotice title="Canvases could not be loaded. Try again." action={{ label: 'Try again', onClick: picker.retry }} />
+        <p className={note}>Canvases unavailable.</p>
+      </>}
       {picker.state === 'ready' && picker.count === 0 && <div className="flex h-full flex-col items-center justify-center gap-2 px-6 pb-4 text-center">
         <ScopeIcon size={24} aria-hidden className="mb-1 text-muted-foreground" />
         <p className="type-caption font-medium text-foreground">{copy.empty}</p>
@@ -56,11 +56,8 @@ export function CanvasOpenPicker(props: CanvasOpenPickerProps) {
         openingSlug={picker.openingSlug} onOpen={project => void picker.open(project)}
         deletion={picker.scope === 'drafts' && !props.tab.readOnly ? { confirming: picker.confirming, onAsk: picker.confirm, onConfirm: project => void picker.remove(project) } : undefined} />}
       </div>
-      {picker.deleteError && <div role="alert" className={retryRow + ' border-t border-border'}>This draft could not be deleted. Try again.</div>}
-      {picker.openError && <div role="alert" className={retryRow + ' border-t border-border'}>
-        <span>This canvas could not be opened. Try again.</span>
-        <ChromeButton tooltip="Retry" onClick={picker.retry}>Retry</ChromeButton>
-      </div>}
+      {picker.deleteError && <ErrorNotice title="This draft could not be deleted. Try again." />}
+      {picker.openError && <ErrorNotice title="This canvas could not be opened. Try again." action={{ label: 'Try again', onClick: picker.retry }} />}
     </div>
   </Modal>;
 }

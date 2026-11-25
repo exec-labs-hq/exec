@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { LazySurfaceBoundary, lazyWithRetry } from '../../../../../components/LazySurface.js';
+import { showErrorToast } from '../../../../../components/toast.js';
 import { monacoLanguage } from '../../monaco/typescript-defaults.js';
 
 const LINE_HEIGHT_PX = 21;
@@ -190,8 +191,12 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
   }
 
   const copyCode = async (): Promise<void> => {
+    if (!navigator.clipboard?.writeText) {
+      showErrorToast("Couldn't copy code to clipboard. Try again.", 'markdown:copy-code');
+      return;
+    }
     try {
-      await navigator.clipboard?.writeText(code);
+      await navigator.clipboard.writeText(code);
       setCopied(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => {
@@ -199,7 +204,7 @@ export function MarkdownCodeBlock({ info, source }: MarkdownCodeBlockProps): Rea
         copyTimerRef.current = null;
       }, 1500);
     } catch {
-      // Clipboard unavailable in non-secure test contexts.
+      showErrorToast("Couldn't copy code to clipboard. Try again.", 'markdown:copy-code');
     }
   };
 

@@ -48,10 +48,6 @@ export function skillFirstLine(body: string): string {
   return line.length > 96 ? `${line.slice(0, 95)}…` : line || 'Empty skill';
 }
 
-export function skillErrorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = String((error as { message: unknown }).message);
-    if (message) return message;
-  }
+export function skillErrorMessage(_error: unknown, fallback: string): string {
   return fallback;
 }

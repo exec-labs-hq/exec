@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import type { ComposerOperationStatus } from '../model/operation-status.js';
 
 const button = 'h-7 rounded-sm px-3 type-caption outline-none transition-colors duration-(--duration-fast) '
@@ -21,7 +22,7 @@ export function ComposerOperationDecision({ decision, onRespond }: Pick<Composer
     finally { setSending(false); }
   };
   const firstAllow = decision.kind === 'approval_request' ? decision.options.find((option) => option.allows)?.id : null;
-  return <section aria-label="Decision required" role="alert" className="flex flex-col gap-2 px-3 py-3">
+  return <section aria-label="Decision required" role="region" className="flex flex-col gap-2 px-3 py-3">
     <div className="min-w-0">
       <h2 className="type-button text-foreground">{decision.kind === 'approval_request' ? decision.title : 'Question'}</h2>
       <p className="mt-0.5 line-clamp-3 break-words type-caption text-muted-foreground">
@@ -46,6 +47,6 @@ export function ComposerOperationDecision({ decision, onRespond }: Pick<Composer
           <button type="submit" disabled={sending || !answer.trim()} className={primary}>Send</button>
         </form>
       </>}
-    {error && <p role="alert" className="type-caption text-danger">{error}</p>}
+    {error && <ErrorNotice title={error} />}
   </section>;
 }

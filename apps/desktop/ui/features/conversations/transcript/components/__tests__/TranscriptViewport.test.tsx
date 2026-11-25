@@ -50,6 +50,17 @@ function button(text: string): HTMLButtonElement | undefined {
   return [...host.querySelectorAll('button')].find((candidate) => candidate.textContent?.includes(text));
 }
 
+function toastText(): string {
+  return [...document.body.querySelectorAll('[data-exec-standalone-toast]')]
+    .map((candidate) => candidate.textContent ?? '')
+    .join(' ');
+}
+
+function toastButton(text: string): HTMLButtonElement | undefined {
+  return [...document.body.querySelectorAll<HTMLButtonElement>('[data-exec-standalone-toast] button')]
+    .find((candidate) => candidate.textContent?.includes(text));
+}
+
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
@@ -82,13 +93,17 @@ test('keeps scroll semantics, slots, paging anchor, jump, and recovery callbacks
   expect(scroller?.style.paddingBottom).toBe('48px');
   expect(host.textContent).toContain('Saved rows');
   expect(host.textContent).toContain('Live response');
-  expect(host.textContent).toContain('Could not send your response. Try again.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastText()).toContain('Could not send your response. Try again.');
+  expect(toastText()).toContain('The latest response was not saved completely.');
   await act(async () => {
     button('Load earlier activity')?.click();
     button('Jump to latest (2)')?.click();
-    button('Try again')?.click();
-    button('Start new chat')?.click();
+    toastButton('Try again')?.click();
     scroller?.dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  await act(async () => {
+    toastButton('Start new chat')?.click();
   });
   expect(callbacks.onLoadOlder).toHaveBeenCalledTimes(1);
   expect(callbacks.onJumpToLatest).toHaveBeenCalledTimes(1);
@@ -156,13 +171,14 @@ test('renders turn-local persistence fault with reconnect action and omits start
     onRetryPersistence: callbacks.onRetryPersistence,
   });
 
-  expect(host.textContent).toContain('This turn did not finish.');
-  expect(button('Reconnect and continue')).toBeDefined();
-  expect(button('Start new chat')).toBeUndefined();
-  expect(button('Try again')).toBeUndefined();
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastText()).toContain('This turn did not finish.');
+  expect(toastButton('Reconnect and continue')).toBeDefined();
+  expect(toastButton('Start new chat')).toBeUndefined();
+  expect(toastButton('Try again')).toBeUndefined();
 
   await act(async () => {
-    button('Reconnect and continue')?.click();
+    toastButton('Reconnect and continue')?.click();
   });
   expect(callbacks.onRetryPersistence).toHaveBeenCalledTimes(1);
   expect(callbacks.onStartNewChat).not.toHaveBeenCalled();
@@ -171,6 +187,8 @@ test('renders turn-local persistence fault with reconnect action and omits start
 test('an unavailable conversation offers closure instead of a futile load retry', async () => {
   await render({ error: 'This conversation is no longer available.', conversationUnavailable: true,
     onRetryLoad: callbacks.onRetryLoad, onCloseConversation: callbacks.onCloseConversation });
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastText()).toContain('This conversation is no longer available.');
   expect(button('Close tab')).toBeDefined();
   expect(button('Try again')).toBeUndefined();
   await act(async () => button('Close tab')?.click());
@@ -180,6 +198,8 @@ test('an unavailable conversation offers closure instead of a futile load retry'
 test('a temporary load failure offers a retry without dismissing the tab', async () => {
   await render({ error: 'Could not load this coding conversation. Try again.',
     onRetryLoad: callbacks.onRetryLoad, onCloseConversation: callbacks.onCloseConversation });
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toastText()).toContain('Could not load this coding conversation. Try again.');
   expect(button('Try again')).toBeDefined();
   expect(button('Close tab')).toBeUndefined();
   await act(async () => button('Try again')?.click());

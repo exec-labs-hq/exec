@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { ChevronDownGlyph } from '../../../components/icons/index.js';
 import type { AvailableHarness } from '../../../entities/harness/model/inventory.js';
 import { HarnessIcon } from '../../agents/public.js';
@@ -79,12 +80,20 @@ export function BotCreationEnginePicker({ accountId, inventory, value, disabled 
           </div>
         </div>
       </div>
-      {catalog.error ? <p role="alert" className="flex items-center gap-2 type-caption text-destructive">
-        <span>{catalog.error}</span><button type="button" disabled={disabled} onClick={catalog.retry}
-          className="rounded-sm px-1.5 py-0.5 font-medium text-primary outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Retry</button>
-      </p> : inventory.length === 0 ? <p className="type-caption text-muted-foreground">Connect a coding agent in Settings to create a bot.</p>
-        : !validModel && !catalog.loading ? <p role="alert" className="type-caption text-destructive">Choose an available model for this bot.</p>
-          : efforts.length > 1 && <p className="type-micro text-muted-foreground">Effort is saved for this model on this device.</p>}
+      {catalog.error && (
+        <ErrorNotice
+          title={catalog.error}
+          action={disabled ? undefined : { label: 'Try again', onClick: catalog.retry }}
+        />
+      )}
+      {!catalog.error && !validModel && !catalog.loading && (
+        <ErrorNotice title="Choose an available model for this bot." />
+      )}
+      {inventory.length === 0
+        ? <p className="type-caption text-muted-foreground">Connect a coding agent in Settings to create a bot.</p>
+        : !catalog.error && validModel && efforts.length > 1 && (
+          <p className="type-micro text-muted-foreground">Effort is saved for this model on this device.</p>
+        )}
     </div>
   );
 }

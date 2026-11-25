@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import type { OrchestrationMessage } from '../model/message.js';
 
 export interface QuestionCardProps {
@@ -41,7 +42,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps): React.J
       <div className="mt-1 flex items-center gap-1.5">
         <Button label="Approve" size="sm" variant="secondary" isDisabled={busy} clickAction={() => send('Approve')} />
         <Button label="Deny" size="sm" variant="ghost" isDisabled={busy} clickAction={() => send('Deny')} />
-        {failed && <span role="alert" className="type-hint normal-case tracking-normal text-destructive">Not sent. Try again.</span>}
+        {failed && <ErrorNotice title="Not sent. Try again." />}
       </div>
     );
   }
@@ -72,7 +73,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps): React.J
         className="h-6 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 type-caption text-foreground outline-none focus-visible:border-border-strong"
       />
       <Button label="Send" size="sm" type="submit" isDisabled={busy || !text.trim()} />
-      {failed && <span role="alert" className="type-hint normal-case tracking-normal text-destructive">Not sent. Try again.</span>}
+      {failed && <ErrorNotice title="Not sent. Try again." />}
     </form>
   );
 }

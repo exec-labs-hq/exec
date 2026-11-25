@@ -1,4 +1,4 @@
-import { Button } from '@astryxdesign/core/Button';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { AgentModelConfigRow, formatHarnessName } from '../../agents/public.js';
 import type { LoopDraft } from '../model/loop-configuration.js';
 import { defaultLoopSettings } from '../model/contracts.js';
@@ -18,6 +18,6 @@ export function LoopConfigurationAgent({draft, options, onUpdate}: {draft: LoopD
     </select>} />
     {options.eligible.length === 0 && options.inventoryStatus !== 'loading' && <p className="px-3.5 pb-3 text-[12px] text-muted-foreground">Connect a supported coding agent in Settings.</p>}
     {settings.harnessId && <AgentModelConfigRow agent={{kind: 'managed'}} models={options.models} loading={options.modelLoading} selectedModelId={settings.modelId} efforts={efforts} selectedEffort={settings.effort} onSelectModel={(modelId) => onUpdate({settings: {...settings, modelId, effort: null}})} onSelectEffort={(effort) => onUpdate({settings: {...settings, effort: effort || null}})} />}
-    {options.modelError && <p role="alert" className="px-3.5 py-2 text-[12px] text-destructive">{options.modelError}<Button label="Try again" size="sm" variant="secondary" onClick={options.retryModels} /></p>}
+    {options.modelError && <ErrorNotice title={options.modelError} action={{ label: 'Try again', onClick: options.retryModels }} />}
   </Panel>;
 }

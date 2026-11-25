@@ -122,7 +122,13 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
 
   const openLocalRepository = useCallback(async (): Promise<void> => {
     setRepositoryFlowError(null);
-    const path = await pickFolder('Open Project');
+    let path: string | null;
+    try {
+      path = await pickFolder('Open Project');
+    } catch {
+      setRepositoryFlowError("Couldn't open folder picker. Try again.");
+      return;
+    }
     if (!path) return;
     setRepositoryFlowBusy(true);
     try {

@@ -97,5 +97,5 @@ it('keeps the earlier choice visible when saving feedback fails', async () => {
 
   await act(async () => radio('Helpful')?.click());
   expect(radio('Helpful')?.getAttribute('aria-checked')).toBe('false');
-  expect(host.textContent).toContain('Memory is unavailable right now.');
+  expect(document.body.textContent).toContain('Memory is unavailable right now.');
 });

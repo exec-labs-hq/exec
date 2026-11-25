@@ -1,4 +1,5 @@
 import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { LoadingIndicator } from '../../../components/LoadingIndicator.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import { CLOSING_COPY, SAVING_COPY } from '../runtime/workspace-draft.js';
@@ -30,14 +31,18 @@ export function CanvasViewStatus({ view, opening, failure, retry, refusal, onClo
     </div>;
   }
   if (failure || view.state === 'failed') {
-    return <div className="pointer-events-none absolute inset-0 grid place-items-center">
-      <EmptyStateCard className="pointer-events-auto bg-canvas-panel!"
-        title="This canvas couldn't open." description={refusal ?? "Try opening it again."}
-        action={<div className="flex items-center gap-1">
-          <button type="button" title="Retry" className={ACTION_CLASS} onClick={retry}>Try again</button>
-          {close}
-        </div>} />
-    </div>;
+    const description = refusal ?? "Try opening it again.";
+    return <>
+      <ErrorNotice title="This canvas couldn't open." description={description} action={{ label: 'Try again', onClick: retry }} />
+      <div className="pointer-events-none absolute inset-0 grid place-items-center">
+        <EmptyStateCard className="pointer-events-auto bg-canvas-panel!"
+          title="This canvas couldn't open." description={description}
+          action={<div className="flex items-center gap-1">
+            <button type="button" title="Retry" className={ACTION_CLASS} onClick={retry}>Try again</button>
+            {close}
+          </div>} />
+      </div>
+    </>;
   }
   if (view.state === 'loading' || opening) {
     return <div className="pointer-events-none absolute inset-0 grid place-items-center">
@@ -49,6 +54,6 @@ export function CanvasViewStatus({ view, opening, failure, retry, refusal, onClo
       <LoadingIndicator label="Reconnecting to the canvas engine…" labelClassName="type-caption text-muted-foreground" />
     </div>;
   }
-  if (view.saveError) return <div role="alert" className="pointer-events-auto absolute left-1/2 top-3 -translate-x-1/2 rounded-card bg-canvas-panel p-3 type-caption shadow-canvas-panel">{view.saveError}</div>;
+  if (view.saveError) return <ErrorNotice title={view.saveError} />;
   return null;
 }

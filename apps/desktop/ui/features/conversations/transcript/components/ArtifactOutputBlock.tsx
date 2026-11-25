@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button';
 
+import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import type { GenericContentBlockArtifactProps } from './GenericContentBlocks.js';
 import { OUTPUT_RANGE_BYTES, useArtifactOutput } from './useArtifactOutput.js';
 
@@ -137,7 +138,7 @@ export function ArtifactOutputBlock({
         />
       )}
       {actionStatus && <p className="mt-1 type-hint normal-case tracking-normal text-muted-foreground" role="status">{actionStatus}</p>}
-      {loadError && <p className="mt-1 type-caption text-danger" role="alert">Could not load this saved output.</p>}
+      {loadError && <ErrorNotice title="Could not load this saved output." />}
     </section>
   );
 }
