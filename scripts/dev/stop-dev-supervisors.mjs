@@ -124,22 +124,20 @@ export async function listDirectDevelopmentPids(root, {
   const apiDirectory = path.join(resolvedRoot, 'services', 'api');
   const desktopDirectory = path.join(resolvedRoot, 'apps', 'desktop');
   const debugApp = path.join(desktopDirectory, 'src-tauri', 'target', 'debug', 'app-native');
-  const [apiPids, vitePids, appPids] = await Promise.all([
+  const managedApp = path.join(resolvedRoot, '.exec/dev-build/desktop/debug/app-native');
+  const [apiPids, vitePids, appPids, managedAppPids] = await Promise.all([
     listListenerPids(apiPort, apiDirectory, { execFileFn }),
     listListenerPids(VITE_PORT, desktopDirectory, { execFileFn }),
     listLsofPids(['-nP', '-t', debugApp], { execFileFn }),
+    listLsofPids(['-nP', '-t', managedApp], { execFileFn }),
   ]);
-  return [...new Set([...apiPids, ...vitePids, ...appPids])];
+  return [...new Set([...apiPids, ...vitePids, ...appPids, ...managedAppPids])];
 }
 
-// The local engine (execd) is spawned by the desktop app, not by the
-// supervisor, and an abnormally terminated app leaves the engine orphaned to
-// init while it still holds the data-root lock. Match only binaries launched
-// from this checkout's build output or staged sidecars, so a separately
-// installed Exec.app is never touched.
+// An orphaned dev daemon can still hold the data-root lock.
 export function daemonPattern(root) {
-  const base = path.join(path.resolve(root), 'apps', 'desktop', 'src-tauri');
-  return `${escapeExtendedRegularExpression(base)}/(target|binaries)/.*execd`;
+  const cargoProfile = '([A-Za-z0-9_-]+-apple-darwin/)?(debug|release)';
+  return `${escapeExtendedRegularExpression(path.resolve(root))}/(apps/desktop/src-tauri/(target/${cargoProfile}|binaries)|\\.exec/dev-build/desktop/${cargoProfile})/execd(-[A-Za-z0-9_-]+)?([[:space:]]|$)`;
 }
 
 export async function listDaemonPids(root, { execFileFn = execFile } = {}) {

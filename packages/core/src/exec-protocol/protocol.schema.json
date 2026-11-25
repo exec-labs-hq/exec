@@ -767,8 +767,12 @@
         "start_register_repository",
         "start_restore_archived_worktree",
         "start_scaffold",
+        "storage_backup_preferences",
         "storage_reclaim",
+        "storage_set_backup_preferences",
+        "storage_set_worktree_cleanup",
         "storage_usage",
+        "storage_worktree_cleanup",
         "terminal_agent_catalog",
         "terminal_agent_refresh",
         "terminal_agent_remove",
@@ -898,6 +902,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "4876d73b491a45e494996a46404d96cd6e2df5d402cf37b304c9b2c92983251d",
-  "x-protocol-version": 1215747899
+  "x-protocol-hash": "96bf7414a657593f2ace0700ca2d1edd89d8c9bd027858ac60e0ac4e6511c44e",
+  "x-protocol-version": 2529129492
 }

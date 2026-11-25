@@ -73,6 +73,9 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
     authenticated: AuthenticatedConnection,
     shutdown: Arc<Shutdown>,
 ) -> io::Result<()> {
+    let cleanup_consumer = services
+        .runtime
+        .block_on(services.worktree_cleanup.open_consumer());
     io.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let connection_id = authenticated.connection_id.clone();
     let subscriber = services.subscribers.register(&authenticated.subscriber_id);
@@ -118,6 +121,7 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         controls_tx.clone(),
         shutdown.clone(),
         stream_requests.clone(),
+        cleanup_consumer.clone(),
     );
     io.set_read_timeout(Some(FRAME_POLL_INTERVAL))?;
 
@@ -203,6 +207,7 @@ pub(crate) fn drain(
     mut engine: Option<crate::loop_engine::LoopEngine>,
     mut owner: crate::boot::shutdown_owner::ShutdownOwner,
 ) {
+    services.worktree_cleanup.stop();
     // Keep Tokio alive until owned passes and their blocking writers finish.
     let joined = owner.join(
         engine.as_mut().map(|engine| &mut engine.workers),

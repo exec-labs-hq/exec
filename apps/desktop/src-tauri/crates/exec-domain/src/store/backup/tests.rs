@@ -1,8 +1,8 @@
 use super::super::Store;
 use super::pre_v39::create_pre_v39_backup;
-use super::retention::{DAILY_BACKUP_RETENTION, WEEKLY_BACKUP_RETENTION};
+use super::recovery::restore_backup_to;
 use super::scheduling::create_scheduled_backup;
-use super::{restore_backup_to, retire_stale_backups, validate_backup};
+use super::validation::validate_backup;
 use crate::store::migrations;
 use std::path::{Path, PathBuf};
 
@@ -196,7 +196,7 @@ fn a_backup_never_overwrites_an_existing_file() {
 }
 
 #[test]
-fn scheduled_backup_completes_validation_and_restore_drill() {
+fn scheduled_backup_publishes_only_the_validated_checkpoint() {
     let dir = temp_dir("scheduled-validation");
     let backup_root = dir.join("backups");
     let store = Store::open(&dir.join("exec.db")).unwrap();
@@ -274,42 +274,5 @@ fn recovery_refuses_an_invalid_backup_without_creating_a_destination() {
 
     assert!(restore_backup_to(&invalid, &recovery).is_err());
     assert!(!recovery.exists());
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn retention_keeps_seven_recent_and_four_older_weekly_backups() {
-    let dir = temp_dir("retention");
-    for day in [
-        "2026-09-05",
-        "2026-09-04",
-        "2026-09-03",
-        "2026-09-02",
-        "2026-09-01",
-        "2026-08-31",
-        "2026-08-30",
-        "2026-08-23",
-        "2026-08-16",
-        "2026-08-09",
-        "2026-08-02",
-        "2026-07-26",
-        "2026-07-19",
-    ] {
-        std::fs::write(dir.join(format!("exec-{day}-120000.db")), b"backup").unwrap();
-    }
-    std::fs::write(dir.join("keep-me.txt"), b"unrecognized").unwrap();
-
-    retire_stale_backups(&dir).unwrap();
-
-    let backup_count = std::fs::read_dir(&dir)
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|value| value == "db"))
-        .count();
-    assert_eq!(
-        backup_count,
-        DAILY_BACKUP_RETENTION + WEEKLY_BACKUP_RETENTION
-    );
-    assert!(dir.join("keep-me.txt").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

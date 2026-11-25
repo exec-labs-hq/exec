@@ -178,13 +178,17 @@ run_desktop() {
   wait_for_api
   echo "[dev] API ready"
   cd "$DESKTOP_DIR"
-  # `tauri dev` stops waiting for the frontend server after 180 seconds, and its beforeDevCommand starts that
-  # server only after staging. Staging takes minutes on cold caches (`make prune` clears them on every exit),
-  # so it runs here without a deadline. tauri's own run of it then finds everything built.
+  source "$ROOT/scripts/dev/dev-build.sh"
+  lock_dev_build
+  prepare_dev_build
+  record_dev_build_process_group
+  # Stage before Tauri starts its frontend timeout. The dev hook only needs
+  # to start Vite once the native runtime is ready.
   echo "[dev] preparing desktop runtime"
   npm run prepare-execd-bundle
+  export EXEC_ENGINE_PATH="${EXEC_ENGINE_PATH:-$DESKTOP_DIR/src-tauri/resources/exec-harness/engine/target/release/exec-audiod}"
   echo "[dev] starting desktop"
-  exec npm run tauri dev
+  npm run tauri -- dev --config '{"build":{"beforeDevCommand":"npm run dev"}}'
 }
 
 API_BIN=""
@@ -241,13 +245,9 @@ run_smoke() {
 cleanup_foreground() {
   local exit_status=$?
   trap - EXIT INT TERM
-  if [[ -f "$ROOT/Makefile" ]]; then
-    if [[ "${CLEAN_ON_EXIT:-0}" == "1" ]]; then
-      echo "[dev] cleaning all build artifacts"
-      make -C "$ROOT" clean
-    else
-      echo "[dev] pruning incremental build cache"
-      make -C "$ROOT" prune
+  if [[ "${CLEAN_ON_EXIT:-0}" == "1" ]]; then
+    if ! (source "$ROOT/scripts/dev/dev-build.sh"; clean_dev_build); then
+      echo "[dev] could not clear the workspace Rust build" >&2
     fi
   fi
   exit "$exit_status"
@@ -273,6 +273,10 @@ case "$MODE" in
     ;;
   desktop)
     run_desktop
+    ;;
+  clean)
+    source "$ROOT/scripts/dev/dev-build.sh"
+    run_clean "${@:2}"
     ;;
   --smoke)
     run_smoke

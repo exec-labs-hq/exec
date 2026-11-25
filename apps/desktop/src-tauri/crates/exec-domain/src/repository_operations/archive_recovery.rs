@@ -1,5 +1,7 @@
 //! Resume an archive whose Git removal finished before durable settlement.
 
+use super::archive::ArchivedThreadResult;
+use super::archive_finalization::{restore_thread, ArchiveFinalization};
 use super::*;
 use serde::Deserialize;
 
@@ -16,7 +18,7 @@ pub(super) struct Receipt {
 }
 
 pub(super) async fn finish_if_removed(
-    operation: &super::archive_finalization::ArchiveFinalization,
+    operation: &ArchiveFinalization,
 ) -> Result<bool, ServiceError> {
     let worktree = Path::new(&operation.thread.worktree_path);
     match tokio::fs::symlink_metadata(worktree).await {
@@ -154,4 +156,73 @@ pub(super) fn read_receipt(path: &Path) -> Result<Option<Receipt>, ServiceError>
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(|_| io_error("The saved archive could not be checked."))
+}
+
+pub(super) async fn settle_manual_retry(operation: &ArchiveFinalization) -> bool {
+    match finish_if_removed(operation).await {
+        Ok(true) => {
+            finish_success(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                &ArchivedThreadResult {
+                    thread_id: operation.thread.id.clone(),
+                },
+                "Work tree archived. Any leftover files are kept until the archive is deleted.",
+            );
+            return true;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
+            let state = if error.code == "cancelled" {
+                OperationState::Cancelled
+            } else {
+                OperationState::Failed
+            };
+            finish_failure(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                state,
+                error,
+            );
+            return true;
+        }
+    }
+    // Check the saved receipt first. A previously removed folder can still
+    // have a snapshot whose ref must remain tracked for permanent deletion.
+    match super::archive_missing::finish_if_missing(
+        operation.store.clone(),
+        operation.user_id.clone(),
+        operation.thread.clone(),
+        operation.cancellation.clone(),
+    )
+    .await
+    {
+        Ok(true) => {
+            finish_success(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                &ArchivedThreadResult { thread_id: operation.thread.id.clone() },
+                "Work tree archived. Its folder was already missing; conversation history was kept.",
+            );
+            return true;
+        }
+        Ok(false) => {}
+        Err(error) => {
+            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
+            let state = if error.code == "cancelled" {
+                OperationState::Cancelled
+            } else {
+                OperationState::Failed
+            };
+            finish_failure(
+                operation.operations.as_ref(),
+                &operation.operation_id,
+                state,
+                error,
+            );
+            return true;
+        }
+    }
+    false
 }

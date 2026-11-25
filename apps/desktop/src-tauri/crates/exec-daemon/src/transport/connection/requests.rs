@@ -104,6 +104,7 @@ pub(super) fn start_request_workers(
     controls: SyncSender<OutboundFrame>,
     shutdown: Arc<Shutdown>,
     stream_requests: Arc<StreamRequests>,
+    cleanup_consumer: Arc<crate::worktree_cleanup::WorktreeConsumer>,
 ) -> SyncSender<ConnectionJob> {
     let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_REQUESTS);
     let receiver = Arc::new(Mutex::new(receiver));
@@ -113,7 +114,9 @@ pub(super) fn start_request_workers(
         let shutdown = shutdown.clone();
         let receiver = receiver.clone();
         let stream_requests = stream_requests.clone();
+        let cleanup_consumer = cleanup_consumer.clone();
         thread::spawn(move || {
+            let _cleanup_consumer = cleanup_consumer;
             request_worker(receiver, services, controls, shutdown, stream_requests)
         });
     }

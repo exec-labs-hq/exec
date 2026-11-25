@@ -2,6 +2,7 @@
  * Regression tests for Live voice session muting, playback floor grace, connect timeout, and dial cancellation.
  */
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 import { LiveSession } from '../src/voice/live/LiveSession.js';
 import { Playback } from '../src/voice/live/Playback.js';
@@ -9,9 +10,11 @@ import { FakeRealtimeSocket } from '../src/voice/realtime/socket.js';
 import { controlFrames, FakeEngine, pcm, setup, tick } from './support/liveHarness.js';
 
 test('LiveVoiceInput mutes uplink once on micClosed without comma-pause churn and unmutes once on micOpened', async () => {
-  const { input, engine, board } = setup();
+  const connection = new EventEmitter();
+  const { input, engine, board } = setup({ onSessionStarted: () => connection.emit('started') });
+  const started = once(connection, 'started', { signal: AbortSignal.timeout(5_000) });
   input.micOpened(false);
-  await tick(30);
+  await started;
   const socket = board.sockets[0]!;
 
   engine.speechStart();

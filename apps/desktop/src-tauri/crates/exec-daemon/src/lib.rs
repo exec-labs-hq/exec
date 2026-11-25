@@ -8,6 +8,7 @@
 
 pub mod accounts;
 pub mod assets;
+mod backup_settings;
 pub mod boot;
 pub mod boot_status;
 pub mod capabilities;
@@ -27,6 +28,7 @@ pub mod supervise;
 pub mod transport;
 pub mod wire;
 pub mod wire_sink;
+mod worktree_cleanup;
 
 #[cfg(test)]
 mod client_tests;

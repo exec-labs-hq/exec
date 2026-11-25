@@ -1,10 +1,27 @@
 use std::path::Path;
 
+use rusqlite::{Connection, OpenFlags};
+
 use super::super::{db_error, Store};
 use super::recovery::sync_parent_directory;
 use super::validation::validate_backup;
 
 impl Store {
+    pub(super) fn write_compact_backup_candidate(&self, staging: &Path) -> Result<(), String> {
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Exec is shutting down.".into());
+        }
+        if let Some(source) = &self.path {
+            // VACUUM INTO takes a SQLite read snapshot, including WAL commits.
+            // Use a separate connection so the sole writer stays available.
+            let source = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(db_error)?;
+            vacuum_into(&source, staging)
+        } else {
+            vacuum_into(&*self.lock_connection()?, staging)
+        }
+    }
+
     /// Write a self-contained copy of all committed data to `destination`.
     ///
     /// Fails if `destination` already exists, so a backup never overwrites an
@@ -32,14 +49,11 @@ impl Store {
         // `VACUUM INTO` takes a read lock for the duration and refuses to run
         // inside a transaction, so it cannot capture a half-written ledger
         // append.
-        let result = connection.execute(
-            "VACUUM INTO ?1",
-            [staging.to_str().ok_or("backup path is not valid UTF-8")?],
-        );
+        let result = vacuum_into(&connection, &staging);
         drop(connection);
 
         match result {
-            Ok(_) => {
+            Ok(()) => {
                 if let Err(error) = validate_backup(&staging) {
                     let _ = std::fs::remove_file(&staging);
                     return Err(error);
@@ -50,8 +64,18 @@ impl Store {
             }
             Err(error) => {
                 let _ = std::fs::remove_file(&staging);
-                Err(db_error(error))
+                Err(error)
             }
         }
     }
+}
+
+fn vacuum_into(connection: &Connection, staging: &Path) -> Result<(), String> {
+    connection
+        .execute(
+            "VACUUM INTO ?1",
+            [staging.to_str().ok_or("backup path is not valid UTF-8")?],
+        )
+        .map(|_| ())
+        .map_err(db_error)
 }

@@ -91,5 +91,5 @@ test('the local voice gate runs the real engine integration file and is part of 
   const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
   assert.match(runner, /^gate voice-tools\s+node --test scripts\/qa\/voice-physical.test.mjs$/mu);
   assert.match(runner, /^gate voice-recording\s+heavy without_packaging_inputs in_dir apps\/desktop\/src-tauri 'cargo test --locked -p app-native --bin app-native voice_input::call_record'$/mu);
-  assert.match(runner, /^gate voice-integration\s+heavy npm --prefix packages\/core run test:voice-integration$/mu);
+  assert.match(runner, /^gate voice-integration\s+heavy isolated_cargo engine npm --prefix packages\/core run test:voice-integration$/mu);
 });

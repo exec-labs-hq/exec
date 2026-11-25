@@ -14,10 +14,10 @@ impl Store {
         let mut connection = self.lock_connection()?;
         let transaction = connection.transaction().map_err(db_error)?;
         let changed = transaction.execute(
-            "UPDATE threads SET state='active',archive_commit=NULL,archived_at=NULL \
+            "UPDATE threads SET state='active',archive_commit=NULL,archived_at=NULL,updated_at=MAX(updated_at,?5) \
              WHERE id=?1 AND user_id=?2 AND kind='repository' AND state='archived' AND deleted_at IS NULL \
                AND archive_commit=?3 AND worktree_path=?4",
-            params![id, user, commit, path],
+            params![id, user, commit, path, chrono::Utc::now().timestamp()],
         ).map_err(db_error)?;
         if changed != 1 {
             return Err("archive not found".into());

@@ -25,6 +25,34 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 The project sidebar's local Git and hosted pull request commands follow the
 [source control contract](source-control.md).
 
+### Local backups
+
+Settings > Privacy & Data reads the device's preferences with
+`storage_backup_preferences` and patches them with
+`storage_set_backup_preferences {enabled?, interval_days?}`. Both return
+`{enabled, interval_days}`. Automatic backups start off and the interval defaults
+to 30 days. The daemon accepts 30-day increments from 30 through 360 and persists
+both preferences independently of database restore. An interval change takes
+effect immediately and is measured from the current backup. Turning backups off
+pauses automatic creation and leaves the current `exec-current.db` in place.
+`storage_reclaim` deletes only the retired, dated automatic backup files after
+confirmation in Settings. It preserves the current backup and migration safety
+copies. A removal failure returns `storage_reclaim_failed`. After removal it
+returns the updated storage measurement, or `storage_unavailable` if that
+measurement fails.
+
+### Inactive worktree cleanup
+
+Settings reads `storage_worktree_cleanup` and saves `storage_set_worktree_cleanup {days}`.
+Both return `null` (off) or one of `15`, `30`, `60`, and `90`. The preference is
+private to the current account on the device and persists independently of a database
+restore. Cleanup only considers linked worktrees allocated by Exec. It waits for a
+quiet period after all clients and accepted requests disconnect, protects local files
+and active or ambiguous worktrees, and records an archive before Git removes a checkout.
+The existing Archive view restores saved worktrees. The packaged macOS daemon stays
+alive after Exec quits to run this maintenance. Development and isolated QA daemons
+stop with their parent app and cannot run maintenance after it exits.
+
 ### Spoken replies
 
 With spoken replies on, `voice:transcript` carries `delegationId` for a request the person made by voice.

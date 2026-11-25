@@ -6,7 +6,13 @@
       "rule": "node-child-process-boundary",
       "file": "scripts/agents/agent-verify.test.mjs",
       "fingerprint": "import { spawnSync } from 'node:child_process';",
-      "reason": "Hermetic workspace gate regression executes discrete Cargo arguments from the real gate against temporary dependency-free crates. Each invocation has a 30-second timeout, 1 MiB output cap, offline resolution, isolated target directory, and finally-block fixture cleanup."
+      "reason": "Workspace gate regressions execute bounded discrete arguments against temporary crates and shell fixtures with isolated build paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/verify-processes.test.mjs",
+      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
+      "reason": "Lease regressions use bounded commands, stop their own fixture processes and remove the private fixture directories."
     },
     {
       "rule": "direct-process-wait",
@@ -150,7 +156,13 @@
       "rule": "node-child-process-boundary",
       "file": "scripts/dev/dev-stack.test.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Hermetic shell-launcher test runs only a copied launcher against a temporary .env and fixture-local command stubs. Every bash invocation has a five-second timeout, fixture directories are uniquely created and removed in finally blocks, and the test covers Postgres health preflight, diagnostic defaults, API/Desktop modes, and foreground-supervisor delegation."
+      "reason": "The hermetic development test uses fixed Makefile arguments in isolated temporary checkouts, with a thirty-second deadline. It checks the managed build and QA cleanup lease while bypassing unrelated compiler discovery."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev/dev-stack-fixture.mjs",
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "The hermetic fixture starts only a copied launcher in disposable checkouts with command stubs. It uses a bounded marker handshake, a thirty-second subprocess deadline, and kills only its own detached fixture group on timeout."
     },
     {
       "rule": "node-child-process-boundary",
@@ -168,7 +180,37 @@
       "rule": "node-child-process-boundary",
       "file": "scripts/dev/dev-stop.test.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Hermetic Makefile lifecycle test invokes only make against a temporary checkout with fixture-local node and Docker stubs. Each invocation has a five-second timeout and every temporary directory is removed in a finally block. The test proves supervisor stopping precedes Docker teardown and that a failed stop prevents Docker commands."
+      "reason": "The hermetic Makefile lifecycle test uses a temporary checkout with fixture-local Node and Docker stubs and no compiler discovery. Each invocation has a thirty-second timeout. Every temporary directory is removed in a finally block."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/start-qa.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "The foreground macOS QA launcher uses fixed argv and separate process groups for its Vite, build and app children. It records those groups under an exclusive checkout QA lease and confines native outputs to the QA target. Readiness uses a bounded loopback probe and the app and launcher exit paths signal only owned children."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/stop-qa.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "The QA stop command runs only bounded fixed-argv macOS process probes scoped to the checkout launcher, its app and the expected Vite listener. It confirms exit and holds the checkout build lease before deleting generated QA output."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/qa-build.mjs",
+      "fingerprint": "import { execFileSync, spawn } from 'node:child_process';",
+      "reason": "The QA build lease uses fixed macOS lockf arguments on an open checkout-local descriptor with a five-second deadline. A fixed-argv ps start-time query with a one-second deadline and 4 KiB cap distinguishes stale process IDs. An unavailable identity preserves an apparently live group."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/qa-build.test.mjs",
+      "fingerprint": "import { execFile, spawn } from 'node:child_process';",
+      "reason": "The hermetic QA launcher and cleanup tests use fixture-local build and process-probe stubs, disable real network readiness probes and bound each execution. The orphan fixture owns its exact Node child, stops it in finally and waits for exit."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/qa-build.test.mjs",
+      "fingerprint": "import childProcess from 'node:child_process';",
+      "reason": "The test-only preload answers fixed QA process-discovery calls from memory. This keeps the hermetic fixtures independent of real system process scans and preserves production process deadlines."
     },
     {
       "rule": "node-child-process-boundary",

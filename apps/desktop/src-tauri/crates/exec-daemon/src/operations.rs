@@ -46,6 +46,12 @@ impl DaemonOperationRegistry {
         self.manager_for(user_id).get(operation_id)
     }
 
+    pub(crate) fn has_active_other_than(&self, user: &str, operation_id: &str) -> bool {
+        self.manager_for(user)
+            .has_active_other_than(operation_id)
+            .unwrap_or(true)
+    }
+
     pub fn cancel(
         &self,
         user_id: &str,

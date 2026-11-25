@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { listListenerPids } from '../dev/stop-dev-supervisors.mjs';
+import { acquireQaBuildLease, clearQaBuild, qaBuildPaths } from './qa-build.mjs';
 
 const execFile = promisify(execFileCallback);
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const desktop = join(repo, 'apps', 'desktop');
+const paths = qaBuildPaths(repo);
 const launcher = join(repo, 'scripts', 'qa', 'start-qa.mjs');
-const app = join(desktop, 'src-tauri', 'target', 'qa', 'debug', 'app-native');
+const app = join(paths.target, 'debug', 'app-native');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function processIds(output) {
@@ -36,7 +37,7 @@ async function scopedPids() {
   const [launchers, apps, vite] = await Promise.all([
     findPids('pgrep', ['-f', `${escapeRegex(launcher)}([[:space:]]|$)`]),
     findPids('lsof', ['-nP', '-t', app]),
-    listListenerPids(5174, desktop),
+    listListenerPids(5174, paths.desktop),
   ]);
   return [...new Set([...launchers, ...apps, ...vite])];
 }
@@ -80,7 +81,19 @@ async function stop() {
   process.stdout.write('[qa-stop] isolated QA app and server stopped; process memory released\n');
 }
 
-stop().catch((error) => {
+async function stopAndClean() {
+  await stop();
+  const lease = await acquireQaBuildLease(paths);
+  try {
+    if ((await scopedPids()).length > 0) throw new Error('Isolated QA restarted before cleanup.');
+    await clearQaBuild(paths);
+    process.stdout.write('[qa-stop] removed isolated QA build output\n');
+  } finally {
+    await lease.close();
+  }
+}
+
+stopAndClean().catch((error) => {
   process.stderr.write(`[qa-stop] ${error.message}\n`);
   process.exitCode = 1;
 });

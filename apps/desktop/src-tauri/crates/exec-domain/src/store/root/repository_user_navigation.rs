@@ -14,7 +14,8 @@ pub struct RepositoryUserNavigation {
 
 impl Store {
     /// Call only for an explicit user open, select, send or Continue action.
-    /// Validation and revision advancement happen in one atomic statement.
+    /// Record workspace activity with the selection. Keep the chat's activity
+    /// timestamp stable so opening a workspace does not reorder conversations.
     pub fn record_repository_user_navigation(
         &self,
         user_id: &str,
@@ -22,7 +23,9 @@ impl Store {
         thread_id: &str,
         selected_at_ms: i64,
     ) -> Result<RepositoryUserNavigation, String> {
-        self.lock_connection()?
+        let mut connection = self.lock_connection()?;
+        let transaction = connection.transaction().map_err(db_error)?;
+        let navigation = transaction
             .query_row(
                 "INSERT INTO repository_user_navigation(
                user_id,repository_id,last_user_thread_id,selected_at_ms,revision)
@@ -50,7 +53,17 @@ impl Store {
             )
             .optional()
             .map_err(db_error)?
-            .ok_or_else(|| "Project workspace is unavailable.".to_string())
+            .ok_or_else(|| "Project workspace is unavailable.".to_string())?;
+        let selected_at_seconds = selected_at_ms / 1000;
+        transaction
+            .execute(
+                "UPDATE threads SET updated_at = ?3
+                 WHERE id = ?1 AND user_id = ?2 AND updated_at < ?3",
+                params![thread_id, user_id, selected_at_seconds],
+            )
+            .map_err(db_error)?;
+        transaction.commit().map_err(db_error)?;
+        Ok(navigation)
     }
 
     /// Resolve only the selected owned active repository worktree.

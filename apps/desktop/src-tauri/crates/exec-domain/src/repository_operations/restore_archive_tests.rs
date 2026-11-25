@@ -221,3 +221,6 @@ async fn task_restore_keeps_conversation_id_and_shared_scope_without_touching_pe
 
 mod race;
 mod recovery;
+
+#[path = "inactive_worktree_integration_tests.rs"]
+mod inactive_worktree_integration_tests;

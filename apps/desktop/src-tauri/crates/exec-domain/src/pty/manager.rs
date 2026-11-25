@@ -62,6 +62,13 @@ impl PtyManager {
         }
     }
 
+    /// An unconfirmed terminal owner is still using its worktree.
+    pub fn has_live_terminals(&self) -> bool {
+        self.ptys
+            .lock()
+            .map_or(true, |instances| !instances.is_empty())
+    }
+
     pub fn close_all(&self) {
         let retired = {
             let mut instances = self.ptys.lock().unwrap_or_else(|error| error.into_inner());

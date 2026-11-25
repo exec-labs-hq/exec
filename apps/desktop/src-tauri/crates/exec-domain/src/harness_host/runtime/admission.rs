@@ -108,6 +108,16 @@ impl HarnessHostRuntime {
         self.admission_gate(user_id, thread_id).write_owned().await
     }
 
+    pub fn try_admit_thread_archive(
+        &self,
+        user_id: &str,
+        thread_id: &str,
+    ) -> Option<OwnedRwLockWriteGuard<()>> {
+        self.admission_gate(user_id, thread_id)
+            .try_write_owned()
+            .ok()
+    }
+
     /// Serialize connection preparation for one exact durable conversation.
     /// Weak entries disappear once no request is waiting or preparing, keeping
     /// this registry bounded to live work.

@@ -1,3 +1,4 @@
+import { BACKUP_INTERVAL_OPTIONS, type BackupPreferences } from '../../ui/entities/workspace/model/storage.js';
 import { stopPreview, stopScope } from './orchestration-stop.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
@@ -190,6 +191,21 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     lookbackDays: Number(args.lookback_days ?? usage.lookbackDays),
   }));
 
+  let backupPreferences: BackupPreferences = { enabled: false, interval_days: BACKUP_INTERVAL_OPTIONS[0] };
+  host.registerHandler('storage_backup_preferences', async () => backupPreferences);
+  host.registerHandler('storage_set_backup_preferences', async (args) => {
+    backupPreferences = {
+      enabled: typeof args.enabled === 'boolean' ? args.enabled : backupPreferences.enabled,
+      interval_days: BACKUP_INTERVAL_OPTIONS.find((days) => days === args.interval_days) ?? backupPreferences.interval_days,
+    };
+    return backupPreferences;
+  });
+  let worktreeCleanupDays: number | null = null;
+  host.registerHandler('storage_worktree_cleanup', async () => worktreeCleanupDays);
+  host.registerHandler('storage_set_worktree_cleanup', async ({ days }) => {
+    if (days === null || days === 15 || days === 30 || days === 60 || days === 90) worktreeCleanupDays = days;
+    return worktreeCleanupDays;
+  });
   host.registerHandler('storage_usage', async () => ({ totalBytes: workspace.storageBytes }));
   host.registerHandler('storage_reclaim', async () => {
     workspace.storageBytes = 12_000_000;

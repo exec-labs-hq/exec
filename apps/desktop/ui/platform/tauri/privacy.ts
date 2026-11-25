@@ -1,5 +1,5 @@
 import type { RepositorySharingStatus } from '../../entities/workspace/model/sharing.js';
-import type { StorageUsage } from '../../entities/workspace/model/storage.js';
+import { BACKUP_INTERVAL_OPTIONS, type BackupPreferences, type StorageUsage } from '../../entities/workspace/model/storage.js';
 import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 
@@ -26,3 +26,27 @@ export const getStorageUsage = (): Promise<StorageUsage> =>
 
 export const reclaimStorage = (): Promise<StorageUsage> =>
   isBrowserPreview ? Promise.resolve({ totalBytes: 0 }) : invokeFinite('storage_reclaim');
+
+let previewBackupPreferences: BackupPreferences = { enabled: false, interval_days: BACKUP_INTERVAL_OPTIONS[0] };
+let pendingBackupUpdate: Promise<BackupPreferences> | undefined;
+
+export async function getBackupPreferences(): Promise<BackupPreferences> {
+  if (isBrowserPreview) return previewBackupPreferences;
+  // Settings can be reopened while the previous mount is still saving.
+  await pendingBackupUpdate?.catch(() => undefined);
+  return invokeFinite('storage_backup_preferences');
+}
+
+export async function updateBackupPreferences(patch: Partial<BackupPreferences>): Promise<BackupPreferences> {
+  if (isBrowserPreview) {
+    previewBackupPreferences = { ...previewBackupPreferences, ...patch };
+    return previewBackupPreferences;
+  }
+  const request = invokeFinite<BackupPreferences>('storage_set_backup_preferences', patch);
+  pendingBackupUpdate = request;
+  try {
+    return await request;
+  } finally {
+    if (pendingBackupUpdate === request) pendingBackupUpdate = undefined;
+  }
+}

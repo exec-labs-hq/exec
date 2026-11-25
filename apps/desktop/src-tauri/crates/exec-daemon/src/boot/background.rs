@@ -41,6 +41,7 @@ pub(super) fn start_background_loops(
         services.store.clone(),
         services.private_roots.backups.clone(),
         services.harness.clone(),
+        services.backup_settings.subscribe(),
     ));
     runtime.spawn(exec_domain::store::lifecycle::run_retention(
         services.store.clone(),
@@ -107,6 +108,11 @@ pub(super) fn start_background_loops(
             crate::dispatch::orchestration::lifecycle::pump_stop_operations(&stop_services);
             let _ = engine.tick(stop_services.now_ms());
         }
+    })?;
+    let cleanup_services = services.clone();
+    let cleanup_runtime = runtime.handle().clone();
+    owner.workers.spawn("worktree-cleanup", move |stop| {
+        cleanup_runtime.block_on(crate::worktree_cleanup::run(cleanup_services, stop));
     })?;
     drop(guard);
     Ok(())

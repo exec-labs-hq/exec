@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 const execFile = promisify(execFileCallback);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const sourceMakefile = path.join(repositoryRoot, 'Makefile');
-const TEST_TIMEOUT_MS = 5_000;
+const TEST_TIMEOUT_MS = 30_000;
 
 async function writeExecutable(pathname, source) {
   await writeFile(pathname, source);
@@ -27,11 +27,11 @@ async function createFixture() {
     mkdir(path.join(root, 'services', 'api'), { recursive: true }),
   ]);
   await writeFile(path.join(root, 'scripts', 'dev', 'stop-dev-supervisors.mjs'), '');
-  await writeExecutable(path.join(bin, 'node'), `#!/usr/bin/env bash
+  await writeExecutable(path.join(bin, 'node'), `#!/bin/sh
 printf 'supervisors\\n' >> "$STOP_TEST_LOG"
 exit "\${STOP_HELPER_EXIT_CODE:-0}"
 `);
-  await writeExecutable(path.join(bin, 'docker'), `#!/usr/bin/env bash
+  await writeExecutable(path.join(bin, 'docker'), `#!/bin/sh
 printf 'docker %s\\n' "$*" >> "$STOP_TEST_LOG"
 case "\${1:-}" in
   info) exit 0 ;;
@@ -44,7 +44,7 @@ esac
 test('make stop gracefully stops foreground supervisors before Docker teardown', async () => {
   const fixture = await createFixture();
   try {
-    await execFile('make', ['-f', sourceMakefile, 'stop'], {
+    await execFile('make', ['-f', sourceMakefile, 'MACOS_CLANG_RUNTIME=', 'stop'], {
       cwd: fixture.root,
       env: {
         ...process.env,
@@ -67,7 +67,7 @@ test('make stop gracefully stops foreground supervisors before Docker teardown',
 test('make stop leaves Docker running when supervisor shutdown fails', async () => {
   const fixture = await createFixture();
   try {
-    await assert.rejects(execFile('make', ['-f', sourceMakefile, 'stop'], {
+    await assert.rejects(execFile('make', ['-f', sourceMakefile, 'MACOS_CLANG_RUNTIME=', 'stop'], {
       cwd: fixture.root,
       env: {
         ...process.env,

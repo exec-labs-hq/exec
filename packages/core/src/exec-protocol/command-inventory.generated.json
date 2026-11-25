@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 424,
-  "core_command_count": 257,
+  "command_count": 428,
+  "core_command_count": 261,
   "shell_command_count": 167,
   "commands": [
     {
@@ -2105,13 +2105,37 @@
       "area": "repository_operations"
     },
     {
+      "name": "storage_backup_preferences",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
       "name": "storage_reclaim",
       "scope": "core",
       "lane": "unary",
       "area": "storage"
     },
     {
+      "name": "storage_set_backup_preferences",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_set_worktree_cleanup",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
       "name": "storage_usage",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_worktree_cleanup",
       "scope": "core",
       "lane": "unary",
       "area": "storage"

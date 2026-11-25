@@ -49,7 +49,8 @@ jobs:
         run: npm run typecheck
 
       - name: Run UI unit and integration tests
-        run: npm run test:ui
+        # Two runners share this Mac. Studio integration tests also spawn a real host per fixture.
+        run: npm run test:ui -- --maxWorkers=4
 
       - name: Build production UI bundle
         run: npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir

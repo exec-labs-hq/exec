@@ -35,7 +35,7 @@ pub(super) struct ArchiveReceipt<'a> {
     pub(super) archived_at: i64,
 }
 
-fn archive_ref(thread_id: &str) -> Result<String, ServiceError> {
+pub(super) fn archive_ref(thread_id: &str) -> Result<String, ServiceError> {
     if thread_id.is_empty()
         || thread_id.contains('/')
         || thread_id.contains('\\')
@@ -55,21 +55,27 @@ pub(super) async fn write_archive_receipt(
     path: &Path,
     receipt: &ArchiveReceipt<'_>,
 ) -> Result<(), ServiceError> {
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|_| io_error("The archive metadata folder could not be created."))?;
-    }
+    let path = path.to_owned();
     let json = serde_json::to_vec_pretty(receipt)
         .map_err(|_| io_error("The archive metadata could not be prepared."))?;
-    let tmp = path.with_extension("json.tmp");
-    tokio::fs::write(&tmp, json)
-        .await
-        .map_err(|_| io_error("The archive metadata could not be written."))?;
-    tokio::fs::rename(&tmp, path)
-        .await
-        .map_err(|_| io_error("The archive metadata could not be saved."))?;
-    Ok(())
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write;
+
+        let parent = path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("missing archive folder"))?;
+        std::fs::create_dir_all(parent)?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        staged.write_all(&json)?;
+        staged.as_file().sync_all()?;
+        staged.persist(&path).map_err(|error| error.error)?;
+        #[cfg(unix)]
+        std::fs::File::open(parent)?.sync_all()?;
+        Ok::<(), std::io::Error>(())
+    })
+    .await
+    .map_err(|_| io_error("The archive metadata could not be written."))?
+    .map_err(|_| io_error("The archive metadata could not be saved."))
 }
 
 pub(super) async fn archive_commit(

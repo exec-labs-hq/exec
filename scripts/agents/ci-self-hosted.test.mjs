@@ -57,3 +57,10 @@ test('browser installation and UI output use macOS and job-local paths', () => {
   assert.ok(workflows['desktop-ui'].jobs['desktop-ui'].steps.some((step) =>
     step.run === 'npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir'));
 });
+
+test('desktop UI shares the Mac with other jobs using a bounded parallel worker pool', () => {
+  const job = workflows['desktop-ui'].jobs['desktop-ui'];
+  const command = job.steps.find((step) => step.run?.startsWith('npm run test:ui'))?.run;
+  const budget = Number(command?.match(/\s--maxWorkers=(\d+)$/u)?.[1]);
+  assert.ok(budget >= 2 && budget <= 4, 'keep file parallelism within the shared runner budget');
+});

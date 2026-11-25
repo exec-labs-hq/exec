@@ -102,6 +102,12 @@ impl OperationManager {
             .map(|record| record.snapshot.clone()))
     }
 
+    pub fn has_active_other_than(&self, operation_id: &str) -> Result<bool, ServiceError> {
+        Ok(self.lock()?.operations.values().any(|record| {
+            record.snapshot.id != operation_id && !record.snapshot.state.is_terminal()
+        }))
+    }
+
     pub fn progress(
         &self,
         id: &str,

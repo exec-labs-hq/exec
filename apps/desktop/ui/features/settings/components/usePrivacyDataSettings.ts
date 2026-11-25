@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
 import type { RepositorySharingStatus } from '../../../entities/workspace/model/sharing.js';
+import { isServiceError } from '../../../platform/tauri/client.js';
 import {
   disableRepositorySharing,
   enableRepositorySharing,
@@ -43,12 +44,14 @@ export function usePrivacyDataSettings() {
   };
   const reclaim = async (): Promise<void> => {
     setReclaiming(true);
+    setError(null);
     try {
       const storage = await reclaimStorage();
       setStorageBytes(storage.totalBytes);
-      setError(null);
-    } catch {
-      setError('Could not reclaim local storage. Try again.');
+    } catch (reason) {
+      setError(isServiceError(reason) && reason.code === 'storage_unavailable'
+        ? 'Older backups were removed. Refresh Settings to update the storage total.'
+        : 'Could not remove older backups. Try again.');
     } finally {
       setReclaiming(false);
     }

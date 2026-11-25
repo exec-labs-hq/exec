@@ -20,12 +20,6 @@ pub fn validate_backup(path: &Path) -> Result<(), String> {
 pub(super) fn validate_backup_at_version(path: &Path, expected_version: i64) -> Result<(), String> {
     let connection =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db_error)?;
-    let quick_check = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
-        .map_err(db_error)?;
-    if quick_check != "ok" {
-        return Err("backup integrity check failed".into());
-    }
     let version = connection
         .query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
@@ -35,6 +29,12 @@ pub(super) fn validate_backup_at_version(path: &Path, expected_version: i64) -> 
         .map_err(db_error)?;
     if version != expected_version {
         return Err("backup schema is incompatible with this version of Exec".into());
+    }
+    let quick_check = connection
+        .query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
+        .map_err(db_error)?;
+    if quick_check != "ok" {
+        return Err("backup integrity check failed".into());
     }
     let foreign_key_violations = connection
         .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {

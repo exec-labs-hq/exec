@@ -98,6 +98,7 @@ pub(super) async fn run(operation: ArchiveOperation) {
         receipt_path,
         operation_id,
         cancellation,
+        inactive: None,
     })
     .await;
 }

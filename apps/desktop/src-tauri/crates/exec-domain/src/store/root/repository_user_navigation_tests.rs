@@ -37,21 +37,26 @@ fn unset_navigation_never_chooses_the_newest_active_worktree() {
 }
 
 #[test]
-fn explicit_selection_changes_the_pointer_and_revision_without_activity_writes() {
+fn explicit_selection_advances_workspace_activity_without_reordering_chats() {
     let store = fixture();
     let before = store.thread("user-1", "thread-1").unwrap().unwrap();
     let recorded = store
-        .record_repository_user_navigation("user-1", "repository-1", "thread-1", 1000)
+        .record_repository_user_navigation("user-1", "repository-1", "thread-1", 5_000)
         .unwrap();
     assert_eq!(recorded.user_id, "user-1");
     assert_eq!(recorded.repository_id, "repository-1");
     assert_eq!(recorded.last_user_thread_id, "thread-1");
-    assert_eq!((recorded.selected_at_ms, recorded.revision), (1000, 1));
+    assert_eq!((recorded.selected_at_ms, recorded.revision), (5_000, 1));
     assert_eq!(
         resolve(&store, "user-1", "repository-1"),
         Some("thread-1".into())
     );
-    assert_eq!(store.thread("user-1", "thread-1").unwrap().unwrap(), before);
+    let mut expected = before;
+    expected.updated_at = 5;
+    assert_eq!(
+        store.thread("user-1", "thread-1").unwrap().unwrap(),
+        expected
+    );
     assert_eq!(select(&store, "thread-2", 1001), 2);
     assert_eq!(select(&store, "thread-2", 1002), 3);
     assert_eq!(

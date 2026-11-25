@@ -6,7 +6,7 @@ use exec_memoryd::{
     health::HealthTracker,
     server::dispatch::dispatch_op,
 };
-use std::{fs, sync::Arc};
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, sync::Arc, time::Instant};
 
 #[tokio::test]
 async fn ten_thousand_notes_keep_exact_old_reads_and_ranked_write_refs_usable() {
@@ -37,14 +37,27 @@ async fn ten_thousand_notes_keep_exact_old_reads_and_ranked_write_refs_usable() 
                 note.updated = note.created.clone();
                 note.revisions[0].time = note.created.clone();
             }
-            fs::write(
-                lane.path().join(note.filename()),
-                exec_memoryd::notes::render(&note).unwrap(),
-            )
-            .unwrap();
+            // Match the mode of a note created by Exec so the first catalog
+            // scan does not have to repair permissions on every fixture file.
+            fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(lane.path().join(note.filename()))
+                .unwrap()
+                .write_all(&exec_memoryd::notes::render(&note).unwrap())
+                .unwrap();
         }
+        let started = Instant::now();
         let catalog = store.catalog(&lane).unwrap();
-        assert!(catalog.complete);
+        assert!(
+            catalog.complete,
+            "catalog incomplete after {:?}: {} entries, {} unreadable notes; first unreadable: {:?}",
+            started.elapsed(),
+            catalog.entries.len(),
+            catalog.unreadable.len(),
+            catalog.unreadable.first(),
+        );
         assert_eq!(catalog.entries.len(), 10_001);
         assert_eq!(catalog.ranked_entries().len(), 2_000);
         "mem_00000000-d086-4870-abc6-725251e8a263".to_string()
