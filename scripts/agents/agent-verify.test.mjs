@@ -150,7 +150,11 @@ printf '%s\\n' "\${TAURI_CONFIG:-unset}"
   assert.deepEqual(JSON.parse(inside), {
     bundle: {
       externalBin: [],
-      resources: { 'resources/exec-harness': null, 'resources/exec-notify.app': null },
+      resources: {
+        'resources/exec-harness': null,
+        'resources/exec-notify.app': null,
+        'resources/exec-media.app': null,
+      },
     },
   });
   assert.equal(outside, 'unset', 'the override must not leak into later commands');
@@ -192,14 +196,6 @@ ls "$LOG_DIR" | grep -c '^slot\\.' || true
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-
-test('native verification prepares runtime inputs once before scheduling test gates', () => {
-  const prepare = runner.indexOf('node scripts/dev/run-bounded.mjs --timeout-ms 60000 -- node packages/studio/packages/host/scripts/bundle.mjs');
-  assert.ok(prepare > runner.indexOf('\nacquire_lock\n'), 'preparation must share the machine-wide lock');
-  assert.ok(prepare < runner.indexOf('gate tauri-test'), 'native tests only start after preparation');
-  assert.match(runner, /if selected tauri-test \|\| selected reliability-faults; then/u);
 });
 
 function runScratchCargo(root, { args = [], fail = false } = {}) {

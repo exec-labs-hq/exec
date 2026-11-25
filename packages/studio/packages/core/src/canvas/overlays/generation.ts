@@ -15,16 +15,23 @@ import {
 } from './generation-model'
 import { inNodeSpace, withScreenStroke } from './outline'
 
-const DASH = [6, 4] as const
+/** Screen-pixel corner radius, the same 12px as every Exec card (`--radius`), at any zoom. */
 const LABEL_PAD = 8
 const MIN_LABEL_WIDTH = 56
-const FAILED_EDGE_ALPHA = 0.7
+const FAILED_EDGE_ALPHA = 0.45
+const FAILED_WASH_ALPHA = 0.08
+const EDGE_ALPHA = 0.6
 const WASH_ALPHA = 0.5
 const SWEEP_BAND = 0.35
 
 function color(r: SkiaRenderer, css: string, alpha: number) {
   const parsed = parseColor(css)
   return r.ck.Color4f(parsed.r, parsed.g, parsed.b, parsed.a * alpha)
+}
+
+function roundedRect(r: SkiaRenderer, width: number, height: number, radius: number) {
+  const limit = Math.min(radius, width / 2, height / 2)
+  return r.ck.RRectXY(r.ck.LTRBRect(0, 0, width, height), limit, limit)
 }
 
 function drawSweep(
@@ -77,7 +84,7 @@ function drawLabels(
   const fit = (text: string) =>
     fitLabel(text, width - 2 * LABEL_PAD, (candidate) => textWidth(font, candidate))
   if (item.state === 'failed') {
-    paint.setColor(color(r, theme.destructive, FAILED_EDGE_ALPHA))
+    paint.setColor(color(r, theme.destructive, 0.9))
     const text = fit(item.label)
     canvas.drawText(
       text,
@@ -113,22 +120,21 @@ export function drawGenerationOverlay(r: SkiaRenderer, canvas: Canvas, graph: Sc
     const failed = item.state === 'failed'
     const edge = failed
       ? color(r, theme.destructive, FAILED_EDGE_ALPHA * motion.alpha)
-      : color(r, theme.edge, motion.alpha)
+      : color(r, theme.edge, EDGE_ALPHA * motion.alpha)
     inNodeSpace(r, canvas, geometry, node, () => {
-      const rect = r.ck.LTRBRect(0, 0, node.width, node.height)
-      if (!failed) {
-        r.auxFill.setColor(color(r, theme.wash, WASH_ALPHA * motion.alpha))
-        canvas.drawRect(rect, r.auxFill)
-        if (motion.sweep !== null) {
-          canvas.save()
-          canvas.clipRect(rect, r.ck.ClipOp.Intersect, false)
-          drawSweep(r, canvas, node.width, node.height, motion.sweep, theme)
-          canvas.restore()
-        }
+      const shape = roundedRect(r, node.width, node.height, node.cornerRadius)
+      const wash = failed
+        ? color(r, theme.destructive, FAILED_WASH_ALPHA * motion.alpha)
+        : color(r, theme.wash, WASH_ALPHA * motion.alpha)
+      r.auxFill.setColor(wash)
+      canvas.drawRRect(shape, r.auxFill)
+      if (motion.sweep !== null) {
+        canvas.save()
+        canvas.clipRRect(shape, r.ck.ClipOp.Intersect, true)
+        drawSweep(r, canvas, node.width, node.height, motion.sweep, theme)
+        canvas.restore()
       }
-      withScreenStroke(r, { color: edge, width: 1, dash: DASH }, (paint) =>
-        canvas.drawRect(rect, paint)
-      )
+      withScreenStroke(r, { color: edge, width: 1 }, (paint) => canvas.drawRRect(shape, paint))
       canvas.save()
       canvas.scale(1 / r.zoom, 1 / r.zoom)
       try {

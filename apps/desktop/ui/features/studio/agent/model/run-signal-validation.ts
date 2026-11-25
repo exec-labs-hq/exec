@@ -2,12 +2,21 @@ import type { StudioCanvasTool, StudioGenerationEvent, StudioRunActivityEvent } 
 
 const effects: Record<StudioCanvasTool, StudioRunActivityEvent['effect']> = {
   canvas_list: 'read', canvas_open: 'write', canvas_read: 'read',
-  canvas_describe: 'read', canvas_get_jsx: 'read', canvas_screenshot: 'read',
-  canvas_render_jsx: 'write', canvas_create_frame: 'write', canvas_update: 'write',
-  canvas_set_layout: 'write', canvas_set_text: 'write', canvas_set_fill: 'write',
-  canvas_structure: 'write', canvas_query: 'read', canvas_variables: 'write',
-  canvas_export_code: 'read', canvas_models: 'read',
+  canvas_describe: 'read', canvas_selection: 'read', canvas_get_jsx: 'read',
+  canvas_screenshot: 'read', canvas_render_jsx: 'write', canvas_create_frame: 'write',
+  canvas_update: 'write', canvas_set_layout: 'write', canvas_set_text: 'write',
+  canvas_set_fill: 'write', canvas_structure: 'write', canvas_query: 'read',
+  canvas_variables: 'write', canvas_export_code: 'read', canvas_models: 'read',
   canvas_generate_image: 'external', canvas_generation_status: 'read',
+  canvas_tools: 'read', canvas_tool_schema: 'read',
+  canvas_call: 'read', canvas_apply: 'write',
+  video_open: 'write', video_models: 'read', video_timeline_verify: 'read', video_generation_status: 'read', video_media_probe: 'read', video_media_frame: 'write',
+  video_timeline_read: 'read', video_timeline_edit: 'write',
+  video_generate_audio: 'external', video_media_transcribe: 'external',
+  video_motion_write: 'write', video_motion_blocks: 'read',
+  video_motion_check: 'read', video_timeline_look: 'read',
+  video_render_start: 'external', video_render_status: 'read',
+  video_render_cancel: 'write',
 };
 const encoder = new TextEncoder();
 const identity = (value: unknown, limit = 512): value is string =>

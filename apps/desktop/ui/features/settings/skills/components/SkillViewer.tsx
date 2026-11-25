@@ -43,7 +43,7 @@ function Header({ target, onBack, detail }: SkillViewerProps & { detail?: string
       </button>
       <h1 className="mt-2 type-display text-foreground">{target.label}</h1>
       <p className="mb-5 mt-0.5 type-hint normal-case tracking-normal text-muted-foreground">
-        {[KIND_LABEL[target.kind], detail].filter(Boolean).join(' · ')}
+        {[KIND_LABEL[target.kind], detail].filter(Boolean).join(' - ')}
       </p>
     </>
   );
@@ -62,7 +62,7 @@ function FilePane({ skill, path, size, body, error }: { skill: string; path: str
           <span className="font-medium text-foreground">{path.slice(slash + 1)}</span>
         </div>
         <span className="shrink-0 type-hint normal-case tracking-normal text-muted-foreground">
-          {[skillFileLanguage(path), size !== undefined ? formatFileSize(size) : null].filter(Boolean).join(' · ')}
+          {[skillFileLanguage(path), size !== undefined ? formatFileSize(size) : null].filter(Boolean).join(' - ')}
         </span>
         {markdown && (
           <SettingsSegmented<ViewMode>

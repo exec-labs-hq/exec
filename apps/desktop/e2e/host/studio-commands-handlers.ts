@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { registerStudioCanvasAgentHandlers } from './studio-canvas-agent-handlers.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 import { registerStudioProjectHandlers } from './studio-project-commands.js';
+import { registerStudioVideoHandlers } from './studio-video-handlers.js';
 import { normalizePersonOrigin } from './studio-person-origin.js';
 
 const SAMPLE_PNG_BYTES = Buffer.from(
@@ -37,6 +38,7 @@ export function registerStudioCommandHandlers(host: PlaywrightTauriHost): void {
     return SAMPLE_PNG_HASH;
   };
   registerStudioProjectHandlers(host);
+  registerStudioVideoHandlers(host);
   host.registerHandler('studio_project_resolve_conflict', async (args) =>
     studio.call('files.resolve', { projectId: String(args.project_id), choice: String(args.choice) }),
   );
@@ -106,6 +108,9 @@ export function registerStudioCommandHandlers(host: PlaywrightTauriHost): void {
   host.registerHandler('studio_media_import', async (args) => {
     const projectId = String(args.project_id), clientId = String(args.client_id);
     const hash = await ensureSampleMediaFile(projectId);
+    if (args.destination === 'timeline') {
+      return { state: 'completed', result: { kind: 'import', hashes: [hash], nodeIds: [], assets: [{ hash, ext: 'png', kind: 'image' }] } };
+    }
     if (args.replace && typeof args.replace === 'object') {
       const rep = args.replace as { nodeId: string; fillIndex: number; expectedHash: string };
       await studio.call('media.replace', { projectId, clientId, actor: `person:${host.state.fapi.userId}`, nodeId: rep.nodeId, fillIndex: rep.fillIndex, expectedHash: rep.expectedHash, hash });

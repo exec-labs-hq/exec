@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
-use super::{admit, release_idle};
+use super::{admit, admit_checked, release_idle};
 use crate::studio::commands::reserve_run;
 use crate::studio::test_project::project;
 
@@ -61,4 +61,21 @@ fn a_project_with_a_run_or_a_pending_image_stays_registered() {
         "busy"
     );
     assert!(registry.contains_key("cp_test"));
+}
+
+#[test]
+fn an_active_export_job_blocks_project_replacement() {
+    let mut registry = HashMap::new();
+    let mut old = project(std::env::temp_dir(), 1);
+    std::sync::Arc::get_mut(&mut old).unwrap().grant.read_only = true;
+    admit(&mut registry, old).unwrap();
+    let current = project(std::env::temp_dir(), 1);
+    assert_eq!(
+        admit_checked(&mut registry, current.clone(), |id| id != "cp_test")
+            .err()
+            .unwrap()
+            .code,
+        "busy"
+    );
+    assert!(admit_checked(&mut registry, current, |_| true).is_ok());
 }

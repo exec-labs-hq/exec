@@ -1,4 +1,4 @@
-import { AnimatedExecWordmark } from '../features/home/components/AnimatedExecWordmark.js';
+import { AnimatedExecWordmark } from '../components/brand/AnimatedExecWordmark.js';
 import { ErrorNotice } from '../components/ErrorNotice.js';
 import { StartupStatus } from '../components/StartupStatus.js';
 

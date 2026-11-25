@@ -34,6 +34,8 @@ type Unit string
 const (
 	UnitToken       Unit = "token"
 	UnitMillisecond Unit = "millisecond"
+	UnitSeconds     Unit = "seconds"
+	UnitCharacters  Unit = "characters"
 )
 
 // Well-known meters. Meters are independent measurements, not addends: for
@@ -49,6 +51,8 @@ const (
 	MeterOutputAudioTokens = "output_audio_tokens"
 	MeterInputAudioMS      = "input_audio_ms"
 	MeterOutputAudioMS     = "output_audio_ms"
+	MeterAudioSeconds      = "audio_seconds"
+	MeterInputCharacters   = "input_characters"
 )
 
 // Add records a meter. Zero quantities are skipped: an absent meter means

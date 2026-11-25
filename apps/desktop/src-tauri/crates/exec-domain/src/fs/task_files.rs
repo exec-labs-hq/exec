@@ -10,7 +10,7 @@ use super::library::directory::Directory;
 pub const TASK_FILES_MAX: usize = 500;
 const MAX_ENTRIES: usize = 5_000;
 const MAX_DEPTH: usize = 4;
-/// Folders the Artifact and Canvas stores or the toolchain own: not a person's result files.
+/// Folders the Artifact and Canvas stores or the toolchain own.
 const EXCLUDED_DIRS: &[&str] = &["artifacts", "canvases", "node_modules", "target"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +112,8 @@ impl Scan<'_> {
                 continue;
             };
             if metadata.is_dir() {
-                if EXCLUDED_DIRS.contains(&&*text) {
+                // The top-level Editor store has its own resource cards.
+                if EXCLUDED_DIRS.contains(&&*text) || (depth == 0 && text == "editor") {
                     continue;
                 }
                 if depth >= MAX_DEPTH {
@@ -150,6 +151,8 @@ mod tests {
         std::fs::create_dir_all(base.join(".exec/x")).unwrap();
         std::fs::create_dir_all(base.join("artifacts/a")).unwrap();
         std::fs::create_dir_all(base.join("canvases/c")).unwrap();
+        std::fs::create_dir_all(base.join("editor/video")).unwrap();
+        std::fs::create_dir_all(base.join("out/editor")).unwrap();
         for file in [
             "report.md",
             "out/data.csv",
@@ -161,6 +164,8 @@ mod tests {
             ".exec/x/state.json",
             "artifacts/a/index.html",
             "canvases/c/canvas.json",
+            "editor/video/canvas.json",
+            "out/editor/notes.md",
         ] {
             std::fs::write(base.join(file), "x").unwrap();
         }
@@ -171,7 +176,13 @@ mod tests {
         let names: Vec<_> = listed.files.iter().map(|f| f.relative.as_str()).collect();
         assert_eq!(
             names,
-            ["out/data.csv", "out/deep/run.py", "report.md", "slides.pdf"]
+            [
+                "out/data.csv",
+                "out/deep/run.py",
+                "out/editor/notes.md",
+                "report.md",
+                "slides.pdf",
+            ]
         );
         assert!(!listed.truncated);
     }

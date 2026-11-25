@@ -46,6 +46,7 @@ jobs:
           set -euo pipefail
           npm --prefix ../../packages/core ci
           npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
           npm ci
 
       - name: Install Playwright WebKit & Chromium browsers

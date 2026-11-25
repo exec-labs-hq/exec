@@ -3,12 +3,15 @@
 # The repo root is not an npm package. JS dependencies live beside the package
 # that declares them:
 #   - packages/core/node_modules
+#   - packages/studio/node_modules
+#   - packages/editor/node_modules
 #   - apps/desktop/node_modules
-#
 # Use this Makefile from the repo root for common dev/build/test workflows.
 
 ROOT := $(CURDIR)
 CORE := $(ROOT)/packages/core
+STUDIO := $(ROOT)/packages/studio
+EDITOR := $(ROOT)/packages/editor
 DESKTOP := $(ROOT)/apps/desktop
 TAURI := $(DESKTOP)/src-tauri
 DESKTOP_RELEASE_DIR := $(DESKTOP)/release
@@ -38,7 +41,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
 help:
 	@echo "Exec — root make targets:"
 	@echo ""
-	@echo "  make install       Install package-local JS deps for core and desktop."
+	@echo "  make install       Install package-local JS dependencies."
 	@echo "  make infra         Start local pgvector Postgres for API/dev work."
 	@echo "  make stop          Stop local Exec development, then remove API containers and images."
 	@echo "  make dev           Start the full local stack in this terminal with labeled diagnostics."
@@ -80,14 +83,16 @@ help:
 
 install:
 	npm --prefix $(CORE) install --include=dev
-	npm --prefix $(ROOT)/packages/studio install --include=dev
+	npm --prefix $(STUDIO) install --include=dev
+	npm --prefix $(EDITOR) install --include=dev
 	npm --prefix $(DESKTOP) install --include=dev
 	@bash "$(ROOT)/scripts/hooks/install.sh"
 
 node-deps:
 	@for pkg_bin in \
 		"$(CORE):tsc" \
-		"$(ROOT)/packages/studio:tsc" \
+		"$(STUDIO):tsc" \
+		"$(EDITOR):tsc" \
 		"$(DESKTOP):tauri"; do \
 		pkg="$${pkg_bin%%:*}"; \
 		bin="$${pkg_bin##*:}"; \
@@ -212,7 +217,8 @@ engine-test:
 
 typecheck:
 	npm --prefix $(CORE) run typecheck
-	npm --prefix $(ROOT)/packages/studio run typecheck
+	npm --prefix $(STUDIO) run typecheck
+	npm --prefix $(EDITOR) run typecheck
 	npm --prefix $(DESKTOP) run typecheck
 	npm --prefix $(DESKTOP) run typecheck:e2e
 
@@ -240,7 +246,9 @@ test-scripts:
 
 lint:
 	npm --prefix $(CORE) run lint
-	npm --prefix $(ROOT)/packages/studio run lint
+	npm --prefix $(STUDIO) run lint
+	npm --prefix $(EDITOR) run lint
+	npm --prefix $(EDITOR) run vendor:check
 	npm --prefix $(DESKTOP) run lint
 	npm --prefix $(DESKTOP) run lint:e2e
 
@@ -317,13 +325,19 @@ gates-rust: desktop-bundle-inputs
 	cd $(TAURI) && cargo clippy --all-targets -- -D warnings
 	cd $(TAURI) && cargo fmt --check
 	cd $(TAURI) && cargo test
+	@if [ "$$(uname -s)" = "Darwin" ]; then node "$(ROOT)/scripts/build/test-exec-media.mjs"; fi
 
 gates-ts:
 	npm --prefix $(CORE) run typecheck
 	npm --prefix $(CORE) run lint
+	npm --prefix $(STUDIO) run typecheck
+	npm --prefix $(STUDIO) run lint
+	npm --prefix $(EDITOR) run typecheck
+	npm --prefix $(EDITOR) run lint
+	npm --prefix $(EDITOR) run vendor:check
+	npm --prefix $(EDITOR) test
 	npm --prefix $(DESKTOP) run typecheck
 	npm --prefix $(DESKTOP) test
-
 # Both database URLs are set here on purpose. Every Go suite that asserts
 # database behaviour skips without them, and a skipped gate reads exactly like a
 # passing one. The migration round-trip needs its own disposable database
@@ -388,7 +402,7 @@ clean-build-output:
 	if [ -d "$(TAURI)/binaries" ]; then \
 		find "$(TAURI)/binaries" -mindepth 1 -maxdepth 1 ! -name qa -exec rm -rf {} +; \
 	fi; \
-	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/resources/exec-harness" "$(CORE)/traces"; do \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(STUDIO)/dist" "$(EDITOR)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/resources/exec-harness" "$(TAURI)/resources/exec-notify.app" "$(TAURI)/resources/exec-media.app" "$(CORE)/traces"; do \
 		if [ -e "$$bundle" ]; then \
 			echo "remove: $$bundle"; \
 			rm -rf "$$bundle"; \
@@ -413,7 +427,7 @@ prune:
 			rm -rf "$$inc_rel"; \
 		fi; \
 	done; \
-	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(CORE)/traces"; do \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(STUDIO)/dist" "$(EDITOR)/dist" "$(CORE)/traces"; do \
 		if [ -e "$$bundle" ]; then \
 			echo "remove: $$bundle"; \
 			rm -rf "$$bundle"; \

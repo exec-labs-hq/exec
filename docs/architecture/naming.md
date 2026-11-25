@@ -13,6 +13,9 @@ Inconsistent naming breaks user trust and makes grep useless.
 | Audio engine binary | `exec-audiod` | voxd, Vox Daemon, execd |
 | Future execution daemon binary | `execd` | exec-audiod |
 | Core TS package | `exec-core` | voxy, vox-core |
+| Studio TS workspace | `exec-studio` (`packages/studio`) | - |
+| Editor TS package | `exec-video` (`packages/editor`, preserving `"exec-video"` Vite/TS alias and `video_*` MCP tools) | - |
+| Media helper bundle | `exec-media` (`com.exec.app.exec-media`) | - |
 
 ## Binary and Crate Names
 
@@ -22,6 +25,9 @@ Inconsistent naming breaks user trust and makes grep useless.
 | `apps/desktop/src-tauri/crates/exec-daemon/Cargo.toml` | `name = "exec-daemon"`, binary `execd` |
 | `packages/core/package.json` | `"name": "exec-core"` |
 | `apps/desktop/package.json` | `"name": "app-native"` (unchanged - this is the Tauri package) |
+| `packages/studio/package.json` | `"name": "exec-studio"` |
+| `packages/editor/package.json` | `"name": "exec-video"` (folder `packages/editor`, TS/Vite alias `exec-video`) |
+| `apps/desktop/native/exec-media/Info.plist` | `CFBundleIdentifier = "com.exec.app.exec-media"`, binary `exec-media` |
 
 ## Tauri Identifiers
 

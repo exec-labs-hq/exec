@@ -114,10 +114,22 @@ export function editProject(
       if (edit.kind === "page_delete") graph.deleteNode(pageId);
       if (edit.kind === "page_order")
         graph.updateNode(graph.rootId, { childIds: edit.ids as string[] });
-      if (edit.kind === "image_settings") {
+      if (edit.kind === "image_settings" || edit.kind === "media_settings") {
+        const mediaKind =
+          edit.kind === "media_settings" ? String(edit.mediaKind) : "image";
         transact(session.project, origin, () => {
-          session.project.settings.set("models", { image: edit.model });
-          session.project.settings.set("params", { image: edit.params });
+          const prevModels = session.project.settings.get("models");
+          const nextModels =
+            prevModels && typeof prevModels === "object" && !Array.isArray(prevModels)
+              ? { ...(prevModels as Record<string, unknown>), [mediaKind]: edit.model }
+              : { [mediaKind]: edit.model };
+          const prevParams = session.project.settings.get("params");
+          const nextParams =
+            prevParams && typeof prevParams === "object" && !Array.isArray(prevParams)
+              ? { ...(prevParams as Record<string, unknown>), [mediaKind]: edit.params }
+              : { [mediaKind]: edit.params };
+          session.project.settings.set("models", nextModels);
+          session.project.settings.set("params", nextParams);
         });
       }
     }),

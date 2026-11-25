@@ -1,35 +1,23 @@
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createNameRequests } from "../runtime/name-requests.js";
-import { CanvasChrome } from "../components/chrome/CanvasChrome.js";
 import type { CanvasChromeProps, CanvasPanelsState } from "../model/chrome.js";
-import { createChromeFixture, fakeSession, renderLive, tab, workspace, type ChromeFixture } from "./support/chrome-fixture.js";
+import type * as FilesApi from "../api/files.js";
+import { createChromeFixture, tab, workspace, type ChromeFixture } from "./support/chrome-fixture.js";
+import { mountChrome } from "./support/mount-chrome.js";
 
 let fixture: ChromeFixture;
 afterEach(async () => fixture?.dispose());
 
 vi.mock("../../../platform/tauri/events.js", () => ({ on: vi.fn(async () => () => {}) }));
 const importFig = vi.hoisted(() => vi.fn());
-vi.mock("../api/files.js", async (original) => ({ ...(await original<typeof import("../api/files.js")>()), importFig }));
+vi.mock("../api/files.js", async (original) => ({ ...(await original<typeof FilesApi>()), importFig }));
 class FakeResize { observe() {} unobserve() {} disconnect() {} }
 vi.stubGlobal("ResizeObserver", FakeResize);
 
-const HIDDEN: CanvasPanelsState = { left: false, inspector: false, focus: "inspector" };
 const OPEN: CanvasPanelsState = { left: true, inspector: true, focus: "inspector" };
 
-async function mount(props: Partial<CanvasChromeProps> = {}, owner: Parameters<typeof workspace>[1] = {}) {
-  const current = { session: fakeSession().session };
-  const Provider = workspace(current, owner);
-  await renderLive(fixture, (
-    <Provider>
-      <CanvasChrome tab={tab} view={fixture.view} input={null} bottomInset={0} hidden={false} showRulers={false} presetsOpen={false}
-        contextMenu={null} onDismissContextMenu={() => {}} panels={HIDDEN} onTogglePanel={() => {}} onToggleChrome={() => {}}
-        onToggleRulers={() => {}} onOpenPresets={() => {}} onDismissPresets={() => {}} onCreatePreset={() => {}}
-        onImport={async () => {}} onCopySelection={async () => {}} onPasteAt={async () => {}} onSettle={async () => {}}
-        onClose={() => {}} onObstaclesChange={() => {}} {...props} />
-    </Provider>
-  ));
-}
+const mount = (props: Partial<CanvasChromeProps> = {}, owner: Parameters<typeof workspace>[1] = {}) => mountChrome(fixture, props, owner);
 const has = (label: string) => fixture.container.querySelector(`[aria-label="${label}"]`) !== null;
 
 test("a new canvas hides the Layers panel and the Inspector until the person asks for them", async () => {
@@ -137,12 +125,10 @@ test("the inspector is design only, names the selection in sentence case and scr
     expect(title.textContent).not.toBe(title.textContent!.toUpperCase());
     expect(title.className).not.toContain("type-hint");
   }
-  // The rounded card clips; only the body below the header scrolls, so scrolling never squares the corners.
   expect(inspector.className).toContain("overflow-hidden");
   expect(inspector.className).not.toContain("overflow-auto");
   const body = inspector.querySelector(".overflow-y-auto")!;
   expect(body).not.toBeNull();
-  // Export is the pinned footer, so its primary button never scrolls out of reach.
   expect(inspector.querySelector('[aria-label="Export format"]')).not.toBeNull();
   expect(body.querySelector('[aria-label="Export format"]')).toBeNull();
 });

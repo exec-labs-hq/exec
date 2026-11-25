@@ -11,6 +11,7 @@ import { pushSync } from "./ops/sync";
 import { beginRun, endRun } from "./ops/run";
 import { undoRun } from "./ops/generation";
 import { dispatchGeneration } from "./ops/generation-dispatch";
+import { dispatchTimeline } from "./ops/timeline";
 import { registerMedia, placeMedia, missingMedia, loadMedia } from "./ops/media";
 import { changed, resolveConflict } from "./ops/files";
 import { executeDiscovery, executeTool, executeTools } from "./tool-execution";
@@ -282,6 +283,7 @@ export class HostRuntime {
     if (op === "media.fill")
       return fillMedia(session, args as unknown as Parameters<typeof fillMedia>[1]);
     if (op.startsWith("generation.")) return dispatchGeneration(session, op, args);
+    if (op.startsWith("timeline.")) return dispatchTimeline(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);
     if (op === "files.resolve") return resolveConflict(session, args.choice as string);
     if (op === "screenshot" || op === "export.png")

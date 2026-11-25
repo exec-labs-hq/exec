@@ -79,7 +79,8 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
   const hasLocations = locations.length > 0;
   const hasQuery = filters.query.trim().length > 0;
   const activeState: LibraryStateFilter = filters.state ?? 'all';
-  const hasStateFilter = (filters.tab === 'artifact' || filters.tab === 'canvas') && activeState !== 'all';
+  const activeFilter = filters.tab === 'generation' ? (filters.media ?? 'all') : activeState;
+  const hasFilter = filters.tab !== 'overview' && filters.tab !== 'files' && activeFilter !== 'all';
   const isFilesTab = filters.tab === 'files';
   const isFilesSplitView = isFilesTab && hasLocations && (selection.fileGroups.length > 0 || (loading && items.length === 0));
   const activeTabGroups =
@@ -115,10 +116,10 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
             activeTab={filters.tab}
             counts={selection.counts}
             hideCounts={loading && items.length === 0}
-            onTabChange={(tab: LibraryTab) => onFiltersChange({ ...filters, tab, state: 'all' })}
+            onTabChange={(tab: LibraryTab) => onFiltersChange({ ...filters, tab, state: 'all', media: 'all' })}
           />
           {filters.tab !== 'overview' && (
-            <LibraryToolbar locations={locations} filters={filters} stateCounts={selection.stateCounts} onFiltersChange={onFiltersChange} />
+            <LibraryToolbar locations={locations} filters={filters} stateCounts={selection.stateCounts} mediaCounts={selection.mediaCounts} onFiltersChange={onFiltersChange} />
           )}
         </header>
 
@@ -173,9 +174,9 @@ export function LibraryView(props: LibraryViewProps): React.JSX.Element {
                 <EmptyStateCard
                   variant="hero"
                   icon={hasQuery ? SearchGlyph : filters.tab === 'generation' ? BrainstormModeGlyph : filters.tab === 'artifact' ? ArtifactsGlyph : CanvasGlyph}
-                  title={hasQuery ? 'No items match your search' : hasStateFilter ? `No ${activeState} ${filters.tab === 'generation' ? 'generations' : filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'generation' ? 'No generations found' : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
-                  description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasStateFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'generation' ? 'Generated images, videos, and audio from your projects appear here.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
-                  action={hasQuery || hasStateFilter ? <SettingsButton label={hasQuery ? 'Clear search' : 'Show all'} variant="secondary" onClick={() => onFiltersChange({ ...filters, query: '', state: 'all' })} /> : undefined}
+                  title={hasQuery ? 'No items match your search' : hasFilter ? `No ${activeFilter} ${filters.tab === 'generation' ? 'generations' : filters.tab === 'artifact' ? 'artifacts' : 'canvases'}` : filters.tab === 'generation' ? 'No generations found' : filters.tab === 'artifact' ? 'No artifacts found' : 'No canvases found'}
+                  description={hasQuery ? `Nothing matched "${filters.query.trim()}".` : hasFilter ? 'Switch the filter back to All to see every item in this tab.' : filters.tab === 'generation' ? 'Generated images, videos, and audio from your projects appear here.' : filters.tab === 'artifact' ? 'Self-contained HTML artifacts generated beside chat appear here.' : 'Design canvases created or saved in your projects appear here.'}
+                  action={hasQuery || hasFilter ? <SettingsButton label={hasQuery ? 'Clear search' : 'Show all'} variant="secondary" onClick={() => onFiltersChange({ ...filters, query: '', state: 'all', media: 'all' })} /> : undefined}
                   className="min-h-[340px] w-full flex-1"
                 />
               ) : filters.tab === 'generation' ? (

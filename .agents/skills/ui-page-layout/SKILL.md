@@ -7,10 +7,10 @@ description: Page structure for Exec desktop UI - scroll regions, content column
 
 ## Console shell
 
-- Window chrome: `ConsoleTitleBar`, `h-9`, `fixed z-[80]`, `bg-sidebar/95 backdrop-blur-xl`.
-- Left rail (sidebar), center panes, right panel. Rails share width limits from `components/layout/rail-width.ts`: default 260, min 220, max 420.
+- Top chrome (`h-9`, 36px): `ConsoleTitleBar` (`fixed z-[80]`, `bg-sidebar/95 backdrop-blur-xl`) and `<TopChromeRow>` (`WorkspaceTabStripFrame` and `PersonalBotHeader`, sharing `h-9` and `useWindowDragInteractions`).
+- Left rail (sidebar), center `<main>`, right panel. Rails use dynamic per-rail CSS width budgets from `components/layout/rail-width.ts`: sidebar default 280 (`52px` when collapsed), right panel default 300, min 220, max 420. Viewports narrower than `980px` hide `FilesPanelToggle`.
 - Layout composition: `apps/desktop/ui/app/console/`.
-- See `ui-workspace-shell` for tabs and panes.
+- See `ui-workspace-shell` for tabs, drag regions, and panes.
 
 ## Scrolling page (Loops reference)
 
@@ -28,8 +28,9 @@ description: Page structure for Exec desktop UI - scroll regions, content column
 
 ## Settings page
 
-- Full-window page: `fixed inset-0 z-[70] pt-9` under the chrome, workspace stays mounted beneath.
-- Vertical navigation rail in `SettingsPage.tsx`. Sections render in a left-aligned 720px column, never centered.
+- `SettingsOverlay` fills `<main>` (`absolute inset-0 z-[70] bg-background`), keeping the workspace mounted beneath it.
+- Sections render inside a centered `mx-auto w-full max-w-[880px] px-8 pb-10` column (with `data-settings-fill` opt-out for full-bleed views like Archive, and row descriptions capped at `max-w-[560px]`).
+- Section navigation replaces the sidebar body (`SidebarSettingsBody` + `SettingsNavigation`, reusing `RailButton` + `Tooltip` when collapsed), while keeping the shared `#sidebar-voice-dock` and `Account` footer. Standalone `notifications` (`route === 'notifications'`) stays a workspace route with the workspace sidebar mounted.
 - Compose from `ui-settings-page` primitives.
 
 ## Regions

@@ -61,8 +61,9 @@ export interface TaskComposerRuntimeProps {
 }
 
 export interface TaskComposerProps extends TaskComposerRuntimeProps,
-  Pick<HarnessComposerProps, 'draftContextId' | 'draftRequest' | 'onDraftRequestHandled' | 'submitRequest' | 'onSubmitRequestHandled'> {
+  Pick<HarnessComposerProps, 'fenceKey' | 'draftContextId' | 'draftRequest' | 'onDraftRequestHandled' | 'submitRequest' | 'onSubmitRequestHandled'> {
   layout: 'home' | 'docked';
+  editor?: boolean;
   reuseActiveConversation: boolean;
   homeEntry?: TaskComposerHomeEntry;
   focusRequest?: number;
@@ -79,9 +80,11 @@ const unavailableEngineChange: NonNullable<HarnessComposerProps['onEngineChange'
  */
 export function TaskComposer({
   layout,
+  editor = false,
   reuseActiveConversation,
   homeEntry,
   focusRequest,
+  fenceKey,
   draftContextId,
   draftRequest,
   onDraftRequestHandled,
@@ -138,8 +141,9 @@ export function TaskComposer({
     <HarnessComposer
       swarm={offersSwarm ? swarm : undefined}
       layout={layout}
-      placeholder="What would you like to do?"
-      workspaceSelector={workspaceSelector}
+      density={editor ? 'compact' : undefined}
+      placeholder={editor ? 'Ask about this video…' : 'What would you like to do?'}
+      workspaceSelector={editor ? undefined : workspaceSelector}
       isSubmitDisabled={Boolean(workspaceSelector) && !reuseActiveConversation && !capturesRepositoryWork && !capturesBot}
       activeHarnessId={activeHarnessId}
       activeModelId={activeModelId}
@@ -160,6 +164,7 @@ export function TaskComposer({
       repositoryOptions={homeEntry?.options}
       selectedRepositoryId={homeEntry?.selectedRepositoryId ?? null}
       focusRequest={handoff?.focusRequest ?? homeEntry?.focusRequest ?? focusRequest}
+      fenceKey={fenceKey}
       draftContextId={handoff || layout === 'home' ? contextId : draftContextId}
       draftRequest={handoff?.draftRequest ?? draftRequest}
       onDraftRequestHandled={handoff?.onDraftRequestHandled ?? onDraftRequestHandled}

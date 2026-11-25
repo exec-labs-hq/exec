@@ -90,3 +90,78 @@ fn external_operations_and_paid_memory_need_both_effect_permissions() {
     assert!(!value.allows_tool(&tool("browser_open", Effect::External)));
     assert!(!value.allows_tool(&tool("memory_remember", Effect::Write)));
 }
+
+fn video_policy(allow_write: bool, allow_external: bool) -> ExternalPolicy {
+    ExternalPolicy {
+        toolsets: vec!["video".into()],
+        allow_write,
+        allow_external,
+        personal_memory: false,
+    }
+}
+
+#[test]
+fn video_toolset_is_curated_to_exactly_seventeen_first_class_tools() {
+    assert!(TOOLSETS.contains(&"video"));
+    assert_eq!(VIDEO_TOOLS.len(), 17);
+    for name in VIDEO_TOOLS {
+        assert!(CANVAS_TOOLS.contains(&name), "{name} must be a canvas tool");
+    }
+    let unique: std::collections::BTreeSet<_> = VIDEO_TOOLS.iter().collect();
+    assert_eq!(unique.len(), VIDEO_TOOLS.len());
+    // Discovery doors, drawing and design tools never ride along with the video grant.
+    for name in [
+        "canvas_apply",
+        "canvas_call",
+        "canvas_render_jsx",
+        "canvas_update",
+    ] {
+        assert!(!VIDEO_TOOLS.contains(&name), "{name}");
+    }
+}
+
+#[test]
+fn video_grant_admits_video_tools_only_and_canvas_grant_keeps_all() {
+    let video = video_policy(true, true);
+    assert!(video.valid());
+    assert!(video.allows_tool(&tool("video_timeline_edit", Effect::Write)));
+    assert!(video.allows_tool(&tool("video_render_start", Effect::External)));
+    assert!(!video.allows_tool(&tool("canvas_render_jsx", Effect::Write)));
+    assert!(!video.allows_tool(&tool("canvas_call", Effect::Read)));
+    assert!(!video.allows_tool(&tool("browser_tabs", Effect::Read)));
+    let canvas = ExternalPolicy {
+        toolsets: vec!["canvas".into()],
+        ..video_policy(true, true)
+    };
+    assert!(canvas.allows_tool(&tool("video_render_start", Effect::External)));
+}
+
+#[test]
+fn video_read_only_mode_excludes_external_and_write_tools() {
+    let value = video_policy(true, true)
+        .restricted(&["video".into()], true)
+        .unwrap();
+    assert!(value.allows_tool(&tool("video_timeline_read", Effect::Read)));
+    assert!(value.allows_tool(&tool("video_render_status", Effect::Read)));
+    for (name, effect) in [
+        ("video_timeline_edit", Effect::Write),
+        ("video_motion_write", Effect::Write),
+        ("video_media_frame", Effect::Write),
+        ("video_render_cancel", Effect::Write),
+        ("video_generate_audio", Effect::External),
+        ("video_media_transcribe", Effect::External),
+        ("video_render_start", Effect::External),
+    ] {
+        assert!(!value.allows_tool(&tool(name, effect)), "{name}");
+    }
+    // External needs write too: a write-only grant still refuses paid and render calls.
+    let write_only = video_policy(true, false);
+    assert!(write_only.allows_tool(&tool("video_timeline_edit", Effect::Write)));
+    assert!(!write_only.allows_tool(&tool("video_render_start", Effect::External)));
+}
+
+#[test]
+fn video_toolset_is_not_a_canvas_toolset_alias() {
+    assert_eq!(toolset("video_timeline_read"), Some("canvas"));
+    assert!(valid_toolsets(&["video".into(), "canvas".into()]));
+}

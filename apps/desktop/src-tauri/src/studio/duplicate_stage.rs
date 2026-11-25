@@ -28,8 +28,13 @@ pub(crate) struct DuplicateStage {
 }
 
 impl DuplicateStage {
+    #[cfg(test)]
     pub(crate) fn create(grant: &Grant) -> Result<Self, ServiceError> {
-        let parent = files::root(grant, files::Root::Saved, true)?;
+        Self::create_in(grant, files::Root::Saved)
+    }
+
+    pub(crate) fn create_in(grant: &Grant, saved_root: files::Root) -> Result<Self, ServiceError> {
+        let parent = files::root(grant, saved_root, true)?;
         let parent_chain = DirectoryChain::capture(&parent)?;
         let token = uuid::Uuid::new_v4().to_string();
         let directory = parent.join(format!(".studio-duplicate-{token}"));
@@ -59,7 +64,7 @@ impl DuplicateStage {
             if lease.read(36)? != token.as_bytes() {
                 return Err(errors::invalid());
             }
-            Ok((lease, WiringStage::create(grant, &token)?))
+            Ok((lease, WiringStage::create(grant, saved_root, &token)?))
         })();
         match result {
             Ok((lease, wiring)) => Ok(Self {

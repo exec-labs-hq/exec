@@ -4,8 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { SettingsNavigation } from '../SettingsNavigation.js';
 
+const notificationsMock = vi.hoisted(() => ({ unread: 0 }));
+
 vi.mock('../../../notifications/public.js', () => ({
-  useNotifications: () => ({ summary: { unread: 0 } }),
+  useNotifications: () => ({ summary: { unread: notificationsMock.unread } }),
+  badgeLabel: (unread: number) => (unread <= 0 ? null : unread > 9 ? '9+' : String(unread)),
 }));
 
 let host: HTMLDivElement;
@@ -13,6 +16,7 @@ let root: Root;
 
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  notificationsMock.unread = 0;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -91,4 +95,42 @@ test('places Privacy & Data directly after Voice', async () => {
   expect(privacyIndex).toBe(names.indexOf('Voice') + 1);
   expect(tabs[privacyIndex]?.id).toBe('settings-tab-privacy');
   expect(tabs[privacyIndex]?.getAttribute('aria-selected')).toBe('true');
+});
+
+test('the collapsed rail keeps every section as a Tooltip-backed icon-only tab without native title', async () => {
+  const onTabChange = vi.fn();
+  await act(async () => root.render(<SettingsNavigation activeTab="agents" onTabChange={onTabChange} collapsed />));
+  const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  expect(tabs).toHaveLength(14);
+  expect(tabs.every((tab) => Boolean(tab.getAttribute('aria-label')) && !tab.hasAttribute('title') && tab.textContent === '')).toBe(true);
+  expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+  await act(async () => tabs[2]!.click());
+  expect(onTabChange).toHaveBeenCalledWith('orchestration');
+});
+
+test('renders distinct glyphs for MCP connections and Skills, and exposes unread count via aria-describedby in both modes', async () => {
+  notificationsMock.unread = 4;
+  await act(async () => root.render(<SettingsNavigation activeTab="general" onTabChange={vi.fn()} />));
+
+  const mcpSvg = host.querySelector('#settings-tab-mcp svg')?.innerHTML;
+  const skillsSvg = host.querySelector('#settings-tab-skills svg')?.innerHTML;
+  expect(mcpSvg).toBeTruthy();
+  expect(skillsSvg).toBeTruthy();
+  expect(skillsSvg).not.toBe(mcpSvg);
+
+  const expandedNotifications = host.querySelector<HTMLButtonElement>('#settings-tab-notifications')!;
+  const descId = expandedNotifications.getAttribute('aria-describedby');
+  expect(descId).toBeTruthy();
+  const liveStatus = host.querySelector<HTMLElement>(`#${CSS.escape(descId!)}`);
+  expect(liveStatus?.getAttribute('role')).toBe('status');
+  expect(liveStatus?.getAttribute('aria-live')).toBe('polite');
+  expect(liveStatus?.textContent).toBe('4 unread');
+  expect(expandedNotifications.querySelector('span[aria-hidden="true"]')?.textContent).toBe('4');
+
+  await act(async () => root.render(<SettingsNavigation activeTab="general" onTabChange={vi.fn()} collapsed />));
+  const collapsedNotifications = host.querySelector<HTMLButtonElement>('#settings-tab-notifications')!;
+  expect(collapsedNotifications.getAttribute('aria-label')).toBe('Notifications');
+  expect(collapsedNotifications.getAttribute('aria-describedby')?.split(/\s+/)).toContain(descId);
+  expect(collapsedNotifications.textContent).toBe('');
+  expect(collapsedNotifications.querySelector('span[aria-hidden="true"]')?.className).toContain('size-1.5');
 });

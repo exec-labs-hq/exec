@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PromptAttachment, PromptPastedTextAttachment } from '../attachments/public.js';
 import type { ComposerSelectorAccessory, ComposerWorkspaceDraft, ComposerWorkspaceSelector } from '../model/composer-ports.js';
@@ -19,7 +19,7 @@ export function useComposerDraftState({
 }: UseComposerDraftStateOptions) {
   const [text, setText] = useState(initialText ?? '');
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
-  const draft = { text, attachments };
+  const draft = useMemo(() => ({ text, attachments }), [text, attachments]);
   const latest = useRef(draft);
   latest.current = draft;
   const appliedInitialTextRef = useRef<string | null>(null);
@@ -47,7 +47,7 @@ export function useComposerDraftState({
   };
 
   const clearDraftIfUnchanged = (): void => {
-    if (latest.current.text === text && latest.current.attachments === attachments) clearDraft();
+    if (latest.current === draft) clearDraft();
   };
 
   return { attachments, clearDraft, clearDraftIfUnchanged, setAttachments, setText, text };
@@ -57,7 +57,7 @@ export function useComposerDraftState({
 export function useComposerWorkspaceSelector(
   selector: ComposerWorkspaceSelector | undefined,
   draft: ComposerWorkspaceDraft,
-  agent: { harnessId: string; modelId: string | null } | null,
+  agent: { harnessId: string; modelId: string | null; effort: string | null } | null,
 ): ComposerSelectorAccessory | undefined {
   const latest = useRef(draft);
   latest.current = draft;

@@ -1,0 +1,55 @@
+{
+  "spec": {
+    "v": 1,
+    "roots": ["/media"],
+    "jobDir": "/tmp/job",
+    "outDir": "/out",
+    "name": "export",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "videoKbps": 8000,
+      "audioKbps": 192,
+      "keyframeSec": 2
+    },
+    "durationF": 60,
+    "visual": [
+      {
+        "id": "vid_fast",
+        "track": 0,
+        "kind": "video",
+        "path": "/media/1111111111111111111111111111111111111111.mp4",
+        "startF": 0,
+        "durF": 60,
+        "inMs": 1000,
+        "speed": 2,
+        "fit": "cover"
+      }
+    ],
+    "overlays": [],
+    "audio": [
+      {
+        "id": "vid_fast",
+        "path": "/media/1111111111111111111111111111111111111111.mp4",
+        "startF": 0,
+        "durF": 60,
+        "inMs": 1000,
+        "speed": 2,
+        "points": [
+          { "tMs": 0, "v": 0 },
+          { "tMs": 500, "v": 0.5 },
+          { "tMs": 1500, "v": 0.5 },
+          { "tMs": 2000, "v": 0 }
+        ]
+      }
+    ]
+  },
+  "motionSpans": [],
+  "estimate": {
+    "estSeconds": 0.3,
+    "estPeakMb": 220,
+    "motionSeconds": 0,
+    "bytes": 2048000
+  }
+}

@@ -1,9 +1,9 @@
 import type { Tool } from '@exec-studio/core/editor';
-import { showErrorToast } from '../../../components/toast.js';
 import type { CanvasViewProps } from '../model/contracts.js';
 import type { CanvasPanel } from '../model/chrome.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import { runLayerShortcut } from './canvas-layer-commands.js';
+import { dispatchProjectShortcut } from './project-shortcuts.js';
 
 interface CanvasShortcutOptions {
   latest: { readonly current: { props: CanvasViewProps; view: StudioProjectView } };
@@ -38,29 +38,14 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
     || event.defaultPrevented || event.isComposing
     || (target && 'closest' in target && (target as HTMLElement).closest('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])'))) return;
   const command = event.metaKey || event.ctrlKey;
-  // Panels are a view preference, so they work on a read-only canvas. The physical key is matched because
-  // macOS Option+digit types a symbol.
   if (event.altKey && !command && !event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
     event.preventDefault(); togglePanelRef.current(event.code === 'Digit1' ? 'left' : 'inspector');
     return;
   }
-  // Saving an unsaved canvas is not an edit, so it works on a read-only canvas too.
-  if (command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's' && current.tab.draft && !current.tab.readOnly) {
-    event.preventDefault();
-    void workspaceRef.current?.publishNamed(current.tab.id)
-      .then((outcome) => {
-        if (outcome === 'failed') {
-          showErrorToast('This canvas could not be saved. Try again.', 'canvas:save');
-        }
-      })
-      .catch(() => {
-        showErrorToast('This canvas could not be saved. Try again.', 'canvas:save');
-      });
-    return;
-  }
-  const key = event.key.toLowerCase();
   const canEdit = editable();
+  const key = event.key.toLowerCase();
   try {
+    if (dispatchProjectShortcut(event, { editor, tab: current.tab, canEdit, publishNamed: workspaceRef.current?.publishNamed })) return;
     if (canEdit && runLayerShortcut(event, editor)) return;
     const shortcutTool = !command && !event.shiftKey && !event.altKey ? tools[key] : undefined;
     if (key === 'escape' && !command && !event.altKey && !event.shiftKey
@@ -71,9 +56,6 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
     } else if (shortcutTool && (canEdit || shortcutTool === 'HAND' || shortcutTool === 'SELECT')) {
       event.preventDefault();
       editor.setTool(shortcutTool);
-    } else if (canEdit && command && key === 'z') {
-      event.preventDefault();
-      if (event.shiftKey) editor.undo.redo(); else editor.undo.undo();
     } else if (command && key === '0') {
       event.preventDefault(); editor.zoomTo100();
     } else if (command && ['+', '=', '-'].includes(key)) {
@@ -82,10 +64,9 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
       event.preventDefault(); editor.zoomToFit();
     } else if (!command && event.shiftKey && event.code === 'Digit2') {
       event.preventDefault(); editor.zoomToSelection();
-    } else if (canEdit && command && key === 'k') { // Design PRD section 10
+    } else if (canEdit && command && key === 'k') {
       event.preventDefault(); setPresetsOpen(true);
     } else if (canEdit && command && !event.shiftKey && !event.altKey && ['c', 'x', 'v'].includes(key)) {
-      // Cmd C/X/V (Design PRD section 10). Nothing selected leaves Copy/Cut to the platform and writes no pasteboard.
       const owner = clipboardRef.current;
       if (key === 'v') { event.preventDefault(); void owner.pasteAt().catch(() => undefined); }
       else if (editor.state.selectedIds.size > 0) {

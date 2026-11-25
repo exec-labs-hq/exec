@@ -92,8 +92,8 @@ export function PullRequestPicker({
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs font-medium text-foreground">{item.title}</span>
               <span className="mt-0.5 block truncate type-micro text-muted-foreground">
-                #{item.number} · {item.headRefName}
-                {item.isDraft ? ' · Draft' : ''}
+                #{item.number} - {item.headRefName}
+                {item.isDraft ? ' - Draft' : ''}
               </span>
             </span>
             {selected === item.number && <Icon icon={CheckGlyph} size="xsm" color="secondary" />}

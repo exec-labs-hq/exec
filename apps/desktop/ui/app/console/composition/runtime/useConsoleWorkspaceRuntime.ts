@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { useConsoleReadySignal } from '../../lifecycle/useConsoleReadySignal.js';
 import { useFullscreenState } from '../../lifecycle/useFullscreenState.js';
-import { useConsoleGridChrome } from '../../shell/useConsoleGridChrome.js';
 import {
   selectActiveWorkspace,
   useWorkspaceLayout,
@@ -34,14 +33,6 @@ export function useConsoleWorkspaceRuntime({ root }: ConsoleWorkspaceRuntimeInpu
     tabs.openThreadWorkspace(...args);
   }, [layout.setWorkspaceRailVisibility, layout.setWorkspaceSplit, tabs.openThreadWorkspace]);
   useConsoleReadySignal();
-  useConsoleGridChrome({
-    activeThreadId: tabs.activeThreadId,
-    rightPanel: layout.rightPanel,
-    rightWidth: layout.rightWidth,
-    route: root.route,
-    sidebarOpen: layout.sidebarOpen,
-    sidebarWidth: layout.sidebarWidth,
-  });
 
   return { ...tabs, ...layout, openThreadWorkspace, activeRepository, activeThread, isFullscreen };
 }

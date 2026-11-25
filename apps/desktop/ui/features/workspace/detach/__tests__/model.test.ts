@@ -9,7 +9,7 @@ const tab = (extra: Record<string, unknown>) => ({ id: 't1', title: 'T', ...extr
 
 describe('tab window model', () => {
   it('detaches every kind except canvas, browser, unsaved chats and tabs already in a window', () => {
-    for (const kind of ['terminal', 'markdown', 'edit', 'diff', 'output', 'artifact', 'computer']) {
+    for (const kind of ['terminal', 'markdown', 'edit', 'diff', 'output', 'artifact', 'computer', 'preview']) {
       expect(isGenericDetachable(tab({ kind }))).toBe(true);
     }
     expect(isGenericDetachable(tab({ kind: 'chat', sessionId: 's1' }))).toBe(true);

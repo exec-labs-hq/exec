@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { UserMcpServer } from '../../../../platform/tauri/user-mcp-servers.js';
+import { NavigationGuardContext, type LeaveGuard } from '../../../../components/navigation-guard/public.js';
 import { McpSettingsPage } from '../components/McpSettingsPage.js';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remove: vi.fn(), reset: vi.fn() }));
@@ -214,8 +215,8 @@ test('identifies terminal and managed cards and warns before moving saved creden
     { ...server, id: 'terminal-server', name: 'terminal-github', harnessId: 'terminal:curated:copilot' },
   ] });
   await render();
-  expect(host.textContent).toContain('Copilot · Managed agent');
-  expect(host.textContent).toContain('Copilot · Terminal agent');
+  expect(host.textContent).toContain('Copilot - Managed agent');
+  expect(host.textContent).toContain('Copilot - Terminal agent');
   await act(async () => button('Edit').click());
   await change('user-mcp-agent', 'terminal:curated:copilot');
   expect(host.textContent).toContain('Enter credentials again');
@@ -245,4 +246,36 @@ test('does not offer a reset when settings are merely unavailable', async () => 
   await render();
   expect(document.body.textContent).toContain('could not be opened securely');
   expect(document.body.textContent).not.toContain('Reset saved tools');
+});
+
+test('dismissing form validation or panel errors clears the toast and allows re-triggering', async () => {
+  await render();
+  await addHttp();
+  await change('user-mcp-credentials', '{"bad":');
+  await act(async () => button('Save server').click());
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain('Credentials must be a JSON object');
+  await act(async () => document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]')!.click());
+  expect(document.body.querySelector('[data-exec-toast]')).toBeNull();
+  await act(async () => button('Save server').click());
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain('Credentials must be a JSON object');
+});
+
+test('registers leave guard returning unsaved only when McpServerForm has unsaved changes', async () => {
+  let activeGuard: LeaveGuard | null = null;
+  await act(async () => root.render(
+    <NavigationGuardContext.Provider value={{
+      registerLeaveGuard: (guard) => { activeGuard = guard; },
+      confirmLeave: async () => true,
+    }}>
+      <McpSettingsPage />
+    </NavigationGuardContext.Provider>,
+  ));
+  expect(activeGuard).toBeNull();
+  await act(async () => button('Add server').click());
+  expect(activeGuard).not.toBeNull();
+  expect(await activeGuard!()).toBe('allow');
+  await change('user-mcp-name', 'github');
+  expect(await activeGuard!()).toBe('unsaved');
+  await act(async () => button('Cancel').click());
+  expect(activeGuard).toBeNull();
 });

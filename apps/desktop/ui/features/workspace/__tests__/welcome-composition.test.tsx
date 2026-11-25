@@ -11,6 +11,7 @@ vi.mock('../../studio/canvas-view-public.js', () => ({ CanvasView: (props: unkno
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { children.terminal(props); return null; } }));
 vi.mock('../../conversations/public.js', async () => ({
   TurnArtifactsProvider: (await import('../../conversations/transcript/runtime/turn-artifacts-context.js')).TurnArtifactsProvider,
+  TurnResourcesProvider: (await import('../../conversations/transcript/runtime/turn-resources-context.js')).TurnResourcesProvider,
   useForkContinuation: () => ({ forkToManaged: () => {}, forkToTerminal: () => {} }),
   surfaceBottomInset: (await import('../../conversations/transcript/model/composer-clearance.js')).surfaceBottomInset,
 }));

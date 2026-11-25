@@ -2,7 +2,7 @@
 //! New interfaces: no earlier behavior exists to be RED against.
 use serde_json::json;
 
-use super::{begin, settings};
+use super::{begin, job::JobKind, settings};
 
 const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -42,6 +42,20 @@ fn a_confirmed_begin_needs_one_placeholder_per_image_and_one_stored_ref_per_refe
     let bad_ref = json!({"placeholders":["n1"],"refs":[{"hash":"zz","ext":"png"}]});
     assert!(begin::confirm_for_tests(&bad_ref, 1, 1).is_err());
     assert!(begin::confirm_for_tests(&json!({"placeholders":[7],"refs":[]}), 1, 0).is_err());
+}
+
+#[test]
+fn an_audio_begin_requires_a_timeline_clip_and_zero_canvas_placeholders() {
+    let audio = json!({"placeholders":[],"clip":"timeline_clip","refs":[]});
+    let (placeholders, refs) = begin::confirm_for_kind(JobKind::Audio, &audio, 1, 0).unwrap();
+    assert!(placeholders.is_empty() && refs.is_empty());
+    for bad in [
+        json!({"placeholders":[],"refs":[]}),
+        json!({"placeholders":[],"clip":"","refs":[]}),
+        json!({"placeholders":["canvas_node"],"clip":"timeline_clip","refs":[]}),
+    ] {
+        assert!(begin::confirm_for_kind(JobKind::Audio, &bad, 1, 0).is_err());
+    }
 }
 
 #[test]

@@ -34,6 +34,7 @@ export function SystemStatusBanners({
       )}
       {audioHealth?.state === 'unavailable' && coreHealth?.state === 'healthy' && (
         <ErrorNotice
+          persistent
           status="warning"
           title="Voice is unavailable."
           description="You can continue using text while voice is unavailable."

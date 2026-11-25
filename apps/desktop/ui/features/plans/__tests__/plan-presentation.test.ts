@@ -116,7 +116,7 @@ test('files read as people name them, and the editor opens the active file or pl
   const tech = planFile({ name: 'technical-prd-01-port.md', label: 'Tech PRD 1', topic: 'Port' });
   const item = planItem({ files: [planFile(), tech] });
 
-  expect(planFileTitle(tech)).toBe('Tech PRD 1 · Port');
+  expect(planFileTitle(tech)).toBe('Tech PRD 1 - Port');
   expect(planFileTitle(planFile())).toBe('Plan');
   expect(planTabs(item).map((tab) => [tab.id, tab.label, tab.hint])).toEqual([
     ['overview', 'Overview', null],

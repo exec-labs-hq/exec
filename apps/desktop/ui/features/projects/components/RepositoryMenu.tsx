@@ -24,21 +24,30 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
 
   useEffect(() => {
     if (!open) return;
+    const doc = anchorRef.current?.ownerDocument ?? document;
+    const win = doc.defaultView ?? window;
     menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     const closeOnOutsideClick = (event: PointerEvent): void => {
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !anchorRef.current?.contains(target)) onClose();
     };
-    window.addEventListener('pointerdown', closeOnOutsideClick);
-    return () => window.removeEventListener('pointerdown', closeOnOutsideClick);
+    const closeOnResize = (): void => onClose();
+    doc.addEventListener('pointerdown', closeOnOutsideClick);
+    win.addEventListener('resize', closeOnResize);
+    return () => {
+      doc.removeEventListener('pointerdown', closeOnOutsideClick);
+      win.removeEventListener('resize', closeOnResize);
+    };
   }, [anchorRef, onClose, open]);
 
   if (!open) return null;
 
+  const doc = anchorRef.current?.ownerDocument ?? document;
+  const win = doc.defaultView ?? window;
   const anchor = anchorRef.current?.getBoundingClientRect();
   const menuWidth = 224;
   const left = anchor
-    ? Math.max(8, Math.min(anchor.left - 12, window.innerWidth - menuWidth - 8))
+    ? Math.max(8, Math.min(anchor.left - 12, win.innerWidth - menuWidth - 8))
     : 8;
   const top = anchor ? anchor.bottom + 6 : 8;
 
@@ -51,7 +60,7 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
       style={{ left, top }}
       onKeyDown={(event) => {
         const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        const index = items.indexOf(event.currentTarget.ownerDocument.activeElement as HTMLButtonElement);
         if (event.key === 'Escape') {
           event.preventDefault();
           onClose();
@@ -77,11 +86,11 @@ export function RepositoryMenu({ open, onClose, onSelect, anchorRef }: Repositor
           className="group flex h-9 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-[13.5px] font-medium text-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface cursor-pointer"
           onClick={() => onSelect(action.id)}
         >
-          <span className="text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-primary"><Icon icon={action.icon} size="sm" color="inherit" /></span>
+          <span className="text-muted-foreground transition-colors duration-(--duration-fast) group-hover:text-foreground"><Icon icon={action.icon} size="sm" color="inherit" /></span>
           <span className="transition-colors duration-(--duration-fast) group-hover:text-foreground">{action.label}</span>
         </button>
       ))}
     </div>,
-    document.body,
+    doc.body,
   );
 }

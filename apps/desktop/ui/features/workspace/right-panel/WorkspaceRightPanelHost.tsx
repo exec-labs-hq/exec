@@ -21,7 +21,7 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
   const rootLabel = workspaceRootLabel(props.rootPath, props.repository?.name);
   return <WorkspaceRailShell width={props.width} onResizeWidth={props.onResizeWidth} header={
     <WorkspaceRailDestinations activeTab={controller.tab}
-      onSelect={controller.selectRailDestination} />
+      onSelect={controller.selectRailDestination} trailing={props.headerAction} />
   }>
     <WorkspaceRailBranches tab={controller.tab}
       sessions={<WorkspaceRightPanelSessions repository={props.repository} thread={props.thread}
@@ -34,7 +34,7 @@ export function WorkspaceRightPanelHost(props: RightPanelProps): React.JSX.Eleme
         onOpenChange={props.onOpenChange} onOpenUnsavedChange={props.onOpenUnsavedChange}
         onRequestReview={props.onRequestReview} repository={props.repository} thread={props.thread}
         onOpenWorkspacePath={props.onOpenWorkspacePath} />}
-      files={<WorkspaceRightPanelFiles rootPath={props.rootPath} rootLabel={rootLabel} activeFilePath={props.activeFilePath}
+      files={<WorkspaceRightPanelFiles thread={props.thread} rootPath={props.rootPath} rootLabel={rootLabel} activeFilePath={props.activeFilePath}
         fileTree={controller.fileTree} fileSearch={controller.fileSearch} entryActions={controller.entryActions}
         sectionCollapsed={controller.sectionCollapsed} tabIsFiles={controller.tab === 'all'} toggleSection={controller.toggleSection}
         onOpenFile={props.onOpenFile} />}

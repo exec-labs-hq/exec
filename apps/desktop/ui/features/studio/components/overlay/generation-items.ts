@@ -34,13 +34,16 @@ export function generationItems(
     if (typeof source === "string") retried.add(source);
   }
   for (const [id, record] of project.generations) {
+    const kind = record.get("kind");
+    if (kind !== undefined && kind !== "image") continue;
     const state = record.get("state");
     if (state === "failed" && retried.has(id)) continue;
     const total = Number(record.get("total"));
     if (!Number.isInteger(total) || total < 1 || total > 4) continue;
     if (state === "done" && !finishedAt.has(id)) continue;
     if (state !== "pending" && state !== "running" && state !== "done" && state !== "failed") continue;
-    const prompt = typeof record.get("prompt") === "string" ? (record.get("prompt") as string) : "";
+    const source = record.get("prompt");
+    const prompt = typeof source === "string" ? source : "";
     const done = Number(record.get("done"));
     const partial = state === "failed" && record.get("partial") === true
       && Number.isInteger(done) && done > 0 && done < total;
@@ -53,7 +56,7 @@ export function generationItems(
         nodeId,
         state,
         label,
-        caption: `${index + 1} of ${total}`,
+        caption: total > 1 ? `${index + 1} of ${total}` : state === "running" ? "Generating" : "Queued",
         index: index + 1,
         total,
         since: state === "done" ? finishedAt.get(id)! : startedAt(id),

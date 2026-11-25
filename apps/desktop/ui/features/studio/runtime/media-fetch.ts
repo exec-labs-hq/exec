@@ -31,6 +31,7 @@ export interface DownloadArgs {
  */
 export async function downloadMediaImage(args: DownloadArgs): Promise<void> {
   const { record, buffer, signal, current } = args;
+  if (record.kind !== "image") throw new Error("Only image media can be hydrated.");
   if (buffer.byteLength !== record.bytes) throw new Error("Canvas image buffer does not match its record.");
   let start = 0;
   while (start < record.bytes) {

@@ -1,17 +1,15 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { ChevronRightGlyph } from '../../../../components/icons/index.js';
 import { reviewPatchLines } from '../model/patch-lines.js';
 
 export { CompactSelect } from './CompactSelect.js';
 
 export const fieldClass =
-  'w-full rounded-compact-control border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-primary disabled:opacity-45';
+  'w-full rounded-compact-control border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-border-strong disabled:opacity-45';
 
 export const compactInputClass =
-  'h-7 w-full min-w-0 rounded-compact-control border border-border bg-background px-2 text-xs text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-primary disabled:opacity-45';
-
+  'h-7 w-full min-w-0 rounded-compact-control border border-border bg-background px-2 text-xs text-foreground outline-none transition-colors duration-(--duration-fast) placeholder:text-muted-foreground focus:border-border-strong disabled:opacity-45';
 /** One grouped surface, shared with the review dialog: rounded, hairline border, clipped rows. */
 export const cardClass =
   'overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline';
@@ -166,58 +164,6 @@ export function Section({
       </div>
       {children}
     </section>
-  );
-}
-
-export function DetailsSection({
-  title,
-  badge,
-  defaultOpen = false,
-  open,
-  onToggle,
-  trailing,
-  children,
-}: {
-  title: string;
-  badge?: string | number;
-  defaultOpen?: boolean;
-  open?: boolean;
-  onToggle?: () => void;
-  trailing?: ReactNode;
-  children: ReactNode;
-}): React.JSX.Element {
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const isOpen = open ?? uncontrolledOpen;
-
-  return (
-    <details className={`group/details ${cardClass}`} open={isOpen}>
-      <summary
-        onClick={(event) => {
-          event.preventDefault();
-          if (onToggle) onToggle();
-          else setUncontrolledOpen((current) => !current);
-        }}
-        className={`${cardHeaderClass} list-none [&::-webkit-details-marker]:hidden`}
-      >
-        <span
-          className={`flex size-3.5 shrink-0 items-center justify-center transition-transform duration-(--duration-fast) ${
-            isOpen ? 'rotate-90' : ''
-          }`}
-        >
-          <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {trailing}
-        {badge !== undefined && (
-          <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-pill bg-muted px-1.5 tabular-nums type-micro text-muted-foreground">
-            {badge}
-          </span>
-        )}
-      </summary>
-      <div hidden={!isOpen} className="border-t border-border px-2.5 py-2">
-        {children}
-      </div>
-    </details>
   );
 }
 

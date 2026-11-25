@@ -182,7 +182,8 @@ Call canvas_list or canvas_open first and pass the canvas id to every other tool
 Design with canvas_render_jsx (design JSX: <Frame>, <Text>, <Rect>, auto layout props), then canvas_screenshot to check, then fix with canvas_update, canvas_set_layout, canvas_set_text, canvas_set_fill.
 Generate images with canvas_generate_image; it returns placeholders at once. Wait with canvas_generation_status, never by polling other tools.
 With nothing selected, omit target; images are placed in a new group in view. Pass target to fill a frame or shape.
-If a call returns busy, another run holds that part of the canvas; work elsewhere or wait."#;
+If a call returns busy, another run holds that part of the canvas; work elsewhere or wait.
+video_* tools edit the Exec video editor, a separate surface. For a video, open it with video_open, read the exec-video-guide skill, and use only video_* tools on it."#;
 
 #[test]
 fn a_canvas_principal_may_call_every_listed_canvas_tool_including_the_discovery_doors() {

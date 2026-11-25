@@ -68,7 +68,7 @@ where
     Ok(CreatedProject {
         project_id,
         dir_label: files::dir_label(root, &slug),
-        draft: root == files::Root::Drafts,
+        draft: root.is_draft(),
         slug,
     })
 }

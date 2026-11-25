@@ -33,9 +33,10 @@ const (
 	// IdempotencyRetention is how long a recorded answer stays replayable.
 	IdempotencyRetention = 24 * time.Hour
 	// IdempotencyLease bounds how long a pending claim reads as in progress.
-	// It exceeds idempotentDecisionBudget, so a claim that is still pending
-	// after it belonged to a server that died mid-call, and is outcome-unknown.
-	IdempotencyLease = 3 * time.Minute
+	// It exceeds every keyed call budget (including AudioCallBudget = 210s), so
+	// retries while an audio, image, transcribe, or decision call is still
+	// running stay in_progress rather than failing with outcome_unknown.
+	IdempotencyLease = 5 * time.Minute
 
 	minIdempotencyKey = 16
 	maxIdempotencyKey = 128

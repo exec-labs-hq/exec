@@ -86,7 +86,7 @@ export function MarkdownSelectionPopover({
       {CONTROLS.map((control) => (
         <Tooltip
           key={control.id}
-          content={control.shortcut ? `${control.label} \u00b7 ${control.shortcut}` : control.label}
+          content={control.shortcut ? `${control.label} - ${control.shortcut}` : control.label}
           hasHoverIndication={false}
         >
           <button

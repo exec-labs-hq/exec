@@ -15,7 +15,7 @@ interface VersionsMenuProps {
   onSelect: (versionId: string | null) => void;
 }
 
-/** The version switcher: `v3 · Latest`, listing newest first. Selecting the newest returns to live. */
+/** The version switcher: `v3 - Latest`, listing newest first. Selecting the newest returns to live. */
 export function VersionsMenu({ versions, activeVersionId, tabVersionId, onSelect }: VersionsMenuProps): React.JSX.Element | null {
   const menu = useAnchoredMenu();
   if (versions.length === 0) return null;
@@ -35,8 +35,7 @@ export function VersionsMenu({ versions, activeVersionId, tabVersionId, onSelect
           past ? 'bg-muted text-foreground' : 'text-muted-foreground interactive-surface hover:text-foreground'
         }`}
       >
-        <span>{shown}</span>
-        <span>{past ? 'Past' : 'Latest'}</span>
+        <span>{shown} - {past ? 'Past' : 'Latest'}</span>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       <PopoverMenu target={menu.target} width={MENU_WIDTH} ariaLabel="Artifact versions" trigger={() => menu.trigger.current} onDismiss={menu.close}>

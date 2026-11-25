@@ -40,7 +40,7 @@ test.each([
 
 test('generation uses actual counts and model; questions disappear while finishing or blocked', () => {
   const current = agent(); current.state.run = { ...run('generating'), generation: { done: 1, total: 2, model: 'Actual model' } };
-  expect(canvasComposerStatus(options(current))?.label).toBe('Generating images · 1 of 2 · Actual model');
+  expect(canvasComposerStatus(options(current))?.label).toBe('Generating images - 1 of 2 - Actual model');
   current.state.run.decisions = [{ kind: 'question', nativeRequestId: 'q', prompt: 'Fill or place beside?' }];
   current.state.run.phase = 'waiting';
   expect(canvasComposerStatus(options(current))?.decision?.nativeRequestId).toBe('q');

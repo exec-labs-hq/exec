@@ -37,10 +37,27 @@ jobs:
           set -euo pipefail
           npm --prefix ../../packages/core ci
           npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
           npm ci
 
       - name: Check CI workflow contracts
         run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-self-hosted.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
+
+      - name: Lint Editor package (strict zero-warnings)
+        working-directory: packages/editor
+        run: npm run lint
+
+      - name: Typecheck Editor package
+        working-directory: packages/editor
+        run: npm run typecheck
+
+      - name: Verify Editor vendored runtimes
+        working-directory: packages/editor
+        run: npm run vendor:check
+
+      - name: Run Editor package unit tests
+        working-directory: packages/editor
+        run: npm test
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

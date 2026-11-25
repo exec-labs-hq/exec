@@ -6,7 +6,7 @@ import { resolveStudioHostDir } from '../fixtures/global-setup.js';
 import { spawnStudioChild, type ActiveChild } from './studio-child.js';
 
 export interface StudioProjectRecord {
-  projectId: string; slug: string; title: string; draft: boolean;
+  projectId: string; slug: string; title: string; draft: boolean; editor?: boolean;
   threadId: string; projectDir: string; wiringDir: string;
 }
 
@@ -177,10 +177,13 @@ export class StudioHostAdapter {
 
   async moveDraftToSaved(record: StudioProjectRecord, nextSlug: string): Promise<string> {
     const { rootDir } = await this.ensureRoot();
-    const targetDir = join(rootDir, 'canvases', nextSlug);
-    await mkdir(join(rootDir, 'canvases'), { recursive: true });
+    const surfaceFolder = record.editor ? 'editor' : 'canvases';
+    const targetDir = join(rootDir, surfaceFolder, nextSlug);
+    await mkdir(join(rootDir, surfaceFolder), { recursive: true });
     await rename(record.projectDir, targetDir);
-    const wiringDir = join(rootDir, '.exec', 'design', 'canvases', nextSlug);
+    const wiringDir = record.editor
+      ? join(rootDir, '.exec', 'editor', nextSlug)
+      : join(rootDir, '.exec', 'design', surfaceFolder, nextSlug);
     await mkdir(dirname(wiringDir), { recursive: true });
     if (existsSync(record.wiringDir)) await rename(record.wiringDir, wiringDir);
     else await mkdir(wiringDir, { recursive: true });

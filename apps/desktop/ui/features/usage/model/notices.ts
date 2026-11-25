@@ -2,7 +2,7 @@ import { formatTokens } from '../lib/format.js';
 import type { UsageSummary } from './summarize.js';
 
 function list(names: readonly string[]): string {
-  return new Intl.ListFormat(undefined, { style: 'long', type: 'conjunction' }).format(names);
+  return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(names);
 }
 
 /**

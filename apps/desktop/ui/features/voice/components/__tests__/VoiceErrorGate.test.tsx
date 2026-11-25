@@ -66,3 +66,13 @@ test('a microphone permission failure while idle projects a toast and opens Perm
     error={micError} onRetryVoice={retry} onOpenSettings={settings} />));
   expect(document.body.querySelector('[role="alert"]')).toBeNull();
 });
+
+test('a refused voice start shows the local recovery copy while idle', async () => {
+  const message = "Couldn't start voice. Use the voice button to try again.";
+  await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
+    error={{ kind: 'voice_start_failed', message, transient: true }}
+    onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(host.innerHTML).toBe('');
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(message);
+  expect(button('Try again')).toBeUndefined();
+});

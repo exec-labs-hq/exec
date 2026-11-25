@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/exec/api/internal/inference"
 	"github.com/exec/api/internal/inference/inferencetest"
@@ -109,7 +110,7 @@ func TestIdempotencyStorePendingPastTheLeaseIsUnknownNotFree(t *testing.T) {
 	owner := inference.Owner{UserID: userID}
 
 	dead, _ := repo.Claim(ctx, owner, storeKey, digestA)
-	if _, err := pool.Exec(ctx, `UPDATE inference_idempotency SET claimed_at = now() - interval '3 minutes' WHERE user_id=$1`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE inference_idempotency SET claimed_at = now() - ($2::bigint * interval '1 millisecond') WHERE user_id=$1`, userID, (inference.IdempotencyLease + time.Minute).Milliseconds()); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := repo.Claim(ctx, owner, storeKey, digestA); got.State != inference.ClaimOutcomeUnknown {

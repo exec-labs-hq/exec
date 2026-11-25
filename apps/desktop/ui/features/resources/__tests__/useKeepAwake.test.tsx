@@ -21,13 +21,20 @@ vi.mock('../../../platform/tauri/app.js', () => ({
 }));
 
 import { onToastDispatchedForTest } from '../../../components/toast.js';
-import { KeepAwakeChip } from '../components/KeepAwakeChip.js';
-import { KEEP_AWAKE_STORAGE_KEY } from '../model/keep-awake.js';
+import { KEEP_AWAKE_STORAGE_KEY, keepAwakeLabel } from '../model/keep-awake.js';
+import { useKeepAwake } from '../runtime/useKeepAwake.js';
+
+/** Exposes the hook's state as attributes, and a control that picks On the way the menu does. */
+function Probe({ workingAgents }: { workingAgents: number }): React.JSX.Element {
+  const { supported, mode, active, setMode } = useKeepAwake(workingAgents);
+  return <button type="button" data-supported={supported} data-state={`${keepAwakeLabel(mode)}, ${active ? 'active' : 'inactive'}`} onClick={() => setMode('on')} />;
+}
 
 let root: Root;
 let host: HTMLDivElement;
-const show = (workingAgents: number) => act(async () => root.render(<KeepAwakeChip workingAgents={workingAgents} />));
-const button = () => host.querySelector('button[aria-label^="Keep computer awake"]');
+const show = (workingAgents: number) => act(async () => root.render(<Probe workingAgents={workingAgents} />));
+const probe = () => host.querySelector('button');
+const state = () => probe()?.getAttribute('data-state');
 const lastCall = () => native.calls[native.calls.length - 1];
 
 beforeEach(() => {
@@ -45,10 +52,10 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-test('hidden entirely where the host cannot keep itself awake', async () => {
+test('reports unsupported where the host cannot keep itself awake', async () => {
   native.supported = false;
   await show(3);
-  expect(button()).toBeNull();
+  expect(probe()?.getAttribute('data-supported')).toBe('false');
   expect(native.calls).toEqual([]);
 });
 
@@ -56,7 +63,7 @@ test('Off never holds, even while agents work', async () => {
   window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'off');
   await show(5);
   expect(native.held).toBe(false);
-  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: Off, inactive');
+  expect(state()).toBe('Off, inactive');
 });
 
 test('Agent mode holds only while an agent works and releases when the last one stops', async () => {
@@ -65,7 +72,7 @@ test('Agent mode holds only while an agent works and releases when the last one 
   expect(native.held).toBe(false);
   await show(2);
   expect(native.held).toBe(true);
-  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: Agent, active');
+  expect(state()).toBe('Agent, active');
   await show(1);
   expect(native.held).toBe(true);
   await show(0);
@@ -77,14 +84,12 @@ test('On mode holds continuously with no agents at all', async () => {
   window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'on');
   await show(0);
   expect(native.held).toBe(true);
-  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: On, active');
+  expect(state()).toBe('On, active');
 });
 
-test('picking a mode in the menu applies it at once and remembers it', async () => {
+test('picking a mode applies it at once and remembers it', async () => {
   await show(0);
-  await act(async () => (button() as HTMLButtonElement).click());
-  const on = [...document.querySelectorAll('[role="radio"]')].find((el) => el.textContent?.startsWith('On'));
-  await act(async () => (on as HTMLButtonElement).click());
+  await act(async () => (probe() as HTMLButtonElement).click());
   expect(native.held).toBe(true);
   expect(window.localStorage.getItem(KEY())).toBe('on');
 });
@@ -111,14 +116,14 @@ test('a native failure shows inactive instead of claiming a hold and dispatches 
   native.fail = true;
   await show(0);
   off();
-  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: On, inactive');
+  expect(state()).toBe('On, inactive');
   expect(toasts).toContain("Couldn't keep Mac awake. Try again.");
 });
 
 test('with nothing chosen it starts on Agent: holds while agents work, not otherwise', async () => {
   await show(0);
   expect(native.held).toBe(false);
-  expect(button()?.getAttribute('aria-label')).toBe('Keep computer awake: Agent, inactive');
+  expect(state()).toBe('Agent, inactive');
   await show(4);
   expect(native.held).toBe(true);
 });
@@ -127,6 +132,17 @@ test('a corrupted stored value also starts on Agent', async () => {
   window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'banana');
   await show(4);
   expect(native.held).toBe(true);
+});
+
+test('releases the native keep-awake hold on unmount such as sign-out', async () => {
+  window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, 'on');
+  await show(0);
+  expect(native.held).toBe(true);
+
+  await act(async () => root.unmount());
+  expect(native.held).toBe(false);
+  expect(lastCall()).toBe(false);
+  root = createRoot(host);
 });
 
 function KEY(): string { return KEEP_AWAKE_STORAGE_KEY; }

@@ -32,7 +32,7 @@ pub fn extension(name: &str, arguments: &Value) -> Option<Extension> {
         "canvas_list" if arguments.get("include_drafts").and_then(Value::as_bool) == Some(true) => {
             Some(Extension::Draft { writes: false })
         }
-        "canvas_open"
+        "canvas_open" | "video_open"
             if arguments.pointer("/create/draft").and_then(Value::as_bool) == Some(true) =>
         {
             Some(Extension::Draft { writes: true })

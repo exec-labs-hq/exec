@@ -2,7 +2,8 @@ import type { PersonalContent, PersonalResult, PersonalWorkRow } from './persona
 
 const KIND_COPY = { file: 'File', document: 'Document', artifact: 'Artifact', canvas: 'Canvas', browser: 'Browser page' } as const;
 
-export const personalResultKind = (result: PersonalResult): string => KIND_COPY[result.resource.kind];
+export const personalResultKind = (result: PersonalResult): string =>
+  result.resource.surface === 'editor' ? 'Video' : KIND_COPY[result.resource.kind];
 export const personalResultState = (result: PersonalResult): string => result.resource.state === 'draft' ? 'Draft' : 'Saved';
 
 function resultLine(result: PersonalResult): string {

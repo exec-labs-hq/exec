@@ -7,6 +7,9 @@ import {
 import {
   validateStudioConflictEvent, validateStudioHistoryEvent, validateStudioSyncEvent,
 } from './studio-validators.js';
+import {
+  validateStudioDerivedEvent, validateStudioExportEvent, validateStudioPlayerPlayheadEvent,
+} from './studio-video-validators.js';
 
 const empty = object({});
 const operation = object({
@@ -51,6 +54,7 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   'exec://loop-run-changed': object({ runId: id }),
   'exec://orchestration-changed': object({ threadId: id }),
   'studio://catalog-changed': object({ threadId: id }),
+  'artifact://renamed': object({ threadId: id, artifactId: id, slug: id, draft: b, title: s }),
   'exec://orchestration-message': object({ threadId: id, runId: id }),
   'exec://notifications-changed': empty,
   'exec://notification-activation': object({ id }),
@@ -58,4 +62,7 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   'studio://sync': validateStudioSyncEvent,
   'studio://history': validateStudioHistoryEvent,
   'studio://conflict': validateStudioConflictEvent,
+  'studio://export': validateStudioExportEvent,
+  'studio://derived': validateStudioDerivedEvent,
+  'studio://player-playhead': validateStudioPlayerPlayheadEvent,
 };

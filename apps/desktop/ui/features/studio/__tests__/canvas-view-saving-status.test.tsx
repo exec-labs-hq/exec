@@ -65,5 +65,5 @@ test('a different refusal and explicit rendering failure keep the recovery actio
   expect(container.textContent).toContain("This canvas couldn't open.");
   expect(container.textContent).toContain(refusal);
   expect(container.querySelector('button')?.textContent).toBe('Try again');
-  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(container.querySelector('[role="status"][aria-label]')).toBeNull();
 });

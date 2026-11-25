@@ -1,4 +1,5 @@
 import { Icon } from '@astryxdesign/core/Icon';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { ModelMakerIcon } from '../../../../components/brand/ModelMakerIcon.js';
 import { CheckGlyph } from '../../../../components/icons/index.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
@@ -12,18 +13,20 @@ export function ImageModelRow({ id, model, selected, active, onPick, onHover }: 
   onPick: () => void;
   onHover: () => void;
 }): React.JSX.Element {
-  return (
+  const row = (
     <button
       id={id}
       type="button"
       role="option"
       aria-selected={selected}
-      title={model.blurb || model.name}
       tabIndex={-1}
       onMouseDown={(event) => event.preventDefault()}
       onMouseEnter={onHover}
       onClick={onPick}
-      className={'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left transition-colors duration-(--duration-fast) ' + (active ? 'bg-muted' : 'interactive-surface')}
+      className={
+        'flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ' +
+        (active ? 'bg-muted' : 'interactive-surface')
+      }
     >
       <span className="text-foreground"><ModelMakerIcon maker={model.maker} /></span>
       <span className="min-w-0 flex-1 truncate type-caption text-foreground">{model.name}</span>
@@ -31,5 +34,12 @@ export function ImageModelRow({ id, model, selected, active, onPick, onHover }: 
         {selected && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
       </span>
     </button>
+  );
+  return model.blurb ? (
+    <Tooltip content={model.blurb} hasHoverIndication={false}>
+      {row}
+    </Tooltip>
+  ) : (
+    row
   );
 }

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { FileImage, Film, Music2, File, ExternalLink } from 'lucide-react';
 import { SemanticToken } from '../../../components/SemanticToken.js';
-import { resolveLibraryStateTokenTone, type LibraryItem, type LibraryLocation } from '../model/types.js';
+import { generationCaption } from '../model/generation-media.js';
+import { libraryItemName, resolveLibraryStateTokenTone, type LibraryItem, type LibraryLocation } from '../model/types.js';
 import { useGenerationPreview } from '../runtime/useGenerationPreview.js';
 
 export function LibraryGenerationCard({ item, location, opening, onOpen }: {
   item: LibraryItem; location: LibraryLocation | undefined; opening: boolean; onOpen: () => void;
 }): React.JSX.Element {
   const preview = useGenerationPreview(item, location);
+  const name = libraryItemName(item);
   const [decodeFailed, setDecodeFailed] = useState(false);
   useEffect(() => setDecodeFailed(false), [preview.url]);
   const Glyph = preview.kind === 'video' ? Film : preview.kind === 'audio' ? Music2 : preview.kind === 'image' ? FileImage : File;
@@ -20,7 +22,7 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         ref={preview.ref}
         role={isInteractiveMedia ? undefined : 'button'}
         tabIndex={isSelectable ? 0 : undefined}
-        aria-label={isInteractiveMedia ? undefined : `Preview image: ${item.title}`}
+        aria-label={isInteractiveMedia ? undefined : `Preview image: ${name}`}
         onClick={isSelectable ? onOpen : undefined}
         onKeyDown={isSelectable ? (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -37,15 +39,15 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         }`}
       >
         {preview.url && !decodeFailed ? preview.kind === 'image' ? (
-          <img src={preview.url} onError={() => setDecodeFailed(true)} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-contain pointer-events-none select-none" />
+          <img src={preview.url} onError={() => setDecodeFailed(true)} alt={name} loading="lazy" decoding="async" className="h-full w-full object-contain pointer-events-none select-none" />
         ) : preview.kind === 'video' ? (
-          <video src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" playsInline className="h-full w-full object-contain" />
+          <video src={preview.url} onError={() => setDecodeFailed(true)} aria-label={name} controls preload="metadata" playsInline className="h-full w-full object-contain" />
         ) : (
           <div className="flex h-full w-full flex-col items-center px-2 pb-1.5">
             <span className="flex min-h-0 flex-1 items-center justify-center" aria-hidden="true">
               <Music2 className="size-5 text-muted-foreground" />
             </span>
-            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={item.title} controls preload="metadata" className="h-7 w-full shrink-0" />
+            <audio src={preview.url} onError={() => setDecodeFailed(true)} aria-label={name} controls preload="metadata" className="h-7 w-full shrink-0" />
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1 px-2 text-center text-muted-foreground">
@@ -58,12 +60,15 @@ export function LibraryGenerationCard({ item, location, opening, onOpen }: {
         type="button"
         disabled={opening || item.missing}
         onClick={onOpen}
-        aria-label={`Open generation: ${item.title}, ${item.state}`}
+        aria-label={`Open generation: ${name}, ${item.state}`}
         className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 text-left outline-none transition-colors duration-(--duration-fast) interactive-surface focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-60"
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <Glyph className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate type-hint normal-case tracking-normal font-medium text-foreground">{item.title}</span>
+          <span className="min-w-0">
+            <span className="block truncate type-hint normal-case tracking-normal font-medium text-foreground">{name}</span>
+            <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">{generationCaption(item.relativePath, item.durationMs)}</span>
+          </span>
         </span>
         <span className="flex shrink-0 items-center gap-1">
           {item.state === 'draft' && (

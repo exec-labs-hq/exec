@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { openRecoverySettings } from './recovery-helpers.js';
+import { openSettings } from './support/account-menu.js';
 
 test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Skills, Memory, Browser, Permissions & Privacy', () => {
   test('cancels and confirms Archive deletion using the selected bot identity', async ({ page, tauriHost }) => {
@@ -71,65 +72,65 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
   }) => {
     await page.goto('/console.html');
 
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettings(page);
     const settingsRegion = page.getByRole('region', { name: 'Settings' });
     await expect(settingsRegion).toBeVisible();
     await expect(settingsRegion.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
 
     // Agents tab
-    await settingsRegion.getByRole('tab', { name: 'Agents', exact: true }).click();
+    await page.getByRole('tab', { name: 'Agents', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('harness_inventory').length).toBeGreaterThan(0);
 
-    await settingsRegion.getByRole('tab', { name: 'MCP connections', exact: true }).click();
+    await page.getByRole('tab', { name: 'MCP connections', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'MCP connections', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('user_mcp_server_list').length).toBeGreaterThan(0);
     await settingsRegion.getByRole('radio', { name: 'Exec in other apps', exact: true }).click();
     await expect.poll(() => tauriHost.getInvocations('mcp_client_list').length).toBeGreaterThan(0);
 
     // Generation tab
-    await settingsRegion.getByRole('tab', { name: 'Generation', exact: true }).click();
+    await page.getByRole('tab', { name: 'Generation', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: /Image & Video|Generation/i }).first()).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('studio_image_models').length).toBeGreaterThan(0);
 
     // Orchestration tab
-    await settingsRegion.getByRole('tab', { name: 'Orchestration', exact: true }).click();
+    await page.getByRole('tab', { name: 'Orchestration', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Orchestration', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('orchestration_get_settings').length).toBeGreaterThan(0);
     await expect.poll(() => tauriHost.getInvocations('orchestration_builtin_roles').length).toBeGreaterThan(0);
 
     // Skills tab
-    await settingsRegion.getByRole('tab', { name: 'Skills', exact: true }).click();
+    await page.getByRole('tab', { name: 'Skills', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('orchestration_list_all_skills').length).toBeGreaterThan(0);
 
     // Memory tab
-    await settingsRegion.getByRole('tab', { name: 'Memory', exact: true }).click();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('memory_settings_get').length).toBeGreaterThan(0);
 
     // Browser Control tab
-    await settingsRegion.getByRole('tab', { name: 'Browser Control', exact: true }).click();
+    await page.getByRole('tab', { name: 'Browser Control', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: /Browser/i }).first()).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('browser_profiles').length).toBeGreaterThan(0);
 
     // Permissions tab
-    await settingsRegion.getByRole('tab', { name: 'Permissions', exact: true }).click();
+    await page.getByRole('tab', { name: 'Permissions', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Permissions', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('permission_status').length).toBeGreaterThan(0);
 
     // Privacy & Data tab
-    await settingsRegion.getByRole('tab', { name: 'Privacy & Data', exact: true }).click();
+    await page.getByRole('tab', { name: 'Privacy & Data', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Privacy & Data', exact: true })).toBeVisible();
     await expect.poll(() => tauriHost.getInvocations('storage_usage').length).toBeGreaterThan(0);
 
     // Archive tab
-    await settingsRegion.getByRole('tab', { name: 'Archive', exact: true }).click();
+    await page.getByRole('tab', { name: 'Archive', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Archive', exact: true })).toBeVisible();
     await expect(settingsRegion.getByText('Old migration draft').first()).toBeVisible();
 
     // Close SettingsOverlay via titlebar button
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await expect(settingsRegion).toBeHidden();
   });
 
@@ -138,7 +139,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     tauriHost,
   }) => {
     await page.goto('/console.html');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettings(page);
     const settingsRegion = page.getByRole('region', { name: 'Settings' });
 
     const manageAccountBtn = settingsRegion.getByRole('button', { name: 'Manage account' });
@@ -175,7 +176,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     });
     await expect(workspace.getByText('Recovery Engineering', { exact: true })).toBeVisible();
 
-    await settings.getByRole('tab', { name: 'Orchestration', exact: true }).click();
+    await page.getByRole('tab', { name: 'Orchestration', exact: true }).click();
     const delegation = settings.getByRole('radiogroup', { name: 'Delegation enabled' });
     await expect(delegation.getByRole('radio', { name: 'On', exact: true })).toBeChecked();
     await delegation.getByRole('radio', { name: 'Off', exact: true }).click();
@@ -184,7 +185,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
       settings: { delegationEnabled: false },
     });
 
-    await settings.getByRole('tab', { name: 'Memory', exact: true }).click();
+    await page.getByRole('tab', { name: 'Memory', exact: true }).click();
     const writer = settings.getByRole('combobox', { name: 'Coding agent 1' });
     await expect(writer.locator('option[value="claude_code"]')).toBeAttached();
     await writer.selectOption('claude_code');
@@ -193,12 +194,12 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     expect(tauriHost.getInvocations('memory_settings_update')[0]?.args).toMatchObject({
       patch: { writer_route: { candidates: [{ interface_mode: 'managed', harness_id: 'claude_code' }] } },
     });
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await openRecoverySettings(page, 'Memory');
     await expect(settings.getByRole('combobox', { name: 'Coding agent 1' })).toHaveValue('claude_code');
-    await settings.getByRole('tab', { name: 'Orchestration', exact: true }).click();
+    await page.getByRole('tab', { name: 'Orchestration', exact: true }).click();
     await expect(settings.getByRole('radiogroup', { name: 'Delegation enabled' }).getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
-    await settings.getByRole('tab', { name: 'General', exact: true }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
     await expect(settings.getByRole('region', { name: 'Workspace', exact: true }).getByText('Recovery Engineering', { exact: true })).toBeVisible();
   });
 
@@ -227,7 +228,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     expect(tauriHost.getInvocations('storage_set_backup_preferences').map(({ args }) => args)).toEqual([
       { enabled: true }, { interval_days: 90 }, { enabled: false }, { enabled: true },
     ]);
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await openRecoverySettings(page, 'Privacy & Data');
     await expect(frequency).toHaveValue('90');
 
@@ -275,7 +276,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(dialog).toBeHidden();
     expect(tauriHost.getInvocations('collection_enable_repository_sharing')[0]?.args).toEqual({ repository_id: 'repo-1' });
     await expect(settings.getByText('Sharing enabled', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Close settings' }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await openRecoverySettings(page, 'Privacy & Data');
     await expect(settings.getByText('Sharing enabled', { exact: true })).toBeVisible();
     await settings.getByRole('button', { name: 'Manage', exact: true }).click();

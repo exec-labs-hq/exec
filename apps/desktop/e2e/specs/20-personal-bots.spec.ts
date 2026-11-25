@@ -99,14 +99,18 @@ test('aligns Bot actions and the divider across the Files overview', async ({ pa
   await expect(talk).toBeVisible();
   await expect(edit).toBeVisible();
   await expect(create).toBeVisible();
-  const [bar, mic, pencil, plus, aside] = await Promise.all([
-    header.boundingBox(), talk.boundingBox(), edit.boundingBox(), create.boundingBox(), panel.boundingBox(),
+  const toggle = header.getByRole('button', { name: 'Toggle bot sidebar', exact: true });
+  await expect(toggle).toBeVisible();
+  const [bar, mic, pencil, plus, aside, tog] = await Promise.all([
+    header.boundingBox(), talk.boundingBox(), edit.boundingBox(), create.boundingBox(), panel.boundingBox(), toggle.boundingBox(),
   ]);
-  if (!bar || !mic || !pencil || !plus || !aside) throw new Error('Bot overview layout is incomplete.');
+  if (!bar || !mic || !pencil || !plus || !aside || !tog) throw new Error('Bot overview layout is incomplete.');
   expect(mic.x + mic.width).toBeLessThan(pencil.x);
   expect(pencil.x + pencil.width).toBeLessThan(plus.x);
   expect(Math.abs(bar.x + bar.width - aside.x - aside.width)).toBeLessThan(2);
-  expect(bar.x + bar.width - plus.x - plus.width).toBeLessThan(24);
+  // The sidebar toggle closes the header's trailing edge, after New resource.
+  expect(plus.x + plus.width).toBeLessThan(tog.x);
+  expect(bar.x + bar.width - tog.x - tog.width).toBeLessThan(24);
   expect(aside.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
   expect(await header.evaluate(node => getComputedStyle(node).borderBottomWidth)).toBe('1px');
 
@@ -117,7 +121,7 @@ test('aligns Bot actions and the divider across the Files overview', async ({ pa
   }
   await create.click();
   const menu = page.getByRole('menu', { name: 'New resource' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['New markdown', 'New browser', 'New canvas', 'New artifact']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['New markdown', 'New browser', 'New canvas', 'New editor', 'New artifact']);
   if (captures) await page.screenshot({ path: join(captures, 'bot-create-menu.png'), scale: 'css' });
 });
 
@@ -137,6 +141,8 @@ test('creates and saves Bot Markdown, opens a private draft artifact, and browse
 
   await create('New markdown');
   await expect(panel.getByRole('tab', { name: 'Document: Untitled.md', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Bot header', { exact: true }).getByRole('button', { name: 'Toggle bot sidebar' })).toHaveCount(0);
+  await expect(page.locator('.win-nav').getByRole('button', { name: 'Toggle bot sidebar', exact: true })).toBeVisible();
   expect(tauriHost.getInvocations('personal_resource_create_markdown').at(-1)?.args).toEqual({ thread_id: bot.scopeId });
   await appendInMonaco(page, '# Private Bot notes');
   await pressSave(page);
@@ -162,4 +168,8 @@ test('creates and saves Bot Markdown, opens a private draft artifact, and browse
     url: 'https://example.com/', task: true,
   });
   expect(tauriHost.getInvocations('create_markdown_file')).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await expect(page.locator('#root')).toHaveAttribute('data-titlebar', 'sidebar');
 });

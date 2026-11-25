@@ -9,12 +9,8 @@ import type {
 import { BranchComparison } from './BranchComparison.js';
 import { BranchTools } from './BranchTools.js';
 import { CommitHistory } from './CommitHistory.js';
-import {
-  CompactIconAction,
-  DetailsSection,
-  RowList,
-  compactInputClass,
-} from './SourceControlControls.js';
+import { PanelDisclosure } from './PanelDisclosure.js';
+import { CompactIconAction, RowList, compactInputClass } from './SourceControlControls.js';
 import { StashRow } from './StashRow.js';
 
 type HistorySectionId = 'commits' | 'branches' | 'saved' | 'manage' | 'compare';
@@ -32,9 +28,15 @@ export function HistoryPane({
 }): React.JSX.Element {
   const [branch, setBranch] = useState('');
   const [message, setMessage] = useState('');
-  const [openSection, setOpenSection] = useState<HistorySectionId | null>('commits');
+  // Sections are independent: opening one never closes another.
+  const [openSections, setOpenSections] = useState<ReadonlySet<HistorySectionId>>(() => new Set(['commits']));
+  const isOpen = (id: HistorySectionId) => openSections.has(id);
   const toggle = (id: HistorySectionId) =>
-    setOpenSection((current) => (current === id ? null : id));
+    setOpenSections((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   return (
     <div className="flex flex-col gap-2 px-2.5 pt-2">
@@ -42,14 +44,14 @@ export function HistoryPane({
         key={`commits:${rootPath}:${snapshot.head}`}
         rootPath={rootPath}
         head={snapshot.head}
-        open={openSection === 'commits'}
+        open={isOpen('commits')}
         onToggle={() => toggle('commits')}
       />
 
-      <DetailsSection
+      <PanelDisclosure
         title="Branches"
-        badge={snapshot.branches.length || undefined}
-        open={openSection === 'branches'}
+        description={snapshot.branches.length || undefined}
+        open={isOpen('branches')}
         onToggle={() => toggle('branches')}
       >
         <form
@@ -117,12 +119,12 @@ export function HistoryPane({
             ))}
           </RowList>
         )}
-      </DetailsSection>
+      </PanelDisclosure>
 
-      <DetailsSection
+      <PanelDisclosure
         title="Saved work"
-        badge={snapshot.stashes.length || undefined}
-        open={openSection === 'saved'}
+        description={snapshot.stashes.length || undefined}
+        open={isOpen('saved')}
         onToggle={() => toggle('saved')}
       >
         <form
@@ -164,19 +166,19 @@ export function HistoryPane({
             ))}
           </RowList>
         )}
-      </DetailsSection>
+      </PanelDisclosure>
 
       <BranchTools
         snapshot={snapshot}
         busy={busy}
         run={run}
-        open={openSection === 'manage'}
+        open={isOpen('manage')}
         onToggle={() => toggle('manage')}
       />
       <BranchComparison
         key={`compare:${rootPath}:${snapshot.head}`}
         rootPath={rootPath}
-        open={openSection === 'compare'}
+        open={isOpen('compare')}
         onToggle={() => toggle('compare')}
       />
     </div>

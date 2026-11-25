@@ -1,0 +1,65 @@
+{
+  "spec": {
+    "v": 1,
+    "roots": ["/media"],
+    "jobDir": "/tmp/job",
+    "outDir": "/out",
+    "name": "export",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "videoKbps": 8000,
+      "audioKbps": 192,
+      "keyframeSec": 2
+    },
+    "durationF": 120,
+    "visual": [
+      {
+        "id": "vid_1",
+        "track": 0,
+        "kind": "video",
+        "path": "/media/1111111111111111111111111111111111111111.mp4",
+        "startF": 0,
+        "durF": 60,
+        "inMs": 0,
+        "speed": 1,
+        "fit": "cover"
+      },
+      {
+        "id": "vid_2",
+        "track": 0,
+        "kind": "video",
+        "path": "/media/2222222222222222222222222222222222222222.mp4",
+        "startF": 60,
+        "durF": 60,
+        "inMs": 0,
+        "speed": 1,
+        "fit": "cover"
+      }
+    ],
+    "overlays": [
+      {
+        "file": "/tmp/job/ov0.mov",
+        "startF": 45,
+        "endF": 75
+      }
+    ],
+    "audio": []
+  },
+  "motionSpans": [
+    {
+      "index": 0,
+      "startF": 45,
+      "endF": 75,
+      "opaque": false,
+      "clipIds": ["mot_1"]
+    }
+  ],
+  "estimate": {
+    "estSeconds": 2,
+    "estPeakMb": 550,
+    "motionSeconds": 1,
+    "bytes": 4096000
+  }
+}

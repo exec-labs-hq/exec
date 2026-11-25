@@ -1,3 +1,4 @@
 
-# Generated native helper bundle; build inputs live under native/exec-notify.
+# Generated native helper bundles; build inputs live under native/exec-notify and native/exec-media.
 /resources/exec-notify.app/
+/resources/exec-media.app/

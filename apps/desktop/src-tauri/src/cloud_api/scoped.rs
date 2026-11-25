@@ -12,7 +12,11 @@ use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use exec_domain::cloud_api::{send_authorized_checked, CloudApiClient, CloudGateway, Request};
+use exec_domain::cloud_api::{
+    send_authorized_checked, send_authorized_stream, send_authorized_transcribe_part,
+    CloudApiClient, CloudGateway, Request, StreamFailure, StreamOutcome, TranscribePartRequest,
+    TranscribePartResponse,
+};
 use tauri::{AppHandle, Manager};
 
 use super::gateway::{cloud_unavailable, resolve_bearer};
@@ -63,6 +67,133 @@ where
         return Err(account_changed());
     }
     Ok(body)
+}
+
+#[allow(clippy::result_large_err)]
+pub(super) async fn send_fenced_stream<G, GFut, L, W, C>(
+    app: &AppHandle,
+    expected: u64,
+    gate: G,
+    local: L,
+    request: Request<'_>,
+    on_chunk: W,
+    mut check_chunk: C,
+) -> Result<StreamOutcome, StreamFailure>
+where
+    G: FnOnce() -> GFut + Send,
+    GFut: Future<Output = Result<(), ServiceError>> + Send,
+    L: FnOnce() -> Result<(), ServiceError> + Send,
+    W: FnMut(&[u8]) -> Result<(), ServiceError> + Send,
+    C: FnMut() -> Result<(), ServiceError> + Send,
+{
+    let client = app
+        .try_state::<Arc<CloudApiClient>>()
+        .ok_or_else(|| StreamFailure {
+            error: cloud_unavailable(),
+            generation_id: None,
+        })?
+        .inner()
+        .clone();
+    let auth = app
+        .try_state::<Arc<crate::auth::AuthService>>()
+        .ok_or_else(|| StreamFailure {
+            error: cloud_unavailable(),
+            generation_id: None,
+        })?
+        .inner()
+        .clone();
+    let bearer = resolve_bearer(app).await.map_err(|error| StreamFailure {
+        error,
+        generation_id: None,
+    })?;
+    if auth.transition_epoch() != expected {
+        return Err(StreamFailure {
+            error: account_changed(),
+            generation_id: None,
+        });
+    }
+    gate().await.map_err(|error| StreamFailure {
+        error,
+        generation_id: None,
+    })?;
+    if auth.transition_epoch() != expected {
+        return Err(StreamFailure {
+            error: account_changed(),
+            generation_id: None,
+        });
+    }
+    let outcome = send_authorized_stream(
+        &client,
+        &bearer,
+        request,
+        || {
+            if auth.transition_epoch() != expected {
+                Err(account_changed())
+            } else {
+                local()
+            }
+        },
+        on_chunk,
+        || {
+            if auth.transition_epoch() != expected {
+                Err(account_changed())
+            } else {
+                check_chunk()
+            }
+        },
+    )
+    .await?;
+    if auth.transition_epoch() != expected {
+        return Err(StreamFailure {
+            error: account_changed(),
+            generation_id: outcome.generation_id,
+        });
+    }
+    Ok(outcome)
+}
+
+pub(super) async fn send_fenced_transcribe_part<G, GFut, L>(
+    app: &AppHandle,
+    expected: u64,
+    gate: G,
+    local: L,
+    request: TranscribePartRequest<'_>,
+) -> Result<TranscribePartResponse, ServiceError>
+where
+    G: FnOnce() -> GFut + Send,
+    GFut: Future<Output = Result<(), ServiceError>> + Send,
+    L: FnOnce() -> Result<(), ServiceError> + Send,
+{
+    let client = app
+        .try_state::<Arc<CloudApiClient>>()
+        .ok_or_else(cloud_unavailable)?
+        .inner()
+        .clone();
+    let auth = app
+        .try_state::<Arc<crate::auth::AuthService>>()
+        .ok_or_else(cloud_unavailable)?
+        .inner()
+        .clone();
+    let bearer = resolve_bearer(app).await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    gate().await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    let resp = send_authorized_transcribe_part(&client, &bearer, request, || {
+        if auth.transition_epoch() != expected {
+            Err(account_changed())
+        } else {
+            local()
+        }
+    })
+    .await?;
+    if auth.transition_epoch() != expected {
+        return Err(account_changed());
+    }
+    Ok(resp)
 }
 
 /// The scoped capability, reusing the portable decoder through `CloudGateway`. It retains the

@@ -154,9 +154,9 @@ export class ProjectSession {
       );
     };
     // Heal before the listener and any client exist; the file is rewritten by the next edit.
-    this.binding.transact(createOrigin({ actor: "system:repair", label: "Fit groups" }), () =>
-      fitStaleGroups(this.editor.graph),
-    );
+    this.binding.transact(createOrigin({ actor: "system:repair", label: "Repair canvas" }), () => {
+      fitStaleGroups(this.editor.graph);
+    });
     project.doc.on("update", this.updated);
   }
   event(name: string, data: Record<string, unknown>) {

@@ -49,6 +49,20 @@ describe("generation placeholder items (design 8.4)", () => {
     expect(items.map(item => [item.state, item.since])).toEqual([["done", 42], ["done", 42]]);
   });
 
+  it("keeps legacy audio receipts out of Canvas overlays and retry targets", () => {
+    const project = projectDocFrom(new Y.Doc());
+    put(project, "voice", { kind: "voice", text: "Meet Pulse.", total: 1, state: "running" });
+    put(project, "music", { kind: "music", id: "music", total: 1, state: "failed", request: { kind: "music" } });
+    put(project, "image", { kind: "image", total: 1, state: "pending" });
+    const before = Y.encodeStateAsUpdate(project.doc);
+    const owner = createGenerationOverlayOwner(project, () => theme, () => 0);
+    expect(owner.getGenerationOverlay()?.items).toEqual([
+      expect.objectContaining({ label: "Warm sunrise", caption: "Queued" }),
+    ]);
+    expect(owner.getRetryTargets()).toEqual([]);
+    expect(Y.encodeStateAsUpdate(project.doc)).toEqual(before);
+  });
+
   it("clips a long prompt to 80 characters", () => {
     const project = projectDocFrom(new Y.Doc());
     put(project, "a", { prompt: "x".repeat(500) });

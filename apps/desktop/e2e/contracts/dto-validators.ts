@@ -13,6 +13,19 @@ export {
   validateStudioOpenResult, validateStudioProjectEditResult, validateStudioSyncEvent,
   validateStudioHistoryEvent, validateStudioConflictEvent,
 } from './studio-validators.js';
+import {
+  validateStudioExportEstimate, validateStudioExportStart, validateStudioExportStatus,
+  validateStudioGenerateAudioStart, validateStudioGeneratedAudioImport, validateStudioGeneratedAudioList,
+  validateStudioMediaDefault, validateStudioMediaDeriveStatus, validateStudioMediaLease,
+  validateStudioMediaModels, validateStudioMediaTranscribe, validateStudioSceneStill, validateStudioTimelineEditResult,
+} from './studio-video-validators.js';
+export {
+  validateStudioDerivedEvent, validateStudioExportEstimate, validateStudioExportEvent,
+  validateStudioExportStart, validateStudioExportStatus, validateStudioGenerateAudioStart,
+  validateStudioGeneratedAudioImport, validateStudioGeneratedAudioList, validateStudioMediaDefault,
+  validateStudioMediaDeriveStatus, validateStudioMediaLease, validateStudioMediaModels,
+  validateStudioMediaTranscribe, validateStudioPlayerPlayheadEvent, validateStudioTimelineEditResult,
+} from './studio-video-validators.js';
 
 export type GoldenKey = keyof typeof dtoGoldens;
 export const DTO_SCHEMAS: Record<GoldenKey, Validator> = {
@@ -117,6 +130,49 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'studio_project_edit':
       validateStudioProjectEditResult(result);
       return;
+    case 'studio_timeline_edit':
+      validateStudioTimelineEditResult(result, command);
+      return;
+    case 'studio_scene_still':
+      validateStudioSceneStill(result, command);
+      return;
+    case 'studio_export_estimate':
+      validateStudioExportEstimate(result, command);
+      return;
+    case 'studio_export_start':
+      validateStudioExportStart(result, command);
+      return;
+    case 'studio_export_status':
+      validateStudioExportStatus(result, command);
+      return;
+    case 'studio_generate_audio':
+      validateStudioGenerateAudioStart(result, command);
+      return;
+    case 'studio_generated_audio_list':
+      validateStudioGeneratedAudioList(result, command);
+      return;
+    case 'studio_generated_audio_import':
+      validateStudioGeneratedAudioImport(result, command);
+      return;
+    case 'studio_media_transcribe':
+      validateStudioMediaTranscribe(result, command);
+      return;
+    case 'studio_media_models':
+      validateStudioMediaModels(result, command);
+      return;
+    case 'studio_media_default':
+    case 'studio_media_default_set':
+      validateStudioMediaDefault(result, command);
+      return;
+    case 'studio_media_derive_status':
+      validateStudioMediaDeriveStatus(result, command);
+      return;
+    case 'studio_media_lease':
+      validateStudioMediaLease(result, command);
+      return;
+    case 'studio_export_cancel':
+    case 'studio_export_reveal':
+    case 'studio_generation_chips':
     case 'studio_project_close':
     case 'studio_viewport_report':
     case 'studio_selection_report':

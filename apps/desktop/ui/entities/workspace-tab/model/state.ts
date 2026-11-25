@@ -8,6 +8,7 @@ import type {
   EditWorkspaceTab,
   MarkdownWorkspaceTab,
   OutputWorkspaceTab,
+  PreviewWorkspaceTab,
   TerminalWorkspaceTab,
 } from './types.js';
 
@@ -21,7 +22,8 @@ export type WorkspaceTab =
   | BrowserWorkspaceTab
   | ComputerWorkspaceTab
   | CanvasWorkspaceTab
-  | ArtifactWorkspaceTab;
+  | ArtifactWorkspaceTab
+  | PreviewWorkspaceTab;
 
 export interface WorkspaceTabsState {
   tabs: WorkspaceTab[];

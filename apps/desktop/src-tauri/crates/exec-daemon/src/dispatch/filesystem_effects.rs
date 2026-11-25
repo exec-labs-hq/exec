@@ -8,7 +8,9 @@
 
 use std::path::Path;
 
-use exec_domain::fs::{workspace_entry_path, workspace_file_entry, workspace_worktree};
+use exec_domain::fs::{
+    refuse_managed_resource, workspace_entry_path, workspace_file_entry, workspace_worktree,
+};
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
@@ -42,6 +44,9 @@ pub(super) fn dispatch(
     let worktree =
         workspace_worktree(&services.store, &context.principal.user_id, &args.thread_id)?;
     let source = workspace_entry_path(&worktree, Path::new(&args.path))?;
+    if name == "trash_workspace_entry" {
+        refuse_managed_resource(&worktree, &source)?;
+    }
     let entry = workspace_file_entry(&source)?;
     let effect = match name {
         "copy_workspace_entry" => WireShellEffect::CopyWorkspaceEntry {
@@ -131,3 +136,7 @@ struct WorkspaceEntryArgs {
     thread_id: String,
     path: String,
 }
+
+#[cfg(test)]
+#[path = "filesystem/managed_resource_tests.rs"]
+mod managed_resource_tests;

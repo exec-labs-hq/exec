@@ -20,7 +20,7 @@ export function formatCost(usd: number, lowerBound = false): string {
   const suffix = lowerBound ? '+' : '';
   if (cost > 0 && cost < 0.01) return `<$0.01${suffix}`;
   if (cost >= 10_000) return `$${compact(cost / 1e3, 'K')}${suffix}`;
-  return `${new Intl.NumberFormat(undefined, {
+  return `${new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: cost >= 100 ? 0 : 2,

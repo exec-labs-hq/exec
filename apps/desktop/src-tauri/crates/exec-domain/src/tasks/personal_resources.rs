@@ -12,12 +12,29 @@ const UNAVAILABLE_FILE: &str = "Unavailable file";
 /// What a descriptor id resolves to inside the owned Task folder. Never sent to the renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersonalResourceTarget {
-    File { relative: String },
-    Artifact { slug: String, draft: bool },
-    Canvas { slug: String, draft: bool },
+    File {
+        relative: String,
+    },
+    Artifact {
+        slug: String,
+        draft: bool,
+    },
+    Canvas {
+        slug: String,
+        draft: bool,
+    },
+    Editor {
+        slug: String,
+        draft: bool,
+        in_canvases: bool,
+    },
 }
 
 impl PersonalResourceTarget {
+    pub(super) fn surface(&self) -> Option<&'static str> {
+        matches!(self, Self::Editor { .. }).then_some("editor")
+    }
+
     /// The Task-relative folder a manifest resource owns; a declared file inside it is the
     /// worker's own locator for that resource.
     pub(super) fn owned_directory(&self) -> Option<String> {
@@ -28,8 +45,16 @@ impl PersonalResourceTarget {
                 Some(format!(".exec/.drafts/artifacts/{slug}/"))
             }
             Self::Canvas { slug, draft: false } => Some(format!("canvases/{slug}/")),
-            // Unsaved Canvas drafts live outside the folder, so no declared file points into them.
-            Self::Canvas { draft: true, .. } => None,
+            Self::Editor {
+                slug,
+                draft: false,
+                in_canvases,
+            } => {
+                let root = if *in_canvases { "canvases" } else { "editor" };
+                Some(format!("{root}/{slug}/"))
+            }
+            // Studio drafts live beside the managed folder and cannot be declared by file path.
+            Self::Canvas { draft: true, .. } | Self::Editor { draft: true, .. } => None,
         }
     }
 }
@@ -173,6 +198,7 @@ pub(super) fn declared_files(
                 } else {
                     PersonalResourceKind::File
                 },
+                surface: None,
                 title: safe_title(&name, UNAVAILABLE_FILE),
                 version: file_version(folder, &relative),
                 state: PersonalResourceState::Saved,
@@ -244,6 +270,7 @@ pub(super) fn task_files(
                     } else {
                         PersonalResourceKind::File
                     },
+                    surface: None,
                     title: safe_title(&name, UNAVAILABLE_FILE),
                     version: format!("{}-{}", file.modified_at, file.size),
                     state: PersonalResourceState::Saved,

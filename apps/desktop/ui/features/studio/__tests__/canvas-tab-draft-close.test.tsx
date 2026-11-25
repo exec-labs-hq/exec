@@ -5,10 +5,11 @@ import {
   Harness, commands, deferred, onError, original, owner, root,
 } from './support/canvas-tab-commands-harness.js';
 
-test.each(['save', 'keep', 'cancel'] as const)('closing an unsaved canvas executes only the explicit %s choice', async (choice) => {
+test.each(['save', 'keep', 'discard', 'cancel'] as const)('closing an unsaved canvas executes only the explicit %s choice', async (choice) => {
   owner.askDraftClose.mockResolvedValue(choice);
   owner.publishNamed.mockResolvedValue('saved');
   owner.keepDraft.mockResolvedValue(true);
+  owner.discardDraft.mockResolvedValue(true);
   await act(async () => root.render(<Harness />));
   let result = '';
   await act(async () => { result = await commands.closeCanvasDraft(original.id); });
@@ -18,6 +19,8 @@ test.each(['save', 'keep', 'cancel'] as const)('closing an unsaved canvas execut
   else expect(owner.publishNamed).not.toHaveBeenCalled();
   if (choice === 'keep') expect(owner.keepDraft).toHaveBeenCalledExactlyOnceWith(original.id);
   else expect(owner.keepDraft).not.toHaveBeenCalled();
+  if (choice === 'discard') expect(owner.discardDraft).toHaveBeenCalledExactlyOnceWith(original.id);
+  else expect(owner.discardDraft).not.toHaveBeenCalled();
   expect(owner.closeTab).not.toHaveBeenCalled();
 });
 

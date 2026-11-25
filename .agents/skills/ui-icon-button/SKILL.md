@@ -12,12 +12,15 @@ description: Icon-only buttons in Exec desktop UI - IconAction, Astryx Button is
 ```tsx
 <IconAction label="Open in editor" icon={OpenRefGlyph} onClick={open} />
 <IconAction label="Close" icon={XGlyph} onClick={close} hasTooltip={false} />
+<IconAction label="Delete clip" icon={ForgetGlyph} size="compact" tone="danger" onClick={remove} />
 ```
 
-- 28px square (`h-7 w-7`), `rounded-sm`, `text-muted-foreground`, hover `text-foreground`, `interactive-surface`.
-- `label` is both the `aria-label` and the tooltip.
+- `size`: `'default'` (`h-7 w-7` 28px, `rounded-sm`) or `'compact'` (`size-6` 24px, `rounded-compact-control`).
+- `tone`: `'default'`, `'danger'`, `'active'`, `'primary'`.
+- `label` is both the `aria-label` and the tooltip (disabled controls omit the tooltip wrapper).
 - Turn the tooltip off only for universally read icons such as close.
-- Disabled: `disabled:opacity-50 disabled:cursor-default`.
+- Optional `ariaPressed`, `ariaExpanded`, `ariaHasPopup`, `testId`, `buttonRef`.
+- Disabled: `disabled:pointer-events-none disabled:cursor-default disabled:opacity-50`.
 
 ## Other sizes
 

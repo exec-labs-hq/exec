@@ -168,7 +168,7 @@ export class PiMcpClient {
       if (bytes > MAX_MCP_MESSAGE_BYTES) throw new Error('The Exec tool catalog is too large.');
       for (const tool of result.tools) {
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(tool.name) || names.has(tool.name) ||
-            (this.server?.canvasOnly && !tool.name.startsWith('canvas_'))) {
+            (this.server?.canvasOnly && !/^(canvas|video)_/.test(tool.name))) {
           throw new Error('The Exec tool catalog is invalid.');
         }
         names.add(tool.name);

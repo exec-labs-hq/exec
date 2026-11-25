@@ -44,14 +44,20 @@ export function createSessionMedia(
   return {
     replicaOptions: {
       onImageDemand: (hash) => attachment?.demand(hash),
-      imageDemandActive: () => ports.getProject().media.size > 0,
+      imageDemandActive: () => {
+        for (const record of ports.getProject().media.values()) {
+          const kind = record.get("kind");
+          if (kind === undefined || kind === "image") return true;
+        }
+        return false;
+      },
       imagePixels: (hash) => {
         const record = snapshot(hash);
-        return record ? record.width * record.height : undefined;
+        return record?.kind === "image" ? record.width * record.height : undefined;
       },
       imageSize: (hash) => {
         const record = snapshot(hash);
-        return record ? { bytes: record.bytes, pixels: record.width * record.height } : undefined;
+        return record?.kind === "image" ? { bytes: record.bytes, pixels: record.width * record.height } : undefined;
       },
     },
     attach() {

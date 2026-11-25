@@ -4,6 +4,8 @@ import { type ProjectDoc } from '@exec-studio/sync';
 import { atomicWrite, hasConflict, hashBytes, MANIFEST_FILE, MAX_LOG_BYTES, MAX_MANIFEST_BYTES, readText, safePath } from './files';
 import { parseManifest } from './schema';
 import { serializeProject } from './serialize';
+import { hasTimeline, readTimeline } from './timeline';
+import { validate } from 'exec-video/model';
 
 export interface ProjectWrite {
   changedPaths: string[];
@@ -13,6 +15,9 @@ export interface ProjectWrite {
 
 export async function writeProject(dir: string, project: ProjectDoc,
   options?: { overwriteConflictPages?: readonly string[]; beforeWrite?: (file: string) => Promise<void> }): Promise<ProjectWrite> {
+  if (hasTimeline(project.doc) && validate(readTimeline(project.doc)).length > 0) {
+    throw new Error('Invalid project timeline');
+  }
   // The first write creates the directory before reading a previous manifest.
   await safePath(dir, MANIFEST_FILE, true);
   const previous = await readText(dir, MANIFEST_FILE, MAX_MANIFEST_BYTES, true);

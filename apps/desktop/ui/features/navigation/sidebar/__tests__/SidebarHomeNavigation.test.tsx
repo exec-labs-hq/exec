@@ -18,6 +18,7 @@ vi.mock('../../command-palette/ExecCommandPalette.js', () => ({
 }));
 vi.mock('../SidebarRepositoryPanel.js', () => ({SidebarRepositoryPanel:()=>null}));
 vi.mock('../SidebarAccountButton.js', () => ({SidebarAccountButton:()=>null}));
+vi.mock('@clerk/react', () => ({useUser:()=>({user:null})}));
 vi.mock('../useThreadSessions.js', () => ({useThreadSessions:()=>({activeParallelCount:0})}));
 vi.mock('../../../orchestration/public.js', () => ({useOptionalOrchestration:()=>null}));
 vi.mock('../useSidebarController.js', () => ({useSidebarController:()=>({

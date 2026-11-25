@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'r
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { StandaloneWindowFrame } from '../../../components/standalone-window/StandaloneWindowFrame.js';
 import { showErrorToast } from '../../../components/toast.js';
-import { updateArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
+import { updateArtifactTab, updateArtifactTitle } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import { updateDiffTab } from '../../../entities/workspace-tab/model/diff-tabs.js';
 import { updateEditTab } from '../../../entities/workspace-tab/model/file-tabs.js';
 import { updateMarkdownTab } from '../../../entities/workspace-tab/model/markdown-tabs.js';
@@ -130,6 +130,19 @@ function StandaloneTab({ stashKey }: { stashKey: string }): React.JSX.Element {
     void on('studio://retired', () => void studioPopoutReturn().catch(noop)).then(keep);
     return () => { mounted = false; stops.forEach((stop) => stop()); };
   }, [returnToWorkspace]);
+
+  const hasArtifact = tab?.kind === 'artifact';
+  useEffect(() => {
+    if (!hasArtifact) return;
+    let live = true;
+    const registration = on('artifact://renamed', (event) => {
+      if (live) setTabs(current => updateArtifactTitle(current, event));
+    });
+    return () => {
+      live = false;
+      void registration.then(stop => stop(), noop);
+    };
+  }, [hasArtifact, setTabs]);
 
   if (!tab || !stash) {
     return (

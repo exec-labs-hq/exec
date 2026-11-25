@@ -2,10 +2,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { WorkspaceTabContentAdapter, type WorkspaceTabContentAdapterProps } from '../components/WorkspaceTabContentAdapter.js';
-import type { CanvasViewProps } from '../../studio/public.js';
+import type { CanvasViewProps, EditorViewProps } from '../../studio/public.js';
 
-const calls = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
+const calls = vi.hoisted(() => ({ canvas: vi.fn(), editor: vi.fn(), terminal: vi.fn() }));
 vi.mock('../../studio/canvas-view-public.js', () => ({ CanvasView: (props: unknown) => { calls.canvas(props); return null; } }));
+vi.mock('../../studio/editor-view-public.js', () => ({ EditorView: (props: unknown) => { calls.editor(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { calls.terminal(props); return null; } }));
 vi.mock('../../conversations/transcript/public.js', () => ({ HarnessThreadView: () => null }));
 vi.mock('../documents/large-file/public.js', () => ({ LargeFileView: () => null }));
@@ -78,4 +79,47 @@ test('Canvas forwards the owner prompt port, and omits it when the owner has non
   await act(async () => root.render(<WorkspaceTabContentAdapter {...input} />));
   const bare = calls.canvas.mock.lastCall![0] as CanvasViewProps;
   expect(bare.onFocusPrompt).toBeUndefined();
+});
+
+const editorTab = (input: WorkspaceTabContentAdapterProps) => ({ ...input.tab, surface: 'editor' as const });
+
+test('a tab on the editor surface opens the video editor, never the canvas', async () => {
+  const input = props();
+  const tab = editorTab(input);
+  await act(async () => root.render(<WorkspaceTabContentAdapter {...input} tab={tab} />));
+  await vi.waitFor(() => expect(calls.editor).toHaveBeenCalled());
+  const editor = calls.editor.mock.lastCall![0] as EditorViewProps;
+  expect(calls.canvas).not.toHaveBeenCalled();
+  expect(editor.tab).toBe(tab);
+  expect(editor.bottomInset).toBe(84);
+  expect(editor.onActivate).toBe(input.onActivateCanvas);
+  expect(editor.onClose).toBe(input.onCloseCanvas);
+  expect(editor.isFocused()).toBe(false);
+  expect(input.onIsCanvasFocused).toHaveBeenCalledWith(tab.id);
+});
+
+test('the editor gets prompt, preview, and project opening without a pop-out action', async () => {
+  const input = props();
+  const onCanvasFocusPrompt = vi.fn();
+  const onOpenCanvas = vi.fn();
+  const editorPreview = { open: false, windowKey: null, onOpen: vi.fn(), onReturn: vi.fn() };
+  await act(async () => root.render(
+    <WorkspaceTabContentAdapter {...input} tab={editorTab(input)} onCanvasFocusPrompt={onCanvasFocusPrompt} editorPreview={editorPreview} onOpenCanvas={onOpenCanvas} onPopOutCanvas={vi.fn()} />,
+  ));
+  await vi.waitFor(() => expect(calls.editor).toHaveBeenCalled());
+  const editor = calls.editor.mock.lastCall![0] as EditorViewProps & Record<string, unknown>;
+  expect(editor.onFocusPrompt).toBe(onCanvasFocusPrompt);
+  expect(editor.preview).toBe(editorPreview);
+  expect(editor.onOpenCanvas).toBe(onOpenCanvas);
+  expect(editor.onOpenWindow).toBeUndefined();
+});
+
+test('the canvas does not receive the editor preview port', async () => {
+  const input = props();
+  await act(async () => root.render(
+    <WorkspaceTabContentAdapter {...input} editorPreview={{ open: false, windowKey: null, onOpen: vi.fn(), onReturn: vi.fn() }} />,
+  ));
+  await vi.waitFor(() => expect(calls.canvas).toHaveBeenCalled());
+  expect((calls.canvas.mock.lastCall![0] as Record<string, unknown>).preview).toBeUndefined();
+  expect(calls.editor).not.toHaveBeenCalled();
 });

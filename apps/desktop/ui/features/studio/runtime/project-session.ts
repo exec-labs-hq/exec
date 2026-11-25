@@ -171,6 +171,7 @@ export function createProjectSession(
         slug: tab.slug,
         client_id: clientId,
         ...(tab.draft ? { draft: true } : {}),
+        ...(tab.surface === "editor" ? { editor_project_id: tab.projectId } : {}),
         ...(replica && !unsafe
           ? { state_vector: encode(Y.encodeStateVector(project.doc)) }
           : {}),

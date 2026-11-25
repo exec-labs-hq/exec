@@ -38,36 +38,45 @@ export function SourceControlTabs({
     if (!next) return;
     event.preventDefault();
     onSelect(next.id);
-    document.getElementById(tabId(scope, next.id))?.focus();
+    event.currentTarget.ownerDocument.getElementById(tabId(scope, next.id))?.focus();
   };
   return (
-    <div className="shrink-0 border-b border-border px-2.5 pb-1.5">
+    <div className="shrink-0 px-2.5 pb-1 pt-2">
       <div
         role="tablist"
         aria-label="Source control views"
         onKeyDown={onKeyDown}
-        className="flex h-6 items-center gap-0.5 rounded-compact-control border border-border/60 bg-muted/50 p-0.5"
+        className="flex items-center gap-0.5 rounded-compact-control bg-muted/60 p-0.5"
       >
         {TABS.map((item) => {
           const active = selected === item.id;
+          const count = item.id === 'changes' && changeCount > 0 ? changeCount : null;
           return (
             <button
               key={item.id}
               id={tabId(scope, item.id)}
               type="button"
               role="tab"
-              aria-label={item.id === 'changes' && changeCount > 0 ? `${item.label} (${changeCount})` : item.label}
+              aria-label={count ? `${item.label} (${count})` : item.label}
               aria-selected={active}
               aria-controls={panelId(scope, item.id)}
               tabIndex={active ? 0 : -1}
               onClick={() => onSelect(item.id)}
-              className={`flex h-5 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-compact-control px-1 text-xs font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-1 focus-visible:ring-ring ${
+              className={`flex h-6 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 rounded-compact-control border px-1.5 text-xs font-medium outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-ring/50 ${
                 active
-                  ? 'bg-background text-foreground shadow-inset-hairline'
-                  : 'text-muted-foreground interactive-surface hover:text-foreground'
+                  ? 'border-border bg-background text-foreground shadow-inset-hairline'
+                  : 'border-transparent text-muted-foreground interactive-surface hover:text-foreground'
               }`}
             >
               <span className="truncate">{item.label}</span>
+              {count !== null && (
+                <span
+                  aria-hidden="true"
+                  className="min-w-4 shrink-0 whitespace-nowrap rounded-pill bg-muted px-1 text-center type-micro tabular-nums text-muted-foreground"
+                >
+                  {count > 99 ? '99+' : count}
+                </span>
+              )}
             </button>
           );
         })}

@@ -79,7 +79,7 @@ export function AttachmentCard({
         <span className="type-caption truncate font-medium text-foreground max-w-[240px] sm:max-w-[340px]">
           {name}
         </span>
-        <span className="type-micro truncate text-muted-foreground">{metaParts.join(' · ')}</span>
+        <span className="type-micro truncate text-muted-foreground">{metaParts.join(' - ')}</span>
       </div>
       {onClick && (
         <div className="ml-2 flex shrink-0 items-center gap-1 rounded-compact-control bg-muted/60 px-2 py-0.5 type-micro text-muted-foreground transition-colors group-hover:bg-accent group-hover:text-foreground">

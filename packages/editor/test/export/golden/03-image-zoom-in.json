@@ -1,0 +1,52 @@
+{
+  "spec": {
+    "v": 1,
+    "roots": ["/media"],
+    "jobDir": "/tmp/job",
+    "outDir": "/out",
+    "name": "export",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "videoKbps": 8000,
+      "audioKbps": 192,
+      "keyframeSec": 2
+    },
+    "durationF": 210,
+    "visual": [
+      {
+        "id": "img_1",
+        "track": 0,
+        "kind": "image",
+        "path": "/media/3333333333333333333333333333333333333333.png",
+        "startF": 0,
+        "durF": 150,
+        "inMs": 0,
+        "speed": 1,
+        "fit": "cover",
+        "stillMotion": "zoom-in"
+      },
+      {
+        "id": "img_2",
+        "track": 0,
+        "kind": "image",
+        "path": "/media/3333333333333333333333333333333333333333.png",
+        "startF": 150,
+        "durF": 60,
+        "inMs": 0,
+        "speed": 1,
+        "fit": "contain"
+      }
+    ],
+    "overlays": [],
+    "audio": []
+  },
+  "motionSpans": [],
+  "estimate": {
+    "estSeconds": 1.05,
+    "estPeakMb": 220,
+    "motionSeconds": 0,
+    "bytes": 7168000
+  }
+}

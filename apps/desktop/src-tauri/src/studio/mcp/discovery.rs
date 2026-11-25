@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::authority_call::{worktrees, Listed, Recheck};
 use crate::studio::{
     authority,
-    commands::{list, list_in},
+    commands::{list_in, list_pair},
     deadline::Deadline,
     files,
     host::errors,
@@ -47,15 +47,10 @@ pub(super) async fn scan(
         let wanted = only.map(str::to_owned);
         let rows = state
             .blocking(deadline, Duration::from_secs(12), move || {
-                let mut rows = list(&checked)?
-                    .into_iter()
-                    .map(|row| (files::Root::Saved, row))
-                    .collect::<Vec<_>>();
+                let mut rows = list_pair(&checked, files::Root::Saved)?;
                 if drafts && files::location(&checked, files::Root::Drafts).is_ok() {
-                    match list_in(&checked, files::Root::Drafts) {
-                        Ok(drafts) => {
-                            rows.extend(drafts.into_iter().map(|row| (files::Root::Drafts, row)))
-                        }
+                    match list_pair(&checked, files::Root::Drafts) {
+                        Ok(drafts) => rows.extend(drafts),
                         Err(_)
                             if wanted.as_deref().is_some_and(|id| {
                                 rows.iter().any(|(_, row)| row["projectId"] == id)
@@ -111,7 +106,7 @@ pub(super) async fn locate(
     let owned = worktrees(state, call_id, deadline, epoch).await?;
     if let Ok(project) = state.project(canvas, None) {
         let worktree = project.grant.worktree.to_string_lossy();
-        if (project.root == files::Root::Saved || owned.allow_drafts)
+        if (!project.root.is_draft() || owned.allow_drafts)
             && owned.worktrees.iter().any(|entry| {
                 entry.worktree_path == worktree && entry.thread_id == project.grant.thread_id
             })

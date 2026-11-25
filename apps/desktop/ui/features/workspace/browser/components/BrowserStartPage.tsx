@@ -11,7 +11,7 @@ interface BrowserStartPageProps {
  * address bar above is the way on. Its lines rise in once (`browser-start`).
  */
 export function BrowserStartPage({ profile }: BrowserStartPageProps): React.JSX.Element {
-  const identity = profile ? [profile.email, profile.name].filter(Boolean).join(' · ') : '';
+  const identity = profile ? [profile.email, profile.name].filter(Boolean).join(' - ') : '';
   return (
     <div className="browser-start absolute inset-0 flex select-none flex-col items-center justify-center gap-1.5 bg-background">
       <ExecLogo />

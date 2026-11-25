@@ -14,6 +14,9 @@ import {
 } from '../attachments/public.js';
 import type { PromptTerminalTabOption } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
+import { resolveEffectiveModel } from '../model/model-effort.js';
+import { UNSCOPED_ATTEMPT_TARGET, type SendAttemptTarget } from '../model/target-fence.js';
+import { currentModelEffort } from '../runtime/useModelEffort.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
 import type { DocumentPromptTarget } from '../model/document-target.js';
 import type { ComposerSwarmChoice, ComposerWorkspaceDraft } from '../model/composer-ports.js';
@@ -22,6 +25,7 @@ interface UseComposerSubmissionOptions {
   attachments: readonly PromptAttachment[];
   captureMode: boolean;
   clearDraft: () => void;
+  clearDraftIfUnchanged: () => void;
   clearPendingSwitch: () => void;
   commands: readonly HarnessCommand[];
   contextItems: readonly ComposerContextItem[];
@@ -63,6 +67,10 @@ interface UseComposerSubmissionOptions {
   terminalDestination: PromptTerminalTabOption | null;
   terminalRequiresRepository: boolean;
   text: string;
+  attemptTarget?: SendAttemptTarget;
+  isTargetCurrent?: (attempt: SendAttemptTarget) => boolean;
+  onBeginAttempt?: (attempt: SendAttemptTarget) => void;
+  onEndAttempt?: (attempt: SendAttemptTarget) => void;
 }
 
 /** Delivers one composer attempt in the capture, terminal, command, then chat order. */
@@ -70,6 +78,7 @@ export function useComposerSubmission({
   attachments: draftAttachments,
   captureMode,
   clearDraft,
+  clearDraftIfUnchanged,
   clearPendingSwitch,
   commands,
   contextItems,
@@ -104,8 +113,17 @@ export function useComposerSubmission({
   terminalDestination,
   terminalRequiresRepository,
   text,
+  attemptTarget,
+  isTargetCurrent = () => true,
+  onBeginAttempt,
+  onEndAttempt,
 }: UseComposerSubmissionOptions) {
   const scopedTarget = documentTarget;
+  const settleSuccess = (attempt: SendAttemptTarget, consumeContext?: () => void): void => {
+    if (!isTargetCurrent(attempt)) return;
+    clearDraft();
+    consumeContext?.();
+  };
   const sendComposer = async (draft: string, transferredAttachments?: readonly PromptAttachment[]): Promise<void> => {
     const omitContext = transferredAttachments !== undefined || (sendError?.omitContext === true && sendError.text === draft);
     const context = omitContext ? [] : contextItems;
@@ -116,7 +134,8 @@ export function useComposerSubmission({
     const attachments = [...contextPastedText(context), ...(transferredAttachments ?? draftAttachments)];
     const pathAttachmentText = formatPathAttachmentsForSubmit(attachments, withCtx);
     const pastedText = pastedTextAttachments(attachments);
-    const displayText = formatAttachmentDisplayForSubmit(attachments, withCtx);
+    const displayContext = withContext(context.filter((item) => item.includeInTranscript !== false), typed);
+    const displayText = formatAttachmentDisplayForSubmit(attachments, displayContext);
     if ((!pathAttachmentText && pastedText.length === 0) || submitting || isSubmitDisabled || (isUnavailable && !terminalDestination)) return;
     if (attachments.length > MAX_ATTACHMENTS) {
       setSendError({ message: `Attach up to ${MAX_ATTACHMENTS} files. Remove one and try again.`, text: draft });
@@ -127,8 +146,10 @@ export function useComposerSubmission({
       setHomeNotice('terminal-repository-required');
       return;
     }
+    const attempt: SendAttemptTarget = { ...(attemptTarget ?? UNSCOPED_ATTEMPT_TARGET) };
     setSendError(null);
     setSubmitting(true);
+    onBeginAttempt?.(attempt);
     try {
       if (scopedTarget) {
         if (scopedTarget.busy || !harnessId) return;
@@ -138,16 +159,12 @@ export function useComposerSubmission({
           effort: selectedEffort,
           ...(modelLabel ? { modelLabel } : {}),
         });
-        clearDraft();
-        consumeContext?.();
+        settleSuccess(attempt, consumeContext);
         return;
       }
       if (hasPendingSwitch) clearPendingSwitch();
       if (onCaptureBot) {
-        if (await onCaptureBot({ text: withCtx, attachments })) {
-          clearDraft();
-          consumeContext?.();
-        }
+        if (await onCaptureBot({ text: withCtx, attachments })) settleSuccess(attempt, consumeContext);
         return;
       }
       if (captureMode) {
@@ -159,22 +176,21 @@ export function useComposerSubmission({
           applySwarm ? { enabled: swarmEnabled ?? false, applyToSession: applySwarm, onSessionAccepted: acceptSwarm } : undefined,
         );
         if (accepted === false) return;
-        clearDraft();
-        consumeContext?.();
+        settleSuccess(attempt, consumeContext);
         return;
       }
       if (terminalAgent) {
         if (!onSubmitToTerminalAgent) return;
         await onSubmitToTerminalAgent(terminalAgent, formatAttachmentsForSubmit(attachments, withCtx));
-        clearDraft();
-        consumeContext?.();
+        // Launching can hide the composer before the PTY confirms. Retire only the submitted draft.
+        clearDraftIfUnchanged();
+        if (isTargetCurrent(attempt)) consumeContext?.();
         return;
       }
       if (terminalDestination) {
         if (!onSubmitToTerminalTab) return;
         await onSubmitToTerminalTab(terminalDestination, formatAttachmentsForSubmit(attachments, withCtx));
-        clearDraft();
-        consumeContext?.();
+        settleSuccess(attempt, consumeContext);
         return;
       }
       if (attachments.length === 0 && typed.startsWith('/') && !isPassThroughMode && commands.length > 0) {
@@ -183,21 +199,24 @@ export function useComposerSubmission({
         if (command?.executable) {
           const ready = await ensureSession();
           if (!ready) return;
+          attempt.admittedConversationId = ready.binding.sessionId;
           const currentCommand = ready.commands.find((candidate) => candidate.slash === slash);
           if (currentCommand?.executable) {
             await onInvokeCommand(ready.binding.sessionId, currentCommand.id, currentCommand.slash, argument.join(' ') || null);
-            clearDraft();
+            settleSuccess(attempt);
             return;
           }
         }
       }
       const ready = await ensureSession();
       if (!ready) return;
+      attempt.admittedConversationId = ready.binding.sessionId;
+      const effort = selectedEffort
+        ?? currentModelEffort(resolveEffectiveModel(ready.models, modelId ?? ready.binding.modelId));
       await applySwarm?.(ready.binding.sessionId);
-      await onSubmitText(pathAttachmentText, pastedText, displayText, ready, selectedEffort);
+      await onSubmitText(pathAttachmentText, pastedText, displayText, ready, effort);
       acceptSwarm?.(ready.binding.sessionId);
-      clearDraft();
-      consumeContext?.();
+      settleSuccess(attempt, consumeContext);
     } catch (reason) {
       const code = typeof reason === 'object' && reason !== null && 'code' in reason && typeof reason.code === 'string'
         ? reason.code
@@ -220,9 +239,12 @@ export function useComposerSubmission({
                     : code === 'not_installed'
                       ? `Install ${who}, then try again.`
                       : errorMessage(reason, SEND_FAILURE_FALLBACK);
-      setSendError({ message, text: draft, ...(omitContext ? { omitContext } : {}) });
+      if (isTargetCurrent(attempt)) {
+        setSendError({ message, text: draft, target: attempt, ...(omitContext ? { omitContext } : {}) });
+      }
     } finally {
       setSubmitting(false);
+      onEndAttempt?.(attempt);
     }
   };
   const submit = async (event: FormEvent): Promise<void> => {

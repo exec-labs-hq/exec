@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "updatedAt": "2026-11-22T19:03:41.381Z",
+  "updatedAt": "2026-11-23T11:02:40.721Z",
   "services": [
     {
       "id": "desktop-ui",
@@ -19,6 +19,25 @@
       "path": "packages/core",
       "layer": "shared-logic",
       "runtime": "node-ts"
+    },
+    {
+      "id": "studio",
+      "path": "packages/studio",
+      "layer": "canvas-host",
+      "runtime": "node-ts"
+    },
+    {
+      "id": "editor",
+      "path": "packages/editor",
+      "alias": "exec-video",
+      "layer": "shared-logic",
+      "runtime": "pure-ts"
+    },
+    {
+      "id": "exec-media",
+      "path": "apps/desktop/native/exec-media",
+      "layer": "media-helper",
+      "runtime": "swift"
     },
     {
       "id": "engine",
@@ -46,6 +65,16 @@
     },
     {
       "from": "desktop-host",
+      "to": "studio",
+      "type": "stdio-ndjson-host"
+    },
+    {
+      "from": "desktop-host",
+      "to": "exec-media",
+      "type": "short-lived-helper"
+    },
+    {
+      "from": "desktop-host",
       "to": "engine",
       "type": "named-pipe-ndjson"
     },
@@ -53,6 +82,21 @@
       "from": "desktop-ui",
       "to": "api",
       "type": "http-websocket-json"
+    },
+    {
+      "from": "desktop-ui",
+      "to": "studio",
+      "type": "lazy-ts-import"
+    },
+    {
+      "from": "desktop-ui",
+      "to": "editor",
+      "type": "lazy-ts-import"
+    },
+    {
+      "from": "studio",
+      "to": "editor",
+      "type": "ts-import"
     }
   ]
 }

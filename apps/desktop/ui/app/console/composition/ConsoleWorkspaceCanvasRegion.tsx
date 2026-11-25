@@ -1,14 +1,16 @@
-import { WorkspaceScreen } from '../../../features/workspace/public.js';
+import { WorkspaceScreen, workspaceSplitGridColumns } from '../../../features/workspace/public.js';
 import { WorkspaceSplitResizeHandle } from '../shell/WorkspaceSplitResizeHandle.js';
 import { EmptyWorkspaceWelcome } from '../shell/EmptyWorkspaceWelcome.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import { OrchestrationContextBarHost } from '../../../features/orchestration/public.js';
-import { workspaceSplitGridColumns } from '../../../features/workspace/tabs/model/selectWorkspaceLayout.js';
+import { ConsoleComposerRegion } from './ConsoleComposerRegion.js';
+import { selectEditorChat } from './model/editor-chat.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 import { delegatedWorkerOpener } from './runtime/delegatedWorkerOpener.js';
 
 export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { conversation, root, workspace } = ports;
+  const editorChat = root.taskRuntimeState.activeTaskConversationId ? null : selectEditorChat(workspace);
   const openWorker = delegatedWorkerOpener({
     activeThreadId: workspace.activeThread?.id ?? null,
     openSavedConversation: conversation.openSavedConversation,
@@ -16,6 +18,12 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
     workspaceTabsRef: workspace.workspaceTabsRef,
     setWorkspaceSplit: workspace.setWorkspaceSplit,
   });
+  const selectSplitTab = (id: string): void => {
+    const selected = workspace.workspaceTabs.tabs.find((tab) => tab.id === id);
+    if (selected?.kind === 'canvas') conversation.pinCanvas(id);
+    else if (selected && !['terminal', 'browser', 'computer', 'output', 'artifact'].includes(selected.kind)) conversation.releaseCanvasPin();
+    workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current));
+  };
   const split = workspace.hasWorkspaceSplit && workspace.workspaceSplit && workspace.splitWorkspaceTab && workspace.primaryWorkspaceTab
     ? {
       side: workspace.workspaceSplit.side,
@@ -33,6 +41,9 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
         renderTabStrip: () => ports.render.renderWorkspaceTabStrip(
           workspace.primaryWorkspaceTabs,
           workspace.primaryWorkspaceTab!.id,
+          true,
+          undefined,
+          workspace.workspaceSplit?.side === 'left' ? 'right' : 'left',
         ),
         renderContent: () => ports.render.renderWorkspaceTabContent(workspace.primaryWorkspaceTab!),
       },
@@ -42,12 +53,8 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
           workspace.splitWorkspaceTabs,
           workspace.splitWorkspaceTab!.id,
           false,
-          (id) => {
-            const selected = workspace.workspaceTabs.tabs.find((tab) => tab.id === id);
-            if (selected?.kind === 'canvas') conversation.pinCanvas(id);
-            else if (selected && !['terminal', 'browser', 'computer', 'output', 'artifact'].includes(selected.kind)) conversation.releaseCanvasPin();
-            workspace.setWorkspaceSplit((current) => (current ? { ...current, tabId: id } : current));
-          },
+          selectSplitTab,
+          workspace.workspaceSplit?.side === 'left' ? 'left' : 'right',
         ),
         renderContent: () => ports.render.renderWorkspaceTabContent(workspace.splitWorkspaceTab!),
       },
@@ -78,7 +85,27 @@ export function ConsoleWorkspaceCanvasRegion({ ports }: { ports: ConsoleComposit
       hasActiveThread={workspace.activeThread !== null}
       activeWorkspaceTabId={workspace.activeWorkspaceTab?.id ?? null}
       split={split}
-      renderTaskChat={ports.render.renderLiveTaskChat}
+      editor={editorChat ? {
+        id: editorChat.editor.id,
+        renderTabStrip: () => workspace.hasWorkspaceSplit
+          ? ports.render.renderWorkspaceTabStrip(workspace.workspaceTabs.tabs, editorChat.editor.id, true, (id) => {
+            const tab = workspace.workspaceTabs.tabs.find((item) => item.id === id);
+            const inSplit = workspace.splitWorkspaceTabs?.some((item) => item.id === id)
+              ?? (tab?.kind === 'canvas' || tab?.kind === 'artifact' || tab?.kind === 'browser');
+            if (inSplit) {
+              selectSplitTab(id);
+              return;
+            }
+            workspace.setWorkspaceSplit(null);
+            conversation.activateWorkspaceTab(id);
+          })
+          : null,
+        renderContent: () => ports.render.renderWorkspaceTabContent(editorChat.editor, { hideComposerInset: true }),
+      } : undefined}
+      composer={root.taskRuntimeState.activeTaskConversationId ? undefined : <ConsoleComposerRegion ports={ports} editorChat={editorChat} />}
+      renderTaskChat={(conversationId) => ports.render.renderLiveTaskChat(conversationId, (taskPanel, taskTranscript) => (
+        <ConsoleComposerRegion ports={ports} taskPanel={taskPanel} taskTranscript={taskTranscript} />
+      ))}
       renderActiveWorkspaceTab={() => workspace.activeWorkspaceTab
         ? ports.render.renderWorkspaceTabContent(workspace.activeWorkspaceTab)
         : null}

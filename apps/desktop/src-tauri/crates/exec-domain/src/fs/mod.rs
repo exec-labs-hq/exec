@@ -7,6 +7,7 @@ mod entries;
 mod handle;
 mod inspection;
 mod library;
+mod managed;
 mod markdown;
 mod markdown_name;
 mod markdown_restore;
@@ -29,6 +30,7 @@ pub use library::{
     library_root, list_library_files, list_library_generations, LibraryFile, LibraryFiles,
     LibraryGeneration, LibraryGenerations,
 };
+pub use managed::{is_managed_resource_path, refuse_managed_resource};
 pub use markdown::{
     create_markdown_file_in_worktree, markdown_worktree, rename_markdown_file_in_thread,
 };

@@ -4,6 +4,7 @@ import { openSeededWorkspace } from './support/open-workspace.js';
 import { AGENTS_TRIGGER } from './support/orchestration-context.js';
 import { seedManagedTree } from './support/orchestration-tree.js';
 import { toasts } from '../fixtures/toasts.js';
+import { chooseAccountItem } from './support/account-menu.js';
 
 test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage Dashboard', () => {
   test('renders OrchestrationContextBar, opens the agents panel, and stops the work with the previewed tree_version', async ({
@@ -86,13 +87,13 @@ test.describe('Orchestration Context Bar, Delegation Tree, Stop Worker & Usage D
     expect(tauriHost.getInvocations('orchestration_stop_preview')).toHaveLength(2);
   });
 
-  test('opens Usage dashboard from titlebar, switches time period, and refreshes usage report', async ({
+  test('opens Usage dashboard from the account menu, switches time period, and refreshes usage report', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
 
-    await page.getByRole('button', { name: 'Usage' }).click();
+    await chooseAccountItem(page, 'Usage');
     const settingsRegion = page.getByRole('region', { name: 'Settings' });
     await expect(settingsRegion).toBeVisible();
     await expect(settingsRegion.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible();

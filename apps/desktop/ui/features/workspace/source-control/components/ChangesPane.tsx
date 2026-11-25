@@ -138,7 +138,7 @@ export function ChangesPane({
         />
 
         {showFilterBar && (
-          <div className="mb-2 flex h-6 items-center gap-1.5 rounded-compact-control border border-border bg-background px-2 transition-colors duration-(--duration-fast) focus-within:border-primary">
+          <div className="mb-2 flex h-6 items-center gap-1.5 rounded-compact-control border border-border bg-background px-2 transition-colors duration-(--duration-fast) focus-within:border-border-strong">
             <Icon icon={SearchGlyph} size="xsm" color="secondary" />
             <input
               aria-label="Filter changed files"

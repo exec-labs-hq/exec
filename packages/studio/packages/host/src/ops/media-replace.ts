@@ -6,7 +6,7 @@ import { HostError } from "../errors";
 import { assertPageEditable } from "../admission";
 import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
 import { isOpen, placeholdersOf } from "./generation-state";
-import { pruneHostImageCache } from "./media";
+import { mediaKindOf, pruneHostImageCache } from "./media";
 
 function claimedByGeneration(session: ProjectSession, nodeId: string) {
   return [...session.project.generations.values()].some(
@@ -29,6 +29,8 @@ export async function replaceMedia(
   const origin = session.person(args.clientId, args.actor);
   const record = session.project.media.get(args.hash);
   if (!record) throw new HostError("not_found", "Canvas image is missing.");
+  if (mediaKindOf(record) !== "image")
+    throw new HostError("invalid_arguments", "Only image media can replace an image fill.");
   const bytes = await readBytes(
     session.dir,
     mediaRelativePath(args.hash, String(record.get("ext"))),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -61,8 +61,10 @@ test('freshPackagePlan isolates directories, pairs target/arch, and parses cross
   assert.equal(plan.tauriConfigValue.build.beforeBuildCommand, '');
   assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-harness'], null);
   assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-notify.app'], null);
+  assert.equal(plan.tauriConfigValue.bundle.resources['resources/exec-media.app'], null);
   assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-harness`], 'exec-harness');
   assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-notify.app`], 'exec-notify.app');
+  assert.equal(plan.tauriConfigValue.bundle.resources[`${workDir}/resources/exec-media.app`], 'exec-media.app');
   assert.deepEqual(plan.tauriConfigValue.bundle.externalBin, [
     `${workDir}/binaries/execd`, `${workDir}/binaries/exec-mcp`,
     `${workDir}/binaries/exec-memoryd`, `${workDir}/binaries/exec-memory-ingest`,
@@ -80,17 +82,11 @@ test('freshPackagePlan isolates directories, pairs target/arch, and parses cross
   assert.throws(() => freshPackagePlan(repoRoot, workDir, 'x86_64-apple-darwin', 'arm64', { mode: 'local', identity: '-' }), /requires architecture x86_64/);
   assert.deepEqual(
     parseFreshPackageArguments(['--target', 'x86_64-apple-darwin', '--node-runtime', '/opt/node-x64/bin/node']),
-    {
-      workDir: null, keepWorkDir: false, manifestOut: null, outputApp: null,
-      rollbackDir: null, targetTriple: 'x86_64-apple-darwin', nodeRuntimePath: '/opt/node-x64/bin/node',
-    },
+    { keepWorkDir: false, manifestOut: null, nodeRuntimePath: '/opt/node-x64/bin/node', outputApp: null, rollbackDir: null, targetTriple: 'x86_64-apple-darwin', workDir: null },
   );
   const releasePlan = freshPackagePlan(
     repoRoot, workDir, 'aarch64-apple-darwin', 'arm64', { mode: 'release', identity: 'Developer ID Application: Exec' },
-    {
-      PATH: '/usr/bin:/bin', APPLE_ID: 'secret@example.com', APPLE_PASSWORD: 'secret',
-      APPLE_API_KEY: 'key', APPLE_API_ISSUER: 'issuer', APPLE_API_KEY_PATH: '/secret/AuthKey.p8',
-    },
+    { PATH: '/usr/bin:/bin', APPLE_ID: 'secret@example.com', APPLE_PASSWORD: 'secret', APPLE_API_KEY: 'key', APPLE_API_ISSUER: 'issuer', APPLE_API_KEY_PATH: '/secret/AuthKey.p8' },
   );
   for (const key of ['APPLE_ID', 'APPLE_PASSWORD', 'APPLE_API_KEY', 'APPLE_API_ISSUER', 'APPLE_API_KEY_PATH']) {
     assert.equal(releasePlan.tauriBuildEnv[key], undefined, `expected ${key} stripped in release mode`);
@@ -129,18 +125,21 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
 
   const macos = path.join(app, 'Contents/MacOS');
   const harness = path.join(app, 'Contents/Resources/exec-harness');
-  const notify = path.join(app, 'Contents/Resources/exec-notify.app/Contents/MacOS');
   await mkdir(macos, { recursive: true });
   await mkdir(path.join(harness, 'core/dist'), { recursive: true });
   await mkdir(path.join(harness, 'studio'), { recursive: true });
   await mkdir(path.join(harness, 'engine/target/release'), { recursive: true });
-  await mkdir(notify, { recursive: true });
-
   await writeFile(path.join(harness, 'core/package.json'), '{"name":"exec-core"}\n');
   await writeFile(path.join(harness, 'core/dist/main.js'), 'export const v = 1;\n');
   await writeFile(path.join(harness, 'studio/host.mjs'), 'export const s = 1;\n');
-  await writeFile(path.join(app, 'Contents/Resources/exec-notify.app/Contents/Info.plist'), '<plist/>\n');
-
+  for (const helper of ['exec-notify', 'exec-media']) {
+    await mkdir(path.join(app, `Contents/Resources/${helper}.app/Contents/MacOS`), { recursive: true });
+    await writeFile(path.join(app, `Contents/Resources/${helper}.app/Contents/Info.plist`), '<plist/>\n');
+    await writeFile(path.join(app, `Contents/Resources/${helper}.app/Contents/MacOS/${helper}`), `BIN:${helper}`);
+  }
+  const mediaResources = path.join(app, 'Contents/Resources/exec-media.app/Contents/Resources');
+  await mkdir(mediaResources, { recursive: true });
+  await copyFile(path.join(repoRoot, 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png'), path.join(mediaResources, 'exec-export-watermark.png'));
   const embeddedKeys = [
     nonceKey, '/assets/console-fresh.js', '/material-icons/folder.svg', '/pdfjs/standard_fonts', '/studio/canvaskit.wasm',
   ].join('\0');
@@ -148,7 +147,6 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
   for (const bin of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
     await writeFile(path.join(macos, bin), `BIN:${bin}`);
   }
-  await writeFile(path.join(notify, 'exec-notify'), 'BIN:notify');
   await writeFile(path.join(harness, 'node'), 'BIN:node');
   await writeFile(path.join(harness, 'engine/target/release/exec-audiod'), 'BIN:audiod');
 
@@ -165,19 +163,15 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
 
   const orderedOps = [];
   await archiveBundleDsyms({
-    desktopDsymDir,
-    engineDsymDir,
-    outputDsymDir: dsymDir,
-    run: async (cmd, args) => {
+    desktopDsymDir, engineDsymDir, outputDsymDir: dsymDir,
+    run: async (_cmd, args) => {
       orderedOps.push(`archive:${path.basename(args[1])}`);
       await mkdir(args[1], { recursive: true });
       await writeFile(path.join(args[1], 'dwarf'), await readFile(path.join(args[0], 'dwarf')));
     },
   });
   await signPackagedAppBundle(app, {
-    mode: 'local',
-    identity: '-',
-    entitlementsPath: path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/node.plist'),
+    mode: 'local', identity: '-', entitlementsPath: path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/node.plist'),
     run: async (cmd, args) => { orderedOps.push(`${path.basename(cmd)}:${args.join(' ')}`); },
   });
   const lastArchive = orderedOps.findLastIndex((op) => op.startsWith('archive:'));
@@ -213,16 +207,14 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
     coreDist, studioDist, dsymDirectory: dsymDir, run: fakeRun,
   });
 
+  assert.ok(manifest.lockfiles['packages/editor/package-lock.json']);
+  assert.ok(manifest.lockfiles['packages/editor/vendor.lock.json']);
+  assert.ok(manifest.inputs.mediaApp.watermarkSha256 && manifest.inputs.mediaApp.treeSha256);
   await verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels: ['/assets/console-stale.js'] });
   assert.doesNotThrow(() => verifySlice2BundleCeilings(manifest));
-  assert.throws(
-    () => verifySlice2BundleCeilings({
-      ...manifest,
-      bundleMetrics: { ...manifest.bundleMetrics, totalLogicalBytes: SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes + 1 },
-    }),
-    /Slice 2 ceiling/,
-  );
-
+  for (const [key, limit] of [['totalLogicalBytes', SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes], ['mediaLogicalBytes', SLICE2_BUNDLE_CEILINGS.maxMediaLogicalBytes]]) {
+    assert.throws(() => verifySlice2BundleCeilings({ ...manifest, bundleMetrics: { ...manifest.bundleMetrics, [key]: limit + 1 } }), /Slice 2 ceiling/);
+  }
   // Stale workspace dist embedded instead of isolated frontendDist must fail closed.
   await writeFile(path.join(macos, 'app-native'), `MACHO\0${embeddedKeys}\0/assets/console-stale.js\0`);
   const badHashManifest = {
@@ -241,7 +233,9 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
     /stale workspace asset/,
   );
 
-  // Stale packaged Core dist must fail closed.
+  await writeFile(path.join(mediaResources, 'exec-export-watermark.png'), 'tampered');
+  await assert.rejects(verifyPackagedAppAgainstManifest(app, manifest), /Packaged exec-media watermark/);
+  await copyFile(path.join(repoRoot, 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png'), path.join(mediaResources, 'exec-export-watermark.png'));
   await writeFile(path.join(harness, 'core/dist/main.js'), 'export const v = "stale";\n');
   await assert.rejects(verifyPackagedAppAgainstManifest(app, manifest), /Packaged Core dist bytes/);
 });

@@ -1,8 +1,6 @@
-import { useEffect, useRef } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
+import { useEffect, useId, useRef } from 'react';
 
-import { useNotifications } from '../../notifications/public.js';
-import { badgeLabel } from '../../notifications/model/notification-types.js';
 import {
   AgentSettingsGlyph,
   ArchiveGlyph,
@@ -14,10 +12,13 @@ import {
   OrchestrationGlyph,
   SettingsGlyph,
   ShieldGlyph,
+  SkillsGlyph,
   ToolGlyph,
   UsageGlyph,
   VoiceModeGlyph,
 } from '../../../components/icons/index.js';
+import { RailButton } from '../../../components/layout/RailButton.js';
+import { badgeLabel, useNotifications } from '../../notifications/public.js';
 import type { SettingsTab } from '../model/routes.js';
 
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
@@ -28,7 +29,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   { id: 'browser', label: 'Browser Control', icon: BrowserGlyph },
   { id: 'generation', label: 'Generation', icon: ImageFileGlyph },
   { id: 'notifications', label: 'Notifications', icon: NotificationGlyph },
-  { id: 'skills', label: 'Skills', icon: ToolGlyph },
+  { id: 'skills', label: 'Skills', icon: SkillsGlyph },
   { id: 'memory', label: 'Memory', icon: MemoryGlyph },
   { id: 'usage', label: 'Usage', icon: UsageGlyph },
   { id: 'voice', label: 'Voice', icon: VoiceModeGlyph },
@@ -37,15 +38,20 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = 
   { id: 'permissions', label: 'Permissions', icon: ShieldGlyph },
 ];
 
-/** The vertical rail for the full-window Settings overlay. */
+/** The settings sections, shown in the sidebar in place of the workspace navigation. */
 export function SettingsNavigation({
   activeTab,
   onTabChange,
+  collapsed = false,
 }: {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
+  /** Icon-only rows for the collapsed rail. */
+  collapsed?: boolean;
 }): React.JSX.Element {
   const { summary } = useNotifications();
+  const unread = badgeLabel(summary.unread);
+  const unreadId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -79,47 +85,45 @@ export function SettingsNavigation({
   };
 
   return (
-    <div
-      className="flex w-[248px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border px-2.5 pb-2 pt-3"
-      role="tablist"
-      aria-orientation="vertical"
-      aria-label="Settings sections"
-      onKeyDown={onKeyDown}
-    >
-      {TABS.map((tab, index) => {
-        const active = tab.id === activeTab;
-        return (
-          <button
-            key={tab.id}
-            ref={(node) => { tabRefs.current[index] = node; }}
-            id={`settings-tab-${tab.id}`}
-            aria-controls="settings-tabpanel"
-            type="button"
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => onTabChange(tab.id)}
-            className={
-              'flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-left text-[13px] '
-              + 'transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '
-              + (active
-                ? 'bg-accent text-foreground'
-                : 'text-muted-foreground interactive-surface hover:text-foreground')
-            }
-          >
-            <Icon icon={tab.icon} size="sm" color="inherit" />
-            <span className="truncate">{tab.label}</span>
-            {tab.id === 'notifications' && summary.unread > 0 && (
-              <span
-                aria-label={`${summary.unread} unread`}
-                className="ml-auto flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium tabular-nums text-primary-foreground"
-              >
-                {badgeLabel(summary.unread)}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Settings sections"
+        onKeyDown={onKeyDown}
+      >
+        {TABS.map((tab, index) => {
+          const isNotifications = tab.id === 'notifications';
+          return (
+            <RailButton
+              key={tab.id}
+              buttonRef={(node) => { tabRefs.current[index] = node; }}
+              id={`settings-tab-${tab.id}`}
+              role="tab"
+              ariaControls="settings-tabpanel"
+              ariaDescribedBy={isNotifications && summary.unread > 0 ? unreadId : undefined}
+              active={tab.id === activeTab}
+              collapsed={collapsed}
+              hasAttention={isNotifications && summary.unread > 0}
+              badge={isNotifications && unread ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-pill bg-primary px-1 text-[10px] font-medium tabular-nums text-primary-foreground"
+                >
+                  {unread}
+                </span>
+              ) : null}
+              icon={<Icon icon={tab.icon} size="sm" color="inherit" />}
+              label={tab.label}
+              onClick={() => onTabChange(tab.id)}
+            />
+          );
+        })}
+      </div>
+      <span id={unreadId} role="status" aria-live="polite" className="sr-only">
+        {summary.unread > 0 ? `${summary.unread} unread` : ''}
+      </span>
+    </>
   );
 }

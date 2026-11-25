@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	nethttp "net/http"
@@ -78,6 +79,9 @@ func recoverPanics(diagnostics *observability.Recorder) func(nethttp.Handler) ne
 				recovered := recover()
 				if recovered == nil {
 					return
+				}
+				if err, ok := recovered.(error); ok && errors.Is(err, nethttp.ErrAbortHandler) {
+					panic(nethttp.ErrAbortHandler)
 				}
 				requestID := w.Header().Get("X-Request-ID")
 				if diagnostics != nil {

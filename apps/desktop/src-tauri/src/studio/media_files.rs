@@ -22,7 +22,7 @@ pub(crate) fn install(
     bytes: &[u8],
     check: impl Fn() -> Result<(), ServiceError>,
 ) -> Result<manifest::Media, ServiceError> {
-    install_as(project, bytes, "imported", check)
+    install_as(&project.directory, bytes, "imported", check)
 }
 
 /// Same ImageIO limits, immutable SHA-1 publication and directory/file owners as an import;
@@ -32,11 +32,29 @@ pub(crate) fn install_generated(
     bytes: &[u8],
     check: impl Fn() -> Result<(), ServiceError>,
 ) -> Result<manifest::Media, ServiceError> {
-    install_as(project, bytes, "generated", check)
+    install_as(&project.directory, bytes, "generated", check)
+}
+
+/// Extracted frames or thumbnails stored as ordinary immutable image blobs with `source: "derived"`.
+pub(crate) fn install_derived(
+    project: &Project,
+    bytes: &[u8],
+    check: impl Fn() -> Result<(), ServiceError>,
+) -> Result<manifest::Media, ServiceError> {
+    install_as(&project.directory, bytes, "derived", check)
+}
+
+/// `install_derived` for a project directory, for callers that do not hold a `Project`.
+pub(crate) fn install_derived_in(
+    project_directory: &Path,
+    bytes: &[u8],
+    check: impl Fn() -> Result<(), ServiceError>,
+) -> Result<manifest::Media, ServiceError> {
+    install_as(project_directory, bytes, "derived", check)
 }
 
 fn install_as(
-    project: &Project,
+    project_directory: &Path,
     bytes: &[u8],
     source: &str,
     check: impl Fn() -> Result<(), ServiceError>,
@@ -48,21 +66,21 @@ fn install_as(
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let directory = media_directory(&project.directory, &hash[..2])?;
+    let directory = media_directory(project_directory, &hash[..2])?;
     let parents = DirectoryChain::capture(&directory)?;
     let name = format!("{hash}.{}", image.ext);
     let destination = directory.join(&name);
-    let result = manifest::Media {
+    let result = manifest::Media::image(
         hash,
-        ext: image.ext.into(),
-        mime: media_registry::mime(image.ext)
+        image.ext.into(),
+        media_registry::mime(image.ext)
             .ok_or_else(errors::invalid)?
             .into(),
-        bytes: bytes.len() as u64,
-        width: image.width,
-        height: image.height,
-        source: source.into(),
-    };
+        bytes.len() as u64,
+        image.width,
+        image.height,
+        source.into(),
+    );
     match destination.symlink_metadata() {
         Ok(_) => {
             same_bytes(&directory, Path::new(&name), bytes, None)?;

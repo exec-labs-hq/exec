@@ -2,6 +2,7 @@ import { mintClerkSessionJwt } from '../fixtures/clerk-fapi.js';
 import { countMainFrameNavigations, installAuthEventProbe, readAuthEventProbe } from '../fixtures/auth-event-probes.js';
 import { expect, test } from '../fixtures/test.js';
 import { toasts } from '../fixtures/toasts.js';
+import { openSettings } from './support/account-menu.js';
 
 test.describe('Phase 0.5: Auth Races, Epoch Fencing, Role Downgrades & Multi-Window Isolation', () => {
   test('offline remote revocation failure during sign-out still clears local session and stays signed out', async ({
@@ -11,7 +12,7 @@ test.describe('Phase 0.5: Auth Races, Epoch Fencing, Role Downgrades & Multi-Win
     tauriHost.state.fapi.offlineRevocationFailure = true;
 
     await page.goto('/console.html');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettings(page);
     const providerRevocation = tauriHost.holdCommand('clerk_fapi_request');
     await page.getByRole('button', { name: 'Sign out' }).click();
     const revokeRequest = await providerRevocation.waitForCall;
@@ -51,7 +52,7 @@ test.describe('Phase 0.5: Auth Races, Epoch Fencing, Role Downgrades & Multi-Win
     const heldRequest = await inFlightPublication.waitForCall;
     expect(heldRequest.session).toMatchObject({ auth_epoch: preLogoutEpoch });
 
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettings(page);
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('Sign in to continue.')).toBeVisible();
     inFlightPublication.release();

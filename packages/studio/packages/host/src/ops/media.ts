@@ -1,16 +1,27 @@
 import * as Y from "yjs";
-import { computeImageHash, type SceneNode } from "@exec-studio/scene-graph";
-import { mediaRelativePath } from "@exec-studio/project";
-import { readBytes } from "@exec-studio/project/files";
+import {
+  computeImageHash,
+  type ImageScaleMode,
+  type SceneNode,
+} from "@exec-studio/scene-graph";
+import { mediaRelativePath, type MediaKind } from "@exec-studio/project";
+import { readBytes, statFile } from "@exec-studio/project/files";
 import { createOrigin, transact } from "@exec-studio/sync";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
-import { assertPageEditable } from "../admission";
 import {
   MAX_HOST_IMAGE_CACHE_BYTES,
   MAX_MEDIA_FILE_BYTES,
-  MAX_MEDIA_PIXELS,
+  maxMediaBytesForKind,
 } from "../media-limits";
+
+export { placeMedia } from "./media-place";
+
+export function mediaKindOf(record: Y.Map<unknown> | undefined): MediaKind {
+  const kind = record?.get("kind");
+  if (kind === "video" || kind === "audio") return kind;
+  return "image";
+}
 
 export function forEachNodeImageHash(
   node: SceneNode,
@@ -54,38 +65,59 @@ export async function registerMedia(
   session: ProjectSession,
   args: Record<string, unknown>,
 ) {
-  const hash = args.hash as string,
-    ext = args.ext as string;
-  const bytes = await readBytes(
-    session.dir,
-    mediaRelativePath(hash, ext),
-    MAX_MEDIA_FILE_BYTES,
-  );
-  if (!bytes || bytes.length !== args.bytes || computeImageHash(bytes) !== hash)
-    throw new HostError(
-      "invalid_arguments",
-      "Canvas image does not match its content.",
-    );
+  const hash = args.hash as string;
+  const ext = args.ext as string;
+  const kind: MediaKind =
+    args.kind === "video" || args.kind === "audio" ? args.kind : "image";
+  const expectedBytes = args.bytes as number;
+  const relative = mediaRelativePath(hash, ext);
+
+  let imageBytes: Uint8Array | undefined;
+  if (kind === "image") {
+    const bytes = await readBytes(session.dir, relative, MAX_MEDIA_FILE_BYTES);
+    if (!bytes || bytes.length !== expectedBytes || computeImageHash(bytes) !== hash)
+      throw new HostError(
+        "invalid_arguments",
+        "Canvas image does not match its content.",
+      );
+    imageBytes = bytes;
+  } else {
+    // Video and audio bytes never enter JS heap or editor.graph.images (R5/R18).
+    const stat = await statFile(session.dir, relative, true);
+    if (!stat || stat.size !== expectedBytes || stat.size > maxMediaBytesForKind(kind))
+      throw new HostError(
+        "invalid_arguments",
+        "Canvas media does not match its content.",
+      );
+  }
+
   session.assertLive();
   const record = Object.fromEntries(
-    Object.entries(args).filter(([key]) => key !== "projectId"),
+    Object.entries(args).filter(
+      ([key, value]) => key !== "projectId" && value !== undefined,
+    ),
   );
   const existing = session.project.media.get(hash);
   if (
     existing &&
-    (existing.get("ext") !== ext || existing.get("bytes") !== bytes.length)
+    (existing.get("ext") !== ext ||
+      existing.get("bytes") !== expectedBytes ||
+      mediaKindOf(existing) !== kind)
   )
     throw new HostError("conflict", "Canvas image metadata does not match.");
   if (!existing)
     transact(
       session.project,
-      createOrigin({ actor: "system:media", label: "Register image" }),
+      createOrigin({ actor: "system:media", label: "Register media" }),
       () => session.project.media.set(hash, new Y.Map(Object.entries(record))),
     );
-  session.editor.graph.images.set(hash, bytes);
-  pruneHostImageCache(session, hash);
+  if (imageBytes) {
+    session.editor.graph.images.set(hash, imageBytes);
+    pruneHostImageCache(session, hash);
+  }
   return {};
 }
+
 export async function loadMedia(session: ProjectSession) {
   const required = new Set<string>();
   for (const node of session.editor.graph.nodes.values())
@@ -93,7 +125,7 @@ export async function loadMedia(session: ProjectSession) {
   for (const hash of required) {
     if (session.editor.graph.images.has(hash)) continue;
     const record = session.project.media.get(hash);
-    if (!record) continue;
+    if (!record || mediaKindOf(record) !== "image") continue;
     const bytes = await readBytes(
       session.dir,
       mediaRelativePath(hash, String(record.get("ext"))),
@@ -105,12 +137,21 @@ export async function loadMedia(session: ProjectSession) {
   }
   pruneHostImageCache(session);
 }
+
 export async function missingMedia(session: ProjectSession) {
   const hashes: string[] = [];
   for (const [hash, record] of session.project.media) {
+    const ext = String(record.get("ext"));
+    if (mediaKindOf(record) !== "image") {
+      const stat = await statFile(session.dir, mediaRelativePath(hash, ext), true).catch(
+        () => undefined,
+      );
+      if (!stat || stat.size !== record.get("bytes")) hashes.push(hash);
+      continue;
+    }
     const bytes = await readBytes(
       session.dir,
-      mediaRelativePath(hash, String(record.get("ext"))),
+      mediaRelativePath(hash, ext),
       MAX_MEDIA_FILE_BYTES,
       true,
     );
@@ -118,78 +159,19 @@ export async function missingMedia(session: ProjectSession) {
   }
   return { hashes };
 }
-export function imageFill(hash: string): SceneNode["fills"] {
+
+export function imageFill(
+  hash: string,
+  imageScaleMode: ImageScaleMode = "FILL",
+): SceneNode["fills"] {
   return [
     {
       type: "IMAGE",
       imageHash: hash,
-      imageScaleMode: "FILL",
+      imageScaleMode,
       color: { r: 1, g: 1, b: 1, a: 1 },
       opacity: 1,
       visible: true,
     },
   ];
-}
-export function placeMedia(
-  session: ProjectSession,
-  args: {
-    clientId: string;
-    actor: string;
-    hashes: string[];
-    at?: { x: number; y: number };
-  },
-) {
-  const origin = session.person(args.clientId, args.actor);
-  const media = args.hashes.map((hash) => {
-    const record = session.project.media.get(hash);
-    if (!record) throw new HostError("not_found", "Canvas image is missing.");
-    const nativeWidth = Number(record.get("width"));
-    const nativeHeight = Number(record.get("height"));
-    if (
-      !Number.isFinite(nativeWidth) ||
-      !Number.isFinite(nativeHeight) ||
-      nativeWidth <= 0 ||
-      nativeHeight <= 0 ||
-      nativeWidth * nativeHeight > MAX_MEDIA_PIXELS
-    )
-      throw new HostError(
-        "invalid_arguments",
-        "Canvas image dimensions are invalid.",
-      );
-    const scale = Math.min(1, 1024 / Math.max(nativeWidth, nativeHeight));
-    return { record, width: nativeWidth * scale, height: nativeHeight * scale };
-  });
-  const viewport = session.client(args.clientId).viewport;
-  const pageId = viewport?.pageId ?? session.editor.state.currentPageId;
-  assertPageEditable(session, pageId);
-  session.reservations.check(origin.actor, { page: pageId });
-  const rowWidth =
-    media.reduce((total, item) => total + item.width, 0) +
-    (media.length - 1) * 24;
-  const rowHeight = Math.max(...media.map((item) => item.height));
-  let x =
-    args.at?.x ??
-    (viewport ? viewport.rect.x + (viewport.rect.width - rowWidth) / 2 : 0);
-  const y =
-    args.at?.y ??
-    (viewport ? viewport.rect.y + (viewport.rect.height - rowHeight) / 2 : 0);
-  const nodeIds: string[] = [];
-  session.personHistory.boundary(args.clientId, () =>
-    session.binding.transact({ ...origin, label: "Place images" }, () => {
-      for (const { record, width, height } of media) {
-        nodeIds.push(
-          session.editor.graph.createNode("RECTANGLE", pageId, {
-            name: "Image",
-            width,
-            height,
-            x,
-            y,
-            fills: imageFill(String(record.get("hash"))),
-          }).id,
-        );
-        x += width + 24;
-      }
-    }),
-  );
-  return { nodeIds };
 }

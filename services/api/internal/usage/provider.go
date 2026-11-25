@@ -40,7 +40,8 @@ func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) err
 		return errors.New("ledger entry owner is required")
 	}
 	switch entry.Operation {
-	case inference.OperationCompletion, inference.OperationDecision, inference.OperationImage:
+	case inference.OperationCompletion, inference.OperationDecision, inference.OperationImage,
+		inference.OperationMusic, inference.OperationVoice, inference.OperationSFX, inference.OperationTranscribe:
 	default:
 		return errors.New("ledger entry operation is not recordable")
 	}
@@ -88,7 +89,7 @@ func (r *Repository) Finish(ctx context.Context, id string, outcome inference.Ou
 		return errors.New("ledger entry id must be a UUID")
 	}
 	switch outcome.Status {
-	case inference.OutcomeOK, inference.OutcomeError, inference.OutcomeCanceled:
+	case inference.OutcomeOK, inference.OutcomePartial, inference.OutcomeError, inference.OutcomeCanceled:
 	default:
 		return errors.New("ledger outcome status is not recordable")
 	}

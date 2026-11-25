@@ -21,7 +21,19 @@ test('projects error into toast layer without rendering inline DOM in caller hos
   expect(document.body.querySelector('[data-exec-toast]')).not.toBeNull();
   expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't save the canvasTry saving again.");
-  expect(document.body.querySelector('button')).toBeNull();
+  const close = document.body.querySelector<HTMLButtonElement>('button[title="Dismiss notification"]');
+  expect(close).not.toBeNull();
+  expect(close?.getAttribute('aria-label')).toBe("Dismiss Couldn't save the canvas");
+  const standalone = document.body.querySelector('[data-exec-standalone-toast]');
+  expect(standalone?.className).toContain('right-3');
+  expect(standalone?.className).toContain('top-11');
+  await act(async () => close!.click());
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
+});
+
+test('persistent notice without onDismiss omits dismiss control', async () => {
+  await render({ title: 'Settings need attention', persistent: true });
+  expect(document.body.querySelector('button[title="Dismiss notification"]')).toBeNull();
 });
 
 test('dismissal remains controlled, restores focus and uses a native anchored hint', async () => {

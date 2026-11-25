@@ -103,15 +103,15 @@ pub(super) fn history() -> Value {
     json!({"revision":1,"canUndo":true,"canRedo":false,"undoLabel":"Paste","redoLabel":null})
 }
 pub(super) fn media(hash: &str) -> manifest::Media {
-    manifest::Media {
-        hash: hash.into(),
-        ext: "png".into(),
-        mime: "image/png".into(),
-        bytes: 3,
-        width: 10,
-        height: 10,
-        source: "imported".into(),
-    }
+    manifest::Media::image(
+        hash.into(),
+        "png".into(),
+        "image/png".into(),
+        3,
+        10,
+        10,
+        "imported".into(),
+    )
 }
 fn scene() -> Snapshot {
     Snapshot {

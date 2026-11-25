@@ -48,7 +48,7 @@ export function imageProvenance(
     ? { ...UNKNOWN, source: "generated" }
     : UNKNOWN;
 }
-/** `Model · 2K · 16:9`, `Imported image`, or null. `names` maps a model ref to its catalog name. */
+/** `Model - 2K - 16:9`, `Imported image`, or null. `names` maps a model ref to its catalog name. */
 export function provenanceLine(
   provenance: ImageProvenance,
   names?: ReadonlyMap<string, string>,
@@ -60,5 +60,5 @@ export function provenanceLine(
   const parts = [model, provenance.resolution, provenance.aspectRatio].filter(
     (part): part is string => !!part,
   );
-  return parts.length ? parts.join(" · ") : "Generated image";
+  return parts.length ? parts.join(" - ") : "Generated image";
 }

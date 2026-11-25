@@ -36,6 +36,7 @@ export function studioFingerprint(root) {
       `${base}/packages/${name}/src/`, `${base}/packages/${name}/package.json`,
     ]),
     `${base}/packages/host/scripts/`, `${base}/packages/core/assets/`,
+    'packages/editor/src/', 'packages/editor/package.json', 'packages/editor/package-lock.json',
   ]);
 }
 
@@ -44,6 +45,7 @@ export function desktopFingerprint(root, clerkKey) {
     'apps/desktop/ui/', 'apps/desktop/config/vite/', 'apps/desktop/public/',
     'apps/desktop/index.html', 'apps/desktop/console.html', 'apps/desktop/auth.html',
     'apps/desktop/vite.config.ts', 'apps/desktop/package.json', 'apps/desktop/package-lock.json',
-    'packages/core/src/', 'assets/harnesses/',
+    'packages/core/src/', 'packages/editor/vendor/', 'packages/editor/vendor.lock.json',
+    'packages/editor/licenses/', 'packages/editor/UPSTREAM.md', 'assets/harnesses/',
   ], `${clerkKey}\0${studioFingerprint(root)}`);
 }

@@ -62,3 +62,6 @@ export type { ComposerContextItem } from './composer/context/public.js';
 export { useForkContinuation } from './runtime/useForkContinuation.js';
 export { TurnArtifactsProvider } from './transcript/runtime/turn-artifacts-context.js';
 export type { TurnArtifact, TurnArtifactsPort } from './transcript/model/turn-artifacts.js';
+export { TurnResourcesProvider } from './transcript/runtime/turn-resources-context.js';
+export type { TurnEditor, TurnResourcesPort } from './transcript/model/turn-resources.js';
+export { resolveHarnessId } from './composer/model/selection.js';

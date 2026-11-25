@@ -157,7 +157,7 @@ export function ArtifactView({
         </div>
       )}
       {isEmpty && <ArtifactEmptyState onOpenPicker={openPicker} onCompose={onCompose} />}
-      {lesson && snapshot && !selectedFile && <RetiredLesson title={snapshot.title} />}
+      {lesson && !selectedFile && <RetiredLesson title={tab.title} />}
       {(hasContent || lesson) && snapshot && selectedFile && (
         <ArtifactFileViewer folder={snapshot.folder} path={selectedFile} readFile={session.readFile} onClose={() => setSelectedFile(null)} />
       )}

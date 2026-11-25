@@ -23,10 +23,10 @@ test.describe('MCP connections: Tools for Exec', () => {
       expected_revision: 0, name: 'github', harness_id: 'codex', enabled: true, type: 'http',
       url: 'https://example.com/mcp', headers: { Authorization: 'Bearer renderer-test-secret' },
     });
-    await expect(settings.getByText('Enabled · Codex · Managed agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Enabled - Codex - Managed agent', { exact: true })).toBeVisible();
     await expect(settings).not.toContainText('renderer-test-secret');
 
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await openRecoverySettings(page, 'MCP connections');
     await settings.getByRole('button', { name: 'Edit', exact: true }).click();
     await settings.getByText('Credentials and more options', { exact: true }).click();
@@ -41,9 +41,9 @@ test.describe('MCP connections: Tools for Exec', () => {
     });
 
     await settings.getByRole('button', { name: 'Turn off', exact: true }).click();
-    await expect(settings.getByText('Off · Codex · Managed agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Off - Codex - Managed agent', { exact: true })).toBeVisible();
     await settings.getByRole('button', { name: 'Turn on', exact: true }).click();
-    await expect(settings.getByText('Enabled · Codex · Managed agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Enabled - Codex - Managed agent', { exact: true })).toBeVisible();
     for (const [index, enabled] of [[2, false], [3, true]] as const) {
       expect(tauriHost.getInvocations('user_mcp_server_upsert')[index]?.args).toEqual({
         expected_revision: index, id: 'user-mcp-server-1', name: 'github-work', harness_id: 'codex',
@@ -79,13 +79,13 @@ test.describe('MCP connections: Tools for Exec', () => {
     await settings.getByRole('textbox', { name: 'Environment variables', exact: true }).fill('{"API_KEY":"terminal-test-secret","REGION":"test"}');
     await expect(settings.getByText('Available in new terminals', { exact: true })).toBeVisible();
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('Enabled · Copilot · Terminal agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Enabled - Copilot - Terminal agent', { exact: true })).toBeVisible();
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[0]?.args).toEqual({
       expected_revision: 0, name: 'terminal-tools', harness_id: 'terminal:curated:copilot', enabled: true,
       type: 'stdio', command: 'npx', args: ['-y', 'server-package', 'a;literal', 'with spaces'],
       env: { API_KEY: 'terminal-test-secret', REGION: 'test' },
     });
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
     await openRecoverySettings(page, 'MCP connections');
     await settings.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(settings.getByRole('combobox', { name: 'Use with', exact: true })).toHaveValue('terminal:curated:copilot');
@@ -200,8 +200,10 @@ test.describe('MCP connections: Tools for Exec', () => {
     await expect(settings.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('copilot-tools');
     await expect(settings.getByRole('textbox', { name: 'Command', exact: true })).toHaveValue('test-mcp-server');
     expect(await tauriHost.invoke('console', 'user_mcp_server_list')).toEqual({ revision: 0, servers: [] });
+    await toasts(page).getByRole('button', { name: /Dismiss/ }).click();
+    await expect(toasts(page).getByRole('alert')).toHaveCount(0);
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('Enabled · Copilot · Managed agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Enabled - Copilot - Managed agent', { exact: true })).toBeVisible();
     // The first failure's toast leaves once the retry succeeds; wait so the next one is the only match.
     await expect(toasts(page).getByRole('alert')).toHaveCount(0);
     expect(tauriHost.getInvocations('user_mcp_server_upsert')[1]?.args).toEqual({
@@ -224,7 +226,7 @@ test.describe('MCP connections: Tools for Exec', () => {
     });
     await settings.getByRole('textbox', { name: 'Server address', exact: true }).fill('https://terminal.example/mcp');
     await settings.getByRole('button', { name: 'Save server', exact: true }).click();
-    await expect(settings.getByText('Enabled · Copilot · Terminal agent', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Enabled - Copilot - Terminal agent', { exact: true })).toBeVisible();
     const after = await tauriHost.invoke('console', 'user_mcp_server_list') as UserMcpServersSnapshot;
     expect(after.revision).toBe(2);
     expect(after.servers[0]).toMatchObject({ harnessId: 'terminal:curated:copilot', type: 'http', url: 'https://terminal.example/mcp' });

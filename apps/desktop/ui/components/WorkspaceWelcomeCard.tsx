@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ExecLogo } from './ExecLogo.js';
+import { AnimatedExecWordmark } from './brand/AnimatedExecWordmark.js';
 
 interface WorkspaceWelcomeCardProps {
   title: string;
@@ -13,7 +13,7 @@ export function WorkspaceWelcomeCard({ title, description, context, children }: 
   return (
     <section className="interactive-card mx-auto flex min-h-[304px] w-full max-w-[300px] flex-col items-center justify-center rounded-card border border-transparent bg-card px-6 py-6 text-center">
       <div aria-hidden="true" className="mb-5 flex justify-center">
-        <ExecLogo />
+        <AnimatedExecWordmark />
       </div>
       <h2 className="max-w-56 text-balance text-lg font-medium leading-tight tracking-tight text-foreground">{title}</h2>
       <p className="mt-2.5 max-w-56 type-caption leading-relaxed text-muted-foreground">{description}</p>

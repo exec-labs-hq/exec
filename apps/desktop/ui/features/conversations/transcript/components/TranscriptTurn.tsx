@@ -1,5 +1,5 @@
 import type { OpenOutputBlock } from '../model/output-open.js';
-import { memo, useEffect, useState, type JSX } from 'react';
+import { memo, useEffect, useMemo, useState, type JSX } from 'react';
 
 import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
 import type { PendingHarnessDecision, SettledHarnessDecision } from '../model/harness-decisions.js';
@@ -20,7 +20,9 @@ import { toolIoSections, toolChipText } from '../model/tool-presentation.js';
 import { TaskDelimiter } from './TaskDelimiter.js';
 import { TaskCompletionSummary } from './TaskCompletionSummary.js';
 import { TurnArtifactCards } from './TurnArtifactCards.js';
+import { TurnResourceCards } from './TurnResourceCards.js';
 import { turnArtifactIds } from '../model/turn-artifacts.js';
+import { plannedResultId, turnEditorResources } from '../model/turn-resources.js';
 import { TranscriptItem } from './TranscriptItem.js';
 import { ToolCallRow } from './ToolCallRow.js';
 import { ToolDisclosureScope } from './ToolDisclosureScope.js';
@@ -114,14 +116,18 @@ export const TranscriptTurn = memo(function TranscriptTurn({
   );
 
   let lastAssistantItemId: string | null = null;
+  let planId: string | null = null;
   for (let i = turn.rows.length - 1; i >= 0; i--) {
     const row = turn.rows[i];
     if (row && row.kind === 'item' && row.item.kind === 'assistant_message') {
       lastAssistantItemId = row.item.id;
+      if (isTurnSettled) planId = plannedResultId(row.item.textContent);
       break;
     }
   }
   const artifactIds = isTurnSettled ? turnArtifactIds(turn) : [];
+  const editorResources = useMemo(() => isTurnSettled ? turnEditorResources(turn) : null, [isTurnSettled, turn]);
+  const hasResources = editorResources && (planId || editorResources.editors.length || editorResources.motionIds.length);
 
   const renderItem = (item: HarnessLedgerItem): JSX.Element => {
     const turnDurationSeconds = turn.userItem?.createdAt
@@ -136,9 +142,10 @@ export const TranscriptTurn = memo(function TranscriptTurn({
         turnDurationSeconds={turnDurationSeconds}
         isLastAssistantItem={item.id === lastAssistantItemId}
         turnSettled={isTurnSettled}
-        beforeFooter={isTurnSettled && artifactIds.length > 0
-          ? <TurnArtifactCards since={turn.userItem?.createdAt ?? null} artifactIds={artifactIds} />
-          : undefined}
+        beforeFooter={isTurnSettled && item.id === lastAssistantItemId && <>
+          {artifactIds.length > 0 && <TurnArtifactCards since={turn.userItem?.createdAt ?? null} artifactIds={artifactIds} />}
+          {editorResources && hasResources ? <TurnResourceCards planId={planId} {...editorResources} /> : null}
+        </>}
         bottomInset={bottomInset}
         onOpenAttachment={onOpenAttachment}
         onRespond={onRespond}

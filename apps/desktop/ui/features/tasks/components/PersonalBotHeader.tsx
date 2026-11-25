@@ -2,7 +2,8 @@ import type { ResourceCreateActions } from '../../../components/menu/ResourceCre
 import { useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { BotAvatar } from '../../../components/BotAvatar.js';
-import { EditGlyph, MicGlyph } from '../../../components/icons/index.js';
+import { EditGlyph, MicGlyph, PanelToggleGlyph } from '../../../components/icons/index.js';
+import { TopChromeRow } from '../../../components/layout/TopChromeRow.js';
 import type { PersonalIdentity, PersonalIdentityPort } from '../../../entities/harness/model/personal-appearance.js';
 import { usePersonalIdentityEditor } from '../runtime/usePersonalIdentityEditor.js';
 import { PersonalIdentityEditor } from './PersonalIdentityEditor.js';
@@ -22,12 +23,14 @@ export interface PersonalBotBinding {
 }
 
 /** Bot identity and the actions that belong to its chat, above the overview and Files. */
-export function PersonalBotHeader({ binding, createActions }: {
+export function PersonalBotHeader({ binding, createActions, sidebarToggle }: {
   binding: PersonalBotBinding | null;
   createActions?: ResourceCreateActions;
+  /** The bot sidebar toggle, pinned to the header's trailing edge. */
+  sidebarToggle?: { open: boolean; toggle: () => void };
 }): React.JSX.Element {
   return (
-    <header aria-label="Bot header" className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
+    <TopChromeRow as="header" ariaLabel="Bot header" leading leadingClassName="bot-header-leading" className="items-center gap-2 px-3">
       {binding && <>
         <BotAvatar preset={binding.identity.appearance.preset} size="sm" />
         <h1 className="min-w-0 flex-1 truncate type-caption font-medium text-foreground">{binding.identity.title}</h1>
@@ -35,8 +38,14 @@ export function PersonalBotHeader({ binding, createActions }: {
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {binding && !binding.readOnly && <IdentityActions binding={binding} />}
         {createActions && !binding?.readOnly && <TaskResourceCreateMenu actions={createActions} />}
+        {sidebarToggle && (
+          <button type="button" aria-label="Toggle bot sidebar" aria-pressed={sidebarToggle.open} onClick={sidebarToggle.toggle}
+            className={`flex h-7 w-7 items-center justify-center rounded-sm outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${sidebarToggle.open ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}>
+            <Icon icon={PanelToggleGlyph} size="sm" color="inherit" />
+          </button>
+        )}
       </div>
-    </header>
+    </TopChromeRow>
   );
 }
 

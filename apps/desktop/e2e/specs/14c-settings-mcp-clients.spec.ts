@@ -113,7 +113,7 @@ test('clears dependent permissions before approving the explicitly selected tool
   await settings.getByRole('button', { name: 'Approve connection', exact: true }).click();
   const card = settings.locator('section').filter({ has: page.getByRole('heading', { name: 'Approved changes', exact: true }) });
   await expect(card.getByText('Changes allowed', { exact: true })).toBeVisible();
-  await expect(card.getByText('Sending data and paid actions allowed · Personal notes included', { exact: true })).toBeVisible();
+  await expect(card.getByText('Sending data and paid actions allowed - Personal notes included', { exact: true })).toBeVisible();
   expect(tauriHost.getInvocations('mcp_client_create')[1]?.args).toEqual({
     label: 'Approved changes', project_id: thread.repositoryId, thread_id: thread.id, toolsets: ['memory'],
     allow_write: true, allow_external: true, allow_personal_memory: true, expires_in_days: 1,

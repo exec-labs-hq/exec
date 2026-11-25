@@ -55,6 +55,23 @@ fn a_personal_draft_is_created_published_and_discarded_in_the_native_owned_draft
 }
 
 #[test]
+fn a_personal_video_uses_editor_storage_with_the_same_managed_scope_grant() {
+    let (root, grant) = personal();
+    let (folder, slug) = create_folder(&grant, Root::EditorDrafts, "Landing").unwrap();
+    manifest(&folder);
+    assert!(folder.starts_with(root.join("work_drafts/thread/editor")));
+    assert!(!grant.worktree.join("canvases").exists());
+    assert_eq!(
+        publish_draft_at(&grant, &slug, ID).unwrap(),
+        (Root::EditorSaved, "landing".into())
+    );
+    assert!(grant.worktree.join("editor/landing/canvas.json").is_file());
+    assert!(!grant.worktree.join("canvases").exists());
+    assert!(!folder.exists());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_folder_that_is_not_a_managed_scope_still_has_no_drafts_root() {
     let (root, mut grant) = personal();
     let stray = root.join("elsewhere/thread");

@@ -3,9 +3,15 @@
 
 use serde_json::{Map, Value};
 
-pub const CANVAS_TOOLS: [&str; 24] = [
+/// `canvas_open` and `video_open` open or create the same kind of project under the same authority.
+pub fn is_open_tool(name: &str) -> bool {
+    matches!(name, "canvas_open" | "video_open")
+}
+
+pub const CANVAS_TOOLS: [&str; 41] = [
     "canvas_list",
     "canvas_open",
+    "video_open",
     "canvas_read",
     "canvas_describe",
     "canvas_selection",
@@ -24,10 +30,26 @@ pub const CANVAS_TOOLS: [&str; 24] = [
     "canvas_models",
     "canvas_generate_image",
     "canvas_generation_status",
+    "video_models",
+    "video_generation_status",
     "canvas_tools",
     "canvas_tool_schema",
     "canvas_call",
     "canvas_apply",
+    "video_media_probe",
+    "video_media_frame",
+    "video_timeline_verify",
+    "video_timeline_read",
+    "video_timeline_edit",
+    "video_generate_audio",
+    "video_media_transcribe",
+    "video_motion_write",
+    "video_motion_blocks",
+    "video_motion_check",
+    "video_timeline_look",
+    "video_render_start",
+    "video_render_status",
+    "video_render_cancel",
 ];
 
 #[derive(Default)]
@@ -77,10 +99,13 @@ mod tests {
     use super::CANVAS_TOOLS;
 
     #[test]
-    fn names_are_unique_and_canvas_prefixed() {
+    fn names_are_unique_and_prefixed() {
         let mut seen = std::collections::BTreeSet::new();
         for name in CANVAS_TOOLS {
-            assert!(name.starts_with("canvas_"), "{name}");
+            assert!(
+                name.starts_with("canvas_") || name.starts_with("video_"),
+                "{name}"
+            );
             assert!(seen.insert(name), "duplicate {name}");
         }
     }
@@ -95,5 +120,47 @@ mod tests {
         ] {
             assert!(CANVAS_TOOLS.contains(&door), "{door}");
         }
+    }
+
+    #[test]
+    fn timeline_tools_are_listed_and_door_tool_stays_out_and_read_only_policy_enforced() {
+        use crate::external::ExternalPolicy;
+        use crate::tool::{Effect, ToolClass, ToolDescriptor};
+
+        assert_eq!(CANVAS_TOOLS.len(), 41);
+        assert!(CANVAS_TOOLS.contains(&"video_timeline_read"));
+        assert!(CANVAS_TOOLS.contains(&"video_timeline_edit"));
+        assert!(CANVAS_TOOLS.contains(&"video_motion_write"));
+        assert!(CANVAS_TOOLS.contains(&"video_motion_blocks"));
+        assert!(CANVAS_TOOLS.contains(&"video_motion_check"));
+        assert!(CANVAS_TOOLS.contains(&"video_timeline_look"));
+        assert!(CANVAS_TOOLS.contains(&"video_render_start"));
+        assert!(CANVAS_TOOLS.contains(&"video_render_status"));
+        assert!(CANVAS_TOOLS.contains(&"video_render_cancel"));
+        assert!(!CANVAS_TOOLS.contains(&"timeline_verify"));
+        assert!(!CANVAS_TOOLS.contains(&"motion_params"));
+
+        let ro_policy = ExternalPolicy {
+            toolsets: vec!["canvas".into()],
+            allow_write: false,
+            allow_external: false,
+            personal_memory: false,
+        };
+        let desc = |name: &str, effect: Effect| ToolDescriptor {
+            name: name.into(),
+            title: None,
+            description: "Test".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            effect,
+            scope: None,
+            timeout_ms: Some(15_000),
+            max_in_flight: Some(8),
+            class: ToolClass::Call,
+        };
+        assert!(ro_policy.allows_tool(&desc("video_timeline_read", Effect::Read)));
+        assert!(ro_policy.allows_tool(&desc("video_motion_blocks", Effect::Read)));
+        assert!(ro_policy.allows_tool(&desc("video_motion_check", Effect::Read)));
+        assert!(!ro_policy.allows_tool(&desc("video_timeline_edit", Effect::Write)));
+        assert!(!ro_policy.allows_tool(&desc("video_motion_write", Effect::Write)));
     }
 }

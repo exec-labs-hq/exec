@@ -34,4 +34,6 @@ export interface RightPanelProps {
   onContinueAgentSession: (session: AgentSessionSummary, destinationAgentId: string, repositoryId?: string | null) => Promise<AgentSessionReason | null>;
   onManageAgents: () => void;
   onOpenTerminal: (cwd: string) => void;
+  /** Control pinned to the header's top-right corner, such as the panel's own toggle. */
+  headerAction?: React.ReactNode;
 }

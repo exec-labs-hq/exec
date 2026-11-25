@@ -14,7 +14,7 @@ const RS = String.raw`(?:\.rs|Cargo\.toml|Cargo\.lock|rustfmt\.toml|clippy\.toml
 // Same override as `without_packaging_inputs` in scripts/agents/agent-verify: lints never need
 // the staged release sidecars, and sharing one Tauri configuration reuses one Cargo build.
 const TAURI_LINT_ENV = {
-  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}',
+  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}',
 };
 
 const DESKTOP_FEATURES = ['--features', 'exec-daemon/remote-test-harness'];
@@ -49,11 +49,16 @@ export const CHECKS = [
   npm('core-protocol', 'packages/core', 'protocol:check', 'core', { match: String.raw`^packages/core/src/.*(?:schema\.json|protocol|contract)` }),
   npm('core-exec-protocol', 'packages/core', 'exec-protocol:check', 'core', { match: String.raw`^packages/core/src/.*(?:schema\.json|protocol|contract)` }),
   npm('desktop-lint', 'apps/desktop', 'lint', 'desktop-ui', { match: `^apps/desktop/(?!src-tauri/|e2e/).*${TS}` }),
-  npm('desktop-typecheck', 'apps/desktop', 'typecheck', 'desktop-ui', { match: `^(?:apps/desktop/(?!src-tauri/)|packages/studio/|packages/core/src/(?:harness-host|exec-protocol|exec-ui)/).*${TS}` }),
+  npm('desktop-typecheck', 'apps/desktop', 'typecheck', 'desktop-ui', { match: `^(?:apps/desktop/(?!src-tauri/)|packages/(?:studio|editor)/|packages/core/src/(?:harness-host|exec-protocol|exec-ui)/).*${TS}` }),
   npm('desktop-e2e-lint', 'apps/desktop', 'lint:e2e', 'desktop-e2e', { match: `^apps/desktop/(?:e2e/|playwright\\.config\\.ts$|vitest\\.e2e-contracts\\.config\\.ts$|eslint\\.config\\.mjs$).*${TS}` }),
-  npm('desktop-e2e-typecheck', 'apps/desktop', 'typecheck:e2e', 'desktop-e2e', { match: `^(?:apps/desktop/(?:e2e/|playwright\\.config\\.ts$|vitest\\.e2e-contracts\\.config\\.ts$|tsconfig)|packages/studio/|packages/core/src/(?:harness-host|exec-protocol|exec-ui)/).*${TS}` }),
+  npm('desktop-e2e-typecheck', 'apps/desktop', 'typecheck:e2e', 'desktop-e2e', { match: `^(?:apps/desktop/(?:e2e/|playwright\\.config\\.ts$|vitest\\.e2e-contracts\\.config\\.ts$|tsconfig)|packages/(?:studio|editor)/|packages/core/src/(?:harness-host|exec-protocol|exec-ui)/).*${TS}` }),
   npm('studio-lint', 'packages/studio', 'lint', 'studio'),
-  npm('studio-typecheck', 'packages/studio', 'typecheck', 'studio'),
+  npm('studio-typecheck', 'packages/studio', 'typecheck', 'studio', { match: `^packages/(?:studio|editor)/.*${TS}` }),
+  npm('video-lint', 'packages/editor', 'lint', 'desktop-ui'),
+  npm('video-typecheck', 'packages/editor', 'typecheck', 'desktop-ui'),
+  npm('video-vendor', 'packages/editor', 'vendor:check', 'desktop-ui', {
+    match: String.raw`^packages/editor/(?:vendor/|vendor\.lock\.json$|scripts/vendor\.mjs$|package(?:-lock)?\.json$)`,
+  }),
 
   {
     id: 'go-fmt', match: String.raw`^services/api/.*\.go$`, cwd: 'services/api',

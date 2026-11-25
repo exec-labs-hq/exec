@@ -29,3 +29,4 @@ export { useWakeVoiceStart } from './runtime/useWakeVoiceStart.js';
 export { readEffectiveAgent } from './runtime/voice-effective-agent.js';
 export { readLastPersonalBot, rememberLastPersonalBot, resolveDefaultPersonalBotId } from './model/last-personal-bot.js';
 export { ensureCatalog } from './runtime/voice-catalogs.js';
+export type { PrepareVoiceChat, VoiceChatTarget } from './model/voice-chat-target.js';

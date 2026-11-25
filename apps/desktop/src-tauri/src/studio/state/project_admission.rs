@@ -1,9 +1,19 @@
 use super::*;
 
+#[cfg(test)]
 pub(super) fn admit(
     projects: &mut HashMap<String, Arc<Project>>,
     project: Arc<Project>,
 ) -> Result<Arc<Project>, ServiceError> {
+    admit_checked(projects, project, |_| true).map(|(admitted, _)| admitted)
+}
+
+pub(super) fn admit_checked(
+    projects: &mut HashMap<String, Arc<Project>>,
+    project: Arc<Project>,
+    job_idle: impl Fn(&str) -> bool,
+) -> Result<(Arc<Project>, Option<String>), ServiceError> {
+    let mut evicted = None;
     if let Some(existing) = projects.get(&project.id) {
         if existing.directory != project.directory
             || existing.grant.account_epoch != project.grant.account_epoch
@@ -15,7 +25,7 @@ pub(super) fn admit(
                 false,
             ));
         }
-        let changed = (existing.root == super::super::files::Root::Drafts
+        let changed = (existing.root.is_draft()
             && existing.grant.thread_id != project.grant.thread_id)
             || existing.grant.read_only != project.grant.read_only
             || existing.grant.worktree != project.grant.worktree
@@ -24,28 +34,30 @@ pub(super) fn admit(
             || existing.blob_dir != project.blob_dir
             || existing.root != project.root;
         if !changed {
-            return Ok(existing.clone());
+            return Ok((existing.clone(), None));
         }
-        if !existing.idle() {
+        if !existing.idle() || !job_idle(&project.id) {
             return Err(errors::busy());
         }
         projects.remove(&project.id);
+        evicted = Some(project.id.clone());
     }
     if projects.len() >= 12 {
         let idle = projects
             .iter()
-            .filter(|(_, candidate)| candidate.idle())
+            .filter(|(id, candidate)| candidate.idle() && job_idle(id))
             .filter_map(|(id, candidate)| candidate.touched.lock().ok().map(|at| (id.clone(), *at)))
             .min_by_key(|(_, at)| *at)
             .map(|(id, _)| id);
         if let Some(id) = idle {
             projects.remove(&id);
+            evicted = Some(id);
         } else {
             return Err(errors::busy());
         }
     }
     projects.insert(project.id.clone(), project.clone());
-    Ok(project)
+    Ok((project, evicted))
 }
 
 /// Removes one project from the registry if nobody holds it. Absent is already released.

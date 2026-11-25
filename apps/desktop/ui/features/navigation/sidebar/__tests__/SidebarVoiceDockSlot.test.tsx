@@ -17,6 +17,7 @@ vi.mock('../SidebarRepositoryPanel.js', () => ({
 vi.mock('../SidebarTasksPanel.js', () => ({
   SidebarTasksPanel: () => <div data-testid="tasks-panel" />,
 }));
+vi.mock('@clerk/react', () => ({ useUser: () => ({ user: null }) }));
 vi.mock('../SidebarAccountButton.js', () => ({
   SidebarAccountButton: () => <button type="button" data-testid="account-control">Account</button>,
 }));
@@ -55,6 +56,7 @@ function makeProps(collapsed: boolean): SidebarProps {
     activeTaskConversationId: null,
     activePage: 'home',
     collapsed,
+    onExpand: collapsed ? vi.fn() : undefined,
     width: 240,
     onResizeWidth: vi.fn(),
     onNavigate: vi.fn(),
@@ -90,18 +92,19 @@ test('expanded SidebarHost renders #sidebar-voice-dock in the footer above the a
   expect(dock).not.toBeNull();
   expect(account).not.toBeNull();
   expect(dock?.getAttribute('data-sidebar-voice-dock')).toBe('expanded');
-  expect(dock?.parentElement).toBe(account?.parentElement?.parentElement);
+  expect(dock?.parentElement).toBe(account?.parentElement);
   expect(Boolean(dock!.compareDocumentPosition(account!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 });
 
-test('collapsed SidebarHost renders #sidebar-voice-dock above the Settings button', async () => {
+test('collapsed SidebarHost pins #sidebar-voice-dock to the rail bottom above the account entry', async () => {
   await act(async () => root.render(<SidebarHost {...makeProps(true)} />));
 
   const dock = host.querySelector<HTMLElement>('#sidebar-voice-dock');
-  const settings = host.querySelector<HTMLButtonElement>('button[aria-label="Settings"]');
   expect(dock).not.toBeNull();
-  expect(settings).not.toBeNull();
   expect(dock?.getAttribute('data-sidebar-voice-dock')).toBe('collapsed');
-  expect(dock?.parentElement).toBe(settings?.parentElement);
-  expect(Boolean(dock!.compareDocumentPosition(settings!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(dock?.parentElement?.className).toContain('mt-auto');
+  expect(host.querySelector('button[aria-label="Settings"]')).toBeNull();
+  const account = host.querySelector<HTMLElement>('button[aria-label="Account and settings"]');
+  expect(account).not.toBeNull();
+  expect(Boolean(dock!.compareDocumentPosition(account!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 });

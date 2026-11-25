@@ -79,6 +79,21 @@ impl Store {
         Err(PLANNING_UNAVAILABLE.to_string())
     }
 
+    /// The conversation remains a plan chat even if its files have been moved or deleted.
+    pub(crate) fn has_plan_session(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+    ) -> Result<bool, String> {
+        self.lock_connection()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM plan_sessions WHERE user_id=?1 AND conversation_id=?2)",
+                params![user_id, conversation_id],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
+
     /// The plan folder a conversation wrote, for session resume. No row means an
     /// ordinary chat, which gets no planning environment.
     pub fn plan_session_artifacts(

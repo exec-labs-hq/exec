@@ -5,17 +5,22 @@ export const DEFAULT_KEEP_AWAKE_MODE: KeepAwakeMode = 'auto';
 
 export const KEEP_AWAKE_STORAGE_KEY = 'exec.keepAwake.mode';
 
-export const KEEP_AWAKE_TITLE = 'Keep computer awake';
-export const KEEP_AWAKE_LID_NOTE = 'Prevents idle sleep with the lid open; closing the lid still puts this Mac to sleep.';
-
 export const KEEP_AWAKE_OPTIONS: readonly { mode: KeepAwakeMode; label: string; hint: string }[] = [
   { mode: 'on', label: 'On', hint: 'Keep this computer awake continuously' },
   { mode: 'auto', label: 'Agent', hint: 'Stay awake while an agent is working' },
   { mode: 'off', label: 'Off', hint: 'Allow normal system sleep behavior' },
 ];
 
-export function keepAwakeLabel(mode: KeepAwakeMode): string {
-  return KEEP_AWAKE_OPTIONS.find((option) => option.mode === mode)?.label ?? 'Off';
+export function keepAwakeLabel(mode: KeepAwakeMode, active?: boolean): string {
+  if (mode === 'on') return active === false ? 'Off' : 'On';
+  if (mode === 'auto') return active === true ? 'Agent (active)' : 'Agent';
+  return 'Off';
+}
+
+/** The next mode in On, Agent, Off order, wrapping around. */
+export function nextKeepAwakeMode(mode: KeepAwakeMode): KeepAwakeMode {
+  const index = KEEP_AWAKE_OPTIONS.findIndex((option) => option.mode === mode);
+  return KEEP_AWAKE_OPTIONS[(index + 1) % KEEP_AWAKE_OPTIONS.length]?.mode ?? DEFAULT_KEEP_AWAKE_MODE;
 }
 
 export function parseKeepAwakeMode(raw: string | null): KeepAwakeMode {

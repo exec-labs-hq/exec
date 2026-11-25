@@ -10,7 +10,7 @@ import {
   FolderGlyph,
 } from '../../../components/icons/index.js';
 import { isMarkdownFile, normalizeLibraryPath } from '../model/filter-items.js';
-import { resolveLibraryStateTokenTone, type LibraryItem } from '../model/types.js';
+import { libraryItemName, resolveLibraryStateTokenTone, type LibraryItem } from '../model/types.js';
 
 export function formatLibraryTime(timestamp: number): string | null {
   if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
@@ -45,6 +45,8 @@ export function LibraryItemRow({
   const pathText =
     normalizeLibraryPath(item.relativePath) ||
     (item.state === 'draft' ? 'Unsaved workspace draft' : 'Workspace item');
+  const resourceLabel = item.kind === 'canvas' ? (item.surface === 'editor' ? 'Editor' : 'Canvas')
+    : item.kind === 'artifact' ? 'Artifact' : null;
   const updated = formatLibraryTime(item.updatedAt);
   const stateLabel = item.state === 'draft' ? 'Draft' : 'Saved';
   const stateTone = resolveLibraryStateTokenTone(item.state);
@@ -52,7 +54,7 @@ export function LibraryItemRow({
   return (
     <button
       type="button"
-      aria-label={`Open ${item.kind}: ${item.title}, ${item.state}`}
+      aria-label={`Open ${item.kind}: ${libraryItemName(item)}, ${item.state}`}
       disabled={opening}
       onClick={onOpen}
       className="group flex w-full items-center justify-between gap-3 border-b border-border px-3 py-2 text-left outline-none transition-colors duration-(--duration-fast) last:border-b-0 interactive-surface focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60"
@@ -63,10 +65,12 @@ export function LibraryItemRow({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate type-caption font-medium text-foreground">
-            {item.title}
+            {libraryItemName(item)}
           </span>
           <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">
-            {item.kind === 'generation' && item.state === 'draft' ? `Open source canvas · ${pathText}` : pathText}
+            {resourceLabel ?? (item.kind === 'generation' && item.state === 'draft'
+              ? `Open source ${pathText.startsWith('editor/') || pathText.startsWith('.exec/editor/') ? 'video' : 'canvas'} - ${pathText}`
+              : pathText)}
           </span>
         </span>
       </span>

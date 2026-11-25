@@ -251,7 +251,7 @@ test('a stash confirmation opens on its own line and names its stash', async () 
   await act(async () => root.render(<SourceControlPanel {...props} />));
   await act(async () => button('History').click());
   await act(async () => {
-    [...host.querySelectorAll('summary')].find((node) => node.textContent?.includes('Saved work'))?.click();
+    [...host.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]')].find((node) => node.textContent?.includes('Saved work'))?.click();
   });
   await click('Drop stash@{0}');
   expect(api.run).not.toHaveBeenCalled();

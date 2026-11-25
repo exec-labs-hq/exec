@@ -1,23 +1,25 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../../components/ErrorNotice.js';
-import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph } from '../../../../components/icons/index.js';
+import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph, SearchGlyph } from '../../../../components/icons/index.js';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
+import { useFloatingPosition } from '../../../conversations/composer/components/useFloatingPosition.js';
 import { catalogSections } from '../model/image-catalog.js';
 import type { ImageModelState } from '../runtime/useImageModelChoice.js';
 import { ImageModelRow } from './ImageModelRow.js';
 
 const SAVE_FAILED = "Couldn't save the default. Try again.";
-const label = 'px-2 pb-0.5 pt-1.5 text-hint font-medium text-muted-foreground';
+const label = 'px-2 pb-0.5 pt-1.5 text-[11.5px] font-medium text-muted-foreground tabular-nums';
 
 /** Search, Recommended, All models and the per-canvas default; model names come only from the catalog. */
-export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
+export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault, embedded = false }: {
   state: ImageModelState;
   onPick: (ref: string) => void;
   onClose: () => void;
   /** Resolves true when the project default was saved. */
   onSetDefault: (model: StudioImageModel) => Promise<boolean>;
+  embedded?: boolean;
 }): React.JSX.Element {
   const { catalog, choice, saved } = state;
   const [query, setQuery] = useState('');
@@ -25,6 +27,14 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
   const [active, setActive] = useState(0);
   const [saveFailed, setSaveFailed] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
+  const allModelsId = useId();
+  const { placement, alignRight, maxHeight } = useFloatingPosition({
+    enabled: !embedded,
+    targetRef: dialog,
+    preferredPlacement: 'top',
+    maxAllowedHeight: 352,
+    menuWidth: 256,
+  });
   const sections = catalog.catalog ? catalogSections(catalog.catalog, query) : null;
   useEffect(() => { if (!catalog.catalog) dialog.current?.focus(); }, [catalog.catalog]);
   const searching = query.trim() !== '';
@@ -44,9 +54,17 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
   );
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (rows.length === 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      setActive((value) => Math.max(0, Math.min(rows.length - 1, value + (event.key === 'ArrowDown' ? 1 : -1))));
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? rows.length - 1
+            : Math.max(0, Math.min(rows.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)));
+      setActive(next);
+      dialog.current?.querySelector<HTMLElement>(`#image-model-option-${next}`)?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'Enter' && rows[active]) {
       event.preventDefault();
       onPick(rows[active]!.ref);
@@ -57,33 +75,51 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
     setSaveFailed(!(await onSetDefault(current)));
   };
   const isDefault = current !== null && saved.model === current.ref;
+  const positionClass = placement === 'bottom' ? 'top-[calc(100%+6px)]' : 'bottom-[calc(100%+6px)]';
+  const alignClass = alignRight ? 'right-0' : 'left-0';
   return (
     <div
       ref={dialog}
-      role="dialog"
+      role={embedded ? undefined : 'dialog'}
       tabIndex={-1}
-      aria-label="Generate model"
+      aria-label={embedded ? undefined : 'Generate model'}
       onKeyDown={onKeyDown}
-      className="absolute bottom-[calc(100%+6px)] left-0 z-40 flex max-h-[22rem] w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-card shadow-floating outline-none"
+      style={!embedded && maxHeight ? { maxHeight: `${maxHeight}px` } : undefined}
+      className={
+        embedded
+          ? 'flex max-h-64 w-full flex-col overflow-hidden outline-none'
+          : `absolute ${positionClass} ${alignClass} z-40 flex max-h-[22rem] w-64 flex-col overflow-hidden rounded-card border border-border-strong bg-floating-panel shadow-floating outline-none`
+      }
     >
-      {sections && <input
-        autoFocus
-        value={query}
-        onChange={(event) => { setQuery(event.target.value); setActive(0); }}
-        placeholder="Search models"
-        aria-label="Search models"
-        role="combobox"
-        aria-expanded="true"
-        aria-activedescendant={rows[active] ? `image-model-option-${active}` : undefined}
-        className="h-8 shrink-0 border-b border-border bg-transparent px-3 type-caption text-foreground outline-none placeholder:text-muted-foreground"
-      />}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+      {sections && (
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2.5 text-muted-foreground transition-colors duration-(--duration-fast) focus-within:border-border-strong">
+          <Icon icon={SearchGlyph} size="xsm" color="inherit" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); setActive(0); }}
+            placeholder="Search models"
+            aria-label="Search models"
+            role="combobox"
+            aria-expanded="true"
+            aria-activedescendant={rows[active] ? `image-model-option-${active}` : undefined}
+            className="h-full min-w-0 flex-1 bg-transparent type-caption text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        </div>
+      )}
+      <div className="quiet-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
         {!sections && catalog.status === 'error' ? (
           <>
             <ErrorNotice title="Couldn't load models" action={{ label: 'Try again', onClick: catalog.retry }} />
             <div className="flex items-center justify-between gap-2 px-2 py-2">
               <span className="type-caption text-muted-foreground">Models unavailable</span>
-              <button type="button" onClick={catalog.retry} className="h-6 rounded-sm px-1.5 type-caption text-foreground interactive-surface">Try again</button>
+              <button
+                type="button"
+                onClick={catalog.retry}
+                className="h-6 rounded-compact-control px-2 type-caption font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Try again
+              </button>
             </div>
           </>
         ) : !sections ? (
@@ -98,18 +134,21 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
               <button
                 type="button"
                 aria-expanded={expanded}
+                aria-controls={allModelsId}
                 onClick={() => setExpanded((value) => !value)}
-                className={label + ' flex w-full items-center justify-between interactive-surface hover:text-foreground'}
+                className={label + ' flex min-h-6 w-full items-center justify-between rounded-compact-control transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'}
               >
                 <span>All models ({sections.all.length})</span>
                 <Icon icon={expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="secondary" />
               </button>
             )}
-            {showAll && (
-              <div role="listbox" aria-label="All models">
-                {sections.all.map((model, index) => row(model, sections.recommended.length + index))}
-              </div>
-            )}
+            <div id={allModelsId}>
+              {showAll && (
+                <div role="listbox" aria-label="All models">
+                  {sections.all.map((model, index) => row(model, sections.recommended.length + index))}
+                </div>
+              )}
+            </div>
             {rows.length === 0 && searching && <p className="px-2 py-2 type-caption text-muted-foreground">No matching models</p>}
           </>
         )}
@@ -122,7 +161,7 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault }: {
             aria-checked={isDefault}
             disabled={isDefault}
             onClick={() => void makeDefault()}
-            className="flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface disabled:text-muted-foreground disabled:hover:bg-transparent"
+            className="flex h-7 w-full items-center gap-2 rounded-sm px-2 text-left type-caption text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground disabled:hover:bg-transparent"
           >
             <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-sm border border-border-strong text-[10px] leading-none">{isDefault && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}</span>
             Use as default for this canvas

@@ -243,7 +243,11 @@ Internal Go capability contracts:
 - Token pricing that depends on aspect and quality stays adapter-owned: an optional internal `ImageModel.EstimatePrice(params)` returns a decimal output estimate and the explicit provider size; `ImageRequest.Size` is internal and never accepted from clients. Sunburst uses the [official OpenAI GPT Image 2.5 calculator](https://developers.openai.com/api/docs/guides/image-generation/) with explicit supported aspect ratios, dimensions, and quality (`high` default). Its normalized capabilities omit `auto` aspect/quality because these cannot be estimated. Sizes are `1:1=1024x1024`, `3:2=1536x1024`, `2:3=1024x1536`, `4:3=1024x768`, `3:4=768x1024`, `16:9=1536x864`, `9:16=864x1536`, `21:9=1792x768`; image-unit and documented input reference projections are added separately. The output estimate excludes variable text/reference token costs, and actual cost remains provider-reported. No dollars are hardcoded.
 - Requests default `n` to 1, enforce prompt length 1 to 4,000 characters, 1 to 4 images, and at most 4 raster references of 8 MiB decoded each. Outputs are at most 4 raster images of 50 MiB decoded each. Request body limit is 48 MiB, sufficient for four 8 MiB references after base64 expansion; response writes have a 30-second deadline. Provider SDK responses are bounded before decode.
 
-### 5.2 `GET /v1/media/models?kind=image`
+### 5.2 `GET /v1/media/models?kind=<kind>`
+
+`kind` accepts `image` (default when omitted), `music`, `voice`, `sfx`, and `transcribe`. Video generation is deferred; `kind=video` or any unknown kind returns `400 invalid_request`.
+
+For `kind=image`:
 
 ```json
 {
@@ -269,6 +273,99 @@ Internal Go capability contracts:
 }
 ```
 
-Featured order (v1, `featured.go`): Nano Banana Pro (`google/gemini-3-pro-image`), Nano Banana 2 (`google/gemini-3.1-flash-image`), Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`), FLUX.3 Image (`black-forest-labs/flux-3-image`), GPT Image 2.5 Sunburst (`openai/gpt-image-2.5-sunburst`), Qwen Image 3 Pro (`qwen/qwen-image-3-pro`).
+Featured image order (v1, `featured.go`): Nano Banana Pro (`google/gemini-3-pro-image`), Nano Banana 2 (`google/gemini-3.1-flash-image`), Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`), FLUX.3 Image (`black-forest-labs/flux-3-image`), GPT Image 2.5 Sunburst (`openai/gpt-image-2.5-sunburst`), Qwen Image 3 Pro (`qwen/qwen-image-3-pro`).
 A featured model missing from OpenRouter is skipped; the default falls back to the first available featured model.
 Every model must pass `inference.Policy.Allows`; the deployment config adds `openrouter:google/*image*` style patterns.
+
+For `kind=music`, `voice`, `sfx`, and `transcribe`:
+
+```json
+{
+  "updated_at": "2026-11-20T00:00:00Z",
+  "default": "openrouter:google/lyria-3-pro-preview",
+  "kind": "music",
+  "models": [
+    {
+      "ref": "openrouter:google/lyria-3-pro-preview",
+      "name": "Lyria 3 Pro",
+      "maker": "Google",
+      "featured": true,
+      "rank": 1,
+      "blurb": "Full-length studio music generation",
+      "kind": "music",
+      "params": {
+        "length_s": { "type": "range", "min": 5, "max": 180, "default": "60" },
+        "instrumental": { "type": "boolean", "default": "true" }
+      },
+      "price": { "unit": "song", "rate_usd": "0.08", "rate_unit": "song", "estimate": "exact" }
+    }
+  ]
+}
+```
+
+- Catalog sources (OpenRouter adapter, cached 10 minutes with single-flight refresh and 30-second failure backoff):
+  - `music`: `GET /api/v1/models?output_modalities=audio` filtered to `google/lyria-*`; params `length_s` (range 5 to 180s, default 60s; `google/lyria-3-clip-preview` fixed 30 to 30s) and `instrumental` (boolean, default `true`). Featured default: `openrouter:google/lyria-3-pro-preview`.
+  - `sfx`: music models marked `experimental: true` using the SFX prompt template.
+  - `voice`: `GET /api/v1/models?output_modalities=speech`; params `voice` (enum from upstream `supported_voices` with curated fallback for Gemini TTS, Fish Audio, HeyGen, and ElevenLabs), `speed` (range 0.5 to 2.0, default 1), and `instructions` (text). Featured default: `openrouter:google/gemini-3.8-flash-tts`.
+  - `transcribe`: `GET /api/v1/models?output_modalities=transcription` filtered to the curated set `openai/whisper-large-v3` and `elevenlabs/scribe-v2`. Featured default: `openrouter:openai/whisper-large-v3`.
+- Unknown price policy: prices are never hardcoded. If the upstream catalog omits a valid rate (neither structured pricing nor an explicit provider-stated flat song/clip rate), `price.estimate` is `unavailable` and admission refuses with `model_unavailable`.
+
+### 5.3 `POST /v1/media/audio`
+
+Request headers: `Authorization: Bearer <clerk>`, required `Idempotency-Key` (16 to 128 characters of `A-Z a-z 0-9 _ - . :`). Content-Type: `application/json`, request body limit 8 MiB.
+
+```json
+{
+  "kind": "music",
+  "model": "openrouter:google/lyria-3-pro-preview",
+  "prompt": "warm acoustic guitar loop",
+  "params": { "length_s": 60, "instrumental": true }
+}
+```
+
+For `kind: "voice"`:
+
+```json
+{
+  "kind": "voice",
+  "model": "openrouter:google/gemini-3.8-flash-tts",
+  "text": "Welcome to Exec Studio.",
+  "params": { "voice": "Kore", "speed": 1.0, "instructions": "warm" },
+  "input_references": [{ "media_type": "audio/wav", "b64": "<...>" }]
+}
+```
+
+- Validation and limits: `kind` must be `music`, `voice`, or `sfx` (one output per call). Music and SFX require `prompt` (1 to 2,000 characters), reject `text` and `input_references`, and validate `length_s` against the model's catalog range (5 to 180s; Clip fixed at 30s). Voice requires `text` (1 to 5,000 characters), rejects `prompt`, validates `voice` enum, `speed` (0.5 to 2.0), `instructions` (at most 1,000 characters), and at most 3 audio references (each <= 5 MiB decoded).
+- Deadlines and streaming bounds: upstream call deadline is 210 seconds (desktop deadline is 240 seconds). Response write-deadline support is acquired before spending (fail-closed if unsupported); each write uses a 30-second deadline and flushes via `http.ResponseController`. Audio bytes stream with `io.CopyBuffer` and a 32 KiB buffer; audio bodies are never read into memory with `io.ReadAll`.
+- Response 200: streamed raw audio bytes (`Transfer-Encoding: chunked`) with headers `Content-Type: audio/mpeg|audio/wav|audio/ogg|audio/flac`, `X-Exec-Generation-Id`, `X-Exec-Model`, `Cache-Control: no-store`, `X-Accel-Buffering: no`. No cost header is emitted.
+- Provider calls (never retried inside the adapter):
+  - `music` and `sfx`: `POST /api/v1/chat/completions` with `stream: true`, `modalities: ["text", "audio"]`, and prompts formatted by `BuildAudioPrompt`. Base64 chunks in `choices[0].delta.audio.data` (or `message.audio.data`) are decoded incrementally with O(1) memory (`LyriaSSEReader`). Spike S3 note: `google/lyria-3-pro-preview` currently returns ~60s MP3 regardless of shorter requested lengths; the app trims and fades locally without a second paid call.
+  - `voice`: `POST /api/v1/audio/speech` with `response_format: "mp3"` and raw audio byte passthrough.
+- Failure, disconnect, and settlement semantics:
+  - Failure before the first audio byte returns the standard JSON error envelope (`invalid_request`, `model_not_allowed`, `budget_exceeded`, `concurrency_limited`, `provider_unavailable`, `provider_rejected`, `timeout`).
+  - Failure after bytes started aborts the HTTP connection (via `http.ErrAbortHandler`, re-panicked by `recoverPanics`) and settles the ledger row in a `defer` with status `partial` and `cost_state: unknown` (unless a valid cost was reported).
+  - Client disconnect cancels the upstream request context immediately and settles the ledger in a `defer`.
+- Idempotency: audio streams are not stored for replay. Replaying a finished key returns `409 already_settled` with `generation_id` and message `"This audio was already created. Try again to make a new one."`. In-flight keys return `409 idempotency_in_progress`; mismatched payloads return `422 idempotency_key_reuse`; mid-stream aborts retain `409 idempotency_outcome_unknown`; pre-purchase refusals release the key.
+
+### 5.4 `POST /v1/media/transcribe`
+
+Request headers: `Authorization: Bearer <clerk>`, required `Idempotency-Key`. Content-Type: `multipart/form-data` with fields `audio` (file, at most 25 MiB, at most 10 minutes for WAV), `model`, and optional `language` (ISO-639-1 code). Total multipart body is capped at 26 MiB; exceeding 25 MiB on `audio` returns `413`.
+
+Response 200:
+
+```json
+{
+  "language": "en",
+  "duration_s": 12.4,
+  "words": [
+    { "start_ms": 120, "end_ms": 480, "text": "hello" }
+  ]
+}
+```
+
+- Upstream call: `POST /api/v1/audio/transcriptions` with `input_audio` base64 JSON, `response_format: "verbose_json"`, and `timestamp_granularities: ["word"]`, sent once with a 210-second deadline (never retried inside the adapter; response JSON bounded to 16 MiB).
+- Idempotency: completed JSON responses are recorded for 24 hours and replayed with `Idempotency-Replayed: true` without re-calling the provider.
+- Metering and internal contracts:
+  - Ledger capabilities extend to `music`, `voice`, `sfx`, and `transcribe`, and status extends to `partial` (`migrations/000032_media_audio.sql`). Shared admission (`internal/usage/admission.go`) includes all gateway media capabilities.
+  - Usage meter units include `seconds` (`audio_seconds`) and `characters` (`input_characters`), accepted directly by `inference_usage.unit`.
+  - Internal Go contracts in `internal/inference`: `MediaKind` (`image`, `music`, `voice`, `sfx`, `transcribe`), `MediaModel`, `AudioGenerator`, `AudioStream`, `Transcriber`, `MediaCatalog`, `Provider.{Audio, Transcribe, MediaCatalog}`, `Gateway.{MediaModels, StartAudioOnce, TranscribeOnce}`.

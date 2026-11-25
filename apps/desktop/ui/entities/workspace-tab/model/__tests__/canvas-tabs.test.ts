@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect, test } from 'vitest';
-import { newCanvasTab, openCanvasTab, updateCanvasTab } from '../canvas-tabs.js';
+import { isEditorSurface, newCanvasTab, openCanvasTab, updateCanvasTab } from '../canvas-tabs.js';
 import { serializeWorkspaceTabs } from '../serialization-v1.js';
 import { deserializeWorkspaceTabs } from '../deserialization-v1.js';
 import { pruneWorkspaceTabs } from '../limits.js';
@@ -107,4 +107,23 @@ test('only an exact draft flag survives persistence; anything else restores as a
     const odd = deserializeWorkspaceTabs(JSON.stringify({ version: 1, activeId: draft.id, tabs: [{ ...draft, draft: value }] }))!.tabs[0] as CanvasWorkspaceTab;
     expect('draft' in odd).toBe(false);
   }
+});
+
+test('a video editor tab keeps its surface through persistence and a rename, and a canvas never gains one', () => {
+  const video = newCanvasTab({ projectId: 'project-1', slug: 'promo', threadId: 'thread-1', title: 'Promo', surface: 'editor' });
+  assert.equal(video.surface, 'editor');
+  assert.equal(isEditorSurface(video), true);
+  const renamed = updateCanvasTab({ tabs: [video], activeId: video.id }, video.id, { title: 'Launch', slug: 'launch' });
+  const restored = deserializeWorkspaceTabs(serializeWorkspaceTabs(renamed))!.tabs[0] as CanvasWorkspaceTab;
+  assert.deepEqual(restored, { ...video, title: 'Launch', slug: 'launch' });
+  assert.equal(isEditorSurface(restored), true);
+
+  const plain = newCanvasTab({ projectId: 'project-2', slug: 'site', threadId: 'thread-1', title: 'Site' });
+  assert.equal(isEditorSurface(plain), false);
+  assert.equal('surface' in (deserializeWorkspaceTabs(serializeWorkspaceTabs({ tabs: [plain], activeId: plain.id }))!.tabs[0] as object), false);
+});
+
+test('an unknown surface value is dropped on restore rather than guessed', () => {
+  const raw = JSON.stringify({ version: 1, activeId: 'c', tabs: [{ id: 'c', kind: 'canvas', title: 'X', projectId: 'p', slug: 's', threadId: 't', pageId: null, surface: 'hologram' }] });
+  assert.equal('surface' in (deserializeWorkspaceTabs(raw)!.tabs[0] as object), false);
 });

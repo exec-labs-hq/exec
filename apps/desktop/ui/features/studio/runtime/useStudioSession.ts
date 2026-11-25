@@ -11,10 +11,12 @@ import type { StudioProjectView } from "../model/project-view.js";
 import { inertProjectView } from "./inert-view.js";
 import type { StudioSession } from "./project-session.js";
 import { CLOSING_COPY } from "./workspace-draft.js";
+import { projectNoun } from "../model/project-noun.js";
 import { useStudioWorkspace, type StudioWorkspaceOwner } from "./workspace-context.js";
 
 interface Admission {
   owner: StudioWorkspaceOwner;
+  lifetimeKey: string;
   projectId: string;
   threadId: string;
   session: StudioSession | null;
@@ -38,6 +40,7 @@ export function useStudioSession(tab: CanvasWorkspaceTab): {
     owner.subscribe,
     () => owner.getSnapshot().lifetimeKey,
   );
+  const cleanup = useSyncExternalStore(owner.subscribe, () => owner.cleanupStatus(tab.projectId, tab.threadId));
   // A save retargets the tab and asks every pane on this project to admit it again.
   const reopened = useSyncExternalStore(owner.subscribe, () => owner.reopenCount(tab.projectId));
   const latest = useRef(tab);
@@ -46,13 +49,17 @@ export function useStudioSession(tab: CanvasWorkspaceTab): {
   const [admission, setAdmission] = useState<Admission | null>(null);
 
   useEffect(() => {
+    if (cleanup) {
+      setAdmission(null);
+      return;
+    }
     let stale = false;
     const requested = latest.current;
-    const identity = { owner, projectId: requested.projectId, threadId: requested.threadId };
+    const identity = { owner, lifetimeKey, projectId: requested.projectId, threadId: requested.threadId };
     // ensureReady waits for the provider lifecycle (a child effect runs first); a failed registration is a pane refusal, no entry, no native call.
     void owner.ensureReady()
       .then(async () => {
-        if (stale) return;
+        if (stale || owner.cleanupStatus(requested.projectId, requested.threadId)) return;
         const result = owner.admit(requested);
         if (typeof result === "string") {
           setAdmission({ ...identity, session: null, refusal: result });
@@ -67,11 +74,12 @@ export function useStudioSession(tab: CanvasWorkspaceTab): {
     return () => {
       stale = true;
     };
-  }, [owner, lifetimeKey, tab.projectId, tab.threadId, tab.slug, tab.draft, reopened, attempt]);
+  }, [owner, lifetimeKey, cleanup, tab.projectId, tab.threadId, tab.slug, tab.draft, reopened, attempt]);
 
   const matched =
     admission &&
     admission.owner === owner &&
+    admission.lifetimeKey === lifetimeKey &&
     admission.projectId === tab.projectId &&
     admission.threadId === tab.threadId
       ? admission
@@ -81,16 +89,20 @@ export function useStudioSession(tab: CanvasWorkspaceTab): {
   const session = owner.lookup(tab);
   const lost = !session && matched?.session
     ? (owner.refusal(tab.projectId)
-      ?? (owner.isClosing(tab.projectId) ? CLOSING_COPY : "This canvas is not available. Try opening it again."))
+      ?? (owner.isClosing(tab.projectId) ? CLOSING_COPY : `This ${projectNoun(tab)} is not available. Try opening it again.`))
     : null;
-  const refusal = session ? null : (matched?.refusal ?? lost);
+  const cleanupRefusal = cleanup === "closing" ? CLOSING_COPY
+    : cleanup === "failed" ? "The previous tab didn't finish closing." : null;
+  const refusal = session ? null : (cleanupRefusal ?? matched?.refusal ?? lost);
   const retryAdmission = useCallback(async () => {
+    if (owner.cleanupStatus(tab.projectId, tab.threadId) === "failed") {
+      await owner.retryRecovery(tab.projectId);
+      return;
+    }
     setAttempt((value) => value + 1);
-  }, []);
-  const inert = useMemo(
-    () => inertProjectView(refusal ? "failed" : "loading", retryAdmission),
-    [refusal, retryAdmission],
-  );
+  }, [owner, tab.projectId, tab.threadId]);
+  const state = refusal && cleanup !== "closing" ? "failed" : "loading";
+  const inert = useMemo(() => inertProjectView(state, retryAdmission), [state, retryAdmission]);
   const view = useSyncExternalStore(
     session ? session.subscribe : noSubscription,
     session ? session.getSnapshot : () => inert,

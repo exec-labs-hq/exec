@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
-import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph, FileGlyph } from '../../../components/icons/index.js';
+import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph, FileGlyph, VideoEditorGlyph } from '../../../components/icons/index.js';
 import { PANEL_COPY, RESOURCE_KIND_LABEL } from '../model/resource-panel-copy.js';
 import type { PanelInventoryItem } from '../model/resource-panel-ports.js';
 import type { ResourceInventory } from '../runtime/useResourceInventory.js';
@@ -18,15 +18,14 @@ export function ResourceInventoryList({ inventory, onOpen }: {
 }): React.JSX.Element | null {
   const failed = FAILED.includes(inventory.status);
   const loading = inventory.status === 'loading' || inventory.status === 'idle';
-  // Nothing to say yet: the overview shows its own empty state instead of an empty heading.
   if (inventory.items.length === 0 && !failed && !loading) return null;
   return (
     <OverviewSection title="Files" count={inventory.items.length > 0 ? inventory.items.length : undefined}>
       {inventory.items.length === 0 && loading && <p role="status" className="px-4 py-1.5 type-caption text-muted-foreground">Loading files...</p>}
       {inventory.items.map((item) => (
-        <button key={`${item.kind}:${item.resourceId}`} type="button" onClick={() => onOpen(item)} title={`${RESOURCE_KIND_LABEL[item.kind]}: ${item.title}`}
+        <button key={`${item.kind}:${item.resourceId}`} type="button" onClick={() => onOpen(item)} title={`${item.surface === 'editor' ? 'Video' : RESOURCE_KIND_LABEL[item.kind]}: ${item.title}`}
           className={OVERVIEW_ROW}>
-          <Icon icon={ICON[item.kind]} size="xsm" color="inherit" />
+          <Icon icon={item.surface === 'editor' ? VideoEditorGlyph : ICON[item.kind]} size="xsm" color="inherit" />
           <span className="min-w-0 flex-1 truncate">{item.title}</span>
           {item.state === 'draft' && <span className="shrink-0 text-muted-foreground">Draft</span>}
         </button>

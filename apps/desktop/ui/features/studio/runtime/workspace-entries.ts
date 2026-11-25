@@ -1,5 +1,7 @@
 import type { StudioSession } from "./project-session.js";
 
+export type WorkspaceCleanupStatus = "closing" | "failed" | undefined;
+
 export interface Entry {
   session: StudioSession;
   /** closed: native client closed and session retired; kept until tab close, lifetime change or retirement. */
@@ -51,6 +53,11 @@ export function createEntryCleanup({ entries, isRetired, notify }: Ports) {
   };
   return {
     close,
+    status(projectId: string, threadId: string): WorkspaceCleanupStatus {
+      const entry = entries.get(projectId);
+      if (entry?.state === "cleanup" && !entry.retain && entry.threadId === threadId)
+        return entry.failed ? "failed" : "closing";
+    },
     /** Same-account lifetime change: drop closed entries, pause active ones, close each once. */
     pauseCurrent() {
       for (const [id, entry] of [...entries])

@@ -1,9 +1,8 @@
 //! Public `canvas_*` call -> host operation plan. Native strips only the verified
 //! identity fields (`canvas`, `run_id`, `page`) and never interprets scene data;
 //! the host's strict ToolDefs validate and execute (contracts 3.8, 10.1).
-//! Host names and fields were read from the root host stage
-//! (/tmp/exec-canvas-s9-root-host-20261010/packages/studio/packages/{tools/src/adapters,
-//! core/src/tools,host/src/protocol.ts}):
+//! Host names and fields come from the studio host
+//! (`packages/studio/packages/{tools/src/adapters,core/src/tools,host/src/protocol.ts}`):
 //!  - `get_jsx` input {id,path?}: `path` is never forwarded (public schema has no `path`; the
 //!    host also refuses it). Output {id,name,jsx,truncated?,totalLength?} at 12,000 chars is
 //!    returned UNCHANGED.
@@ -28,13 +27,28 @@ pub(super) enum Kind {
     Native,
     /// The three generation tools: `generation_call`, over the one shared runner.
     Generation,
+    /// Native media/video tools: `video_call` (`video_media_probe`, `video_media_frame`).
+    Video,
     Host,
 }
 
 pub(super) fn kind(tool: &str) -> Option<Kind> {
     Some(match tool {
-        "canvas_list" | "canvas_open" => Kind::Native,
-        "canvas_models" | "canvas_generate_image" | "canvas_generation_status" => Kind::Generation,
+        "canvas_list" | "canvas_open" | "video_open" => Kind::Native,
+        "canvas_models"
+        | "video_models"
+        | "video_generation_status"
+        | "canvas_generate_image"
+        | "video_generate_audio"
+        | "canvas_generation_status" => Kind::Generation,
+        "video_media_probe"
+        | "video_media_frame"
+        | "video_media_transcribe"
+        | "video_motion_check"
+        | "video_timeline_look"
+        | "video_render_start"
+        | "video_render_status"
+        | "video_render_cancel" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,
     })
@@ -232,6 +246,11 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
         "canvas_tools" => tool_call("tool_catalog", false),
         "canvas_tool_schema" => tool_call("tool_schema", false),
         "canvas_call" | "canvas_apply" => named(arguments, page, tool == "canvas_apply")?,
+        "video_timeline_verify" => tool_call("timeline_verify", false),
+        "video_timeline_read" => route_timeline::timeline_read(arguments)?,
+        "video_timeline_edit" => route_timeline::timeline_edit(arguments)?,
+        "video_motion_write" => route_timeline::motion_write(arguments)?,
+        "video_motion_blocks" => route_timeline::motion_blocks(arguments)?,
         _ => return Err(errors::invalid()),
     })
 }
@@ -239,6 +258,8 @@ pub(super) fn route(tool: &str, arguments: &Map<String, Value>) -> Result<Plan, 
 #[path = "route_doors.rs"]
 mod route_doors;
 use route_doors::named;
+#[path = "route_timeline.rs"]
+mod route_timeline;
 #[path = "route_variables.rs"]
 mod route_variables;
 pub(super) use route_variables::combine_variables;

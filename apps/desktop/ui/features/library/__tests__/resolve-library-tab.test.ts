@@ -40,6 +40,14 @@ test('a stale draft row follows stable canvas identity after publishing and rena
   expect(mocks.canvases).toHaveBeenCalledExactlyOnceWith({ thread_id: 'owning-tree', draft: false });
 });
 
+test('a project that holds a video timeline reopens in the video editor, any other as a canvas', async () => {
+  const entry = { projectId: 'stable-id', slug: 'saved-flow', title: 'Flow', missing: false };
+  mocks.canvases.mockResolvedValueOnce({ projects: [{ ...entry, surface: 'editor' }] });
+  expect(await resolveLibraryTab(canvas, 'owning-tree')).toMatchObject({ kind: 'canvas', surface: 'editor' });
+  mocks.canvases.mockResolvedValueOnce({ projects: [entry] });
+  expect(await resolveLibraryTab(canvas, 'owning-tree')).not.toHaveProperty('surface');
+});
+
 test('draft lookup uses the same checkout and never falls back to a matching slug', async () => {
   mocks.canvases.mockResolvedValueOnce({ projects: [] }).mockResolvedValueOnce({ projects: [
     { projectId: 'different-id', slug: 'old-slug', title: 'Different', missing: false },
@@ -63,4 +71,21 @@ test('editable files are hydrated before opening beside chat, independently of p
   const tab = await resolveLibraryTab({ ...canvas, kind: 'file', relativePath: '.exec/settings.json' }, 'owning-tree');
   expect(tab).toMatchObject({ kind: 'edit', content: '{}\n', savedContent: '{}\n', dirty: false });
   expect(mocks.read).toHaveBeenCalledExactlyOnceWith('/owning-tree/.exec/settings.json');
+});
+
+test('saved and draft Editor-generated audio items open their owning video editor project', async () => {
+  mocks.canvases.mockResolvedValueOnce({
+    projects: [{ projectId: 'cp_reel', slug: 'reel', title: 'Launch Reel', surface: 'editor', missing: false }],
+  });
+  const savedAudio = await resolveLibraryTab({
+    ...canvas,
+    kind: 'generation',
+    state: 'saved',
+    title: 'ab12.mp3',
+    relativePath: 'editor/reel/media/ab/ab12.mp3',
+    path: '/owning-tree/editor/reel/media/ab/ab12.mp3',
+    sourceCanvasId: 'cp_reel',
+  }, 'owning-tree');
+  expect(savedAudio).toMatchObject({ kind: 'canvas', projectId: 'cp_reel', slug: 'reel', surface: 'editor' });
+  expect(mocks.metadata).not.toHaveBeenCalled();
 });

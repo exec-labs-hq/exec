@@ -11,16 +11,16 @@ use tokio::sync::oneshot;
 use super::{
     file_operations::Operation,
     host::errors,
-    media_registry::{IMAGE_EXTENSIONS, MAX_PICKER_PATHS},
+    media_registry::{ALL_IMPORT_EXTENSIONS, IMAGE_EXTENSIONS, MAX_PICKER_PATHS, VIDEO_EXTENSIONS},
 };
 
 pub(super) type Selection = oneshot::Receiver<Result<Vec<PathBuf>, ServiceError>>;
 
 /// What one native open dialog offers; every open dialog shares one bounded callback below.
-struct Pick {
+struct Pick<'a> {
     title: &'static str,
     filter: &'static str,
-    extensions: &'static [&'static str],
+    extensions: &'a [&'static str],
     single: bool,
 }
 
@@ -49,6 +49,7 @@ pub(super) const SAVE_FIG: Save = Save {
 #[derive(Clone, Copy)]
 pub(crate) enum ImageDialog {
     Import,
+    ImportTimeline,
     Replace,
     Fill,
 }
@@ -58,18 +59,28 @@ pub(super) fn pick_images(
     operation: Arc<Operation>,
     mode: ImageDialog,
 ) -> Selection {
-    let (title, single) = match mode {
-        ImageDialog::Import => ("Import images", false),
-        ImageDialog::Replace => ("Replace image", true),
-        ImageDialog::Fill => ("Choose image fill", true),
+    let canvas_extensions;
+    let (title, filter, extensions, single) = match mode {
+        ImageDialog::Import => {
+            canvas_extensions = [IMAGE_EXTENSIONS, VIDEO_EXTENSIONS].concat();
+            (
+                "Import media",
+                "Images and video",
+                canvas_extensions.as_slice(),
+                false,
+            )
+        }
+        ImageDialog::ImportTimeline => ("Import media", "Media", ALL_IMPORT_EXTENSIONS, false),
+        ImageDialog::Replace => ("Replace image", "Images", IMAGE_EXTENSIONS, true),
+        ImageDialog::Fill => ("Choose image fill", "Images", IMAGE_EXTENSIONS, true),
     };
     pick(
         app,
         operation,
         Pick {
             title,
-            filter: "Images",
-            extensions: IMAGE_EXTENSIONS,
+            filter,
+            extensions,
             single,
         },
     )
@@ -88,7 +99,7 @@ pub(super) fn pick_fig(app: &AppHandle, operation: Arc<Operation>) -> Selection 
     )
 }
 
-fn pick(app: &AppHandle, operation: Arc<Operation>, pick: Pick) -> Selection {
+fn pick(app: &AppHandle, operation: Arc<Operation>, pick: Pick<'_>) -> Selection {
     let single = pick.single;
     let (sender, receiver) = oneshot::channel();
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

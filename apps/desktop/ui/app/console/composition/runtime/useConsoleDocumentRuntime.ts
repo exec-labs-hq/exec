@@ -7,8 +7,7 @@ import {
 } from '../../../../features/workspace/public.js';
 import { closeTerminalThread, suspendTerminalThread } from '../../../../features/terminal/public.js';
 import { unbindVoiceConversation } from '../../../../platform/tauri/voice.js';
-import { reportCloseFailure } from '../../../../features/studio/runtime/close-diagnostics.js';
-import { CANVAS_COPY } from '../../../../features/studio/agent/model/failure-copy.js';
+import { CANVAS_COPY, projectLabel, projectNoun, RenameBusyError, reportCloseFailure } from '../../../../features/studio/public.js';
 import { getUnsavedWorkspaceChanges } from '../../../../entities/workspace-tab/model/unsaved-changes.js';
 import { settleCanvasForClose } from '../model/canvas-close.js';
 import { useConsoleCanvasAgent } from './useConsoleCanvasAgent.js';
@@ -133,7 +132,7 @@ export function useConsoleDocumentRuntime({
       && workspace.activeThreadIdRef.current === threadId
       && workspace.workspaceTabsRef.current.tabs.some(current => current.id === id
         && current.kind === 'canvas' && current.projectId === tab.projectId && current.threadId === tab.threadId);
-    let failureMessage = 'Canvas could not be closed. Try again.';
+    let failureMessage = `${projectLabel(tab)} could not be closed. Try again.`;
     const performClose = async (): Promise<void> => {
       if (!isCurrent() || !ownsClose()) return;
       const decision = await settleCanvasForClose({
@@ -188,7 +187,8 @@ export function useConsoleDocumentRuntime({
     }
     if (tab?.kind !== 'canvas') { tabLifecycle.renameWorkspaceTab(id, title); return; }
     void workspaceCommands.renameCanvasTab(id, title)
-      .catch(() => shell.setRepositoryFlowError('The canvas title could not be saved. Try again.'));
+      .catch((error: unknown) => shell.setRepositoryFlowError(
+        error instanceof RenameBusyError ? error.message : `The ${projectNoun(tab)} title could not be saved. Try again.`));
   }, [shell.setRepositoryFlowError, tabLifecycle.renameWorkspaceTab,
     workspace.workspaceTabsRef, workspaceCommands.renameArtifactTab, workspaceCommands.renameCanvasTab]);
   return {

@@ -17,13 +17,19 @@ const canvas: WorkspaceTab = {
   slug: 'onboarding', threadId: 'thread', pageId: 'page-2',
 };
 const openSaved = vi.fn(async () => true);
+const editor = { ...canvas, id: 'video-editor', surface: 'editor' as const };
+const setWorkspaceSplit = vi.fn();
+let latestTabs: WorkspaceTabsState;
 let seen: ComposerRuntime;
 let removeCanvas: () => void;
 let host: HTMLDivElement;
 let root: Root;
 
-function Harness({ threadId = 'thread' }: { threadId?: string }) {
-  const [tabs, setTabs] = useState<WorkspaceTabsState>({ tabs: [chat, canvas], activeId: chat.id });
+function Harness({ threadId = 'thread', reopenEditor = false }: { threadId?: string; reopenEditor?: boolean }) {
+  const [tabs, setTabs] = useState<WorkspaceTabsState>(() => reopenEditor
+    ? { tabs: [chat, editor], activeId: chat.id }
+    : { tabs: [chat, canvas], activeId: chat.id });
+  latestTabs = tabs;
   removeCanvas = () => setTabs((current) => ({ ...current, tabs: [chat] }));
   seen = useComposerRuntime({
     home: {
@@ -32,7 +38,7 @@ function Harness({ threadId = 'thread' }: { threadId?: string }) {
     },
     workspace: {
       activeTaskConversationId: null, activeThreadId: threadId, activeWorkspaceTab: chat,
-      conversationsVersion: 0, hasActiveThread: true, hasWorkspaceSplit: true, isLive: true,
+      conversationsVersion: 0, hasActiveThread: true, hasWorkspaceSplit: !reopenEditor, isLive: true,
       physicalLeftWorkspaceTab: chat, primaryWorkspaceTab: chat,
       split: { side: 'right' }, splitWorkspaceTab: tabs.tabs.find((tab) => tab.id === canvas.id) ?? null,
       splitContainerWidth: 1000, splitLeftWidth: 380, untitledConversationTitle: 'New chat', workspaceTabs: tabs,
@@ -42,7 +48,7 @@ function Harness({ threadId = 'thread' }: { threadId?: string }) {
     workspace: {
       createConversation: vi.fn(), openSavedConversation: openSaved,
       setActiveThreadId: vi.fn(), setWorkspaceRailVisibility: vi.fn(),
-      setWorkspaceTabs: setTabs, setWorkspaceSplit: vi.fn(),
+      setWorkspaceTabs: setTabs, setWorkspaceSplit,
     },
   });
   return <div><textarea aria-label="Canvas text editor" /><div data-tab="chat" /></div>;
@@ -52,6 +58,7 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   openSaved.mockReset().mockResolvedValue(true);
+  setWorkspaceSplit.mockClear();
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
@@ -112,4 +119,12 @@ test('closing the selected tab clears its destination and excludes a same-id for
   await act(async () => removeCanvas());
   expect(seen.isCanvasFocused(canvas.id)).toBe(false);
   expect(seen.promptCanvas).toBeNull();
+});
+
+test('reopening a video editor tab leaves its managed companion selected', async () => {
+  await act(async () => root.render(<Harness reopenEditor />));
+  await act(async () => seen.activateWorkspaceTab(editor.id));
+  expect(seen.promptCanvas?.id).toBe(editor.id);
+  expect(latestTabs.activeId).toBe(chat.id);
+  expect(setWorkspaceSplit).toHaveBeenCalledWith({ tabId: editor.id, side: 'right', group: 'canvas' });
 });

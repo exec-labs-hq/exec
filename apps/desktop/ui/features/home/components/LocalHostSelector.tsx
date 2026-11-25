@@ -63,7 +63,7 @@ export function LocalHostSelector({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Local computer: ${hostname}`}
-        title={`This Mac • ${hostname}`}
+        title={`This Mac - ${hostname}`}
       >
         <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
         <Icon icon={LaptopGlyph} size="xsm" color="inherit" />
@@ -80,8 +80,8 @@ export function LocalHostSelector({
           </div>
           <div className="flex items-center gap-1.5 rounded-sm bg-muted/70 px-2 py-1.5 text-[12px] text-foreground">
             <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
-            <span className="font-semibold text-foreground">This Mac</span>
-            <span className="text-muted-foreground/60">•</span>
+            <span className="font-semibold text-foreground">This Mac</span>{' '}
+            <span className="text-muted-foreground/60">-</span>{' '}
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{hostname}</span>
           </div>
           <div className="-mx-1.5 my-1.5 border-t border-border" />

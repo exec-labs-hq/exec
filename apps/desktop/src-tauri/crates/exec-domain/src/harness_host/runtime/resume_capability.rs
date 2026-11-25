@@ -14,8 +14,8 @@ mod personal_worker_tests;
 /// What a reattached chat's new process is started with, if anything.
 ///
 /// Only the person's own chat gets one, the same chats that get one when created. A delegated
-/// worker's capability comes from the engine that launched it, a Loop's from the Loop, and a
-/// Plan-mode chat has none, so none of those is issued here.
+/// worker's capability comes from the engine that launched it, a Loop's from the Loop, and
+/// a Plan-mode chat gets none until the person starts implementation.
 pub(crate) async fn prepare_resume_capability(
     runtime: &HarnessHostRuntime,
     user_id: &str,

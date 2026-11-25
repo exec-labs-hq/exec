@@ -6,6 +6,7 @@ import { SquareKanban } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { groupPlansByLane, PLAN_BOARD_COLUMN_WIDTH, PLAN_BOARD_COLUMNS } from '../model/plan-board.js';
+import { OVERVIEW_TAB } from '../model/plan-presentation.js';
 import { usePlanBoard } from '../runtime/usePlanBoard.js';
 import { usePlanBoardKeyboard } from './hooks/usePlanBoardKeyboard.js';
 import type { PlanOpenTarget } from './PlanBoardCard.js';
@@ -16,19 +17,25 @@ import type { PlanFileTarget } from '../workspace/useOpenPlanInWorkspace.js';
 /** One card per plan folder, grouped by the status in its Markdown header. */
 export function PlanBoard({
   repositoryId,
+  initialFolder,
   onOpenChat,
   onOpenPlanFile,
 }: {
   repositoryId: string | null;
+  initialFolder?: string;
   onOpenChat: (threadId: string) => void;
   onOpenPlanFile: (target: PlanFileTarget, isCurrent?: () => boolean) => Promise<void>;
 }): React.JSX.Element {
   const { items, truncated, status, announcement, refresh } = usePlanBoard(repositoryId);
   const { boardRef, onBoardKeyDown } = usePlanBoardKeyboard();
   const byLane = useMemo(() => groupPlansByLane(items), [items]);
-  const [openTarget, setOpenTarget] = useState<PlanOpenTarget | null>(null);
+  const [openTarget, setOpenTarget] = useState<PlanOpenTarget | null>(
+    () => initialFolder ? { folder: initialFolder, tab: OVERVIEW_TAB } : null,
+  );
   const drawerEpochRef = useRef(0);
-  const returnFocusRef = useRef<{ folder: string; element: HTMLElement | null; restore: boolean } | null>(null);
+  const returnFocusRef = useRef<{ folder: string; element: HTMLElement | null; restore: boolean } | null>(
+    initialFolder ? { folder: initialFolder, element: null, restore: true } : null,
+  );
   const openPlan = useCallback((target: PlanOpenTarget) => {
     drawerEpochRef.current += 1;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;

@@ -63,7 +63,10 @@ const (
 	defaultInferenceAllowedModels = "openrouter:anthropic/claude-*,openrouter:openai/gpt-*," +
 		"openrouter:google/gemini-*,openrouter:typesafe/*," +
 		"openrouter:bytedance-seed/seedream-5-0-pro,openrouter:black-forest-labs/flux-3-image," +
-		"openrouter:qwen/qwen-image-3-pro"
+		"openrouter:qwen/qwen-image-3-pro," +
+		// Curated audio: music and sound effects, the featured voices, and captions.
+		"openrouter:google/lyria-*,openrouter:fish-audio/s2.1-pro,openrouter:heygen/heygen-voice-1-turbo," +
+		"openrouter:elevenlabs/eleven-v4-turbo,openrouter:openai/whisper-large-v3,openrouter:elevenlabs/scribe-v2"
 )
 
 type Config struct {

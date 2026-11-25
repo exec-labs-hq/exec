@@ -1,4 +1,4 @@
-import { Icon } from '@astryxdesign/core/Icon';
+import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { ImageFileGlyph } from '../icons/index.js';
 
 /** Every logo in `maker-assets`, keyed by file name, as a bundled URL. Adding a maker is one file plus one alias. */
@@ -37,14 +37,19 @@ export function makerLogo(maker: string): string | null {
 
 /**
  * A model maker's mark. Logos are single-colour masks that take the surrounding text colour, so they
- * stay legible in both themes; a maker without a logo shows the default image glyph at the same strength, never an initial or a blank.
+ * stay legible in both themes; a maker without a logo shows `fallback` (the image glyph unless the caller
+ * knows better, such as a note for music) at the same strength, never an initial or a blank.
  */
-export function ModelMakerIcon({ maker, className = 'size-3.5' }: { maker: string; className?: string }): React.JSX.Element {
+export function ModelMakerIcon({ maker, className = 'size-3.5', fallback = ImageFileGlyph }: {
+  maker: string;
+  className?: string;
+  fallback?: IconType;
+}): React.JSX.Element {
   const url = makerLogo(maker);
   if (!url) {
     return (
       <span aria-hidden="true" className={`${className} grid shrink-0 place-items-center`}>
-        <Icon icon={ImageFileGlyph} size="xsm" color="inherit" />
+        <Icon icon={fallback} size="xsm" color="inherit" />
       </span>
     );
   }

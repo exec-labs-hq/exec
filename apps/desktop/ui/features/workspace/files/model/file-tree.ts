@@ -6,6 +6,8 @@ export interface WorkspaceFileTreeNode extends FileNode {
   children?: WorkspaceFileTreeNode[];
 }
 
+export const workspaceTreePathKey = (path: string) => path.replaceAll('\\', '/').replace(/\/+$/, '');
+
 export function updateWorkspaceFileTreeNode(
   nodes: WorkspaceFileTreeNode[],
   path: string,

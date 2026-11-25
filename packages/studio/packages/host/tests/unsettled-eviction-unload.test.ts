@@ -236,3 +236,14 @@ it("monitorMemory serializes idle sweeps onto HostRuntime.tail", async () => {
     releaseRpc();
   }
 });
+
+it("does not flush or unload a different path while relocating a video", async () => {
+  const fx = await hostFixture();
+  await fx.call("project.close", { clientId: "client-a" });
+
+  await expect(fx.call("project.unload", { projectDir: join(fx.root, "editor", "other-copy") }))
+    .rejects.toMatchObject({ code: "invalid_arguments" });
+  expect(fx.runtime.projects.sessions.get(fx.projectId)).toBe(fx.session);
+  await expect(fx.call("project.unload", { projectDir: fx.projectDir })).resolves.toEqual({});
+  expect(fx.runtime.projects.sessions.has(fx.projectId)).toBe(false);
+});

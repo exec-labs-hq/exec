@@ -121,7 +121,8 @@ export function createMediaQueue(deps: QueueDeps) {
   return {
     admit(state: QueueState, hash: string, force: boolean): Task | null {
       const record = state.ports.media(hash);
-      if (!record) return null;
+      // Image hydration NEVER fetches audio or video bytes (R5, R18).
+      if (!record || record.kind !== "image") return null;
       const epochs = state.ports.epochs();
       const key = fullKey(epochs, state.ports.projectId, record);
       const known = intakes.get(key);

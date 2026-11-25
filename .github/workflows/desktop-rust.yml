@@ -23,7 +23,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
     env:
-      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}'
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}'
     defaults:
       run:
         shell: bash
@@ -96,7 +96,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
     env:
-      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}'
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}'
     defaults:
       run:
         shell: bash
@@ -129,6 +129,14 @@ jobs:
 
       - name: Prepare Studio runtime before native readiness tests
         run: npm --prefix ../../../packages/studio run bundle:host
+
+      - name: Stage exec-media helper before host tests
+        working-directory: .
+        run: node scripts/build/stage-exec-media.mjs
+
+      - name: Run Swift exec-media unit tests
+        working-directory: .
+        run: node scripts/build/test-exec-media.mjs
 
       - name: Run host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness

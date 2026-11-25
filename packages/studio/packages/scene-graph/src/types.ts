@@ -1,9 +1,10 @@
 /* eslint-disable max-lines -- scene node contracts are kept together as the public graph type surface */
-
 import type { ExportFormatId } from './export-format'
 import type { CanvasGuide } from './guides'
 import type { InstanceOverrideState } from './instance-overrides'
+import type { NodeMedia } from './media'
 import type { Color, Matrix, Rect, Vector } from './primitives'
+export type { NodeMedia, NodeMediaKind } from './media'
 
 export interface SceneGraphEvents {
   'node:created': (node: SceneNode) => void
@@ -338,7 +339,7 @@ export interface DerivedTextGlyph {
   x: number
   y: number
   fontSize: number
-  /** Figma Glyph.rotation — radians, not degrees. Zero for axis-aligned text. */
+  /** Figma Glyph.rotation - radians, not degrees. Zero for axis-aligned text. */
   rotation?: number
   /**
    * Horizontal advance in pixels at `fontSize`, before `scaleX`, when the shaping source gave
@@ -608,10 +609,9 @@ export interface SceneNode {
 
   textPicture: Uint8Array | null
   derivedTextGlyphs: DerivedTextGlyph[] | null
-  /** Format-neutral layout path for text-on-path nodes. */
   textPathData: TextPathData | null
-  /** Node-local box that maps textPathData into the node coordinate space. */
   textPathBox: Rect | null
+  media: NodeMedia | null
 }
 
 export type ComponentPropertyType = 'VARIANT' | 'TEXT' | 'BOOLEAN' | 'INSTANCE_SWAP' | 'SLOT'

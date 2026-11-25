@@ -51,3 +51,21 @@ Exec supervises multiple background runtimes (`studio-host`, `harness-host`, `ex
 
 - **Self-Contained Bundles & Stripped Mach-O Binaries:** Bundle internal Node sidecar entrypoints with `esbuild` (verifying boot from a sterile directory outside the monorepo so stray `node_modules` resolution cannot mask missing deps). Extract `.dSYM` archives *before* running `strip -x`, re-sign Mach-O binaries inside-out preserving required entitlements (`entitlements/node.plist`), and record `dladdr` `imageLoadAddress` in `FatalRecorder` so stripped crash stacks symbolicate accurately via `atos -l`.
 - **Honest Memory Accounting & Rollback Switches:** Measure macOS `phys_footprint` (`footprint`) and `RSS` (`ps`) as separate series - never sum `RSS` across processes sharing pages, and attribute `com.apple.WebKit.*` XPC helpers per surface under matched session state. Gate new lifecycle policies behind shared `EXEC_OPT_*` switches (`exec_domain::lifecycle_switch` / `packages/core/src/lifecycleSwitch.ts`) so `=0` provides an instant rollback without code revert.
+
+## 7. Canvas Video Rows
+
+Canvas Video adds no resident process, timer or `requestAnimationFrame`. Every row has a probe or a test, and `bash scripts/agents/agent-verify --only video-perf` re-measures them (opt-in, never in `--with-build`).
+Evidence is written to `planning/verification/canvas-video/perf/<date>.json`.
+Report `phys_footprint` and RSS in separate columns and never sum them. A row that needs hardware or a session the run did not have is `unverified` with the reason, never a guess.
+
+| Row | Budget | Probe |
+| --- | --- | --- |
+| P1, P2 | cold boot +0 MB, no video chunk, 0 idle rAF and timers | `lazy-chunk-boundaries.test.ts`, `video-performance-probe.ts` |
+| P3, P5, P10, P11 | at most 3 `<video>`, 1 `<audio>`, 2 live media on the canvas, 60 clip nodes, 16 MB of ImageBitmaps | `video-performance-probe.ts` (`BUDGETS`), `timeline-virtualization-and-cache.test.tsx` |
+| P6, P7, P13 | helper at most 220 MB (200 MB with motion), WebKit helpers at most 330 MB | real `exec-media` under `/usr/bin/time -l` and the 50-export soak |
+| P8 | cancel under 2 s in every state, zero `.part` | `run_cancel_tests.rs`, `fault_matrix_tests.rs`, `video-perf.mjs` |
+| P9 | audio download, no whole-file buffer | Go `TestAudioHandler200MBStreamingHeapBound` |
+| P12, P16 | one derive job, proxy helper at most 80 MB, cache at most 2 GiB | `derive/evict_tests.rs`, `video-perf.mjs` |
+| P15 | helper under 0.5 MiB stripped, no ffmpeg or Chrome pack | `video-perf.mjs`, `verify-exec-media-package.mjs` |
+
+AVAssetWriter's network-optimization pass writes `<part>.sb-<id>` beside every `.part` file, about the size of the output. The helper removes those siblings on every exit of `export`, `bounce` and `derive proxy-v1` (a SIGKILL leaves them for the job directory reaper), so the derived cache never holds hidden copies.

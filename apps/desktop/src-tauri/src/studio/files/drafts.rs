@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use exec_domain::reliability::ServiceError;
 
 use super::{
-    candidate_names, move_wiring, project, project_missing, root, saved_wiring_destination,
-    wiring_location, Root,
+    candidate_names, has_video_timeline, move_wiring, name_available, project, project_missing,
+    root, wiring_destination, wiring_location, Root,
 };
 use crate::studio::{authority::Grant, file_io, host::errors, manifest, no_replace};
 
@@ -14,9 +14,10 @@ use crate::studio::{authority::Grant, file_io, host::errors, manifest, no_replac
 /// unreadable manifest is an error, never `None`.
 fn draft_folder(
     grant: &Grant,
+    root: Root,
     slug: &str,
 ) -> Result<Option<(PathBuf, manifest::Manifest)>, ServiceError> {
-    match project(grant, Root::Drafts, slug) {
+    match project(grant, root, slug) {
         Ok(folder) => {
             let manifest = manifest::read(&folder)?;
             Ok(Some((folder, manifest)))
@@ -26,35 +27,56 @@ fn draft_folder(
     }
 }
 
-/// The draft folder `slug`, checked to hold the canvas `project_id`. Anything else is refused, so a stale
-/// or forged slug can never move or delete another canvas.
-fn draft(
+/// Finds the exact draft regardless of which Studio surface owns its folder.
+pub(crate) fn find_draft(
     grant: &Grant,
     slug: &str,
     project_id: &str,
-) -> Result<(PathBuf, manifest::Manifest), ServiceError> {
-    let (folder, manifest) = draft_folder(grant, slug)?.ok_or_else(project_missing)?;
-    if manifest.id != project_id {
-        return Err(errors::invalid());
+) -> Result<Option<(Root, PathBuf, manifest::Manifest)>, ServiceError> {
+    let mut error = None;
+    for root in [Root::EditorDrafts, Root::Drafts] {
+        match draft_folder(grant, root, slug) {
+            Ok(Some((folder, manifest))) if manifest.id == project_id => {
+                return Ok(Some((root, folder, manifest)));
+            }
+            Ok(_) => {}
+            Err(failure) => error = Some(failure),
+        }
     }
-    Ok((folder, manifest))
+    error.map_or(Ok(None), Err)
 }
 
-/// Moves the draft into `canvases/` under a free name derived from its title and returns that name. The
-/// rename never replaces anything (a name taken meanwhile moves on to the next), and both roots sit in the
-/// same Exec volume, so it is atomic: any failure leaves the draft where it was. Its wiring follows.
+#[cfg(test)]
 pub(crate) fn publish_draft(
     grant: &Grant,
     slug: &str,
     project_id: &str,
 ) -> Result<String, ServiceError> {
-    let (source, manifest) = draft(grant, slug, project_id)?;
-    let destination_root = root(grant, Root::Saved, true)?;
+    Ok(publish_draft_at(grant, slug, project_id)?.1)
+}
+
+/// Publish in the owning surface's saved root. A no-replace rename commits the whole project at once.
+pub(crate) fn publish_draft_at(
+    grant: &Grant,
+    slug: &str,
+    project_id: &str,
+) -> Result<(Root, String), ServiceError> {
+    let (source_root, source, manifest) =
+        find_draft(grant, slug, project_id)?.ok_or_else(project_missing)?;
+    let destination = if source_root.is_editor() || has_video_timeline(&manifest) {
+        Root::EditorSaved
+    } else {
+        Root::Saved
+    };
+    let destination_root = root(grant, destination, true)?;
     for candidate in candidate_names(&manifest.title)? {
+        if !name_available(grant, destination, &candidate)? {
+            continue;
+        }
         match no_replace::publish(&source, &destination_root.join(&candidate)) {
             Ok(()) => {
-                carry_wiring(grant, slug, &candidate);
-                return Ok(candidate);
+                carry_wiring(grant, source_root, slug, destination, &candidate);
+                return Ok((destination, candidate));
             }
             Err(error) if error.code == "name_taken" => {}
             Err(error) => return Err(error),
@@ -72,10 +94,10 @@ pub(crate) fn discard_draft(
     slug: &str,
     project_id: &str,
 ) -> Result<(), ServiceError> {
-    match draft_folder(grant, slug)? {
-        Some((folder, manifest)) if manifest.id == project_id => {
+    match find_draft(grant, slug, project_id)? {
+        Some((root, folder, _)) => {
             std::fs::remove_dir_all(folder).map_err(|_| errors::unavailable())?;
-            if let Some(wiring) = draft_wiring(grant, slug) {
+            if let Some(wiring) = draft_wiring(grant, root, slug) {
                 // The draft is already gone; leftover wiring is ignored by any later canvas.
                 let _ = std::fs::remove_dir_all(wiring);
             }
@@ -91,16 +113,14 @@ pub(crate) fn require_empty_canvas(
     slug: &str,
     project_id: &str,
 ) -> Result<(), ServiceError> {
-    let Some((folder, manifest)) = draft_folder(grant, slug)? else {
+    let Some((root, folder, manifest)) = find_draft(grant, slug, project_id)? else {
         return Ok(());
     };
-    if manifest.id != project_id {
-        return Ok(());
-    }
-    if !manifest.media.is_empty() {
+    if !manifest.media.is_empty() || manifest.timeline.is_some() {
         return Err(nonempty());
     }
-    let wiring = wiring_location(grant, Root::Drafts, slug)?;
+    check_empty_media(&folder.join("media"))?;
+    let wiring = wiring_location(grant, root, slug)?;
     check_empty_wiring(&wiring)?;
     let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
     for page in manifest.pages {
@@ -169,6 +189,23 @@ fn check_empty_wiring(wiring: &Path) -> Result<(), ServiceError> {
     Ok(())
 }
 
+fn check_empty_media(media: &Path) -> Result<(), ServiceError> {
+    match media.symlink_metadata() {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+            if std::fs::read_dir(media)
+                .map_err(|_| nonempty())?
+                .next()
+                .is_some()
+            {
+                return Err(nonempty());
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(nonempty()),
+    }
+}
+
 fn nonempty() -> ServiceError {
     ServiceError::new(
         "conflict",
@@ -178,19 +215,19 @@ fn nonempty() -> ServiceError {
 }
 
 /// The draft `slug`'s wiring folder when it exists as a real folder, never through a link.
-fn draft_wiring(grant: &Grant, slug: &str) -> Option<PathBuf> {
-    let path = wiring_location(grant, Root::Drafts, slug).ok()?;
+fn draft_wiring(grant: &Grant, root: Root, slug: &str) -> Option<PathBuf> {
+    let path = wiring_location(grant, root, slug).ok()?;
     file_io::directory(&path, false).ok()
 }
 
 /// Moves the draft's wiring to the saved canvas `saved`. It runs after the content moved, which is the
 /// commit point, so a failure only costs the generation records and recovery copy, never the save. A
 /// saved wiring folder already named `saved` outlived its canvas; it is renamed aside, never deleted.
-fn carry_wiring(grant: &Grant, draft: &str, saved: &str) {
-    let Some(source) = draft_wiring(grant, draft) else {
+fn carry_wiring(grant: &Grant, source: Root, draft: &str, destination: Root, saved: &str) {
+    let Some(source) = draft_wiring(grant, source, draft) else {
         return;
     };
-    let Ok(destination) = saved_wiring_destination(grant, saved) else {
+    let Ok(destination) = wiring_destination(grant, destination, saved) else {
         return;
     };
     let _ = move_wiring(&source, &destination);

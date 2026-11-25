@@ -60,19 +60,34 @@ type Config struct {
 	retry *retry.Config
 }
 
-// Client implements inference.Chatter, inference.Decider, and inference.Catalog.
+// Client implements inference.Chatter, inference.Decider, inference.Catalog,
+// inference.ImageGenerator, inference.ImageCatalog, inference.AudioGenerator,
+// inference.Transcriber, and inference.MediaCatalog.
 type Client struct {
-	sdk       *sdk.OpenRouter
-	baseURL   string
-	readRetry retry.Config
-	catalog   *catalog
-	images    *cachedCatalog[inference.ImageModel]
+	sdk        *sdk.OpenRouter
+	rawHTTP    httpDoer
+	apiKey     string
+	baseURL    string
+	readRetry  retry.Config
+	catalog    *catalog
+	images     *cachedCatalog[inference.ImageModel]
+	music      *cachedCatalog[inference.MediaModel]
+	sfx        *cachedCatalog[inference.MediaModel]
+	voice      *cachedCatalog[inference.MediaModel]
+	transcribe *cachedCatalog[inference.MediaModel]
+}
+
+type httpDoer interface {
+	Do(*http.Request) (*http.Response, error)
 }
 
 var (
-	_ inference.Chatter = (*Client)(nil)
-	_ inference.Decider = (*Client)(nil)
-	_ inference.Catalog = (*Client)(nil)
+	_ inference.Chatter        = (*Client)(nil)
+	_ inference.Decider        = (*Client)(nil)
+	_ inference.Catalog        = (*Client)(nil)
+	_ inference.AudioGenerator = (*Client)(nil)
+	_ inference.Transcriber    = (*Client)(nil)
+	_ inference.MediaCatalog   = (*Client)(nil)
 )
 
 // New builds a Client. It performs no network I/O.
@@ -106,13 +121,22 @@ func New(config Config) (*Client, error) {
 	if ttl <= 0 {
 		ttl = defaultCatalogTTL
 	}
-	client := &Client{sdk: sdk.New(options...), baseURL: base, readRetry: reads}
+	rawHTTP := metaDoer{next: httpClient, referer: config.AppURL, title: config.AppTitle}
+	client := &Client{sdk: sdk.New(options...), rawHTTP: rawHTTP, apiKey: config.APIKey, baseURL: base, readRetry: reads}
 	client.catalog = newCatalog(client.fetchModels, ttl)
 	client.images = newCachedCatalog(client.fetchImageModels, ttl)
+	client.music = newCachedCatalog(client.fetchMusicModels, ttl)
+	client.sfx = newCachedCatalog(client.fetchSFXModels, ttl)
+	client.voice = newCachedCatalog(client.fetchVoiceModels, ttl)
+	client.transcribe = newCachedCatalog(client.fetchTranscribeModels, ttl)
 	return client, nil
 }
 
 // Provider describes what this adapter offers, for the inference registry.
 func (c *Client) Provider() inference.Provider {
-	return inference.Provider{Name: Name, Chat: c, Decide: c, Catalog: c, Images: c, ImageCatalog: c}
+	return inference.Provider{
+		Name: Name, Chat: c, Decide: c, Catalog: c,
+		Images: c, ImageCatalog: c,
+		Audio: c, Transcribe: c, MediaCatalog: c,
+	}
 }

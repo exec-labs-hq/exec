@@ -41,9 +41,11 @@ let delivery: ReturnType<typeof useVoiceTranscriptDelivery> | null = null;
 
 const showLesson = vi.fn();
 
-function Probe({ tab, live = true }: { tab: WorkspaceTab | null; live?: boolean }): null {
+function Probe({ tab, live = true, pinnedSessionId }: { tab: WorkspaceTab | null; live?: boolean; pinnedSessionId?: string }): null {
   delivery = useVoiceTranscriptDelivery({
     callLive: live,
+    pinnedSessionId,
+    ...(pinnedSessionId ? { admitDictation: admit } : {}),
     admit,
     composerOwnerTab: tab,
     ensureHarnessSession: ensure,
@@ -56,10 +58,10 @@ function Probe({ tab, live = true }: { tab: WorkspaceTab | null; live?: boolean 
   return null;
 }
 
-async function mount(tab: WorkspaceTab | null, live = true): Promise<void> {
+async function mount(tab: WorkspaceTab | null, live = true, pinnedSessionId?: string): Promise<void> {
   host = document.createElement('div');
   root = createRoot(host);
-  await act(async () => { root.render(<Probe tab={tab} live={live} />); });
+  await act(async () => { root.render(<Probe tab={tab} live={live} pinnedSessionId={pinnedSessionId} />); });
 }
 const say = async (payload: Partial<VoiceTranscriptPayload>): Promise<void> => {
   await act(async () => {
@@ -219,4 +221,19 @@ test('a conversation that cannot be opened is left to the opener to report, and 
   await admitted(0, 'task-1');
   await act(async () => { delivery?.openRequest(); await Promise.resolve(); });
   expect(openConversation).toHaveBeenCalledTimes(1);
+});
+
+
+test('a scoped editor call drops stale transcripts from other or unbound sessions', async () => {
+  await mount(chat, true, 'editor-session');
+  await say({ messageId: 'older', delegationId: 'd0', conversationId: 'old-session' });
+  await say({ messageId: 'unbound', text: 'from elsewhere', conversationId: null });
+  expect(mocks.runAdmitted).not.toHaveBeenCalled();
+  expect(admit).not.toHaveBeenCalled();
+  expect(ensure).not.toHaveBeenCalled();
+
+  await say({ messageId: 'ours', text: 'edit this video', conversationId: 'editor-session' });
+  expect(admit).toHaveBeenCalledExactlyOnceWith('edit this video');
+  await say({ messageId: 'ours-spoken', delegationId: 'd1', conversationId: 'editor-session' });
+  expect(mocks.runAdmitted).toHaveBeenCalledOnce();
 });

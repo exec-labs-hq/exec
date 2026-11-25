@@ -163,7 +163,7 @@ test("a non-active doomed thread's delayed cleanup close is awaited once before 
   expect(dest.archive).toHaveBeenCalledOnce();
   expect(native.close).toHaveBeenCalledOnce(); // single flight, never a second client close
   // The matching CLEANUP entry is retained closed too: nothing can reopen the doomed directory during the archive delay.
-  expect(owner.refusal(tab.projectId)).toContain("Close its tab and open it again");
+  expect(owner.refusal(tab.projectId)).toContain("Close it and open it again");
   expect(native.open).toHaveBeenCalledOnce();
   await act(async () => { await actions.archiveThread("thread-one"); });
   expect(native.close).toHaveBeenCalledOnce();      // repeated settlement of the closed entry
@@ -185,7 +185,7 @@ test("a failed cleanup lane denies removal, keeps manual recovery and allows arc
   await act(async () => retryButton()!.click());
   await until(() => expect(retryButton()).toBeUndefined());
   // The doomed entry was retained: after the manual retry it is CLOSED (notice carries the reopen instruction, no button).
-  expect(owner.refusal(tab.projectId)).toContain("Close its tab and open it again");
+  expect(owner.refusal(tab.projectId)).toContain("Close it and open it again");
   await act(async () => { await actions.archiveThread("thread-one"); });
   expect(dest.archive).toHaveBeenCalledOnce();
 });
@@ -206,7 +206,7 @@ test("a still-rendered pane cannot reopen the doomed directory while settlement 
   await act(async () => { await archived; });
   await render("account/one", true);               // and again after the confirmed close
   expect(native.open).toHaveBeenCalledOnce();
-  expect(owner.refusal(tab.projectId)).toContain("Close its tab and open it again");
+  expect(owner.refusal(tab.projectId)).toContain("Close it and open it again");
   await act(async () => { await actions.archiveThread("thread-one"); });
   expect(native.close).toHaveBeenCalledOnce();      // closed entry: repeated settlement succeeds without another close
   expect(dest.archive).toHaveBeenCalledTimes(2);

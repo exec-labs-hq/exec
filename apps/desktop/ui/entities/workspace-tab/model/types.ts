@@ -32,6 +32,8 @@ export interface ChatWorkspaceTab extends WorkspaceTabBase<'chat'> {
   /** Every coding chat is a native Harness Host conversation. */
   harnessId: string | null;
   selectedModelId: string | null;
+  /** True when started in Plan mode (no Studio or video MCP capabilities). */
+  planning?: boolean;
   /**
    * Present only for a delegated worker's tab.
    *
@@ -215,10 +217,18 @@ export interface BrowserWorkspaceTab extends WorkspaceTabBase<'browser'> {
  * Ephemeral (excluded from serialization): connects to the local macOS screen
  * stream and renders agent cursor actions in real-time.
  */
-/** Durable project identity only; native owns filesystem and authentication. */
+/**
+ * Durable project identity only; native owns filesystem and authentication.
+ *
+ * One Studio project is open in at most one tab, and the tab's `surface` picks how it is shown: the
+ * design canvas (absent) or the video editor. The two share the project lifecycle (session, draft,
+ * save, rename, close), so they share this type rather than duplicating it.
+ */
 export interface CanvasWorkspaceTab extends WorkspaceTabBase<'canvas'> {
   projectId: string;
   slug: string;
+  /** Absent means the design canvas; `editor` shows the project's timeline editor instead. */
+  surface?: 'editor';
   /** Unsaved: the folder lives in the drafts cache, never in the worktree, until the person saves (contracts 11.11). Absent means saved. */
   draft?: boolean;
   threadId: string;
@@ -227,6 +237,19 @@ export interface CanvasWorkspaceTab extends WorkspaceTabBase<'canvas'> {
   pageId: string | null;
   /** True while the canvas is open in its own window; the tab keeps its place. Never persisted. */
   detached?: boolean;
+}
+
+/**
+ * A video preview of a canvas's timeline, opened as its own tab so it can sit in a split or move to
+ * its own window with the ordinary tab detach. It names the canvas it plays and nothing else: the
+ * tab holds no project session, never persists, and is rebuilt from the canvas that opened it.
+ */
+export interface PreviewWorkspaceTab extends WorkspaceTabBase<'preview'> {
+  projectId: string;
+  slug: string;
+  threadId: string;
+  /** Mirrors the canvas tab: an unsaved canvas lives in the drafts cache until it is saved. */
+  draft?: boolean;
 }
 
 /** Durable HTML artifact identity; native owns `artifacts/<slug>/` and `.exec/artifacts/<slug>/`. */

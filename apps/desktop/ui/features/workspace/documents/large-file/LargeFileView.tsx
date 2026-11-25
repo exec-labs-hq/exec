@@ -60,10 +60,15 @@ export function LargeFileView({ metadata }: LargeFileViewProps): React.JSX.Eleme
           <Button label="Search" size="sm" variant="secondary" isLoading={searching} isDisabled={searching} onClick={search} />
           <Button label="Open externally" size="sm" variant="ghost" onClick={() => void openWorkspacePathExternal(metadata.path).catch(() => { showErrorToast("Couldn't open file in default app. Try again.", 'file:open-external'); })} />
         </HStack>
-        <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span>Read-only large file</span><span>·</span><span>{(metadata.size / 1024 / 1024).toFixed(1)} MiB</span>
-          {chunk && <><span>·</span><span>Bytes {chunk.offset.toLocaleString()}–{chunk.nextOffset.toLocaleString()}</span></>}
-        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {[
+            'Read-only large file',
+            `${(metadata.size / 1024 / 1024).toFixed(1)} MiB`,
+            chunk ? `Bytes ${chunk.offset.toLocaleString()}–${chunk.nextOffset.toLocaleString()}` : null,
+          ]
+            .filter(Boolean)
+            .join(' - ')}
+        </p>
       </div>
       {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
       {matches.length > 0 && (

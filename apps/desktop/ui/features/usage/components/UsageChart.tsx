@@ -50,10 +50,9 @@ export function UsageChart({
       ) : (
         <figure className="px-3.5 pb-3 pt-3" onMouseLeave={() => setHovered(null)}>
           {active && (
-            <p className="mb-3 type-caption tabular-nums text-muted-foreground" aria-live="polite">
-              <span className="font-medium text-foreground">{formatDay(active.day)}</span>
-              {' · '}
-              {formatMetric(active.total, metric)}
+            <p className="mb-3 flex items-baseline gap-2 type-caption tabular-nums text-muted-foreground" aria-live="polite">
+              <span className="font-medium text-foreground">{formatDay(active.day)}</span>{' '}
+              <span>{formatMetric(active.total, metric)}</span>
             </p>
           )}
           <svg

@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NavigationGuardContext, type LeaveGuard } from '../../../../../components/navigation-guard/public.js';
 import { BuiltinRoleRouteEditor } from '../BuiltinRoleRouteEditor.js';
 import { RoleEditor } from '../RoleEditor.js';
 import { availableWorkerAgents } from '../model.js';
@@ -150,5 +151,39 @@ describe('RoleEditor and BuiltinRoleRouteEditor effort preservation on save', ()
         ],
       }),
     );
+  });
+
+  it('registers a leave guard that blocks navigation when role fields are dirty', async () => {
+    let activeGuard = null as LeaveGuard | null;
+    const role: Role = {
+      id: 'custom_reviewer',
+      builtIn: false,
+      slug: 'custom-reviewer',
+      name: 'Custom Reviewer',
+      summary: 'Reviews code.',
+      instructions: 'Inspect changes.',
+      mutationCapability: 'read_only',
+      plannerCapability: false,
+      skillId: null,
+      candidates: [{ position: 0, interfaceMode: 'managed', harnessId: 'codex', modelId: 'o3-mini', modelEffort: 'high' }],
+    };
+
+    await act(async () => {
+      root.render(
+        <NavigationGuardContext.Provider value={{ registerLeaveGuard: (guard) => { activeGuard = guard; }, confirmLeave: async () => true }}>
+          <RoleEditor role={role} agents={agents} skills={[]} isDraft={false} onSave={vi.fn(async () => undefined)} onDelete={vi.fn(async () => undefined)} />
+        </NavigationGuardContext.Provider>,
+      );
+    });
+
+    expect(await activeGuard?.()).toBe('allow');
+
+    const textarea = host.querySelector<HTMLTextAreaElement>('textarea')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(textarea, 'Updated unsaved instructions.');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(await activeGuard?.()).toBe('unsaved');
   });
 });

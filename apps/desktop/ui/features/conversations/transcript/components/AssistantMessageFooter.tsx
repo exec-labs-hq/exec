@@ -67,7 +67,7 @@ export function AssistantMessageFooter({
     durationSeconds !== null && durationSeconds !== undefined && durationSeconds >= 0
       ? formatDuration(durationSeconds)
       : null;
-  const timingDisplay = durationLabel && timeLabel ? `${durationLabel} · ${timeLabel}` : timeLabel || durationLabel;
+  const timingDisplay = durationLabel && timeLabel ? `${durationLabel} - ${timeLabel}` : timeLabel || durationLabel;
 
   return (
     <div className="mt-1 flex items-center gap-2 select-none py-0.5">

@@ -1,6 +1,4 @@
 import { useUser } from '@clerk/react';
-import { beginRailResize } from '../../../components/layout/beginRailResize.js';
-import { RAIL_WIDTH } from '../../../components/layout/rail-width.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openCount, useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
@@ -18,19 +16,24 @@ export interface SidebarController {
   setPanels: React.Dispatch<React.SetStateAction<SidebarPanels>>;
   setRepositoryMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   startRepositoryWork: (repositoryId: string) => void;
-  startWidthDrag: (event: React.PointerEvent<HTMLDivElement>) => void;
 }
 
-/** Owns Sidebar-only persistence, disclosure, and resize state. */
+/** Owns Sidebar-only persistence and disclosure state. */
 export function useSidebarController({
+  activeTaskConversationId,
   activeThreadId,
   onNavigate,
-  onResizeWidth,
   onStartRepositoryWork,
+  revealTasksRequest,
   selectedRepositoryId,
 }: Pick<
   SidebarProps,
-  'activeThreadId' | 'onNavigate' | 'onResizeWidth' | 'onStartRepositoryWork' | 'selectedRepositoryId'
+  | 'activeTaskConversationId'
+  | 'activeThreadId'
+  | 'onNavigate'
+  | 'onStartRepositoryWork'
+  | 'revealTasksRequest'
+  | 'selectedRepositoryId'
 >): SidebarController {
   const { summary: notifications } = useNotifications();
   const { overview: memoryOverview } = useMemoryOverview();
@@ -77,20 +80,28 @@ export function useSidebarController({
   }, [panelStorageKey, panels]);
 
   useEffect(() => {
-    if (!activeThreadId) return;
+    if (!activeThreadId || activeTaskConversationId) return;
     setPanels((current) => {
       if (!current.repositoriesCollapsed && current.tasksCollapsed) return current;
       return { repositoriesCollapsed: false, tasksCollapsed: true };
     });
-  }, [activeThreadId]);
+  }, [activeThreadId, activeTaskConversationId]);
 
   useEffect(() => {
-    if (!selectedRepositoryId) return;
+    if (!selectedRepositoryId || activeTaskConversationId) return;
     setPanels((current) => {
       if (!current.repositoriesCollapsed && current.tasksCollapsed) return current;
       return { repositoriesCollapsed: false, tasksCollapsed: true };
     });
-  }, [selectedRepositoryId]);
+  }, [selectedRepositoryId, activeTaskConversationId]);
+
+  useEffect(() => {
+    if (!activeTaskConversationId && !revealTasksRequest) return;
+    setPanels((current) => {
+      if (current.repositoriesCollapsed && !current.tasksCollapsed) return current;
+      return { repositoriesCollapsed: true, tasksCollapsed: false };
+    });
+  }, [activeTaskConversationId, revealTasksRequest]);
 
   const openRepositoryTarget = useCallback((target: string): void => {
     setPanels({ repositoriesCollapsed: false, tasksCollapsed: true });
@@ -101,21 +112,6 @@ export function useSidebarController({
     setPanels({ repositoriesCollapsed: false, tasksCollapsed: true });
     onStartRepositoryWork(repositoryId);
   }, [onStartRepositoryWork]);
-
-  const startWidthDrag = useCallback((event: React.PointerEvent<HTMLDivElement>): void => {
-    event.preventDefault();
-    const left = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
-    const root = document.getElementById('root');
-    // Constant for the whole drag, so measure it once instead of on every move.
-    const rightWidth = root ? parseFloat(getComputedStyle(root).getPropertyValue('--col-right')) || 0 : 0;
-    const maxAvailable = Math.max(RAIL_WIDTH.min, window.innerWidth - rightWidth - 540);
-    const clampedMax = Math.min(RAIL_WIDTH.max, maxAvailable);
-    beginRailResize({
-      cssVar: '--sidebar-width',
-      widthFor: (moveEvent) => Math.min(clampedMax, Math.max(RAIL_WIDTH.min, moveEvent.clientX - left)),
-      onCommit: onResizeWidth,
-    });
-  }, [onResizeWidth]);
 
   return {
     attentionCount: openCount(notifications, 'loops'),
@@ -129,6 +125,5 @@ export function useSidebarController({
     setPanels,
     setRepositoryMenuOpen,
     startRepositoryWork,
-    startWidthDrag,
   };
 }

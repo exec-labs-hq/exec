@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
-import { AnimatedExecWordmark } from '../../../features/home/components/AnimatedExecWordmark.js';
+import { AnimatedExecWordmark } from '../../../components/brand/AnimatedExecWordmark.js';
 import { quitExec, restartExec } from '../../../platform/tauri/app.js';
 import { logPaneFault } from './pane-fault-log.js';
 

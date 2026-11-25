@@ -219,13 +219,29 @@ test('protected branches ruleset matches every core CI job context', () => {
 });
 
 
-test('native CI prepares the real Studio host before starting readiness tests', () => {
-  const steps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
-  const prepare = steps.findIndex(step => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
-  const tests = steps.findIndex(step => String(step.run).startsWith('cargo test '));
-  assert.ok(prepare >= 0 && prepare < tests, 'compile assets before the four-second readiness window');
+test('native CI prepares the real Studio host, stages exec-media, and runs Swift media tests before host tests', () => {
+  const jobSteps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
+  const prepare = jobSteps.findIndex((step) => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
+  const stageMedia = jobSteps.findIndex((step) => step.run === 'node scripts/build/stage-exec-media.mjs' && step['working-directory'] === '.');
+  const swiftMediaTests = jobSteps.findIndex((step) => step.run === 'node scripts/build/test-exec-media.mjs' && step['working-directory'] === '.');
+  const tests = jobSteps.findIndex((step) => String(step.run).startsWith('cargo test '));
+  assert.ok(prepare >= 0 && prepare < tests, 'compile Studio assets before the four-second readiness window');
+  assert.ok(stageMedia >= 0 && stageMedia < tests, 'stage exec-media.app before app-native cargo test on clean checkouts');
+  assert.ok(swiftMediaTests >= 0, 'run Swift exec-media unit tests in desktop-rust CI');
   const config = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
   assert.match(config.build.beforeDevCommand, /^npm run prepare-execd-bundle && /u);
   const studio = JSON.parse(readFileSync(new URL('../../packages/studio/package.json', import.meta.url), 'utf8'));
   assert.equal(studio.scripts.prehost, 'npm run bundle:host');
+});
+
+test('desktop-ui CI installs packages/editor dependencies and runs Editor lint, typecheck, vendor, and unit tests', () => {
+  const jobSteps = workflows['desktop-ui'].jobs['desktop-ui'].steps;
+  const install = jobSteps.find((step) => String(step.run ?? '').includes('npm --prefix ../../packages/editor ci'));
+  assert.ok(install, 'desktop-ui must install packages/editor dependencies');
+  for (const expected of ['npm run lint', 'npm run typecheck', 'npm run vendor:check', 'npm test']) {
+    assert.ok(
+      jobSteps.some((step) => step['working-directory'] === 'packages/editor' && step.run === expected),
+      `desktop-ui must run "${expected}" in packages/editor`,
+    );
+  }
 });

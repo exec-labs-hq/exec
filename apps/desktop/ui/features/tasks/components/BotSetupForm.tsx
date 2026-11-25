@@ -15,7 +15,7 @@ export interface BotSetupFormProps {
 }
 
 const field = 'w-full min-w-0 rounded-sm border border-border bg-background px-3 type-caption text-foreground '
-  + 'outline-none placeholder:text-muted-foreground focus:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 '
+  + 'outline-none placeholder:text-muted-foreground hover:border-border-strong focus:border-border-strong focus-visible:ring-2 focus-visible:ring-ring/20 '
   + 'disabled:cursor-not-allowed disabled:opacity-50';
 
 /** The same name, instructions and icon fields are used for setup and later edits. */

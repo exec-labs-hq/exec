@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { updateCanvasTab } from '../../../../../entities/workspace-tab/model/canvas-tabs.js';
 import { closeTab } from '../../../../../entities/workspace-tab/model/state.js';
 import type { WorkspaceTabsState } from '../../../../../entities/workspace-tab/model/state.js';
+import { RenameBusyError } from '../../../../../features/studio/public.js';
 import { useConsoleDocumentRuntime } from '../useConsoleDocumentRuntime.js';
 
 /** Lets promise continuations settle inside one act scope. */
@@ -40,7 +41,11 @@ vi.mock('../../../../../features/workspace/public.js', () => ({
     closeWorkspaceTab: ports.genericClose, renameWorkspaceTab: ports.genericRename,
   }),
 }));
-vi.mock('../../../../../features/studio/public.js', () => ({ useCanvasAgent: () => ports.canvasAgent, useCanvasTabSettle: () => async () => undefined }));
+vi.mock('../../../../../features/studio/public.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCanvasAgent: () => ports.canvasAgent,
+  useCanvasTabSettle: () => async () => undefined,
+}));
 vi.mock('../../../../../features/terminal/public.js', () => ({ closeTerminalThread: vi.fn(), suspendTerminalThread: vi.fn() }));
 vi.mock('../../../../../platform/tauri/voice.js', () => ({ unbindVoiceConversation: vi.fn() }));
 
@@ -52,7 +57,8 @@ const chatTab = {
   id: 'chat-1', kind: 'chat', title: 'Chat', sessionId: null, threadId: 'thread',
   harnessId: 'codex', selectedModelId: null,
 };
-const initial = { tabs: [canvasTab, chatTab], activeId: 'chat-1' } as unknown as WorkspaceTabsState;
+const videoTab = { ...canvasTab, id: 'video-1', title: 'Untitled video', projectId: 'cp_2', slug: 'untitled-video', surface: 'editor' };
+const initial = { tabs: [canvasTab, videoTab, chatTab], activeId: 'chat-1' } as unknown as WorkspaceTabsState;
 
 type Runtime = ReturnType<typeof useConsoleDocumentRuntime>;
 let runtime: Runtime;
@@ -250,4 +256,13 @@ test('closing a Canvas the agent is not working on never asks', async () => {
   await close('canvas-1');
   expect(confirm).not.toHaveBeenCalled();
   expect(ports.closeCanvas).toHaveBeenCalledOnce();
+});
+
+test('a rejected video rename names a video, and a rename that is still saving says so', async () => {
+  ports.renameCanvas.mockRejectedValueOnce(new Error('boom'));
+  await rename('video-1', 'Nope');
+  expect(ports.flowError).toHaveBeenLastCalledWith('The video title could not be saved. Try again.');
+  ports.renameCanvas.mockRejectedValueOnce(new RenameBusyError({ surface: 'editor' } as never));
+  await rename('video-1', 'Second');
+  expect(ports.flowError).toHaveBeenLastCalledWith('This video is still saving its previous name. Try again in a moment.');
 });

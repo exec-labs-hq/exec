@@ -29,6 +29,7 @@ async function mountShell() {
     canBack: boolean;
     canForward: boolean;
     navigate: (target: string) => void;
+    closeSettings: () => void;
     goBack: () => void;
     goForward: () => void;
     openTask: (id: string) => Promise<string>;
@@ -103,6 +104,7 @@ async function mountShell() {
       canBack: nav.canBack,
       canForward: nav.canForward,
       navigate: nav.navigate,
+      closeSettings: nav.closeSettings,
       goBack: nav.goBack,
       goForward: nav.goForward,
       openTask: tasks.openTaskConversation,
@@ -140,4 +142,19 @@ test('opening a task from Home or a project thread records Back/Forward history 
 
   await act(async () => { shell.get().goBack(); });
   expect(shell.get()).toMatchObject({ route: 'live', activeThreadId: 'thread-1', activeTaskId: null });
+});
+
+test('closeSettings exits all visited Settings tabs back to the last non-settings app route while goBack steps per tab', async () => {
+  const shell = await mountShell();
+  await act(async () => { shell.get().navigate('plans'); });
+  await act(async () => { shell.get().navigate('settings'); });
+  await act(async () => { shell.get().navigate('settings:agents'); });
+  await act(async () => { shell.get().navigate('settings:privacy'); });
+  expect(shell.get().route).toBe('settings:privacy');
+
+  await act(async () => { shell.get().goBack(); });
+  expect(shell.get().route).toBe('settings:agents');
+
+  await act(async () => { shell.get().closeSettings(); });
+  expect(shell.get().route).toBe('plans');
 });

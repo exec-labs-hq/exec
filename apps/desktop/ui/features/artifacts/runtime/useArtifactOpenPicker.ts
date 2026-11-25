@@ -4,6 +4,7 @@ import {
   artifactProjectList,
   type ArtifactListEntry,
 } from '../../../platform/tauri/artifacts.js';
+import { subscribeArtifactChanges } from './artifact-changes.js';
 
 export type ArtifactPickerScope = 'saved' | 'drafts';
 
@@ -24,6 +25,7 @@ export function useArtifactOpenPicker({ threadId, onSelect, onDismiss }: Options
   const [openingSlug, setOpeningSlug] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  useEffect(() => subscribeArtifactChanges(threadId, () => setAttempt(value => value + 1)), [threadId]);
 
   useEffect(() => {
     let cancelled = false;

@@ -11,6 +11,8 @@ Event contracts emitted from background daemons, Tauri host, and Go API to the f
 
 Frontend listeners use typed subscriptions via `ui/platform/tauri/events.ts`.
 
+`artifact://renamed` carries `{threadId, artifactId, slug, draft, title}` to the Console and detached workspace tabs after the artifact manifest is saved. It changes the display title without minting an artifact version.
+
 `exec://orchestration-changed` carries only `{threadId}` and asks the Console to re-read its owned Run snapshot.
 Fresh delegation emits it after admission commits, including queued work, before worker startup can block.
 Refusals and unchanged replays emit no admission notice. Existing worker start, state-change and completion notices continue to use the same event.
@@ -35,6 +37,8 @@ Refusals and unchanged replays emit no admission notice. Existing worker start, 
 | `studio://agent-opened` | `{projectId, slug, threadId}` |
 | `studio://file-operation` | `{projectId, operationToken, kind: "import"|"export_png"|"export_fig"|"duplicate_canvas", status: StudioFileOperationStatus}` |
 | `studio://drop` | `{dropToken, x, y}` (Console client coordinates in CSS pixels; paths stay native) |
+| `studio://derived` | `{projectId, hash, recipe: "poster-v1"|"sprite-v1"|"peaks-v1"|"proxy-v1", state: "queued"|"ready"|"failed"}` |
+| `studio://export` | `{jobId, state, pct, error?, output?}` (at most 4 progress events per second; `output` carries a `media_registry` viewer capability handle, never a filesystem path) |
 
 Each is added to `docs/contracts/events.md` and `ui/platform/tauri/event-contract.ts`.
 The outer `clientId` marks only actual UI `sync.push` echoes. Native person

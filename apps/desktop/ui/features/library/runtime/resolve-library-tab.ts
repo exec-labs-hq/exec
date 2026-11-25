@@ -7,6 +7,7 @@ import { artifactProjectList } from '../../../platform/tauri/artifacts.js';
 import { studioProjectList } from '../../../platform/tauri/studio/projects.js';
 import { resolveWorkspaceFileLink } from '../../../platform/tauri/files/entries.js';
 import { getFileMetadata, readWorkspaceFile } from '../../../platform/tauri/files/content.js';
+import { generationMedia } from '../model/generation-media.js';
 import type { LibraryItem } from '../model/types.js';
 
 /** Resolve before navigation. A failed lookup leaves the Library and current work intact. */
@@ -21,14 +22,20 @@ export async function resolveLibraryTab(item: LibraryItem, threadId: string): Pr
     if (!found || found.missing || !found.artifactId) throw new Error('Artifact unavailable');
     return newArtifactTab({ ...found, artifactId: found.artifactId, threadId });
   }
-  if (item.kind === 'canvas' || (item.kind === 'generation' && item.state === 'draft')) {
+  const mediaKind = item.kind === 'generation' ? generationMedia(item.relativePath || item.title).kind : null;
+  const openOwningProject = item.kind === 'canvas'
+    || (item.kind === 'generation' && (
+      item.state === 'draft'
+      || (Boolean(item.sourceCanvasId) && (mediaKind === 'audio' || mediaKind === 'video' || item.relativePath.startsWith('editor/')))
+    ));
+  if (openOwningProject) {
     const projectId = item.kind === 'generation' ? item.sourceCanvasId : item.objectId;
     for (const draft of [false, true]) {
       const result = await studioProjectList({ thread_id: threadId, draft });
       const found = result.projects.find(value => value.projectId === projectId && !value.missing);
       if (found?.projectId) return newCanvasTab({ ...found, projectId: found.projectId, threadId, draft });
     }
-    throw new Error('Canvas unavailable');
+    if (item.kind === 'canvas' || item.state === 'draft') throw new Error('Canvas unavailable');
   }
   const file = item.path
     ? { name: item.title, path: item.path, kind: 'file' as const }

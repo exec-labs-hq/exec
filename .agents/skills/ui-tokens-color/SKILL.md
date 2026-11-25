@@ -11,39 +11,45 @@ Light and dark are handled by the tokens, so one class works in both themes.
 
 ## Surfaces
 
-| Class | Use |
-|---|---|
-| `bg-background` | Window and page background. |
-| `bg-card` / `bg-card/60` | Card and group surface. Groups use `bg-card/60`. |
-| `bg-floating-panel` | Menus and floating panels. |
-| `bg-popover` | Popover surfaces. |
-| `bg-muted` / `bg-muted/50` | Subtle fill, icon tiles, pills, hover. |
-| `bg-accent` | Selected or stronger hover. |
-| `bg-sidebar` | Left rail. |
-| `bg-home-card`, `bg-home-card-hover` | Home project cards only. |
-| `bg-user-message` | User message bubble. |
+| Class / Token | Dark (`:root`) | Light (`[data-theme='light']`) | Use |
+|---|---|---|---|
+| `bg-background` | `#1b1b1c` | `#faf8f4` | Window and page background. Dark is charcoal, never near-black. |
+| `bg-sidebar` | `#212122` | `#e8e5de` | Title bar and left/right rails, one step lighter than the page. |
+| `bg-card` / `bg-card/60` | `#242425` | `#ffffff` | Card and modal surface. Grouped bands use `bg-card/60`. |
+| `bg-floating-panel` | `#272728` | `#ffffff` | Menus, toasts, and floating panels. |
+| `bg-control` | `#2a2a2b` | `#ffffff` | Elevated interactive controls. |
+| `bg-popover` | `var(--card)` | `#ffffff` | Popover surfaces. |
+| `bg-muted` / `bg-muted/50` | `rgb(255 255 255 / 5%)` | `rgb(0 0 0 / 5%)` | Subtle fill, icon tiles, pills, hover. |
+| `bg-accent` | `rgb(255 255 255 / 9%)` | `rgb(0 0 0 / 8%)` | Selected or stronger hover. |
+| `bg-home-card`, `bg-home-card-hover` | `#232324`, `#29292a` | `#ffffff`, `#f4f2ec` | Home project cards only. |
+| `bg-user-message` | `#2c2526` | `#eee8e6` | User message bubble. |
+| `--terminal-ansi-black` | `#3a3a3d` | terminal light palette | Readable ANSI black on charcoal dark terminal surfaces. |
 
-## Text
+## Text and Semantic State
 
-| Class | Use |
-|---|---|
-| `text-foreground` | Primary text. |
-| `text-muted-foreground` | Secondary text, labels, icons at rest. |
-| `text-primary` | Accent text and active indicators. |
-| `text-success`, `text-warning`, `text-danger` / `text-destructive` | Status text. |
-| `text-agent`, `text-listen`, `text-act` | Voice and agent state. |
+| Class / Token | Dark (`:root`) | Light (`[data-theme='light']`) | Use |
+|---|---|---|---|
+| `text-foreground` | `#ededed` | `#1b1917` | Primary text. |
+| `text-muted-foreground` | `rgb(237 237 237 / 68%)` | `rgb(27 25 23 / 68%)` | Secondary text, labels, icons at rest. |
+| `text-primary` / `bg-primary` | `#939df8` (fg `#0a0a0b`) | `#404bc4` (fg `#ffffff`) | Accent text, primary button, progress fill, active tab underline, focus ring (`ring-ring`). |
+| `text-destructive` / `text-danger` / `bg-destructive` | `#ff7a7f` (fg `#0a0a0b`) | `#b0191f` (fg `#ffffff`) | Error and destructive status. |
+| `text-listen` | `#ff806b` | `#a82d16` | Listening voice state. |
+| `text-success` / `bg-success` | `#57c48b` (fg `#0a0a0b`) | `#136639` (fg `#ffffff`) | Verified completion and success state. |
+| `text-act` / `text-warning` | `#e3a63c` | `#7c4f00` | Acting voice state and warning status. |
+| `text-agent` | `var(--primary)` | `var(--primary)` | Agent voice state. |
 
 ## Borders
 
-- `border-border` is the standard hairline.
-- `border-border-strong` is emphasis, open menus, focus.
+- `border-border` (`rgb(255 255 255 / 7%)` dark, `rgb(0 0 0 / 8%)` light) is the standard hairline and resting prompt composer border.
+- `border-border-strong` (`rgb(255 255 255 / 12%)` dark, `rgb(0 0 0 / 14%)` light) is emphasis, open menus, and compact input focus (`focus:border-border-strong`).
+- `--composer-focus-border` (`rgb(255 255 255 / 22%)` dark, `rgb(27 25 23 / 30%)` light) is the neutral focus border on Home, Docked, and compact prompt composers (`focus-within:border-(--composer-focus-border)`).
 - `border-border/60` is for chips and tiles inside a card.
 - Status borders are `border-destructive/20`, `border-warning/25`, `border-success/20`.
 
-## Accent
+## Accent and Interaction
 
-- `bg-primary` (periwinkle) is the interactive indicator: primary button, progress fill, active tab underline, focus ring (`ring-ring`).
-- Primary button text is `text-primary-foreground`.
+- `bg-primary` is the interactive indicator: primary button, progress fill, active tab underline, focus ring (`ring-ring`), and `dragOver` file drop ring on composers (never input focus).
+- Primary button text is `text-primary-foreground` (`#0a0a0b` dark, `#ffffff` light).
 - Hover wash is `--interaction-wash`, applied only through `interactive-surface`.
 
 ## Status color mapping
@@ -72,12 +78,16 @@ Any new exception needs a code comment saying why no token fits.
 ## Adding a token
 
 1. Add the dark and light value in `index.css`.
-2. Bridge it in the Tailwind `@theme inline` block.
+2. Map it in the Tailwind `@theme inline` block.
 3. Use the utility.
 4. Update this skill and `docs/architecture/design-system.md`.
 
 ## Audit
 
 ```sh
-grep -rnE '(bg|text|border)-\[#|rgba\(' apps/desktop/ui --include=*.tsx | grep -v __tests__
+npm --prefix apps/desktop exec vitest -- run \
+  ui/__tests__/design-system-guard.test.ts \
+  ui/styles/__tests__/theme-contrast.test.ts
+
+grep -rnE '(bg|text|border)-\[#|rgba\(' apps/desktop/ui --include='*.tsx' | grep -v __tests__
 ```

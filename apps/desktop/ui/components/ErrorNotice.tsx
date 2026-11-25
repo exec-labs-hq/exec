@@ -24,6 +24,7 @@ export interface ErrorNoticeProps {
   action?: ErrorNoticeAction;
   secondaryAction?: ErrorNoticeAction;
   onDismiss?: () => void;
+  dismissLabel?: string;
   persistent?: boolean;
   className?: string;
 }
@@ -54,9 +55,6 @@ export function ErrorNotice(props: ErrorNoticeProps): React.JSX.Element | null {
       generation: target.generation + 1,
     });
   }
-  // The projection must NOT remount when the target changes: callers pass inline closures, so a keyed
-  // remount on every parent render churns the toast layer (a card is shown and dismissed within one
-  // tick, which Astryx leaves stuck on screen). The generation only resets the per-target action state.
   return <ErrorNoticeToast generation={target.generation} {...props} />;
 }
 
@@ -68,6 +66,7 @@ function ErrorNoticeToast({
   action,
   secondaryAction,
   onDismiss,
+  dismissLabel,
   persistent,
 }: ErrorNoticeProps & { generation: number }): React.JSX.Element | null {
   const mode = useContext(ExecToastModeContext);
@@ -83,7 +82,6 @@ function ErrorNoticeToast({
     setActiveAction(null);
     setAutoHidden(false);
   }
-  // A new target fences the old flight: its completion can no longer touch this notice.
   useLayoutEffect(() => {
     activeFlight.current = null;
   }, [generation]);
@@ -131,7 +129,7 @@ function ErrorNoticeToast({
   const unrecoverable = persistent ?? (
     !onDismiss && (action?.label === 'Restart Exec' || action?.label === 'Quit Exec')
   );
-  const showDismiss = Boolean(onDismiss);
+  const showDismiss = Boolean(onDismiss) || !unrecoverable;
   const cleanTitle = safeToastText(title);
   const cleanDesc = description ? safeToastText(description, '') : '';
   const actionLabels = `${action?.label ?? ''}|${secondaryAction?.label ?? ''}`;
@@ -164,7 +162,7 @@ function ErrorNoticeToast({
       actionError={actionError}
       actions={actions}
       showDismiss={showDismiss}
-      dismissAriaLabel={`Dismiss ${cleanTitle}`}
+      dismissAriaLabel={dismissLabel ?? `Dismiss ${cleanTitle}`}
       onDismiss={() => {
         if (!onDismissRef.current) dismissFromViewport?.();
         handleManualDismiss();
@@ -202,7 +200,7 @@ function ErrorNoticeToast({
   if (typeof document === 'undefined') return null;
   const standaloneMode = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   return createPortal(
-    <div data-exec-standalone-toast="" className="pointer-events-auto fixed right-4 bottom-4 z-[500] max-w-[356px]">
+    <div data-exec-standalone-toast="" className="pointer-events-auto fixed right-3 top-11 z-[500] max-w-[356px]">
       <Theme theme={neutralTheme} mode={standaloneMode}>
         <Toast
           type={toastType}
@@ -275,9 +273,6 @@ function LayeredToastProjection({
     unmountingRef.current = true;
     const dismiss = dismissRef.current;
     dismissRef.current = null;
-    // Astryx finishes a toast's exit on the row's grid-template-rows transitionend. A card dismissed
-    // before its enter transition has started never fires it and stays on screen forever, so the
-    // dismissal waits briefly for the row to open.
     if (dismiss) setTimeout(dismiss, 100);
   }, []);
 

@@ -394,11 +394,11 @@ export function parentStatusSentence(run: RunView, nowMs: number): string {
   else if (waiting[0]) parts.push(`${waiting[0].roleName} waiting for workers`);
   else if (working > 0 && longest) {
     const elapsed = elapsedLabel(longest.startedAtMs, nowMs);
-    parts.push(`${longest.roleName} working${elapsed ? ` ${elapsed}` : ''}${longest.lastActivity ? ` · ${longest.lastActivity}` : ''}`);
+    parts.push(`${longest.roleName} working${elapsed ? ` ${elapsed}` : ''}${longest.lastActivity ? ` - ${longest.lastActivity}` : ''}`);
   } else if (run.workers.some((worker) => worker.liveness === 'starting')) parts.push('Preparing workers');
   else if (stopped[0]) parts.push(`${stopped[0].roleName} stopped. Review changes before retrying.`);
   else if (ready.length > 0) parts.push('Ready to review');
-  return parts.join(' · ');
+  return parts.join(' - ');
 }
 
 export function elapsedLabel(startedAtMs: number | null, nowMs: number): string | null {

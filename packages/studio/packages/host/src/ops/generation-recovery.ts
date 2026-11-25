@@ -1,6 +1,7 @@
 import { createOrigin } from "@exec-studio/sync";
 import type { ProjectSession } from "../session";
 import { isOpen, placeholdersOf, plugin } from "./generation-state";
+import { failPendingTimelineClips } from "./timeline-pending";
 
 /**
  * Contracts 13.2. Called only while a session is freshly loaded, after merge conflicts
@@ -9,6 +10,15 @@ import { isOpen, placeholdersOf, plugin } from "./generation-state";
  * left untouched. Nothing is purchased or retried. A second client attaching to a live
  * session never reaches this function.
  */
+function interruptedMessageForKind(kind: string): string {
+  if (kind === "voice") return "Voice generation was interrupted. Try again.";
+  if (kind === "music") return "Music generation was interrupted. Try again.";
+  if (kind === "sfx") return "Sound effect generation was interrupted. Try again.";
+  if (kind === "audio") return "Audio generation was interrupted. Try again.";
+  if (kind === "transcribe") return "Transcription was interrupted. Try again.";
+  return "Image generation was interrupted. Try again.";
+}
+
 export function recoverInterrupted(session: ProjectSession): number {
   const interrupted = [...session.project.generations.entries()].filter(
     ([, record]) => isOpen(record.get("state")),
@@ -16,14 +26,16 @@ export function recoverInterrupted(session: ProjectSession): number {
   if (interrupted.length === 0) return 0;
   const graph = session.editor.graph;
   session.binding.transact(
-    createOrigin({ actor: "system:recovery", label: "Interrupted images" }),
+    createOrigin({ actor: "system:recovery", label: "Interrupted generations" }),
     () => {
       for (const [id, record] of interrupted) {
+        const kind = String(record.get("kind") ?? "image");
         record.set("state", "failed");
         record.set("error", {
           code: "interrupted",
-          message: "Image generation was interrupted. Try again.",
+          message: interruptedMessageForKind(kind),
         });
+        failPendingTimelineClips(session, id);
         for (const nodeId of placeholdersOf(record)) {
           const node = graph.getNode(nodeId);
           if (!node) continue;

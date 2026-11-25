@@ -1,4 +1,7 @@
 import { useCallback, useMemo } from 'react';
+import { isEditorSurface } from '../../../../entities/workspace-tab/model/canvas-tabs.js';
+import { createUntitledChat } from '../../../../entities/workspace-tab/model/chat-tabs.js';
+import { canEmbedEditorChat } from '../../../../entities/workspace-tab/model/editor-chat.js';
 
 import {
   launchableSelectorTerminals,
@@ -81,6 +84,7 @@ export function useWorkspaceComposerDestination(
       );
   const { composerDockRef, composerClearance } = useComposerClearance(
     state.isLive && composerDockInsets !== null,
+    state.activeTaskConversationId,
   );
   const hasMultipleConversations = useMultipleConversationTargets({
     threadId: state.activeThreadId,
@@ -116,10 +120,27 @@ export function useWorkspaceComposerDestination(
   });
   const activateWorkspaceTab = useCallback((id: string): void => {
     const tab = state.workspaceTabs.tabs.find((item) => item.id === id);
-    if (tab?.kind === 'canvas') canvas.pinCanvas(id);
-    else if (isComposerEligibleTabKind(tab?.kind)) canvas.releaseCanvasPin();
+    if (tab?.kind === 'canvas') {
+      canvas.pinCanvas(id);
+      if (isEditorSurface(tab) && tab.threadId === state.activeThreadId && !tab.detached && !tab.detachedWindow) {
+        const editorVisible = centreWorkspaceTabs.some((visible) => visible?.id === id);
+        if (!editorVisible || !centreWorkspaceTabs.some((visible) => canEmbedEditorChat(visible, tab.threadId))) {
+          const seed = createUntitledChat(tab.threadId);
+          actions.setWorkspaceTabs((current) => {
+            const isCompanion = (candidate: (typeof current.tabs)[number]) => canEmbedEditorChat(candidate, tab.threadId);
+            const active = current.tabs.find((candidate) => candidate.id === current.activeId && isCompanion(candidate));
+            if (active) return current;
+            const companion = current.tabs.find(isCompanion);
+            return companion ? { ...current, activeId: companion.id } : { tabs: [...current.tabs, seed], activeId: seed.id };
+          });
+          if (editorVisible) actions.setWorkspaceSplit({ tabId: id, side: 'right', group: 'canvas' });
+        }
+        return;
+      }
+    } else if (isComposerEligibleTabKind(tab?.kind)) canvas.releaseCanvasPin();
     tabNavigation.activateWorkspaceTab(id);
-  }, [canvas.pinCanvas, canvas.releaseCanvasPin, state.workspaceTabs, tabNavigation.activateWorkspaceTab]);
+  }, [actions.setWorkspaceSplit, actions.setWorkspaceTabs, canvas.pinCanvas, canvas.releaseCanvasPin,
+    centreWorkspaceTabs, state.activeThreadId, state.workspaceTabs, tabNavigation.activateWorkspaceTab]);
   const activeFilePath = state.activeWorkspaceTab?.kind === 'edit'
     || state.activeWorkspaceTab?.kind === 'diff'
     || state.activeWorkspaceTab?.kind === 'markdown'

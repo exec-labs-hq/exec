@@ -125,15 +125,15 @@ impl Effects for Fake {
             if failing {
                 return Err(errors::unavailable());
             }
-            Ok(Media {
-                hash: format!("{index:040x}"),
-                ext: "png".into(),
-                mime: "image/png".into(),
-                bytes: 1,
-                width: 8,
-                height: 8,
-                source: "generated".into(),
-            })
+            Ok(Media::image(
+                format!("{index:040x}"),
+                "png".into(),
+                "image/png".into(),
+                1,
+                8,
+                8,
+                "generated".into(),
+            ))
         })
     }
     fn remember(&self, _media: Media) -> Result<(), ServiceError> {

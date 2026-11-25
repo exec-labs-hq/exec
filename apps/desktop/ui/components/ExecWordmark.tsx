@@ -1,8 +1,8 @@
-import { AnimatedExecWordmark } from '../features/home/components/AnimatedExecWordmark.js';
-import { ParticleExecWordmark } from '../features/home/components/ParticleExecWordmark.js';
+import { AnimatedExecWordmark } from './brand/AnimatedExecWordmark.js';
+import { ParticleExecWordmark } from './brand/ParticleExecWordmark.js';
 
-export { ParticleExecWordmark } from '../features/home/components/ParticleExecWordmark.js';
-export type { ParticleExecWordmarkProps } from '../features/home/components/ParticleExecWordmark.js';
+export { ParticleExecWordmark } from './brand/ParticleExecWordmark.js';
+export type { ParticleExecWordmarkProps } from './brand/ParticleExecWordmark.js';
 
 export interface ExecWordmarkProps {
   className?: string;

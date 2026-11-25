@@ -87,6 +87,7 @@ export type {
 export {
   mergeWorkspaceSplit,
   selectWorkspaceLayout,
+  workspaceSplitGridColumns,
   type WorkspaceSplit,
 } from './tabs/model/selectWorkspaceLayout.js';
 export { WorkspaceTabStrip } from './tabs/WorkspaceTabStrip.js';
@@ -95,7 +96,7 @@ export { WorkspaceTabStripIcon } from './tabs/WorkspaceTabStripIcon.js';
 export { loadIconManifest } from './files/model/material-icons.js';
 export type { IconManifest } from './files/model/material-icons.js';
 export type { WorkspaceTabStripProps } from './tabs/WorkspaceTabStrip.js';
-export { WorkspaceComposerDock } from './layout/WorkspaceComposerDock.js';
+export { WorkspaceComposerDock, type EditorChatDock } from './layout/WorkspaceComposerDock.js';
 export { useWorkspaceRailControls } from './layout/useWorkspaceRailControls.js';
 export {
   isWorkspaceRightPanelVisible,

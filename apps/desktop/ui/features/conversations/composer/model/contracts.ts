@@ -46,6 +46,8 @@ export interface HarnessComposerProps {
   canvasContextTabId?: string | null;
   /** Identity of the chat or workspace draft when no document or Canvas is scoped. */
   draftContextId?: string | null;
+  /** Optional surface identity (for example an embedded Editor dock) used to fence late completions and retries. */
+  fenceKey?: string | null;
   /** Neutral extra picker rendered after the agent and model picker. */
   selectorAccessory?: ComposerSelectorAccessory | null;
   /** Cross-workspace destination selection, using the same exclusive menu state as Projects. */
@@ -58,6 +60,8 @@ export interface HarnessComposerProps {
   onDraftRequestHandled?: (ack: ComposerDraftAck) => void | 'submit';
   operationStatus?: ComposerOperationStatus | null;
   layout?: 'home' | 'docked';
+  /** A composer embedded in a narrow panel. Its actions stay available without input focus. */
+  density?: 'compact';
   placeholder?: string;
   activeHarnessId: string | null;
   activeModelId: string | null;
@@ -158,7 +162,12 @@ export interface HarnessComposerProps {
   /** Invalidates pending engine UI when its account or other owning scope changes. */
   engineChangeScope?: string | null;
   /** The talk button, named for the voice in use. Absent when voice is off, which hides it. */
-  voice?: { live: boolean; onToggle: () => void; labels: { talk: string; end: string } };
+  voice?: {
+    live: boolean;
+    onToggle: () => void;
+    onStartWithSession?: (prepare: () => Promise<SessionReadyResult | null>) => void;
+    labels: { talk: string; end: string };
+  };
   onOpenAgentSettings: () => void;
   repositoryOptions?: RepositoryOption[];
   selectedRepositoryId?: string | null;

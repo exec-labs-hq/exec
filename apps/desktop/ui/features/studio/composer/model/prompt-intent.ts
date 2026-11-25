@@ -34,6 +34,8 @@ export function resolveCanvasPromptIntent(
       return context.selectedIds && context.selectedIds.size > 0
         ? { ok: true, nodeIds: [], placement: null, draft: '' }
         : refuse('no_selection');
+    case 'timeline_audio':
+      return { ok: true, nodeIds: [], placement: null, draft: '' };
     case 'generate_here': {
       const { x, y } = intent.at;
       return Number.isFinite(x) && Number.isFinite(y)

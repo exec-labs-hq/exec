@@ -34,6 +34,7 @@ pub(crate) struct Project {
     pub(crate) saved_hashes: Mutex<HashMap<String, String>>,
     pub(crate) media: Mutex<HashMap<String, super::manifest::Media>>,
     pub(crate) active_generations: AtomicUsize,
+    pub(crate) timeline_write: Arc<tokio::sync::Semaphore>,
     pub(crate) runs: Mutex<HashMap<String, RunBinding>>,
     pub(crate) touched: Mutex<Instant>,
     pub(crate) watcher: Mutex<Option<super::watcher::ProjectWatcher>>,
@@ -95,6 +96,11 @@ pub(crate) struct StudioState {
     pub(crate) blobs: Arc<super::blobs::BlobExchange>,
     pub(crate) fonts: Arc<super::fonts::FontCatalog>,
     pub(crate) media: Arc<super::media_registry::MediaRegistry>,
+    pub(crate) media_leases: Arc<super::media_lease::MediaLeaseTable>,
+    pub(crate) av_workers: Arc<super::media_scheme::AvWorkerPool>,
+    pub(crate) derive: Arc<super::video::derive::LazyDeriveWorker>,
+    pub(crate) jobs: Arc<super::video::job::registry::JobRegistry>,
+    pub(crate) app_data_dir: PathBuf,
     pub(crate) generations: Arc<super::generation::GenerationRegistry>,
     pub(crate) file_operations: Arc<super::file_operations::Registry>,
     pub(crate) drops: super::file_operations::DropRegistry,
@@ -185,14 +191,39 @@ impl StudioState {
     /// Forgets one project that nobody holds, so a moved folder can be opened again under the same
     /// identity. A project that is not registered is already released; one still in use is `busy`.
     pub(crate) fn release_idle(&self, id: &str) -> Result<(), ServiceError> {
+        if self.jobs.has_active_for_project(id) {
+            return Err(errors::busy());
+        }
+        {
+            let projects = self.projects.lock().map_err(|_| errors::unavailable())?;
+            if projects.get(id).is_some_and(|project| !project.idle()) {
+                return Err(errors::busy());
+            }
+        }
+        self.derive.cancel_project(id);
         let mut projects = self.projects.lock().map_err(|_| errors::unavailable())?;
-        project_admission::release_idle(&mut projects, id)
+        if self.jobs.has_active_for_project(id) {
+            return Err(errors::busy());
+        }
+        project_admission::release_idle(&mut projects, id)?;
+        drop(projects);
+        self.revoke_project_leases(id);
+        Ok(())
     }
 
     pub(crate) fn admit(&self, project: Arc<Project>) -> Result<Arc<Project>, ServiceError> {
         self.require_epoch(project.grant.local_epoch)?;
-        let mut projects = self.projects.lock().map_err(|_| errors::unavailable())?;
-        project_admission::admit(&mut projects, project)
+        let (admitted, evicted) = {
+            let mut projects = self.projects.lock().map_err(|_| errors::unavailable())?;
+            project_admission::admit_checked(&mut projects, project, |id| {
+                !self.jobs.has_active_for_project(id)
+            })?
+        };
+        if let Some(id) = evicted {
+            self.derive.cancel_project(&id);
+            self.revoke_project_leases(&id);
+        }
+        Ok(admitted)
     }
 }
 
@@ -204,6 +235,7 @@ impl Project {
                 .lock()
                 .is_ok_and(|runs| !runs.values().any(RunBinding::blocks_replacement))
             && self.active_generations.load(Ordering::Acquire) == 0
+            && self.timeline_write.available_permits() == 1
     }
 }
 

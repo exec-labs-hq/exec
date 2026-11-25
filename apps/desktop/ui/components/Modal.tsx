@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/Layout';
+import { isToastInteraction } from './toast.js';
 
 export interface ModalProps {
   open: boolean;
@@ -27,6 +28,7 @@ export interface ModalProps {
 function isInsideDialog(dialog: HTMLDialogElement, event: PointerEvent): boolean {
   // An anchored popover can paint outside the dialog while remaining a DOM descendant.
   // Native backdrop clicks target the dialog itself, so those still need the bounds check.
+  if (isToastInteraction(event)) return true;
   if (event.target !== dialog && event.composedPath().includes(dialog)) return true;
   const { top, right, bottom, left } = dialog.getBoundingClientRect();
   return top <= event.clientY && event.clientY <= bottom && left <= event.clientX && event.clientX <= right;

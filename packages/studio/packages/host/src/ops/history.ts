@@ -1,6 +1,7 @@
 import type { ProjectSession } from "../session";
 import { readStateVector, encodeStateUpdate } from "../state-vector";
 import { refreshSessionConnectors } from "./drawing/connectors";
+import { reconcileUndoRedoGenerations } from "./timeline-pending-reconcile";
 
 export function personUndo(
   session: ProjectSession,
@@ -14,7 +15,10 @@ export function personUndo(
   manager.stopCapturing();
   const item = redo ? manager.redo() : manager.undo();
   manager.stopCapturing();
-  if (item) refreshSessionConnectors(session);
+  if (item) {
+    refreshSessionConnectors(session);
+    reconcileUndoRedoGenerations(session);
+  }
   return {
     history: session.personHistory.state(clientId),
     update: encodeStateUpdate(session.project.doc, vector),

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-
+import { useLeaveGuard } from '../../../../components/navigation-guard/public.js';
 import type { Role, RoleCandidate, RoleInput, SkillSummary } from '../../../orchestration/public.js';
 import { SettingsButton, SettingsSegmented } from '../../primitives/public.js';
 import { CandidateList } from './CandidateList.js';
@@ -45,6 +45,24 @@ export function RoleEditor({
   const [skillId, setSkillId] = useState<string | null>(role.skillId);
   const [candidates, setCandidates] = useState<RoleCandidate[]>(() => role.candidates.map((candidate) => normalizeRoleCandidate(candidate, agents)));
   const [saving, setSaving] = useState(false);
+  const initialCandidates = role.candidates.map((candidate) => normalizeRoleCandidate(candidate, agents));
+  const candidatesChanged = candidates.length !== initialCandidates.length
+    || candidates.some((candidate, index) => {
+      const initial = initialCandidates[index];
+      return !initial
+        || candidate.interfaceMode !== initial.interfaceMode
+        || candidate.harnessId !== initial.harnessId
+        || candidate.modelId !== initial.modelId
+        || candidate.modelEffort !== initial.modelEffort;
+    });
+  const isDirty = name !== role.name
+    || summary !== role.summary
+    || instructions !== role.instructions
+    || mutationCapability !== role.mutationCapability
+    || canDelegate !== (role.canDelegate === true)
+    || skillId !== role.skillId
+    || candidatesChanged;
+  useLeaveGuard(async () => (isDirty ? 'unsaved' : 'allow'));
   const routeError = candidates.length === 0
     ? 'Add a primary coding agent before saving this role.'
     : candidates.length > 2

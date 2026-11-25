@@ -67,6 +67,7 @@ fn validate(edit: &Value) -> Result<(), ServiceError> {
         "page_delete" => &["kind", "id"],
         "page_order" => &["kind", "ids"],
         "image_settings" => &["kind", "model", "params"],
+        "media_settings" => &["kind", "mediaKind", "model", "params"],
         _ => return Err(errors::invalid()),
     };
     exact(object, fields)?;
@@ -110,6 +111,9 @@ fn validate(edit: &Value) -> Result<(), ServiceError> {
             }
         }
     }
+    if kind == "media_settings" {
+        validate_media_settings(object)?;
+    }
     Ok(())
 }
 
@@ -129,5 +133,63 @@ fn text(value: &Value, limit: usize) -> Result<(), ServiceError> {
         Err(errors::invalid())
     } else {
         Ok(())
+    }
+}
+
+fn validate_media_settings(object: &Map<String, Value>) -> Result<(), ServiceError> {
+    if !matches!(
+        object["mediaKind"].as_str(),
+        Some("image" | "music" | "voice" | "sfx" | "transcribe")
+    ) {
+        return Err(errors::invalid());
+    }
+    let params = object["params"].as_object().ok_or_else(errors::invalid)?;
+    if params.len() > 32 {
+        return Err(errors::invalid());
+    }
+    for (key, value) in params {
+        if key.is_empty()
+            || key.len() > 64
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(errors::invalid());
+        }
+        match value {
+            Value::Bool(_) => {}
+            Value::Number(num) if num.as_f64().is_some_and(f64::is_finite) => {}
+            Value::String(_) => text(value, 500)?,
+            _ => return Err(errors::invalid()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_settings_accepts_music_voice_sfx_image_and_transcribe_defaults() {
+        for edit in [
+            json!({"kind":"media_settings","mediaKind":"music","model":"openrouter:google/lyria-3-pro-preview","params":{"length_s":45,"instrumental":true}}),
+            json!({"kind":"media_settings","mediaKind":"voice","model":"openrouter:google/gemini-3.8-flash-tts","params":{"voice":"Kore","speed":1.15,"instructions":"Warm studio tone"}}),
+            json!({"kind":"media_settings","mediaKind":"sfx","model":"openrouter:elevenlabs/sfx-v2","params":{"length_s":8}}),
+            json!({"kind":"media_settings","mediaKind":"image","model":"openrouter:black-forest-labs/flux.2-pro","params":{"aspect_ratio":"16:9"}}),
+            json!({"kind":"media_settings","mediaKind":"transcribe","model":"openrouter:openai/whisper-large-v3","params":{}}),
+        ] {
+            validate(&edit).expect("valid media_settings");
+        }
+        for bad in [
+            json!({"kind":"media_settings","mediaKind":"video","model":"m","params":{}}),
+            json!({"kind":"media_settings","mediaKind":"music","model":"","params":{}}),
+            json!({"kind":"media_settings","mediaKind":"music","model":"m","params":{"BadKey":1}}),
+            json!({"kind":"media_settings","mediaKind":"music","model":"m","params":{"ok":""}}),
+            json!({"kind":"media_settings","mediaKind":"music","model":"m","params":{"ok":null}}),
+            json!({"kind":"media_settings","mediaKind":"music","model":"m","params":{},"extra":1}),
+        ] {
+            assert!(validate(&bad).is_err(), "{bad}");
+        }
     }
 }

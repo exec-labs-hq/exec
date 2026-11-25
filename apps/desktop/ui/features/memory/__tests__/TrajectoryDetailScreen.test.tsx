@@ -171,6 +171,6 @@ describe('TrajectoryDetailScreen processing', () => {
     await act(async () => {
       root.render(<TrajectoryDetailScreen trajectoryId="t1" projectName={null} projects={projects} onBack={vi.fn()} onNavigate={onNavigate} />);
     });
-    expect(host.textContent).toContain('vox · ');
+    expect(host.textContent).toContain('vox - ');
   });
 });

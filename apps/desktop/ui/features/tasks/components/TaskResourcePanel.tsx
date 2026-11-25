@@ -17,6 +17,7 @@ export interface ResourceViewerContext {
 export interface TaskResourcePanelProps {
   controller: TaskResourcePanelController;
   mode: 'docked' | 'replace';
+  keepOverviewOpenOnBack?: boolean;
   /** Renders the real viewer for a ready entry through the shared resource adapter. */
   renderViewer: (entry: PanelEntry, context: ResourceViewerContext) => React.ReactNode;
   inventory?: ResourceInventory;
@@ -41,7 +42,7 @@ function escapeHides(event: React.KeyboardEvent): boolean {
 }
 
 /** Owner-scoped viewer pane: one tab row and the active viewer, like the Projects workspace. Never a dialog or overlay. */
-export function TaskResourcePanel({ controller, mode, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, createActions, message, getDetach, onReturnDetached }: TaskResourcePanelProps): React.JSX.Element {
+export function TaskResourcePanel({ controller, mode, keepOverviewOpenOnBack, renderViewer, inventory, overview = EMPTY_OVERVIEW, onFocusWork, onOpenInventoryItem, createActions, message, getDetach, onReturnDetached }: TaskResourcePanelProps): React.JSX.Element {
   const { state } = controller;
   const active = state.entries.find((entry) => entry.key === state.activeKey) ?? null;
   const close = async (key: string) => {
@@ -57,7 +58,7 @@ export function TaskResourcePanel({ controller, mode, renderViewer, inventory, o
       {!active && <TaskOverview overview={overview} inventory={inventory} mode={mode} onFocusWork={(id) => { onFocusWork?.(id); if (mode === 'replace') controller.hide(); }}
         createActions={createActions} onOpenInventoryItem={onOpenInventoryItem} onHide={controller.hide} />}
       {active && <ResourceTabStrip entries={state.entries} activeKey={state.activeKey} mode={mode} onSelect={controller.select}
-        createActions={createActions} getDetach={getDetach} onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace') controller.hide(); }} />}
+        createActions={createActions} getDetach={getDetach} onClose={(key) => void close(key)} onHide={() => { controller.showOverview(); if (mode === 'replace' && !keepOverviewOpenOnBack) controller.hide(); }} />}
       {state.notice === 'limit' && <p role="status" className="px-3 py-2 type-caption text-muted-foreground">{PANEL_COPY.limit}</p>}
       {message && <ErrorNotice title={message} />}
       {controller.closeFailure && <ErrorNotice title={PANEL_COPY.closeFailed} />}

@@ -23,7 +23,7 @@ test('the real dock keeps one draft-bearing composer across chat and document de
   const documentSend = vi.fn(async () => undefined);
   const props: ConsoleComposerSurfaceProps = {
     active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
-    sidebarOpen: false, showRight: false, hasTaskConversation: false, hasActiveThread: true,
+    hasTaskConversation: false, hasActiveThread: true,
     task: { runtime: {} as ConsoleComposerSurfaceProps['task']['runtime'] },
     conversation: {
       activeHarnessId: 'codex', activeModelId: 'gpt-6.1-sol', activeConversationId: 'chat',
@@ -64,7 +64,7 @@ test('a running document request is cancelled from the prompt box, with or witho
   const interrupt = vi.fn(async () => undefined);
   const surface = (activeConversationId: string | null) => ({
     active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
-    sidebarOpen: false, showRight: false, hasTaskConversation: false, hasActiveThread: true,
+    hasTaskConversation: false, hasActiveThread: true,
     task: { scopeId: null, runtime: {} },
     conversation: {
       activeHarnessId: 'codex', activeModelId: 'gpt-6.1-sol', activeConversationId,
@@ -96,7 +96,7 @@ test('a focused Canvas keeps the ordinary draft-bearing composer and sends to th
   const chatSend = vi.fn();
   const props = {
     active: true, dockRef: createRef(), dockInsets: { left: 0, right: 0 },
-    sidebarOpen: false, showRight: false, hasTaskConversation: false, hasActiveThread: true,
+    hasTaskConversation: false, hasActiveThread: true,
     task: { scopeId: null, runtime: {} },
     conversation: {
       activeHarnessId: 'codex', activeModelId: 'gpt-6.1-sol', activeConversationId: 'chat',

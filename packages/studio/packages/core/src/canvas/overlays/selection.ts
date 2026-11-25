@@ -11,8 +11,7 @@ import {
   HANDLE_HALF_SIZE,
   ROTATION_HANDLE_DISTANCE,
   CODE_FOCUS_FILL_ALPHA,
-  SELECTION_DASH_ALPHA,
-  SECTION_HOVER_STROKE_WIDTH
+  SELECTION_DASH_ALPHA
 } from '#core/constants'
 import {
   createSceneGeometry,
@@ -29,24 +28,6 @@ import { inNodeSpace, outlineNode, withScreenStroke } from './outline'
 
 /** The dash of faint selection bounds, in screen pixels. */
 const SELECTION_DASH = [4, 4] as const
-
-export function drawHoverHighlight(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  graph: SceneGraph,
-  hoveredNodeId?: string | null,
-  preview?: RotationPreview | null
-): void {
-  const node = hoveredNodeId ? graph.getNode(hoveredNodeId) : undefined
-  if (!node) return
-  r.auxStroke.setStrokeWidth((node.type === 'SECTION' ? SECTION_HOVER_STROKE_WIDTH : 1) / r.zoom)
-  r.auxStroke.setColor(r.outlineColor(node, graph))
-  r.auxStroke.setPathEffect(null)
-  canvas.save()
-  canvas.concat(createSceneGeometry(graph, preview).screenMatrix(node, r))
-  r.strokeNodeShape(canvas, node, r.auxStroke)
-  canvas.restore()
-}
 
 /**
  * The layer of the code element around the cursor: the hover outline over a light tint, so it

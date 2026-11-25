@@ -93,7 +93,7 @@ describe("GenerationRetryLayer", () => {
   it("is revealed by selection and renders nothing for an already retried or read-only canvas", async () => {
     await mountLayer({ select: true });
     expect(button()!.className).toContain("pointer-events-auto");
-    expect(button()!.textContent).toBe("Try again");
+    expect(button()!.textContent).toBe("Retry");
     await act(async () => root!.unmount());
     container!.remove();
     await mountLayer({ retried: true });

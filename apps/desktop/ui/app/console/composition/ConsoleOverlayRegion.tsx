@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
-import { SettingsOverlay, routeForSettingsTab, settingsTabForRoute } from '../../../features/settings/public.js';
+import { SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
 import { VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
 import { useBotCreation } from '../../../features/tasks/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
@@ -35,7 +35,6 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         visible={routeState.isSettingsRoute && !coreUnavailable}
         activeTab={settingsTabForRoute(route)}
         route={route}
-        onTabChange={(tab) => root.setRouteDirect(routeForSettingsTab(tab))}
         onClose={shell.closeSettings}
         onNavigate={shell.navigate}
         onOpenNotification={(view) => { if (view.action) void openNotice(view.id); }}
@@ -75,6 +74,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onDismissError={voice.actions.dismissError}
         onOpenPermissions={openVoiceSettings}
         destination={ports.composer.voiceDestination.destination}
+        sessionAgent={ports.composer.voiceDestination.sessionAgent}
         projects={ports.composer.voiceDestination.projects}
         open={ports.composer.voiceDestination.open}
         openChatAgent={ports.composer.voiceDestination.openChatAgent}
@@ -83,7 +83,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         lesson={ports.composer.lesson.progress}
         sidebarOpen={ports.workspace?.sidebarOpen ?? true}
         {...(ports.workspace ? { onExpandSidebar: () => ports.workspace.showSidePanel('left', true) } : {})}
-        overlayCovered={Boolean((routeState.isSettingsRoute && !coreUnavailable) || coreUnavailable || coreRecovering || coreIncompatible)}
+        overlayCovered={Boolean(coreUnavailable || coreRecovering || coreIncompatible)}
         onStopLesson={ports.composer.lesson.stop}
         onChooseDestination={ports.composer.voiceDestination.chooseDestination}
         onChooseAgent={ports.composer.voiceDestination.pickAgent}

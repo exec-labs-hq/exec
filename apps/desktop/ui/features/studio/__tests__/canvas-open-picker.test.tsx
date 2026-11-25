@@ -24,32 +24,19 @@ const listed = (rows: ReturnType<typeof project>[], drafts: ReturnType<typeof pr
 const pending = (promise: Promise<unknown>) => (args: { draft?: boolean }) =>
   args.draft ? Promise.resolve({ projects: [] }) : promise;
 const savedLists = () => native.list.mock.calls.filter(([args]) => !args.draft);
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-const button = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>('button')]
-  .find(item => item.textContent === text)!;
+const deferred = <T,>() => Promise.withResolvers<T>();
+const button = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === text)!;
 const click = (text: string) => act(async () => button(text).click());
-async function picker() {
-  await act(async () => fixture.root.render(<CanvasOpenPicker tab={tab} openCanvas={openCanvas}
-    isCurrent={() => current} onDismiss={dismiss} />));
-}
+const picker = () => act(async () => fixture.root.render(<CanvasOpenPicker tab={tab} openCanvas={openCanvas} isCurrent={() => current} onDismiss={dismiss} />));
 async function card() {
   const Provider = workspace(live);
-  await renderLive(fixture, <Provider><CanvasPaneStatus tab={{ ...tab, draft: true }} view={fixture.view}
-    onOpenCanvas={openCanvas} /></Provider>);
+  await renderLive(fixture, <Provider><CanvasPaneStatus tab={{ ...tab, draft: true }} view={fixture.view} onOpenCanvas={openCanvas} /></Provider>);
 }
 beforeEach(() => {
-  native.list.mockReset();
-  native.discard.mockReset();
-  fixture = createChromeFixture();
-  current = true;
+  native.list.mockReset(); native.discard.mockReset();
+  fixture = createChromeFixture(); current = true;
   live = { session: { ...fakeSession().session, isCurrent: () => current } as StudioSession };
-  openCanvas = vi.fn(async () => 'saved-tab');
-  dismiss = vi.fn();
+  openCanvas = vi.fn(async () => 'saved-tab'); dismiss = vi.fn();
 });
 afterEach(async () => fixture.dispose());
 
@@ -227,6 +214,7 @@ test('Saved is listed first and open by default, Drafts next', async () => {
   expect(button('Canvas draft')).toBeDefined();
   expect(button('Canvas saved')).toBeUndefined();
 });
+
 
 test('an empty Drafts list says so inside the same fixed-size picker', async () => {
   native.list.mockImplementation(listed([project('saved')]));

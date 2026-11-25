@@ -95,6 +95,7 @@ pub(super) fn policy_json(policy: &ExternalPolicy) -> Result<String, String> {
         "browser",
         "computer",
         "canvas",
+        "video",
         "artifacts",
         "memory",
         "swarm",

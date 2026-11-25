@@ -21,6 +21,24 @@ const item = (id: string, change: Partial<LibraryItem> = {}): LibraryItem => ({
 });
 
 describe('Library selection and classification', () => {
+  it('filters generations by media type, counts each type from the search results, and finds them by canvas name', () => {
+    const generation = (id: string, relativePath: string, change: Partial<LibraryItem> = {}) =>
+      item(id, { kind: 'generation', title: `${id}${relativePath.slice(relativePath.lastIndexOf('.'))}`, relativePath, ...change });
+    const generations = [
+      generation('a', 'media/a.png'), generation('b', 'media/b.png'),
+      generation('c', 'media/c.mp3', { label: 'Launch teaser' }), generation('d', 'media/d.mp4'),
+    ];
+    const tab = { ...filters, tab: 'generation' as const };
+    const all = selectLibraryItems(generations, locations, tab);
+    expect(all.mediaCounts).toEqual({ all: 4, image: 2, video: 1, audio: 1 });
+    const audio = selectLibraryItems(generations, locations, { ...tab, media: 'audio' });
+    expect(audio.generationGroups.flatMap(group => group.items.map(value => value.id))).toEqual(['c']);
+    expect(audio.counts.generation).toBe(4);
+    const found = selectLibraryItems(generations, locations, { ...tab, query: 'teaser', media: 'image' });
+    expect(found.mediaCounts).toEqual({ all: 1, image: 0, video: 0, audio: 1 });
+    expect(found.generationGroups).toEqual([]);
+  });
+
   it('scopes generations by project and search, ignoring stale state filters without counting them as files or canvases', () => {
     const generations = [
       item('hero', { kind: 'generation', title: 'Hero.png', relativePath: 'generations/hero.png', updatedAt: 30 }),

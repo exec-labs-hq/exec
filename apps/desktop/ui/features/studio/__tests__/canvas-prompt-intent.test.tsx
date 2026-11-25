@@ -62,6 +62,12 @@ test('selection with nothing selected is unavailable and touches nothing', async
   expect(calls).toEqual([]);
 });
 
+test('timeline_audio pins the Canvas and focuses the prompt even with nothing selected', async () => {
+  await mount();
+  expect(await go({ kind: 'timeline_audio' })).toBe('queued');
+  expect(calls).toEqual(['pin:tab-a', 'focus']);
+});
+
 test('generate here pins, sets the placement, posts the draft for this tab, then focuses', async () => {
   await mount();
   expect(await go({ kind: 'generate_here', at: { x: 12, y: -4 } })).toBe('queued');

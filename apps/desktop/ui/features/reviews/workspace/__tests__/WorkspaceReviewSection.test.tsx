@@ -125,7 +125,7 @@ test('older reports sit behind a collapsed toggle in the same scroll area and op
   await act(async () => toggle()!.click());
   const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-earlier-review]')];
   expect(rows.map((row) => row.getAttribute('data-earlier-review'))).toEqual(['id1', 'id2']);
-  expect(rows[0]?.textContent).toMatch(/ago · Claude Code \/ Opus 4 · 2 open$/);
+  expect(rows[0]?.textContent).toMatch(/ago - Claude Code \/ Opus 4 - 2 open$/);
   await act(async () => rows[1]!.click());
   expect(onOpenPath).toHaveBeenLastCalledWith('.exec/reviews/id2.md');
   expect(host.querySelector('[data-review-cap]')).toBeNull();

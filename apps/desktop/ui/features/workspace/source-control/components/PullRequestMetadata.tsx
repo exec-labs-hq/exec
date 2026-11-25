@@ -17,7 +17,7 @@ export function PullRequestMetadata({ pr }: { pr: PullRequest }): React.JSX.Elem
       <h2 className="mb-1.5 type-caption font-semibold leading-snug text-foreground">
         <ProviderLink
           url={pr.url}
-          className="text-foreground no-underline transition-colors duration-(--duration-fast) hover:text-primary hover:underline"
+          className="text-foreground no-underline hover:underline"
         >
           {pr.title}
         </ProviderLink>
@@ -37,7 +37,7 @@ export function PullRequestMetadata({ pr }: { pr: PullRequest }): React.JSX.Elem
       </div>
       {(capabilities.reviews || capabilities.merge) && (
         <p className="mt-1.5 type-micro text-muted-foreground">
-          {formatReviewDecision(pr.reviewDecision)} · {formatMergeableState(pr.mergeable)}
+          {formatReviewDecision(pr.reviewDecision)} - {formatMergeableState(pr.mergeable)}
         </p>
       )}
       {pr.body && (

@@ -58,6 +58,9 @@ const (
 	// may have been bought, and what happened to it is not known. The gateway
 	// will not buy again on its own.
 	KindIdempotencyOutcomeUnknown Kind = "idempotency_outcome_unknown"
+	// KindAlreadySettled: an earlier streamed paid request with this idempotency
+	// key already finished and cannot be re-streamed from storage.
+	KindAlreadySettled Kind = "already_settled"
 	// KindInternal: a defect on our side, never a provider condition.
 	KindInternal Kind = "internal"
 )
@@ -138,6 +141,8 @@ type Error struct {
 	Status int
 	// Detail is client-safe text authored by Exec, set only for validation.
 	Detail string
+	// GenerationID carries the ledger entry ID for non-replayable settled streams.
+	GenerationID string
 	// RetryAfter is the provider's backoff hint, or 0 when none was given.
 	RetryAfter time.Duration
 	// Upstream is the provider's message. Server logs only; never a response.

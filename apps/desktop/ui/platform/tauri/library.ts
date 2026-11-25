@@ -31,6 +31,9 @@ export interface LibraryGeneration extends LibraryFile {
   id: string;
   draft: boolean;
   canvasId: string;
+  /** The canvas's own title, for naming a file whose name is only a hash. */
+  canvasTitle: string | null;
+  durationMs: number | null;
   threadId: string | null;
 }
 

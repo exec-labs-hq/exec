@@ -5,6 +5,7 @@ import type { DraftCloseChoice } from './workspace-discard.js';
 import type { NameRequests } from './name-requests.js';
 import type { CanvasTitlePreview } from './workspace-titles.js';
 import type { SaveOutcome } from './workspace-naming.js';
+import type { WorkspaceCleanupStatus } from './workspace-entries.js';
 
 export interface StudioWorkspaceOwner {
   /** Opaque lifetime key; it changes without replacing this owner (read `getSnapshot().lifetimeKey` to react to it). */
@@ -21,6 +22,9 @@ export interface StudioWorkspaceOwner {
   subscribe: (listener: () => void) => () => void;
   /** Structural view of the owner snapshot; the full recovery snapshot stays private to the provider. */
   getSnapshot: () => { readonly lifetimeKey: string };
+  /** Observable cleanup of the old client for this project and thread during navigation. */
+  cleanupStatus: (projectId: string, threadId: string) => WorkspaceCleanupStatus;
+  retryRecovery: (projectId: string) => Promise<void>;
   /** Scoped refusal copy when this project cannot be admitted, else null. */
   refusal: (projectId: string | null) => string | null;
   registerRetirement: (listener: () => void) => () => void;

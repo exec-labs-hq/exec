@@ -15,7 +15,8 @@ function isPersistableWorkspaceTab(tab: WorkspaceTab): boolean {
   // A browser tab or computer mirror tab owns a live OS webview / stream,
   // not restorable state. Persisting it would resurrect a dead canvas with no
   // stream behind it, so it is dropped and reopened when the agent/person drives it.
-  if (tab.kind === 'browser' || tab.kind === 'computer') return false;
+  // A preview is a view of a canvas's timeline: it is reopened from the canvas, never restored alone.
+  if (tab.kind === 'browser' || tab.kind === 'computer' || tab.kind === 'preview') return false;
   return true;
 }
 
@@ -43,6 +44,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             slug: tab.slug,
             threadId: tab.threadId,
             pageId: tab.pageId,
+            ...(tab.surface ? { surface: tab.surface } : {}),
             ...(tab.readOnly ? { readOnly: true } : {}),
             ...(tab.draft ? { draft: true } : {}),
           };
@@ -62,6 +64,7 @@ export function serializeWorkspaceTabs(state: WorkspaceTabsState): string {
             threadId: tab.threadId,
             harnessId: tab.harnessId,
             selectedModelId: tab.selectedModelId,
+            ...(tab.planning ? { planning: true } : {}),
             delegation: tab.delegation,
             workerOutcome: tab.workerOutcome,
           };

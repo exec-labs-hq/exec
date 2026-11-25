@@ -15,6 +15,9 @@ import { ChromeButton } from "./ChromeButton.js";
 import { useCanvasPageActions } from "./CanvasPageActions.js";
 import { CanvasNameHint } from "./CanvasNameHint.js";
 import { CHROME_BAR } from "./chrome-bar.js";
+import { RenameBusyError } from "../../runtime/workspace-titles.js";
+
+const renameError = (error: unknown) => error instanceof RenameBusyError ? error.message : `This canvas could not be renamed. Try again.`;
 
 export function CanvasTitle(
   props: Pick<CanvasChromeProps, "tab" | "view" | "onClose" | "onSettle" | "panels" | "onTogglePanel"> &
@@ -36,7 +39,7 @@ export function CanvasTitle(
     const title = value.trim();
     if (!title || title === props.tab.title || !getCanEdit()) return;
     setError(null);
-    owner.renameTab(props.tab.id, title).catch(() => setError(`This canvas could not be renamed. Try again.`));
+    owner.renameTab(props.tab.id, title).catch((error: unknown) => setError(renameError(error)));
   });
   // A save that needs a name asks here: edit the title in place, selected, with a hint underneath.
   const request = useSyncExternalStore(owner.nameRequests.subscribe, () => owner.nameRequests.get(props.tab.id));
@@ -147,7 +150,7 @@ export function CanvasTitle(
       {request && (
         <CanvasNameHint request={request} title={props.tab.title} onDismiss={() => { cancel(); owner.nameRequests.clear(props.tab.id); }} onUse={(name) => {
           cancel();
-          owner.renameTab(props.tab.id, name).catch(() => setError(`This canvas could not be renamed. Try again.`));
+          owner.renameTab(props.tab.id, name).catch((error: unknown) => setError(renameError(error)));
         }} />
       )}
       {actions.notice && (

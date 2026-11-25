@@ -9,10 +9,10 @@ use std::path::Path;
 use exec_domain::fs::{
     create_markdown_file_in_worktree, create_workspace_entry_in_directory, ensure_registered_path,
     inspect_file, markdown_worktree, read_file_contents, read_file_range_contents,
-    read_registered_directory, rename_markdown_file_in_thread, rename_workspace_entry_in_place,
-    restore_markdown_file_in_worktree, save_file_atomically, search_large_file_contents,
-    workspace_directory_path, workspace_entry_path, workspace_file_link_entry, workspace_worktree,
-    FileEntryKind, EDITABLE_LIMIT,
+    read_registered_directory, refuse_managed_resource, rename_markdown_file_in_thread,
+    rename_workspace_entry_in_place, restore_markdown_file_in_worktree, save_file_atomically,
+    search_large_file_contents, workspace_directory_path, workspace_entry_path,
+    workspace_file_link_entry, workspace_worktree, FileEntryKind, EDITABLE_LIMIT,
 };
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
@@ -151,6 +151,7 @@ pub(super) fn dispatch(
             let args: RenameWorkspaceArgs = decode(payload)?;
             let worktree = workspace_worktree(&services.store, user_id, &args.thread_id)?;
             let source = workspace_entry_path(&worktree, Path::new(&args.path))?;
+            refuse_managed_resource(&worktree, &source)?;
             to_json(&rename_workspace_entry_in_place(&source, &args.name)?)
         }
         "create_markdown_file" => {
@@ -293,4 +294,4 @@ struct RestoreMarkdownArgs {
 
 #[cfg(test)]
 #[path = "filesystem_tests.rs"]
-mod tests;
+pub(in crate::dispatch) mod tests;

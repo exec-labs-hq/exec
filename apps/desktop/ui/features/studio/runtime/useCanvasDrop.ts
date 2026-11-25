@@ -8,15 +8,11 @@ interface Options {
   pane: RefObject<HTMLElement | null>;
   getEditor: () => Editor | null;
   canEdit?: () => boolean;
-  importMedia: (request: ImportRequest) => Promise<void>;
+  importMedia: (request: ImportRequest) => Promise<unknown>;
   onDragOverChange?: (over: boolean) => void;
 }
 
-/**
- * Finder drops arrive as native capabilities (`studio://drop`, CSS client pixels; paths stay native).
- * Only the pane that contains the point imports, converted to scene coordinates; any other canvas
- * ignores the event and the unused capability expires natively.
- */
+/** Finder drops (`studio://drop`) on the canvas pane: each file is imported where it was dropped. */
 export function useCanvasDrop(options: Options) {
   const latest = useRef(options);
   latest.current = options;
@@ -41,48 +37,32 @@ export function useCanvasDrop(options: Options) {
       const box = hitTestCanvasDropPane(pane.current, event.x, event.y);
       if (!live || !box || !editor) return;
       const at = editor.screenToCanvas(event.x - box.left, event.y - box.top);
-      // A refusal is shown by the import owner's toast; there is nothing more to do here.
       importMedia({ source: 'drop', dropToken: event.dropToken, at: { x: at.x, y: at.y } }).catch(() => undefined);
-    }).then(
-      (unlisten) => {
-        if (live) stopDrop = unlisten;
-        else unlisten();
-      },
-      () => {
-        /* no drop support without the event; menu import still works */
-      },
-    );
+    }).then((unlisten) => (live ? (stopDrop = unlisten) : unlisten()), () => {});
 
+    const ownerWin = options.pane.current?.ownerDocument?.defaultView ?? (typeof window !== 'undefined' ? window : null);
     const clearDrag = () => latest.current.onDragOverChange?.(false);
     if (watchDrag) {
       void on('studio://drag', (event) => {
         if (!live) return;
         const { pane, getEditor, canEdit, onDragOverChange } = latest.current;
         if (event.kind === 'leave' || !getEditor() || (canEdit && !canEdit())) {
-          onDragOverChange?.(false);
+          clearDrag();
           return;
         }
         onDragOverChange?.(hitTestCanvasDropPane(pane.current, event.x, event.y) !== null);
-      }).then(
-        (unlisten) => {
-          if (live) stopDrag = unlisten;
-          else unlisten();
-        },
-        () => {
-          /* optional drag highlight */
-        },
-      );
-      window.addEventListener('blur', clearDrag);
+      }).then((unlisten) => (live ? (stopDrag = unlisten) : unlisten()), () => {});
+      ownerWin?.addEventListener('blur', clearDrag);
     }
 
     return () => {
       live = false;
       if (watchDrag) {
-        window.removeEventListener('blur', clearDrag);
+        ownerWin?.removeEventListener('blur', clearDrag);
         clearDrag();
       }
       stopDrop?.();
       stopDrag?.();
     };
-  }, [watchDrag]);
+  }, [options.pane, watchDrag]);
 }

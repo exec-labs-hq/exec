@@ -43,6 +43,11 @@ fn only_background_tools_are_kept_after_they_settle() {
         .call(call("read-1", &id, "canvas_list"))
         .is_ok());
     assert!(fixture.tools.trusted_call(NATIVE, "read-1").is_none());
+    assert!(fixture
+        .provider
+        .call(call("tx-1", &id, "video_media_transcribe"))
+        .is_ok());
+    assert!(fixture.tools.trusted_call(NATIVE, "tx-1").is_some());
 }
 
 #[test]

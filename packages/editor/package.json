@@ -1,0 +1,69 @@
+{
+  "name": "exec-video",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Pure TypeScript timeline model, compiler, export planner, motion kit, blocks, and lint rules for Exec",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./model": {
+      "types": "./dist/model/index.d.ts",
+      "default": "./dist/model/index.js"
+    },
+    "./compile": {
+      "types": "./dist/compile/index.d.ts",
+      "default": "./dist/compile/index.js"
+    },
+    "./export": {
+      "types": "./dist/export/index.d.ts",
+      "default": "./dist/export/index.js"
+    },
+    "./motion": {
+      "types": "./dist/motion/index.d.ts",
+      "default": "./dist/motion/index.js"
+    },
+    "./blocks": {
+      "types": "./dist/blocks/index.d.ts",
+      "default": "./dist/blocks/index.js"
+    },
+    "./lint": {
+      "types": "./dist/lint/index.d.ts",
+      "default": "./dist/lint/index.js"
+    },
+    "./templates": {
+      "types": "./dist/templates/index.d.ts",
+      "default": "./dist/templates/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo",
+    "lint": "eslint src test scripts eslint.config.js --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/",
+    "test": "tsx --test \"test/**/*.test.ts\"",
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "build:previews": "node scripts/build-block-previews.mjs",
+    "build:guide": "node scripts/build-template-guide.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@hyperframes/core": "0.9.46",
+    "@hyperframes/lint": "0.9.46",
+    "@hyperframes/player": "0.9.46",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.6.0",
+    "gsap": "3.15.0",
+    "linkedom": "0.18.15",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.62.1"
+  }
+}

@@ -1,10 +1,17 @@
 import { createElement } from 'react';
+import { isEditorSurface } from '../../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import type {
   ComposerContextItem, ComposerMentionSource, ComposerSelectorAccessory,
 } from '../../../../features/conversations/composer/context/public.js';
 import {
-  CANVAS_CONTEXT_ID, CanvasGenerateModelPill, canvasChatContext, useCanvasComposerContext, useImageModelChoice, useLayerMentionSource,
+  CANVAS_CONTEXT_ID,
+  CanvasGenerateModelPill,
+  canvasChatContext,
+  useCanvasComposerContext,
+  useImageModelChoice,
+  useLayerMentionSource,
+  useMediaModelChoice,
 } from '../../../../features/studio/public.js';
 import { useConsoleCanvasIntent } from './useConsoleCanvasIntent.js';
 
@@ -36,8 +43,10 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
   requestFocus: () => void;
   postDraft: (request: { targetTabId: string; text: string }) => void;
 }): ConsoleCanvasComposer {
+  const editor = promptCanvas !== null && isEditorSurface(promptCanvas);
   const chips = useCanvasComposerContext(promptCanvas);
-  const image = useImageModelChoice(promptCanvas);
+  const image = useImageModelChoice(editor ? null : promptCanvas);
+  const media = useMediaModelChoice(promptCanvas);
   const mentionSource = useLayerMentionSource(promptCanvas, chips);
   const focusPrompt = useConsoleCanvasIntent({
     promptCanvasId: promptCanvas?.id ?? null, setExplicit: chips.setExplicit, pinCanvas, requestFocus, postDraft,
@@ -45,15 +54,49 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
   if (!promptCanvas) {
     return { canvasContextTabId: null, contextItems, onRemoveContextItem, onContextConsumed, selectorAccessory: null, mentionSource: null, focusPrompt };
   }
-  const captured = chips.snapshot;
+  // The editor draws no canvas, so the canvas's selection is never offered to the prompt from it.
+  const captured = editor ? null : chips.snapshot;
   const label = image.catalog.catalog?.models.find((model) => model.ref === image.choice.ref)?.name;
+  const chipSummaryFor = (chipMap: Readonly<Record<string, string | number | boolean | undefined>>) => {
+    const setChips: Record<string, string | number | boolean> = {};
+    const autoKeys: string[] = [];
+    for (const [k, v] of Object.entries(chipMap)) {
+      if (v === 'auto') autoKeys.push(k);
+      else if (v !== undefined) setChips[k] = v;
+    }
+    return { setChips, autoKeys };
+  };
+  const audioEntryFor = (kind: 'music' | 'voice' | 'sfx') => {
+    const ref = media.selectedAudioModels[kind] ?? media.savedAudio[kind].model ?? media.audioCatalogs[kind]?.defaultRef ?? null;
+    const modelLabel = ref ? media.audioCatalogs[kind]?.models.find((m) => m.ref === ref)?.name : undefined;
+    return {
+      ref,
+      ...(modelLabel ? { label: modelLabel } : {}),
+      ...chipSummaryFor(media.audioChips[kind]),
+    };
+  };
+  const audioModels = editor ? {
+    music: audioEntryFor('music'),
+    voice: audioEntryFor('voice'),
+    sfx: audioEntryFor('sfx'),
+  } : null;
   const canvasChip = canvasChatContext({
-    title: promptCanvas.title, projectId: promptCanvas.projectId, draft: promptCanvas.draft === true, snapshot: captured,
-    generateModel: image.choice.ref, ...(label ? { generateModelLabel: label } : {}),
+    title: promptCanvas.title,
+    projectId: promptCanvas.projectId,
+    draft: promptCanvas.draft === true,
+    ...(editor ? { surface: 'editor' as const } : {}),
+    snapshot: captured,
+    generateModel: image.choice.ref,
+    ...(label ? { generateModelLabel: label } : {}),
+    imageChips: chipSummaryFor(media.imageChips),
+    ...(audioModels ? { audioModels } : {}),
+    // Only the editor works on the timeline; a design canvas adds no video to the prompt.
+    timeline: editor ? chips.timeline : null,
+    brand: chips.brand,
   });
   return {
     canvasContextTabId: promptCanvas.id,
-    contextItems: [canvasChip, ...chips.contextItems, ...contextItems],
+    contextItems: [canvasChip, ...(editor ? [] : chips.contextItems), ...contextItems],
     onRemoveContextItem: (id) => {
       if (id === CANVAS_CONTEXT_ID) releaseCanvasPin();
       else if (id.startsWith('canvas:')) chips.remove(id);
@@ -63,8 +106,8 @@ export function useConsoleCanvasComposer({ promptCanvas, contextItems, onRemoveC
       onContextConsumed();
       if (captured) chips.consume(captured);
     },
-    selectorAccessory: (context) => createElement(CanvasGenerateModelPill, { context, state: image }),
-    mentionSource,
+    selectorAccessory: (context) => createElement(CanvasGenerateModelPill, { context, state: image, mediaState: media, audioEnabled: editor }),
+    mentionSource: editor ? null : mentionSource,
     focusPrompt,
   };
 }

@@ -148,9 +148,10 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           apihttp.NewRouter(httpDeps),
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    1 << 20,
+		// Media upload routes extend per-request read deadlines via ResponseController.
+		ReadTimeout:    15 * time.Second,
+		IdleTimeout:    60 * time.Second,
+		MaxHeaderBytes: 1 << 20,
 		// Streaming routes own phase and idle deadlines; a global WriteTimeout
 		// would terminate healthy SSE/audio/WebSocket responses mid-stream.
 		WriteTimeout: 0,

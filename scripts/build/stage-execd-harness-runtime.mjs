@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { cp, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -173,8 +173,11 @@ export async function copyRuntimeFiles(paths, runtimePath, audioEngine, coreDist
   await Promise.all(REQUIRED_CORE_BUNDLED_ENTRYPOINTS.map((rel) => assertRegularFile(path.join(distDestination, rel))));
   await assertPathAbsent(path.join(coreDestination, 'node_modules'));
   await assertPathAbsent(path.join(coreDestination, 'package-lock.json'));
-  await cp(runtimePath, path.join(paths.temporary, 'node'));
-  await assertExecutable(path.join(paths.temporary, 'node'));
+  const nodeDestination = path.join(paths.temporary, 'node');
+  await cp(runtimePath, nodeDestination);
+  await assertExecutable(nodeDestination);
+  // Tauri copies the staged mode and needs to overwrite the copy on the next dev build.
+  await chmod(nodeDestination, 0o755);
   await assertExecutable(audioEngine);
   await mkdir(path.dirname(engineDestination), { recursive: true });
   await cp(audioEngine, engineDestination);

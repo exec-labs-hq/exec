@@ -151,7 +151,7 @@ describe('LibraryView', () => {
     expect(host.textContent).toContain('Projects');
     expect(host.textContent).toContain('Recently updated');
     const execCard = button('Browse project: Exec');
-    expect(execCard.textContent).toContain('4 files · 2 artifacts · 1 canvas');
+    expect(execCard.textContent).toContain('4 files - 2 artifacts - 1 canvas');
 
     await act(async () => execCard.click());
     expect(props.onFiltersChange).toHaveBeenLastCalledWith({
@@ -189,6 +189,20 @@ describe('LibraryView', () => {
       tab: 'artifact',
       state: 'draft',
     });
+  });
+
+  it.each([
+    { kind: 'canvas', surface: 'editor', folder: 'editor', label: 'Editor' },
+    { kind: 'canvas', folder: 'canvases', label: 'Canvas' },
+    { kind: 'artifact', folder: 'artifacts', label: 'Artifact' },
+  ] as const)('uses the current title for $label rows with an older path', async ({ kind, folder, label, ...resource }) => {
+    const entry = item('renamed', { ...resource, kind, title: 'Final title', relativePath: `${folder}/old-name` });
+    await render({ items: [entry], filters: { ...filters, tab: kind } });
+    const row = button(`Open ${kind}: Final title, saved`);
+    expect(row.textContent).not.toContain('old-name');
+    expect(row.textContent).toContain(label);
+    await act(async () => row.click());
+    expect(props.onOpen).toHaveBeenCalledWith(entry);
   });
 
   it('renders the 2-pane Files explorer with main workspace MarkdownPreview, opens links via onOpenBrowserUrl with the file location, and Open in Workspace button', async () => {

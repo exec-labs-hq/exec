@@ -25,6 +25,10 @@ pub(crate) struct ImportIssue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) media_kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) width: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) height: Option<u64>,
@@ -82,6 +86,56 @@ impl ImportIssue {
         }
     }
 
+    pub(crate) fn unsupported_video_format(path: Option<&Path>) -> Self {
+        Self {
+            code: "unsupported_video_format",
+            file_name: path.and_then(sanitize_file_name),
+            media_kind: Some("video"),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn audio_requires_editor(path: &Path) -> Self {
+        Self {
+            code: "audio_requires_editor",
+            file_name: sanitize_file_name(path),
+            media_kind: Some("audio"),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn media_too_large(
+        path: Option<&Path>,
+        bytes: u64,
+        kind: &'static str,
+        max_bytes: u64,
+    ) -> Self {
+        Self {
+            code: "file_too_large",
+            file_name: path.and_then(sanitize_file_name),
+            bytes: Some(bytes),
+            media_kind: Some(kind),
+            max_bytes: Some(max_bytes),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn cloud_not_downloaded(path: Option<&Path>) -> Self {
+        Self {
+            code: "cloud_not_downloaded",
+            file_name: path.and_then(sanitize_file_name),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn unreadable_file(path: Option<&Path>) -> Self {
+        Self {
+            code: "unreadable_file",
+            file_name: path.and_then(sanitize_file_name),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn too_many_files(count: usize) -> ImportFailure {
         let issue = Self {
             code: "too_many_files",
@@ -109,6 +163,20 @@ pub(crate) fn batch_failure(first_error: RasterError, issues: &[ImportIssue]) ->
     }
     ImportFailure {
         error: first_error.into_service_error(),
+        details: serde_json::to_value(detail).ok().map(Box::new),
+    }
+}
+
+pub(crate) fn batch_service_failure(
+    first_error: ServiceError,
+    issues: &[ImportIssue],
+) -> ImportFailure {
+    let mut detail = issues.first().cloned().unwrap_or_default();
+    if issues.len() > 1 {
+        detail.failed_count = Some(issues.len());
+    }
+    ImportFailure {
+        error: first_error,
         details: serde_json::to_value(detail).ok().map(Box::new),
     }
 }

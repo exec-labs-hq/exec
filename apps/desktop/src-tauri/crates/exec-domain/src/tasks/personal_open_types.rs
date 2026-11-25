@@ -28,6 +28,8 @@ pub struct PersonalResourceItem {
     pub title: String,
     pub version: String,
     pub state: PersonalResourceState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<&'static str>,
     pub claim: Option<ClaimView>,
 }
 
@@ -67,6 +69,8 @@ pub enum PersonalAdmission {
         project_id: String,
         slug: String,
         draft: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        surface: Option<&'static str>,
     },
     #[serde(rename_all = "camelCase")]
     File {

@@ -108,7 +108,14 @@ export function ArtifactOpenPicker({
           )}
           {picker.state === 'ready' && picker.rows.length > 0 && (
             <ul aria-label="Artifacts list" className="space-y-1">
-              {picker.rows.map((item) => (
+              {picker.rows.map((item) => {
+                const meta = [
+                  item.currentVersion > 0 ? `Version ${item.currentVersion}` : null,
+                  item.updatedAt ? formatTimeAgo(item.updatedAt, Date.now()) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' - ');
+                return (
                 <li key={item.slug} className="flex items-center gap-1">
                   <button
                     type="button"
@@ -121,11 +128,14 @@ export function ArtifactOpenPicker({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{item.title}</span>
-                      <span className="mt-0.5 flex items-center gap-2 type-micro text-muted-foreground">
-                        {item.currentVersion > 0 && <span>Version {item.currentVersion}</span>}
-                        {item.currentVersion > 0 && item.updatedAt && <span aria-hidden="true">·</span>}
-                        {item.updatedAt && <span>{formatTimeAgo(item.updatedAt, Date.now())}</span>}
-                      </span>
+                      {meta && (
+                        <>
+                          {' '}
+                          <span className="mt-0.5 block truncate type-micro text-muted-foreground">
+                            {meta}
+                          </span>
+                        </>
+                      )}
                     </span>
                   </button>
                   {picker.scope === 'drafts' && (
@@ -139,7 +149,8 @@ export function ArtifactOpenPicker({
                     </button>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

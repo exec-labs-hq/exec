@@ -146,10 +146,10 @@ export function earlierReviewsLabel(count: number): string {
   return `${count} earlier review${count === 1 ? '' : 's'}`;
 }
 
-/** `2d ago · Claude Code / Opus 4 · 1 open`; a broken report says `Needs a fix`. */
+/** `2d ago - Claude Code / Opus 4 - 1 open`; a broken report says `Needs a fix`. */
 export function reportSummaryLine(report: ReviewReport, ago: string): string {
   const state = report.invalidReason === null ? `${report.openCount} open` : 'Needs a fix';
   return [report.invalidReason === null ? ago : null, report.invalidReason === null ? report.reviewer : report.file, state]
     .filter((part): part is string => Boolean(part))
-    .join(' · ');
+    .join(' - ');
 }

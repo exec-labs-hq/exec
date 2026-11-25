@@ -186,6 +186,10 @@ export function AssistantMessageForkMenu({
     return null;
   }
 
+  const anchor = anchorRef.current;
+  if (!anchor) return null;
+  // A contained popover counts as part of its parent overlay for light dismissal.
+  const portalTarget = anchor.closest('[data-local-overlay-root]') ?? anchor.ownerDocument.body;
   return createPortal(
     <div
       ref={menuRef}
@@ -252,6 +256,6 @@ export function AssistantMessageForkMenu({
         ))}
       </div>
     </div>,
-    document.body,
+    portalTarget,
   );
 }

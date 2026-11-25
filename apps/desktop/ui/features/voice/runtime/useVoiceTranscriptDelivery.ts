@@ -22,6 +22,8 @@ interface UseVoiceTranscriptDeliveryOptions<Ready> {
   callLive: boolean;
   /** Prepares the conversation for a spoken request: Tasks or the open project. */
   admit: (text: string, note?: string) => Promise<VoiceAdmission>;
+  pinnedSessionId?: string;
+  admitDictation?: (text: string) => Promise<VoiceAdmission>;
   composerOwnerTab: WorkspaceTab | null;
   ensureHarnessSession: (request: SessionTargetRequest) => Promise<Ready>;
   /** Lets a lesson written in reply to a spoken request be spoken. Without it every request is plain work. */
@@ -65,6 +67,8 @@ export function useVoiceTranscriptDelivery<Ready>({
   callLive,
   accountId,
   admit,
+  admitDictation,
+  pinnedSessionId,
   composerOwnerTab,
   ensureHarnessSession,
   teaching,
@@ -132,8 +136,8 @@ export function useVoiceTranscriptDelivery<Ready>({
     return true;
   };
 
-  transcriptHandlerRef.current = ({ messageId, text, delegationId, drawing }) => {
-    if (!text.trim()) return;
+  transcriptHandlerRef.current = ({ messageId, text, delegationId, drawing, conversationId }) => {
+    if (!text.trim() || (pinnedSessionId && conversationId !== pinnedSessionId)) return;
 
     if (delegationId) {
       // A spoken request is not tied to the chat on screen: its destination decides where it goes.
@@ -209,15 +213,18 @@ export function useVoiceTranscriptDelivery<Ready>({
       return;
     }
 
-    // Plain dictation types into the visible chat, exactly as before.
-    if (composerOwnerTab?.kind !== 'chat' || !composerOwnerTab.harnessId) return;
+    // Scoped dictation shares the call's target. Plain dictation still follows the visible chat.
+    const owner = composerOwnerTab?.kind === 'chat' && composerOwnerTab.harnessId ? composerOwnerTab : null;
+    if (!admitDictation && !owner?.harnessId) return;
     if (!markDelivered(messageId)) return;
-    const request = {
-      conversationId: composerOwnerTab.sessionId,
-      harnessId: composerOwnerTab.harnessId,
-      modelId: composerOwnerTab.selectedModelId,
-    };
-    void submitVoiceHarnessText(request, text).catch((reason) => {
+    const delivery = admitDictation
+      ? admitDictation(text).then(request => request.submit())
+      : owner?.harnessId ? submitVoiceHarnessText({
+        conversationId: owner.sessionId,
+        harnessId: owner.harnessId,
+        modelId: owner.selectedModelId,
+      }, text) : null;
+    void delivery?.catch((reason) => {
       setComposerSendFailure((current) => ({
         id: (current?.id ?? 0) + 1,
         message: errorMessage(reason, SEND_FAILURE_FALLBACK),

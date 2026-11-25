@@ -6,7 +6,7 @@ export interface ComposerClearance {
 }
 
 /** Measures a docked composer so its scroll surface can clear it exactly. */
-export function useComposerClearance(active = true): {
+export function useComposerClearance(active = true, taskId?: string | null): {
   composerDockRef: React.RefObject<HTMLDivElement | null>;
   composerClearance: ComposerClearance;
 } {
@@ -43,7 +43,7 @@ export function useComposerClearance(active = true): {
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [active]);
+  }, [active, taskId]);
 
   return { composerDockRef, composerClearance };
 }

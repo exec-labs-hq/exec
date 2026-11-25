@@ -15,12 +15,11 @@ use super::authority_call::{
 use super::errors;
 use super::identity::Authority;
 use super::open_project::{open_project, ClientLease};
-use super::route::route;
+use super::{route::route, surface_guard};
 use crate::studio::{
     authority::{self, Grant},
     commands::call_checked,
     deadline::Deadline,
-    files::Root,
     host::{errors as host_errors, CallFailure},
     state::{Project, StudioState},
 };
@@ -105,8 +104,21 @@ async fn execute(
         )
         .await;
     }
-    let opened = open_canvas(state, session, context, args, deadline, epoch, slot).await?;
+    let opened = open_for_surface(
+        state,
+        session,
+        context,
+        args,
+        deadline,
+        epoch,
+        slot,
+        tool.starts_with("video_"),
+    )
+    .await?;
+    super::host_timeline::require_writable_grant(plan.mutating, &opened.grant, &opened.project)?;
     let (project, authority, recheck) = (&opened.project, &opened.authority, &opened.recheck);
+    let _timeline_write =
+        super::host_timeline::acquire_timeline_write_if_needed(tool, project, deadline).await?;
     let (operation, envelope) = envelope(&plan, &project.id, authority);
     let (operation, envelope) = bind_run_authority(&plan, (operation, envelope), authority);
     if let Some(run) = envelope.get("runId").and_then(Value::as_str) {
@@ -152,6 +164,32 @@ pub(super) async fn open_canvas(
     epoch: u64,
     slot: &mut Option<Recheck>,
 ) -> Result<Opened, Failure> {
+    open_for_surface(state, session, context, args, deadline, epoch, slot, false).await
+}
+
+pub(super) async fn open_video(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+) -> Result<Opened, Failure> {
+    open_for_surface(state, session, context, args, deadline, epoch, slot, true).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn open_for_surface(
+    state: &Arc<StudioState>,
+    session: &str,
+    context: &WireToolContext,
+    args: &Map<String, Value>,
+    deadline: Deadline,
+    epoch: u64,
+    slot: &mut Option<Recheck>,
+    want_video: bool,
+) -> Result<Opened, Failure> {
     let canvas = text(args, "canvas")?.ok_or_else(host_errors::invalid)?;
     let run_id = text(args, "run_id")?;
     let found = super::discovery::locate_fenced(
@@ -165,7 +203,7 @@ pub(super) async fn open_canvas(
         canvas: Some(canvas.clone()),
         worktree: Some(found.worktree.clone()),
         run_id,
-        draft: found.root == Root::Drafts,
+        draft: found.root.is_draft(),
     };
     let authority = authorize(state, &target, deadline, epoch).await?;
     let recheck = make_recheck(state, target, epoch);
@@ -179,11 +217,23 @@ pub(super) async fn open_canvas(
         .get("slug")
         .and_then(Value::as_str)
         .ok_or_else(host_errors::unavailable)?;
+    let is_video = surface_guard::resolve_existing_surface(
+        state,
+        &grant,
+        found.root,
+        slug,
+        &found.entry,
+        deadline,
+    )
+    .await?;
+    let target_root = surface_guard::enforce_surface_and_target_root(
+        state, &canvas, &grant, found.root, is_video, want_video,
+    )?;
     let (project, lease) = open_project(
         state,
         session,
         &grant,
-        (&canvas, slug, found.root),
+        (&canvas, slug, target_root),
         &recheck,
         deadline,
     )
@@ -237,8 +287,8 @@ fn text(args: &Map<String, Value>, key: &str) -> Result<Option<String>, ServiceE
 
 #[path = "host_shape.rs"]
 mod host_shape;
+use host_shape::bind_run_authority;
 pub(super) use host_shape::{envelope, shape};
-
 #[cfg(test)]
 #[path = "host_call_tests.rs"]
 mod tests;
@@ -246,20 +296,3 @@ mod tests;
 #[cfg(test)]
 #[path = "finalize_tests.rs"]
 mod finalize_tests;
-
-fn bind_run_authority(
-    plan: &super::route::Plan,
-    (operation, mut args): (&'static str, Value),
-    authority: &Authority,
-) -> (&'static str, Value) {
-    let requires_run = matches!(&plan.call, super::route::Call::Named { tool, .. } if tool == "read_drawing")
-        || operation == "screenshot"
-            && (args.get("nodeIds").is_some() || args.get("region").is_some());
-    if requires_run {
-        if let Some(run) = &authority.run_id {
-            args["runId"] = serde_json::json!(run);
-            args["actor"] = serde_json::json!(authority.actor);
-        }
-    }
-    (operation, args)
-}

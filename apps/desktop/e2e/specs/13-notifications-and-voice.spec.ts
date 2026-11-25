@@ -1,21 +1,22 @@
 import { expect, test } from '../fixtures/test.js';
 import { openRecoveryChat } from './recovery-helpers.js';
 import { toasts } from '../fixtures/toasts.js';
+import { openSettings } from './support/account-menu.js';
 
-test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Settings', () => {
-  test('Home shows bots, the bell opens the Notifications page, filters by source, and marks read', async ({
+test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Settings', () => {
+  test('Home shows bots, Inbox opens the Notifications page, filters by source, and marks read', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
 
-    // Home is for bots; the inbox lives behind the bell.
+    // Home is for bots; the inbox lives behind the sidebar's Inbox row.
     await expect(page.getByRole('region', { name: 'Your bots', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Notifications' })).toHaveCount(0);
 
-    const bellBtn = page.getByRole('button', { name: /^Notifications/i });
-    await expect(bellBtn).toBeVisible();
-    await bellBtn.click();
+    const inboxRow = page.getByRole('button', { name: 'Inbox', exact: true });
+    await expect(inboxRow).toBeVisible();
+    await inboxRow.click();
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
     await expect(page.getByText('Something needs a look').first()).toBeVisible();
 
@@ -39,13 +40,15 @@ test.describe('Notifications Inbox, Bell Routing, Live Push Events & Voice Setti
       { ...baseRecord, id: 'notif-3', readAtMs: null, resolvedAtMs: null },
     );
     await tauriHost.emit('exec://notifications-changed', {});
-    await expect(page.getByRole('button', { name: 'Notifications, 3 unread' })).toBeVisible();
+    const inboxButton = page.getByRole('button', { name: 'Inbox', exact: true });
+    await expect(inboxButton).toBeVisible();
+    await expect(inboxButton).toHaveAccessibleDescription('3 unread');
 
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettings(page);
     const settingsRegion = page.getByRole('region', { name: 'Settings' });
     await expect(settingsRegion).toBeVisible();
 
-    await settingsRegion.getByRole('tab', { name: 'Voice', exact: true }).click();
+    await page.getByRole('tab', { name: 'Voice', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Voice', exact: true })).toBeVisible();
   });
 

@@ -138,6 +138,8 @@ fn effects_are_the_existing_descriptor_effects_with_no_generate_variant() {
         ("canvas_open", "write"),
         ("canvas_generate_image", "external"),
         ("canvas_generation_status", "read"),
+        ("video_media_probe", "read"),
+        ("video_media_frame", "write"),
     ] {
         assert!(publish_activity(
             &sink,

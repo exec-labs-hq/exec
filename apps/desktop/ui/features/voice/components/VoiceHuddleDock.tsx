@@ -22,51 +22,28 @@ import { VoiceModelLabel, VoiceModelTrigger } from './VoiceModelTrigger.js';
 import { VoiceAgentMenu, VoiceModelMenu, type ModelMenuView } from './VoicePickerPanels.js';
 
 export interface VoiceHuddleDockProps {
-  state: SessionState;
-  muted: boolean;
-  destinationLabel: string;
-  agent?: PillAgent | null;
-  lesson?: { step: number; total: number } | null;
-  endFailed?: boolean;
-  configurationPending?: boolean;
-  configurationError?: string;
+  state: SessionState; muted: boolean; destinationLabel: string;
+  agent?: PillAgent | null; lesson?: { step: number; total: number } | null;
+  endFailed?: boolean; configurationPending?: boolean; configurationError?: string;
   /** Hands-free is locked, or what was just said was not heard. */
-  talk?: TalkKeyCues;
-  choices?: readonly CompanionDestination[];
-  selectedPlaceId?: string | null;
-  agents?: readonly CompanionChoice[];
-  models?: readonly CompanionModel[];
-  selectedModelId?: string | null;
-  effort?: string | null;
-  collapsed?: boolean;
-  onExpandSidebar?: () => void;
-  onChoose: (pick: CompanionPick) => void;
-  onCreateBot?: () => void;
-  onStopLesson?: () => void;
-  onMuteChange: (muted: boolean) => void;
-  onEnd: () => void;
+  talk?: TalkKeyCues; choices?: readonly CompanionDestination[]; selectedPlaceId?: string | null;
+  agents?: readonly CompanionChoice[]; models?: readonly CompanionModel[];
+  selectedModelId?: string | null; effort?: string | null; collapsed?: boolean;
+  onExpandSidebar?: () => void; onChoose: (pick: CompanionPick) => void;
+  onCreateBot?: () => void; onStopLesson?: () => void;
+  onMuteChange: (muted: boolean) => void; onEnd: () => void;
 }
 
 type DockMenuKind = 'place' | 'agent' | 'model';
 
-const focusRing =
-  'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent';
-const baseButton =
-  `flex size-7 shrink-0 items-center justify-center rounded-pill ${focusRing} `
-  + 'transition-colors duration-(--duration-fast) motion-reduce:transition-none';
-const collapsedButton =
-  `flex size-8 shrink-0 items-center justify-center rounded-pill ${focusRing} `
-  + 'transition-colors duration-(--duration-fast) motion-reduce:transition-none';
+const focusRing = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent';
+const baseButton = `flex size-7 shrink-0 items-center justify-center rounded-pill ${focusRing} transition-colors duration-(--duration-fast) motion-reduce:transition-none`;
+const collapsedButton = `flex size-8 shrink-0 items-center justify-center rounded-pill ${focusRing} transition-colors duration-(--duration-fast) motion-reduce:transition-none`;
 const neutral = `${baseButton} bg-muted text-foreground hover:bg-border-strong`;
 const collapsedNeutral = `${collapsedButton} bg-muted text-foreground hover:bg-border-strong`;
-
 const NO_CUES: TalkKeyCues = { handsFree: false, unheard: false };
 
-/**
- * Slack-Huddle-style voice call card docked in the Console's left sidebar. In the expanded sidebar it
- * renders a two-row card with upward popovers for destination, agent, and model/effort; in the 52px
- * collapsed sidebar rail it renders a compact vertical mini-totem.
- */
+/** Slack-Huddle-style voice call card docked in the Console's left sidebar (expanded two-row card or 52px rail totem). */
 export function VoiceHuddleDock({
   state, muted, destinationLabel, agent = null, lesson = null, configurationPending = false, talk = NO_CUES,
   choices = [], selectedPlaceId = null, agents = [], models = [], selectedModelId = null,
@@ -97,12 +74,7 @@ export function VoiceHuddleDock({
   const groupLabel = `${VOICE_LABELS.call} Work goes to ${destinationLabel}.${feedback ? ` ${feedback}` : ''}`;
 
   useEffect(() => {
-    if (
-      collapsed
-      || (openMenu === 'place' && !hasPlacePicker)
-      || (openMenu === 'agent' && agents.length === 0)
-      || (openMenu === 'model' && currentModel === undefined)
-    ) {
+    if (collapsed || (openMenu === 'place' && !hasPlacePicker) || (openMenu === 'agent' && agents.length === 0) || (openMenu === 'model' && currentModel === undefined)) {
       setOpenMenu(null);
     }
   }, [collapsed, openMenu, hasPlacePicker, agents.length, currentModel]);
@@ -130,13 +102,7 @@ export function VoiceHuddleDock({
           </Tooltip>
         ) : null}
         <Tooltip content={muted ? 'Unmute microphone' : 'Mute microphone'} {...(placement ? { placement } : {})} hasHoverIndication={false}>
-          <button
-            type="button"
-            className={muted ? `${btn} bg-danger/15 text-danger hover:bg-danger/25` : mutedStyle}
-            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-            aria-pressed={muted}
-            onClick={() => onMuteChange(!muted)}
-          >
+          <button type="button" className={muted ? `${btn} bg-danger/15 text-danger hover:bg-danger/25` : mutedStyle} aria-label={muted ? 'Unmute microphone' : 'Mute microphone'} aria-pressed={muted} onClick={() => onMuteChange(!muted)}>
             <Icon icon={muted ? MuteGlyph : MicGlyph} size="sm" color="inherit" />
           </button>
         </Tooltip>
@@ -155,7 +121,7 @@ export function VoiceHuddleDock({
         {onExpandSidebar !== undefined ? (
           <Tooltip content={`${statusDetail} - ${destinationLabel}. Expand sidebar`} placement="end" hasHoverIndication={false}>
             <button type="button" data-testid="voice-huddle-expand" aria-label="Expand sidebar" title={`${statusDetail} - ${destinationLabel}. Expand sidebar`} onClick={onExpandSidebar} className={`rounded-pill ${focusRing}`}>
-              <VoiceStatusMark {...mark} size="md" className="transition-colors duration-(--duration-fast) hover:bg-primary/25 motion-reduce:transition-none" />
+              <VoiceStatusMark {...mark} size="md" className="transition-colors duration-(--duration-fast) interactive-surface motion-reduce:transition-none" />
             </button>
           </Tooltip>
         ) : (
@@ -194,16 +160,11 @@ export function VoiceHuddleDock({
               {lines.detail !== null && !hasPlacePicker ? (
                 <span className="truncate" data-testid="talk-key-hint">{lines.detail}</span>
               ) : hasPlacePicker ? (
-                <button
-                  type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={openMenu === 'place'}
+                <button type="button" aria-haspopup="listbox" aria-expanded={openMenu === 'place'}
                   aria-label={`Change where work goes. Now ${destinationLabel}.`}
                   title={`${destinationLabel}. Change where work goes.${lines.detail ? ` ${lines.detail}` : ''}`}
-                  data-testid="destination-picker"
-                  onClick={() => toggleMenu('place')}
-                  className={`-ml-1.5 flex h-7 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${openMenu === 'place' ? 'bg-muted text-foreground' : ''} ${focusRing}`}
-                >
+                  data-testid="destination-picker" onClick={() => toggleMenu('place')}
+                  className={`-ml-1.5 flex h-7 min-w-0 items-center gap-1 overflow-hidden rounded-pill px-1.5 text-left type-caption transition-colors duration-(--duration-fast) hover:bg-muted hover:text-foreground motion-reduce:transition-none ${openMenu === 'place' ? 'bg-muted text-foreground' : ''} ${focusRing}`}>
                   <span className="truncate">{place}</span>
                   <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" className={`shrink-0 ${openMenu === 'place' ? 'rotate-180' : ''}`} />
                   {lines.detail ? <span className="sr-only" data-testid="talk-key-hint">{lines.detail}</span> : null}

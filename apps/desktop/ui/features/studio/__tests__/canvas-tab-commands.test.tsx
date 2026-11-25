@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { expect, test } from 'vitest';
+import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-tabs.js';
 import { at } from './support/at.js';
 import {
   Harness, commands, deferred, native, onError, original, owner, pin, project, queueTabs, root, setInitial, setSplit, state,
@@ -46,6 +47,38 @@ test('a canvas created from the New canvas menu is an unsaved draft, asked for a
   expect(created).toMatchObject({ projectId: 'cp_new', slug: 'untitled-canvas', draft: true });
 });
 
+test('a video created from the New editor menu is an unsaved draft shown in the editor, in the canvas group', async () => {
+  setInitial({ tabs: [], activeId: '' });
+  native.create.mockResolvedValue({ projectId: 'cp_video', slug: 'untitled-video', dirLabel: 'drafts/editor/untitled-video', draft: true });
+  await act(async () => root.render(<Harness />));
+  await act(async () => commands.createEditorTab());
+  expect(native.create).toHaveBeenCalledWith({ thread_id: 'thread', title: 'Untitled video', draft: true, editor: true });
+  const created = state.tabs.find((tab) => tab.kind === 'canvas');
+  expect(created).toMatchObject({ projectId: 'cp_video', slug: 'untitled-video', draft: true, surface: 'editor', title: 'Untitled video' });
+  expect(setSplit).toHaveBeenCalledWith({ tabId: created!.id, side: 'right', group: 'canvas' });
+  expect(pin).toHaveBeenCalledWith(created!.id);
+});
+
+test('opening the editor selects an attached managed chat while preserving the current detached chat', async () => {
+  const detached = { ...createUntitledChat('thread'), detachedWindow: 'separate-chat' };
+  const attached = createUntitledChat('thread');
+  setInitial({ tabs: [detached, attached], activeId: detached.id });
+  native.create.mockResolvedValue({ projectId: 'cp_video', slug: 'video', draft: true });
+  await act(async () => root.render(<Harness />));
+  await act(async () => commands.createEditorTab());
+  expect(state.activeId).toBe(attached.id);
+  expect(state.tabs).toContainEqual(detached);
+  expect(state.tabs.filter(tab => tab.kind === 'chat')).toHaveLength(2);
+});
+
+test('a canvas created from the New canvas menu has no editor surface', async () => {
+  setInitial({ tabs: [], activeId: '' });
+  native.create.mockResolvedValue({ projectId: 'cp_c', slug: 'untitled-canvas', draft: true });
+  await act(async () => root.render(<Harness />));
+  await act(async () => commands.createCanvasTab());
+  expect(state.tabs.find((tab) => tab.kind === 'canvas')).not.toHaveProperty('surface');
+});
+
 test('opening the native draft again reuses the existing Canvas tab', async () => {
   native.create.mockResolvedValue({ projectId: 'cp_new', slug: 'untitled-canvas', draft: true });
   native.list.mockResolvedValue({ projects: [{ ...project('untitled-canvas'), projectId: 'cp_new' }] });
@@ -64,6 +97,18 @@ test('opening an existing project preserves durable title, page and pin instead 
   await act(async () => root.render(<Harness />));
   await act(async () => { expect(await commands.openCanvasTab('existing')).toBe(original.id); });
   expect(state.tabs.filter((tab) => tab.kind === 'canvas')).toEqual([{ ...original, pinned: true }]);
+});
+
+test('a saved Editor card reopens its exact project after the folder name changes', async () => {
+  native.list.mockResolvedValue({ projects: [
+    { ...project('old-title'), surface: 'editor' },
+    { ...project('new-title'), projectId: 'cp_video', surface: 'editor' },
+  ] });
+  await act(async () => root.render(<Harness />));
+  await act(async () => {
+    expect(await commands.openCanvasTab('old-title', 'cp_video', undefined, false, 'editor')).not.toBeNull();
+  });
+  expect(state.tabs.find(tab => tab.kind === 'canvas')).toMatchObject({ slug: 'new-title', projectId: 'cp_video', surface: 'editor' });
 });
 
 test('twelve distinct create/Open requests hold their slots until each exact operation completes', async () => {
@@ -96,7 +141,7 @@ test('a missing listed project remains unavailable and cannot create a client or
 });
 
 test('an owner refusal is reported before create calls native or Open places a tab', async () => {
-  const closing = 'This canvas is still closing. Try again in a moment.';
+  const closing = 'This tab is still closing. Try again in a moment.';
   await act(async () => root.render(<Harness />));
   owner.refusal.mockReturnValueOnce(closing);
   await act(async () => { expect(await commands.createCanvasTab()).toBeNull(); });

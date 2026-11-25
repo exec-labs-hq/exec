@@ -1,4 +1,4 @@
-import type { ComponentProps, RefObject } from 'react';
+import type { ComponentProps, ReactNode, RefObject } from 'react';
 
 import { WorkspaceComposerDock } from '../../../features/workspace/public.js';
 import { TaskComposer, type TaskComposerRuntimeProps } from '../../../features/tasks/public.js';
@@ -10,14 +10,14 @@ export interface ConsoleComposerSurfaceProps {
   active: boolean;
   dockRef: RefObject<HTMLDivElement | null>;
   dockInsets: { left: number; right: number } | null;
-  sidebarOpen: boolean;
-  showRight: boolean;
   hasTaskConversation: boolean;
   hasActiveThread: boolean;
   task: {
     runtime: TaskComposerRuntimeProps;
   };
   conversation: HarnessComposerProps;
+  editorChat?: ComponentProps<typeof WorkspaceComposerDock>['editorChat'];
+  taskTranscript?: ReactNode;
   taskPanel?: { hidden: boolean; rightInset: number };
 }
 
@@ -29,22 +29,24 @@ export function ConsoleComposerSurface({
   active,
   dockRef,
   dockInsets,
-  sidebarOpen,
-  showRight,
   hasTaskConversation,
   hasActiveThread,
   task,
   conversation,
   taskPanel,
+  taskTranscript,
+  editorChat,
 }: ConsoleComposerSurfaceProps): React.JSX.Element {
+  const fenceKey = editorChat?.projectId ?? null;
   return (
     <WorkspaceComposerDock
       active={active}
+      editorChat={editorChat}
+      taskTranscript={taskTranscript}
+      editorChatFocusRequest={conversation.focusRequest}
       presentation={hasTaskConversation ? taskPanel : undefined}
       dockRef={dockRef}
       dockInsets={dockInsets}
-      sidebarOpen={sidebarOpen}
-      showRight={showRight}
       taskOrNoThread={hasTaskConversation || !hasActiveThread}
       hasDocument={conversation.documentTarget != null}
       renderTaskSurface={() => (
@@ -54,7 +56,9 @@ export function ConsoleComposerSurface({
           <TaskComposer
             {...task.runtime}
             layout="docked"
+            editor={Boolean(editorChat?.bot)}
             reuseActiveConversation={hasTaskConversation}
+            fenceKey={fenceKey}
             focusRequest={conversation.focusRequest}
             draftContextId={conversation.draftContextId}
             draftRequest={conversation.draftRequest}
@@ -64,8 +68,8 @@ export function ConsoleComposerSurface({
           />
         </>
       )}
-      renderDocumentSurface={() => <HarnessComposer {...conversation} />}
-      renderConversationSurface={() => <HarnessComposer {...conversation} />}
+      renderDocumentSurface={() => <HarnessComposer {...conversation} fenceKey={fenceKey} />}
+      renderConversationSurface={() => <HarnessComposer {...conversation} fenceKey={fenceKey} />}
     />
   );
 }

@@ -19,7 +19,7 @@ mod studio;
 #[path = "filesystem/library_preview_tests.rs"]
 mod library_preview;
 
-fn context(user: &str) -> RequestContext {
+pub(in crate::dispatch) fn context(user: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: user.to_string(),
@@ -33,12 +33,12 @@ fn context(user: &str) -> RequestContext {
 
 /// Struct fields drop in declaration order, so the daemon releases its files
 /// before the temporary directory is removed.
-struct Seeded {
-    daemon: crate::boot::Daemon,
-    _guard: tempfile::TempDir,
+pub(in crate::dispatch) struct Seeded {
+    pub(in crate::dispatch) daemon: crate::boot::Daemon,
+    pub(in crate::dispatch) _guard: tempfile::TempDir,
 }
 
-fn seeded() -> Seeded {
+pub(in crate::dispatch) fn seeded() -> Seeded {
     let guard = tempfile::tempdir().unwrap();
     let scratch = guard.path().canonicalize().unwrap();
     let worktree = scratch.join("worktree");

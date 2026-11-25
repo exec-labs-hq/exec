@@ -2,8 +2,10 @@ import { ModelMakerIcon } from '../../../../components/brand/ModelMakerIcon.js';
 import { CheckGlyph } from '../../../../components/icons/index.js';
 import { SemanticToken } from '../../../../components/SemanticToken.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
+import type { StudioMediaModel } from '../../../../platform/tauri/studio/media-models.js';
 import { SettingsButton, SettingsStatus } from '../../primitives/public.js';
 import { displayModelName, modelPrice } from '../model/image-models.js';
+import { KIND_GLYPH } from '../model/kind-glyph.js';
 
 export function GenerationModelRow({
   model,
@@ -12,7 +14,7 @@ export function GenerationModelRow({
   saving,
   onSelect,
 }: {
-  model: StudioImageModel;
+  model: StudioImageModel | StudioMediaModel;
   isSelected: boolean;
   isSavingThis: boolean;
   saving: boolean;
@@ -35,7 +37,7 @@ export function GenerationModelRow({
               : 'border-border/80 bg-card/70 text-foreground group-hover:border-border-strong group-hover:bg-card')
           }
         >
-          <ModelMakerIcon maker={model.maker} className="size-3.5" />
+          <ModelMakerIcon maker={model.maker} className="size-3.5" fallback={KIND_GLYPH['kind' in model ? (model.kind ?? 'image') : 'image']} />
         </span>
         <p className="truncate type-caption font-medium text-foreground">{displayModelName(model)}</p>
       </div>

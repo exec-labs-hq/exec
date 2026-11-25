@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { StudioGenerationEvent, StudioRunActivityEvent } from '../../../platform/tauri/studio/activity.js';
+import type { StudioCanvasTool, StudioGenerationEvent, StudioRunActivityEvent } from '../../../platform/tauri/studio/activity.js';
+import { isRunActivity } from '../agent/model/run-signal-validation.js';
 import { createCanvasRunSignals } from '../agent/model/run-signals.js';
 
 const flags = { blocked: false, settling: false, waiting: false };
@@ -108,5 +111,75 @@ describe('canvas run signals', () => {
     expect(s.activity(call({ callId: 'late' }))).toBe(false);
     expect(s.generation(gen())).toBe(false);
     expect(s.snapshot(flags).phase).toBe('starting');
+  });
+
+  it('admits run-activity for every tool in CANVAS_TOOLS including timeline, media, audio, and discovery doors', () => {
+    const rustSource = readFileSync(
+      resolve(__dirname, '../../../../src-tauri/crates/exec-mcp-protocol/src/canvas.rs'),
+      'utf8',
+    );
+    const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
+    const rustTools = [...block.matchAll(/"((?:canvas|video)_[a-z_]+)"/gu)].map((m) => m[1]);
+    expect(rustTools).toHaveLength(41);
+    expect(rustTools).toContain('video_open');
+    expect(rustTools).toContain('video_generate_audio');
+    expect(rustTools).toContain('video_media_transcribe');
+    expect(rustTools).toContain('video_motion_write');
+    expect(rustTools).toContain('video_motion_blocks');
+    expect(rustTools).toContain('video_motion_check');
+    expect(rustTools).toContain('video_timeline_look');
+    expect(rustTools).toContain('video_render_start');
+    expect(rustTools).toContain('video_render_status');
+    expect(rustTools).toContain('video_render_cancel');
+
+    const expectedEffects: Record<string, StudioRunActivityEvent['effect']> = {
+      canvas_selection: 'read',
+      canvas_tools: 'read',
+      canvas_tool_schema: 'read',
+      canvas_call: 'read',
+      canvas_apply: 'write',
+      video_media_probe: 'read',
+      video_media_frame: 'write',
+      video_timeline_read: 'read',
+      video_timeline_edit: 'write',
+      video_motion_write: 'write',
+      video_motion_blocks: 'read',
+      video_motion_check: 'read',
+      video_timeline_look: 'read',
+      video_render_start: 'external',
+      video_render_status: 'read',
+      video_render_cancel: 'write',
+      video_generate_audio: 'external',
+      video_media_transcribe: 'external',
+    };
+
+    const s = fresh();
+    for (const [index, [tool, effect]] of Object.entries(expectedEffects).entries()) {
+      const event = {
+        projectId: 'cp_1',
+        runId: 'run-1',
+        callId: `door-${index}`,
+        tool: tool as StudioCanvasTool,
+        effect,
+        state: 'started' as const,
+      };
+      expect(isRunActivity(event), `${tool} (${effect})`).toBe(true);
+      expect(s.activity(event), `${tool} admitted`).toBe(true);
+    }
+    expect(s.snapshot(flags).phase).toBe('generating');
+
+    for (const tool of rustTools) {
+      const accepted = (['read', 'write', 'external'] as const).filter((effect) =>
+        isRunActivity({
+          projectId: 'cp_1',
+          runId: 'run-1',
+          callId: `check-${tool}`,
+          tool,
+          effect,
+          state: 'started',
+        }),
+      );
+      expect(accepted, `${tool} should match exactly one effect`).toHaveLength(1);
+    }
   });
 });

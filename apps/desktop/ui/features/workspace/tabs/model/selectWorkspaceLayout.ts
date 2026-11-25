@@ -1,3 +1,4 @@
+import { isEditorSurface } from '../../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { WorkspaceTab, WorkspaceTabsState } from '../../../../entities/workspace-tab/model/state.js';
 
 export type WorkspaceSplitGroup = 'browser' | 'canvas' | 'artifact';
@@ -66,9 +67,12 @@ export const WORKSPACE_SPLIT_LAYOUTS = {
   computer: { defaultLeftRatio: 0.4, status: 'implemented' },
   canvas: { defaultLeftRatio: 0.38, status: 'implemented' },
   artifact: { defaultLeftRatio: 0.4, status: 'implemented' },
+  preview: { defaultLeftRatio: 0.5, status: 'planned' },
 } as const satisfies Record<WorkspaceSplitContentKind, WorkspaceSplitLayout>;
 
 export const DEFAULT_WORKSPACE_SPLIT_LEFT_RATIO = 0.5;
+/** The video editor needs the wide stage a film is judged on, so chat keeps a slim column beside it. */
+export const VIDEO_EDITOR_SPLIT_LEFT_RATIO = 0.28;
 export const WORKSPACE_SPLIT_PANE_MIN_WIDTH = 240;
 export const WORKSPACE_SPLIT_HANDLE_WIDTH = 1;
 
@@ -141,7 +145,9 @@ export function selectWorkspaceLayout(
     // A browser or computer mirror split pins the ratio so the right pane owns
     // its layout (60% for browser or computer) regardless of what tab
     // sits in the left pane; other splits let the left pane's own kind decide.
-    workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'canvas'
+    workspaceSplitDefaultRatio: splitWorkspaceTab?.kind === 'canvas' && isEditorSurface(splitWorkspaceTab)
+      ? VIDEO_EDITOR_SPLIT_LEFT_RATIO
+      : splitWorkspaceTab?.kind === 'canvas'
       ? WORKSPACE_SPLIT_LAYOUTS.canvas.defaultLeftRatio
       : splitWorkspaceTab?.kind === 'artifact'
       ? WORKSPACE_SPLIT_LAYOUTS.artifact.defaultLeftRatio

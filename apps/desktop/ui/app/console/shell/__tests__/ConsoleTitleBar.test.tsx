@@ -31,22 +31,13 @@ function defaultProps(overrides?: Partial<ConsoleTitleBarProps>): ConsoleTitleBa
     showFilesPanelToggle: false,
     filesPanelOpen: false,
     onToggleFilesPanel: vi.fn(),
-    workingAgents: 0,
-    notificationsActive: false,
-    onOpenNotifications: vi.fn(),
-    themeMode: 'dark',
-    onToggleTheme: vi.fn(),
-    usageActive: false,
-    onOpenUsage: vi.fn(),
-    settingsActive: false,
-    onToggleSettings: vi.fn(),
     onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     ...overrides,
   };
 }
 
-test('renders Back and Forward before the sidebar toggle button', async () => {
+test('renders the sidebar toggle before Back and Forward when collapsed so DOM/Tab order matches visual order', async () => {
   const onBack = vi.fn();
   const onForward = vi.fn();
   const onToggleSidebar = vi.fn();
@@ -64,21 +55,18 @@ test('renders Back and Forward before the sidebar toggle button', async () => {
     );
   });
 
-  const buttons = Array.from(host.querySelectorAll('header > div:first-child button'));
-  expect(buttons).toHaveLength(3);
-
-  expect(buttons[0]?.getAttribute('aria-label')).toBe('Back');
-  expect(buttons[1]?.getAttribute('aria-label')).toBe('Forward');
-  expect(buttons[2]?.getAttribute('aria-label')).toBe('Expand sidebar');
+  const buttons = Array.from(host.querySelectorAll('header button'));
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Expand sidebar', 'Back', 'Forward']);
+  expect(buttons[0]?.closest('.win-nav-sidebar-toggle')).not.toBeNull();
 
   await act(async () => (buttons[0] as HTMLButtonElement).click());
-  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(onToggleSidebar).toHaveBeenCalledTimes(1);
 
   await act(async () => (buttons[1] as HTMLButtonElement).click());
-  expect(onForward).toHaveBeenCalledTimes(1);
+  expect(onBack).toHaveBeenCalledTimes(1);
 
   await act(async () => (buttons[2] as HTMLButtonElement).click());
-  expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+  expect(onForward).toHaveBeenCalledTimes(1);
 });
 
 test('sidebar toggle label changes to Collapse sidebar when sidebarOpen is true', async () => {
@@ -92,8 +80,7 @@ test('sidebar toggle label changes to Collapse sidebar when sidebarOpen is true'
     );
   });
 
-  const buttons = Array.from(host.querySelectorAll('header > div:first-child button'));
-  expect(buttons[2]?.getAttribute('aria-label')).toBe('Collapse sidebar');
+  expect(host.querySelector('.win-nav-sidebar-toggle button')?.getAttribute('aria-label')).toBe('Collapse sidebar');
 });
 
 test('disables back and forward when canBack and canForward are false', async () => {
@@ -115,36 +102,9 @@ test('disables back and forward when canBack and canForward are false', async ()
   expect(fwdBtn.disabled).toBe(true);
 });
 
-const voiceButton = (name: string): HTMLButtonElement | null => host.querySelector(`button[aria-label="${name}"]`);
-
-test('an idle call offers Start voice and starts it on click', async () => {
-  const onToggleVoice = vi.fn();
-  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: false })} />); });
-  const button = voiceButton('Start voice');
-  expect(button).not.toBeNull();
-  expect(button?.getAttribute('aria-pressed')).toBe('false');
-  await act(async () => button?.click());
-  expect(onToggleVoice).toHaveBeenCalledTimes(1);
-});
-
-test('a live call offers End call instead', async () => {
-  const onToggleVoice = vi.fn();
-  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ onToggleVoice, voiceLive: true })} />); });
-  expect(voiceButton('Start voice')).toBeNull();
-  const button = voiceButton('End call');
-  expect(button?.getAttribute('aria-pressed')).toBe('true');
-  await act(async () => button?.click());
-  expect(onToggleVoice).toHaveBeenCalledTimes(1);
-});
-
-test('without a voice callback there is no Voice action at all', async () => {
-  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ voiceLive: true })} />); });
-  expect(voiceButton('Start voice')).toBeNull();
-  expect(voiceButton('End call')).toBeNull();
-});
-
-test('does not render a working-agent count badge in the title bar when agents are working', async () => {
-  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ workingAgents: 3 })} />); });
-  expect(host.querySelector('[aria-label*="agent working"]')).toBeNull();
-  expect(host.querySelector('[aria-label*="agents working"]')).toBeNull();
+test('keeps only navigation and the files panel toggle in the title bar, with explicit button types', async () => {
+  await act(async () => { root.render(<ConsoleTitleBar {...defaultProps({ showFilesPanelToggle: true })} />); });
+  const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('header button'));
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Back', 'Forward', 'Collapse sidebar', 'Toggle files panel']);
+  expect(buttons.map((button) => button.getAttribute('type'))).toEqual(['button', 'button', 'button', 'button']);
 });

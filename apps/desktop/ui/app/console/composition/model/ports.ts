@@ -32,6 +32,7 @@ export interface ConsoleCompositionPorts {
   /** Geometry the one personal composer must follow while the resource panel is open. */
   taskPanel: TaskPanelPresentation;
   /** Ask about this chips for the active personal chat's one composer. */
+  revealTasksRequest?: number;
   askAbout: ReturnType<typeof useTaskAskAbout>;
   render: {
     renderLiveTaskChat: ReturnType<typeof useLiveTaskChatRenderer>;

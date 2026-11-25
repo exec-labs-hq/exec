@@ -3,6 +3,8 @@ export type DraftCloseChoice = 'save' | 'keep' | 'discard' | 'cancel';
 export interface DraftCloseRequest {
   tabId: string;
   title: string;
+  /** What the project is called in the question: a canvas, or a video from the editor. */
+  noun: 'video' | 'canvas';
   /** Nothing to save: the dialog offers Close instead of Save and Keep as draft. */
   empty: boolean;
 }

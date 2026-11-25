@@ -20,13 +20,14 @@ vi.mock('../../../platform/tauri/events.js', () => ({
 vi.mock('../runtime/workspace-context.js', () => ({ useStudioWorkspace: () => owner }));
 
 const canvas = newCanvasTab({ projectId: 'cp_1', slug: 'hero', threadId: 'thread', title: 'Hero', draft: true });
+const editor = newCanvasTab({ projectId: 'cp_2', slug: 'film', threadId: 'thread', title: 'Film', surface: 'editor' });
 const onError = vi.fn();
 const setRouteDirect = vi.fn();
 let host: HTMLDivElement;
 let root: Root;
 let state: WorkspaceTabsState;
 let api: ReturnType<typeof useCanvasPopoutHost>;
-const ref = { current: { tabs: [canvas], activeId: canvas.id } as WorkspaceTabsState };
+const ref = { current: { tabs: [canvas, editor], activeId: canvas.id } as WorkspaceTabsState };
 
 function Harness() {
   const [tabs, setTabs] = useState<WorkspaceTabsState>(ref.current);
@@ -41,7 +42,7 @@ beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   native.handlers.clear();
-  ref.current = { tabs: [canvas], activeId: canvas.id };
+  ref.current = { tabs: [canvas, editor], activeId: canvas.id };
   owner.closeTab.mockResolvedValue(true);
   native.open.mockResolvedValue(undefined);
   host = document.createElement('div');
@@ -93,4 +94,11 @@ test('a canvas this host does not own never navigates or changes its tabs', asyn
   await act(async () => native.handlers.get('studio://popout-tab-change')!({ tabId: 'another-hosts-canvas', title: 'Nope' }));
   expect(setRouteDirect).not.toHaveBeenCalled();
   expect(state.tabs[0]).toMatchObject({ title: 'Hero' });
+});
+
+test('a direct pop-out request keeps the video editor and its session in the console', async () => {
+  await act(async () => api.popOutCanvasTab(editor.id));
+  expect(owner.closeTab).not.toHaveBeenCalled();
+  expect(native.open).not.toHaveBeenCalled();
+  expect(state.tabs[1]).toEqual(editor);
 });

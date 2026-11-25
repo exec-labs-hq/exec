@@ -62,7 +62,7 @@ export type ResourcePanelAction =
   | { type: 'hide' }
   | { type: 'select'; key: string }
   | { type: 'overview' }
-  | { type: 'close'; key: string }
+  | { type: 'close'; key: string; returnToChat?: 'chat' | 'overview' }
   | { type: 'resolved'; key: string; status: PanelEntryStatus; tab: WorkspaceTab | null; title?: string; reason?: PanelUnavailableReason; canReopen?: boolean }
   | { type: 'reopenBrowser'; key: string }
   | { type: 'metadata'; key: string; title: string }

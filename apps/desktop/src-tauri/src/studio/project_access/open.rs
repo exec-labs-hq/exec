@@ -70,11 +70,11 @@ where
     F: Fn(Deadline) -> Fut,
     Fut: Future<Output = Result<(), ServiceError>> + Send,
 {
-    let expected = expected.map(str::to_owned);
-    let native_target = expected.clone();
+    let native_target = expected.map(str::to_owned);
     let OpenTarget {
         root,
         slug,
+        editor_project_id,
         observation,
     } = target;
     require_owner(state, owner)?;
@@ -94,6 +94,22 @@ where
     if native_target.is_some() {
         before_effect(deadline).await?;
     }
+    let expected = expected.or(editor_project_id);
+    let root = if root.is_editor() {
+        super::editor_placement::resolve(
+            state,
+            &grant,
+            root,
+            slug,
+            expected.ok_or_else(errors::invalid)?,
+            deadline,
+            &before_effect,
+        )
+        .await?
+    } else {
+        root
+    };
+    let expected = expected.map(str::to_owned);
     let checked_grant = grant.clone();
     let checked_slug = slug.to_owned();
     let (directory, manifest, wiring_dir, blob_dir) = state
@@ -150,6 +166,7 @@ where
                 .collect(),
         ),
         active_generations: AtomicUsize::new(0),
+        timeline_write: Arc::new(tokio::sync::Semaphore::new(1)),
         runs: Mutex::new(HashMap::new()),
         touched: Mutex::new(Instant::now()),
         watcher: Mutex::new(None),

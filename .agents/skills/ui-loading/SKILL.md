@@ -38,8 +38,8 @@ It owns presentation only. The caller owns timeouts, retries, and state.
 
 ## Progress bar tokens
 
+Shared primitive: `apps/desktop/ui/components/ProgressBar.tsx` (`label`, `value`, `indeterminate`).
 Fill `bg-primary`, track `bg-muted`, height `h-[3px]`, transition `duration-(--duration-medium)`, indeterminate `w-1/3 animate-pulse`.
-
 ## Lazy surfaces
 
 Heavy UI (Monaco, xterm, pdf, canvas, mermaid, katex) loads through `lazyWithRetry` inside a `LazySurfaceBoundary`.

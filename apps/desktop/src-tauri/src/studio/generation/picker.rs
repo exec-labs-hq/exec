@@ -1,7 +1,8 @@
-//! The model picker's catalog (contracts 13.8): a 10-minute in-memory copy per verified user and
-//! a last-good copy in app data for offline use. It feeds the picker only. A purchase always
+//! The model picker's catalog (contracts 13.8, SL10): a 10-minute in-memory copy per verified
+//! user and media kind, plus a last-good copy in app data for offline use. A purchase always
 //! validates against a fresh catalog read in `begin`, so an offline list never authorizes one.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -15,38 +16,50 @@ use super::catalog;
 
 pub(crate) const TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 32;
 
 struct Entry {
-    user: String,
     at: Instant,
     raw: Value,
 }
 
 #[derive(Default)]
 pub(crate) struct PickerCache {
-    entry: Mutex<Option<Entry>>,
+    entries: Mutex<BTreeMap<(String, String), Entry>>,
 }
 
 impl PickerCache {
-    fn fresh(&self, user: &str, now: Instant) -> Option<Value> {
-        let guard = self.entry.lock().unwrap_or_else(|p| p.into_inner());
+    fn fresh(&self, user: &str, kind: &str, now: Instant) -> Option<Value> {
+        let guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         guard
-            .as_ref()
-            .filter(|entry| entry.user == user && now.saturating_duration_since(entry.at) < TTL)
+            .get(&(user.to_owned(), kind.to_owned()))
+            .filter(|entry| now.saturating_duration_since(entry.at) < TTL)
             .map(|entry| entry.raw.clone())
     }
 
-    fn put(&self, user: &str, now: Instant, raw: &Value) {
-        let mut guard = self.entry.lock().unwrap_or_else(|p| p.into_inner());
-        *guard = Some(Entry {
-            user: user.to_owned(),
-            at: now,
-            raw: raw.clone(),
-        });
+    fn put(&self, user: &str, kind: &str, now: Instant, raw: &Value) {
+        let mut guard = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+        let key = (user.to_owned(), kind.to_owned());
+        if !guard.contains_key(&key) && guard.len() >= MAX_CACHE_ENTRIES {
+            if let Some(oldest) = guard
+                .iter()
+                .min_by_key(|(_, entry)| entry.at)
+                .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest);
+            }
+        }
+        guard.insert(
+            key,
+            Entry {
+                at: now,
+                raw: raw.clone(),
+            },
+        );
     }
 }
 
-/// One file per verified user, named by a digest so no user id reaches the file system.
+/// One file per verified user inside the kind's directory, named by SHA-256 digest.
 pub(crate) struct LastGood {
     pub(crate) directory: PathBuf,
 }
@@ -61,7 +74,6 @@ impl LastGood {
         self.directory.join(format!("{name}.json"))
     }
 
-    /// A malformed, oversized or catalog-invalid file is treated as absent.
     fn read(&self, user: &str) -> Option<Value> {
         let path = self.path(user);
         let meta = path.symlink_metadata().ok()?;
@@ -73,7 +85,6 @@ impl LastGood {
         Some(raw)
     }
 
-    /// Temp file then rename, so a crash never leaves a torn copy. Best effort.
     fn write(&self, user: &str, raw: &Value) {
         let Ok(bytes) = serde_json::to_vec(raw) else {
             return;
@@ -89,8 +100,8 @@ impl LastGood {
     }
 }
 
-/// The model an explicit canvas would use: its saved image model when the catalog still offers
-/// it, else the catalog default. Null when neither is usable.
+/// The model an explicit canvas would use: its saved model when the catalog still offers it,
+/// else the catalog default. Null when neither is usable.
 pub(crate) fn canvas_default(raw: &Value, saved: &catalog::Saved) -> Value {
     let Ok(parsed) = catalog::parse(raw) else {
         return Value::Null;
@@ -111,8 +122,31 @@ fn account_failure(error: &ServiceError) -> bool {
     )
 }
 
-/// Fresh copy (unless `force_refresh` is set), else a new read (cached and kept as last-good),
-/// else the last-good copy when the read fails for a reason other than the account.
+pub(crate) async fn resolve_kind_with_refresh(
+    cache: &PickerCache,
+    last: &LastGood,
+    user: &str,
+    kind: &str,
+    now: Instant,
+    force_refresh: bool,
+    fetch: impl Future<Output = Result<Value, ServiceError>>,
+) -> Result<Value, ServiceError> {
+    if !force_refresh {
+        if let Some(raw) = cache.fresh(user, kind, now) {
+            return Ok(raw);
+        }
+    }
+    match fetch.await {
+        Ok(raw) => {
+            cache.put(user, kind, now, &raw);
+            last.write(user, &raw);
+            Ok(raw)
+        }
+        Err(error) if account_failure(&error) => Err(error),
+        Err(error) => last.read(user).ok_or(error),
+    }
+}
+
 pub(crate) async fn resolve_with_refresh(
     cache: &PickerCache,
     last: &LastGood,
@@ -121,20 +155,7 @@ pub(crate) async fn resolve_with_refresh(
     force_refresh: bool,
     fetch: impl Future<Output = Result<Value, ServiceError>>,
 ) -> Result<Value, ServiceError> {
-    if !force_refresh {
-        if let Some(raw) = cache.fresh(user, now) {
-            return Ok(raw);
-        }
-    }
-    match fetch.await {
-        Ok(raw) => {
-            cache.put(user, now, &raw);
-            last.write(user, &raw);
-            Ok(raw)
-        }
-        Err(error) if account_failure(&error) => Err(error),
-        Err(error) => last.read(user).ok_or(error),
-    }
+    resolve_kind_with_refresh(cache, last, user, "image", now, force_refresh, fetch).await
 }
 
 #[cfg(test)]
@@ -148,40 +169,56 @@ pub(crate) async fn resolve(
     resolve_with_refresh(cache, last, user, now, false, fetch).await
 }
 
-/// The picker's catalog for the verified user. `epoch` fences the account like every scoped read.
 pub(crate) async fn catalog_for_picker(
     state: &std::sync::Arc<crate::studio::state::StudioState>,
     epoch: u64,
     deadline: crate::studio::deadline::Deadline,
 ) -> Result<Value, ServiceError> {
-    catalog_for_picker_refresh(state, epoch, deadline, false).await
+    catalog_for_kind_picker_refresh(state, "image", epoch, deadline, false).await
 }
 
-/// Like `catalog_for_picker`, bypassing the 10-minute in-memory cache when `force_refresh` is true.
 pub(crate) async fn catalog_for_picker_refresh(
     state: &std::sync::Arc<crate::studio::state::StudioState>,
     epoch: u64,
     deadline: crate::studio::deadline::Deadline,
     force_refresh: bool,
 ) -> Result<Value, ServiceError> {
+    catalog_for_kind_picker_refresh(state, "image", epoch, deadline, force_refresh).await
+}
+
+pub(crate) async fn catalog_for_kind_picker_refresh(
+    state: &std::sync::Arc<crate::studio::state::StudioState>,
+    kind: &str,
+    epoch: u64,
+    deadline: crate::studio::deadline::Deadline,
+    force_refresh: bool,
+) -> Result<Value, ServiceError> {
     use tauri::Manager;
+    if !catalog::valid_catalog_kind(kind) {
+        return Err(crate::studio::host::errors::invalid());
+    }
     let user = state
         .auth
         .verified_principal_parts()
         .map(|parts| parts.0)
         .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))?;
-    let directory = state
+    let base = state
         .app
         .path()
         .app_data_dir()
-        .map_err(|_| crate::studio::host::errors::unavailable())?
-        .join("studio/image-models");
+        .map_err(|_| crate::studio::host::errors::unavailable())?;
+    let directory = if kind == "image" {
+        base.join("studio/image-models")
+    } else {
+        base.join("studio/media-models").join(kind)
+    };
     let last = LastGood { directory };
-    let fetch = async { Ok(catalog::load(state, epoch, deadline).await?.raw) };
-    resolve_with_refresh(
+    let fetch = async { Ok(catalog::load_kind(state, kind, epoch, deadline).await?.raw) };
+    resolve_kind_with_refresh(
         &state.generations.picker,
         &last,
         &user,
+        kind,
         Instant::now(),
         force_refresh,
         fetch,

@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/test.js';
+import { openSettings } from './support/account-menu.js';
 
 test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out Proof', () => {
   test('cold-starts signed-in Console over native Clerk FAPI transport and renders active workspace', async ({
@@ -113,8 +114,8 @@ test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out 
     tauriHost,
   }) => {
     await page.goto('/console.html');
-    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await expect(page.getByRole('button', { name: /Acme Engineering/i })).toBeVisible();
+    await openSettings(page);
 
     const manageBtn = page.getByRole('button', { name: 'Manage account' });
     await expect(manageBtn).toBeVisible();

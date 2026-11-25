@@ -49,7 +49,7 @@ export function canvasComposerStatus({ agent, tabs, threadId, targetTabId, visib
     return {
       ...presentation,
       documentTitle: eligible.find((tab) => tab.id === run.tabId)?.title ?? run.title,
-      label: generation ? `Generating images · ${generation.done} of ${generation.total} · ${generation.model}` : phaseLabels[run.phase],
+      label: generation ? `Generating images - ${generation.done} of ${generation.total} - ${generation.model}` : phaseLabels[run.phase],
       detail: run.recovery?.message ?? null, activities: run.activities,
       state: run.phase === 'blocked' ? 'failed' : 'working', actions,
       decision: run.phase === 'waiting' ? run.decisions[0] ?? null : null, onRespond: agent.respond,

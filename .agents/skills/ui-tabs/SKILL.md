@@ -7,8 +7,8 @@ description: Underlined view tabs in Exec desktop UI (LoopRunTabs pattern) and h
 
 ## Underlined view tabs
 
-`features/loops/components/LoopRunTabs.tsx` is the reference.
-Memory uses the same bar for Memory, Preview, Trajectories.
+`features/loops/components/LoopRunTabs.tsx` and `features/settings/primitives/components/SettingsTabs.tsx` are the references.
+Memory uses the same underlined bar for Memory, Preview, Trajectories.
 
 ```
 wrapper:  w-full overflow-x-auto
@@ -27,8 +27,8 @@ idle:     border-transparent text-muted-foreground hover:text-foreground
 
 | Need | Use |
 |---|---|
-| Peer views of one page, underline | Tabs (this skill) |
-| 2-3 options that change a setting or mode | `ui-segmented-control` |
+| Peer views of one page, underline | Tabs (this skill): `LoopRunTabs` and `SettingsTabs` |
+| 2-3 options that change a setting, mode, or compact panel view | `ui-segmented-control` (`SourceControlTabs` is a 3-way segmented panel switcher for Changes, Pull request, and History; see `ui-source-control-surfaces`) |
 | Open documents, sessions, panes | Workspace tab strip (`ui-workspace-shell`) |
 | Filter a list | Pill (`ui-segmented-control`) |
 

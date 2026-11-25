@@ -11,11 +11,14 @@ import {
   WorkerTabParentLink,
   type RunView,
 } from '../../../../features/orchestration/public.js';
+import { isEditorSurface } from '../../../../entities/workspace-tab/model/canvas-tabs.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import { usePendingCanvasTitles } from '../../../../features/studio/public.js';
 import { showErrorToast } from '../../../../components/toast.js';
 import { browserDetach } from '../../../../platform/tauri/browser.js';
 import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
+import { FilesPanelToggle } from '../../shell/TabStripToggles.js';
+import { useTitleBarInteractions } from '../../shell/useTitleBarInteractions.js';
 import type { useConsoleDocumentRuntime } from '../runtime/useConsoleDocumentRuntime.js';
 import type { useConsoleConversationCore } from '../runtime/useConsoleConversationCore.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
@@ -32,6 +35,9 @@ interface WorkspaceTabStripRendererInput {
   workspaceCommands: ReturnType<typeof useConsoleWorkspaceCommands>;
   root: ReturnType<typeof useConsoleRootState>;
 }
+
+/** Window edges a workspace tab strip touches. */
+export type TabStripEdge = 'left' | 'right' | 'both';
 
 /** Chat and terminal tabs count as working while their native session or worker runs. */
 function resolveWorkingTabIds(
@@ -82,6 +88,7 @@ function resolveWorkingTabIds(
 /** Produces the shared primary/split tab-strip renderer. */
 export function useWorkspaceTabStripRenderer({ conversation, document, terminal, workspace, workspaceCommands, root, runExplicitThreadAction }: WorkspaceTabStripRendererInput) {
   const pendingTitles = usePendingCanvasTitles();
+  const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const workerParentLinks = useWorkerParentLinks();
   const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
   const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
@@ -102,11 +109,14 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
   });
 
   // `onActivate` lets the split pane switch its own tab without moving the main pane.
+  // `edge` says which window edges the strip touches: the leading strip clears the
+  // traffic lights over a collapsed sidebar, the trailing one carries the rail toggles.
   return (
     tabs: WorkspaceTab[],
     activeId: string,
     allowNewChat = true,
     onActivate: (id: string) => void = conversation.activateWorkspaceTab,
+    edge: TabStripEdge = 'both',
   ): React.JSX.Element => (
     <WorkspaceTabStrip
       tabs={pendingTitles.size ? tabs.map((tab) => {
@@ -126,6 +136,7 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onNewMarkdown={() => void workspaceCommands.createMarkdownTab()}
       onNewBrowser={workspaceCommands.createBrowserTab}
       onNewCanvas={() => void workspaceCommands.createCanvasTab()}
+      onNewEditor={() => void workspaceCommands.createEditorTab()}
       onNewArtifact={() => void workspaceCommands.createArtifactTab()}
       onNewHarnessChat={workspaceCommands.startNewHarnessChat}
       onNewTerminalAgent={terminal.createTerminalAgentTab}
@@ -135,7 +146,8 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onTogglePin={(id) => workspace.setWorkspaceTabs((current) => toggleTabPinned(current, id))}
       onSplit={workspaceCommands.moveWorkspaceTabToSplit}
       getDetach={(tab) => {
-        if (tab.kind === 'canvas') return tab.detached ? undefined : () => document.popOutWorkspaceTab(tab.id);
+        // The video editor has no window of its own; its player pops out from the timeline instead.
+        if (tab.kind === 'canvas') return tab.detached || isEditorSurface(tab) ? undefined : () => document.popOutWorkspaceTab(tab.id);
         // A document an agent is writing stays here, so its output lands in the one visible copy.
         if (isGenericDetachable(tab) && tab.id !== document.documentAgent.state.run?.tabId) return () => { void document.detachWorkspaceTab(tab.id); };
         if (tab.kind === 'browser' && !tab.detached) {
@@ -149,6 +161,13 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       }}
       agentOwnedTabId={document.documentAgent.state.run?.tabId ?? null}
       allowNewChat={allowNewChat}
+      onBackgroundMouseDown={handleTitleBarMouseDown}
+      onBackgroundDoubleClick={handleTitleBarDoubleClick}
+      leading={edge === 'left' || edge === 'both'}
+      // While the panel is open its own header carries the toggle.
+      renderEndControl={(edge === 'right' || edge === 'both') && !workspace.showRight && workspace.canShowRight !== false ? () => (
+        <FilesPanelToggle open={false} onToggle={() => workspace.showSidePanel('right', true)} />
+      ) : undefined}
       renderTrailingAccessory={() =>
         currentRun ? (
           <div className="flex min-w-0 items-stretch gap-1">

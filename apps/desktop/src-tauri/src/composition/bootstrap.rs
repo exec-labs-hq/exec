@@ -102,12 +102,13 @@ pub(super) fn run() {
                 }
             }
             if let tauri::RunEvent::Exit = event {
+                exec_domain::operation::process::ChildProcessRegistry::global()
+                    .terminate_all(std::time::Duration::from_millis(500));
                 if let Some(supervisor) =
                     app_handle.try_state::<Arc<daemon_supervisor::DaemonSupervisor>>()
                 {
                     supervisor.shutdown();
                 }
-                // Quit while Voice Input Host is still booting leaves the slot empty;
                 // the child (if one was spawned) still dies promptly on
                 // its own via stdin EOF when our pipes close with the process.
                 if let Some(slot) = app_handle.try_state::<Arc<BridgeSlot>>() {
@@ -155,6 +156,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
+    // Reap stale video job temp directories from crashed runs once at boot (no idle timer).
+    let _ = studio::video::job::reaper::reap_stale_job_dirs(&data_root);
     // Voice preferences are read here, before the tray and hotkey are built, because whether
     // voice starts at all is decided from them.
     let voice_settings = Arc::new(crate::voice_settings::VoiceSettingsState::open(&data_root));

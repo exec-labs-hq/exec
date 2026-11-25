@@ -1,0 +1,2 @@
+# Vendored upstream artifacts must stay byte-identical to their locked npm sources.
+vendor/* -text -whitespace

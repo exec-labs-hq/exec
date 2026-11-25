@@ -21,6 +21,8 @@ mod personal_receipt_tests;
 
 #[cfg(test)]
 mod personal_draft_tests;
+#[cfg(test)]
+mod personal_editor_tests;
 
 #[cfg(test)]
 mod personal_inventory_tests;

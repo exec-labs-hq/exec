@@ -11,7 +11,7 @@ File: `apps/desktop/ui/components/EmptyStateCard.tsx`.
 |---|---|---|
 | `hero` | Full surface empty (plans, memory, preview, bots) | Centered column, `rounded-card border border-dashed border-border bg-card/40 px-8 py-10 shadow-panel`, 48px icon tile, `text-base font-semibold` title, `max-w-sm` description, action row `mt-5`. |
 | `slot` | Add-something row in a sidebar or drawer | Button, `rounded-sm border-dashed p-2`, 28px icon tile, truncated title and description. Requires `onClick`. |
-| `compact` | Inline note in settings rows or side panels | `rounded-sm border-dashed p-3`, 32px icon tile, title, description, optional `action`. |
+| `compact` | Inline note in settings rows or narrow side panels (`<= 280px`) | Vertical stack (`flex-col gap-2.5 rounded-sm border-dashed p-3`): full-width horizontal `[32px icon + min-w-0 flex-1 title/description]` top row, with optional `action` stacked in a bottom row beneath it. |
 
 ```tsx
 <EmptyStateCard icon={LoopGlyph} title="No Loops yet"
@@ -36,3 +36,4 @@ File: `apps/desktop/ui/components/EmptyStateCard.tsx`.
 - Do not show an empty state while loading. Show a skeleton (`ui-loading`).
 - A filtered-empty result differs from first-use empty. Say so.
 - No illustrations or emoji. One glyph in the icon tile.
+- **Never place `action` inline beside `[icon + copy]` in `compact` cards or narrow rails (`<= 280px`).** A 3-column `[icon | flex-1 copy | shrink-0 button]` row starves the text column to `50-80px` and crushes short titles into 1-word vertical stacks (`No / matching / media`). Keep `[icon + copy]` horizontal across the full width and stack the action button in a bottom row beneath it.

@@ -90,12 +90,16 @@ pub(super) async fn resume_prepared(
         binding.thread_id.clone(),
         conversation_id.clone(),
     );
-    let _ = run_ledger(move || {
-        if control_store
+    // A native approval allocates the control root. Editable plan files cannot grant tools.
+    let awaiting_plan_approval = run_ledger(move || {
+        let is_plan = control_store
+            .has_plan_session(&control_user, &control_conversation)
+            .map_err(LedgerError::Database)?;
+        let exists = control_store
             .control_run_for_conversation(&control_user, &control_thread, &control_conversation)
             .map_err(LedgerError::Database)?
-            .is_some()
-        {
+            .is_some();
+        if exists {
             let _ = control_store
                 .ensure_control_run(crate::store::orchestration::ControlRunRequest {
                     user_id: &control_user,
@@ -106,9 +110,9 @@ pub(super) async fn resume_prepared(
                 })
                 .map_err(LedgerError::Database)?;
         }
-        Ok(())
+        Ok(is_plan && !exists)
     })
-    .await;
+    .await?;
 
     let mcp_token = prepare_resume_capability(
         &runtime,
@@ -116,7 +120,7 @@ pub(super) async fn resume_prepared(
         &binding.thread_id,
         &conversation_id,
         &binding.harness_id,
-        planning_environment.is_some(),
+        awaiting_plan_approval,
     )
     .await?;
     let file_policy =

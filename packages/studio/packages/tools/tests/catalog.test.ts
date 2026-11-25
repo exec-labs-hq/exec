@@ -3,6 +3,8 @@ import { ALL_TOOLS } from "@exec-studio/core/tools";
 import { CATEGORIES, TOOL_CATEGORIES } from "../src/catalog";
 import { CanvasInputError } from "../src/invalid-input";
 import { getCuratedTool } from "../src/table";
+import { motionTools } from "../src/motion-tools";
+import { timelineTools } from "../src/timeline-tools";
 
 /** The allow-list before categories existed: none of these may disappear. */
 const ORIGINAL = `get_page_tree node_tree get_node describe get_jsx export_image render batch_update update_node
@@ -22,7 +24,7 @@ describe("canvas tool catalog", () => {
   });
 
   it("lists only real tools that cannot reach the network, run code or move the viewport", () => {
-    const real = new Map(ALL_TOOLS.map((tool) => [tool.name, tool]));
+    const real = new Map([...ALL_TOOLS, ...timelineTools, ...motionTools].map((tool) => [tool.name, tool]));
     for (const name of TOOL_CATEGORIES.keys()) {
       const tool = real.get(name);
       expect(tool, name).toBeDefined();

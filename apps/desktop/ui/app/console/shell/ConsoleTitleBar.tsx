@@ -3,20 +3,11 @@ import type { MouseEventHandler } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
-import { VOICE_LABELS as voiceText } from '../../../features/voice/public.js';
-import { NotificationBell } from '../../../features/notifications/public.js';
-import { KeepAwakeChip, ResourceChip } from '../../../features/resources/public.js';
 import {
   BackGlyph,
-  DarkModeGlyph,
-  EndGlyph,
   ForwardGlyph,
-  LightModeGlyph,
   PanelToggleGlyph,
-  SettingsGlyph,
   SidebarToggleGlyph,
-  UsageGlyph,
-  VoiceModeGlyph,
 } from '../../../components/icons/index.js';
 
 export interface ConsoleTitleBarProps {
@@ -33,19 +24,6 @@ export interface ConsoleTitleBarProps {
   /** Names the right toggle for what it opens on this page. */
   filesPanelLabel?: string;
   onToggleFilesPanel: () => void;
-  /** Agents mid-turn right now. */
-  workingAgents: number;
-  notificationsActive: boolean;
-  onOpenNotifications: () => void;
-  themeMode: 'light' | 'dark';
-  onToggleTheme: () => void;
-  usageActive: boolean;
-  onOpenUsage: () => void;
-  settingsActive: boolean;
-  onToggleSettings: () => void;
-  /** Starts a call with the chosen voice, or ends the live one. Omitted when voice input is off, which hides the action. */
-  onToggleVoice?: () => void;
-  voiceLive?: boolean;
   onMouseDown: MouseEventHandler<HTMLElement>;
   onDoubleClick: MouseEventHandler<HTMLElement>;
 }
@@ -64,24 +42,32 @@ export function ConsoleTitleBar({
   filesPanelOpen,
   filesPanelLabel = 'Toggle files panel',
   onToggleFilesPanel,
-  workingAgents,
-  notificationsActive,
-  onOpenNotifications,
-  themeMode,
-  onToggleTheme,
-  usageActive,
-  onOpenUsage,
-  settingsActive,
-  onToggleSettings,
-  onToggleVoice,
-  voiceLive = false,
   onMouseDown,
   onDoubleClick,
 }: ConsoleTitleBarProps): React.JSX.Element {
+  const sidebarToggle = (
+    <div className={`win-nav-sidebar-toggle flex items-center${sidebarOpen ? ' ml-1' : ''}`}>
+      <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
+        <button
+          type="button"
+          className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
+          aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+          onClick={onToggleSidebar}
+        >
+          <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
+        </button>
+      </Tooltip>
+    </div>
+  );
+
   return (
     /* First chrome row. On macOS the native traffic lights are overlaid on
        the webview and own their own hit area, so the left controls start
-       clear of them instead of fighting for the same pixels. */
+       clear of them instead of fighting for the same pixels. While workspace
+       tabs own the top row (#root[data-titlebar='compact']), console.css
+       narrows this header to the sidebar column and pins the sidebar toggle
+       to its right edge; over a collapsed sidebar the toggle renders ahead of
+       Back and Forward so DOM/Tab order matches visual order. */
     <header
       className={
         'win-nav fixed inset-x-0 top-0 z-[80] flex h-9 items-center bg-sidebar/95 pr-2 backdrop-blur-xl select-none ' +
@@ -90,6 +76,7 @@ export function ConsoleTitleBar({
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
     >
+      {!sidebarOpen && sidebarToggle}
       <div className="flex items-center gap-1">
         <Tooltip content="Back" hasHoverIndication={false}>
           <button
@@ -113,29 +100,21 @@ export function ConsoleTitleBar({
             <Icon icon={ForwardGlyph} size="sm" color="inherit" />
           </button>
         </Tooltip>
-        <span aria-hidden="true" className="h-4 w-px bg-border" />
-        <Tooltip content={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} hasHoverIndication={false}>
-          <button
-            type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
-            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-            onClick={onToggleSidebar}
-          >
-            <Icon icon={SidebarToggleGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
       </div>
+      {sidebarOpen && sidebarToggle}
 
       {title && (
-        <div className="pointer-events-none absolute left-1/2 z-10 max-w-[44vw] -translate-x-1/2 truncate text-center text-[12px] font-medium text-muted-foreground">
+        <div className="win-nav-title pointer-events-none absolute left-1/2 z-10 max-w-[44vw] -translate-x-1/2 truncate text-center text-[12px] font-medium text-muted-foreground">
           {title}
         </div>
       )}
 
-      <div className="ml-auto flex items-center gap-1">
-        {showFilesPanelToggle && (
+      {/* Only rendered when it has content: an empty ml-auto sibling would split the free space with the sidebar toggle. */}
+      {showFilesPanelToggle && (
+        <div className="ml-auto flex items-center gap-1">
           <Tooltip content={filesPanelLabel} hasHoverIndication={false}>
             <button
+              type="button"
               className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${filesPanelOpen ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
               aria-label={filesPanelLabel}
               aria-pressed={filesPanelOpen}
@@ -144,56 +123,8 @@ export function ConsoleTitleBar({
               <Icon icon={PanelToggleGlyph} size="sm" color="inherit" />
             </button>
           </Tooltip>
-        )}
-        <ResourceChip />
-        <KeepAwakeChip workingAgents={workingAgents} />
-        {onToggleVoice !== undefined && (
-          <Tooltip content={voiceLive ? voiceText.end : voiceText.talk} hasHoverIndication={false}>
-            <button
-              type="button"
-              className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface ${voiceLive ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-primary'}`}
-              aria-label={voiceLive ? voiceText.end : voiceText.talk}
-              aria-pressed={voiceLive}
-              onClick={onToggleVoice}
-            >
-              <Icon icon={VoiceModeGlyph} size="sm" color="inherit" />
-            </button>
-          </Tooltip>
-        )}
-        <NotificationBell active={notificationsActive} onOpen={onOpenNotifications} />
-        <Tooltip content={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} hasHoverIndication={false}>
-          <button
-            className="flex h-7 w-7 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground"
-            aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            onClick={onToggleTheme}
-          >
-            <Icon icon={themeMode === 'dark' ? LightModeGlyph : DarkModeGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
-        <Tooltip content="Usage" hasHoverIndication={false}>
-          <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${usageActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label="Usage"
-            aria-pressed={usageActive}
-            onClick={onOpenUsage}
-          >
-            <Icon icon={UsageGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
-        {/* One control, two directions. Settings is a full-window page, so the
-            chrome that opened it is also where it closes: a second bar inside
-            the page could only repeat this button and the title beside it. */}
-        <Tooltip content={settingsActive ? 'Close settings (Esc)' : 'Settings'} hasHoverIndication={false}>
-          <button
-            className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground ${settingsActive ? 'bg-muted text-foreground' : 'text-muted-foreground'}`}
-            aria-label={settingsActive ? 'Close settings' : 'Settings'}
-            aria-pressed={settingsActive}
-            onClick={onToggleSettings}
-          >
-            <Icon icon={settingsActive ? EndGlyph : SettingsGlyph} size="sm" color="inherit" />
-          </button>
-        </Tooltip>
-      </div>
+        </div>
+      )}
     </header>
   );
 }

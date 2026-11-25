@@ -9,15 +9,41 @@ import { test } from 'node:test';
 import { build, createServer } from '../../apps/desktop/node_modules/vite/dist/node/index.js';
 import ts from '../../apps/desktop/node_modules/typescript/lib/typescript.js';
 import { studioAliases, studioAssets } from '../../apps/desktop/config/vite/studio.ts';
+import { guardStudioVideoSandbox } from '../../apps/desktop/config/vite/studio-video-sandbox.ts';
+import { listBlocks } from '../../packages/editor/src/blocks/index.ts';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const studio = path.join(repository, 'packages/studio');
+const videoVendor = path.join(repository, 'packages/editor/vendor');
+const playerBridge = path.join(
+  repository,
+  'apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js',
+);
 const faces = [
   'Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf',
   'Inter-Bold.ttf', 'Inter-ExtraBold.ttf', 'NotoNaskhArabic-Regular.ttf',
 ];
+const blockIds = listBlocks().map(block => block.id);
+assert.equal(blockIds.length, 21, 'expected all 21 live gallery blocks');
+const retiredBlockIds = ['agent-relay', 'decision-tree', 'nyt-graph', 'orbit-launch'];
+const video = path.join(repository, 'packages/editor');
+const licensedFiles = [
+  'UPSTREAM.md', 'licenses/Apache-2.0-Hyperframes.txt',
+  'licenses/GSAP-Standard-No-Charge-Notice.txt', 'licenses/MIT-PostCSS.txt', 'licenses/MIT-Pretext.txt',
+];
 const files = new Map([
+  ...licensedFiles.map(file => [`studio/video/${file}`, path.join(video, file)]),
   ['studio/canvaskit.wasm', path.join(studio, 'node_modules/canvaskit-wasm/bin/canvaskit.wasm')],
+  ['studio/video/player.js', path.join(videoVendor, 'player.js')],
+  ['studio/video/hf-runtime.iife.js', path.join(videoVendor, 'hf-runtime.iife.js')],
+  ['studio/video/hyperframe.runtime.iife.js', path.join(videoVendor, 'hf-runtime.iife.js')],
+  ['studio/video/gsap.min.js', path.join(videoVendor, 'gsap.min.js')],
+  ['studio/video/exec-kit.iife.js', path.join(videoVendor, 'exec-kit.iife.js')],
+  ['studio/video/player-bridge.js', playerBridge],
+  ...blockIds.map(id => [
+    `studio/video/blocks/${id}/preview.png`,
+    path.join(repository, 'packages/editor/src/blocks', id, 'preview.png'),
+  ]),
   ...faces.flatMap(face => [
     [`studio/fonts/${face}`, path.join(studio, 'packages/core/assets', face)],
     [face, path.join(studio, 'packages/core/assets', face)],
@@ -33,6 +59,7 @@ const freePort = () => new Promise((resolve, reject) => {
   });
 });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const expectedAsset = async source => guardStudioVideoSandbox(path.basename(source), await readFile(source));
 
 test('the owning browser declaration graph excludes privileged packages and shares Vite aliases', () => {
   const desktop = path.join(repository, 'apps/desktop');
@@ -61,8 +88,10 @@ test('the owning browser declaration graph excludes privileged packages and shar
   assert.equal(engine.options.emitDeclarationOnly, true);
   assert.equal(engine.options.outDir, path.join(studio, 'dist/declarations'));
   assert.equal(engine.options.tsBuildInfoFile, path.join(studio, 'dist/declarations/.tsbuildinfo'));
-  assert.equal(ui.projectReferences.length, 1);
-  assert.equal(ui.projectReferences[0].path, path.join(studio, 'tsconfig.build.json'));
+  assert.deepEqual(
+    ui.projectReferences.map(ref => ref.path),
+    [path.join(studio, 'tsconfig.build.json'), path.join(repository, 'packages/editor/tsconfig.build.json')],
+  );
   const aliases = studioAliases(repository);
   for (const [name, locations] of Object.entries(ui.options.paths)) {
     const sample = name.replace('*', 'fixture');
@@ -73,7 +102,7 @@ test('the owning browser declaration graph excludes privileged packages and shar
   }
 });
 
-test('local dev URLs serve exact WASM/font bytes and deny unknown asset paths', { timeout: 30_000 }, async () => {
+test('local dev URLs serve expected Studio assets and deny unknown asset paths', { timeout: 30_000 }, async () => {
   const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'studio-browser-assets-')));
   let server;
   try {
@@ -89,14 +118,27 @@ test('local dev URLs serve exact WASM/font bytes and deny unknown asset paths', 
     for (const [relative, source] of files) {
       const response = await fetch(`${base}/${relative}`);
       assert.equal(response.status, 200, relative);
-      assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(await readFile(source)), relative);
-      assert.equal(response.headers.get('content-type'), relative.endsWith('.wasm') ? 'application/wasm' : 'font/ttf');
+      assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(await expectedAsset(source)), relative);
+      const expectedMime = relative.endsWith('.wasm')
+        ? 'application/wasm'
+        : relative.endsWith('.js')
+          ? 'text/javascript'
+          : relative.endsWith('.png')
+            ? 'image/png'
+            : relative.endsWith('.ttf') ? 'font/ttf' : 'text/plain';
+      assert.equal(response.headers.get('content-type'), expectedMime, relative);
     }
     const head = await fetch(`${base}/studio/canvaskit.wasm?version=fixture`, { method: 'HEAD' });
     assert.equal(head.status, 200);
     assert.equal((await head.arrayBuffer()).byteLength, 0);
     assert.equal(Number(head.headers.get('content-length')), (await readFile(files.get('studio/canvaskit.wasm'))).byteLength);
-    for (const url of ['/studio/unknown.ttf', '/studio/fonts/%2fInter-Regular.ttf', '/studio/%2e%2e%2fpackage.json']) {
+    for (const url of [
+      '/studio/unknown.ttf',
+      '/studio/fonts/%2fInter-Regular.ttf',
+      '/studio/%2e%2e%2fpackage.json',
+      '/studio/video/templates/agent-relay/poster.png',
+      ...retiredBlockIds.map(id => `/studio/video/blocks/${id}/preview.png`),
+    ]) {
       assert.equal((await fetch(base + url)).status, 404, url);
     }
     assert.equal((await fetch(`${base}/studio/canvaskit.wasm`, { method: 'POST' })).status, 404);
@@ -106,7 +148,7 @@ test('local dev URLs serve exact WASM/font bytes and deny unknown asset paths', 
   }
 });
 
-test('actual build emits exact assets into the configured temporary output', { timeout: 30_000 }, async () => {
+test('actual build emits expected Studio assets into the configured temporary output', { timeout: 30_000 }, async () => {
   const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'studio-browser-build-')));
   try {
     await writeFile(path.join(temporary, 'index.html'), '<!doctype html><title>Studio asset fixture</title>');
@@ -117,7 +159,7 @@ test('actual build emits exact assets into the configured temporary output', { t
       build: { outDir: output, emptyOutDir: true },
     });
     for (const [relative, source] of files) {
-      assert.equal(digest(await readFile(path.join(output, relative))), digest(await readFile(source)), relative);
+      assert.equal(digest(await readFile(path.join(output, relative))), digest(await expectedAsset(source)), relative);
     }
   } finally {
     await rm(temporary, { recursive: true, force: true });

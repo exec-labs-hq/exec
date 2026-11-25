@@ -30,14 +30,15 @@ export function VoiceErrorGate({
 }: VoiceErrorGateProps): React.JSX.Element | null {
   const micPermission = error?.kind === 'microphone_permission' && (sessionState === 'idle' || sessionState === 'error');
   const admissionFailed = error?.kind === 'voice_admission_failed' && (sessionState === 'idle' || sessionState === 'error');
-  if (!error || (!endFailed && !micPermission && !admissionFailed && sessionState !== 'error')) return null;
+  const startFailed = error?.kind === 'voice_start_failed' && (sessionState === 'idle' || sessionState === 'error');
+  if (!error || (!endFailed && !micPermission && !admissionFailed && !startFailed && sessionState !== 'error')) return null;
   const retryEnd = endFailed && onEnd !== undefined;
   const description = retryEnd
     ? END_FAILED_COPY
     : micPermission
       ? sanitizeVoiceError(error.message, 'Microphone access is not granted. Open Permissions to allow it.')
       : sanitizeVoiceError(error.message, GENERIC_FAILURE_MESSAGE);
-  const canRetryVoice = !retryEnd && !micPermission && (voiceUnavailable || admissionFailed || error.kind !== 'voice_input_boot');
+  const canRetryVoice = !retryEnd && !micPermission && !startFailed && (voiceUnavailable || admissionFailed || error.kind !== 'voice_input_boot');
 
   return (
     <ErrorNotice

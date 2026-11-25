@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  authorInitial,
   describeFileStatus,
   formatCheckState,
   formatCommitDate,
@@ -82,12 +81,9 @@ describe('source control sentence-case formatting', () => {
     expect(formatCheckState('IN_PROGRESS')).toEqual({ label: 'In progress', tone: 'active' });
   });
 
-  it('formats commit dates as human month-day labels and extracts author monograms', () => {
+  it('formats commit dates as human month-day labels', () => {
     expect(formatCommitDate('2026-11-19T14:35:00Z', 2026)).toBe('Nov 19');
     expect(formatCommitDate('2026-03-04', 2026)).toBe('Mar 4');
     expect(formatCommitDate('2025-12-28T09:00:00Z', 2026)).toBe('Dec 28, 2025');
-    expect(authorInitial('Maya Lin')).toBe('M');
-    expect(authorInitial('  alex  ')).toBe('A');
-    expect(authorInitial('')).toBe('?');
   });
 });

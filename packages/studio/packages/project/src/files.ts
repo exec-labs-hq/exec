@@ -37,6 +37,23 @@ export async function safePath(root: string, file: string, createParents = false
   return target;
 }
 
+export async function statFile(root: string, file: string, optional = false): Promise<{ size: number } | undefined> {
+  const target = await safePath(root, file);
+  let handle;
+  try {
+    const expected = await lstat(target);
+    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stat = await handle.stat();
+    if (stat.dev !== expected.dev || stat.ino !== expected.ino) throw new Error('Project file changed while opening');
+    if (!stat.isFile()) throw new Error('Project files must be ordinary files');
+    await assertOpenedPath(root, file, stat);
+    return { size: stat.size };
+  } catch (error) {
+    if (optional && !handle && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  } finally { await handle?.close(); }
+}
+
 export async function readBytes(root: string, file: string, limit: number, optional = false): Promise<Uint8Array | undefined> {
   const target = await safePath(root, file);
   let handle;
@@ -95,10 +112,11 @@ export async function atomicWrite(root: string, file: string, text: string): Pro
  * Creates `file` with `text` unless it already exists, and never replaces it. Readers see the whole file
  * or none of it. Returns whether this call created it.
  */
-export async function writeOnce(root: string, file: string, text: string): Promise<boolean> {
+export async function writeOnce(root: string, file: string, content: string | Uint8Array): Promise<boolean> {
   const target = await safePath(root, file, true);
   let created = true;
-  await commitThroughTemp(root, file, Buffer.from(text, 'utf8'), undefined, (temp) =>
+  const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+  await commitThroughTemp(root, file, bytes, undefined, (temp) =>
     link(temp, target).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error;
       created = false;

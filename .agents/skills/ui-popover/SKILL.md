@@ -7,7 +7,7 @@ description: Anchored popover panels in Exec desktop UI (non-menu content under 
 
 ## Reference
 
-`features/loops/components/LoopAnchoredPopover.tsx` exports `AnchoredPopover`.
+`apps/desktop/ui/components/AnchoredPopover.tsx` exports `AnchoredPopover` (re-exported by `features/loops/components/LoopAnchoredPopover.tsx`).
 
 ```tsx
 <AnchoredPopover open={open} anchor={buttonRef} label="Schedule" width={320} onClose={close}>
@@ -15,14 +15,11 @@ description: Anchored popover panels in Exec desktop UI (non-menu content under 
 </AnchoredPopover>
 ```
 
-- Portals to `document.body`, fixed, `z-[80]`.
-- Positioned 6px below the anchor, left clamped to an 8px viewport margin.
+- Portals to `ownerDocument.body`, fixed, `z-[80]`, `data-placement={placement}`.
+- Supports `placement?: 'below' | 'above'` and `align?: 'start' | 'end'`, clamped to an 8px viewport margin.
 - Surface: `rounded-card border border-border bg-card shadow-floating`.
 - `role="dialog"` with `aria-label`.
-- Closes on outside `pointerdown` (outside both panel and anchor) and on Escape.
-
-If another feature needs this, promote it to `apps/desktop/ui/components/` instead of copying it.
-
+- Closes on outside `pointerdown` (outside both panel and anchor), `Escape` (restoring focus to `anchor`), and window `resize`.
 ## When to use which overlay
 
 | Need | Use |

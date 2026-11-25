@@ -3,6 +3,7 @@ import { createTerminalSessionId } from '../../../features/terminal/public.js';
 import { reconcileRenamedWorkspaceEntry, removeWorkspaceEntryTabs } from '../../../entities/workspace-tab/model/file-reconciliation.js';
 import { openTerminalTab } from '../../../entities/workspace-tab/model/terminal-tabs.js';
 import { unsavedWorkspaceEntryTabCount } from '../../../entities/workspace-tab/model/unsaved-changes.js';
+import { FilesPanelToggle } from '../shell/TabStripToggles.js';
 import { ExecErrorBoundary } from '../shell/ExecErrorBoundary.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
@@ -54,8 +55,11 @@ export function ConsoleRightPanelRegion({ ports }: { ports: ConsoleCompositionPo
           return true;
         }}
         onOpenUnsavedChange={workspaceCommands.openUnsavedWorkspaceChange}
-        width={workspace.rightWidth}
-        onResizeWidth={workspace.setRightWidth}
+        headerAction={workspace.showRight
+          ? <FilesPanelToggle open onToggle={() => workspace.showSidePanel('right', false)} />
+          : undefined}
+        width={workspace.rightRailWidth}
+        onResizeWidth={workspace.setRightRailWidth}
         activeConversationId={conversation.composerOwnerTab?.kind === 'chat'
           ? conversation.composerOwnerTab.sessionId
           : null}

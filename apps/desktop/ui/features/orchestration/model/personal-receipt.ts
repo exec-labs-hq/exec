@@ -2,6 +2,7 @@
 export interface PersonalResource {
   resourceId: string;
   kind: 'file' | 'document' | 'artifact' | 'canvas' | 'browser';
+  surface?: 'editor';
   title: string;
   version: string;
   state: 'saved' | 'draft';

@@ -26,6 +26,10 @@ const (
 	OperationCompletion Operation = "completion"
 	OperationDecision   Operation = "decision"
 	OperationImage      Operation = "image"
+	OperationMusic      Operation = "music"
+	OperationVoice      Operation = "voice"
+	OperationSFX        Operation = "sfx"
+	OperationTranscribe Operation = "transcribe"
 )
 
 // MaxCallDuration bounds every provider call the Gateway makes, for HTTP and
@@ -81,6 +85,7 @@ type OutcomeStatus string
 
 const (
 	OutcomeOK       OutcomeStatus = "ok"
+	OutcomePartial  OutcomeStatus = "partial"
 	OutcomeError    OutcomeStatus = "error"
 	OutcomeCanceled OutcomeStatus = "canceled"
 )

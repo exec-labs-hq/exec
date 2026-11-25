@@ -116,8 +116,8 @@ test("a thirteenth canvas view at the twelve entry cap does not throw and opens 
   await mount(<Fill tabs={filled} />);                          // initial commit: twelve owners admitted from the effect, no panes
   await mount(<><Fill tabs={filled} />{view(extra)}</>);        // only now does the extra canvas view appear
   await quiet();
-  expect(errors).toEqual([]);                                   // baseline: ["Close a canvas before opening another."]
-  expect(owner.refusal(null)).toBe("Close a canvas before opening another.");   // still twelve owners, no thirteenth
+  expect(errors).toEqual([]);                                   // baseline: ["Close a canvas or video before opening another."]
+  expect(owner.refusal(null)).toBe("Close a canvas or video before opening another.");   // still twelve owners, no thirteenth
   expect(native.open.mock.calls.some((call) => call[0].slug === projects.slug("x"))).toBe(false);
 });
 

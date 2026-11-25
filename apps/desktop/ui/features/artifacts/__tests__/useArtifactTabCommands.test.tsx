@@ -250,7 +250,7 @@ test('opening a published stable id retargets an existing stale draft tab', asyn
 });
 
 test('artifact://updated and rename notify thread subscribers so live surfaces refresh', async () => {
-  const { commands } = await mountCommands('thread-1');
+  const { commands, artifacts } = await mountCommands('thread-1');
   const id = 'art_aaaaaaaa-0000-0000-0000-000000000001';
   mockList.mockResolvedValue({ artifacts: [row({ draft: true })] });
   let tabId: string | null = null;
@@ -272,7 +272,13 @@ test('artifact://updated and rename notify thread subscribers so live surfaces r
 
     mockRename.mockResolvedValue({ title: 'Renamed Metrics' });
     await act(async () => commands().renameArtifactTab(tabId!, 'Renamed Metrics'));
-    expect(onThreadChange).toHaveBeenCalledTimes(2);
+    expect(artifacts()[0]?.title).toBe('Renamed Metrics');
+    const rename = listeners.get('artifact://renamed')!;
+    await act(async () => rename({ artifactId: id, slug: 'metrics', threadId: 'thread-1', draft: false, title: 'Saved artifact' }));
+    expect(artifacts()[0]?.title).toBe('Renamed Metrics');
+    await act(async () => rename({ artifactId: id, slug: 'metrics', threadId: 'thread-1', draft: true, title: 'Renamed in another window' }));
+    expect(artifacts()[0]?.title).toBe('Renamed in another window');
+    expect(onThreadChange).toHaveBeenCalledTimes(3);
   } finally {
     stop();
   }

@@ -1,15 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
-import { loadIconManifest, type IconManifest } from '../files/model/material-icons.js';
-import type { WorkspaceTabMenuTarget } from './context-menu/model.js';
-import type { WorkspaceTabCreateMenuTarget } from './create-menu/model.js';
 import { stripVisibleTabs } from './model/delegated-tabs.js';
+import { useWorkspaceTabStripState } from './useWorkspaceTabStripState.js';
 import { WorkspaceTabStripFrame } from './WorkspaceTabItem.js';
 import { WorkspaceTabStripList } from './WorkspaceTabStripList.js';
 import { WorkspaceTabStripMenus } from './WorkspaceTabStripMenus.js';
 import { WorkspaceTabTitleEditor } from './WorkspaceTabTitleEditor.js';
-
 export interface WorkspaceTabStripProps {
   tabs: WorkspaceTab[];
   activeId: string;
@@ -19,6 +14,7 @@ export interface WorkspaceTabStripProps {
   onNewMarkdown: () => void;
   onNewBrowser: () => void;
   onNewCanvas: () => void;
+  onNewEditor?: () => void;
   onNewArtifact?: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;
@@ -47,6 +43,13 @@ export interface WorkspaceTabStripProps {
    * normal and keeps the row clean.
    */
   renderTrailingAccessory?: () => React.ReactNode;
+  /** True for the strip at the window's left edge, which clears the traffic lights over a collapsed sidebar. */
+  leading?: boolean;
+  /** Optional control after the create button, such as the files panel toggle. */
+  renderEndControl?: () => React.ReactNode;
+  /** Window drag handlers for the strip background, used while the strip is the top row. */
+  onBackgroundMouseDown?: React.MouseEventHandler<HTMLElement>;
+  onBackgroundDoubleClick?: React.MouseEventHandler<HTMLElement>;
 }
 
 /** A shared empty set, so the default prop is referentially stable per render. */
@@ -62,6 +65,7 @@ export function WorkspaceTabStrip({
   onNewMarkdown,
   onNewBrowser,
   onNewCanvas,
+  onNewEditor,
   onNewArtifact,
   onNewHarnessChat,
   onNewTerminalAgent,
@@ -76,141 +80,77 @@ export function WorkspaceTabStrip({
   allowNewChat = true,
   renderTabAccessory,
   renderTrailingAccessory,
+  renderEndControl,
+  leading = false,
+  onBackgroundMouseDown,
+  onBackgroundDoubleClick,
 }: WorkspaceTabStripProps): React.JSX.Element {
   // All workspace tabs are visible in the single view panel so they can be
   // seen, switched to, and closed directly without hidden background tabs.
   const tabs = stripVisibleTabs(allTabs, activeId);
-  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
-  const tabContainerRefs = useRef(new Map<string, HTMLDivElement>());
-  const createButtonRef = useRef<HTMLButtonElement>(null);
-  const focusAfterMutation = useRef(false);
-  const [contextMenu, setContextMenu] = useState<WorkspaceTabMenuTarget | null>(null);
-  const [createMenu, setCreateMenu] = useState<WorkspaceTabCreateMenuTarget | null>(null);
-  const [editingTabId, setEditingTabId] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState('');
-  const [iconManifest, setIconManifest] = useState<IconManifest | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadIconManifest().then((manifest) => {
-      if (!cancelled) setIconManifest(manifest);
-    });
-    return () => { cancelled = true; };
-  }, []);
-
-  // Closing a focused tab or creating from the plus must not drop keyboard
-  // focus into the document body after React replaces the strip item.
-  useEffect(() => {
-    if (!focusAfterMutation.current) return;
-    focusAfterMutation.current = false;
-    tabRefs.current.get(activeId)?.focus();
-  }, [activeId, tabs]);
-
-  const moveFocus = (index: number): void => {
-    const tab = tabs[index];
-    if (!tab) return;
-    onActivate(tab.id);
-    tabRefs.current.get(tab.id)?.focus();
-  };
-
-  const onTabKeyDown = (event: React.KeyboardEvent, index: number): void => {
-    let next: number | null = null;
-    if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-    if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-    if (event.key === 'Home') next = 0;
-    if (event.key === 'End') next = tabs.length - 1;
-    if (next === null) return;
-    event.preventDefault();
-    moveFocus(next);
-  };
-
-  const beginRename = (id: string): void => {
-    const tab = tabs.find((item) => item.id === id);
-    if (!tab) return;
-    setEditingTitle(tab.title);
-    setEditingTabId(id);
-  };
-  const cancelRename = (): void => {
-    const tabId = editingTabId;
-    setEditingTabId(null);
-    if (tabId) window.requestAnimationFrame(() => tabRefs.current.get(tabId)?.focus());
-  };
-  const finishRename = (): void => {
-    if (!editingTabId) return;
-    const tabId = editingTabId;
-    const title = editingTitle.trim();
-    if (title) onRename(tabId, title);
-    setEditingTabId(null);
-    window.requestAnimationFrame(() => tabRefs.current.get(tabId)?.focus());
-  };
-  const createWorkspaceTab = (action: () => void): void => {
-    focusAfterMutation.current = true;
-    action();
-  };
-  const closeWorkspaceTab = (id: string): void => {
-    focusAfterMutation.current = true;
-    onClose(id);
-  };
-  const openContextMenu = (tab: WorkspaceTab, event: React.MouseEvent): void => {
-    event.preventDefault();
-    onActivate(tab.id);
-    setContextMenu({ id: tab.id, x: event.clientX, y: event.clientY });
-  };
-  const toggleCreateMenu = (target: WorkspaceTabCreateMenuTarget): void => {
-    setCreateMenu((current) => current ? null : target);
-  };
-  const editingTab = editingTabId ? tabs.find((tab) => tab.id === editingTabId) ?? null : null;
+  const state = useWorkspaceTabStripState({ tabs, activeId, onActivate, onClose, onRename });
   // An empty strip is not a container of anything: it drops its hairline and
   // its surface so the canvas below reads as one uninterrupted space, and the
   // create control becomes the single deliberate object in the row.
   const empty = tabs.length === 0;
 
   return (
-    <WorkspaceTabStripFrame empty={empty}>
+    <WorkspaceTabStripFrame empty={empty} leading={leading} onMouseDown={onBackgroundMouseDown} onDoubleClick={onBackgroundDoubleClick}>
       <WorkspaceTabStripList
         tabs={tabs}
         activeId={activeId}
-        editingTabId={editingTabId}
+        editingTabId={state.editingTabId}
         agentOwnedTabId={agentOwnedTabId}
         workingTabIds={workingTabIds}
-        manifest={iconManifest}
-        tabRefs={tabRefs}
-        tabContainerRefs={tabContainerRefs}
+        manifest={state.iconManifest}
+        tabRefs={state.tabRefs}
+        tabContainerRefs={state.tabContainerRefs}
         onActivate={onActivate}
-        onKeyDown={onTabKeyDown}
-        onOpenContextMenu={openContextMenu}
-        onClose={closeWorkspaceTab}
+        onKeyDown={state.onTabKeyDown}
+        onOpenContextMenu={state.openContextMenu}
+        onClose={state.closeWorkspaceTab}
         getDetach={getDetach}
         renderTabAccessory={renderTabAccessory}
       />
       {renderTrailingAccessory?.()}
-      {editingTab && <WorkspaceTabTitleEditor anchor={() => tabContainerRefs.current.get(editingTab.id) ?? null} title={editingTitle} originalTitle={editingTab.title} onTitleChange={setEditingTitle} onCommit={finishRename} onCancel={cancelRename} />}
+      {state.editingTab && (
+        <WorkspaceTabTitleEditor
+          anchor={() => state.tabContainerRefs.current.get(state.editingTab!.id) ?? null}
+          title={state.editingTitle}
+          originalTitle={state.editingTab.title}
+          onTitleChange={state.setEditingTitle}
+          onCommit={state.finishRename}
+          onCancel={state.cancelRename}
+        />
+      )}
       <WorkspaceTabStripMenus
         tabs={tabs}
-        contextMenu={contextMenu}
-        createMenu={createMenu}
-        createButtonRef={createButtonRef}
-        tabRefs={tabRefs}
+        contextMenu={state.contextMenu}
+        createMenu={state.createMenu}
+        createButtonRef={state.createButtonRef}
+        tabRefs={state.tabRefs}
         empty={empty}
         allowNewChat={allowNewChat}
         canUseTerminals={canUseTerminals}
-        onDismissContextMenu={() => setContextMenu(null)}
-        onDismissCreateMenu={() => setCreateMenu(null)}
-        onToggleCreateMenu={toggleCreateMenu}
-        onClose={closeWorkspaceTab}
-        onRequestRename={beginRename}
+        onDismissContextMenu={() => state.setContextMenu(null)}
+        onDismissCreateMenu={() => state.setCreateMenu(null)}
+        onToggleCreateMenu={state.toggleCreateMenu}
+        onClose={state.closeWorkspaceTab}
+        onRequestRename={state.beginRename}
         onTogglePin={onTogglePin}
         onSplit={onSplit}
         onNewTerminal={onNewTerminal}
         onNewMarkdown={onNewMarkdown}
         onNewBrowser={onNewBrowser}
         onNewCanvas={onNewCanvas}
+        onNewEditor={onNewEditor}
         onNewArtifact={onNewArtifact}
         onNewHarnessChat={onNewHarnessChat}
         onNewTerminalAgent={onNewTerminalAgent}
         onManageAgents={onManageAgents}
-        onCreateWorkspaceTab={createWorkspaceTab}
+        onCreateWorkspaceTab={state.createWorkspaceTab}
       />
+      {renderEndControl?.()}
     </WorkspaceTabStripFrame>
   );
 }

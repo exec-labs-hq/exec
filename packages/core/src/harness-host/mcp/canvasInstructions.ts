@@ -10,6 +10,7 @@ const INSTRUCTIONS = [
   "A failed status with partial:true retains the paid images listed in node_ids. Report done/total accurately; never regenerate the whole batch. Ask the person before purchasing missing images in a separate request.",
   "With nothing selected, omit target; images are placed in a new group in view. Pass target to fill a frame or shape.",
   "If a call returns busy, another run holds that part of the canvas; work elsewhere or wait.",
+  "video_* tools edit the Exec video editor, a separate surface. For a video, open it with video_open, read the exec-video-guide skill, and use only video_* tools on it.",
 ].join('\n');
 
 /** Keep Canvas guidance independent of ordinary browser instructions. */

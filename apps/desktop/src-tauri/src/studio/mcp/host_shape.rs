@@ -117,3 +117,20 @@ pub(in crate::studio::mcp) fn shape(plan: &Plan, value: Value) -> Result<ToolOut
     }
     Ok(output)
 }
+
+pub(in crate::studio::mcp) fn bind_run_authority(
+    plan: &Plan,
+    (operation, mut args): (&'static str, Value),
+    authority: &Authority,
+) -> (&'static str, Value) {
+    let requires_run = matches!(&plan.call, Call::Named { tool, .. } if tool == "read_drawing")
+        || operation == "screenshot"
+            && (args.get("nodeIds").is_some() || args.get("region").is_some());
+    if requires_run {
+        if let Some(run) = &authority.run_id {
+            args["runId"] = json!(run);
+            args["actor"] = json!(authority.actor);
+        }
+    }
+    (operation, args)
+}

@@ -59,3 +59,25 @@ test('a call with both or neither of request and retry_of is refused without inv
   await expect(studioGenerateImage({ project_id: 'p', client_id: 'c', request: { prompt: 'x', at: { x: NaN, y: 0 } } })).rejects.toThrow();
   expect(native.invoke).not.toHaveBeenCalled();
 });
+
+test('audio generation requires a timeline receipt without Canvas placeholders', async () => {
+  Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
+  const { studioGenerateAudio } = await import('../generation.js');
+  const args = {
+    project_id: 'p',
+    client_id: 'c',
+    request: { kind: 'music' as const, prompt: 'Soft pads', place: { start: 12 } },
+  };
+  const receipt = { generationId: 'g', placeholders: [], clip: 'timeline_clip' };
+  native.invoke.mockResolvedValueOnce(receipt);
+  await expect(studioGenerateAudio(args)).resolves.toEqual(receipt);
+  expect(native.invoke).toHaveBeenCalledWith('studio_generate_audio', args);
+
+  for (const bad of [
+    { generationId: 'g', placeholders: [] },
+    { ...receipt, placeholders: ['canvas-node'] },
+  ]) {
+    native.invoke.mockResolvedValueOnce(bad);
+    await expect(studioGenerateAudio(args)).rejects.toThrow('audio request');
+  }
+});

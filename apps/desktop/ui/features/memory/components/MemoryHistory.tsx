@@ -18,7 +18,7 @@ function formatDate(timestamp: number): string {
   const date = new Date(normalizeEpochMs(timestamp)).toLocaleString(undefined, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
-  return date.slice(0, 1).toLocaleUpperCase() + date.slice(1).toLocaleLowerCase();
+  return date.replace(/\b(AM|PM)\b/g, (meridiem) => meridiem.toLowerCase());
 }
 
 export interface MemoryHistoryProps {

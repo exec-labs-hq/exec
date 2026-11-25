@@ -79,7 +79,7 @@ export function PullRequestFiles({
                       <ProviderLink
                         url={check.detailsUrl}
                         check
-                        className="text-foreground no-underline transition-colors duration-(--duration-fast) hover:text-primary hover:underline"
+                        className="text-foreground no-underline hover:underline"
                       >
                         {check.name}
                       </ProviderLink>

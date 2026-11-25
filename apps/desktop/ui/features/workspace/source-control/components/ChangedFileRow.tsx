@@ -70,7 +70,7 @@ export function ChangedFileRow({
       <div className="group/row relative flex h-7 items-center gap-1.5 px-2.5 interactive-surface">
         <button
           type="button"
-          title={`${file.path} · ${status.label}${statsNote}${unsaved ? ' · Save in editor before staging' : ''}`}
+          title={`${file.path} - ${status.label}${statsNote}${unsaved ? ' - Save in editor before staging' : ''}`}
           onClick={() => onOpenChange(toChangeEntry(file))}
           className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:underline group-hover/row:pr-8 group-focus-within/row:pr-8"
         >

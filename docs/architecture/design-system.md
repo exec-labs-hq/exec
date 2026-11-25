@@ -11,7 +11,7 @@ Every visual decision must trace to a token defined there.
 
 **One source of truth.**
 `apps/desktop/ui/styles/index.css` defines all design values once as CSS custom properties.
-These are bridged into Tailwind utilities and Astryx variables in the same file.
+These are mapped into Tailwind utilities and Astryx variables in the same file.
 No component, utility, or CSS file may redefine these values.
 
 **Use tokens, not literals.**
@@ -53,36 +53,39 @@ Four semantic radius tokens. Use only these - never geometric Tailwind aliases.
 
 ## Color Tokens
 
-Always use Tailwind tokens that resolve through the bridge in `index.css`.
+Always use Tailwind tokens that resolve through `@theme inline` in `index.css`.
 Never use raw hex values or `rgba()` for values that have token equivalents.
 
-**Core tokens:**
+**Core surface and semantic tokens:**
 
-| Token | Dark value | Light value | Use |
+| Token | Dark value (`:root`) | Light value (`[data-theme='light']`) | Use |
 |---|---|---|---|
-| `bg-background` | `#0a0a0b` | `#faf8f4` | Window/page background |
-| `bg-card` | `#151517` | `#ffffff` | Card and modal surfaces |
+| `bg-background` | `#1b1b1c` | `#faf8f4` | Window and page background (charcoal dark ladder) |
+| `bg-sidebar` | `#212122` | `#e8e5de` | Title bar and left/right rails, one step lighter than page |
+| `bg-card` | `#242425` | `#ffffff` | Card and modal surfaces (`bg-card/60` for grouped bands) |
+| `bg-floating-panel` | `#272728` | `#ffffff` | Menus, toasts, and floating panels |
+| `bg-control` | `#2a2a2b` | `#ffffff` | Elevated interactive controls |
 | `bg-muted` | `rgb(255 255 255 / 5%)` | `rgb(0 0 0 / 5%)` | Subtle surface, hover state |
 | `bg-accent` | `rgb(255 255 255 / 9%)` | `rgb(0 0 0 / 8%)` | Selected state, stronger hover |
 | `text-foreground` | `#ededed` | `#1b1917` | Primary text |
-| `text-muted-foreground` | ~46% foreground | ~55% foreground | Secondary text, labels |
-| `border-border` | `rgb(255 255 255 / 7%)` | `rgb(0 0 0 / 8%)` | Standard border |
-| `border-border-strong` | `rgb(255 255 255 / 12%)` | `rgb(0 0 0 / 14%)` | Emphasized border, focus ring |
-| `text-destructive` | `#e5484d` | same | Error color |
-| `bg-primary` | `#7b87f5` | same | Accent, interactive indicator |
-| `bg-user-message` | `#21191a` | `#eee8e6` | User message bubble |
+| `text-muted-foreground` | `rgb(237 237 237 / 68%)` | `rgb(27 25 23 / 68%)` | Secondary text, labels |
+| `border-border` | `rgb(255 255 255 / 7%)` | `rgb(0 0 0 / 8%)` | Standard hairline border, resting composer |
+| `border-border-strong` | `rgb(255 255 255 / 12%)` | `rgb(0 0 0 / 14%)` | Emphasized border, open menus, compact input focus |
+| `--composer-focus-border` | `rgb(255 255 255 / 22%)` | `rgb(27 25 23 / 30%)` | Neutral focus border on Home, Docked, and compact composers |
+| `bg-primary` / `text-primary` | `#939df8` (fg `#0a0a0b`) | `#404bc4` (fg `#ffffff`) | Accent, interactive indicator |
+| `text-destructive` / `bg-destructive` | `#ff7a7f` (fg `#0a0a0b`) | `#b0191f` (fg `#ffffff`) | Error and destructive actions |
+| `text-listen` | `#ff806b` | `#a82d16` | Listening voice state |
+| `text-act` / `text-warning` | `#e3a63c` | `#7c4f00` | Acting and warning state |
+| `text-success` / `bg-success` | `#57c48b` (fg `#0a0a0b`) | `#136639` (fg `#ffffff`) | Success state |
+| `bg-user-message` | `#2c2526` | `#eee8e6` | User message bubble |
 
-**Specialised tokens:**
+**Specialized tokens:**
 
 | Token | Use |
 |---|---|
-| `bg-floating-panel` | Floating panels (distinct from card) |
-| `bg-home-card` | Homepage project cards |
-| `bg-home-card-hover` | Homepage card hover |
-| `text-agent` | Agent/voice state: periwinkle |
-| `text-listen` | Listening state: warm red |
-| `text-act` | Acting state: amber |
-| `text-success` | Success state: green |
+| `bg-home-card`, `bg-home-card-hover` | Homepage project cards (`#232324` / `#29292a` dark, `#ffffff` / `#f4f2ec` light) |
+| `text-agent` | Agent and voice state (`var(--primary)`) |
+| `--terminal-ansi-black` | Readable dark-mode ANSI black (`#3a3a3d`) against charcoal terminal surfaces |
 
 **Forbidden:** Raw hex colors like `#0a0a0a`, `#71717a`, `#18181b`. Use the semantic token.
 
@@ -104,7 +107,7 @@ For sizes not covered by a utility, use the explicit pixel value that matches th
 **Never write `text-[var(--type-hint-size)]`.**
 Tailwind resolves a bare `var()` after `text-` as a *color*, so that class emits `color: var(--type-hint-size)` and no font size at all.
 The text stays at the inherited 16px and the colour silently becomes invalid.
-The named utilities (`text-hint`, `text-caption`) do resolve correctly, but `check-design-system.mjs` currently reads `text-<name>` as a colour utility and rejects them, so the pixel literal is the supported form until that guard learns the typography scale.
+The named utilities (`text-hint`, `text-caption`) do resolve correctly, but `check-design-system.mjs` currently reads `text-<name>` as a colour utility and flags them, so the pixel literal is the supported form until that guard learns the typography scale.
 
 ## Duration Tokens
 
@@ -120,7 +123,7 @@ The named utilities (`text-hint`, `text-caption`) do resolve correctly, but `che
 
 ## Progress Bars
 
-**Fill color:** `bg-primary` (periwinkle `#7b87f5`).
+**Fill color:** `bg-primary` (periwinkle `#939df8` dark / `#404bc4` light).
 Not `bg-foreground/55` or `bg-foreground/50`. The accent color is the canonical interactive indicator.
 
 **Track color:** `bg-muted`.
@@ -162,13 +165,14 @@ Do not hand-roll a settings header, row, field, button, status pill, or empty st
 | `SettingsInput` | 28px text control. `mono` for paths, commands, and keys. |
 | `SettingsSegmented` | Two or three mutually exclusive choices, as a radiogroup. |
 | `SettingsStatus` | Read-only state pill: `success`, `attention`, `neutral`, `danger`. Never a verb. |
+| `SettingsTabs` | Underlined peer-view tabs within a multi-view Settings section. |
 | `SettingsEmpty` / `SettingsError` / `SettingsTokenList` | Empty band, announced failure, and read-only fact chips. |
 
 Rules:
-- The primitives are presentational. They must not import IPC, routing, or domain models, so a restyle cannot change behaviour.
-- Settings is a full-window page, not a workspace pane: `main.tsx` renders it as `fixed inset-0 z-[70] pt-9`, under the `z-[80]` window chrome, with the workspace left mounted underneath.
-- Settings navigation is the vertical rail in `SettingsPage.tsx`. Sections render inside a left-aligned 720px column, never a centred one.
-- Row descriptions cap at 560px so a settings sentence never runs the full pane width.
+- The primitives are presentational. They must not import IPC, routing, or domain models, so a restyle cannot change behavior.
+- Settings renders via `SettingsOverlay.tsx` as `absolute inset-0 z-[70] bg-background` scoped inside `<main>`, clearing the `h-9` top chrome row while leaving the workspace mounted underneath.
+- Section navigation lives in the main sidebar via `SidebarSettingsBody` and `SettingsNavigation` (with `Back to app` as the first row, `RailButton` + `Tooltip` when collapsed, and shared `#sidebar-voice-dock` and `Account` footer). Sections render inside a centered `mx-auto w-full max-w-[880px] px-8 pb-10` column (`data-settings-fill` opts out to full-bleed width and height for table views like Archive).
+- Row descriptions cap at `max-w-[560px]` so a settings sentence never runs the full column width.
 - Account and identity in General read from Clerk through `useUser` and `useClerk`. Never copy Clerk fields into local state, and hand editing back to Clerk's own profile UI.
 - A feature that does not exist yet gets a `SettingsRow` statement, never a disabled control.
 
@@ -226,7 +230,17 @@ The ProgressModal bypasses the Astryx Layout chain entirely so its height is gov
 **Why separate components:**
 The Astryx `Dialog → Layout → LayoutContent` chain has internal flex/height rules that inflate to `max-height` when content is short. The CSS workaround in `.exec-modal` works for the form case but fails under the loading state because the Dialog still contains the full header + footer chrome. A compact, self-contained `ProgressModal` avoids this entirely.
 
-## Design Audit Commands
+## Design Audit Verification
+
+Automated design-system and WCAG contrast guards run in Vitest:
+
+```sh
+npm --prefix apps/desktop exec vitest -- run \
+  ui/__tests__/design-system-guard.test.ts \
+  ui/styles/__tests__/theme-contrast.test.ts
+```
+
+Quick ad-hoc grep spot-checks:
 
 ```sh
 # Find radius token violations
@@ -239,7 +253,7 @@ grep -rn 'shadow-xl\|shadow-2xl' apps/desktop/ui/ --include='*.tsx' | grep -v no
 grep -rn 'bg-\[#\|text-\[#\|border-\[#' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'AuthHero'
 
 # Find raw rgba violations
-grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules | grep -v 'Composer'
+grep -rn 'rgba(' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules
 
 # Find raw duration violations
 grep -rn 'duration-[0-9]' apps/desktop/ui/ --include='*.tsx' | grep -v node_modules

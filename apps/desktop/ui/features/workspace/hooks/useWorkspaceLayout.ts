@@ -1,5 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
-
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { useWorkspaceRailControls } from '../layout/useWorkspaceRailControls.js';
 import {
@@ -21,25 +20,35 @@ export interface UseWorkspaceLayoutOptions {
 }
 
 export interface WorkspaceLayoutRuntime extends WorkspaceSplitRuntime {
+  canShowRight: boolean;
   gitChangesRequest: number;
   pendingWorkspaceSplitFile: PendingWorkspaceSplitFile | null;
+  leftRailWidth: number;
+  rightRailWidth: number;
   rightPanel: boolean;
-  rightWidth: number;
   setPendingWorkspaceSplitFile: Setter<PendingWorkspaceSplitFile | null>;
-  setRightWidth: Setter<number>;
-  setSidebarWidth: Setter<number>;
+  setLeftRailWidth: Setter<number>;
+  setRightRailWidth: Setter<number>;
   setWorkspaceRailVisibility: Setter<WorkspaceRailVisibility>;
   setWorkspaceSplit: Setter<WorkspaceSplit | null>;
   showGitChanges: () => void;
   showRight: boolean;
   showSidePanel: (side: WorkspaceRailSide, open: boolean) => void;
   sidebarOpen: boolean;
-  sidebarWidth: number;
   workspaceRailVisibility: WorkspaceRailVisibility;
   workspaceSplitContainerWidth: number;
   workspaceSplit: WorkspaceSplit | null;
 }
 
+const NARROW_VIEWPORT_QUERY = '(width < 980px)';
+
+function isNarrowViewportNow(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(NARROW_VIEWPORT_QUERY).matches;
+  }
+  return window.innerWidth > 0 && window.innerWidth < 980;
+}
 /** Owns split geometry, rail exclusivity, and the shell layout's durable view state. */
 export function useWorkspaceLayout({
   hasActiveThread,
@@ -63,10 +72,18 @@ export function useWorkspaceLayout({
     filesPanelOpen: true,
   });
   const [gitChangesRequest, setGitChangesRequest] = useState(0);
-  const [rightWidth, setRightWidth] = useState<number>(RAIL_WIDTH.default);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(RAIL_WIDTH.default);
+  const [leftRailWidth, setLeftRailWidth] = useState<number>(RAIL_WIDTH.default);
+  const [rightRailWidth, setRightRailWidth] = useState<number>(RAIL_WIDTH.rightDefault);
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(isNarrowViewportNow);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    setNarrowViewport(media.matches);
+    const onChange = (event: MediaQueryListEvent): void => setNarrowViewport(event.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
   const { sidebarOpen, rightPanel } = selectWorkspaceRailVisibility(workspaceRailVisibility);
-
   const split = useWorkspaceSplit({
     actions: {
       setContainerWidth: setWorkspaceSplitContainerWidth,
@@ -93,20 +110,21 @@ export function useWorkspaceLayout({
 
   return {
     ...split,
+    canShowRight: !narrowViewport,
     gitChangesRequest,
     pendingWorkspaceSplitFile,
+    leftRailWidth,
+    rightRailWidth,
     rightPanel,
-    rightWidth,
     setPendingWorkspaceSplitFile,
-    setRightWidth,
-    setSidebarWidth,
+    setLeftRailWidth,
+    setRightRailWidth,
     setWorkspaceRailVisibility,
     setWorkspaceSplit,
     showGitChanges: rails.showGitChanges,
-    showRight: rails.showRight,
+    showRight: rails.showRight && !narrowViewport,
     showSidePanel: rails.showSidePanel,
     sidebarOpen,
-    sidebarWidth,
     workspaceRailVisibility,
     workspaceSplitContainerWidth,
     workspaceSplit,

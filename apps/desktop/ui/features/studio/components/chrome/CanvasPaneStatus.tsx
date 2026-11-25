@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
+import { Button } from "@astryxdesign/core/Button";
 import { EmptyStateCard } from "../../../../components/EmptyStateCard.js";
 import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { LoadingIndicator } from "../../../../components/LoadingIndicator.js";
+import { CanvasGlyph } from "../../../../components/icons/index.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import type { CanvasOpenPickerProps } from "../../model/open-picker.js";
 import { useLiveSession } from "../../runtime/useLiveSession.js";
 import { CanvasOpenPicker } from "./CanvasOpenPicker.js";
-import { ChromeButton } from "./ChromeButton.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 export function CanvasPaneStatus(
   props: Pick<CanvasChromeProps, "view" | "tab" | "onOpenCanvas" | "onCompose">,
@@ -45,21 +46,18 @@ export function CanvasPaneStatus(
         )}
         <div className="absolute inset-0 grid place-items-center">
           <EmptyStateCard
+            icon={CanvasGlyph}
             className="pointer-events-auto bg-canvas-panel!"
             title="This canvas couldn't open."
             description="Try opening it again."
-            action={
-              <ChromeButton tooltip="Retry" onClick={() => void view.retry()}>
-                Try again
-              </ChromeButton>
-            }
+            action={<Button label="Try again" size="sm" variant="secondary" onClick={() => void view.retry()} />}
           />
         </div>
       </>
     );
   if (view.state === "reconnecting")
     return (
-      <div className="absolute left-1/2 top-3 -translate-x-1/2 rounded-pill bg-canvas-panel px-3 py-2 shadow-canvas-panel">
+      <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-pill border border-border bg-canvas-panel px-3 py-2 shadow-canvas-panel">
         <LoadingIndicator
           label="Reconnecting to the canvas engine…"
           labelClassName="type-caption text-muted-foreground"

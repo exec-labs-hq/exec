@@ -1,0 +1,38 @@
+GSAP (GreenSock Animation Platform) 3.15.0 - License Notice
+===========================================================
+
+Upstream Header (preserved in vendor/gsap.min.js):
+
+  GSAP 3.15.0
+  https://gsap.com
+
+  @license Copyright 2026, GreenSock. All rights reserved.
+  Subject to the terms at https://gsap.com/standard-license.
+  @author: Jack Doyle, jack@greensock.com
+
+  Copyright (c) 2008-2026, GreenSock. All rights reserved.
+
+License Terms & Commercial SaaS Caveat:
+
+1. Governing License:
+   GSAP 3.15.0 is distributed under GreenSock's Standard "No Charge" License
+   (https://gsap.com/standard-license), NOT an OSI-approved open-source license
+   such as MIT or Apache-2.0.
+
+2. Permitted & Restricted Uses:
+   - The GreenSock Standard "No Charge" License permits free use of GSAP in
+     websites, games, banners, and applications where end users are not charged
+     a fee for access to the product or service that incorporates GSAP, subject
+     to GreenSock's full license terms.
+   - Caveat for Commercial SaaS / Paid-Access Products & Competing Tools:
+     Under GreenSock's Standard "No Charge" License terms, redistribution or
+     deployment inside a commercial SaaS / subscription product where multiple
+     end users are charged a usage, subscription, or licensing fee, or use to
+     build a competing visual animation-authoring tool without authorization,
+     requires verifying compliance with the current Webflow/GreenSock Standard
+     License or obtaining an appropriate commercial license from GreenSock.
+   - Always Preserve Headers:
+     All GreenSock copyright, attribution, and license notices in
+     vendor/gsap.min.js must remain intact in every distribution.
+
+Full authoritative license text: https://gsap.com/standard-license

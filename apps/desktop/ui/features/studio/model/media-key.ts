@@ -18,6 +18,7 @@ export function fullKey(
     epochs.account,
     projectId,
     epochs.open,
+    record.kind,
     record.hash,
     record.ext,
     record.mime,

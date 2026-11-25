@@ -102,7 +102,7 @@ test("ignore is labelled Closing while the draft deletion is pending", async () 
   const { lifecycle } = setup();
   const closing = lifecycle.discard("tab-1");
   await Promise.resolve();
-  expect(lifecycle.refusal("cp_1")).toBe("Closing this canvas. One moment.");
+  expect(lifecycle.refusal("cp_1")).toBe("Closing. One moment.");
   finish();
   expect(await closing).toBe(true);
 });
@@ -135,7 +135,7 @@ test("an empty Canvas close flushes before a conditional discard and reopens if 
   native.discard.mockRejectedValue({ code: 'conflict' });
   const { lifecycle, ports } = setup([draft]);
   const close = lifecycle.discard(draft.id, true);
-  expect(lifecycle.refusal(draft.projectId)).toBe('Closing this canvas. One moment.');
+  expect(lifecycle.refusal(draft.projectId)).toBe('Closing. One moment.');
   expect(await close).toBe(false);
   expect(ports.closeTab).toHaveBeenCalledOnce();
   expect(ports.discardTab).not.toHaveBeenCalled();

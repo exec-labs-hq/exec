@@ -19,7 +19,7 @@ export function mapOpenedResource(opened: PersonalResourceOpened, claim: PanelCl
     return { status: 'ready', title, tab: { id, kind: 'artifact', title, artifactId: a.artifactId, slug: a.slug, threadId, draft: a.draft, versionId: null, ...readOnly } };
   }
   if (a.type === 'canvas') {
-    return { status: 'ready', title, tab: { id, kind: 'canvas', title, projectId: a.projectId, slug: a.slug, threadId, draft: a.draft, pageId: null, ...readOnly } };
+    return { status: 'ready', title, tab: { id, kind: 'canvas', title, projectId: a.projectId, slug: a.slug, threadId, draft: a.draft, pageId: null, ...(a.surface === 'editor' && { surface: a.surface }), ...readOnly } };
   }
   // The editor model key is owner-qualified and never a filesystem path; the relative path is display only.
   const modelKey = `personal://${encodeURIComponent(threadId)}/${encodeURIComponent(opened.resourceId)}/${encodeURIComponent(a.name)}`;

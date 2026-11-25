@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useConsoleDocumentTitle } from '../shell/useConsoleDocumentTitle.js';
+import { useConsoleGridChrome } from '../shell/useConsoleGridChrome.js';
 import { useTitleBarInteractions } from '../shell/useTitleBarInteractions.js';
 import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
@@ -110,6 +111,21 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     root,
   });
   const [taskPanel, setTaskPanel] = useState<TaskPanelPresentation>(CLOSED_PANEL_PRESENTATION);
+  const liveTask = root.routeState.isLive && root.taskRuntimeState.activeTaskConversationId !== null;
+  useConsoleGridChrome({
+    activeThreadId: workspace.activeThreadId,
+    hasTabs: workspace.workspaceTabs.tabs.length > 0,
+    rightPanel: workspace.rightPanel,
+    leftRailWidth: workspace.leftRailWidth,
+    rightRailWidth: workspace.rightRailWidth,
+    route: root.route,
+    sidebarOpen: workspace.sidebarOpen,
+    // A bot chat keeps the full title strip only while the title bar must carry its sidebar toggle.
+    taskActive: liveTask && !taskPanel.sidebar?.inHeader,
+    botHeader: liveTask && taskPanel.sidebar?.inHeader === true,
+    fullscreen: workspace.isFullscreen,
+  });
+  const [revealTasksRequest, setRevealTasksRequest] = useState(0);
   const askAbout = useTaskAskAbout(root.taskRuntimeState.activeTaskConversationId);
   const renderLiveTaskChat = useLiveTaskChatRenderer({
     conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation: setTaskPanel, askAbout,
@@ -123,6 +139,10 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
         });
       }
     } : undefined,
+    onReturnToBot: () => {
+      workspace.showSidePanel('left', true);
+      setRevealTasksRequest((count) => count + 1);
+    },
   });
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const ports: ConsoleCompositionPorts = {
@@ -136,6 +156,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
     plans,
     taskPanel,
     askAbout,
+    revealTasksRequest,
     render: { renderLiveTaskChat, renderWorkspaceTabContent, renderWorkspaceTabStrip },
     review,
     root,

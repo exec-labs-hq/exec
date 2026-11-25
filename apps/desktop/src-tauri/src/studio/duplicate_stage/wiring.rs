@@ -14,8 +14,12 @@ pub(super) struct WiringStage {
 }
 
 impl WiringStage {
-    pub(super) fn create(grant: &Grant, token: &str) -> Result<Self, ServiceError> {
-        let directory = files::wiring_stage(grant, token)?;
+    pub(super) fn create(
+        grant: &Grant,
+        saved_root: files::Root,
+        token: &str,
+    ) -> Result<Self, ServiceError> {
+        let directory = files::wiring_stage_in(grant, saved_root, token)?;
         // Admission failure leaves this private directory intact: its path cannot authorize cleanup.
         let parent = files::open_directory(directory.parent().ok_or_else(errors::invalid)?)?;
         let handle = files::open_directory(&directory)?;

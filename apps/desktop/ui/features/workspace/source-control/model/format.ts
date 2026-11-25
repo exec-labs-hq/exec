@@ -104,8 +104,3 @@ export function formatCommitDate(
   if (!month || !day) return raw.trim();
   return year === currentYear ? `${month} ${day}` : `${month} ${day}, ${year}`;
 }
-
-export function authorInitial(author: string): string {
-  const trimmed = author.trim();
-  return trimmed ? trimmed.charAt(0).toUpperCase() : '?';
-}

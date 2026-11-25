@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 428,
+  "command_count": 445,
   "core_command_count": 261,
-  "shell_command_count": 167,
+  "shell_command_count": 184,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2177,7 +2177,19 @@
       "area": "studio"
     },
     {
+      "name": "studio_export_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_export_code",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_estimate",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2190,6 +2202,24 @@
     },
     {
       "name": "studio_export_png",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_reveal",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_start",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_export_status",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2219,7 +2249,31 @@
       "area": "studio"
     },
     {
+      "name": "studio_generate_audio",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_generate_image",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_generated_audio_import",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_generated_audio_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_generation_chips",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2249,7 +2303,43 @@
       "area": "studio"
     },
     {
+      "name": "studio_media_default",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_default_set",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_derive_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_media_import",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_lease",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_models",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_media_transcribe",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"
@@ -2363,6 +2453,12 @@
       "area": "studio"
     },
     {
+      "name": "studio_scene_still",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_selection_report",
       "scope": "shell",
       "lane": "shell",
@@ -2370,6 +2466,12 @@
     },
     {
       "name": "studio_sync_push",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_timeline_edit",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

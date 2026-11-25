@@ -9,7 +9,7 @@ const chip = { id: 'fork:1', label: 'Earlier task', detail: 'Continue', text: ''
 
 function options(overrides: Record<string, unknown> = {}) {
   return {
-    attachments: [], captureMode: false, clearDraft: vi.fn(), clearPendingSwitch: vi.fn(), commands: [],
+    attachments: [], captureMode: false, clearDraft: vi.fn(), clearDraftIfUnchanged: vi.fn(), clearPendingSwitch: vi.fn(), commands: [],
     contextItems: [chip], ensureSession: vi.fn(async () => ready), harnessId: 'codex', hasPendingSwitch: false,
     homeWorkMode: 'plan', isPassThroughMode: false, isSubmitDisabled: false, isUnavailable: false,
     onCapture: vi.fn(), onContextConsumed: vi.fn(), onInvokeCommand: vi.fn(), onSubmitText: vi.fn(async () => undefined),

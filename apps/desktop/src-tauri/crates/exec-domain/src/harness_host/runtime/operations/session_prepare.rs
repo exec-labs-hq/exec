@@ -13,6 +13,7 @@ pub(crate) struct PreparedSessionSend {
     pub(super) harness_text: String,
     pub(super) display_text: String,
     pub(super) expected_binding_generation: Option<i64>,
+    pub(super) approval: Option<super::plan_approval::PlanApproval>,
 }
 
 pub(crate) async fn prepare_session_send(
@@ -111,6 +112,32 @@ pub(crate) async fn prepare_session_send(
     }
 
     let runtime = runtime.clone();
+    require_writable_transcript(&runtime)?;
+    let approval = if continuation_harness_id.is_none()
+        && pasted_text_attachments.is_empty()
+        && super::plan_approval::is_explicit_approval(&text)
+        && super::plan_approval::is_explicit_approval(&display_text)
+    {
+        super::plan_approval::activate(
+            &runtime,
+            &tasks,
+            &user_id,
+            &conversation_id,
+            native_caller.as_ref(),
+            (
+                expected_harness_id.as_deref(),
+                expected_model_id.as_deref(),
+                expected_binding_generation,
+            ),
+        )
+        .await?
+    } else {
+        None
+    };
+    let expected_binding_generation = approval
+        .as_ref()
+        .map(|approval| approval.binding_generation)
+        .or(expected_binding_generation);
     // A prompt is admitted only after its durable conversation has a native
     // attachment in this Host epoch. This is deliberately before artifacts and
     // the user turn are written, so a failed connection never records a task
@@ -123,7 +150,6 @@ pub(crate) async fn prepare_session_send(
         native_caller,
     )
     .await?;
-    require_writable_transcript(&runtime)?;
     let (binding, _admission) =
         active_binding_with_admission(&runtime, &user_id, &conversation_id).await?;
     super::personal_engine_fence::validate_expected(
@@ -192,5 +218,6 @@ pub(crate) async fn prepare_session_send(
         harness_text,
         display_text,
         expected_binding_generation,
+        approval,
     })
 }

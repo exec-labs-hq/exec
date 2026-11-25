@@ -32,7 +32,7 @@ function ToolbarButton({
   buttonRef?: React.Ref<HTMLButtonElement>;
   tabIndex?: number;
 }): React.JSX.Element {
-  const label = control.shortcut ? `${control.label} · ${control.shortcut}` : control.label;
+  const label = control.shortcut ? `${control.label} - ${control.shortcut}` : control.label;
   return (
     <Tooltip content={label} hasHoverIndication={false}>
       <button

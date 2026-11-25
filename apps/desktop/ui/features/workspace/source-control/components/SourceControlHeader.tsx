@@ -35,16 +35,16 @@ export function SourceControlHeader({
     (snapshot?.head ? `Detached ${snapshot.head.slice(0, 7)}` : 'Source control');
   const branchTooltip = snapshot
     ? !snapshot.hasRemote
-      ? `${branchLabel} · Local repository`
+      ? `${branchLabel} - Local repository`
       : snapshot.upstream
         ? `${branchLabel} → ${snapshot.upstream}`
-        : `${branchLabel} · Not published`
+        : `${branchLabel} - Not published`
     : branchLabel;
 
   const statusNote = busy
     ? 'Updating repository...'
     : snapshot && !snapshot.hasRemote
-      ? 'Local repository · No remote connected'
+      ? 'Local repository - No remote connected'
       : loading && !snapshot
         ? 'Checking repository...'
         : null;

@@ -10,7 +10,7 @@ import {
 } from "../platform/clerk/clerk-desktop-bridge.js";
 import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
-import { AnimatedExecWordmark } from "../features/home/components/AnimatedExecWordmark.js";
+import { AnimatedExecWordmark } from "../components/brand/AnimatedExecWordmark.js";
 import { ErrorNotice } from "../components/ErrorNotice.js";
 import { LoadingIndicator } from "../components/LoadingIndicator.js";
 import { PillLoaderStatus } from "../components/PillLoaderStatus.js";

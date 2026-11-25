@@ -78,6 +78,36 @@ test('a draft Canvas supplies its stable ID and drawing context while staying pr
   expect(seen.selectorAccessory).not.toBeNull();
 });
 
+const timeline = { width: 1920, height: 1080, fps: 30, durationF: 90, clips: 2, pending: 0, tracks: { video: 1 } };
+
+test('an editor tab adds one video chip with the timeline, and offers no canvas selection, layer chips or @layer mentions', async () => {
+  studio.chips = { ...studio.chips, timeline };
+  await mount({ ...tab, title: 'Promo', surface: 'editor' });
+  expect(seen.canvasContextTabId).toBe('c');
+  expect(seen.contextItems.map((item) => item.id)).toEqual(['canvas:context', 'finding-1']);
+  expect(seen.mentionSource).toBeNull();
+  expect(seen.selectorAccessory).not.toBeNull();
+  const context = seen.contextItems[0]!;
+  expect(context.detail).toBe('Video: Promo');
+  expect(context.text).toContain('Exec video editor for "Promo"');
+  expect(context.text).toContain('Timeline: 1920x1080');
+  expect(context.text).not.toContain('Selected:');
+  expect(context.text).not.toContain('exec-canvas-guide');
+});
+
+test('the editor consumes no canvas selection snapshot when its message is sent', async () => {
+  await mount({ ...tab, surface: 'editor' });
+  seen.onContextConsumed();
+  expect(consumeRuntime).toHaveBeenCalledOnce();
+  expect(studio.chips.consume).not.toHaveBeenCalled();
+});
+
+test('a design canvas leaves the timeline out of its chat context', async () => {
+  studio.chips = { ...studio.chips, timeline };
+  await mount(tab);
+  expect(seen.contextItems[0]!.text).not.toContain('Timeline:');
+});
+
 test('remove routes layer chips to the canvas owner, the canvas chip to releasing the focus, and the rest to the ordinary owner', async () => {
   await mount(tab);
   seen.onRemoveContextItem('canvas:1');

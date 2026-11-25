@@ -189,6 +189,33 @@
       ],
       "#host-tests/*": [
         "./packages/host/tests/*"
+      ],
+      "exec-video": [
+        "../editor/src/index.ts"
+      ],
+      "exec-video/model": [
+        "../editor/src/model/index.ts"
+      ],
+      "exec-video/compile": [
+        "../editor/src/compile/index.ts"
+      ],
+      "exec-video/export": [
+        "../editor/src/export/index.ts"
+      ],
+      "exec-video/motion": [
+        "../editor/src/motion/index.ts"
+      ],
+      "exec-video/blocks": [
+        "../editor/src/blocks/index.ts"
+      ],
+      "exec-video/templates": [
+        "../editor/src/templates/index.ts"
+      ],
+      "exec-video/lint": [
+        "../editor/src/lint/index.ts"
+      ],
+      "exec-video/*": [
+        "../editor/src/*"
       ]
     }
   }

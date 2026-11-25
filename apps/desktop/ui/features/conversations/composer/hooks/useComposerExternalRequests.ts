@@ -5,10 +5,13 @@ import {
   type ComposerSendFailure,
   type ComposerSubmitRequest,
 } from '../model/context.js';
+import { matchesAttemptTarget, type SendAttemptTarget } from '../model/target-fence.js';
 import type { ComposerSendError } from './useComposerSubmissionState.js';
 
 interface UseComposerExternalRequestsOptions {
   activeConversationId: string | null;
+  currentTarget?: SendAttemptTarget;
+  sendError?: ComposerSendError | null;
   captureMode: boolean;
   disabled: boolean;
   /** Typed text or attachments are waiting in the draft. */
@@ -27,6 +30,8 @@ interface UseComposerExternalRequestsOptions {
 /** Handles external one-shot sends, failure retries, and conversation error resets. */
 export function useComposerExternalRequests({
   activeConversationId,
+  currentTarget,
+  sendError,
   captureMode,
   disabled,
   hasDraft,
@@ -64,6 +69,7 @@ export function useComposerExternalRequests({
     setSendError({
       message: sendFailure.message || SEND_FAILURE_FALLBACK,
       text: sendFailure.text,
+      ...(currentTarget ? { target: { ...currentTarget } } : {}),
     });
     // The failure is the trigger; everything else is read when it fires.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,4 +78,10 @@ export function useComposerExternalRequests({
   useEffect(() => {
     setSendError(null);
   }, [activeConversationId, setSendError]);
+
+  useEffect(() => {
+    if (currentTarget && sendError?.target && !matchesAttemptTarget(currentTarget, sendError.target)) {
+      setSendError(null);
+    }
+  }, [currentTarget, sendError, setSendError]);
 }

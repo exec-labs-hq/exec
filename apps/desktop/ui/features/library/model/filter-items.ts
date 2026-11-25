@@ -1,8 +1,9 @@
+import { generationMedia } from './generation-media.js';
 import type {
   LibraryFilters, LibraryItem, LibraryLocation, LibraryOverviewStats,
-  LibraryProjectGroup, LibrarySelection, LibraryStateCounts, LibraryTabCounts,
+  LibraryMediaCounts, LibraryProjectGroup, LibrarySelection, LibraryStateCounts, LibraryTabCounts,
 } from './types.js';
-export type { LibraryOverviewStats, LibraryProjectGroup, LibrarySelection, LibraryStateCounts, LibraryTabCounts };
+export type { LibraryMediaCounts, LibraryOverviewStats, LibraryProjectGroup, LibrarySelection, LibraryStateCounts, LibraryTabCounts };
 
 const IMPORTANT_ROOT_FILES = new Set([
   'package.json', 'cargo.toml', 'pyproject.toml', 'go.mod', 'tsconfig.json', 'docker-compose.yml', 'docker-compose.yaml', 'tauri.conf.json',
@@ -82,17 +83,26 @@ export function selectLibraryItems(items: readonly LibraryItem[], locations: rea
   const scoped = all.filter(item => {
     const loc = locationByKey.get(item.locationKey);
     if (!loc || (filters.repositoryId && loc.repositoryId !== filters.repositoryId)) return false;
-    return !query || [item.title, item.relativePath, loc.repositoryName, loc.name].some(v => v.toLocaleLowerCase().includes(query));
+    return !query || [item.title, item.label ?? '', item.relativePath, loc.repositoryName, loc.name].some(v => v.toLocaleLowerCase().includes(query));
   });
   const [files, generations, artifacts, canvases] = [scoped.filter(i => i.kind === 'file'), scoped.filter(i => i.kind === 'generation'), scoped.filter(i => i.kind === 'artifact'), scoped.filter(i => i.kind === 'canvas')];
   const tabPool = filters.tab === 'generation' ? generations : filters.tab === 'artifact' ? artifacts : filters.tab === 'canvas' ? canvases : [];
   const stateFilter = filters.state ?? 'all';
+  const mediaFilter = filters.media ?? 'all';
+  const mediaCounts: LibraryMediaCounts = { all: generations.length, image: 0, video: 0, audio: 0 };
+  for (const generation of generations) {
+    const { kind } = generationMedia(generation.relativePath);
+    if (kind !== 'file') mediaCounts[kind] += 1;
+  }
   return {
     counts: { files: files.length, generation: generations.length, artifact: artifacts.length, canvas: canvases.length },
+    mediaCounts,
     stateCounts: { all: tabPool.length, saved: tabPool.filter(i => i.state === 'saved').length, draft: tabPool.filter(i => i.state === 'draft').length },
     stats: { projectCount: projectSummaries.length, worktreeCount: locations.length, fileCount: all.filter(i => i.kind === 'file').length, markdownCount: all.filter(isMarkdownFile).length, execCount: all.filter(isExecFile).length, generationCount: all.filter(i => i.kind === 'generation').length, draftGenerationCount: all.filter(i => i.kind === 'generation' && i.state === 'draft').length, artifactCount: all.filter(i => i.kind === 'artifact').length, draftArtifactCount: all.filter(i => i.kind === 'artifact' && i.state === 'draft').length, canvasCount: all.filter(i => i.kind === 'canvas').length, draftCanvasCount: all.filter(i => i.kind === 'canvas' && i.state === 'draft').length },
     projectSummaries, recentItems: sortItems(all).slice(0, 8), fileGroups: groupByProject(files, locations),
-    generationGroups: groupByProject(generations, locations),
+    generationGroups: groupByProject(
+      generations.filter(i => mediaFilter === 'all' || generationMedia(i.relativePath).kind === mediaFilter), locations,
+    ),
     artifactGroups: groupByProject(artifacts.filter(i => stateFilter === 'all' || i.state === stateFilter), locations),
     canvasGroups: groupByProject(canvases.filter(i => stateFilter === 'all' || i.state === stateFilter), locations),
   };

@@ -22,6 +22,7 @@ mod planning_py_grammar;
 mod planning_py_store;
 mod publish;
 mod reviewer_guide;
+mod video_guide;
 
 #[cfg(test)]
 mod destination_tests;

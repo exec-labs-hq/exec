@@ -123,7 +123,7 @@ test('older reviews are one-line rows that expand in place, and the cap is noted
   expect(document.querySelectorAll('[data-review-report]')).toHaveLength(1);
   const rows = [...document.querySelectorAll<HTMLElement>('[data-earlier-review]')];
   expect(rows).toHaveLength(19);
-  expect(rows[0]?.textContent).toContain('Claude Code / Opus 4 · 1 open');
+  expect(rows[0]?.textContent).toContain('Claude Code / Opus 4 - 1 open');
   expect(document.querySelectorAll('[data-review-finding]')).toHaveLength(1);
   await act(async () => { rows[0]!.querySelector('button')!.click(); });
   expect(rows[0]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('true');

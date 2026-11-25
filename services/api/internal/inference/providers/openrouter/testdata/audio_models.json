@@ -1,0 +1,648 @@
+{
+  "audio": {
+    "data": [
+      {
+        "id": "google/lyria-3-pro-preview",
+        "canonical_slug": "google/lyria-3-pro-preview-20260330",
+        "hugging_face_id": null,
+        "name": "Google: Lyria 3 Pro Preview",
+        "created": 1774907286,
+        "description": "Full-length songs are priced at $0.08 per song. Lyria 3 is Google's family of music generation models, available through the Gemini API. With Lyria 3, you can generate high-quality, 48kHz...",
+        "context_length": 1048576,
+        "architecture": {
+          "modality": "text+image->text+audio",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "output_modalities": [
+            "text",
+            "audio"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 1048576,
+          "max_completion_tokens": 65536,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [
+          "max_tokens",
+          "response_format",
+          "seed",
+          "temperature",
+          "top_p"
+        ],
+        "default_parameters": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "repetition_penalty": null
+        },
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/google/lyria-3-pro-preview-20260330/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      {
+        "id": "google/lyria-3-clip-preview",
+        "canonical_slug": "google/lyria-3-clip-preview-20260330",
+        "hugging_face_id": null,
+        "name": "Google: Lyria 3 Clip Preview",
+        "created": 1774907255,
+        "description": "30 second duration clips are priced at $0.04 per clip. Lyria 3 is Google's family of music generation models, available through the Gemini API. With Lyria 3, you can generate...",
+        "context_length": 1048576,
+        "architecture": {
+          "modality": "text+image->text+audio",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "output_modalities": [
+            "text",
+            "audio"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 1048576,
+          "max_completion_tokens": 65536,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [
+          "max_tokens",
+          "response_format",
+          "seed",
+          "temperature",
+          "top_p"
+        ],
+        "default_parameters": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "repetition_penalty": null
+        },
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/google/lyria-3-clip-preview-20260330/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      {
+        "id": "openai/gpt-audio",
+        "canonical_slug": "openai/gpt-audio",
+        "hugging_face_id": "",
+        "name": "OpenAI: GPT Audio",
+        "created": 1768862569,
+        "description": "The gpt-audio model is OpenAI's first generally available audio model. The new snapshot features an upgraded decoder for more natural sounding voices and maintains better voice consistency. Audio is priced...",
+        "context_length": 128000,
+        "architecture": {
+          "modality": "text+audio->text+audio",
+          "input_modalities": [
+            "text",
+            "audio"
+          ],
+          "output_modalities": [
+            "text",
+            "audio"
+          ],
+          "tokenizer": "GPT",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.0000025",
+          "completion": "0.00001",
+          "audio": "0.000032",
+          "audio_output": "0.000064"
+        },
+        "top_provider": {
+          "context_length": 128000,
+          "max_completion_tokens": 16384,
+          "is_moderated": true
+        },
+        "per_request_limits": null,
+        "supported_parameters": [
+          "frequency_penalty",
+          "logit_bias",
+          "logprobs",
+          "max_tokens",
+          "presence_penalty",
+          "response_format",
+          "seed",
+          "stop",
+          "structured_outputs",
+          "temperature",
+          "tool_choice",
+          "tools",
+          "top_logprobs",
+          "top_p"
+        ],
+        "default_parameters": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "repetition_penalty": null
+        },
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/openai/gpt-audio/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      {
+        "id": "google/lyria-3-unpriced-preview",
+        "canonical_slug": "google/lyria-3-unpriced-preview",
+        "name": "Google: Lyria 3 Unpriced Preview",
+        "created": 1774907299,
+        "description": "Preview music model with no published price.",
+        "context_length": 1048576,
+        "architecture": {
+          "modality": "text->text+audio",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "text",
+            "audio"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0",
+          "completion": "0"
+        },
+        "supported_parameters": [
+          "temperature"
+        ],
+        "supported_voices": null
+      }
+    ]
+  },
+  "speech": {
+    "data": [
+      {
+        "id": "heygen/heygen-voice-1-turbo",
+        "canonical_slug": "heygen/heygen-voice-1-turbo-20261009",
+        "hugging_face_id": null,
+        "name": "HeyGen: HeyGen Voice Turbo",
+        "created": 1793030422,
+        "description": "HeyGen Voice Turbo is a lower-latency version of HeyGen Voice, HeyGen's text-to-speech model. It has the same 10 default voices, or bring your own HeyGen key to use voice clones...",
+        "context_length": 0,
+        "architecture": {
+          "modality": "text->speech",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "speech"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.000004",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": [
+          "nadine",
+          "tabitha",
+          "bram",
+          "gareth",
+          "noelle",
+          "meredith",
+          "sabrina",
+          "lucian",
+          "weston",
+          "vincent"
+        ],
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/heygen/heygen-voice-1-turbo-20261009/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/speech"
+        ],
+        "benchmarks": {
+          "design_arena": [
+            {
+              "arena": "models",
+              "category": "audiorealism",
+              "elo": 1166,
+              "win_rate": 60.5,
+              "rank": 2
+            }
+          ]
+        }
+      },
+      {
+        "id": "elevenlabs/eleven-v4-turbo",
+        "canonical_slug": "elevenlabs/eleven-v4-turbo-20260930",
+        "hugging_face_id": null,
+        "name": "ElevenLabs: Eleven v4 Turbo",
+        "created": 1791386280,
+        "description": "Eleven v4 Turbo is a low-latency text-to-speech model from ElevenLabs. It keeps Eleven v4's expressive delivery and audio tags while being tuned for faster generation, with support for 90+ languages...",
+        "context_length": 0,
+        "architecture": {
+          "modality": "text->speech",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "speech"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.00004",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": [
+          "george",
+          "sarah",
+          "adam",
+          "alice",
+          "bella",
+          "bill",
+          "brian",
+          "callum",
+          "charlie",
+          "chris",
+          "daniel",
+          "eric",
+          "harry",
+          "jessica",
+          "laura",
+          "liam",
+          "lily",
+          "matilda",
+          "river",
+          "roger",
+          "will"
+        ],
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/elevenlabs/eleven-v4-turbo-20260930/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/speech"
+        ]
+      },
+      {
+        "id": "google/gemini-3.8-flash-tts",
+        "canonical_slug": "google/gemini-3.8-flash-tts-20260922",
+        "hugging_face_id": null,
+        "name": "Google: Gemini 3.8 Flash TTS",
+        "created": 1790200266,
+        "description": "Gemini 3.8 Flash TTS is a text-to-speech model from Google and the successor to [Gemini 3.1 Flash TTS Preview](https://openrouter.ai/google/gemini-3.1-flash-tts-preview). It is the creative tier of the 3.8 TTS family, suited...",
+        "context_length": 32768,
+        "architecture": {
+          "modality": "text->speech",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "speech"
+          ],
+          "tokenizer": "Gemini",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.0000005",
+          "completion": "0.000009"
+        },
+        "top_provider": {
+          "context_length": 32768,
+          "max_completion_tokens": 16384,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": [
+          "Zephyr",
+          "Puck",
+          "Charon",
+          "Kore",
+          "Fenrir",
+          "Leda",
+          "Orus",
+          "Aoede",
+          "Callirrhoe",
+          "Autonoe",
+          "Enceladus",
+          "Iapetus",
+          "Umbriel",
+          "Algieba",
+          "Despina",
+          "Erinome",
+          "Algenib",
+          "Rasalgethi",
+          "Laomedeia",
+          "Achernar",
+          "Alnilam",
+          "Schedar",
+          "Gacrux",
+          "Pulcherrima",
+          "Achird",
+          "Zubenelgenubi",
+          "Vindemiatrix",
+          "Sadachbia",
+          "Sadaltager",
+          "Sulafat"
+        ],
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/google/gemini-3.8-flash-tts-20260922/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/speech"
+        ],
+        "benchmarks": {
+          "design_arena": [
+            {
+              "arena": "models",
+              "category": "audiorealism",
+              "elo": 1082,
+              "win_rate": 48.4,
+              "rank": 4
+            },
+            {
+              "arena": "models",
+              "category": "text-to-speech",
+              "elo": 1477,
+              "win_rate": 79,
+              "rank": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "fish-audio/s2.1-pro",
+        "canonical_slug": "fish-audio/s2.1-pro-20260729",
+        "hugging_face_id": null,
+        "name": "Fish Audio: S2.1 Pro",
+        "created": 1785353732,
+        "description": "S2.1 Pro is a production-oriented text-to-speech model from Fish Audio. It is suited for multilingual voice applications, expressive narration, and dialogue synthesis, with open-ended natural-language controls for speaking style and...",
+        "context_length": 0,
+        "architecture": {
+          "modality": "text->speech",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "speech"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.000015",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/fish-audio/s2.1-pro-20260729/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/speech"
+        ],
+        "benchmarks": {
+          "design_arena": [
+            {
+              "arena": "models",
+              "category": "audiorealism",
+              "elo": 953,
+              "win_rate": 33.2,
+              "rank": 6
+            }
+          ]
+        }
+      },
+      {
+        "id": "acme/unpriced-tts",
+        "canonical_slug": "acme/unpriced-tts",
+        "name": "Acme: Unpriced TTS",
+        "created": 1774907299,
+        "description": "Voice model with unknown price.",
+        "context_length": 0,
+        "architecture": {
+          "modality": "text->speech",
+          "input_modalities": [
+            "text"
+          ],
+          "output_modalities": [
+            "speech"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0",
+          "completion": "0"
+        },
+        "supported_parameters": [],
+        "supported_voices": [
+          "Nova"
+        ]
+      }
+    ]
+  },
+  "transcription": {
+    "data": [
+      {
+        "id": "x-ai/grok-stt-2.0",
+        "canonical_slug": "x-ai/grok-stt-2.0-20260918",
+        "hugging_face_id": null,
+        "name": "SpaceXAI: Grok STT 2.0",
+        "created": 1794329167,
+        "description": "Grok STT 2.0 is a speech-to-text model from SpaceXAI and the successor to Grok STT 1.0. It is suited for transcription workloads that need word-level timestamps, optional speaker diarization, and...",
+        "context_length": 0,
+        "architecture": {
+          "modality": "audio->transcription",
+          "input_modalities": [
+            "audio"
+          ],
+          "output_modalities": [
+            "transcription"
+          ],
+          "tokenizer": "Grok",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.0000277777777778",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/x-ai/grok-stt-2.0-20260918/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/transcriptions"
+        ]
+      },
+      {
+        "id": "elevenlabs/scribe-v2",
+        "canonical_slug": "elevenlabs/scribe-v2-20260929",
+        "hugging_face_id": null,
+        "name": "ElevenLabs: Scribe v2",
+        "created": 1791386190,
+        "description": "ElevenLabs Scribe v2 is a speech-to-text model that transcribes audio in 90+ languages with word-level timestamps, optional speaker diarization, and audio-event tagging.",
+        "context_length": 0,
+        "architecture": {
+          "modality": "audio->transcription",
+          "input_modalities": [
+            "audio"
+          ],
+          "output_modalities": [
+            "transcription"
+          ],
+          "tokenizer": "Other",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.0000611111111111",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/elevenlabs/scribe-v2-20260929/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/transcriptions"
+        ]
+      },
+      {
+        "id": "openai/whisper-large-v3",
+        "canonical_slug": "openai/whisper-large-v3",
+        "hugging_face_id": "openai/whisper-large-v3",
+        "name": "OpenAI: Whisper Large V3",
+        "created": 1777642266,
+        "description": "Whisper Large V3 is OpenAI's open-source automatic speech recognition model offering both audio transcription and translation. It supports 99+ languages and accepts common audio formats including mp3, mp4, wav, webm,...",
+        "context_length": 0,
+        "architecture": {
+          "modality": "audio->transcription",
+          "input_modalities": [
+            "audio"
+          ],
+          "output_modalities": [
+            "transcription"
+          ],
+          "tokenizer": "GPT",
+          "instruct_type": null
+        },
+        "pricing": {
+          "prompt": "0.0000075",
+          "completion": "0"
+        },
+        "top_provider": {
+          "context_length": 0,
+          "max_completion_tokens": 0,
+          "is_moderated": false
+        },
+        "per_request_limits": null,
+        "supported_parameters": [],
+        "default_parameters": {},
+        "supported_voices": null,
+        "knowledge_cutoff": null,
+        "expiration_date": null,
+        "links": {
+          "details": "/api/v1/models/openai/whisper-large-v3/endpoints"
+        },
+        "endpoints": [
+          "/api/v1/audio/transcriptions"
+        ]
+      }
+    ]
+  }
+}
