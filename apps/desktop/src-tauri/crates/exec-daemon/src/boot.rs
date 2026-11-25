@@ -247,12 +247,12 @@ fn boot_configured(
         session: session.clone(),
         accounts: accounts.clone(),
         cloud: cloud.clone(),
-        // [S9 provider] contracts 12.1: AppTools receives the existing account authority, never a rebuilt one.
         app_tools: crate::mcp::AppTools::new(mcp.clone(), accounts),
         canvas_grants,
         swarm: swarm.service.clone(),
         mcp,
         memory,
+        backup_settings: Arc::new(crate::backup_settings::BackupSettings::open(data_root)),
         private_roots: private.clone(),
         visible_roots: visible.clone(),
         home_root: home.clone(),

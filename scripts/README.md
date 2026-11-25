@@ -78,6 +78,7 @@ make auth-release-check
 
 ### 1. Process Supervision & Teardown Contract
 - `make dev` guarantees clean restarts: it invokes `scripts/dev/stop-dev-supervisors.mjs` before launching, stopping any dangling processes from previous runs.
+- `make qa-dev` starts the signed-out app with an exclusive checkout lease and one reusable `apps/desktop/src-tauri/target/qa` for the desktop, daemon, and audio engine. `make qa-stop` verifies that those processes exited before removing that target and its architecture-specific binaries in `binaries/qa`.
 - Detached process groups (`setpgid`) ensure children receive `SIGTERM` and `SIGKILL` together without orphaned engine locks.
 - Secret redaction (`scripts/dev/dev-supervisor.mjs`) scrubs Bearer tokens, API keys, and passwords before logging to stdout.
 
@@ -88,4 +89,4 @@ make auth-release-check
 ### 3. Tauri External Binary Staging
 - Sidecars built by `scripts/build/build-execd-sidecars.mjs` are staged with Tauri architecture-suffixed filenames (`execd-aarch64-apple-darwin`, `exec-mcp-aarch64-apple-darwin`).
 - `scripts/build/stage-execd-harness-runtime.mjs` rebuilds `exec-audiod` for the selected target and stages it beside the rebuilt Core runtime at `resources/exec-harness/engine/target/release/exec-audiod`. This keeps the Engine protocol implementation paired with its client.
-- Generated bundle inputs are placed exclusively in gitignored staging directories (`apps/desktop/src-tauri/binaries/` and `resources/exec-harness/`), which are cleanly purgable via `make clean`.
+- Generated bundle inputs are placed in gitignored staging directories (`apps/desktop/src-tauri/binaries/` and `resources/exec-harness/`). `make clean` removes ordinary staging output, and `make qa-stop` removes the isolated QA binaries.

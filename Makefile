@@ -33,7 +33,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-dmg protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
         fatal-package-proof-test test-scripts \
-        gates gates-rust gates-ts gates-go clean prune perms
+        gates gates-rust gates-ts gates-go clean clean-build-output prune perms
 
 help:
 	@echo "Exec — root make targets:"
@@ -111,7 +111,6 @@ stop:
 	else \
 		echo "Docker is not running; nothing to stop."; \
 	fi
-	@$(MAKE) -f "$(firstword $(MAKEFILE_LIST))" clean
 
 env-check:
 	@test -f "$(COMPOSE_ENV_FILE)" || { \
@@ -169,7 +168,7 @@ transcript-soak: sqlite-db-check
 api: migrate
 	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api
 
-dev: env-check node-deps infra engine
+dev: env-check node-deps infra engine-prereqs
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@"$(ROOT)/scripts/dev/dev-stack.sh"
 
@@ -177,9 +176,8 @@ qa-dev: node-deps
 	@node "$(ROOT)/scripts/qa/start-qa.mjs"
 qa-stop:
 	@node "$(ROOT)/scripts/qa/stop-qa.mjs"
-	@cargo clean --manifest-path "$(TAURI)/Cargo.toml" --target-dir "$(TAURI)/target/qa"
 
-dev-smoke: env-check infra engine
+dev-smoke: env-check infra
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@"$(ROOT)/scripts/dev/dev-stack.sh" --smoke
 
@@ -356,7 +354,7 @@ RUST_CRATES := $(TAURI) $(ENGINE) $(RUNTIME_DIAGNOSTICS)
 # Remove regenerable build output only.
 #
 # Deliberately in scope (all gitignored, all rebuilt from source):
-#   - Rust target/ dirs, via cargo clean so only cargo-owned files are touched
+#   - Rust target/ dirs and the managed dev build, leaving QA to qa-stop
 #   - compiled JS bundles in dist/
 #   - local packaged application bundle in apps/desktop/release
 #   - generated sidecars in src-tauri/binaries and resources
@@ -367,16 +365,30 @@ RUST_CRATES := $(TAURI) $(ENGINE) $(RUNTIME_DIAGNOSTICS)
 #   - node_modules (restoring needs network + a clean lockfile)
 #   - .env, credentials, the SQLite database, planning/
 clean:
+	+@bash "$(ROOT)/scripts/dev/dev-stack.sh" clean "$(MAKE)" -f "$(abspath $(firstword $(MAKEFILE_LIST)))" clean-build-output
+
+clean-build-output:
 	@set -e; \
+	test "$${EXEC_DEV_CLEAN_LOCKED:-}" = 1; \
 	for crate in $(RUST_CRATES); do \
 		if [ ! -f "$$crate/Cargo.toml" ]; then \
 			echo "skip (not a crate): $$crate"; \
 			continue; \
 		fi; \
-		echo "cargo clean: $$crate"; \
-		(cd "$$crate" && cargo clean); \
+		if [ "$$crate" = "$(TAURI)" ]; then \
+			echo "clean: $$crate/target"; \
+			if [ -d "$$crate/target" ]; then \
+				find "$$crate/target" -mindepth 1 -maxdepth 1 ! -name qa ! -name '.qa-build*' -exec rm -rf {} +; \
+			fi; \
+		else \
+			echo "cargo clean: $$crate"; \
+			(cd "$$crate" && CARGO_BUILD_BUILD_DIR="$$crate/target" cargo clean --target-dir "$$crate/target"); \
+		fi; \
 	done; \
-	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/binaries" "$(TAURI)/resources/exec-harness" "$(CORE)/traces"; do \
+	if [ -d "$(TAURI)/binaries" ]; then \
+		find "$(TAURI)/binaries" -mindepth 1 -maxdepth 1 ! -name qa -exec rm -rf {} +; \
+	fi; \
+	for bundle in "$(DESKTOP)/dist" "$(CORE)/dist" "$(DESKTOP_RELEASE_DIR)" "$(TAURI)/resources/exec-harness" "$(CORE)/traces"; do \
 		if [ -e "$$bundle" ]; then \
 			echo "remove: $$bundle"; \
 			rm -rf "$$bundle"; \

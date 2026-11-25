@@ -1,14 +1,17 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { useState } from 'react';
 
 import { LockGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsRow, SettingsStatus } from '../primitives/public.js';
 import { formatStorageBytes, sharingDescription, sharingLabel } from '../model/privacy-data.js';
+import { AutomaticBackupsRow } from './AutomaticBackupsRow.js';
 import { usePrivacyDataSettings } from './usePrivacyDataSettings.js';
 
 /** Settings screen for local retention and explicit repository sharing choices. */
 export function PrivacyDataSettingsPage(): React.JSX.Element {
   const state = usePrivacyDataSettings();
+  const [confirmReclaim, setConfirmReclaim] = useState(false);
   return (
     <>
       <SettingsHeader
@@ -23,8 +26,9 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
         <SettingsRow
           title="Exec data"
           description="Conversation output and recovery data stored privately on this device."
-          control={<><SettingsStatus label={state.storageBytes === null ? 'Calculating' : formatStorageBytes(state.storageBytes)} tone="neutral" /><SettingsButton label="Reclaim" busy={state.reclaiming} busyLabel="Reclaiming" onClick={() => void state.reclaim()} /></>}
+          control={<><SettingsStatus label={state.storageBytes === null ? 'Calculating' : formatStorageBytes(state.storageBytes)} tone="neutral" /><SettingsButton label="Reclaim" busy={state.reclaiming} busyLabel="Reclaiming" onClick={() => setConfirmReclaim(true)} /></>}
         />
+        <AutomaticBackupsRow />
       </SettingsGroup>
       <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
         <SettingsRow title="New Projects start local only" description="When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec. Existing conversations stay local." />
@@ -45,6 +49,17 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
           );
         })}
       </SettingsGroup>
+      <AlertDialog
+        isOpen={confirmReclaim}
+        onOpenChange={setConfirmReclaim}
+        title="Remove older backups?"
+        description="This removes old automatic backups from this device. Exec keeps your current backup if you have one."
+        actionLabel="Remove older backups"
+        cancelLabel="Cancel"
+        actionVariant="destructive"
+        onAction={() => { setConfirmReclaim(false); void state.reclaim(); }}
+        width={460}
+      />
       <AlertDialog
         isOpen={state.pending !== null}
         onOpenChange={(open) => { if (!open && !state.saving) state.setPending(null); }}

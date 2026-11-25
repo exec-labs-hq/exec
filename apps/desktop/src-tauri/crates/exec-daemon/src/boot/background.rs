@@ -41,6 +41,7 @@ pub(super) fn start_background_loops(
         services.store.clone(),
         services.private_roots.backups.clone(),
         services.harness.clone(),
+        services.backup_settings.subscribe(),
     ));
     runtime.spawn(exec_domain::store::lifecycle::run_retention(
         services.store.clone(),

@@ -26,3 +26,16 @@ export const getStorageUsage = (): Promise<StorageUsage> =>
 
 export const reclaimStorage = (): Promise<StorageUsage> =>
   isBrowserPreview ? Promise.resolve({ totalBytes: 0 }) : invokeFinite('storage_reclaim');
+
+let previewAutomaticBackups = false;
+
+export const getAutomaticBackups = (): Promise<boolean> =>
+  isBrowserPreview ? Promise.resolve(previewAutomaticBackups) : invokeFinite('storage_backup_enabled');
+
+export const setAutomaticBackups = (enabled: boolean): Promise<boolean> => {
+  if (isBrowserPreview) {
+    previewAutomaticBackups = enabled;
+    return Promise.resolve(enabled);
+  }
+  return invokeFinite('storage_set_backup_enabled', { enabled });
+};

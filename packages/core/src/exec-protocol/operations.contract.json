@@ -2103,7 +2103,19 @@
       "area": "repository_operations"
     },
     {
+      "name": "storage_backup_enabled",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
       "name": "storage_reclaim",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_set_backup_enabled",
       "scope": "core",
       "lane": "unary",
       "area": "storage"

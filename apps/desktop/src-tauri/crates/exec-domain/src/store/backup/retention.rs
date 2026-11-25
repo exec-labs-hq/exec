@@ -1,46 +1,56 @@
-use std::collections::HashSet;
+use std::fs;
 use std::path::Path;
 
-use chrono::{Datelike, NaiveDateTime};
+use chrono::NaiveDateTime;
 
-pub const DAILY_BACKUP_RETENTION: usize = 7;
-pub const WEEKLY_BACKUP_RETENTION: usize = 4;
+use super::snapshot::sync_backup_directory;
 
-/// Keep the seven newest daily backups plus one older backup from each of the
-/// four newest ISO weeks. Unrecognized files are never deleted.
+/// Explicit reclaim removes the retired dated snapshot format. The rolling
+/// checkpoint, migration safety copies, and other files are outside its scope.
 pub fn retire_stale_backups(root: &Path) -> Result<(), String> {
-    let entries = match std::fs::read_dir(root) {
+    match fs::symlink_metadata(root) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Err("backup location is not a directory".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    }
+    let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.to_string()),
     };
-    let mut backups = entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            let stem = path.file_stem()?.to_str()?;
-            let timestamp = stem.strip_prefix("exec-")?;
-            let parsed = NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%d-%H%M%S").ok()?;
-            (path.extension().is_some_and(|extension| extension == "db")).then_some((parsed, path))
-        })
-        .collect::<Vec<_>>();
-    backups.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-
-    let mut keep = HashSet::new();
-    for (_, path) in backups.iter().take(DAILY_BACKUP_RETENTION) {
-        keep.insert(path.clone());
-    }
-    let mut weeks = HashSet::new();
-    for (timestamp, path) in backups.iter().skip(DAILY_BACKUP_RETENTION) {
-        let week = (timestamp.iso_week().year(), timestamp.iso_week().week());
-        if weeks.len() < WEEKLY_BACKUP_RETENTION && weeks.insert(week) {
-            keep.insert(path.clone());
+    let mut removed = false;
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if !is_dated_snapshot(&path) {
+            continue;
+        }
+        match entry.file_type() {
+            Ok(kind) if kind.is_file() => {}
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+        match fs::remove_file(path) {
+            Ok(()) => removed = true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
         }
     }
-    for (_, path) in backups {
-        if !keep.contains(&path) {
-            std::fs::remove_file(path).map_err(|error| error.to_string())?;
-        }
+    if removed {
+        sync_backup_directory(root).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+fn is_dated_snapshot(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("exec-")?.strip_suffix(".db"))
+        .is_some_and(|timestamp| {
+            const FORMAT: &str = "%Y-%m-%d-%H%M%S";
+            NaiveDateTime::parse_from_str(timestamp, FORMAT)
+                .is_ok_and(|parsed| parsed.format(FORMAT).to_string() == timestamp)
+        })
 }

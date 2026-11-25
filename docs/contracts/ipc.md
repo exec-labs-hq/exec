@@ -25,6 +25,20 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 The project sidebar's local Git and hosted pull request commands follow the
 [source control contract](source-control.md).
 
+### Local backups
+
+Settings > Privacy & Data reads the device's opt-in with
+`storage_backup_enabled` and changes it with `storage_set_backup_enabled {enabled}`.
+Both return a boolean. The native daemon owns the preference, which defaults
+to `false`, persists independently of database restore, and takes effect without
+an app restart. Turning backups off pauses automatic creation and leaves the
+current `exec-current.db` in place.
+`storage_reclaim` deletes only the retired, dated automatic backup files after
+confirmation in Settings. It preserves the current backup and migration safety
+copies. A removal failure returns `storage_reclaim_failed`. After removal it
+returns the updated storage measurement, or `storage_unavailable` if that
+measurement fails.
+
 ### Spoken replies
 
 With spoken replies on, `voice:transcript` carries `delegationId` for a request the person made by voice.

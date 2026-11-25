@@ -8,7 +8,8 @@ set -m # every gate gets its own process group so cleanup can reap the whole tre
 # cleaned up on exit (success, failure, Ctrl-C, SIGTERM): no stray processes,
 # no temp files, no stale lock.
 #
-# Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs]
+# Usage: agent-verify [--only g1,g2] [--skip g1,g2] [--with-build] [--keep-logs] [--keep-rust-cache]
+#        agent-verify [--keep-logs] [--keep-rust-cache] --cargo test|check|clippy [cargo args...]
 #   --with-build also runs the single isolated fresh-package producer: package-smoke
 # Env:   AGENT_VERIFY_TIMEOUT=1800 (seconds per run), AGENT_VERIFY_NICE=10 (CPU niceness),
 #        AGENT_VERIFY_HEAVY=<slots> (concurrent heavy gates; default max(2, cores/4))
@@ -22,7 +23,7 @@ export LIBRARY_PATH="/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/da
 TIMEOUT="${AGENT_VERIFY_TIMEOUT:-1800}"
 TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 LOCK_DIR="$TMP_BASE/exec-agent-verify.lock"
-ONLY=""; SKIP=""; KEEP_LOGS=0; WITH_BUILD=0
+ONLY=""; SKIP=""; KEEP_LOGS=0; WITH_BUILD=0; KEEP_RUST_CACHE=0; SCRATCH_CARGO=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,88 +31,38 @@ while [ $# -gt 0 ]; do
     --skip) SKIP=",$2,"; shift 2 ;;
     --with-build) WITH_BUILD=1; shift ;;
     --keep-logs) KEEP_LOGS=1; shift ;;
+    --keep-rust-cache) KEEP_RUST_CACHE=1; shift ;;
+    --cargo)
+      shift
+      case "${1:-}" in
+        test|check|clippy) ;;
+        *) echo '--cargo expects test, check, or clippy' >&2; exit 2 ;;
+      esac
+      if [ -n "$ONLY$SKIP" ] || [ "$WITH_BUILD" = 1 ]; then
+        echo '--cargo runs one direct check and cannot be combined with gate selection' >&2; exit 2
+      fi
+      if [ "$KEEP_RUST_CACHE" = 0 ]; then
+        for arg in "$@"; do
+          case "$arg" in
+            --) break ;;
+            --target-dir|--target-dir=*|--config|--config=*)
+              echo 'Use --keep-rust-cache before --cargo to configure the Cargo target' >&2; exit 2 ;;
+          esac
+        done
+      fi
+      ONLY=",scratch-cargo,"; SCRATCH_CARGO=("$@"); break ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
 
-# Reap log dirs of runs that were hard-killed (kill -9 cannot be trapped): owner pid is dead.
-for d in "$TMP_BASE"/agent-verify.*; do
-  [ -d "$d" ] && [ -O "$d" ] || continue
-  owner="$(cat "$d/pid" 2>/dev/null || true)"
-  if [ -n "$owner" ]; then
-    kill -0 "$owner" 2>/dev/null || rm -rf "$d"                                   # owner is dead
-  elif [ -n "$(find "$d" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then rm -rf "$d"; fi # no pid file, old
-done
+# shellcheck source=scripts/agents/verify-processes.sh
+source "$ROOT_DIR/scripts/agents/verify-processes.sh"
 
-LOG_DIR="$(mktemp -d "$TMP_BASE/agent-verify.XXXXXX")"
-echo "$$" >"$LOG_DIR/pid"
-GATES=(); PIDS=(); HAVE_LOCK=0
+LOG_DIR="$(mktemp -d "$TMP_BASE/agent-verify.XXXXXX")" || exit 2
+record_process "$$" >"$LOG_DIR/pid" || exit 2
+GATES=(); PIDS=(); GATE_STARTS=(); HAVE_LOCK=0
 
-pgroup_alive() { kill -0 -- "-$1" 2>/dev/null; }
-
-# Every pid below the given roots, including children that started their own process
-# group (tests do this on purpose) or were orphaned to pid 1 when a parent died.
-descendants() {
-  ps -axo pid=,ppid= | awk -v roots="$*" '
-    BEGIN { n = split(roots, r, " "); for (i = 1; i <= n; i++) want[r[i]] = 1 }
-    { pid[NR] = $1; par[NR] = $2 }
-    END {
-      do { changed = 0
-        for (i = 1; i <= NR; i++) if ((par[i] in want) && !(pid[i] in want)) { want[pid[i]] = 1; out[pid[i]] = 1; changed = 1 }
-      } while (changed)
-      for (k in out) print k
-    }'
-}
-
-# Stop gates (given by their pgid) and everything under them: tree snapshot, TERM,
-# bounded grace, snapshot again, KILL, bounded wait until they are really gone.
-terminate_gates() {
-  local pgs=("$@") victims pid pg i alive
-  [ "${#pgs[@]}" -gt 0 ] || return 0
-  victims="$(descendants "${pgs[@]}") ${pgs[*]}"
-  for pg in "${pgs[@]}"; do kill -TERM -- "-$pg" 2>/dev/null; done
-  for pid in $victims; do kill -TERM "$pid" 2>/dev/null; done
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    alive=0
-    for pid in $victims; do kill -0 "$pid" 2>/dev/null && alive=1; done
-    for pg in "${pgs[@]}"; do pgroup_alive "$pg" && alive=1; done
-    [ "$alive" = 0 ] && return 0; sleep 0.5
-  done
-  victims="$victims $(descendants $victims)"
-  for pg in "${pgs[@]}"; do kill -KILL -- "-$pg" 2>/dev/null; done
-  for pid in $victims; do kill -KILL "$pid" 2>/dev/null; done
-  for i in 1 2 3 4 5 6 7 8 9 10; do
-    alive=0
-    for pid in $victims; do kill -0 "$pid" 2>/dev/null && alive=1; done
-    [ "$alive" = 0 ] && return 0; sleep 0.2
-  done
-}
-
-cleanup() {
-  trap - EXIT INT TERM HUP PIPE
-  { terminate_gates "${PIDS[@]:-}"; wait; } 2>/dev/null
-  if [ "$HAVE_LOCK" = 1 ] && [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK_DIR"; fi
-  case "$LOG_DIR" in
-    */agent-verify.*) if [ "$KEEP_LOGS" = 1 ]; then echo "logs kept: $LOG_DIR"; else rm -rf "$LOG_DIR"; fi ;;
-  esac
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM HUP
-trap 'exit 141' PIPE # `agent-verify | head` must still clean up
-
-# Machine-wide lock: two agents stampeding 11 gates each would choke the host.
-acquire_lock() {
-  local waited=0 owner
-  until mkdir "$LOCK_DIR" 2>/dev/null; do
-    owner="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$LOCK_DIR"; continue; fi
-    [ "$waited" = 0 ] && echo "agent-verify: another run (pid ${owner:-?}) is active, waiting..."
-    if [ "$waited" -ge "$TIMEOUT" ]; then echo "agent-verify: lock wait exceeded ${TIMEOUT}s, aborting" >&2; exit 3; fi
-    sleep 2; waited=$((waited + 2))
-  done
-  echo "$$" >"$LOCK_DIR/pid"; HAVE_LOCK=1
-}
+install_cleanup_traps
 
 selected() {
   local name="$1"
@@ -120,19 +71,40 @@ selected() {
 }
 
 gate() {
-  local name="$1"; shift
+  local name="$1" pid started; shift
   selected "$name" || return
   GATES+=("$name")
   (
     set +m # no nested process groups: every command in a gate stays in the gate's group
+    # Publish the group before it can write into the run's disposable cache.
+    while [ ! -f "$LOG_DIR/gate.$name.pid" ]; do
+      kill -0 "$$" 2>/dev/null || exit 1
+      sleep 0.05
+    done
     start=$(date +%s)
     if "$@" >"$LOG_DIR/$name.log" 2>&1; then rc=0; else rc=1; fi
     echo "$rc $(( $(date +%s) - start ))" >"$LOG_DIR/$name.rc.tmp" && mv "$LOG_DIR/$name.rc.tmp" "$LOG_DIR/$name.rc"
   ) &
-  PIDS+=("$!")
+  pid="$!"; PIDS+=("$pid")
+  started="$(process_started_at "$pid")" || started=""
+  GATE_STARTS+=("$started")
+  if ! (printf '%s %s\n' "$pid" "$started" >"$LOG_DIR/gate.$name.pid.tmp" && mv "$LOG_DIR/gate.$name.pid.tmp" "$LOG_DIR/gate.$name.pid"); then
+    echo "agent-verify: could not record process ownership for $name" >&2; exit 2
+  fi
 }
 
 in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
+
+isolated_cargo() {
+  local workspace="$1"; shift
+  if [ "$KEEP_RUST_CACHE" = 1 ]; then "$@"; return; fi
+  # Share builds within each workspace without making short engine checks wait for Tauri.
+  local target="$LOG_DIR/cargo-target/$workspace"
+  CARGO_TARGET_DIR="$target" CARGO_BUILD_TARGET_DIR="$target" CARGO_BUILD_BUILD_DIR="$target" \
+    EXEC_SIDECAR_CARGO_TARGET_DIR="$target" \
+    EXEC_ENGINE_CARGO_TARGET_DIR="$LOG_DIR/cargo-target/engine" \
+    CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 "$@"
+}
 
 # Tests and lints compile `app-native`, whose Tauri build script insists that every bundled
 # sidecar and resource exists. Packaging is not under test here (Cargo builds the binaries the
@@ -140,7 +112,7 @@ in_dir() { local dir="$1"; shift; ( cd "$dir" && eval "$@" ); }
 # Every Rust gate that builds `app-native` must use it: the variable is a build-script input, so
 # mixing configurations in one target directory would rebuild the crate on every switch.
 without_packaging_inputs() {
-  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}' "$@"
+  TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null}}}' isolated_cargo desktop "$@"
 }
 
 # CPU budget. Gates that compile or run large suites would otherwise all start at once and
@@ -165,6 +137,11 @@ heavy() {
 }
 
 acquire_lock
+reap_stale_logs
+
+if [ "$ONLY" = ',scratch-cargo,' ]; then
+  gate scratch-cargo without_packaging_inputs cargo "${SCRATCH_CARGO[@]}"
+fi
 
 # Native readiness has the same four-second budget as the app. Compilation and
 # asset staging are prerequisites, never work performed by the spawned runtime.
@@ -185,20 +162,21 @@ gate tauri-fmt          in_dir apps/desktop/src-tauri 'cargo fmt --all --check'
 gate tauri-test         heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo test --workspace --locked --features exec-daemon/remote-test-harness'
 gate tauri-clippy       heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all'
 gate engine-fmt         in_dir packages/engine 'cargo fmt --all --check'
-gate engine-test        heavy in_dir packages/engine 'cargo test --workspace --locked'
-gate engine-clippy      heavy in_dir packages/engine 'cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all'
-gate voice-integration  heavy npm --prefix packages/core run test:voice-integration
+gate engine-test        heavy isolated_cargo engine in_dir packages/engine 'cargo test --workspace --locked'
+gate engine-clippy      heavy isolated_cargo engine in_dir packages/engine 'cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all'
+gate voice-integration  heavy isolated_cargo engine npm --prefix packages/core run test:voice-integration
 gate voice-recording    heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo test --locked -p app-native --bin app-native voice_input::call_record'
 gate voice-tools        node --test scripts/qa/voice-physical.test.mjs
 gate line-budget        node scripts/agents/check-line-counts.mjs
-gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/hooks/checks.test.mjs
+gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/agents/verify-processes.test.mjs scripts/hooks/checks.test.mjs
 gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/voice-integration-ci.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/agents/ci-rust-setup.test.mjs scripts/ci/prepare-rust-cache.test.mjs scripts/ci/with-test-postgres.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate mcp-python         env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/mcp -p test_external_client.py
 gate wake-model-test    in_dir packages/engine/wake-up-model 'PY="./.venv/bin/python"; [ -x "$PY" ] || PY="python3"; PYTHONDONTWRITEBYTECODE=1 "$PY" -m unittest discover -s . -p "test_*.py"'
 gate agent-context      node scripts/agents/validate-agent-context.mjs
 gate diff-check         git diff --check
-gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs
+gate dev-tools          node --test scripts/dev/dev-stack.test.mjs scripts/dev/dev-stop.test.mjs scripts/dev/stop-dev-supervisors.test.mjs
+gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs scripts/qa/qa-build.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
 gate runtime-staging    node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
@@ -221,15 +199,19 @@ if [ "$WITH_BUILD" = 1 ] || [[ "$ONLY" == *",package-smoke,"* ]]; then
   gate package-smoke    heavy node scripts/ci/verify-fresh-package.mjs --work-dir "$LOG_DIR/package-smoke" --manifest-out "$LOG_DIR/package-smoke.manifest.json"
 fi
 if [[ "$ONLY" == *",native-inputs,"* ]]; then
-  gate native-inputs    node scripts/build/build-execd-sidecars.mjs --host --output-dir "$LOG_DIR/native-inputs"
+  EXEC_ISOLATED_QA=0 gate native-inputs isolated_cargo desktop node scripts/build/build-execd-sidecars.mjs --host --output-dir "$LOG_DIR/native-inputs"
 fi
 if [[ "$ONLY" == *",desktop-build,"* ]]; then
   gate desktop-build    in_dir apps/desktop 'npx vite build --outDir "$LOG_DIR/desktop-dist" --emptyOutDir'
 fi
 
 # Wait with a deadline. A hung gate is killed and reported, never left running.
-start_all=$(date +%s); reported=" "
+start_all=$(date +%s); reported=" "; timed_out=0
 while :; do
+  if [ ! -d "$LOG_DIR" ]; then
+    echo "agent-verify: verification directory disappeared: $LOG_DIR" >&2
+    exit 2
+  fi
   pending=0
   for i in "${!GATES[@]}"; do
     n="${GATES[$i]}"
@@ -245,11 +227,15 @@ while :; do
   done
   [ "$pending" = 0 ] && break
   if [ $(( $(date +%s) - start_all )) -ge "$TIMEOUT" ]; then
+    timed_out=1
     for i in "${!GATES[@]}"; do
       n="${GATES[$i]}"
       if [ ! -e "$LOG_DIR/$n.rc" ]; then
-        { terminate_gates "${PIDS[$i]}"; wait "${PIDS[$i]}"; } 2>/dev/null; echo "1 $TIMEOUT" >"$LOG_DIR/$n.rc"
-        echo "TIMEOUT: gate '$n' exceeded ${TIMEOUT}s and was killed" >>"$LOG_DIR/$n.log"
+        if same_process "${PIDS[$i]}" "${GATE_STARTS[$i]}"; then
+          terminate_gates "${PIDS[$i]}" 2>/dev/null
+        fi
+        echo "1 $TIMEOUT" >"$LOG_DIR/$n.rc"
+        echo "TIMEOUT: gate '$n' exceeded ${TIMEOUT}s" >>"$LOG_DIR/$n.log"
         printf '  [FAIL] %-20s %4ss (timeout)\n' "$n" "$TIMEOUT"
       fi
     done
@@ -257,7 +243,7 @@ while :; do
   fi
   sleep 1
 done
-wait 2>/dev/null
+[ "$timed_out" = 1 ] || wait 2>/dev/null
 
 FAILED=0
 for n in "${GATES[@]}"; do

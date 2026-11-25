@@ -82,6 +82,16 @@ make stop             # Stop local Exec development and API containers
 the API and the desktop as detached process groups. The desktop (`app-native`)
 spawns the engine (`execd`) as its child.
 
+The desktop and audio engine use one workspace-owned build under
+`.exec/dev-build`. Cargo rebuilds changed dependencies in place. The launcher
+replaces the generated targets under a workspace lock when the Rust toolchain
+or configuration changes, or when an idle build has grown beyond 16 GiB.
+`make clean` clears that build and regular generated output. It acquires the
+development and isolated QA leases before touching shared staging paths.
+`CLEAN_ON_EXIT=1 make dev` clears the managed Cargo output after shutdown.
+Explicit Cargo target environment variables use the caller's paths and skip
+managed cleanup.
+
 Two guarantees keep the dev environment stable, and both must be preserved:
 
 1. The engine never outlives its owner. `app-native` spawns `execd` with

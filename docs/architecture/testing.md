@@ -31,9 +31,9 @@ Server-side branch protection rules live in `.github/rulesets/protected-branches
 Run every gate below through `bash scripts/agents/agent-verify` (parallel, mandatory; see `.agents/skills/fast-test-case-verify/SKILL.md`). Do not hand-run them in sequence.
 
 The runner defines the current set of default gates, including `mcp-python` for
-the bounded external MCP qualification client. `--with-build` adds packaging gates:
-`native-inputs` (builds and stages the host-architecture release sidecars through the
-existing sidecar builder) and `desktop-build` (the renderer bundle).
+the bounded external MCP qualification client. `--with-build` adds `package-smoke`,
+which builds and checks an isolated desktop release. The `native-inputs` and
+`desktop-build` diagnostic gates are available individually via `--only`.
 Heavy gates (compiles and large suites) share a CPU budget of `max(2, cores / 4)` slots
 (`AGENT_VERIFY_HEAVY` overrides it) while light gates run immediately, so a full run never
 oversubscribes the machine or starves other applications, and timing-sensitive tests are not
@@ -43,6 +43,20 @@ sidecars: Cargo builds the binaries the tests run, so the runner drops the bundl
 sidecars and staged resources from the Tauri config for those gates only
 (`without_packaging_inputs`).
 All of them share that one configuration so they reuse a single build.
+Native verification gates, including `native-inputs`, use disposable desktop and
+engine Cargo targets per run.
+They disable incremental compilation and dev/test debug symbols and discard both targets
+when the run exits, including when `--keep-logs` is set. For repeated local builds,
+pass `--keep-rust-cache` to use the checkout's usual Cargo cache or an explicitly
+configured `CARGO_TARGET_DIR`. Release packaging and CI use their own targets.
+
+For a targeted Rust test in a temporary worktree, use the same disposable target
+through the single-command mode:
+
+```bash
+bash scripts/agents/agent-verify --cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked -p exec-domain test_name
+```
+
 Native Canvas readiness measures process startup against the same four-second budget
 as the app. Compilation and asset staging happen before that window: the runner prepares
 Studio once before native test gates, and CI prepares it before host tests. For a direct

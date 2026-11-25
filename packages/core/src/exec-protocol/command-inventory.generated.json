@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 424,
-  "core_command_count": 257,
+  "command_count": 426,
+  "core_command_count": 259,
   "shell_command_count": 167,
   "commands": [
     {
@@ -2105,7 +2105,19 @@
       "area": "repository_operations"
     },
     {
+      "name": "storage_backup_enabled",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
       "name": "storage_reclaim",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_set_backup_enabled",
       "scope": "core",
       "lane": "unary",
       "area": "storage"

@@ -49,6 +49,7 @@ test('direct development discovery requires this checkout for API and Vite liste
       if (args.includes('-iTCP:8080')) return { stdout: '101\n' };
       if (args.includes('-iTCP:5173')) return { stdout: '202\n303\n' };
       if (args.includes(app)) return { stdout: '404\n' };
+      if (args.includes('/tmp/exec/.exec/dev-build/desktop/debug/app-native')) return { stdout: '405\n' };
       if (args.includes('101')) return { stdout: 'p101\nfcwd\nn/tmp/exec/services/api\n' };
       if (args.includes('202')) return { stdout: 'p202\nfcwd\nn/tmp/another-checkout/apps/desktop\n' };
       if (args.includes('303')) return { stdout: 'p303\nfcwd\nn/tmp/exec/apps/desktop\n' };
@@ -57,7 +58,7 @@ test('direct development discovery requires this checkout for API and Vite liste
     readFileFn: async () => 'EXEC_API_PORT=8080\n',
   });
 
-  assert.deepEqual(pids, [101, 303, 404]);
+  assert.deepEqual(pids, [101, 303, 404, 405]);
 });
 
 test('supervisor discovery is scoped to the current checkout path', () => {
@@ -66,10 +67,12 @@ test('supervisor discovery is scoped to the current checkout path', () => {
 });
 
 test('engine discovery matches only this checkout build output and staged sidecars', async () => {
-  assert.equal(
-    daemonPattern('/tmp/exec [one]'),
-    '/tmp/exec \\[one\\]/apps/desktop/src-tauri/(target|binaries)/.*execd',
-  );
+  const pattern = new RegExp(daemonPattern('/tmp/exec [one]').replace('[[:space:]]', '\\s'));
+  assert.match('/tmp/exec [one]/apps/desktop/src-tauri/target/debug/execd serve', pattern);
+  assert.match('/tmp/exec [one]/.exec/dev-build/desktop/debug/execd serve', pattern);
+  assert.match('/tmp/exec [one]/apps/desktop/src-tauri/binaries/execd-aarch64-apple-darwin serve', pattern);
+  assert.doesNotMatch('/tmp/exec [one]/apps/desktop/src-tauri/target/qa/debug/execd serve', pattern);
+  assert.doesNotMatch('/tmp/exec [one]/apps/desktop/src-tauri/binaries/qa/execd-aarch64-apple-darwin serve', pattern);
   let invocation;
   const pids = await listDaemonPids('/tmp/exec', {
     execFileFn: async (...args) => {
@@ -77,10 +80,7 @@ test('engine discovery matches only this checkout build output and staged sideca
       return { stdout: '501\n502\n501\n' };
     },
   });
-  assert.deepEqual(invocation[1], [
-    '-f',
-    '/tmp/exec/apps/desktop/src-tauri/(target|binaries)/.*execd',
-  ]);
+  assert.deepEqual(invocation[1], ['-f', daemonPattern('/tmp/exec')]);
   assert.deepEqual(pids, [501, 502]);
 });
 

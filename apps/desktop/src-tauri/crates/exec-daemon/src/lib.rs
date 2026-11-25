@@ -8,6 +8,7 @@
 
 pub mod accounts;
 pub mod assets;
+mod backup_settings;
 pub mod boot;
 pub mod boot_status;
 pub mod capabilities;

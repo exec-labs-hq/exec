@@ -190,6 +190,12 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     lookbackDays: Number(args.lookback_days ?? usage.lookbackDays),
   }));
 
+  let automaticBackups = false;
+  host.registerHandler('storage_backup_enabled', async () => automaticBackups);
+  host.registerHandler('storage_set_backup_enabled', async (args) => {
+    automaticBackups = args.enabled === true;
+    return automaticBackups;
+  });
   host.registerHandler('storage_usage', async () => ({ totalBytes: workspace.storageBytes }));
   host.registerHandler('storage_reclaim', async () => {
     workspace.storageBytes = 12_000_000;

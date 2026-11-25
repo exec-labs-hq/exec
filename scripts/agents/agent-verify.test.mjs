@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const runner = readFileSync(new URL('./agent-verify', import.meta.url), 'utf8');
 function cargoGate(name, directory = 'apps/desktop/src-tauri') {
-  const command = runner.match(new RegExp(`^gate ${name}\\s+(?:heavy )?(?:without_packaging_inputs )?in_dir ${directory} '([^']+)'$`, 'mu'))?.[1];
+  const command = runner.match(new RegExp(`^gate ${name}\\s+(?:heavy )?(?:(?:without_packaging_inputs|isolated_cargo engine) )?in_dir ${directory} '([^']+)'$`, 'mu'))?.[1];
   assert.ok(command, `${name} must have an inspectable Cargo gate`);
   return command;
 }
@@ -68,6 +68,7 @@ remote-test-harness = []
 
 function runGate(root, cargoCommand) {
   let result;
+  const target = join(root, 'target');
   // Run the real gate's discrete Cargo arguments without executing a shell.
   // The fixture has no lockfile to enforce, so --locked is the one flag it cannot honor.
   for (const part of cargoCommand.replace(' --locked', '').split(' && ')) {
@@ -78,7 +79,7 @@ function runGate(root, cargoCommand) {
       encoding: 'utf8',
       timeout: 30_000,
       maxBuffer: 1024 * 1024,
-      env: { ...process.env, CARGO_NET_OFFLINE: 'true', CARGO_TARGET_DIR: join(root, 'target') },
+      env: { ...process.env, CARGO_NET_OFFLINE: 'true', CARGO_TARGET_DIR: target, CARGO_BUILD_BUILD_DIR: target },
     });
     if (result.status !== 0) break;
   }
@@ -138,6 +139,7 @@ test('without_packaging_inputs drops sidecars and staged resources for its comma
     encoding: 'utf8', timeout: 10_000,
     env: { ...process.env, TAURI_CONFIG: undefined },
     input: `set -uo pipefail
+isolated_cargo() { shift; "$@"; }
 ${wrapper}
 without_packaging_inputs printenv TAURI_CONFIG
 printf '%s\\n' "\${TAURI_CONFIG:-unset}"
@@ -198,4 +200,100 @@ test('native verification prepares runtime inputs once before scheduling test ga
   assert.ok(prepare > runner.indexOf('\nacquire_lock\n'), 'preparation must share the machine-wide lock');
   assert.ok(prepare < runner.indexOf('gate tauri-test'), 'native tests only start after preparation');
   assert.match(runner, /if selected tauri-test \|\| selected reliability-faults; then/u);
+});
+
+function runScratchCargo(root, { args = [], fail = false } = {}) {
+  const runBase = join(root, 'runs');
+  const existing = join(root, 'existing');
+  mkdirSync(runBase);
+  mkdirSync(existing);
+  writeFileSync(join(existing, 'marker'), 'existing cache');
+  writeFileSync(join(root, 'src/lib.rs'), `
+#[test]
+fn verify_scratch_target() {
+    for name in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_INCREMENTAL", "CARGO_PROFILE_TEST_DEBUG", "EXEC_ENGINE_CARGO_TARGET_DIR"] {
+        println!("{name}={}", std::env::var(name).unwrap_or_default());
+    }
+    assert!(${!fail}, "fixture test failure");
+}
+`);
+  const result = spawnSync('bash', [
+    new URL('./agent-verify', import.meta.url).pathname, '--keep-logs', ...args,
+    '--cargo', 'test', '--manifest-path', join(root, 'Cargo.toml'), '--', '--nocapture',
+  ], {
+    encoding: 'utf8', timeout: 30_000,
+    env: {
+      ...process.env, TMPDIR: runBase, CARGO_NET_OFFLINE: 'true', CARGO_TARGET_DIR: existing,
+      CARGO_BUILD_BUILD_DIR: existing, CARGO_INCREMENTAL: '1', CARGO_PROFILE_TEST_DEBUG: '1',
+    },
+  });
+  assert.equal(readFileSync(join(existing, 'marker'), 'utf8'), 'existing cache');
+  assert.equal(result.status, fail ? 1 : 0, result.stdout + result.stderr);
+  const [logName, ...extra] = readdirSync(runBase).filter((name) => name.startsWith('agent-verify.'));
+  assert.match(logName, /^agent-verify\./u);
+  assert.deepEqual(extra, []);
+  assert.equal(existsSync(join(runBase, 'exec-agent-verify.lock')), false);
+  const logs = join(runBase, logName);
+  return { logs, existing, output: readFileSync(join(logs, 'scratch-cargo.log'), 'utf8') };
+}
+
+test('targeted Cargo checks default to a compact disposable target even when retaining logs', () => {
+  for (const fail of [false, true]) {
+    const root = fixture('');
+    try {
+      const { logs, existing, output } = runScratchCargo(root, { fail });
+      const target = join(logs, 'cargo-target', 'desktop');
+      assert.ok(output.includes(`CARGO_TARGET_DIR=${target}\n`), output);
+      assert.ok(output.includes(`CARGO_BUILD_BUILD_DIR=${target}\n`), output);
+      assert.ok(output.includes(`EXEC_ENGINE_CARGO_TARGET_DIR=${join(logs, 'cargo-target', 'engine')}\n`), output);
+      assert.match(output, /^CARGO_INCREMENTAL=0$/mu);
+      assert.match(output, /^CARGO_PROFILE_TEST_DEBUG=0$/mu);
+      assert.equal(existsSync(join(logs, 'cargo-target')), false);
+      assert.deepEqual(readdirSync(existing), ['marker']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('--keep-rust-cache preserves explicitly configured build locations and profiles', () => {
+  const root = fixture('');
+  try {
+    const { existing, output } = runScratchCargo(root, { args: ['--keep-rust-cache'] });
+    assert.ok(output.includes(`CARGO_TARGET_DIR=${existing}\n`), output);
+    assert.match(output, /^CARGO_INCREMENTAL=1$/mu);
+    assert.match(output, /^CARGO_PROFILE_TEST_DEBUG=1$/mu);
+    assert.ok(existsSync(join(existing, 'debug')));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('native-inputs keeps both intermediate and staged artifacts within the run', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-verify-native-inputs-'));
+  try {
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'node'), [
+      '#!/bin/bash',
+      'printf "%s\\n" "$CARGO_TARGET_DIR" "$CARGO_BUILD_BUILD_DIR" "$EXEC_SIDECAR_CARGO_TARGET_DIR" "$4"',
+    ].join('\n'), { mode: 0o755 });
+    const result = spawnSync('bash', [
+      new URL('./agent-verify', import.meta.url).pathname, '--only', 'native-inputs', '--keep-logs',
+    ], {
+      encoding: 'utf8', timeout: 15_000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: root,
+        CARGO_TARGET_DIR: join(root, 'foreign'), CARGO_BUILD_BUILD_DIR: join(root, 'foreign-build'),
+        EXEC_SIDECAR_CARGO_TARGET_DIR: join(root, 'foreign-sidecars') },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const name = readdirSync(root).find((entry) => entry.startsWith('agent-verify.'));
+    assert.ok(name);
+    const logs = join(root, name);
+    const target = join(logs, 'cargo-target', 'desktop');
+    assert.deepEqual(readFileSync(join(logs, 'native-inputs.log'), 'utf8').trim().split('\n'),
+      [target, target, target, join(logs, 'native-inputs')]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

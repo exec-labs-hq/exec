@@ -161,12 +161,12 @@ mod tests {
         let _ = root.wait();
     }
 
-    /// Waits until the tree has `count` agent processes, so a slow `fork` is not mistaken for a miss.
+    /// Waits for the expected process state so a slow `fork` is not mistaken for a miss.
     #[cfg(unix)]
-    fn settle(root: u32, count: u32) -> ProcessResources {
+    fn settle(root: u32, matches: impl Fn(&ProcessResources) -> bool) -> ProcessResources {
         for _ in 0..50 {
             let usage = sample(root).expect("ps works");
-            if usage.process_count == count {
+            if matches(&usage) {
                 return usage;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -184,11 +184,17 @@ mod tests {
     fn a_real_process_appears_is_counted_and_drops_when_it_exits() {
         // The shell is the root and is not counted; the two `sleep`s it starts are the agents.
         let root = private_tree("sleep 30 & sleep 30 & wait");
-        assert_eq!(settle(root.id(), 2).process_count, 2);
+        assert_eq!(
+            settle(root.id(), |usage| usage.process_count == 2).process_count,
+            2
+        );
         let _ = std::process::Command::new("/usr/bin/pkill")
             .args(["-P", &root.id().to_string()])
             .status();
-        assert_eq!(settle(root.id(), 0).process_count, 0);
+        assert_eq!(
+            settle(root.id(), |usage| usage.process_count == 0).process_count,
+            0
+        );
         end_tree(root);
     }
 
@@ -197,7 +203,10 @@ mod tests {
     fn a_stand_in_harness_host_is_hidden_but_what_it_starts_is_counted() {
         // The inner shell's command line carries the host entry file; its `sleep` stands in for an agent CLI.
         let root = private_tree("sh -c 'sleep 30; true # harness-host/main' & wait");
-        let during = settle(root.id(), 1);
+        let during = settle(root.id(), |usage| {
+            usage.process_count == 1 && count_named(usage, "sleep") == 1
+        });
+        end_tree(root);
         assert_eq!(
             during.process_count, 1,
             "only the child is an agent process"
@@ -208,6 +217,5 @@ mod tests {
             "the host itself stays hidden"
         );
         assert_eq!(count_named(&during, "sleep"), 1);
-        end_tree(root);
     }
 }
