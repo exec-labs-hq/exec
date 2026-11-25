@@ -202,16 +202,34 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(settings.getByRole('region', { name: 'Workspace', exact: true }).getByText('Recovery Engineering', { exact: true })).toBeVisible();
   });
 
-  test('opts into automatic backups and confirms before removing older backups', async ({ page, tauriHost }) => {
+  test('opts into backups, saves the schedule, and confirms before removing older backups', async ({ page, tauriHost }) => {
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page, 'Privacy & Data');
     const backups = settings.getByRole('switch', { name: 'Automatic backups' });
+    const frequency = settings.getByRole('combobox', { name: 'Backup frequency' });
     await expect(backups).toBeVisible();
     await expect(backups).not.toBeChecked();
+    await expect(frequency).toBeHidden();
     await backups.focus();
     await backups.press('Space');
     await expect(backups).toBeChecked();
-    expect(tauriHost.getInvocations('storage_set_backup_enabled')[0]?.args).toEqual({ enabled: true });
+    await expect(frequency).toHaveValue('30');
+    await expect(frequency.getByRole('option')).toHaveCount(12);
+    await expect(frequency.getByRole('option', { name: 'Every 360 days' })).toBeAttached();
+    await frequency.selectOption('90');
+    await expect(frequency).toHaveValue('90');
+    await expect(backups).toBeEnabled();
+    await backups.press('Space');
+    await expect(frequency).toBeHidden();
+    await expect(backups).toBeEnabled();
+    await backups.press('Space');
+    await expect(frequency).toHaveValue('90');
+    expect(tauriHost.getInvocations('storage_set_backup_preferences').map(({ args }) => args)).toEqual([
+      { enabled: true }, { interval_days: 90 }, { enabled: false }, { enabled: true },
+    ]);
+    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await openRecoverySettings(page, 'Privacy & Data');
+    await expect(frequency).toHaveValue('90');
 
     const reclaim = settings.getByRole('button', { name: 'Reclaim', exact: true });
     const confirmation = page.getByRole('alertdialog', { name: 'Remove older backups?', exact: true });

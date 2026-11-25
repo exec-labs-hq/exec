@@ -2,6 +2,7 @@
 
 use exec_domain::reliability::ServiceError;
 use exec_domain::storage::StorageUsage;
+use exec_domain::store::backup::BackupInterval;
 use serde::Deserialize;
 
 use super::support::{decode, to_json, unsupported};
@@ -13,15 +14,16 @@ pub(super) fn supports(name: &str) -> bool {
         name,
         "storage_usage"
             | "storage_reclaim"
-            | "storage_backup_enabled"
-            | "storage_set_backup_enabled"
+            | "storage_backup_preferences"
+            | "storage_set_backup_preferences"
     )
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct BackupPreference {
-    enabled: bool,
+struct BackupPreferencesPatch {
+    enabled: Option<bool>,
+    interval_days: Option<BackupInterval>,
 }
 
 pub(super) fn dispatch(
@@ -31,12 +33,15 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
-        "storage_backup_enabled" => to_json(&services.backup_settings.enabled()),
-        "storage_set_backup_enabled" => {
-            let BackupPreference { enabled } = decode(payload)?;
-            services
+        "storage_backup_preferences" => to_json(&services.backup_settings.get()),
+        "storage_set_backup_preferences" => {
+            let BackupPreferencesPatch {
+                enabled,
+                interval_days,
+            } = decode(payload)?;
+            let preferences = services
                 .backup_settings
-                .set_enabled(enabled)
+                .update(enabled, interval_days)
                 .map_err(|error| {
                     eprintln!("[backup] could not save preference: {error}");
                     ServiceError::new(
@@ -45,7 +50,7 @@ pub(super) fn dispatch(
                         true,
                     )
                 })?;
-            to_json(&enabled)
+            to_json(&preferences)
         }
         "storage_usage" => usage(services).and_then(|usage| to_json(&usage)),
         "storage_reclaim" => {

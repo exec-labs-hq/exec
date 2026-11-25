@@ -2105,7 +2105,7 @@
       "area": "repository_operations"
     },
     {
-      "name": "storage_backup_enabled",
+      "name": "storage_backup_preferences",
       "scope": "core",
       "lane": "unary",
       "area": "storage"
@@ -2117,7 +2117,7 @@
       "area": "storage"
     },
     {
-      "name": "storage_set_backup_enabled",
+      "name": "storage_set_backup_preferences",
       "scope": "core",
       "lane": "unary",
       "area": "storage"

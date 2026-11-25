@@ -36,6 +36,7 @@ getrandom = "0.2"
 uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 libc = "0.2"
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
@@ -48,4 +49,3 @@ security-framework = "3"
 exec-mcp = { path = "../exec-mcp" }
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
 rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
-tempfile = "3"

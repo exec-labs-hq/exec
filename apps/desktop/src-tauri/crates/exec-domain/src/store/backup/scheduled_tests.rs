@@ -2,14 +2,14 @@ use std::fs;
 use std::path::Path;
 
 use super::retire_stale_backups;
-use super::scheduling::{create_scheduled_backup, run_scheduled_backup, BackupActivityProbe};
+use super::scheduling::create_scheduled_backup;
 use super::snapshot::StagedBackup;
 use super::validation::validate_backup;
 use crate::store::Store;
 
 const CURRENT: &str = "exec-current.db";
 
-fn user_count(path: &Path) -> i64 {
+pub(super) fn user_count(path: &Path) -> i64 {
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .unwrap()
         .query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
@@ -178,120 +178,4 @@ fn reclaim_removes_obsolete_backups_without_a_current_checkpoint() {
     retire_stale_backups(dir.path()).unwrap();
 
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-}
-
-struct Idle;
-
-impl BackupActivityProbe for Idle {
-    fn backup_is_safe(&self) -> bool {
-        true
-    }
-}
-
-#[test]
-fn disabling_during_snapshot_discards_the_candidate() {
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
-
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("backups");
-    let current = root.join(CURRENT);
-    let store = Arc::new(Store::open_in_memory().unwrap());
-    create_scheduled_backup(&store, &root).unwrap();
-    make_due(&current);
-    store.upsert_user(&crate::store::tests::user()).unwrap();
-    let writer = store.lock_connection().unwrap();
-    let (preference, enabled) = tokio::sync::watch::channel(true);
-    let staged = root.join(".exec-current-staging");
-    let worker_store = store.clone();
-    let worker_root = root.clone();
-    let worker = std::thread::spawn(move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap()
-            .block_on(run_scheduled_backup(
-                worker_store,
-                worker_root,
-                Arc::new(Idle),
-                enabled,
-            ));
-    });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !staged.exists() {
-        assert!(Instant::now() < deadline, "snapshot did not reach staging");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-
-    preference.send(false).unwrap();
-    drop(preference);
-    drop(writer);
-    worker.join().unwrap();
-
-    assert!(!staged.exists());
-    validate_backup(&current).unwrap();
-    assert_eq!(user_count(&current), 0);
-}
-
-#[tokio::test]
-async fn scheduler_waits_for_opt_in_and_stops_when_preference_owner_exits() {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("backups");
-    let store = Arc::new(Store::open(&dir.path().join("live.sqlite3")).unwrap());
-    let (preference, enabled) = tokio::sync::watch::channel(false);
-    let worker = tokio::spawn(run_scheduled_backup(
-        store,
-        root.clone(),
-        Arc::new(Idle),
-        enabled,
-    ));
-    tokio::task::yield_now().await;
-    assert!(!root.exists());
-
-    preference.send(true).unwrap();
-    let current = root.join(CURRENT);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !current.exists() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    validate_backup(&current).unwrap();
-    drop(preference);
-    tokio::time::timeout(Duration::from_secs(5), worker)
-        .await
-        .unwrap()
-        .unwrap();
-}
-
-#[tokio::test]
-async fn disabled_scheduler_discards_only_its_interrupted_candidate() {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("backups");
-    let stale_staging = root.join(".exec-current-staging");
-    fs::create_dir_all(&stale_staging).unwrap();
-    fs::write(stale_staging.join("checkpoint.db"), b"interrupted").unwrap();
-    let export = root.join("user-export.db");
-    fs::write(&export, b"preserve").unwrap();
-    let store = Arc::new(Store::open(&dir.path().join("live.sqlite3")).unwrap());
-    let (preference, enabled) = tokio::sync::watch::channel(false);
-    drop(preference);
-
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        run_scheduled_backup(store, root.clone(), Arc::new(Idle), enabled),
-    )
-    .await
-    .unwrap();
-
-    assert!(!stale_staging.exists());
-    assert!(!root.join(CURRENT).exists());
-    assert_eq!(fs::read(export).unwrap(), b"preserve");
 }

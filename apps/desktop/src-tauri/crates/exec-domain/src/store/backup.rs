@@ -16,6 +16,7 @@
 
 mod clone;
 mod pre_v39;
+mod preferences;
 mod recovery;
 mod retention;
 mod scheduling;
@@ -24,6 +25,7 @@ mod store_copy;
 mod validation;
 
 pub use pre_v39::create_pre_v39_backup;
+pub use preferences::{BackupInterval, BackupPreferences};
 pub use retention::retire_stale_backups;
 pub use scheduling::{run_scheduled_backup, BackupActivityProbe};
 
