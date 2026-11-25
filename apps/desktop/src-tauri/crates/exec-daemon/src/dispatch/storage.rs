@@ -8,6 +8,7 @@ use serde::Deserialize;
 use super::support::{decode, to_json, unsupported};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
+use crate::worktree_cleanup::CleanupDays;
 
 pub(super) fn supports(name: &str) -> bool {
     matches!(
@@ -16,6 +17,8 @@ pub(super) fn supports(name: &str) -> bool {
             | "storage_reclaim"
             | "storage_backup_preferences"
             | "storage_set_backup_preferences"
+            | "storage_worktree_cleanup"
+            | "storage_set_worktree_cleanup"
     )
 }
 
@@ -26,13 +29,26 @@ struct BackupPreferencesPatch {
     interval_days: Option<BackupInterval>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct WorktreeCleanupUpdate {
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    days: Option<CleanupDays>,
+}
+
 pub(super) fn dispatch(
     services: &Services,
-    _context: &RequestContext,
+    context: &RequestContext,
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    let user = &context.principal.user_id;
     match name {
+        "storage_worktree_cleanup" => to_json(&services.worktree_cleanup.get(user)?),
+        "storage_set_worktree_cleanup" => {
+            let WorktreeCleanupUpdate { days } = decode(payload)?;
+            to_json(&services.worktree_cleanup.set(user, days)?)
+        }
         "storage_backup_preferences" => to_json(&services.backup_settings.get()),
         "storage_set_backup_preferences" => {
             let BackupPreferencesPatch {

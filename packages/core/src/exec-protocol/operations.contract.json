@@ -2121,7 +2121,19 @@
       "area": "storage"
     },
     {
+      "name": "storage_set_worktree_cleanup",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
       "name": "storage_usage",
+      "scope": "core",
+      "lane": "unary",
+      "area": "storage"
+    },
+    {
+      "name": "storage_worktree_cleanup",
       "scope": "core",
       "lane": "unary",
       "area": "storage"

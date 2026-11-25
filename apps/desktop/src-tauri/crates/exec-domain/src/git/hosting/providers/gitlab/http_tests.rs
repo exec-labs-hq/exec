@@ -35,6 +35,8 @@ async fn creation_uses_real_http_with_a_published_sha_and_project_scoped_payload
                     Err(error) => panic!("fixture HTTP request: {error}"),
                 }
             };
+            // macOS inherits the listener's nonblocking mode on accept.
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();

@@ -232,7 +232,6 @@ fn boot_configured(
         swarm.service.clone(),
     )
     .map_err(boxed)?;
-
     let services = Services {
         store: store.clone(),
         ptys,
@@ -253,6 +252,7 @@ fn boot_configured(
         mcp,
         memory,
         backup_settings: Arc::new(crate::backup_settings::BackupSettings::open(data_root)),
+        worktree_cleanup: crate::worktree_cleanup::WorktreeCleanup::new(data_root),
         private_roots: private.clone(),
         visible_roots: visible.clone(),
         home_root: home.clone(),

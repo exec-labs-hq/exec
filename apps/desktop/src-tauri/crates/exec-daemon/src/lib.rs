@@ -28,6 +28,7 @@ pub mod supervise;
 pub mod transport;
 pub mod wire;
 pub mod wire_sink;
+mod worktree_cleanup;
 
 #[cfg(test)]
 mod client_tests;

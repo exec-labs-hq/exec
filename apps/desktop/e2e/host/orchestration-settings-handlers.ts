@@ -200,6 +200,12 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     };
     return backupPreferences;
   });
+  let worktreeCleanupDays: number | null = null;
+  host.registerHandler('storage_worktree_cleanup', async () => worktreeCleanupDays);
+  host.registerHandler('storage_set_worktree_cleanup', async ({ days }) => {
+    if (days === null || days === 15 || days === 30 || days === 60 || days === 90) worktreeCleanupDays = days;
+    return worktreeCleanupDays;
+  });
   host.registerHandler('storage_usage', async () => ({ totalBytes: workspace.storageBytes }));
   host.registerHandler('storage_reclaim', async () => {
     workspace.storageBytes = 12_000_000;

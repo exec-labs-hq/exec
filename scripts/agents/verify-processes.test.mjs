@@ -34,16 +34,47 @@ test('a live gate keeps its target and machine lock after its supervisor exits',
     writeFileSync(join(lock, 'log-dir'), 'agent-verify.stale');
     assert.equal(acquire(root).status, 3);
     assert.ok(existsSync(join(stale, 'cargo-target')));
-    const staleOwner = `${gate.pid} Thu Jan  1 00:00:00 1970\n`;
-    writeFileSync(join(stale, 'pid'), staleOwner);
-    writeFileSync(join(stale, 'gate.tauri-test.pid'), staleOwner);
-    writeFileSync(join(lock, 'pid'), staleOwner);
+    const gateMarker = join(stale, 'gate.tauri-test.pid');
+    writeFileSync(gateMarker, `${gate.pid}\n`);
+    writeFileSync(`${gateMarker}.owner`, `${lockOwner} Thu Jan  1 00:00:00 1970\n`);
+    assert.equal(acquire(root).status, 3);
+    for (const marker of [join(stale, 'pid'), join(stale, 'gate.tauri-test.pid'), join(lock, 'pid')]) {
+      writeFileSync(marker, `${gate.pid}\n`);
+      writeFileSync(`${marker}.owner`, `${gate.pid} Thu Jan  1 00:00:00 1970\n`);
+    }
     const recovered = acquire(root);
     assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
     assert.equal(existsSync(stale), false);
     assert.doesNotThrow(() => process.kill(gate.pid, 0));
   } finally {
     gate.kill();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a legacy reaper recognizes live modern log and lock owners', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-verify-legacy-reader-'));
+  try {
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'node'), `#!/bin/bash
+set -eu
+for d in "$TMPDIR"/agent-verify.* "$TMPDIR/exec-agent-verify.lock"; do
+  owner="$(cat "$d/pid")"
+  kill -0 "$owner"
+  [[ "$owner" =~ ^[1-9][0-9]*$ ]]
+  read -r detailed_id _ <"$d/pid.owner"
+  [[ "$detailed_id" == "$owner" ]]
+done
+`, { mode: 0o755 });
+    const result = spawnSync('bash', [
+      new URL('./agent-verify', import.meta.url).pathname, '--only', 'native-inputs',
+    ], {
+      encoding: 'utf8', timeout: 30_000,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: root },
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

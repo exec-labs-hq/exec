@@ -5,6 +5,7 @@ mod archive_task_purge;
 mod connection;
 pub(super) mod errors;
 mod harnesses;
+mod inactive_worktrees;
 mod model_profiles;
 pub(super) mod open_error;
 mod realtime_usage;
@@ -27,6 +28,9 @@ pub(super) mod workspace_types;
 pub use repository_user_navigation::RepositoryUserNavigation;
 pub use repository_voice_agent::RepositoryVoiceAgent;
 pub use users::PublicUser;
+
+#[cfg(test)]
+mod inactive_worktrees_tests;
 
 #[cfg(test)]
 mod repository_user_navigation_tests;

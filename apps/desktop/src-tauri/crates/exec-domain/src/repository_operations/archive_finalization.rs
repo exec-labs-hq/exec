@@ -1,4 +1,8 @@
 use super::archive::{archive_commit, write_archive_receipt, ArchiveReceipt, ArchivedThreadResult};
+use super::inactive_worktree::{
+    cleanup_permitted, inactive_worktree_protected, VerifiedInactiveCheckout,
+};
+use super::inactive_worktree_git::clean_checkpoint_commit;
 use super::*;
 
 pub(super) struct ArchiveFinalization {
@@ -12,73 +16,14 @@ pub(super) struct ArchiveFinalization {
     pub(super) receipt_path: PathBuf,
     pub(super) operation_id: String,
     pub(super) cancellation: OperationCancellation,
+    pub(super) inactive: Option<VerifiedInactiveCheckout>,
 }
 
 pub(super) async fn finish(operation: ArchiveFinalization) {
-    match super::archive_recovery::finish_if_removed(&operation).await {
-        Ok(true) => {
-            finish_success(
-                operation.operations.as_ref(),
-                &operation.operation_id,
-                &ArchivedThreadResult {
-                    thread_id: operation.thread.id,
-                },
-                "Work tree archived. Any leftover files are kept until the archive is deleted.",
-            );
-            return;
-        }
-        Ok(false) => {}
-        Err(error) => {
-            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
-            let state = if error.code == "cancelled" {
-                OperationState::Cancelled
-            } else {
-                OperationState::Failed
-            };
-            finish_failure(
-                operation.operations.as_ref(),
-                &operation.operation_id,
-                state,
-                error,
-            );
-            return;
-        }
-    }
-    // Check the saved receipt first. A previously removed folder can still
-    // have a snapshot whose ref must remain tracked for permanent deletion.
-    match super::archive_missing::finish_if_missing(
-        operation.store.clone(),
-        operation.user_id.clone(),
-        operation.thread.clone(),
-        operation.cancellation.clone(),
-    )
-    .await
+    if operation.inactive.is_none()
+        && super::archive_recovery::settle_manual_retry(&operation).await
     {
-        Ok(true) => {
-            finish_success(
-                operation.operations.as_ref(),
-                &operation.operation_id,
-                &ArchivedThreadResult { thread_id: operation.thread.id },
-                "Work tree archived. Its folder was already missing; conversation history was kept.",
-            );
-            return;
-        }
-        Ok(false) => {}
-        Err(error) => {
-            restore_thread(&operation.store, &operation.user_id, &operation.thread.id).await;
-            let state = if error.code == "cancelled" {
-                OperationState::Cancelled
-            } else {
-                OperationState::Failed
-            };
-            finish_failure(
-                operation.operations.as_ref(),
-                &operation.operation_id,
-                state,
-                error,
-            );
-            return;
-        }
+        return;
     }
     let ArchiveFinalization {
         operations,
@@ -91,28 +36,33 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
         receipt_path,
         operation_id,
         cancellation,
+        inactive,
     } = operation;
     let repo = PathBuf::from(&repository.path);
     let worktree = PathBuf::from(&thread.worktree_path);
-    let commit = match archive_commit(
-        &operations,
-        &operation_id,
-        &worktree,
-        cancellation.clone(),
-        &thread.id,
-    )
-    .await
-    {
-        Ok(commit) => commit,
-        Err(failure) => {
-            restore_thread(&store, &user_id, &thread.id).await;
-            finish_failure(
-                operations.as_ref(),
-                &operation_id,
-                process_terminal(&failure),
-                *failure.error,
-            );
-            return;
+    let commit = if let Some(checkout) = &inactive {
+        checkout.commit.clone()
+    } else {
+        match archive_commit(
+            &operations,
+            &operation_id,
+            &worktree,
+            cancellation.clone(),
+            &thread.id,
+        )
+        .await
+        {
+            Ok(commit) => commit,
+            Err(failure) => {
+                restore_thread(&store, &user_id, &thread.id).await;
+                finish_failure(
+                    operations.as_ref(),
+                    &operation_id,
+                    process_terminal(&failure),
+                    *failure.error,
+                );
+                return;
+            }
         }
     };
     let update_ref = git_command(
@@ -183,24 +133,64 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
         );
         return;
     }
+    let mut remove_args: Vec<OsString> = vec!["worktree".into(), "remove".into()];
+    let removal_lease = if let Some(checkout) = inactive {
+        let unchanged = clean_checkpoint_commit(
+            &operations,
+            &operation_id,
+            &repository,
+            &thread,
+            &checkout.expected_path,
+            &cancellation,
+        )
+        .await
+        .is_ok_and(|head| head == commit);
+        let lease = if unchanged && cleanup_permitted(&checkout.permitted).await {
+            let removal_id = operation_id.clone();
+            tokio::task::spawn_blocking(move || (checkout.removal_lease)(removal_id))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        if lease.is_none() {
+            restore_thread(&store, &user_id, &thread.id).await;
+            finish_failure(
+                operations.as_ref(),
+                &operation_id,
+                OperationState::Cancelled,
+                inactive_worktree_protected(),
+            );
+            return;
+        }
+        lease
+    } else {
+        remove_args.push("--force".into());
+        None
+    };
+    remove_args.push(worktree.into_os_string());
     let remove = git_command(
         &operations,
         &operation_id,
         Some(&repo),
-        vec![
-            "worktree".into(),
-            "remove".into(),
-            "--force".into(),
-            worktree.as_os_str().to_owned(),
-        ],
+        remove_args,
         Some(cancellation.clone()),
-        policy::WORKTREE,
+        if removal_lease.is_some() {
+            policy::FINITE_GIT_MUTATION
+        } else {
+            policy::WORKTREE
+        },
         "archive_worktree",
         "Removing active workspace folder…",
     )
     .await;
     if let Err(failure) = remove {
-        restore_thread(&store, &user_id, &thread.id).await;
+        // Git can remove files or registration before reporting an error.
+        // An automatic attempt must keep its checkpoint for restart recovery.
+        if removal_lease.is_none() {
+            restore_thread(&store, &user_id, &thread.id).await;
+        }
         finish_failure(
             operations.as_ref(),
             &operation_id,
@@ -235,7 +225,7 @@ pub(super) async fn finish(operation: ArchiveFinalization) {
     );
 }
 
-async fn restore_thread(store: &Arc<Store>, user_id: &str, thread_id: &str) {
+pub(super) async fn restore_thread(store: &Arc<Store>, user_id: &str, thread_id: &str) {
     let store = store.clone();
     let user_id = user_id.to_string();
     let thread_id = thread_id.to_string();

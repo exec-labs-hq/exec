@@ -6,6 +6,7 @@ import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsRow, SettingsStatus } from '../primitives/public.js';
 import { formatStorageBytes, sharingDescription, sharingLabel } from '../model/privacy-data.js';
 import { AutomaticBackupsRow } from './AutomaticBackupsRow.js';
+import { WorktreeCleanupRow } from './WorktreeCleanupRow.js';
 import { usePrivacyDataSettings } from './usePrivacyDataSettings.js';
 
 /** Settings screen for local retention and explicit repository sharing choices. */
@@ -29,6 +30,7 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
           control={<><SettingsStatus label={state.storageBytes === null ? 'Calculating' : formatStorageBytes(state.storageBytes)} tone="neutral" /><SettingsButton label="Reclaim" busy={state.reclaiming} busyLabel="Reclaiming" onClick={() => setConfirmReclaim(true)} /></>}
         />
         <AutomaticBackupsRow />
+        <WorktreeCleanupRow />
       </SettingsGroup>
       <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
         <SettingsRow title="New Projects start local only" description="When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec. Existing conversations stay local." />

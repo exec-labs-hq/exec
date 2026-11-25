@@ -13,10 +13,18 @@ process_started_at() {
   LC_ALL=C TZ=UTC0 ps -p "$1" -o lstart= 2>/dev/null | awk '{$1 = $1; print}'
 }
 
-record_process() {
-  local started
-  started="$(process_started_at "$1")" || started=""
-  printf '%s %s\n' "$1" "$started"
+write_process_record() {
+  local path="$1" id="$2" started
+  if [ "$#" -ge 3 ]; then
+    started="$3"
+  else
+    started="$(process_started_at "$id")" || started=""
+  fi
+  # Older launchers pass the whole pid file to kill -0. Publish the
+  # detailed identity first, then the decimal-only legacy marker.
+  printf '%s %s\n' "$id" "$started" >"$path.owner" &&
+    printf '%s\n' "$id" >"$path.tmp" &&
+    mv "$path.tmp" "$path"
 }
 
 same_process() {
@@ -29,8 +37,16 @@ same_process() {
 
 read_process_record() {
   local path="$1" id_name="$2" start_name="$3" recorded_id recorded_start
+  local detail_id detail_start
   [ -f "$path" ] && read -r recorded_id recorded_start <"$path" &&
     [[ "$recorded_id" =~ ^[1-9][0-9]{0,8}$ ]] || return 1
+  # Inline identities from earlier versions still work. Treat a missing
+  # or mismatched sidecar as unknown identity, never proof of a dead owner.
+  if [[ -z "$recorded_start" && -f "$path.owner" ]] &&
+    read -r detail_id detail_start <"$path.owner" &&
+    [[ "$detail_id" == "$recorded_id" ]]; then
+    recorded_start="$detail_start"
+  fi
   printf -v "$id_name" '%s' "$recorded_id"
   printf -v "$start_name" '%s' "$recorded_start"
 }
@@ -156,7 +172,7 @@ acquire_lock() {
     if [ "$waited" -ge "$TIMEOUT" ]; then echo "agent-verify: lock wait exceeded ${TIMEOUT}s, aborting" >&2; exit 3; fi
     sleep 2; waited=$((waited + 2))
   done
-  record_process "$$" >"$LOCK_DIR/pid" || exit 2
+  write_process_record "$LOCK_DIR/pid" "$$" || exit 2
   HAVE_LOCK=1
   echo "${LOG_DIR##*/}" >"$LOCK_DIR/log-dir" || exit 2
 }

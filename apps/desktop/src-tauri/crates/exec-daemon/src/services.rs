@@ -60,6 +60,7 @@ pub struct Services {
     pub swarm: exec_domain::orchestration::service::OrchestrationService,
     pub memory: Arc<crate::memory::MemorySupervisor>,
     pub(crate) backup_settings: Arc<crate::backup_settings::BackupSettings>,
+    pub(crate) worktree_cleanup: Arc<crate::worktree_cleanup::WorktreeCleanup>,
     pub private_roots: PrivateRoots,
     pub visible_roots: VisibleRoots,
     /// The user's home root, used to scope openable configuration paths.

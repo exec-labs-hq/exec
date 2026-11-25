@@ -41,6 +41,18 @@ copies. A removal failure returns `storage_reclaim_failed`. After removal it
 returns the updated storage measurement, or `storage_unavailable` if that
 measurement fails.
 
+### Inactive worktree cleanup
+
+Settings reads `storage_worktree_cleanup` and saves `storage_set_worktree_cleanup {days}`.
+Both return `null` (off) or one of `15`, `30`, `60`, and `90`. The preference is
+private to the current account on the device and persists independently of a database
+restore. Cleanup only considers linked worktrees allocated by Exec. It waits for a
+quiet period after all clients and accepted requests disconnect, protects local files
+and active or ambiguous worktrees, and records an archive before Git removes a checkout.
+The existing Archive view restores saved worktrees. The packaged macOS daemon stays
+alive after Exec quits to run this maintenance. Development and isolated QA daemons
+stop with their parent app and cannot run maintenance after it exits.
+
 ### Spoken replies
 
 With spoken replies on, `voice:transcript` carries `delegationId` for a request the person made by voice.

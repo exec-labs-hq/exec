@@ -109,6 +109,11 @@ pub(super) fn start_background_loops(
             let _ = engine.tick(stop_services.now_ms());
         }
     })?;
+    let cleanup_services = services.clone();
+    let cleanup_runtime = runtime.handle().clone();
+    owner.workers.spawn("worktree-cleanup", move |stop| {
+        cleanup_runtime.block_on(crate::worktree_cleanup::run(cleanup_services, stop));
+    })?;
     drop(guard);
     Ok(())
 }

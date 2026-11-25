@@ -18,7 +18,7 @@ pub(super) fn validate_thread_worktree(
         .thread(user_id, thread_id)
         .map_err(|_| ServiceError::internal())?
         .ok_or_else(missing_thread)?;
-    if thread.kind != ThreadKind::Repository {
+    if thread.kind != ThreadKind::Repository || thread.state != "active" {
         return Err(missing_thread());
     }
     let roots = store

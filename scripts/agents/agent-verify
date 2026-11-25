@@ -59,7 +59,7 @@ done
 source "$ROOT_DIR/scripts/agents/verify-processes.sh"
 
 LOG_DIR="$(mktemp -d "$TMP_BASE/agent-verify.XXXXXX")" || exit 2
-record_process "$$" >"$LOG_DIR/pid" || exit 2
+write_process_record "$LOG_DIR/pid" "$$" || exit 2
 GATES=(); PIDS=(); GATE_STARTS=(); HAVE_LOCK=0
 
 install_cleanup_traps
@@ -88,7 +88,7 @@ gate() {
   pid="$!"; PIDS+=("$pid")
   started="$(process_started_at "$pid")" || started=""
   GATE_STARTS+=("$started")
-  if ! (printf '%s %s\n' "$pid" "$started" >"$LOG_DIR/gate.$name.pid.tmp" && mv "$LOG_DIR/gate.$name.pid.tmp" "$LOG_DIR/gate.$name.pid"); then
+  if ! write_process_record "$LOG_DIR/gate.$name.pid" "$pid" "$started"; then
     echo "agent-verify: could not record process ownership for $name" >&2; exit 2
   fi
 }
