@@ -14,8 +14,17 @@ pub(super) fn run() {
     let (run_sentinel, sentinel_context, fatal_recorder) = install_fatal_panic_hook();
     maybe_trigger_fatal_test();
     sentinel_context.publish("desktop.started");
-    if let Err(error) = qa::prepare_application() {
-        eprintln!("[qa] startup failed: {error}");
+    tracing::info!(
+        target: "app",
+        version = env!("CARGO_PKG_VERSION"),
+        channel = fatal_recorder.build_channel(),
+        commit = option_env!("EXEC_BUILD_COMMIT").unwrap_or("unknown"),
+        pid = std::process::id(),
+        "exec starting"
+    );
+    if qa::prepare_application().is_err() {
+        tracing::error!(target: "qa", "qa startup preparation failed");
+        exec_runtime_logging::shutdown();
         std::process::exit(1);
     }
     let sentinel_context_for_setup = sentinel_context.clone();
@@ -123,6 +132,8 @@ pub(super) fn run() {
                 } else {
                     run_sentinel.record_shutdown_timeout();
                 }
+                tracing::info!(target: "app", "exec stopped");
+                exec_runtime_logging::shutdown();
             }
         });
 }

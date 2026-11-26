@@ -17,12 +17,7 @@ export class ConsoleFallback extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    logPaneFault('console', error);
-    try {
-      console.error('[console-fault]', error, info.componentStack);
-    } catch {
-      // Diagnostics must never affect recovery.
-    }
+    logPaneFault('console', error, info.componentStack);
   }
 
   render(): ReactNode {

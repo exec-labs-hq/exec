@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/exec/api/internal/http/requestctx"
+	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
 	"github.com/go-chi/chi/v5"
 )
@@ -106,11 +108,12 @@ func RequireOrganizationMembership(memberships OrganizationMembership) func(http
 			if requested == auth.ActiveOrganizationID {
 				// The signed token already proves membership of this
 				// organization, so no lookup is needed.
-				next.ServeHTTP(w, r)
+				next.ServeHTTP(w, r.WithContext(observability.WithScope(r.Context(), auth.UserID, requested)))
 				return
 			}
 			member, err := memberships.IsMember(r.Context(), requested, auth.UserID)
 			if err != nil {
+				slog.ErrorContext(r.Context(), "organization membership lookup failed", "error", err)
 				// Unknown is not the same as denied. A terminal answer here
 				// would let a transient outage discard the caller's data.
 				rejectOrganization(w, r, http.StatusServiceUnavailable, "cloud_unavailable",
@@ -125,7 +128,7 @@ func RequireOrganizationMembership(memberships OrganizationMembership) func(http
 					"You are no longer part of that workspace.")
 				return
 			}
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(observability.WithScope(r.Context(), auth.UserID, requested)))
 		})
 	}
 }
@@ -151,6 +154,7 @@ func RequireCapability(capability organizations.Capability) func(http.Handler) h
 }
 
 func rejectOrganization(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	slog.WarnContext(r.Context(), "organization access rejected", "code", code, "status", status)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if status == http.StatusUnauthorized {

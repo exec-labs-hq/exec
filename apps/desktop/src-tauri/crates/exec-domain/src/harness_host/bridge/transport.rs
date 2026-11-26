@@ -119,8 +119,10 @@ pub(super) fn spawn_writer_watchdog(shared: &Arc<Shared>) {
             if !shared.writer.claim_watchdog() {
                 return;
             }
-            eprintln!(
-                "[harness-host] writer made no progress for {WRITER_STALL_TIMEOUT:?}; terminating"
+            tracing::warn!(
+                target: "harness-host",
+                timeout_ms = WRITER_STALL_TIMEOUT.as_millis() as u64,
+                "writer stalled; terminating process tree"
             );
             if let Some(mut child) = shared.child.lock().unwrap().take() {
                 if kill_tree(&mut child) {
@@ -138,19 +140,74 @@ pub(super) fn forward_stderr(stderr: std::process::ChildStderr) {
     std::thread::Builder::new()
         .name("harness-host-stderr".into())
         .spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                eprintln!("{}", harness_host_diagnostic(&line));
+            let (lines, bytes, code) = summarize_stderr(stderr);
+            if bytes > 0 {
+                tracing::warn!(
+                    target: "harness-host",
+                    lines,
+                    bytes,
+                    code,
+                    "harness host child wrote stderr"
+                );
             }
         })
         .expect("harness host stderr thread starts");
 }
 
-pub(super) fn harness_host_diagnostic(line: &str) -> String {
-    if line.starts_with("[harness-host]") {
-        line.to_owned()
+pub(super) fn harness_host_diagnostic(line: &str) -> &'static str {
+    let trimmed = line.trim();
+    if trimmed.contains("ERR_MODULE_NOT_FOUND") || trimmed.contains("Cannot find module") {
+        "missing_module"
+    } else if trimmed.contains("Cannot find package") || trimmed.contains("ENOENT") {
+        "missing_entrypoint"
+    } else if trimmed.contains("tsx") && (trimmed.contains("Error") || trimmed.contains("error")) {
+        "tsx_loader_error"
+    } else if trimmed.contains("Warning:")
+        || trimmed.contains("ExperimentalWarning")
+        || trimmed.contains("DeprecationWarning")
+    {
+        "node_warning"
     } else {
-        format!("[harness-host] {line}")
+        "child_stderr"
     }
+}
+
+pub(super) fn summarize_stderr<R: std::io::Read>(mut reader: R) -> (u64, u64, &'static str) {
+    const MAX_SAMPLE_BYTES: usize = 512;
+    let mut buf = [0u8; 4096];
+    let mut sample = Vec::with_capacity(MAX_SAMPLE_BYTES);
+    let mut lines = 0u64;
+    let mut bytes = 0u64;
+    let mut ended_with_newline = true;
+    let mut code = "child_stderr";
+    while let Ok(read) = reader.read(&mut buf) {
+        if read == 0 {
+            break;
+        }
+        bytes += read as u64;
+        ended_with_newline = buf[read - 1] == b'\n';
+        for &byte in &buf[..read] {
+            if byte == b'\n' {
+                lines += 1;
+                if code == "child_stderr" && !sample.is_empty() {
+                    let classified = harness_host_diagnostic(&String::from_utf8_lossy(&sample));
+                    if classified != "child_stderr" {
+                        code = classified;
+                    }
+                }
+                sample.clear();
+            } else if sample.len() < MAX_SAMPLE_BYTES {
+                sample.push(byte);
+            }
+        }
+    }
+    if bytes > 0 && !ended_with_newline {
+        lines += 1;
+        if code == "child_stderr" && !sample.is_empty() {
+            code = harness_host_diagnostic(&String::from_utf8_lossy(&sample));
+        }
+    }
+    (lines, bytes, code)
 }
 
 /// Kill the whole process group and reap it.
@@ -168,4 +225,40 @@ pub(super) fn kill_tree(child: &mut Child) -> bool {
     }
     let _ = child.kill();
     child.wait().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_diagnostics_without_retaining_raw_stderr_text() {
+        let secret_line = "Cannot find module '/Users/alice/secret-prompt' in /Users/alice";
+        let code = harness_host_diagnostic(secret_line);
+        assert_eq!(code, "missing_module");
+        assert!(!code.contains("alice") && !code.contains("secret"));
+
+        assert_eq!(
+            harness_host_diagnostic("ENOENT: no such file /Users/alice/main.js"),
+            "missing_entrypoint"
+        );
+        assert_eq!(
+            harness_host_diagnostic("tsx Error: loader failed on secret.ts"),
+            "tsx_loader_error"
+        );
+        assert_eq!(
+            harness_host_diagnostic("(node:123) ExperimentalWarning: secret flag"),
+            "node_warning"
+        );
+        assert_eq!(
+            harness_host_diagnostic("[harness-host] user prompt: top secret"),
+            "child_stderr"
+        );
+
+        let stream = b"first line secret\nError: Cannot find module 'foo'\n";
+        let (lines, bytes, summary_code) = summarize_stderr(&stream[..]);
+        assert_eq!(lines, 2);
+        assert_eq!(bytes, stream.len() as u64);
+        assert_eq!(summary_code, "missing_module");
+    }
 }

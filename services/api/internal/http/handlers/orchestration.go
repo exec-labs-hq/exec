@@ -233,6 +233,6 @@ func writeOrchestrationError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, orchestration.ErrConflict):
 		writeError(w, r, http.StatusConflict, "conflict", "That name is already in use.")
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "That action could not be completed.")
+		writeFault(w, r, http.StatusInternalServerError, "internal_error", "That action could not be completed.", err)
 	}
 }

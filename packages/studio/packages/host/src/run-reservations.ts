@@ -2,6 +2,7 @@ import { setInterval, clearInterval } from "node:timers";
 import type { LeaseScope } from "@exec-studio/sync";
 import { HostError } from "./errors";
 import type { ProjectSession } from "./session";
+import { logWarn } from "./log";
 
 export class RunReservations {
   private readonly timer: ReturnType<typeof setInterval>;
@@ -11,7 +12,7 @@ export class RunReservations {
       try {
         this.renew();
       } catch {
-        console.error("Canvas reservation could not renew.");
+        logWarn("canvas-reservation", "Canvas reservation could not renew.");
       }
     }, 10000);
   }

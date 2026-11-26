@@ -114,6 +114,11 @@ test('desktop-rust tests every workspace package once with locked dependencies a
   let daemonHarnessTested = false;
   const forbiddenTargetFilters = ['--lib', '--bins', '--bin', '--tests', '--test', '--examples', '--example', '--benches', '--bench', '--doc'];
   for (const command of testCommands) {
+    // The standalone runtime-logging crate lives outside the desktop workspace.
+    if (command.includes('packages/runtime-logging/Cargo.toml')) {
+      assert.ok(command.includes('--locked'), `--locked is required: ${command}`);
+      continue;
+    }
     const args = cargoArgs(command);
     assert.ok(args.includes('--locked'), `--locked must precede test binary flags: ${command}`);
     for (const flag of forbiddenTargetFilters) {

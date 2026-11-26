@@ -32,8 +32,8 @@ impl ActiveProfile {
         };
         let store = match BrowserStore::open(&path) {
             Ok(store) => Some(Arc::new(store)),
-            Err(error) => {
-                eprintln!("[browser] history and passwords are off: {error}");
+            Err(_error) => {
+                tracing::warn!(target: "browser", "history and passwords are off");
                 None
             }
         };

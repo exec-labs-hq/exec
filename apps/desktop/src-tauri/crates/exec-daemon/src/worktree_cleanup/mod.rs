@@ -112,10 +112,7 @@ async fn sweep(
         if let Err(error) =
             archive_candidate(services, account, generation, cutoff, candidate).await
         {
-            eprintln!(
-                "[worktree cleanup] could not archive candidate: {}",
-                error.code
-            );
+            tracing::warn!(target: "worktree-cleanup", code = %error.code, "could not archive candidate");
         }
     }
     more.then_some(last)

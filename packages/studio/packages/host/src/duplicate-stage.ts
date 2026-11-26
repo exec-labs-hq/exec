@@ -4,6 +4,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readBytes, safePath } from "@exec-studio/project/files";
 import { HostError } from "./errors";
+import { logWarn } from "./log";
 
 const MARKER = ".studio-duplicate-lease";
 const sameFile = (left: Stats, right: Stats) =>
@@ -90,7 +91,7 @@ export class DuplicateStage {
         await directory.close();
       }
     } catch {
-      console.error("Canvas copied image directory could not synchronize.");
+      logWarn("canvas-copy", "Canvas copied image directory could not synchronize.");
     }
   }
 

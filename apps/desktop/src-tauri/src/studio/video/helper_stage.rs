@@ -1,6 +1,6 @@
 //! Private `0700` page + vendor JS staging and canonical `assets`/`roots` builder for `exec-media`.
 
-use std::collections::BTreeSet;
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,9 @@ use serde_json::{Map, Value};
 
 use super::helper_call::CapturePageSpec;
 use super::helper_fs::JobDirGuard;
+use crate::studio::{host::errors, manifest, media_scheme::motion::read_verified_font};
+
+const MAX_CAPTURE_FONT_BYTES: usize = 64 * 1024 * 1024;
 
 const VENDOR_HF_RUNTIME: &[u8] =
     include_bytes!("../../../../../../packages/editor/vendor/hf-runtime.iife.js");
@@ -121,6 +124,8 @@ pub(super) fn stage_capture_page(
         );
     }
 
+    let mut staged_fonts = BTreeMap::new();
+    let mut font_bytes = 0;
     for item in &spec.assets {
         if item.key.is_empty() || item.key.contains("..") || item.key.starts_with('/') {
             return Err(ServiceError::new(
@@ -138,6 +143,38 @@ pub(super) fn stage_capture_page(
                 "A referenced media item was not found.",
                 false,
             ));
+        }
+        if item
+            .path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("woff2"))
+        {
+            let name = item.path.file_name().ok_or_else(errors::invalid)?;
+            let hash = item
+                .path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .filter(|hash| manifest::sha1_hex(hash))
+                .ok_or_else(errors::invalid)?;
+            let path: &PathBuf = match staged_fonts.entry(hash.to_owned()) {
+                Entry::Occupied(existing) => existing.into_mut(),
+                Entry::Vacant(entry) => {
+                    let parent = item.path.parent().ok_or_else(errors::invalid)?;
+                    let bytes = read_verified_font(parent, Path::new(name), hash)?;
+                    font_bytes += bytes.len();
+                    if font_bytes > MAX_CAPTURE_FONT_BYTES {
+                        return Err(errors::too_large());
+                    }
+                    let dest = page_dir.join(format!("{hash}.woff2"));
+                    write_private_file(&dest, &bytes)?;
+                    entry.insert(dest)
+                }
+            };
+            assets.insert(
+                item.key.clone(),
+                Value::String(path.to_string_lossy().into_owned()),
+            );
+            continue;
         }
         let canon = item.path.canonicalize().map_err(|_| {
             ServiceError::new("not_found", "A referenced media item was not found.", false)
@@ -158,4 +195,44 @@ pub(super) fn stage_capture_page(
         roots: roots.into_iter().collect(),
         assets,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn capture_keeps_verified_font_bytes_and_refuses_a_replacement() {
+    use super::helper_call::StagedAsset;
+    use super::helper_call_tests::fixture::TempDir;
+    use ring::digest::{digest, SHA1_FOR_LEGACY_USE_ONLY};
+
+    let tmp = TempDir::create("font-integrity");
+    let mut font = [0_u8; 48];
+    font[..4].copy_from_slice(b"wOF2");
+    let hash: String = digest(&SHA1_FOR_LEGACY_USE_ONLY, &font)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let source = tmp.0.join(format!("{hash}.woff2"));
+    fs::write(&source, font).unwrap();
+    let spec = CapturePageSpec {
+        html: "<html></html>".into(),
+        width: 640,
+        height: 360,
+        fps: 30,
+        assets: vec![StagedAsset {
+            key: "assets/font.woff2".into(),
+            path: source.clone(),
+        }],
+        vendor_dir_override: None,
+    };
+    let first = JobDirGuard::create(&tmp.0, "font-first").unwrap();
+    let staged = stage_capture_page(&first, &spec).unwrap();
+    let copy = Path::new(staged.assets["assets/font.woff2"].as_str().unwrap());
+    assert!(copy.starts_with(&staged.canon_job_dir));
+    let mut unexpected = font;
+    unexpected[47] = 1;
+    fs::write(&source, unexpected).unwrap();
+    assert_eq!(fs::read(copy).unwrap(), font);
+    let second = JobDirGuard::create(&tmp.0, "font-replacement").unwrap();
+    assert!(stage_capture_page(&second, &spec).is_err());
 }

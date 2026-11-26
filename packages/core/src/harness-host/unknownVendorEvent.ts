@@ -14,6 +14,7 @@
  */
 
 import type { HarnessRuntimeRawSource } from './runtimeEvent.js';
+import { processLogger } from '../logging/index.js';
 
 type UnknownVendorSource = Extract<HarnessRuntimeRawSource, 'vendor_notification' | 'vendor_request'>;
 
@@ -34,5 +35,5 @@ export function noteUnknownVendorEvent(
     ? method
     : undefined;
   const kind = source === 'vendor_request' ? 'request' : 'notification';
-  process.stderr.write(`[${harnessId}] unmapped vendor ${kind}${safeMethod ? `: ${safeMethod}` : ''}\n`);
+  processLogger().child({ component: harnessId }).warn('unmapped vendor event', { kind, method: safeMethod });
 }

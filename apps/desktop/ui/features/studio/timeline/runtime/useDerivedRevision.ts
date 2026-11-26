@@ -9,7 +9,9 @@ export function useDerivedRevision(projectId: string): number {
   useEffect(() => {
     let alive = true, stop: (() => void) | undefined;
     void on('studio://derived', (ev) => {
-      if (alive && ev.projectId === projectId && ev.state === 'ready' && DERIVED_RECIPES.has(ev.recipe)) setRevision((v) => v + 1);
+      if (alive && ev.projectId === projectId && (ev.state === 'ready' || ev.state === 'failed') && DERIVED_RECIPES.has(ev.recipe)) {
+        setRevision((v) => v + 1);
+      }
     }).then((fn) => (alive ? (stop = fn) : fn()), () => {});
     return () => { alive = false; stop?.(); };
   }, [projectId]);

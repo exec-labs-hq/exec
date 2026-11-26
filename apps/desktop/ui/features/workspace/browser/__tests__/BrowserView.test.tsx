@@ -6,6 +6,7 @@ import { stubMeasuredHole } from './holeLayout.js';
 
 import type { BrowserWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import { BrowserView } from '../BrowserView.js';
+import { setLogTransportForTests, type ForwardedEvent } from '../../../../platform/logging/transport.js';
 
 const mocks = vi.hoisted(() => ({
   browserCreate: vi.fn().mockResolvedValue(undefined),
@@ -230,21 +231,15 @@ test('an inactive browser pane releases its native page and restores its saved a
   );
 });
 
-test('a failed native page release is reported while native cleanup retries', async () => {
-  const error = new Error('WebKit refused to close');
-  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  mocks.browserRelease.mockRejectedValueOnce(error);
-
-  await act(async () => {
-    root.render(<BrowserView tab={tab} />);
-  });
+test('a failed native page release does not emit a duplicate browser error log while native cleanup retries', async () => {
+  const reported: ForwardedEvent[] = [];
+  const restore = setLogTransportForTests((event) => reported.push(event));
+  mocks.browserRelease.mockRejectedValueOnce(new Error('WebKit refused to close'));
+  await act(async () => { root.render(<BrowserView tab={tab} />); });
   await leavePane();
-
-  expect(report).toHaveBeenCalledWith(
-    '[browser] failed to release native page; native cleanup will retry:',
-    error,
-  );
-  report.mockRestore();
+  expect(mocks.browserRelease).toHaveBeenCalledWith(tab.webviewLabel);
+  expect(reported).toEqual([]);
+  restore();
 });
 
 test('a pane released before creation completes never leaves a hidden native page behind', async () => {

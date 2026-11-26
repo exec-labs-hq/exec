@@ -215,9 +215,15 @@ pub(crate) fn drain(
     );
     crate::supervise::drain(services);
     match owner.finish(joined, &services.store, services.now_ms()) {
-        Ok(true) => eprintln!("[execd] Loop writers stopped and storage checkpointed"),
-        Ok(false) => eprintln!("[execd] clean Loop shutdown could not be established"),
-        Err(error) => eprintln!("[execd] clean Loop shutdown evidence could not be saved: {error}"),
+        Ok(true) => {
+            tracing::info!(target: "execd", "Loop writers stopped and storage checkpointed")
+        }
+        Ok(false) => {
+            tracing::warn!(target: "execd", "clean Loop shutdown could not be established")
+        }
+        Err(_error) => {
+            tracing::warn!(target: "execd", "clean Loop shutdown evidence could not be saved")
+        }
     }
     if let Some(background) = background {
         background.shutdown_timeout(Duration::from_secs(2));

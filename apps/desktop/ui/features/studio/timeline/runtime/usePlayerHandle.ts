@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { PlanMediaEntry, SourceRef } from 'exec-video/model';
 import type { CompileMode, MediaUse, VendorAssetName } from 'exec-video/compile';
-import { studioMediaDerivedSource, studioMediaLeasedSource, studioMediaPreviewSource } from '../../../../platform/tauri/studio/media.js';
+import { studioMediaDerivedSource, studioMediaLeasedSource, studioMediaPreviewSource, studioMotionFontSource } from '../../../../platform/tauri/studio/media.js';
 import { extractInlineTimelineSpec } from '../model/inline-timeline-spec.js';
 import { selectMediaUse } from '../model/timeline-selectors.js';
 
 // Move off the unversioned URLs that older desktop builds cached as immutable.
-const PREVIEW_RUNTIME_REVISION = 2;
+const PREVIEW_RUNTIME_REVISION = 3;
 const PREVIEW_RUNTIME_DIR = '/studio/video';
 const PREVIEW_HELPER_FILES = ['player-motion-vm.js', 'player-bridge.js'] as const;
 const PREVIEW_SCRIPT_TAG = /<script src=(["'])([^"'<>]+)\1><\/script>/g;
@@ -65,6 +65,7 @@ export function resolveTimelineMedia({
 }: ResolveTimelineMediaArgs): string {
   const ext = source.ext.toLowerCase();
   if (requestedUse === 'poster') return studioMediaDerivedSource(projectId, source.hash, 'poster-v1.jpg') ?? '';
+  if (ext === 'woff2') return studioMotionFontSource(projectId, source.hash) ?? '';
   if (IMAGE_EXTENSIONS[ext]) return studioMediaPreviewSource(projectId, source.hash, ext as 'png' | 'jpg' | 'jpeg' | 'webp' | 'gif') ?? '';
   const token = leaseTokens.get(source.hash);
   if (!token) return '';

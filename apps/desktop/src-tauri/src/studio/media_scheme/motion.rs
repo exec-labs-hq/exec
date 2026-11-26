@@ -13,6 +13,7 @@ use crate::studio::{
 };
 
 pub(super) const MAX_MOTION_BLOB_BYTES: usize = 131_072;
+pub(super) const MAX_FONT_BLOB_BYTES: usize = 4 * 1024 * 1024;
 
 pub(in crate::studio::media_scheme) fn require_current_project(
     admitted: &Arc<Project>,
@@ -46,6 +47,7 @@ pub(super) fn serve_target_blocking(
             derived::read_derived_response(project, &hash, &file, range)
         }
         SchemeTarget::Motion { hash, .. } => read_motion_response(project, &hash),
+        SchemeTarget::Font { hash, .. } => read_font_response(project, &hash),
         SchemeTarget::Export { .. } | SchemeTarget::GeneratedAudio { .. } => {
             Err(StatusCode::FORBIDDEN)
         }
@@ -131,7 +133,46 @@ pub(super) fn read_motion_response(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
-fn motion_hash_matches(bytes: &[u8], hash: &str) -> bool {
+pub(super) fn read_font_response(
+    project: &Project,
+    hash: &str,
+) -> Result<Response<Vec<u8>>, StatusCode> {
+    if !manifest::sha1_hex(hash) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let relative = format!("media/{}/{hash}.woff2", &hash[..2]);
+    let full = project.directory.join(&relative);
+    if matches!(
+        &full.symlink_metadata(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let bytes = read_verified_font(&project.directory, Path::new(&relative), hash)
+        .map_err(|_| StatusCode::FORBIDDEN)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "font/woff2")
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(bytes)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+}
+
+pub(in crate::studio) fn read_verified_font(
+    root: &Path,
+    relative: &Path,
+    hash: &str,
+) -> Result<Vec<u8>, ServiceError> {
+    let bytes = file_io::read(root, relative, MAX_FONT_BLOB_BYTES)?;
+    if bytes.len() < 48 || &bytes[..4] != b"wOF2" || !motion_hash_matches(&bytes, hash) {
+        return Err(errors::invalid());
+    }
+    Ok(bytes)
+}
+
+pub(in crate::studio) fn motion_hash_matches(bytes: &[u8], hash: &str) -> bool {
     fn matches(bytes: &[u8], hash: &str, algorithm: &'static Algorithm) -> bool {
         let actual: String = digest(algorithm, bytes).as_ref()[..20]
             .iter()

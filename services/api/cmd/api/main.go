@@ -20,6 +20,7 @@ import (
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/inference"
 	"github.com/exec/api/internal/inference/providers/openrouter"
+	"github.com/exec/api/internal/logging"
 	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
@@ -47,7 +48,9 @@ func main() {
 	defer stop()
 
 	cfg := config.Load()
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(cfg.LogLevel)}))
+	logger := logging.New(logging.Config{
+		Service: "exec-api", Env: cfg.Env, Version: buildVersion, Commit: buildCommit, Level: cfg.LogLevel,
+	})
 	slog.SetDefault(logger)
 	if err := cfg.Validate(); err != nil {
 		logger.Error("invalid configuration", "error", err)
@@ -71,12 +74,20 @@ func main() {
 		os.Exit(1)
 	}
 	defer dbHandles.Close()
+	if dbHandles.Pool == nil {
+		logger.Warn("database is not configured; persistence is disabled")
+	} else {
+		logger.Info("database ready")
+	}
 
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, MaxIdleConns: 256, MaxIdleConnsPerHost: 64,
 		IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 5 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second,
 		ForceAttemptHTTP2: true,
+	}
+	if !cfg.AuthConfigured() {
+		logger.Warn("auth is not configured; only unauthenticated routes are served", "env", cfg.Env)
 	}
 	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics}
 	var inferenceGateway *inference.Gateway
@@ -132,15 +143,18 @@ func main() {
 				AllowedVoices: liveVoices,
 				HTTP:          &http.Client{Transport: transport},
 			}
-			if relay, err := voicelive.New(voicelive.Config{
+			relay, err := voicelive.New(voicelive.Config{
 				Provider:      voicelive.ProviderGemini,
 				APIKey:        cfg.Inference.GeminiAPIKey,
 				Model:         liveModel,
 				AllowedVoices: liveVoices,
 				Logger:        logger,
-			}); err == nil {
-				httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
+			})
+			if err != nil {
+				logger.Error("voicelive init failed", "error", err)
+				os.Exit(1)
 			}
+			httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
 		}
 	}
 
@@ -168,7 +182,8 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting exec api", "addr", cfg.Addr, "env", cfg.Env, "db_configured", cfg.DatabaseURL != "")
+		logger.Info("starting exec api", "addr", cfg.Addr, "auth_configured", cfg.AuthConfigured(),
+			"inference_enabled", cfg.Inference.Gateway.Enabled(), "diagnostics_dir_set", cfg.DiagnosticsDirectory != "")
 		errCh <- server.ListenAndServe()
 	}()
 
@@ -235,12 +250,4 @@ func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Reposi
 		return nil, err
 	}
 	return gateway, nil
-}
-
-func logLevel(value string) slog.Level {
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(value)); err != nil {
-		return slog.LevelInfo
-	}
-	return level
 }

@@ -152,7 +152,7 @@ export function checkNoNetworkRule(scanned: ScannedMotionHtml, out: MotionFindin
       }
     }
   }
-  const netCodeRe = /(?<![.\w$])fetch\s*\(|\.\s*fetch\s*\(|\b(?:XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker)\b|\bsendBeacon\s*\(|(?<![.\w$])import\s*\(/;
+  const netCodeRe = /(?<![.\w$])fetch\s*\(|\.\s*fetch\s*\(|\b(?:XMLHttpRequest|WebSocket|EventSource|(?:webkit)?RTCPeerConnection|RTCDataChannel|Worker|SharedWorker)\b|\bsendBeacon\s*\(|(?<![.\w$])import\s*\(/;
   for (const sc of scanned.scripts) {
     const { stripped, literals } = stripJsCommentsAndStrings(sc.content);
     const codeHit = netCodeRe.exec(stripped);

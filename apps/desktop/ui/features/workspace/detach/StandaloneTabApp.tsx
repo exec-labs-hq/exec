@@ -22,7 +22,6 @@ import { useDocumentWriteRuntime } from '../documents/hooks/useDocumentWriteRunt
 import { readStash, writeStash } from './model.js';
 import { StandaloneChatComposer } from './StandaloneChatComposer.js';
 import { useAdoptedTerminal } from './useAdoptedTerminal.js';
-
 const noop = (): void => {};
 const PERSIST_DELAY_MS = 500;
 
@@ -96,9 +95,8 @@ function StandaloneTab({ stashKey }: { stashKey: string }): React.JSX.Element {
       }
     }
     setReturnError(null);
-    await studioPopoutReturn().catch((error: unknown) => {
+    await studioPopoutReturn().catch(() => {
       returning.current = false;
-      console.error('[tab-window] failed to return:', error);
       setReturnError("Couldn't return this tab to Exec Console. Try again.");
     });
   }, [stash, stashKey]);

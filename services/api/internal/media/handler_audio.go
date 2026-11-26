@@ -2,6 +2,7 @@ package media
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -68,6 +69,7 @@ func (h *Handler) Audio(w http.ResponseWriter, r *http.Request) {
 		// Abort the chunked HTTP response on upstream failure after bytes started
 		// so the client sees a truncated stream error rather than a clean EOF.
 		if r.Context().Err() == nil && dst.writeErr == nil {
+			slog.ErrorContext(r.Context(), "media audio stream copy failed", "code", "media_stream_interrupted", "error", copyErr)
 			panic(http.ErrAbortHandler)
 		}
 		return

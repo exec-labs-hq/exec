@@ -64,7 +64,7 @@ impl BrowserProfile {
     pub(crate) fn open(data_root: &Path) -> Self {
         let dir = data_root.join(BROWSER_DIR);
         let registry = BrowserStore::open_with(&dir.join(REGISTRY_FILE), registry::migrate)
-            .map_err(|error| eprintln!("[browser] browser profiles are off: {error}"))
+            .map_err(|_| tracing::warn!(target: "browser", "browser profiles are off"))
             .ok();
         let active_id = registry
             .as_ref()

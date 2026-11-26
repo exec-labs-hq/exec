@@ -1,3 +1,5 @@
+import { createLogger } from '../logging/index.js';
+
 /** True when Vite serves the browser-only preview without a Tauri runtime. */
 export const isBrowserPreview =
   import.meta.env?.DEV === true
@@ -9,7 +11,7 @@ export const isBrowserPreview =
  *
  * Results that affect UI state still arrive through the preview event bus.
  */
-export const mockCommand = (name: string, args?: unknown): Promise<void> => {
-  console.debug(`[ui-dev] ${name}`, args ?? '');
+export const mockCommand = (name: string, _args?: unknown): Promise<void> => {
+  createLogger('ui-dev').debug('command skipped in browser preview', { command: name });
   return Promise.resolve();
 };

@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { on } from '../../../platform/tauri/events.js';
 import { studioPopoutReturn } from '../../../platform/tauri/studio/popout.js';
-
 /**
  * The shell asks a canvas window to go back when its ✕ or its tab's ✕ is
  * pressed. A retired account has nothing left to settle, so that hands back
@@ -16,9 +15,7 @@ export function usePopoutReturnRequests(returnToWorkspace: () => Promise<void>):
     const keep = (stop: () => void) => (mounted ? void stops.push(stop) : stop());
     void on('studio://popout-close-requested', () => void latest.current()).then(keep);
     void on('studio://retired', () => {
-      void studioPopoutReturn().catch((error: unknown) => {
-        console.error('[canvas] failed to return after the account changed:', error);
-      });
+      void studioPopoutReturn().catch(() => {});
     }).then(keep);
     return () => {
       mounted = false;

@@ -6,6 +6,7 @@
 
 use super::errors::{cloud_unavailable, server_error};
 use super::profile::IMAGE_ERROR_MAX_BYTES;
+use super::telemetry::CallTrace;
 use super::{CloudApiClient, Request};
 use crate::reliability::ServiceError;
 
@@ -95,10 +96,13 @@ where
             error,
             generation_id: None,
         })?;
+    let trace = CallTrace::start();
+    let method = request.method.clone();
     let mut outgoing = client
         .image_http
         .request(request.method, url)
         .bearer_auth(bearer_token)
+        .header("traceparent", trace.traceparent())
         .timeout(profile.deadline());
     for (name, value) in request.headers {
         outgoing = outgoing.header(*name, value);
@@ -111,11 +115,15 @@ where
         generation_id: None,
     })?;
 
-    let mut response = outgoing.send().await.map_err(|_| StreamFailure {
-        error: cloud_unavailable(),
-        generation_id: None,
+    let mut response = outgoing.send().await.map_err(|error| {
+        trace.unreachable(&method, request.segments, &error);
+        StreamFailure {
+            error: cloud_unavailable(),
+            generation_id: None,
+        }
     })?;
     let status = response.status();
+    trace.responded(&method, request.segments, status, response.headers());
     let header_gen_id = header_string(response.headers(), "x-exec-generation-id");
     let model = header_string(response.headers(), "x-exec-model");
     let cost_usd = header_string(response.headers(), "x-exec-cost-usd");

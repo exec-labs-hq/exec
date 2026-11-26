@@ -116,6 +116,7 @@ func (r *Relay) Acquire(userID string) (release func(), err error) {
 func (r *Relay) Serve(w http.ResponseWriter, req *http.Request, userID string) {
 	client, err := websocket.Accept(w, req, nil)
 	if err != nil {
+		r.cfg.Logger.WarnContext(req.Context(), "voice live upgrade failed", "reason", "client_read_failed")
 		return
 	}
 	defer func() { _ = client.CloseNow() }()

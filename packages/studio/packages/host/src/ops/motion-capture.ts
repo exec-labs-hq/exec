@@ -46,33 +46,36 @@ function resolveCaptureVendor(name: "hf-runtime" | "gsap" | "kit"): string {
   return "vendor/exec-kit.iife.js";
 }
 
+type CachedFragment = { rawHtml: string; sanitized: { ok: boolean; html: string; findings: MotionFinding[] } };
+
 export async function loadMotionSourceFragment(
   session: ProjectSession,
   clip: MotionClip,
   fps: Fps,
   failCode: "not_found" | "corrupt_media",
+  sourceCache?: Map<string, CachedFragment>,
 ): Promise<{
   sanitizedHtml: string | undefined;
   params: MotionClip["params"];
   staticFindings: MotionFinding[];
 }> {
   const hash = clip.source.hash;
-  const relPath = `media/${hash.slice(0, 2)}/${hash}.html`;
-  const rawHtml = await readText(session.dir, relPath, MAX_MOTION_WIRE_HTML_BYTES, true).catch(
-    () => undefined,
-  );
-  if (rawHtml === undefined) {
-    if (failCode === "corrupt_media") {
-      const label = clip.name?.trim() || clip.id;
-      throw new HostError(
-        "corrupt_media",
-        `A clip could not be read: ${label}. Replace it and try again.`,
-      );
+  let cached = sourceCache?.get(hash);
+  if (!cached) {
+    const relPath = `media/${hash.slice(0, 2)}/${hash}.html`;
+    const rawHtml = await readText(session.dir, relPath, MAX_MOTION_WIRE_HTML_BYTES, true).catch(() => undefined);
+    if (rawHtml === undefined) {
+      if (failCode === "corrupt_media") {
+        const label = clip.name?.trim() || clip.id;
+        throw new HostError("corrupt_media", `A clip could not be read: ${label}. Replace it and try again.`);
+      }
+      throw new HostError("not_found", `Motion source "${hash}" was not found.`);
     }
-    throw new HostError("not_found", `Motion source "${hash}" was not found.`);
+    cached = { rawHtml, sanitized: sanitizeMotionHtml(rawHtml) };
+    sourceCache?.set(hash, cached);
   }
 
-  const sanitized = sanitizeMotionHtml(rawHtml);
+  const { sanitized } = cached;
   const paramCheck = validateMotionParams(clip.paramDefs, clip.params);
   const lintFindings = sanitized.ok
     ? lintMotionFragment(sanitized.html, {
@@ -165,6 +168,7 @@ export async function compileTimelineLookOp(
   const plan = await planTimelineOp(session);
   const motionFragments: Record<string, string> = {};
   const assetKeys: Record<string, SourceRef> = {};
+  const sourceCache = new Map<string, CachedFragment>();
   const updatedClips = [];
 
   for (const clip of plan.clips) {
@@ -172,18 +176,9 @@ export async function compileTimelineLookOp(
       updatedClips.push(clip);
       continue;
     }
-    const loaded = await loadMotionSourceFragment(
-      session,
-      clip,
-      plan.settings.fps,
-      "not_found",
-    );
-    if (loaded.sanitizedHtml) {
-      motionFragments[clip.source.hash] = loaded.sanitizedHtml;
-    }
-    for (const [k, src] of Object.entries(clip.assets)) {
-      assetKeys[k] = structuredClone(src);
-    }
+    const loaded = await loadMotionSourceFragment(session, clip, plan.settings.fps, "not_found", sourceCache);
+    if (loaded.sanitizedHtml) motionFragments[clip.source.hash] = loaded.sanitizedHtml;
+    for (const [k, src] of Object.entries(clip.assets)) assetKeys[k] = structuredClone(src);
     updatedClips.push({ ...clip, params: loaded.params });
   }
 
@@ -221,6 +216,7 @@ export async function compileOverlayCaptureSpec(
 ): Promise<CompiledOverlayPage> {
   const motionFragments: Record<string, string> = {};
   const assetKeys: Record<string, SourceRef> = {};
+  const sourceCache = new Map<string, CachedFragment>();
   const updatedClips = [];
 
   for (const clip of plan.clips) {
@@ -228,23 +224,13 @@ export async function compileOverlayCaptureSpec(
       updatedClips.push(clip);
       continue;
     }
-    const loaded = await loadMotionSourceFragment(
-      session,
-      clip,
-      plan.settings.fps,
-      "corrupt_media",
-    );
+    const loaded = await loadMotionSourceFragment(session, clip, plan.settings.fps, "corrupt_media", sourceCache);
     if (!loaded.sanitizedHtml) {
       const label = clip.name?.trim() || clip.id;
-      throw new HostError(
-        "corrupt_media",
-        `A clip could not be read: ${label}. Replace it and try again.`,
-      );
+      throw new HostError("corrupt_media", `A clip could not be read: ${label}. Replace it and try again.`);
     }
     motionFragments[clip.source.hash] = loaded.sanitizedHtml;
-    for (const [k, src] of Object.entries(clip.assets)) {
-      assetKeys[k] = structuredClone(src);
-    }
+    for (const [k, src] of Object.entries(clip.assets)) assetKeys[k] = structuredClone(src);
     updatedClips.push({ ...clip, params: loaded.params });
   }
 

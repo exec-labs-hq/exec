@@ -233,10 +233,7 @@ impl AudioEffects for LiveAudioEffects {
                 })
                 .await;
             if let Err(error) = result {
-                eprintln!(
-                    "[studio] generated audio library write failed ({})",
-                    error.code
-                );
+                tracing::warn!(target: "studio", code = %error.code, "generated audio library write failed");
             }
         })
     }

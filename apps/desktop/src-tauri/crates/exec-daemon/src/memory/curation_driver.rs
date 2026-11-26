@@ -93,11 +93,11 @@ async fn report_step(manager: &MemoryManager, report: MemoryOp) {
                         continue;
                     }
                 }
-                eprintln!("[execd] Curation report was not confirmed: {}", error.code);
+                tracing::warn!(target: "execd", code = %error.code, "curation report was not confirmed");
                 return;
             }
             Ok(_) => {
-                eprintln!("[execd] Curation report returned an unexpected response");
+                tracing::warn!(target: "execd", "Curation report returned an unexpected response");
                 return;
             }
         }

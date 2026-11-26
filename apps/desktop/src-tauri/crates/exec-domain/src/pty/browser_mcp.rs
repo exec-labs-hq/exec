@@ -116,12 +116,12 @@ impl TerminalMcp {
         let stub = mcp_registration::stub_from_environment()?;
         if trusted.is_none() && agent == TerminalAgentKind::Cursor {
             let written = super::browser_mcp_config::write_cursor_config(cwd);
-            if let Err(error) = written {
-                eprintln!("[execd] agent tools: Cursor configuration skipped: {error}");
+            if written.is_err() {
+                tracing::warn!(target: "execd", cli = "cursor", "agent tools configuration skipped");
             }
         } else if trusted.is_none() && agent == TerminalAgentKind::Droid {
-            if let Err(error) = super::browser_mcp_config::write_droid_config(cwd) {
-                eprintln!("[execd] agent tools: Droid configuration skipped: {error}");
+            if super::browser_mcp_config::write_droid_config(cwd).is_err() {
+                tracing::warn!(target: "execd", cli = "droid", "agent tools configuration skipped");
             }
         } else if let Some(cli) = registration_for(agent) {
             if trusted.is_none() {

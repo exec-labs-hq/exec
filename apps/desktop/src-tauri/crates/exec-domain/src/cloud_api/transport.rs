@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 
 use super::errors::{cloud_unavailable, server_error};
 use super::profile::IMAGE_ERROR_MAX_BYTES;
+use super::telemetry::CallTrace;
 use super::{CloudApiClient, Request};
 use crate::reliability::{ServiceError, SuggestedActionKind};
 
@@ -76,7 +77,12 @@ where
     } else {
         &client.http
     };
-    let mut outgoing = http.request(request.method, url).bearer_auth(bearer_token);
+    let trace = CallTrace::start();
+    let method = request.method.clone();
+    let mut outgoing = http
+        .request(request.method, url)
+        .bearer_auth(bearer_token)
+        .header("traceparent", trace.traceparent());
     if let Some(profile) = profile {
         outgoing = outgoing.timeout(profile.deadline());
     }
@@ -87,8 +93,12 @@ where
         outgoing = outgoing.json(&body);
     }
     before_dispatch()?;
-    let mut response = outgoing.send().await.map_err(|_| cloud_unavailable())?;
+    let mut response = outgoing.send().await.map_err(|error| {
+        trace.unreachable(&method, request.segments, &error);
+        cloud_unavailable()
+    })?;
     let status = response.status();
+    trace.responded(&method, request.segments, status, response.headers());
     let limit = match profile {
         Some(profile) if status.is_success() => profile.success_max_bytes(),
         Some(_) => IMAGE_ERROR_MAX_BYTES,

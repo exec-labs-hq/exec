@@ -56,12 +56,10 @@ pub fn create_backend() -> Box<dyn AecBackend> {
     {
         match webrtc::WebRtcAec::new() {
             Ok(aec) => return Box::new(aec),
-            Err(e) => {
-                // Startup failure (not build failure) — extremely unlikely;
+            Err(_e) => {
+                // Startup failure (not build failure) - extremely unlikely;
                 // degrade loudly rather than refuse to run.
-                eprintln!(
-                    "exec-audiod: WebRTC AEC init failed ({e}), running without echo cancellation"
-                );
+                tracing::warn!(target: "aec", code = "aec_init_failed", "WebRTC AEC init failed; running without echo cancellation");
             }
         }
     }

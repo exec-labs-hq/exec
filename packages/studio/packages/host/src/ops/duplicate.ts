@@ -14,6 +14,7 @@ import { MAX_MEDIA_FILE_BYTES } from "../media-limits";
 import { writePreview } from "../preview";
 import { forEachNodeImageHash, mediaKindOf } from "./media";
 import { copyTimelineBlobsOnDuplicate } from "./timeline";
+import { logWarn } from "../log";
 
 export async function duplicateProject(
   session: ProjectSession,
@@ -121,14 +122,14 @@ export async function duplicateProject(
       const rendered = await screenshot(graph, { pageId, maxSide: 1200 });
       preview = Buffer.from(rendered.png, "base64");
     } catch {
-      console.error("Canvas copy preview could not refresh.");
+      logWarn("canvas-copy", "Canvas copy preview could not refresh.");
     }
     await stage.check();
     if (preview) {
       try {
         await writePreview(stage.dir, preview);
       } catch {
-        console.error("Canvas copy preview could not save.");
+        logWarn("canvas-copy", "Canvas copy preview could not save.");
       }
     }
     await stage.check();

@@ -4,6 +4,7 @@ import { getBlockPreviewUrl, type BlockBrand, type BlockMeta } from 'exec-video/
 import type { Timeline } from 'exec-video/model';
 import { IconAction } from '../../../../components/IconAction.js';
 import {
+  AgentGlyph,
   ChevronDownGlyph,
   LayersGlyph,
   NewGlyph,
@@ -11,6 +12,7 @@ import {
   XGlyph,
 } from '../../../../components/icons/index.js';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
+import { ChromeButton } from '../../components/chrome/ChromeButton.js';
 import { ASSETS_TRAY_WIDTH } from '../model/layout.js';
 import {
   BLOCK_FAMILIES,
@@ -26,7 +28,17 @@ export interface BlockGalleryProps {
   readonly brand?: BlockBrand | undefined;
   readonly onDispatchOps: (ops: readonly TimelineEditOp[]) => void;
   readonly onClose?: () => void;
+  readonly onCompose?: ((prompt: string) => void) | undefined;
 }
+
+const MOTION_AUTHORING_PROMPT = [
+  'Create an editable multi-scene motion graphic in this Editor project.',
+  'Plan named beats and transitions, then build locally stored deterministic motion compositions with typed controls for copy, color, and assets, and assemble them on the timeline.',
+  'Treat any selected scene or attached guide reference strictly as creative guidance for pacing and choreography. Check cuts and boundary frames with video_timeline_verify and video_timeline_look before handing over the editable timeline.',
+  'Include a short motion.md production note with the scene timings, transitions, and editable controls if workspace file writing is available (distinct from an importable motion.md guide package, which requires manifest.json and timeline.json).',
+  '',
+  'Creative brief: ',
+].join('\n');
 
 function BlockCard({ block, onInsert }: {
   readonly block: BlockMeta;
@@ -66,7 +78,7 @@ function BlockCard({ block, onInsert }: {
 }
 
 export function BlockGallery({
-  timeline, playheadFrame, brand, onDispatchOps, onClose,
+  timeline, playheadFrame, brand, onDispatchOps, onClose, onCompose,
 }: BlockGalleryProps) {
   const [family, setFamily] = useState<GalleryFamilyFilter>('all');
   const [query, setQuery] = useState('');
@@ -97,6 +109,18 @@ export function BlockGallery({
       </header>
 
       <div className="shrink-0 space-y-2.5 px-3 pt-2.5 pb-2">
+        {onCompose && (
+          <ChromeButton
+            tone="primary"
+            className="w-full"
+            onClick={() => {
+              onClose?.();
+              onCompose(MOTION_AUTHORING_PROMPT);
+            }}
+          >
+            <Icon icon={AgentGlyph} size="xsm" color="inherit" /> Create with AI
+          </ChromeButton>
+        )}
         <LibrarySearch label="Search motion blocks" placeholder="Search blocks" value={query} onChange={setQuery} />
         <div className="flex items-center justify-between gap-2">
           <div className="relative">

@@ -19,13 +19,13 @@ pub(crate) async fn require_workspace_session(
     refresh_wait: Duration,
 ) -> Result<(), ServiceError> {
     let result = require_with(service, refresh_wait, |event| {
-        eprintln!("[workspace-auth] session_refresh_required");
+        tracing::info!(target: "workspace-auth", "session_refresh_required");
         app.emit(event, serde_json::json!({}))
             .map_err(|_| "auth_unavailable".to_owned())
     })
     .await;
     if let Err(error) = &result {
-        eprintln!("[workspace-auth] admission_failed code={}", error.code);
+        tracing::warn!(target: "workspace-auth", code = %error.code, "workspace session admission failed");
     }
     result
 }

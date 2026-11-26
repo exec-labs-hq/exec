@@ -90,14 +90,14 @@ export function useWorkspaceTabContentRenderer({
             const synchronize = !editor.readOnly && conversation.canvasPromptEnabled;
             if (synchronize) conversation.pinCanvas(editor.id);
             const targetTabId = synchronize ? editor.id : conversation.draftContextId;
-            conversation.postComposerDraftRequest({ targetTabId, text, replace: true });
+            conversation.postComposerDraftRequest({ targetTabId, text, preserveDraft: true });
             conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
             return;
           }
           if (tab.kind === 'canvas' && tab.readOnly) return;
           if (tab.kind === 'canvas' && conversation.canvasPromptEnabled) {
             conversation.pinCanvas(tab.id);
-            conversation.postComposerDraftRequest({ targetTabId: tab.id, text });
+            conversation.postComposerDraftRequest({ targetTabId: tab.id, text, preserveDraft: true });
             conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
             return;
           }

@@ -81,7 +81,7 @@ pub fn enabled(name: &'static str) -> bool {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if !reported.contains(&name) {
                 reported.push(name);
-                eprintln!("[lifecycle] {name} must be 0 or 1; keeping the previous lifecycle");
+                tracing::warn!(target: "lifecycle", switch = name, "invalid lifecycle switch value; keeping previous lifecycle");
             }
             false
         }

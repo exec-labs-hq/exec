@@ -23,6 +23,9 @@ ringbuf = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 exec-runtime-diagnostics = { path = "../../runtime-diagnostics" }
+# Structured logs go to a file, never stdout: stdout is the binary protocol.
+exec-runtime-logging = { path = "../../runtime-logging" }
+tracing = "0.1"
 # High-quality windowed-sinc resampling between device rates and 16 kHz.
 rubato = "0.16"
 # WAV file reading/writing for --replay mode and tests.

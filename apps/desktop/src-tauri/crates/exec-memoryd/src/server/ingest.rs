@@ -99,7 +99,7 @@ pub async fn run_ingest_server(
                         });
                     }
                     Err(e) => {
-                        eprintln!("[exec-memoryd] Ingest accept error: {e}");
+                        tracing::warn!(target: "exec-memoryd", kind = ?e.kind(), "ingest accept failed");
                     }
                 }
             }

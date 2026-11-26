@@ -78,11 +78,7 @@ pub async fn scheduler_pass(
     if !due.unreadable.is_empty() {
         // Reported as a failed pass, then set aside for a while so the same
         // damaged rows are not re-read and re-logged every tick.
-        eprintln!(
-            "[loops] {} due Loop rows are unreadable: {:?}",
-            due.unreadable.len(),
-            due.unreadable
-        );
+        tracing::warn!(target: "loops", count = due.unreadable.len(), "due Loop rows are unreadable");
         unreadable = true;
         let defer_store = store.clone();
         let defer_user = user_id.to_string();
@@ -95,14 +91,14 @@ pub async fn scheduler_pass(
         })
         .await;
         if !matches!(deferred, Ok(Ok(()))) {
-            eprintln!("[loops] could not set unreadable Loops aside");
+            tracing::warn!(target: "loops", "could not set unreadable Loops aside");
         }
     }
     for record in due.schedules {
         let Ok(resolved) = ResolvedSchedule::parse(&record.schedule) else {
             // A schedule that cannot be resolved is a Loop that would silently
             // never run. It is recorded once here rather than retried in silence.
-            eprintln!("[loops] goal {} has an unusable schedule", record.loop_id);
+            tracing::warn!(target: "loops", loop_id = %record.loop_id, "goal has an unusable schedule");
             failed = true;
             continue;
         };

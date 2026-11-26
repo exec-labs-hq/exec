@@ -20,7 +20,7 @@ pub(super) fn spawn_writer_watchdog(shared: &Arc<Shared>) {
             if !shared.writer.claim_watchdog() {
                 return;
             }
-            eprintln!("[voice-input] writer stalled; stopping process tree");
+            tracing::warn!(target: "voice-input", "writer stalled; stopping process tree");
             shared.writer.mark_unhealthy();
             emit_voice_runtime_failure(&shared.app);
             if let Some(mut child) = shared.child.lock().unwrap().take() {
@@ -33,11 +33,63 @@ pub(super) fn spawn_writer_watchdog(shared: &Arc<Shared>) {
 
 pub(super) fn forward_diagnostics(stderr: std::process::ChildStderr) {
     std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines() {
-            match line {
-                Ok(line) => eprintln!("[voice-input] {line}"),
-                Err(_) => return,
-            }
+        let (lines, bytes) = drain_stderr(stderr);
+        if bytes > 0 {
+            tracing::warn!(
+                target: "voice-input",
+                lines,
+                bytes,
+                code = "stderr_output",
+                "voice input child wrote stderr"
+            );
         }
     });
+}
+
+pub(super) fn drain_stderr<R: std::io::Read>(mut reader: R) -> (u64, u64) {
+    let mut buf = [0u8; 4096];
+    let mut lines = 0u64;
+    let mut bytes = 0u64;
+    let mut ended_with_newline = true;
+    while let Ok(read) = reader.read(&mut buf) {
+        if read == 0 {
+            break;
+        }
+        let chunk = &buf[..read];
+        bytes += read as u64;
+        lines += chunk.iter().filter(|&&b| b == b'\n').count() as u64;
+        ended_with_newline = chunk[read - 1] == b'\n';
+    }
+    if bytes > 0 && !ended_with_newline {
+        lines += 1;
+    }
+    (lines, bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_stderr_counts_lines_and_bytes_without_leaking_content() {
+        let payload = b"secret user transcript line 1\nsecret token line 2";
+        let (lines, bytes) = drain_stderr(&payload[..]);
+        assert_eq!(lines, 2);
+        assert_eq!(bytes, payload.len() as u64);
+
+        let captured = exec_runtime_logging::capture_json_lines("app", || {
+            tracing::warn!(
+                target: "voice-input",
+                lines,
+                bytes,
+                code = "stderr_output",
+                "voice input child wrote stderr"
+            );
+        });
+        let text = captured[0].to_string();
+        assert!(!text.contains("secret"));
+        assert_eq!(captured[0]["lines"], 2);
+        assert_eq!(captured[0]["bytes"], payload.len() as u64);
+        assert_eq!(captured[0]["code"], "stderr_output");
+    }
 }

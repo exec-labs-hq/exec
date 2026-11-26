@@ -77,8 +77,8 @@ impl BrowserStore {
         }
         match Self::open_at(path, migrate) {
             Ok(store) => Ok(store),
-            Err(first) => {
-                eprintln!("[browser] browser data file is unreadable, starting fresh: {first}");
+            Err(_first) => {
+                tracing::warn!(target: "browser", "browser data file is unreadable; starting fresh");
                 let _ = std::fs::rename(path, set_aside_path(path));
                 for suffix in ["-wal", "-shm"] {
                     let _ = std::fs::remove_file(with_suffix(path, suffix));
@@ -136,8 +136,8 @@ impl BrowserStore {
             .connection
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        work(&mut connection).map_err(|error| {
-            eprintln!("[browser] browser data query failed: {error}");
+        work(&mut connection).map_err(|_error| {
+            tracing::warn!(target: "browser", "browser data query failed");
             "Browser data is unavailable right now. Try again.".to_owned()
         })
     }

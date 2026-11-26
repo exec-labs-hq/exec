@@ -24,8 +24,8 @@ pub async fn run_source_scanner(
     });
 
     loop {
-        if let Err(e) = scan_all_sources(&db, &home_path).await {
-            eprintln!("[exec-memoryd] Source scan error: {e}");
+        if scan_all_sources(&db, &home_path).await.is_err() {
+            tracing::warn!(target: "exec-memoryd", "source scan failed");
         }
 
         tokio::select! {

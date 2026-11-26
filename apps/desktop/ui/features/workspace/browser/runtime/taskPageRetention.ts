@@ -1,6 +1,5 @@
 import { browserRelease } from '../../../../platform/tauri/browser.js';
 import { currentNativePageClaim, isNativePageUnowned } from './nativePageOwner.js';
-
 /**
  * A Personal Task keeps its Browser pages alive across panel hide and resource switches, so a
  * page's in-page state survives. That is bounded: at most this many pages are retained, matching
@@ -64,9 +63,7 @@ export function releaseOrphanTaskPage(label: string): void {
 }
 
 function release(label: string): void {
-  void browserRelease(label).catch((error: unknown) => {
-    console.error('[browser] failed to release a Task page; native cleanup will retry:', error);
-  });
+  void browserRelease(label).catch(() => {});
 }
 
 /** Record that `label` is a retained Task page, most recently used. Enforces the cap. */

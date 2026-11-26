@@ -41,8 +41,8 @@ pub async fn run_queue_worker(db: Arc<DbHandle>, home_dir: PathBuf, mut shutdown
             .await
         {
             Ok(j) => j,
-            Err(e) => {
-                eprintln!("[exec-memoryd] Queue lease error: {e}");
+            Err(_e) => {
+                tracing::warn!(target: "exec-memoryd", "queue lease failed");
                 None
             }
         };

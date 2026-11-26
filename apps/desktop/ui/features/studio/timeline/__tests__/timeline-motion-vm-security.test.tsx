@@ -188,4 +188,62 @@ describe('player-motion-vm, CSP origin narrowing, inline-script stripping, and a
     expect(voiceAuto.lanes[0].points).toEqual([{ t: 0, v: 1 }, { t: 2, v: 0.5 }]);
     expect(musicAuto.lanes[0].points).toEqual([{ t: 0, v: 0.5 }, { t: 2, v: 0.25 }]);
   });
+
+  it('supports optional calls and computed members, resets step budget per callback invocation, and preserves window security blocks', () => {
+    const compiledHtml = `<!doctype html><html><head></head><body>
+      <div id="m_opt"></div>
+      <script>
+        window.__hfVariablesByComp = Object.assign({}, window.__hfVariablesByComp || {}, {"m_opt":{"title":"Hello"}});
+        /*__exec_motion:m_opt__*/
+        const definedVars = window.__hyperframes?.getVariables?.();
+        const missingCall = window.__missingObj?.missingFn?.();
+        const missingIdx = window.__missingObj?.["key"];
+        const presentIdx = definedVars?.["title"];
+        let ticks = 0;
+        window.__onSeek = (n) => {
+          let s = 0;
+          for (let i = 0; i < 40; i++) s += i + n;
+          ticks += 1;
+          return s;
+        };
+        window.__runawayCb = () => { while (true) {} };
+        window.__optReport = {
+          title: definedVars?.title,
+          missingCall,
+          missingIdx,
+          presentIdx,
+          parentRead: window.parent,
+          storageRead: window.localStorage,
+          evalRead: window.eval,
+        };
+        /*__exec_motion_end__*/
+      </script></body></html>`;
+    const { sandboxWin } = runVmAndBridge(buildPlayerSrcdoc(compiledHtml, 'tauri://localhost'));
+    expect(sandboxWin.__optReport).toEqual({
+      title: 'Hello',
+      missingCall: undefined,
+      missingIdx: undefined,
+      presentIdx: 'Hello',
+      parentRead: undefined,
+      storageRead: undefined,
+      evalRead: undefined,
+    });
+    const onSeek = sandboxWin.__onSeek as (n: number) => number;
+    for (let i = 0; i < 250; i += 1) {
+      expect(onSeek(i)).toBeGreaterThan(0);
+    }
+    expect(() => (sandboxWin.__runawayCb as () => void)()).toThrow('Motion step limit');
+  });
+  it('copies object spread into literals like the validator accepts, skipping prototype-bearing keys', () => {
+    const compiledHtml = `<!doctype html><html><head></head><body><div id="m_spread"></div>
+      <script>
+        /*__exec_motion:m_spread__*/
+        const base = { a: 1, b: 2 }, extra = { b: 3, ["__proto__"]: { polluted: true } };
+        const merged = { ...base, ...extra, c: 4, ...null, ...(base.a ? { d: 5 } : {}), ...[9] }, grouped = { ...{ x: 1 }, ..."hi" };
+        window.__spread = { keys: Object.keys(merged).join(","), grouped: Object.keys(grouped).join(","), b: merged.b, inherited: merged.polluted === undefined };
+        /*__exec_motion_end__*/
+      </script></body></html>`;
+    const { sandboxWin } = runVmAndBridge(buildPlayerSrcdoc(compiledHtml, 'tauri://localhost'));
+    expect(sandboxWin.__spread).toEqual({ keys: '0,a,b,c,d', grouped: '0,1,x', b: 3, inherited: true });
+  });
 });

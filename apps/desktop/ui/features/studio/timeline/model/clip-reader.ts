@@ -7,8 +7,11 @@ export interface YMapLike {
   entries(): IterableIterator<[string, unknown]>;
 }
 
-const parseJson = <T>(raw: unknown, fallback: T): T =>
-  typeof raw === 'string' ? (JSON.parse(raw) as T) : fallback;
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== 'string') return fallback;
+  try { return JSON.parse(raw) as T; }
+  catch { return fallback; }
+}
 
 export function readClipFromYMap(id: string, map: YMapLike): Clip {
   const type = String(map.get('type'));
@@ -42,6 +45,11 @@ export function readClipFromYMap(id: string, map: YMapLike): Clip {
   }
   if (type === 'motion') {
     const scene = parseJson<MotionClip['scene']>(map.get('scene'), undefined);
+    const inMs = map.get('inMs');
+    const sourceDurationMs = map.get('sourceDurationMs');
+    const sourcePath = map.get('sourcePath');
+    const sourceGroupId = map.get('sourceGroupId');
+    const beats = parseJson<MotionClip['beats']>(map.get('beats'), undefined);
     return {
       ...base,
       type: 'motion',
@@ -52,6 +60,11 @@ export function readClipFromYMap(id: string, map: YMapLike): Clip {
       paramDefs: parseJson<MotionClip['paramDefs']>(map.get('paramDefs'), []),
       assets: parseJson<MotionClip['assets']>(map.get('assets'), {}),
       ...(scene !== undefined && { scene }),
+      ...(typeof inMs === 'number' && Number.isFinite(inMs) && inMs >= 0 && { inMs }),
+      ...(typeof sourceDurationMs === 'number' && Number.isFinite(sourceDurationMs) && sourceDurationMs > 0 && { sourceDurationMs }),
+      ...(typeof sourcePath === 'string' && sourcePath.length > 0 && { sourcePath }),
+      ...(typeof sourceGroupId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sourceGroupId) && { sourceGroupId }),
+      ...(Array.isArray(beats) && { beats }),
       scope: (map.get('scope') as MotionClip['scope']) ?? 'overlay',
     };
   }

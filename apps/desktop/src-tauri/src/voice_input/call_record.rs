@@ -74,14 +74,14 @@ impl CallRecorder {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .owner(&payload);
         let Some(owner) = owner else {
-            eprintln!("[voice-input] call record has no admitted native owner");
+            tracing::warn!(target: "voice-input", "call record has no admitted native owner");
             return;
         };
         let payload = daemon_payload(payload);
         match self.tx.try_send(OwnedRecord { owner, payload }) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
-                eprintln!("[voice-input] call record queue is full, one event was dropped");
+                tracing::warn!(target: "voice-input", "call record queue is full, one event was dropped");
             }
             Err(TrySendError::Disconnected(_)) => {}
         }
@@ -112,7 +112,7 @@ fn send_with_one_retry(app: &AppHandle, record: OwnedRecord) {
             }
             Err(error) if attempt == 0 && error.retryable => std::thread::sleep(RETRY_AFTER),
             Err(error) => {
-                eprintln!("[voice-input] call record failed: {}", error.code);
+                tracing::warn!(target: "voice-input", code = %error.code, "call record failed");
                 return;
             }
         }

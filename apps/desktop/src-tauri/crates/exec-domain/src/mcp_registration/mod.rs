@@ -95,10 +95,10 @@ pub fn ensure(cli: Cli, program: &Path, stub: &Path) {
                 &String::from_utf8_lossy(&output.stdout),&String::from_utf8_lossy(&output.stderr))==install_policy::InstallPolicy::Absent);
         if absent {
             if !run(program,&cli.add(&stub),None) {
-                eprintln!("[execd] agent tools: configure the connection in Exec Settings for {cli:?}");
+                tracing::info!(target: "execd", cli = ?cli, "agent tools connection available in Exec Settings");
             }
         } else {
-            eprintln!("[execd] agent tools: existing or unknown configuration preserved for {cli:?}; setup is available in Exec Settings");
+            tracing::info!(target: "execd", cli = ?cli, "agent tools existing configuration preserved");
         }
     });
 }
@@ -115,7 +115,7 @@ pub fn preserve_legacy_from_worktree(cli: Cli, _program: &Path, worktree: &Path)
         .get_or_insert_with(HashSet::new)
         .insert((cli, worktree.to_path_buf()));
     if first_time {
-        eprintln!("[execd] agent tools: project configuration preserved for {cli:?}; review legacy entries in Exec Settings");
+        tracing::info!(target: "execd", cli = ?cli, "agent tools project configuration preserved");
     }
 }
 
@@ -133,7 +133,7 @@ pub fn register_installed(stub: PathBuf) {
             }
         });
     if let Err(error) = spawned {
-        eprintln!("[execd] agent tools: registration did not start: {error}");
+        tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools registration did not start");
     }
 }
 
@@ -147,8 +147,8 @@ fn allow_worker_tools_for(cli: Cli) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
     };
-    if let Err(error) = allow_worker_tools(cli, &home) {
-        eprintln!("[execd] agent tools: could not allow worker tools in {cli:?}: {error}");
+    if allow_worker_tools(cli, &home).is_err() {
+        tracing::warn!(target: "execd", cli = ?cli, "agent tools could not allow worker tools");
     }
 }
 

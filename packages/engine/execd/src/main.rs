@@ -19,5 +19,7 @@ fn main() {
         diagnostics.health_changed("audio", "unavailable", "engine_exit_nonzero");
     }
     diagnostics.lifecycle("shutdown", "process_stopping");
+    tracing::info!(target: "engine", exit_code, "audio engine stopped");
+    exec_runtime_logging::shutdown();
     std::process::exit(exit_code);
 }

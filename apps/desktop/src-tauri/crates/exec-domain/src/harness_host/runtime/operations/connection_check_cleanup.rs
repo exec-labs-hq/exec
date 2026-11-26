@@ -72,8 +72,7 @@ impl Drop for ScopedPingSessionGuard {
                         scratch.1 = true;
                     }
                 } else {
-                    eprintln!(
-                        "[exec] agent verification cleanup could not confirm session closure"
+                    tracing::warn!(target: "exec", "agent verification cleanup could not confirm session closure"
                     );
                 }
             });

@@ -57,10 +57,8 @@ pub(crate) fn with_browser_store_webview<T>(
         StoreWebview::Temporary(webview) => (webview, true),
     };
     let result = operation(&webview);
-    if temporary {
-        if let Err(error) = webview.close() {
-            eprintln!("[browser] temporary data-store webview close failed: {error}");
-        }
+    if temporary && webview.close().is_err() {
+        tracing::warn!(target: "browser", "temporary data-store webview close failed");
     }
     result
 }

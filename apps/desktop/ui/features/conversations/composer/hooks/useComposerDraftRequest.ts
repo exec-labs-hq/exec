@@ -21,7 +21,23 @@ export function useComposerDraftRequest({ request, onHandled, onSubmit, scopedTa
     if (!request || request.id === answered.current) return;
     answered.current = request.id;
     if (scopedTabId !== request.targetTabId) { onHandled?.({ id: request.id, status: 'stale' }); return; }
-    if (text.trim() && !request.replace) { onHandled?.({ id: request.id, status: 'kept' }); return; }
+    if (text.trim() && !request.replace) {
+      if (request.preserveDraft) {
+        const existing = text.trim();
+        const incoming = request.text.trim();
+        if (!existing.includes(incoming)) {
+          const separator = request.text.endsWith(' ') || request.text.endsWith('\n') ? '' : '\n\n';
+          setText(`${request.text}${separator}${existing}`);
+        }
+        if (request.attachments?.length) {
+          setAttachments?.((prev) => [...prev, ...request.attachments!]);
+        }
+        if (onHandled?.({ id: request.id, status: 'applied' }) === 'submit') onSubmit?.(request);
+        return;
+      }
+      onHandled?.({ id: request.id, status: 'kept' });
+      return;
+    }
     setText(request.text);
     if (request.attachments) setAttachments?.([...request.attachments]);
     if (onHandled?.({ id: request.id, status: 'applied' }) === 'submit') onSubmit?.(request);

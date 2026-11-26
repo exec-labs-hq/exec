@@ -1,5 +1,4 @@
 //! Fail-before-fix tests for derive priority queue, dedupe, pause/resume, `.failed`, and laziness.
-use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -34,7 +33,7 @@ impl TempDerived {
             hash: HASH.into(),
             recipe,
             cap_bytes: DEFAULT_CACHE_CAP_BYTES,
-            referenced_hashes: HashSet::new(),
+            referenced_hashes: Default::default(),
             live_hashes: None,
         }
     }

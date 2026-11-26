@@ -83,7 +83,7 @@ pub fn watch_parent_exit() {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let current = unsafe { libc::getppid() };
             if owner_has_exited(initial, current) {
-                eprintln!("[execd] owner process exited; shutting down");
+                tracing::info!(target: "execd", "owner process exited; shutting down");
                 request_shutdown();
                 break;
             }
@@ -95,15 +95,15 @@ pub fn watch_parent_exit() {}
 
 /// Runs the ordered shutdown drain exactly once.
 pub fn drain(services: &Services) {
-    eprintln!("[execd] draining: cancelling operations");
+    tracing::info!(target: "execd", "draining: cancelling operations");
     services.operations.cancel_all();
-    eprintln!("[execd] draining: stopping memory service");
+    tracing::info!(target: "execd", "draining: stopping memory service");
     services.memory.stop();
-    eprintln!("[execd] draining: quiescing harness host");
+    tracing::info!(target: "execd", "draining: quiescing harness host");
     services.harness.shutdown();
-    eprintln!("[execd] draining: closing terminals");
+    tracing::info!(target: "execd", "draining: closing terminals");
     services.ptys.close_all();
-    eprintln!("[execd] drain complete");
+    tracing::info!(target: "execd", "drain complete");
 }
 
 #[cfg(test)]

@@ -23,6 +23,8 @@ const object = v.record(v.string(), v.unknown());
 const path = v.pipe(v.string(), v.minLength(1), v.maxLength(4096));
 const [projectId, clientId, runId] = [id, id, id];
 const base = { projectId };
+const identityNumber = v.pipe(v.string(), v.regex(/^[0-9]{1,20}$/));
+const importSourceIdentity = v.strictObject({ device: identityNumber, inode: identityNumber });
 const args = {
   "drawing.retire": v.strictObject({ actor }),
   "project.create": v.strictObject({
@@ -30,6 +32,14 @@ const args = {
     title: text,
     imageModel: v.optional(text),
   }),
+  "editor.inspectMotionImport": v.strictObject({ sourceDirectory: path, importSourceIdentity: v.optional(importSourceIdentity) }),
+  "editor.prepareMotionImport": v.strictObject({
+    sourceDirectory: path,
+    importSourceIdentity: v.optional(importSourceIdentity),
+    stageDirectory: path,
+    expectedSnapshotHash: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
+  }),
+  "editor.prepareRenderedMotionImport": v.strictObject({ stageDirectory: path, title: text, media: object }),
   "project.duplicate": v.strictObject({
     projectId,
     clientId,

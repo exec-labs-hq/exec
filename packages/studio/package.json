@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/studio.tsbuildinfo -p tsconfig.json",
     "test": "node --expose-gc node_modules/vitest/vitest.mjs run",
     "benchmark:save": "node --import tsx scripts/benchmark-save.mjs",
+    "motion:import": "node scripts/motion-import.mjs",
     "host": "node packages/host/scripts/dev.mjs",
     "bundle:host": "node packages/host/scripts/bundle.mjs",
     "prehost": "npm run bundle:host"

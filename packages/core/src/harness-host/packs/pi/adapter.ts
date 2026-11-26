@@ -68,6 +68,7 @@ import { piUsageEvent } from './usage.js';
 import { openPiChannel, type PiMcpLaunch, type PiMcpLaunchOptions } from './mcp/launch.js';
 import { preparePiToolOutput } from './mcp/toolOutput.js';
 import { classifyVendorFailure } from '../../vendorErrorMessage.js';
+import { processLogger, type LogFields } from '../../../logging/index.js';
 
 export const PI_HARNESS_ID = 'pi';
 export const PI_ADAPTER_VERSION = PI_ADAPTER_PROTOCOL_VERSION;
@@ -429,7 +430,7 @@ export class PiAdapter implements HarnessAdapter {
       await session.client.request({ type: PI_COMMAND.setThinkingLevel, level: effort });
       session.thinkingLevel = effort;
     } catch (error) {
-      this.log(`set_thinking_level failed: ${describe(error)}`);
+      this.log('pi thinking level change failed', { code: 'set_thinking_level_failed', error });
     }
   }
 
@@ -471,7 +472,7 @@ export class PiAdapter implements HarnessAdapter {
         })
         .filter((model): model is HarnessModel => model !== null);
     } catch (error) {
-      this.log(`get_available_models failed: ${describe(error)}`);
+      this.log('pi model list failed', { code: 'get_available_models_failed', error });
       return [];
     }
   }
@@ -499,7 +500,7 @@ export class PiAdapter implements HarnessAdapter {
           ];
         });
     } catch (error) {
-      this.log(`get_commands failed: ${describe(error)}`);
+      this.log('pi command list failed', { code: 'get_commands_failed', error });
       return [];
     }
   }
@@ -900,7 +901,7 @@ export class PiAdapter implements HarnessAdapter {
     });
   }
 
-  private onClose(session: PiSession, reason: string): void {
+  private onClose(session: PiSession, _reason: string): void {
     session.isStreaming = false;
     session.activeMessageId = null;
     if (session.closed) return;
@@ -908,9 +909,9 @@ export class PiAdapter implements HarnessAdapter {
     if (this.mcpOwners.has(session.sessionId)) {
       void this.close(session).catch(() => this.log('Pi cleanup remains pending.'));
     } else this.sessions.delete(session.sessionId);
-    this.log(`session ${session.sessionId} ended: ${reason}`);
+    this.log('pi session ended', { session_id: session.sessionId, code: 'session_closed' });
     void this.settleUnexpectedClose(session).catch((error) => {
-      this.log(`failed to persist the unexpected close for ${session.sessionId}: ${describe(error)}`);
+      this.log('pi unexpected close persistence failed', { session_id: session.sessionId, code: 'close_persist_failed', error });
     });
   }
 
@@ -1038,7 +1039,7 @@ export class PiAdapter implements HarnessAdapter {
         ? new AdapterError('timeout', 'Pi did not respond in time.', true)
         : new AdapterError('native_protocol_error', 'Exec lost its connection to Pi.', true);
     }
-    this.log(`unexpected failure: ${describe(error)}`);
+    this.log('pi unexpected failure', { code: 'internal_error', error });
     return new AdapterError('internal_error', fallback, true);
   }
 
@@ -1048,8 +1049,8 @@ export class PiAdapter implements HarnessAdapter {
     else if (channel instanceof ChildProcessChannel) await channel.close();
   }
 
-  private log(message: string): void {
-    process.stderr.write(`[${PI_HARNESS_ID}] ${message}\n`);
+  private log(message: string, fields?: LogFields): void {
+    processLogger().child({ component: PI_HARNESS_ID }).info(message, fields);
   }
 }
 
@@ -1138,8 +1139,4 @@ function fingerprintCommands(commands: HarnessCommand[]): string {
   return JSON.stringify(
     commands.map(({ id, slash, description }) => [id, slash, description ?? '']),
   );
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

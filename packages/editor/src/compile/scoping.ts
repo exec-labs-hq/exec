@@ -10,13 +10,21 @@
 import { canonicalJson } from '../model/plan.js';
 import type { MotionClip, ParamValue, SourceRef } from '../model/types.js';
 import { scanMotionHtml, type ScannedBlock } from '../motion/html-scan.js';
+import { RESERVED_PARAM_KEYS } from '../motion/import-hyperframes-helpers.js';
 import { escapeHtmlAttr, escapeSingleQuotedAttr } from './brand.js';
-import { renderEditableScene } from './render-scene.js';
+import { scopeCssToComposition, URL_HASH_REF_RE } from './css-scoping.js';
+import { aliasFontFamiliesInMarkup, aliasManagedFonts } from './font-alias.js';
 import { rewriteJsSelectors } from './motion-script.js';
-import { escapeCssAttributeValue, escapeCssIdentifier, replaceSelectorIdTokens } from './selector-id-tokens.js';
+import { renderEditableScene } from './render-scene.js';
 
-const URL_HASH_REF_RE = /(url\(\s*)(["']?)#([^"')\s]+)\2(\s*\))/gi;
+export { scopeCssToComposition };
+
 const SAFE_CSS_VAR_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+const DISALLOWED_COMPILED_TAGS: Readonly<Record<string, true>> = {
+  script: true, style: true, iframe: true, frame: true, frameset: true,
+  object: true, embed: true, applet: true, base: true, form: true,
+  portal: true, meta: true, link: true, noscript: true, foreignobject: true, math: true,
+};
 
 export function jsonScriptLiteral(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
@@ -32,70 +40,6 @@ export function buildVariablesByCompScript(variablesByComp: Record<string, Recor
   const sorted: Record<string, Record<string, ParamValue>> = {};
   for (const key of keys) sorted[key] = variablesByComp[key]!;
   return `window.__hfVariablesByComp = Object.assign({}, window.__hfVariablesByComp || {}, ${canonicalJson(sorted).replace(/</g, '\\u003c')});`;
-}
-
-function splitTopLevelCommas(selectorList: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < selectorList.length; i++) {
-    const ch = selectorList[i]!;
-    if (quote) {
-      if (ch === '\\') i++;
-      else if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '(' || ch === '[') depth++;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
-    else if (ch === ',' && depth === 0) {
-      parts.push(selectorList.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(selectorList.slice(start));
-  return parts;
-}
-
-function scopeSingleSelector(selector: string, scope: string, idMap: ReadonlyMap<string, string>): string {
-  const withIds =
-    idMap.size > 0
-      ? replaceSelectorIdTokens(selector, [...idMap.keys()], (id) => `#${escapeCssIdentifier(idMap.get(id) ?? id)}`)
-      : selector;
-  const trimmed = withIds.trim();
-  if (!trimmed || trimmed === '*') return withIds;
-  const leading = /^\s*/.exec(withIds)?.[0] ?? '';
-  const trailing = /\s*$/.exec(withIds)?.[0] ?? '';
-  if (/^(html|body|:root|#root)$/i.test(trimmed)) return `${leading}${scope}${trailing}`;
-  const withRootHost = replaceSelectorIdTokens(withIds, ['root'], () => scope);
-  if (withRootHost !== withIds) return withRootHost;
-  return `${leading}${scope} ${trimmed}${trailing}`;
-}
-
-export function scopeCssToComposition(
-  css: string,
-  compositionId: string,
-  idMap: ReadonlyMap<string, string> = new Map(),
-): string {
-  const trimmedId = compositionId.trim();
-  if (!css.trim() || !trimmedId) return css;
-  const scope = `[data-composition-id="${escapeCssAttributeValue(trimmedId)}"]`;
-  const withRefs =
-    idMap.size > 0
-      ? css.replace(URL_HASH_REF_RE, (full, pre: string, q: string, id: string, post: string) => {
-          const mapped = idMap.get(id);
-          return mapped ? `${pre}${q}#${mapped}${q}${post}` : full;
-        })
-      : css;
-
-  return withRefs.replace(/([^{}@]+)\{([^{}]*)\}/g, (full, rawSel: string, body: string) => {
-    const selTrim = rawSel.trim();
-    const parts = splitTopLevelCommas(rawSel);
-    if (!selTrim || parts.every((s) => /^(?:from|to|\d+(?:\.\d+)?%)$/i.test(s.trim()))) return full;
-    const scoped = parts.map((s) => scopeSingleSelector(s, scope, idMap)).join(',');
-    return `${scoped}{${body}}`;
-  });
 }
 
 function substituteFragmentTokens(rawHtml: string, compId: string, width: number, height: number): string {
@@ -117,6 +61,28 @@ function isAllowedHoistedScript(block: ScannedBlock, hasForeignContainer: boolea
   return true;
 }
 
+function assertSafeCompiledMarkup(html: string): string {
+  const check = scanMotionHtml(html);
+  if (
+    check.unclosedCommentLine !== null ||
+    check.scripts.length > 0 ||
+    check.styles.length > 0 ||
+    check.tags.some(
+      (t) =>
+        Object.hasOwn(DISALLOWED_COMPILED_TAGS, t.name) ||
+        t.attrs.some(
+          (a) =>
+            a.name.startsWith('on') ||
+            a.name === 'srcdoc' ||
+            (a.name === 'id' && a.value.trim() === 'exec-timeline-spec'),
+        ),
+    )
+  ) {
+    return '';
+  }
+  return html;
+}
+
 function rewriteFragmentMarkupAndCollectIds(
   rawHtml: string,
   compId: string,
@@ -130,15 +96,17 @@ function rewriteFragmentMarkupAndCollectIds(
   const scripts = scanned.scripts
     .filter((s) => isAllowedHoistedScript(s, hasForeignContainer) && s.content.trim())
     .map((s) => s.content.trim());
-  const blockSpans = [...scanned.styles, ...scanned.scripts].sort((a, b) => a.start - b.start);
+
+  // Splice out styles, scripts, AND parsed top-level HTML comments using exact scanner byte offsets.
+  const blockSpans = [...scanned.styles, ...scanned.scripts, ...scanned.comments].sort((a, b) => a.start - b.start);
   let cursor = 0;
-  let withoutBlocks = '';
+  let stripped = '';
   for (const sp of blockSpans) {
-    if (sp.start > cursor) withoutBlocks += substituted.slice(cursor, sp.start);
+    if (sp.start > cursor) stripped += substituted.slice(cursor, sp.start);
     cursor = Math.max(cursor, sp.end);
   }
-  withoutBlocks += substituted.slice(cursor);
-  let stripped = withoutBlocks.replace(/<!--[\s\S]*?-->/g, '').replace(/<!--[\s\S]*$/g, '');
+  stripped += substituted.slice(cursor);
+
   const tplMatch = /^\s*<template\b[^>]*>([\s\S]*?)<\/template>\s*$/i.exec(stripped);
   if (tplMatch) stripped = tplMatch[1] ?? '';
   stripped = stripped
@@ -156,16 +124,30 @@ function rewriteFragmentMarkupAndCollectIds(
     if (outerRootMatch) stripped = outerRootMatch[1] ?? '';
   }
 
+  const innerScanned = scanMotionHtml(stripped);
   const idMap = new Map<string, string>();
-  for (const match of stripped.matchAll(/\bid\s*=\s*(?:"([^"]+)"|'([^']+)')/g)) {
-    const id = match[1] ?? match[2];
-    if (id && !idMap.has(id)) idMap.set(id, `${compId}--${id}`);
+  for (const tag of innerScanned.tags) {
+    for (const attr of tag.attrs) {
+      if (attr.name === 'id') {
+        const id = attr.value.trim();
+        if (id && !idMap.has(id)) idMap.set(id, `${compId}--${id}`);
+      }
+    }
+  }
+  if (!idMap.has('exec-timeline-spec')) {
+    idMap.set('exec-timeline-spec', `${compId}--exec-timeline-spec`);
   }
 
-  let bodyHtml = stripped.replace(/\bid\s*=\s*("([^"]+)"|'([^']+)')/g, (full, _q, dId?: string, sId?: string) => {
-    const mapped = idMap.get(dId ?? sId ?? '');
-    return mapped ? `id="${escapeHtmlAttr(mapped)}"` : full;
-  });
+  let bodyHtml = stripped.replace(/<[A-Za-z][^>]*>/g, (tag) =>
+    tag.replace(
+      /\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gi,
+      (full, dId?: string, sId?: string, uId?: string) => {
+        const rawId = (dId ?? sId ?? uId ?? '').trim();
+        const mapped = idMap.get(rawId);
+        return mapped ? `id="${escapeHtmlAttr(mapped)}"` : full;
+      },
+    ),
+  );
   if (idMap.size > 0) {
     bodyHtml = bodyHtml
       .replace(/\b(href|xlink:href)\s*=\s*("#([^"]+)"|'#([^']+)')/g, (full, attr: string, _v, dId?: string, sId?: string) => {
@@ -181,7 +163,13 @@ function rewriteFragmentMarkupAndCollectIds(
         return mapped ? `${pre}${q}#${mapped}${q}${post}` : full;
       });
   }
-  return { bodyHtml: bodyHtml.trim(), declaredCompId, styles, scripts, idMap };
+  return {
+    bodyHtml: assertSafeCompiledMarkup(bodyHtml.trim()),
+    declaredCompId,
+    styles,
+    scripts,
+    idMap,
+  };
 }
 
 function rewriteMotionScript(
@@ -199,16 +187,16 @@ function rewriteMotionScript(
     );
   }
   const lit = jsonScriptLiteral(compId);
-  return `/*__exec_motion:${compId}__*/(function() {\n      window.__execActiveComp = ${lit};\n      var __execScope = (window.ExecKit && typeof window.ExecKit._scope === "function") ? window.ExecKit._scope(${lit}) : null;\n      var document = __execScope && __execScope.document ? __execScope.document : window.document;\n      var gsap = __execScope && __execScope.gsap ? __execScope.gsap : window.gsap;\n      var __hyperframes = Object.assign({}, window.__hyperframes || {}, { getVariables: function() { var m = window.__hfVariablesByComp; return (m && m[${lit}]) ? Object.assign({}, m[${lit}]) : {}; } });\n      ${escapeInlineScriptSource(rewritten)}\n      if (window.ExecKit && typeof window.ExecKit._flush === "function") { window.ExecKit._flush(${lit}); }\n      window.__execActiveComp = null;\n    })();/*__exec_motion_end__*/`;
+  return `/*__exec_motion:${compId}__*/(function(__rootWin) {\n      __rootWin.__execActiveComp = ${lit};\n      var __execScope = (__rootWin.ExecKit && typeof __rootWin.ExecKit._scope === "function") ? __rootWin.ExecKit._scope(${lit}) : null;\n      var window = __execScope && __execScope.window ? __execScope.window : __rootWin;\n      var document = __execScope && __execScope.document ? __execScope.document : __rootWin.document;\n      var gsap = __execScope && __execScope.gsap ? __execScope.gsap : __rootWin.gsap;\n      var __getCompVars = function() { var m = __rootWin.__hfVariablesByComp; var c = __rootWin.__execActiveComp || ${lit}; return (m && m[c]) ? Object.assign({}, m[c]) : {}; };\n      __rootWin.__hyperframes = Object.assign({}, __rootWin.__hyperframes || {}, { getVariables: __getCompVars });\n      var __hyperframes = __execScope && __execScope.__hyperframes ? __execScope.__hyperframes : Object.assign({}, __rootWin.__hyperframes, { getVariables: function() { var m = __rootWin.__hfVariablesByComp; return (m && m[${lit}]) ? Object.assign({}, m[${lit}]) : {}; } });\n      ${escapeInlineScriptSource(rewritten)}\n      if (__rootWin.ExecKit && typeof __rootWin.ExecKit._flush === "function") { __rootWin.ExecKit._flush(${lit}); }\n      __rootWin.__execActiveComp = null;\n    })(window);/*__exec_motion_end__*/`;
 }
 
 function buildInlineParamCssVars(variables: Record<string, ParamValue>): string {
   const parts: string[] = [];
   for (const key of Object.keys(variables).sort()) {
-    if (!SAFE_CSS_VAR_KEY_RE.test(key)) continue;
+    if (!SAFE_CSS_VAR_KEY_RE.test(key) || Object.hasOwn(RESERVED_PARAM_KEYS, key)) continue;
     const raw = String(variables[key]);
     if (raw.length > 160 || /[;{}<>\\\r\n]|url\s*\(/i.test(raw)) continue;
-    parts.push(`--p-${key}:${raw}`);
+    parts.push(`--p-${key}:${raw}`, `--${key}:${raw}`);
   }
   return parts.length > 0 ? ` style="${escapeHtmlAttr(parts.join(';'))}"` : '';
 }
@@ -217,18 +205,42 @@ export function resolveMotionVariables(
   clip: MotionClip,
   resolveMedia?: (source: SourceRef, use: 'media' | 'proxy' | 'poster') => string,
 ): Record<string, ParamValue> {
-  const merged: Record<string, ParamValue> = {};
-  for (const def of clip.paramDefs) merged[def.key] = def.default;
-  for (const key of Object.keys(clip.params).sort()) merged[key] = clip.params[key]!;
+  const merged: Record<string, ParamValue> = Object.create(null) as Record<string, ParamValue>;
+  for (const def of clip.paramDefs) {
+    if (!Object.hasOwn(RESERVED_PARAM_KEYS, def.key)) merged[def.key] = def.default;
+  }
+  for (const key of Object.keys(clip.params).sort()) {
+    if (!Object.hasOwn(RESERVED_PARAM_KEYS, key)) merged[key] = clip.params[key]!;
+  }
   if (resolveMedia) {
     for (const key of Object.keys(clip.assets).sort()) {
+      if (Object.hasOwn(RESERVED_PARAM_KEYS, key)) continue;
       const asset = clip.assets[key]!;
-      if (!asset.hash || asset.ext.toLowerCase() === 'html') continue;
+      const ext = asset.ext.toLowerCase();
+      if (!asset.hash || ext === 'html' || ext === 'woff2') continue;
       const url = resolveMedia(asset, 'media');
       if (url) merged[key] = url;
     }
   }
-  return merged;
+  return { ...merged };
+}
+
+function resolveManagedFontCss(
+  css: string,
+  clip: MotionClip,
+  resolveMedia?: (source: SourceRef, use: 'media' | 'proxy' | 'poster') => string,
+): string {
+  if (!resolveMedia) return css;
+  return css.replace(
+    /url\(\s*(["']?)(?:__EXEC_ASSET_([A-Za-z0-9_-]+)__|__EXEC_IMPORT_FONT_(\d+)__)\1\s*\)/g,
+    (full, _q: string, assetKey?: string, legacyIdx?: string) => {
+      const key = assetKey ?? (legacyIdx !== undefined ? `__font_${legacyIdx}` : '');
+      const asset = key ? clip.assets[key] : undefined;
+      if (!asset) return full;
+      const url = resolveMedia(asset, 'media');
+      return url ? `url("${url.replace(/"/g, '\\"')}")` : full;
+    },
+  );
 }
 
 export interface RenderedMotionClip {
@@ -245,7 +257,7 @@ export function renderMotionClip(params: {
   const variables = resolveMotionVariables(clip, resolveMedia);
   const hasVars = Object.keys(variables).length > 0;
   const varAttr = hasVars ? ` data-variable-values='${escapeSingleQuotedAttr(canonicalJson(variables))}'` : '';
-  const mediaStartAttr = mediaStartSec > 0 ? ` data-media-start="${mediaStartSec}"` : '';
+  const mediaStartAttr = mediaStartSec > 0 ? ` data-playback-start="${mediaStartSec}" data-media-start="${mediaStartSec}"` : '';
 
   if (fragmentHtml && fragmentHtml.trim().length > 0) {
     const cssVarAttr = buildInlineParamCssVars(variables);
@@ -253,7 +265,14 @@ export function renderMotionClip(params: {
     const sceneAttr = clip.scene ? ` data-scene-duration="${sceneDuration}"` : '';
     const openTag = `    <div id="${compId}" class="clip motion-host" data-composition-id="${compId}" data-start="${startSec}" data-duration="${durSec}"${mediaStartAttr} data-track-index="${trackIndex}" data-width="${width}" data-height="${height}"${varAttr}${cssVarAttr}${sceneAttr}>`;
     const parsed = rewriteFragmentMarkupAndCollectIds(fragmentHtml, compId, width, height);
-    const scopedCss = parsed.styles.map((css) => scopeCssToComposition(css, compId, parsed.idMap));
+    const resolveFontUrl = resolveMedia
+      ? (hash: string) => resolveMedia({ hash, ext: 'woff2' }, 'media') || `assets/${hash}.woff2`
+      : undefined;
+    const fontAliased = aliasManagedFonts(parsed.styles, compId);
+    parsed.bodyHtml = aliasFontFamiliesInMarkup(parsed.bodyHtml, fontAliased.aliases);
+    const scopedCss = fontAliased.styles.map((css) =>
+      scopeCssToComposition(resolveManagedFontCss(css, clip, resolveMedia), compId, parsed.idMap, resolveFontUrl),
+    );
     const scripts =
       parsed.scripts.length > 0
         ? parsed.scripts.map((s) => rewriteMotionScript(s, compId, parsed.declaredCompId, parsed.idMap))

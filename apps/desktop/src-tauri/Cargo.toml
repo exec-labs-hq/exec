@@ -80,6 +80,8 @@ syn = { version = "2", features = ["full"] }
 prettyplease = "0.2"
 
 [dependencies]
+tracing = "0.1"
+exec-runtime-logging = { path = "../../../packages/runtime-logging" }
 # `unstable` unlocks the multi-webview API (Window::add_child) the built-in
 # browser tab uses to host a child WebKit webview over the tab body.
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "unstable", "devtools"] }

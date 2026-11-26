@@ -17,7 +17,6 @@ import {
   browserOpenDevTools,
   browserReattach,
 } from '../../../platform/tauri/browser.js';
-
 interface BrowserViewProps {
   tab: BrowserWorkspaceTab;
   onOpenSettings?: () => void;
@@ -54,8 +53,7 @@ function DetachedBrowserView({ tab }: { tab: BrowserWorkspaceTab }): React.JSX.E
     <DetachedWindowPane
       detail={tab.url}
       onReturn={() => {
-        void browserReattach(tab.webviewLabel).catch((err) => {
-          console.error('[browser] failed to bring the browser back:', err);
+        void browserReattach(tab.webviewLabel).catch(() => {
           showErrorToast("Couldn't bring the browser tab back. Try again.", 'browser:reattach');
         });
       }}
@@ -110,15 +108,13 @@ function AttachedBrowserView({
 
   const openDevTools = useCallback((): void => {
     if (!surface.opened) return;
-    void browserOpenDevTools(tab.webviewLabel).catch((err) => {
-      console.error('[browser] failed to open native devtools console:', err);
+    void browserOpenDevTools(tab.webviewLabel).catch(() => {
       showErrorToast("Couldn't open developer tools. Try again.", 'browser:devtools');
     });
   }, [surface.opened, tab.webviewLabel]);
 
   const moveBrowserToSeparateWindow = useCallback((): void => {
-    void browserDetach(tab.webviewLabel, tab.url).catch((err) => {
-      console.error('[browser] failed to move browser view to separate window:', err);
+    void browserDetach(tab.webviewLabel, tab.url).catch(() => {
       showErrorToast("Couldn't move tab to a separate window. Try again.", 'browser:detach');
     });
   }, [tab.webviewLabel, tab.url]);

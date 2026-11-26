@@ -63,11 +63,11 @@ func (h *OrganizationUsage) Record(w http.ResponseWriter, r *http.Request) {
 	// The signed claim proves current membership, but the mirror row is the
 	// foreign-key target and may still be catching up.
 	if err := h.Organizations.EnsureMirror(r.Context(), organizationID); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.")
+		writeFault(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.", err)
 		return
 	}
 	if err := h.Repository.RecordRealtimeForOrganization(r.Context(), organizationID, auth.UserID, request.Events); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.")
+		writeFault(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -94,8 +94,12 @@ func (h *OrganizationUsage) Get(w http.ResponseWriter, r *http.Request) {
 		scope.UserID = auth.UserID
 	}
 	summary, err := h.Repository.SummaryFor(r.Context(), scope, from, to, r.URL.Query().Get("group_by"))
-	if err != nil {
+	if errors.Is(err, usage.ErrInvalidQuery) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage query is invalid.")
+		return
+	}
+	if err != nil {
+		writeFault(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be read right now.", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"usage": summary})

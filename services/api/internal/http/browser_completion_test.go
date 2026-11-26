@@ -3,6 +3,7 @@ package http
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	nethttp "net/http"
 	"net/http/httptest"
 	"os"
@@ -158,10 +159,18 @@ func TestBrowserCompletionRefusesQueriesBodiesAndMethods(t *testing.T) {
 }
 
 func TestBrowserCompletionUnsupportedDeadlineFailsClosed(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
 	response := httptest.NewRecorder()
 	NewRouter().ServeHTTP(response, httptest.NewRequest(nethttp.MethodGet, "/auth/continue", nil))
 	if response.Code != nethttp.StatusServiceUnavailable || response.Body.Len() != 0 {
 		t.Fatalf("unsupported writer: status %d, bytes %d", response.Code, response.Body.Len())
+	}
+	if !strings.Contains(logBuf.String(), "browser completion write deadline unsupported") {
+		t.Fatalf("missing 503 deadline error log: %s", logBuf.String())
 	}
 }
 

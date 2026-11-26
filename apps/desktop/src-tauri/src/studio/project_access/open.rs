@@ -208,6 +208,10 @@ where
     }
     state.require_epoch(grant.local_epoch)?;
     if state.host.generation()!=generation || !host.alive.load(Ordering::Acquire) {return Err(errors::unavailable());}
+    crate::studio::video::commands::media::ensure_project_audio_peaks_derived(
+        state, &project, deadline,
+    ).await;
+    state.require_epoch(grant.local_epoch)?;
     observation.mark();
     Ok(value)
     }.await;

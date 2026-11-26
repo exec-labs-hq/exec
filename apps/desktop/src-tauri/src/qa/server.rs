@@ -97,7 +97,7 @@ pub(super) fn start(app: AppHandle, display: DisplayGeometry) -> Result<(), Stri
                     let _ = stream.write_all(b"\n");
                 }
                 Err(error) => {
-                    eprintln!("[qa] socket accept failed: {error}");
+                    tracing::warn!(target: "qa", kind = ?error.kind(), "socket accept failed");
                     app.exit(1);
                     break;
                 }

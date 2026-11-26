@@ -19,7 +19,7 @@ test('browser preview preserves generic command labels and payloads', async () =
 
   await invokeAcceptedCommand('set_voice_muted', { muted: true });
 
-  expect(debug).toHaveBeenCalledWith('[ui-dev] set_voice_muted', { muted: true });
+  expect(debug).toHaveBeenCalledWith('[ui-dev] command skipped in browser preview', { command: 'set_voice_muted' });
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 

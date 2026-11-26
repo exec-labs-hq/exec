@@ -143,8 +143,7 @@ func (g *Gateway) DecideOnce(ctx context.Context, owner Owner, key string, reque
 	claim, err := g.idem.Claim(ctx, owner, key, digest)
 	if err != nil {
 		// Without the record a retry could buy twice, so the call is refused.
-		g.logger.ErrorContext(ctx, "keyed decision refused: idempotency store unavailable",
-			"user_id", owner.UserID, "error", err)
+		g.logger.ErrorContext(ctx, "keyed decision refused: idempotency store unavailable", "error", err)
 		return DecisionResponse{}, false, &Error{Kind: KindMeteringUnavailable, Err: err}
 	}
 	switch claim.State {
@@ -193,7 +192,7 @@ func (g *Gateway) settleClaim(ctx context.Context, owner Owner, key, token strin
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {
-		g.logger.ErrorContext(ctx, "paid decision not recorded for replay", "user_id", owner.UserID, "error", err)
+		g.logger.ErrorContext(ctx, "paid decision not recorded for replay", "error", err)
 		return
 	}
 	g.retrySettle(ctx, "complete", owner, key, func(ctx context.Context) error {
@@ -215,8 +214,7 @@ func (g *Gateway) retrySettle(ctx context.Context, action string, owner Owner, k
 		}
 	}
 	// The claim stays pending; after IdempotencyLease it reads as outcome-unknown.
-	g.logger.ErrorContext(ctx, "idempotency claim left pending",
-		"action", action, "user_id", owner.UserID, "error", err)
+	g.logger.ErrorContext(ctx, "idempotency claim left pending", "action", action, "error", err)
 }
 
 // metered runs one request-response provider call under a ledger entry: begin,

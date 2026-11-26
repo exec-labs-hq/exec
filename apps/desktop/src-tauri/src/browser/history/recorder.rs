@@ -36,7 +36,7 @@ impl HistoryRecorder {
         std::thread::Builder::new()
             .name("browser-history".to_owned())
             .spawn(move || run(&store, receiver))
-            .map_err(|error| eprintln!("[browser] history is off, no writer thread: {error}"))
+            .map_err(|error| tracing::warn!(target: "browser", kind = ?error.kind(), "history is off; no writer thread"))
             .ok()?;
         Some(Self {
             sender,
@@ -54,7 +54,7 @@ impl HistoryRecorder {
             Err(TrySendError::Full(_)) => {
                 let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
                 if dropped.is_power_of_two() {
-                    eprintln!("[browser] history is behind; {dropped} visits skipped so far");
+                    tracing::warn!(target: "browser", dropped, "history is behind; visits skipped");
                 }
             }
             Err(TrySendError::Disconnected(_)) => {}

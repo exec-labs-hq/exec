@@ -74,7 +74,7 @@ impl AppTools {
         instructions: Option<String>,
     ) {
         if tools.len() > MAX_TOOLS {
-            eprintln!("[execd] agent tools: refused an oversized catalog from the app");
+            tracing::warn!(target: "execd", "agent tools: refused an oversized catalog from the app");
             return;
         }
         let link = Arc::new(AppLink {
@@ -92,8 +92,8 @@ impl AppTools {
         });
         let registered: Arc<dyn Provider> = link.clone();
         let mut current = lock(&self.current);
-        if let Err(error) = self.hub.registry().register(registered.clone()) {
-            eprintln!("[execd] agent tools: refused the app's catalog: {error}");
+        if self.hub.registry().register(registered.clone()).is_err() {
+            tracing::warn!(target: "execd", "agent tools refused app catalog");
             return;
         }
         if let Some(previous) = current.replace(Attached { link, registered }) {

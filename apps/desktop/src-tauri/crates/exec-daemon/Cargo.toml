@@ -21,6 +21,8 @@ default = []
 remote-test-harness = ["dep:rcgen", "dep:rustls"]
 
 [dependencies]
+tracing = "0.1"
+exec-runtime-logging = { path = "../../../../../packages/runtime-logging" }
 exec-domain = { path = "../exec-domain" }
 exec-protocol = { path = "../exec-protocol" }
 exec-mcp-hub = { path = "../exec-mcp-hub" }

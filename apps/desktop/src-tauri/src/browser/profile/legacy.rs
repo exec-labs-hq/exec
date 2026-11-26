@@ -23,8 +23,8 @@ struct Imported {
 
 /// The first profile's record, for a registry being created.
 pub(super) fn default_profile(browser_dir: &Path) -> ProfileRecord {
-    let imported = read_imported(browser_dir).unwrap_or_else(|error| {
-        eprintln!("[browser] the earlier browser profile could not be read: {error}");
+    let imported = read_imported(browser_dir).unwrap_or_else(|_error| {
+        tracing::warn!(target: "browser", "earlier browser profile could not be read");
         None
     });
     adopt(imported, now_ms(), chrome_folder_for_email)

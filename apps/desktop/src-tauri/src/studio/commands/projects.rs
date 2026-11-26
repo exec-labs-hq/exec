@@ -30,9 +30,11 @@ pub(crate) async fn studio_project_create(
     create_project(webview, state, thread_id, title, draft, editor)
         .await
         .inspect_err(|error| {
-            eprintln!(
-                "[canvas-create] failed code={} retryable={}",
-                error.code, error.retryable
+            tracing::warn!(
+                target: "canvas-create",
+                code = %error.code,
+                retryable = error.retryable,
+                "canvas project creation failed"
             );
         })
 }

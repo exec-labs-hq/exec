@@ -1,22 +1,13 @@
 import {
-  canonicalJson,
-  motionAssetSources,
-  type CaptionClip,
-  type Clip,
-  type Fps,
-  type MediaClip,
-  type MotionClip,
-  type SourceRef,
-  type Storyboard,
-  type Timeline,
-  type TimelineOp,
-  type TimelineSettings,
-  type Track,
+  canonicalJson, motionAssetSources,
+  type CaptionClip, type Clip, type MediaClip, type MotionBeat, type MotionClip,
+  type SourceRef, type Storyboard, type Timeline, type TimelineOp, type Track,
 } from 'exec-video/model';
 import * as Y from 'yjs';
+import { DEFAULT_TIMELINE_SETTINGS, readTimelineSettings, writeTimelineSettings } from './timeline-settings';
 
 export const TIMELINE_ROOT_KEY = 'timeline';
-export const DEFAULT_TIMELINE_SETTINGS: TimelineSettings = { width: 1920, height: 1080, fps: 30 };
+export { DEFAULT_TIMELINE_SETTINGS };
 
 export function hasTimeline(doc: Y.Doc): boolean {
   return doc.share.has(TIMELINE_ROOT_KEY) && doc.getMap(TIMELINE_ROOT_KEY).size > 0;
@@ -49,7 +40,7 @@ function parseJsonObject<T>(raw: unknown, fallback: T): T {
     : fallback;
 }
 
-function parseJsonArray<T>(raw: unknown, fallback: T[]): T[] {
+function parseJsonArray<T, F = T[]>(raw: unknown, fallback: F): T[] | F {
   if (typeof raw !== 'string') return fallback;
   const parsed: unknown = JSON.parse(raw);
   return Array.isArray(parsed) ? (parsed as T[]) : fallback;
@@ -87,6 +78,8 @@ function readClipFromMap(id: string, map: Y.Map<unknown>): Clip {
   }
   if (type === 'motion') {
     const scene = parseJsonObject<MotionClip['scene']>(map.get('scene'), undefined);
+    const inMsRaw = map.get('inMs'), durMsRaw = map.get('sourceDurationMs'), srcPath = map.get('sourcePath'), groupId = map.get('sourceGroupId');
+    const beats = parseJsonArray<MotionBeat, undefined>(map.get('beats'), undefined);
     return {
       ...base,
       type: 'motion',
@@ -97,6 +90,11 @@ function readClipFromMap(id: string, map: Y.Map<unknown>): Clip {
       paramDefs: parseJsonArray<MotionClip['paramDefs'][number]>(map.get('paramDefs'), []),
       assets: parseJsonObject<MotionClip['assets']>(map.get('assets'), {}),
       ...(scene !== undefined && { scene }),
+      ...(typeof inMsRaw === 'number' && Number.isFinite(inMsRaw) && inMsRaw >= 0 && { inMs: inMsRaw }),
+      ...(typeof durMsRaw === 'number' && Number.isFinite(durMsRaw) && durMsRaw > 0 && { sourceDurationMs: durMsRaw }),
+      ...(typeof srcPath === 'string' && srcPath.length > 0 && { sourcePath: srcPath }),
+      ...(typeof groupId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(groupId) && { sourceGroupId: groupId }),
+      ...(beats !== undefined && { beats }),
       scope: (map.get('scope') as MotionClip['scope']) ?? 'overlay',
     };
   }
@@ -129,6 +127,11 @@ function clipToYEntries(clip: Clip): Record<string, unknown> {
       params: canonicalJson(clip.params), paramDefs: canonicalJson(clip.paramDefs),
       assets: canonicalJson(clip.assets), scope: clip.scope,
       ...(clip.scene !== undefined && { scene: canonicalJson(clip.scene) }),
+      ...(clip.inMs !== undefined && { inMs: clip.inMs }),
+      ...(clip.sourceDurationMs !== undefined && { sourceDurationMs: clip.sourceDurationMs }),
+      ...(clip.sourcePath !== undefined && { sourcePath: clip.sourcePath }),
+      ...(clip.sourceGroupId !== undefined && { sourceGroupId: clip.sourceGroupId }),
+      ...(clip.beats !== undefined && { beats: canonicalJson(clip.beats) }),
     });
   } else {
     Object.assign(out, {
@@ -142,12 +145,7 @@ function clipToYEntries(clip: Clip): Record<string, unknown> {
 export function readTimeline(doc: Y.Doc): Timeline {
   if (!hasTimeline(doc)) return { settings: { ...DEFAULT_TIMELINE_SETTINGS }, tracks: [], clips: [] };
   const root = doc.getMap(TIMELINE_ROOT_KEY);
-  const settingsMap = root.get('settings') as Y.Map<unknown> | undefined;
-  const settings: TimelineSettings = {
-    width: Number(settingsMap?.get('width') ?? DEFAULT_TIMELINE_SETTINGS.width),
-    height: Number(settingsMap?.get('height') ?? DEFAULT_TIMELINE_SETTINGS.height),
-    fps: Number(settingsMap?.get('fps') ?? DEFAULT_TIMELINE_SETTINGS.fps) as Fps,
-  };
+  const settings = readTimelineSettings(root.get('settings') as Y.Map<unknown> | undefined);
   const orderArr = root.get('trackOrder') as Y.Array<string> | undefined;
   const tracksMap = root.get('tracks') as Y.Map<Y.Map<unknown>> | undefined;
   const seen = new Set<string>();
@@ -217,10 +215,7 @@ function syncTrackOrder(orderArr: Y.Array<string>, next: readonly string[]): voi
 
 export function applyTimelineState(doc: Y.Doc, next: Timeline): void {
   const root = ensureTimeline(doc);
-  const settingsMap = root.get('settings') as Y.Map<unknown>;
-  for (const key of ['width', 'height', 'fps'] as const) {
-    if (settingsMap.get(key) !== next.settings[key]) settingsMap.set(key, next.settings[key]);
-  }
+  writeTimelineSettings(root.get('settings') as Y.Map<unknown>, next.settings);
   const tracksMap = root.get('tracks') as Y.Map<Y.Map<unknown>>;
   const seenTrackIds = new Set<string>();
   const sortedTracks = [...next.tracks]

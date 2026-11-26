@@ -63,10 +63,8 @@ where
         Err(_) => "timed out".to_owned(),
     };
     // Only the category and the time: never the question or the tasks, which are the person's own words.
-    eprintln!(
-        "[voice-input] task_status unavailable after {} ms: {why}",
-        started.elapsed().as_millis()
-    );
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    tracing::warn!(target: "voice-input", elapsed_ms, reason = %why, "task_status unavailable");
     unavailable()
 }
 

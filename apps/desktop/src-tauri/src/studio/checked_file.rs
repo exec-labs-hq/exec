@@ -213,6 +213,11 @@ impl CheckedFile {
         self.stamp.bytes
     }
 
+    pub(crate) fn open_stream(&self) -> Result<File, ServiceError> {
+        self.verify()?;
+        self.handle.try_clone().map_err(|_| errors::invalid())
+    }
+
     pub(crate) fn stamp(&self) -> Stamp {
         self.stamp
     }

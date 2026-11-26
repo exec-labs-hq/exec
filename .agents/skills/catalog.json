@@ -75,6 +75,11 @@
       "description": "Enforce memory footprint, bundle isolation, WASM/GPU handle lifetime, scale-to-zero, and bounded cache discipline"
     },
     {
+      "name": "logs",
+      "path": ".agents/skills/logs/SKILL.md",
+      "description": "Add structured logs and request tracing with the shared Go, Rust, Node, and renderer logging adapters"
+    },
+    {
       "name": "error-toast",
       "path": ".agents/skills/error-toast/SKILL.md",
       "description": "Implement Toast-only error handling, recovery actions, copy sanitization, and Voice Pill error cues across Exec"

@@ -4,6 +4,7 @@ import {
   applyStoryboardEdit,
   formatTimelineId,
   StoryboardError,
+  isCssColor,
   isSupportedFps,
   isValidTimelineId,
   timelineDurationFrames,
@@ -140,11 +141,13 @@ function applySingleOp(
       const width = op.width ?? working.settings.width;
       const height = op.height ?? working.settings.height;
       const fps = op.fps ?? working.settings.fps;
+      const background = op.background === null ? undefined : op.background ?? working.settings.background;
       if (!isSupportedFps(fps) || !Number.isInteger(width) || !Number.isInteger(height) || width < 240 || width > 3840 || height < 240 || height > 3840 || width % 2 !== 0 || height % 2 !== 0) {
         failOp("invalid_op", "Invalid timeline settings.");
       }
+      if (background !== undefined && !isCssColor(background)) failOp("invalid_op", "Timeline background must be a plain CSS color.");
       const prevFps = working.settings.fps;
-      working.settings = { width, height, fps };
+      working.settings = { width, height, fps, ...(background !== undefined && { background }) };
       rescaleFps(working, prevFps, fps);
       return;
     }

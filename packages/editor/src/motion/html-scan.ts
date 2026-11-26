@@ -1,5 +1,6 @@
+import { stripJsCommentsAndStrings } from './js-scan.js';
 import { lineAtOffset } from './types.js';
-
+export { stripJsCommentsAndStrings };
 export interface ScannedAttr {
   readonly name: string; readonly rawName: string; readonly value: string; readonly line: number;
 }
@@ -14,10 +15,15 @@ export interface ScannedBlock {
   readonly closed: boolean; readonly start: number; readonly end: number; readonly attrs: readonly ScannedAttr[];
 }
 
+export interface ScannedComment {
+  readonly start: number; readonly end: number; readonly line: number;
+}
+
 export interface ScannedMotionHtml {
   readonly tags: readonly ScannedTag[];
   readonly styles: readonly ScannedBlock[];
   readonly scripts: readonly ScannedBlock[];
+  readonly comments: readonly ScannedComment[];
   readonly maxDepth: number;
   readonly maxDepthLine: number;
   readonly unclosedCommentLine: number | null;
@@ -96,54 +102,6 @@ export function extractCssUrls(css: string): string[] {
   return urls;
 }
 
-export function stripJsCommentsAndStrings(code: string): { stripped: string; literals: Array<{ text: string; offset: number }> } {
-  const literals: Array<{ text: string; offset: number }> = [];
-  let out = '';
-  let i = 0;
-  while (i < code.length) {
-    const ch = code[i]!;
-    const next = code[i + 1];
-    if (ch === '/' && next === '/') {
-      while (i < code.length && code[i] !== '\n') { out += ' '; i += 1; }
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      out += '  ';
-      i += 2;
-      while (i < code.length && !(code[i] === '*' && code[i + 1] === '/')) {
-        out += code[i] === '\n' ? '\n' : ' ';
-        i += 1;
-      }
-      if (i < code.length) { out += '  '; i += 2; }
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      const quote = ch;
-      const start = i;
-      let text = '';
-      out += ' ';
-      i += 1;
-      while (i < code.length && code[i] !== quote) {
-        if (code[i] === '\\' && i + 1 < code.length) {
-          text += code.slice(i, i + 2);
-          out += '  ';
-          i += 2;
-          continue;
-        }
-        text += code[i]!;
-        out += code[i] === '\n' ? '\n' : ' ';
-        i += 1;
-      }
-      if (i < code.length) { out += ' '; i += 1; }
-      literals.push({ text, offset: start });
-      continue;
-    }
-    out += ch;
-    i += 1;
-  }
-  return { stripped: out, literals };
-}
-
 function findHtml5TagEnd(html: string, startAfterLt: number): number {
   let state: 'name' | 'idle' | 'afterEq' | 'unquoted' | 'quoted' = 'name';
   let quote = '';
@@ -155,7 +113,7 @@ function findHtml5TagEnd(html: string, startAfterLt: number): number {
     } else if (ch === '>') {
       return i;
     } else if (state === 'name') {
-      if (/\s/.test(ch)) state = 'idle';
+      if (/\s/.test(ch) || ch === '/') state = 'idle';
     } else if (state === 'idle') {
       if (ch === '=') state = 'afterEq';
     } else if (state === 'afterEq') {
@@ -206,6 +164,7 @@ export function scanMotionHtml(html: string): ScannedMotionHtml {
   const tags: ScannedTag[] = [];
   const styles: ScannedBlock[] = [];
   const scripts: ScannedBlock[] = [];
+  const comments: ScannedComment[] = [];
   const stack: string[] = [];
   let maxDepth = 0;
   let maxDepthLine = 1;
@@ -217,13 +176,24 @@ export function scanMotionHtml(html: string): ScannedMotionHtml {
     const lt = html.indexOf('<', i);
     if (lt === -1) break;
     if (html.startsWith('<!--', lt)) {
-      if (html.startsWith('<!-->', lt)) { i = lt + 5; continue; }
-      if (html.startsWith('<!--->', lt)) { i = lt + 6; continue; }
+      const commentLine = lineAtOffset(html, lt);
+      if (html.startsWith('<!-->', lt)) {
+        comments.push({ start: lt, end: lt + 5, line: commentLine });
+        i = lt + 5;
+        continue;
+      }
+      if (html.startsWith('<!--->', lt)) {
+        comments.push({ start: lt, end: lt + 6, line: commentLine });
+        i = lt + 6;
+        continue;
+      }
       const endComment = html.indexOf('-->', lt + 4);
       if (endComment === -1) {
-        unclosedCommentLine = lineAtOffset(html, lt);
+        unclosedCommentLine = commentLine;
+        comments.push({ start: lt, end: html.length, line: commentLine });
         break;
       }
+      comments.push({ start: lt, end: endComment + 3, line: commentLine });
       i = endComment + 3;
       continue;
     }
@@ -282,6 +252,5 @@ export function scanMotionHtml(html: string): ScannedMotionHtml {
     if (!selfClosing && !isOuterTemplate) stack.push(tagName);
     i = gt + 1;
   }
-
-  return { tags, styles, scripts, maxDepth, maxDepthLine, unclosedCommentLine };
+  return { tags, styles, scripts, comments, maxDepth, maxDepthLine, unclosedCommentLine };
 }

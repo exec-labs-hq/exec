@@ -107,17 +107,15 @@ fn boot_configured(
         .map_err(boxed)?;
     }
     let store = Arc::new(Store::open_after_preflight(&db_path).map_err(boxed)?);
-    if let Err(error) = store.recover_interrupted_archives() {
-        eprintln!("[execd] interrupted archive recovery skipped: {error}");
+    if store.recover_interrupted_archives().is_err() {
+        tracing::warn!(target: "execd", "interrupted archive recovery skipped");
     }
     store.close_all_external_sessions(now).map_err(boxed)?;
-    // The swarm first: a worker that lost its process gets another attempt, and only
-    // then does the older sweep settle what it still finds stranded.
-    if let Err(error) = store.orchestration_reconcile(now) {
-        eprintln!("[execd] startup swarm reconciliation skipped: {error}");
+    if store.orchestration_reconcile(now).is_err() {
+        tracing::warn!(target: "execd", "startup swarm reconciliation skipped");
     }
-    if let Err(error) = store.reconcile_orchestration_on_startup(now) {
-        eprintln!("[execd] startup orchestration reconciliation skipped: {error}");
+    if store.reconcile_orchestration_on_startup(now).is_err() {
+        tracing::warn!(target: "execd", "startup orchestration reconciliation skipped");
     }
 
     let subscribers = SubscriberRegistry::new();
@@ -134,8 +132,8 @@ fn boot_configured(
     // A one-shot boot task: settle task conversations the previous process left
     // orphaned before any surface reads them.
     let tasks = Arc::new(TaskService::new(private.work_scopes.clone()).map_err(boxed)?);
-    if let Err(error) = tasks.reconcile_orphans(&store) {
-        eprintln!("[execd] task orphan reconciliation skipped: {error}");
+    if tasks.reconcile_orphans(&store).is_err() {
+        tracing::warn!(target: "execd", "task orphan reconciliation skipped");
     }
 
     // Conversation artifacts have always lived under this private root. A
@@ -165,7 +163,7 @@ fn boot_configured(
     let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
 
     if let Err(error) = std::fs::create_dir_all(home) {
-        eprintln!("[execd] skill publication home skipped: {error}");
+        tracing::warn!(target: "execd", kind = ?error.kind(), "skill publication home skipped");
     } else {
         publish_first_use(&store, home, now);
     }
@@ -184,7 +182,7 @@ fn boot_configured(
     if start_background_services {
         harness.spawn_idle_retirement(background.handle());
         if let Err(error) = background.block_on(memory.start()) {
-            eprintln!("[execd] memory service startup deferred: {}", error.message);
+            tracing::warn!(target: "execd", code = %error.code, "memory service startup deferred");
         }
         let completion_hints = {
             let _runtime = background.enter();
@@ -302,18 +300,20 @@ fn boot_configured(
 /// Isolated worktrees a crash left behind: those of workers that ended, and folders no worker owns.
 fn remove_stray_worktrees(services: &Services) {
     if let Err(error) = services.swarm.reap_worktrees(services.now_ms()) {
-        eprintln!("[execd] stray worktree removal skipped: {}", error.code);
+        tracing::warn!(target: "execd", code = %error.code, "stray worktree removal skipped");
     }
     match services.store.orchestration_runs_with_worktrees() {
         Ok(live) => {
-            if let Err(error) = exec_domain::orchestration::worktree_swarm::sweep_orphaned_rsi_dirs(
+            if exec_domain::orchestration::worktree_swarm::sweep_orphaned_rsi_dirs(
                 &services.visible_roots,
                 &live,
-            ) {
-                eprintln!("[execd] stray worktree sweep skipped: {error}");
+            )
+            .is_err()
+            {
+                tracing::warn!(target: "execd", "stray worktree sweep skipped");
             }
         }
-        Err(error) => eprintln!("[execd] stray worktree sweep skipped: {error}"),
+        Err(_) => tracing::warn!(target: "execd", "stray worktree sweep skipped"),
     }
 }
 

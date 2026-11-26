@@ -228,7 +228,7 @@ mod imp {
                 }
             });
         if let Err(error) = worker {
-            eprintln!("[hotkey] voice-key worker not started: {error}; voice keys disabled");
+            tracing::warn!(target: "hotkey", kind = ?error.kind(), "voice-key worker not started; voice keys disabled");
             return;
         }
 
@@ -236,7 +236,7 @@ mod imp {
             .name("exec-voice-key-tap".into())
             .spawn(move || run_tap(tx, config));
         if let Err(error) = tap {
-            eprintln!("[hotkey] voice-key tap thread not started: {error}; voice keys disabled");
+            tracing::warn!(target: "hotkey", kind = ?error.kind(), "voice-key tap thread not started; voice keys disabled");
         }
     }
 
@@ -268,8 +268,7 @@ mod imp {
             // instead of parking on an empty queue for the process lifetime.
             // SAFETY: `state` came from `Box::into_raw` and has no other owner.
             drop(unsafe { Box::from_raw(state) });
-            eprintln!(
-                "[hotkey] voice-key tap not created (grant Input Monitoring to enable the \
+            tracing::info!(target: "hotkey", "voice-key tap not created (grant Input Monitoring to enable the \
                  voice keys and Escape)"
             );
             return;
@@ -280,7 +279,7 @@ mod imp {
         let source = match mach_port.create_runloop_source(0) {
             Ok(source) => source,
             Err(()) => {
-                eprintln!("[hotkey] voice-key runloop source failed; voice keys disabled");
+                tracing::warn!(target: "hotkey", "voice-key runloop source failed; voice keys disabled");
                 return;
             }
         };
@@ -291,7 +290,7 @@ mod imp {
             runloop.add_source(&source, kCFRunLoopDefaultMode);
             CGEventTapEnable(mach_port.as_concrete_TypeRef(), true);
         }
-        eprintln!("[hotkey] voice keys active: hold {starting_keys} = PTT, Escape = end");
+        tracing::info!(target: "hotkey", keys = starting_keys, "voice keys active");
         let mut reported_disables = 0_u64;
         let mut reported_drops = 0_u64;
         loop {
@@ -305,18 +304,14 @@ mod imp {
             // delays a re-enable rather than stalling the OS input path.
             let disables = TAP_DISABLES.load(Ordering::Relaxed);
             if disables != reported_disables {
-                eprintln!(
-                    "[hotkey] voice-key tap was disabled by macOS {} time(s); re-enabled",
-                    disables - reported_disables
-                );
+                let count = disables - reported_disables;
+                tracing::warn!(target: "hotkey", count, "voice-key tap was disabled by macOS; re-enabled");
                 reported_disables = disables;
             }
             let drops = DROPPED_GESTURES.load(Ordering::Relaxed);
             if drops != reported_drops {
-                eprintln!(
-                    "[hotkey] dropped {} voice gesture(s): the worker is not keeping up",
-                    drops - reported_drops
-                );
+                let count = drops - reported_drops;
+                tracing::warn!(target: "hotkey", count, "dropped voice gestures; worker is not keeping up");
                 reported_drops = drops;
             }
         }

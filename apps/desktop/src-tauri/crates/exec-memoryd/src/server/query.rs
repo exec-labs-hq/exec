@@ -98,8 +98,8 @@ pub async fn run_query_server_with_runtime_gates(
                                 };
                                 let req: MemoryRequest = match serde_json::from_slice(&frame) {
                                     Ok(r) => r,
-                                    Err(e) => {
-                                        eprintln!("[exec-memoryd] JSON parse error: {e}");
+                                    Err(_e) => {
+                                        tracing::warn!(target: "exec-memoryd", kind = "serialize_failed", "failed to serialize memory response");
                                         break;
                                     }
                                 };
@@ -155,7 +155,7 @@ pub async fn run_query_server_with_runtime_gates(
                         });
                     }
                     Err(e) => {
-                        eprintln!("[exec-memoryd] Query accept error: {e}");
+                        tracing::warn!(target: "exec-memoryd", kind = ?e.kind(), "query accept failed");
                     }
                 }
             }

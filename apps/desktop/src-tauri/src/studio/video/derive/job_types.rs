@@ -30,7 +30,7 @@ pub struct DeriveJob {
     pub hash: String,
     pub recipe: DeriveRecipe,
     pub cap_bytes: u64,
-    pub referenced_hashes: HashSet<String>,
+    pub referenced_hashes: Arc<HashSet<String>>,
     pub live_hashes: Option<LiveHashesCallback>,
 }
 

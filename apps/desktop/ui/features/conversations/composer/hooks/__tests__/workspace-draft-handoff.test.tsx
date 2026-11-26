@@ -58,3 +58,19 @@ test('a negative transfer ID is applied after a positive prefill ID in the same 
     { id: 1, status: 'applied' }, { id: -1, status: 'applied' },
   ]);
 });
+
+test('preserveDraft merges an authoring brief idempotently while keeping existing draft text and attachments', async () => {
+  await render();
+  await act(async () => {
+    draft.setText('Use a warm coral palette');
+    draft.setAttachments([file]);
+  });
+  await render({ id: 10, targetTabId: 'bot', text: 'Create an editable motion graphic.\n\nCreative brief: ', preserveDraft: true });
+  expect(draft.text).toBe('Create an editable motion graphic.\n\nCreative brief: Use a warm coral palette');
+  expect(draft.attachments).toEqual([file]);
+
+  // Second click is idempotent and does not duplicate the brief
+  await render({ id: 11, targetTabId: 'bot', text: 'Create an editable motion graphic.\n\nCreative brief: ', preserveDraft: true });
+  expect(draft.text).toBe('Create an editable motion graphic.\n\nCreative brief: Use a warm coral palette');
+  expect(draft.attachments).toEqual([file]);
+});

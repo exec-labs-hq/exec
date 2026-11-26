@@ -108,6 +108,11 @@ fn saved_wiring_root(grant: &Grant, root: Root) -> Result<PathBuf, ServiceError>
     Ok(parent)
 }
 
+pub(super) fn motion_import_stages(grant: &Grant) -> Result<PathBuf, ServiceError> {
+    let parent = saved_wiring_root(grant, Root::EditorSaved)?;
+    file_io::directory(&parent.join(".motion-import"), true)
+}
+
 fn ignore_local_wiring(grant: &Grant, root: Root) -> Result<(), ServiceError> {
     let folder = root.wiring();
     for rule in [format!("{folder}/*/local/"), format!("{folder}/.*/")] {

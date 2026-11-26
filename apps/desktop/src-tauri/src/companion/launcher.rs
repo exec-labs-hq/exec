@@ -116,8 +116,8 @@ impl CompanionStore {
                                 store.save_position();
                             }
                         }
-                        Err(error) => {
-                            eprintln!("[companion] couldn't attach the corner tab: {error}")
+                        Err(_error) => {
+                            tracing::warn!(target: "companion", "could not attach corner tab")
                         }
                     }
                     super::super::drag::finish(&app, &store, drag_revision);

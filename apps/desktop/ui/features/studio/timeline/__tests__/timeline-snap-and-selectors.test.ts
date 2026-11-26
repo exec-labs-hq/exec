@@ -115,6 +115,34 @@ describe('snap candidates, threshold, and toggle', () => {
 });
 
 describe('timeline-selectors referential equality', () => {
+  it('retains imported motion timing, source identity, beats and background in the live snapshot', () => {
+    const project = createProjectDoc({ id: 'cp_11111111-1111-1111-1111-111111111111', title: 'Motion import' });
+    try {
+      const timeline = project.doc.getMap('timeline');
+      const settings = new Y.Map<unknown>([['background', '#254060']]);
+      const beat = { id: 'beat-1', label: 'Intro', startMs: 300, durationMs: 500 };
+      timeline.set('settings', settings);
+      timeline.set('clips', new Y.Map([
+        ['scene', new Y.Map<unknown>([
+          ['type', 'motion'], ['track', 'motion'], ['start', 7], ['dur', 24], ['inMs', 250.5],
+          ['sourceDurationMs', 2000], ['sourcePath', 'scene.html'], ['sourceGroupId', 'grp_scene'],
+          ['beats', JSON.stringify([beat])],
+        ])],
+      ]));
+      const before = selectTimelineSnapshot(project, null);
+      expect(before.settings.background).toBe('#254060');
+      expect(before.clips).toMatchObject([{
+        inMs: 250.5, sourceDurationMs: 2000, sourcePath: 'scene.html', sourceGroupId: 'grp_scene', beats: [beat],
+      }]);
+      settings.delete('background');
+      const after = selectTimelineSnapshot(project, before);
+      expect(after.settings.background).toBeUndefined();
+      expect(after.clips).toBe(before.clips);
+    } finally {
+      project.doc.destroy();
+    }
+  });
+
   it('preserves Track, Clip, and per-track array references across unrelated Yjs edits', () => {
     const project = createProjectDoc({ id: 'cp_11111111-1111-1111-1111-111111111111', title: 'Ref eq' });
     try {

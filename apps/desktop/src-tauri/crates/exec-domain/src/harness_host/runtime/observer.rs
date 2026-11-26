@@ -149,9 +149,8 @@ impl EventObserver for RuntimeEventObserver {
                 Ok(applied) => applied,
                 Err(error) => {
                     self.diagnostics.persistence_failed();
-                    eprintln!(
-                        "[harness-host] event persistence refused for session {conversation_id}: {error}"
-                    );
+                    let reason = error.diagnostic_reason();
+                    tracing::warn!(target: "harness-host", session_id = conversation_id, reason, "event persistence refused");
                     let Some(scope) = classify_session_persistence_fault(&error) else {
                         return Err(ObserveError::StoreFault {
                             category: "store_unavailable",
@@ -204,7 +203,7 @@ impl EventObserver for RuntimeEventObserver {
 
     fn reject(&self, reason: String) {
         self.diagnostics.rejected();
-        eprintln!("[harness-host] ignored an invalid native event: {reason}");
+        tracing::warn!(target: "harness-host", reason = %reason, "ignored an invalid native event");
     }
 
     fn quarantine(
@@ -315,7 +314,7 @@ impl EventObserver for RuntimeEventObserver {
     }
 
     fn disconnected(&self) {
-        eprintln!("[harness-host] process disconnected");
+        tracing::warn!(target: "harness-host", "process disconnected");
         let store = self.store.clone();
         let artifacts = self.artifacts.clone();
         let recovery_complete = self.artifact_recovery_complete.clone();
@@ -345,7 +344,7 @@ impl EventObserver for RuntimeEventObserver {
                 }
             }
             Err(_) => {
-                eprintln!("[harness-host] local output recovery is waiting for storage");
+                tracing::info!(target: "harness-host", "local output recovery is waiting for storage");
             }
         }
     }

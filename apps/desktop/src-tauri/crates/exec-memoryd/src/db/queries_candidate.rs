@@ -52,8 +52,8 @@ pub(crate) fn map_listed_candidate(row: &Row) -> rusqlite::Result<ListedCandidat
     let created_at: i64 = row.get(11)?;
     let record = match map_candidate_row(row) {
         Ok(record) => Some(record),
-        Err(error) => {
-            eprintln!("[exec-memoryd] Skipped unreadable candidate {id}: {error}");
+        Err(_error) => {
+            tracing::warn!(target: "exec-memoryd", candidate_id = %id, "skipped unreadable candidate");
             None
         }
     };

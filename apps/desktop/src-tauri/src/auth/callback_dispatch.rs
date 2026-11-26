@@ -19,7 +19,7 @@ pub fn enqueue_browser_callback(app: &AppHandle, url: tauri::Url) -> Result<(), 
         .is_err()
         {
             // Callback parameters carry nonces. Never log URLs or provider errors.
-            eprintln!("[auth] Browser sign-in needs another attempt");
+            tracing::warn!(target: "auth", "Browser sign-in needs another attempt");
         }
     });
     Ok(())

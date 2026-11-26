@@ -2,6 +2,7 @@ package http
 
 import (
 	_ "embed"
+	"log/slog"
 	nethttp "net/http"
 	"strconv"
 	"time"
@@ -47,6 +48,7 @@ func browserCompletion(body []byte, contentType string) nethttp.Handler {
 		w.Header().Set("Content-Security-Policy", browserCompletionCSP)
 		controller := nethttp.NewResponseController(w)
 		if err := controller.SetWriteDeadline(time.Now().Add(browserCompletionWriteBudget)); err != nil {
+			slog.ErrorContext(r.Context(), "browser completion write deadline unsupported", "error", err)
 			w.WriteHeader(nethttp.StatusServiceUnavailable)
 			return
 		}
@@ -60,6 +62,7 @@ func browserCompletion(body []byte, contentType string) nethttp.Handler {
 			(r.Body != nil && r.Body != nethttp.NoBody) {
 			status = nethttp.StatusBadRequest
 		} else if len(body) == 0 || len(body) > 64<<10 {
+			slog.ErrorContext(r.Context(), "browser completion response write failed", "bytes", len(body))
 			status = nethttp.StatusServiceUnavailable
 		}
 		if status != nethttp.StatusOK {
@@ -74,6 +77,7 @@ func browserCompletion(body []byte, contentType string) nethttp.Handler {
 			w.WriteHeader(status)
 			if r.Method == nethttp.MethodGet {
 				if _, err := w.Write(body); err != nil {
+					slog.ErrorContext(r.Context(), "browser completion response write failed", "error", err)
 					return
 				}
 			}

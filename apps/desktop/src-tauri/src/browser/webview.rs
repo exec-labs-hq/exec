@@ -277,9 +277,7 @@ fn open_page(
         match super::passwords::page::tab_configuration(app, &label, &profile_id, data_store) {
             Some(configuration) => builder.with_webview_configuration(configuration),
             None => {
-                eprintln!(
-                    "[browser] saved passwords are off for this tab (not on the main thread)"
-                );
+                tracing::warn!(target: "browser", "saved passwords are off for this tab");
                 builder
             }
         };

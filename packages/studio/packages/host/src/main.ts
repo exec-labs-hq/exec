@@ -3,6 +3,7 @@ import { HostRuntime } from "./runtime";
 import { BlobExchange } from "./blobs";
 import { parseEnvelope, MAX_LINE_BYTES } from "./protocol";
 import { errorValue, HostError } from "./errors";
+import { logError } from "./log";
 import { monitorMemory } from "./memory";
 import type { HostEvent } from "./session";
 const ENGINE = "1d15d455f2f5d30f8ede05ed6a041c9502ec3e9c";
@@ -27,8 +28,7 @@ const stopMemory = monitorMemory(runtime, (event) => {
   void send(event).catch(fatal);
 });
 function fatal() {
-  process.stderr.write("Canvas host output failed.\n");
-  process.exit(1);
+  void logError("canvas-host", "Canvas host output failed.").finally(() => process.exit(1));
 }
 async function send(
   input: Record<string, unknown> | HostEvent,

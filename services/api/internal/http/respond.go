@@ -119,6 +119,10 @@ func requestID(next nethttp.Handler) nethttp.Handler {
 		// later; never reflect an arbitrary client header into logs or JSON.
 		id := uuid.NewString()
 		w.Header().Set("X-Request-ID", id)
-		next.ServeHTTP(w, r.WithContext(requestctx.WithID(r.Context(), id)))
+		ctx := requestctx.WithID(r.Context(), id)
+		// The only parse on the main request path; later layers read the ctx.
+		traceID, parentSpanID, _ := observability.ParseTraceparent(r.Header.Get("traceparent"))
+		ctx = requestctx.WithTrace(ctx, traceID, parentSpanID)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

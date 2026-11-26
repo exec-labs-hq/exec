@@ -61,7 +61,7 @@ pub fn computer_close(app: AppHandle, state: State<'_, ComputerState>) -> Result
     if !state.is_active() {
         lifecycle::release_display(&app)?;
     }
-    eprintln!("[computer-use] Session closed by the person.");
+    tracing::info!(target: "computer-use", "Session closed by the person.");
     Ok(())
 }
 
@@ -94,7 +94,7 @@ pub fn computer_take_over(app: AppHandle, state: State<'_, ComputerState>) -> Re
         return Err("The application could not be moved to your desktop.".into());
     }
 
-    eprintln!("[computer-use] Human took over control of the computer.");
+    tracing::info!(target: "computer-use", "Human took over control of the computer.");
     Ok(())
 }
 
@@ -133,7 +133,7 @@ pub fn computer_return_to_sandbox(
             "targetApp": target_app
         }),
     );
-    eprintln!("[computer-use] Returned target application to sandbox display.");
+    tracing::info!(target: "computer-use", "Returned target application to sandbox display.");
     Ok(())
 }
 

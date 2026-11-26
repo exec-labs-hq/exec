@@ -137,6 +137,9 @@ export function buildPlacedClip(
       scope = scope ?? getMotionBlockMeta(raw.blockId)?.scope;
       pendingBlobs?.set(hash, sanitized.html);
     }
+    if (raw.sourceGroupId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(raw.sourceGroupId)) {
+      failOp("invalid_op", "Motion sourceGroupId is invalid.");
+    }
     const assets = resolveMotionImageAssets(session, paramDefs, params, raw.assets ?? {});
     const built: MotionClip = {
       ...base,
@@ -149,6 +152,11 @@ export function buildPlacedClip(
       assets,
       scope: scope ?? "overlay",
       ...(scene && { scene }),
+      ...(raw.inMs !== undefined ? { inMs: raw.inMs } : {}),
+      ...(raw.sourceDurationMs !== undefined ? { sourceDurationMs: raw.sourceDurationMs } : {}),
+      ...(raw.sourcePath !== undefined ? { sourcePath: raw.sourcePath } : {}),
+      ...(raw.sourceGroupId !== undefined ? { sourceGroupId: raw.sourceGroupId } : {}),
+      ...(raw.beats !== undefined ? { beats: structuredClone(raw.beats) } : {}),
     };
     if (!isClipKindAllowedOnTrack(built, track.kind)) failOp("track_kind", "Motion clip requires a motion track.");
     return built;

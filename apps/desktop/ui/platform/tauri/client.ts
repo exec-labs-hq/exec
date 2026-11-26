@@ -5,7 +5,10 @@ import {
   HARNESS_NATIVE_DEADLINE_MS,
 } from '../../../../../packages/core/src/harness-host/deadlines.js';
 import { EVENTS, type ServiceHealthPayload } from './event-contract.js';
+import { createLogger } from '../logging/index.js';
 import { GENERIC_FAILURE_MESSAGE, type ServiceError } from './operations.js';
+
+const log = createLogger('ipc');
 
 export const FINITE_COMMAND_TIMEOUT_MS = 45_000;
 
@@ -51,6 +54,8 @@ export interface FiniteCallHost {
   invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
   /** Reports that the host missed its deadline, for health/recovery surfaces. */
   onUnresponsive: (command: string) => void;
+  /** Called with the normalized error when a command rejects. Optional so tests stay quiet. */
+  onFailure?: (command: string, error: ServiceError) => void;
   timeoutMs?: number;
 }
 
@@ -85,7 +90,13 @@ export function callFinite<T>(
         if (settled) return;
         settled = true;
         clearTimeout(watchdog);
-        reject(normalizeCommandError(reason));
+        const failure = normalizeCommandError(reason);
+        try {
+          host.onFailure?.(command, failure);
+        } catch {
+          // Failure reporting must never prevent settling the caller's promise.
+        }
+        reject(failure);
       },
     );
   });
@@ -93,7 +104,7 @@ export function callFinite<T>(
 
 /** Publish missed finite-call deadlines to the existing health/recovery path. */
 const reportHostUnresponsive = (command: string): void => {
-  console.error(`[ipc] finite command '${command}' exceeded ${FINITE_COMMAND_TIMEOUT_MS}ms`);
+  log.error('finite command exceeded its deadline', { command, timeoutMs: FINITE_COMMAND_TIMEOUT_MS });
   const payload: ServiceHealthPayload = {
     service: 'core',
     state: 'unavailable',
@@ -101,17 +112,24 @@ const reportHostUnresponsive = (command: string): void => {
     retryable: true,
   };
   void emit(EVENTS.serviceHealth, payload).catch(() => {
-    console.error('[ipc] host-unresponsive health could not be published');
+    log.warn('host-unresponsive health could not be published');
   });
 };
 
+/** A rejected command is logged by name and error code only, never its arguments. */
+const reportCommandFailure = (command: string, error: ServiceError): void => {
+  log.warn('command failed', { command, code: error.code, retryable: error.retryable });
+};
+
+const FINITE_HOST = { invoke, onUnresponsive: reportHostUnresponsive, onFailure: reportCommandFailure };
+
 export const invokeFinite = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
-  callFinite<T>({ invoke, onUnresponsive: reportHostUnresponsive }, command, args);
+  callFinite<T>(FINITE_HOST, command, args);
 
 /** Invoke a command whose deadline is composed with the Harness Host deadline. */
 export const invokeHarness = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
   callFinite<T>(
-    { invoke, onUnresponsive: reportHostUnresponsive, timeoutMs: HARNESS_COMMAND_TIMEOUT_MS },
+    { ...FINITE_HOST, timeoutMs: HARNESS_COMMAND_TIMEOUT_MS },
     command,
     args,
   );

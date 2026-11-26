@@ -3,10 +3,16 @@ import { scanMotionHtml } from './html-scan.js';
 import type { MotionFinding, MotionParamsValidation } from './types.js';
 
 const PARAM_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+const RESERVED_PARAM_KEYS: Readonly<Record<string, boolean>> = {
+  ['__proto__']: true,
+  constructor: true,
+  prototype: true,
+};
 const COLOR_VALUE_RE = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([^)]+\)|var\(--[^)]+\))$/i;
 const COLOR_KEY_RE = /(?:^|(?:[_-]))(?:color|bg|background|accent|fill|stroke|tint)$/i;
-const VALID_PARAM_TYPES = new Set<ParamType>(['text', 'color', 'number', 'enum', 'image', 'font', 'bool']);
-
+const VALID_PARAM_TYPES: Readonly<Record<ParamType, true>> = {
+  text: true, color: true, number: true, enum: true, image: true, font: true, bool: true,
+};
 export interface ExtractedParamCall {
   readonly key: string;
   readonly fallback: ParamValue | undefined;
@@ -83,7 +89,7 @@ export function inferParamDefs(html: string, explicitDefs?: readonly ParamDef[])
   const seen = new Set<string>();
   const defs: ParamDef[] = [];
   for (const call of extractExecKitParamCalls(html)) {
-    if (!PARAM_KEY_RE.test(call.key) || seen.has(call.key)) continue;
+    if (!PARAM_KEY_RE.test(call.key) || Object.hasOwn(RESERVED_PARAM_KEYS, call.key) || seen.has(call.key)) continue;
     seen.add(call.key);
     const { type, defaultVal } = inferSingleType(call.key, call.fallback);
     defs.push({
@@ -169,15 +175,15 @@ export function validateMotionParams(
 ): MotionParamsValidation {
   const findings: MotionFinding[] = [];
   const byKey = new Map<string, ParamDef>();
-  const resolved: Record<string, ParamValue> = {};
+  const resolved: Record<string, ParamValue> = Object.create(null) as Record<string, ParamValue>;
 
   for (const def of defs) {
-    if (!PARAM_KEY_RE.test(def.key)) {
+    if (!PARAM_KEY_RE.test(def.key) || Object.hasOwn(RESERVED_PARAM_KEYS, def.key)) {
       findings.push({
         level: 'error',
         code: 'exec_param_invalid',
         message: `Invalid parameter key "${def.key}".`,
-        fix: 'Use alphanumeric, underscore, or hyphen keys starting with a letter or underscore (max 64 chars).',
+        fix: 'Use alphanumeric, underscore, or hyphen keys starting with a letter or underscore (max 64 chars, excluding reserved prototype keys).',
       });
       continue;
     }
@@ -190,7 +196,7 @@ export function validateMotionParams(
       });
       continue;
     }
-    if (!VALID_PARAM_TYPES.has(def.type)) {
+    if (!Object.hasOwn(VALID_PARAM_TYPES, def.type)) {
       findings.push({
         level: 'error',
         code: 'exec_param_invalid',
@@ -235,5 +241,5 @@ export function validateMotionParams(
   }
 
   const ok = !findings.some((f) => f.level === 'error');
-  return { ok, params: resolved, problems: findings, findings };
+  return { ok, params: { ...resolved }, problems: findings, findings };
 }

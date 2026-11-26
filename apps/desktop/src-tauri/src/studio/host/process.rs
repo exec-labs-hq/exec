@@ -73,9 +73,20 @@ impl Process {
             std::thread::Builder::new()
                 .name("studio-stderr".into())
                 .spawn(move || {
-                    // Fixed storage drains diagnostics without retaining provider text.
+                    // Fixed storage drains diagnostics without retaining provider
+                    // text. Only the host's own marked log lines are forwarded.
                     let mut bytes = [0_u8; 8192];
-                    while stderr.read(&mut bytes).is_ok_and(|count| count > 0) {}
+                    let mut splitter = super::host_log::LineSplitter::default();
+                    while let Ok(count) = stderr.read(&mut bytes) {
+                        if count == 0 {
+                            break;
+                        }
+                        splitter.feed(&bytes[..count], |line| {
+                            if let Some(log) = super::host_log::parse(line) {
+                                super::host_log::emit(&log);
+                            }
+                        });
+                    }
                 })
                 .map_err(|_| super::errors::unavailable())?;
         }

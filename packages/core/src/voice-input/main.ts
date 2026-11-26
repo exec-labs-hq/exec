@@ -20,6 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
+import { closeProcessLogger, createProcessLogger } from '../logging/index.js';
 import { encodeVoiceInputMessage, type HostToVoiceInput, type VoiceInputToHost } from './protocol.js';
 import { VoxAccessTokenHolder } from './accessToken.js';
 import { createDictationSession } from './dictationSession.js';
@@ -47,32 +48,35 @@ const state: VoiceHostState = {
 };
 const diagnostics = DiagnosticRecorder.fromEnvironment('exec.voice-input', 'core');
 configureProcessDiagnostics(diagnostics);
+const log = createProcessLogger('voice-input');
+log.info('voice input host starting', { pid: process.pid });
+const closeAll = (): Promise<unknown> => Promise.all([diagnostics.close(), closeProcessLogger()]);
 
 function send(message: VoiceInputToHost, onFlushed?: () => void): void {
   process.stdout.write(encodeVoiceInputMessage(message), onFlushed);
 }
 
 function diag(message: string): void {
-  process.stderr.write(`[voice-input] ${message}\n`);
+  log.info(message);
 }
 
-function fatal(message: string): void {
+function fatal(message: string, code = 'fatal'): void {
   if (state.shuttingDown) return;
   state.shuttingDown = true;
-  diag(`fatal: ${message}`);
-  send({ t: 'fatal', message }, () => void diagnostics.close().finally(() => process.exit(1)));
-  setTimeout(() => void diagnostics.close().finally(() => process.exit(1)), 2000).unref();
+  log.error('voice input fatal failure', { code });
+  send({ t: 'fatal', message }, () => void closeAll().finally(() => process.exit(1)));
+  setTimeout(() => void closeAll().finally(() => process.exit(1)), 2000).unref();
 }
 
 process.on('uncaughtException', (error) => {
-  diag(`uncaughtException: ${error.stack ?? error.message}`);
-  fatal(`uncaught exception: ${error.message}`);
+  log.error('uncaughtException', { code: 'uncaught_exception', kind: 'uncaughtException', error });
+  fatal('Voice input stopped unexpectedly.', 'uncaught_exception');
 });
 
 process.on('unhandledRejection', (reason) => {
   const error = reason instanceof Error ? reason : new Error(String(reason));
-  diag(`unhandledRejection: ${error.stack ?? error.message}`);
-  fatal(`unhandled rejection: ${error.message}`);
+  log.error('unhandledRejection', { code: 'unhandled_rejection', kind: 'unhandledRejection', error });
+  fatal('Voice input stopped unexpectedly.', 'unhandled_rejection');
 });
 
 const accessToken = new VoxAccessTokenHolder((minValiditySeconds, observedGeneration) => {
@@ -152,7 +156,7 @@ async function bindConversation(
   }
   state.voiceBinding = binding;
   applyCaptureGate(active, false);
-  diag(`bound a conversation (spoken replies ${binding.spokenReplies ? 'on' : 'off'})`);
+  log.info('bound a conversation', { spoken_replies: binding.spokenReplies });
   const generation = ++state.voiceSessionGeneration;
   const oldSession = state.voiceSession;
   state.voiceSession = null;
@@ -187,7 +191,7 @@ async function bindConversation(
   try { await next.start(); publishSnapshot(); }
   catch (error) {
     if (state.voiceSession === next) state.voiceSession = null;
-    diag(`voice input unavailable (${errorMessage(error)})`);
+    log.warn('voice input unavailable', { code: 'dictation_start_failed', phase: 'dictation_start', error });
     failVoice(classifyDictationFailure(error));
   }
 }
@@ -255,7 +259,7 @@ async function shutdown(active: Runtime): Promise<void> {
   state.shuttingDown = true;
   captureGate.dispose();
   talkKeys.reset();
-  const hardExit = setTimeout(() => process.exit(0), 4000);
+  const hardExit = setTimeout(() => { void closeAll().finally(() => process.exit(0)); }, 4000);
   hardExit.unref();
   try {
     await state.voiceSession?.stop();
@@ -264,18 +268,16 @@ async function shutdown(active: Runtime): Promise<void> {
     active.unsubscribeEngineEvents();
     await active.engine.stop();
   } catch (error) {
-    diag(`shutdown error (${errorMessage(error)})`);
+    log.warn('shutdown error', { error });
   }
-  await diagnostics.close();
+  log.info('voice input host stopped');
+  await closeAll();
+  clearTimeout(hardExit);
   process.exit(0);
 }
 
 /** Shown with a "Try again" action; the desktop recognises this exact sentence. */
 const VOICE_UNAVAILABLE = "Voice isn't available right now. You can keep using text.";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 void boot().then(
   (active) => {
@@ -284,7 +286,7 @@ void boot().then(
     input.ready(active);
   },
   (error: unknown) => {
-    diag(`boot failed: ${errorMessage(error)}`);
-    fatal(`boot failed: ${errorMessage(error)}`);
+    log.error('voice input boot failed', { code: 'boot_failed', phase: 'boot', error });
+    fatal('Voice input could not start.', 'boot_failed');
   },
 );

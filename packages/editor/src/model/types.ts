@@ -6,6 +6,8 @@ export interface TimelineSettings {
   width: number;
   height: number;
   fps: Fps;
+  /** Optional CSS color painted behind every clip. Validated by `isCssColor`. */
+  background?: string;
 }
 
 export type TrackKind =
@@ -109,6 +111,13 @@ export interface ParamDef {
   options?: string[];
 }
 
+export interface MotionBeat {
+  id: string;
+  label: string;
+  startMs: number;
+  durationMs: number;
+}
+
 export interface MotionClip extends ClipBase {
   type: 'motion';
   blockId: string | null;
@@ -119,6 +128,12 @@ export interface MotionClip extends ClipBase {
   assets: Record<string, SourceRef>;
   scope: 'full' | 'overlay';
   scene?: MotionScene;
+  inMs?: number;
+  sourceDurationMs?: number;
+  sourcePath?: string;
+  /** Opaque id shared by placements of one imported source file. Independent of HTML content. */
+  sourceGroupId?: string;
+  beats?: MotionBeat[];
 }
 
 export interface CaptionWord {
@@ -227,7 +242,7 @@ export type TimelineOp =
   | { op: 'track_set'; id: string; name?: string; muted?: boolean; locked?: boolean; gainDb?: number; duck?: boolean; duckDb?: number }
   | { op: 'track_move'; id: string; to: number }
   | { op: 'track_remove'; id: string }
-  | { op: 'settings'; width?: number; height?: number; fps?: Fps; require_empty?: boolean }
+  | { op: 'settings'; width?: number; height?: number; fps?: Fps; background?: string | null; require_empty?: boolean }
   | ({ op: 'place'; track: string; start: number | 'end'; clip?: NewClip } & SequencePlaceFields)
   | { op: 'move'; id: string; start?: number; track?: string }
   | { op: 'trim'; id: string; edge: 'start' | 'end'; to: number }

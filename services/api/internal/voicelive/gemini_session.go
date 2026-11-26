@@ -90,11 +90,12 @@ func marshal(v any) []byte {
 }
 
 func (r *Relay) serveGemini(ctx context.Context, client *websocket.Conn, userID string, started time.Time) {
-	s, err := r.openGemini(ctx, client)
-	if err != nil {
-		r.cfg.Logger.Warn("voice live open failed", "user", userID, "provider", ProviderGemini)
+	s, openReason := r.openGemini(ctx, client)
+	if openReason != "" {
+		r.cfg.Logger.WarnContext(ctx, "voice live open failed", "provider", ProviderGemini, "reason", openReason)
 		return
 	}
+	r.cfg.Logger.InfoContext(ctx, "voice live started", "provider", ProviderGemini)
 	var lastClient atomic.Int64
 	lastClient.Store(time.Now().UnixNano())
 	ctx, cancel := context.WithCancel(ctx)
@@ -127,32 +128,32 @@ func (r *Relay) serveGemini(ctx context.Context, client *websocket.Conn, userID 
 	seconds := s.inputBytes / (sampleRate * 2)
 	s.mu.Unlock()
 	wg.Wait()
-	r.cfg.Logger.Info("voice live ended", "user", userID, "provider", ProviderGemini, "reason", ended,
+	r.cfg.Logger.InfoContext(context.WithoutCancel(ctx), "voice live ended", "provider", ProviderGemini, "reason", ended,
 		"wall_seconds", int(time.Since(started).Seconds()), "voice_seconds", seconds)
 }
 
-func (r *Relay) openGemini(ctx context.Context, client *websocket.Conn) (*geminiSession, error) {
+func (r *Relay) openGemini(ctx context.Context, client *websocket.Conn) (*geminiSession, string) {
 	startCtx, stop := context.WithTimeout(ctx, startTimeout)
 	defer stop()
 	_, raw, err := client.Read(startCtx)
 	if err != nil {
-		return nil, err
+		return nil, "client_read_failed"
 	}
 	start, err := sanitizeGeminiStart(raw, r.cfg)
 	if err != nil {
 		reject(ctx, client, "invalid_start", err.Error())
-		return nil, err
+		return nil, "invalid_start"
 	}
 	setup, err := start.frame("")
 	if err == nil {
 		var conn *websocket.Conn
 		if conn, err = dialGemini(startCtx, r.cfg, setup); err == nil {
 			return &geminiSession{cfg: r.cfg, client: client, start: start, up: conn,
-				tools: newGeminiTools(start.toolNames), fatalCh: make(chan string, 1)}, nil
+				tools: newGeminiTools(start.toolNames), fatalCh: make(chan string, 1)}, ""
 		}
 	}
 	reject(ctx, client, "live_unavailable", "Voice is temporarily unavailable.")
-	return nil, err
+	return nil, "upstream_open_failed"
 }
 
 // toClient writes frames to the desktop in order. It reports false when the client is gone.

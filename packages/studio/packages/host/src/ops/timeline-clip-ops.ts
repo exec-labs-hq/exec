@@ -35,6 +35,19 @@ function requireClip(clips: Clip[], tracks: Track[], id: string): { clip: Clip; 
   return { clip, track: requireTrack(tracks, clip.track, true) };
 }
 
+/**
+ * Legacy editable scenes stretch their animation over the visible length. Pin the authored length before
+ * any edit that shortens the clip, so both halves of a split or a trim keep the original poses.
+ */
+function pinLegacyMotionSource(clip: Clip, fps: Timeline["settings"]["fps"]): void {
+  if (clip.type !== "motion" || clip.sourceDurationMs !== undefined) return;
+  clip.sourceDurationMs = (clip.inMs ?? 0) + (clip.dur * 1000) / fps;
+}
+
+function shiftMotionInMs(inMs: number | undefined, frames: number, fps: Timeline["settings"]["fps"]): number {
+  return Math.round(((inMs ?? 0) + (frames * 1000) / fps) * 1000) / 1000;
+}
+
 export interface ClipOpBatchMeta {
   touchedTracks: Set<string>;
   explicitTransitions: Set<string>;
@@ -98,17 +111,26 @@ export function applyClipOp(
       if (!Number.isInteger(op.to) || op.to < 0) failOp("invalid_op", "Trim frame must be non-negative.");
       const { clip } = requireClip(working.clips, working.tracks, op.id);
       const oldEnd = clip.start + clip.dur;
+      if (clip.type === "motion" && (op.edge === "start" || op.to < oldEnd)) pinLegacyMotionSource(clip, working.settings.fps);
       if (op.edge === "start") {
         if (op.to >= oldEnd) failOp("invalid_op", "Start trim exceeds clip end.");
         if (clip.type === "media") {
           const deltaMs = Math.round(framesToMs(op.to - clip.start, working.settings.fps) * clip.speed);
           if (clip.inMs + deltaMs < 0) failOp("invalid_op", "Start trim precedes media start.");
           clip.inMs += deltaMs;
+        } else if (clip.type === "motion") {
+          const nextInMs = shiftMotionInMs(clip.inMs, op.to - clip.start, working.settings.fps);
+          if (nextInMs < 0) failOp("invalid_op", "Start trim precedes motion start.");
+          if (nextInMs !== 0 || clip.inMs !== undefined) clip.inMs = nextInMs;
         }
         clip.dur = oldEnd - op.to;
         clip.start = op.to;
       } else if (op.edge === "end") {
         if (op.to <= clip.start) failOp("invalid_op", "End trim precedes clip start.");
+        if (clip.type === "motion" && clip.sourceDurationMs !== undefined && op.to > oldEnd) {
+          const lastSample = (clip.inMs ?? 0) + ((op.to - clip.start - 1) * 1000) / working.settings.fps;
+          if (lastSample >= clip.sourceDurationMs) failOp("invalid_op", "End trim extends past the end of the source scene.");
+        }
         clip.dur = op.to - clip.start;
       } else failOp("invalid_op", "Trim edge must be 'start' or 'end'.");
       if (clip.type === "media") clampMediaClipFades(clip);
@@ -122,6 +144,7 @@ export function applyClipOp(
         failOp("invalid_op", "Split point must lie strictly inside the clip.");
       }
       if (op.right_id !== undefined && typeof op.right_id !== "string") failOp("invalid_op", "Split right_id must be a timeline id.");
+      pinLegacyMotionSource(clip, working.settings.fps);
       const leftDur = op.at - clip.start;
       const rightDur = clip.start + clip.dur - op.at;
       const right = structuredClone(clip);
@@ -136,6 +159,8 @@ export function applyClipOp(
         right.fadeInF = 0;
         right.fadeOutF = Math.min(right.fadeOutF, Math.floor(rightDur / 2));
         delete right.transition;
+      } else if (clip.type === "motion" && right.type === "motion") {
+        right.inMs = shiftMotionInMs(clip.inMs, leftDur, working.settings.fps);
       } else if (clip.type === "caption" && right.type === "caption") {
         const cutMs = framesToMs(leftDur, working.settings.fps);
         clip.words = clip.words.filter((w) => w.ms < cutMs);
@@ -213,23 +238,10 @@ export function applyClipOp(
           clip.colorToken = patch.colorToken;
         }
         if (patch.words !== undefined) {
-          if (
-            !Array.isArray(patch.words) ||
-            patch.words.some(
-              (w) =>
-                !w ||
-                typeof w !== "object" ||
-                typeof w.ms !== "number" ||
-                !Number.isFinite(w.ms) ||
-                w.ms < 0 ||
-                typeof w.dur !== "number" ||
-                !Number.isFinite(w.dur) ||
-                w.dur < 1 ||
-                typeof w.text !== "string",
-            )
-          ) {
-            failOp("invalid_op", "Invalid caption words array.");
-          }
+          const badWord = !Array.isArray(patch.words) || patch.words.some((w) =>
+            !w || typeof w !== "object" || typeof w.ms !== "number" || !Number.isFinite(w.ms) || w.ms < 0 ||
+            typeof w.dur !== "number" || !Number.isFinite(w.dur) || w.dur < 1 || typeof w.text !== "string");
+          if (badWord) failOp("invalid_op", "Invalid caption words array.");
           clip.words = patch.words.map((w) => ({ ms: Math.round(w.ms), dur: Math.max(1, Math.round(w.dur)), text: w.text }));
         }
       }

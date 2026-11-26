@@ -6,6 +6,9 @@ import { createSingleFlightRefresh, clerkTokenRefreshDelay } from '../../platfor
 import { publishNativeSession } from '../../platform/clerk/clerk-native-session.js';
 import { authLogoutPending, subscribeAuthStorageFailure } from '../../platform/clerk/clerk-storage-state.js';
 import { useCoreEvent } from '../../components/hooks/index.js';
+import { createLogger } from '../../platform/logging/index.js';
+
+const log = createLogger('auth');
 
 /** Keeps native services on the same short-lived Clerk session as the webview. */
 export function ClerkSessionBridge({ continuous = false }: { continuous?: boolean }): null {
@@ -59,7 +62,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
           window.clearTimeout(timer);
           return;
         }
-        console.error('[auth] Clerk session synchronization failed');
+        log.error('Clerk session synchronization failed');
         schedule(retryDelayMs);
         retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
       });

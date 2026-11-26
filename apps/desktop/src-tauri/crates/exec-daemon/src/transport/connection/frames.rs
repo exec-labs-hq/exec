@@ -65,7 +65,7 @@ pub(super) fn handle(
             handle_tool_result(frame, context.services, context.connection_id)
         }
         "cancel" => handle_stream_cancel(frame, context.controls, context.stream_requests)?,
-        other => eprintln!("[execd] ignoring unknown frame '{other}'"),
+        other => tracing::info!(target: "execd", frame_type = other, "ignoring unknown frame"),
     }
     Ok(stream_ready)
 }
@@ -74,7 +74,7 @@ fn enqueue_unary(frame: serde_json::Value, context: &FrameContext<'_>) -> std::i
     let request: UnaryRequest = match serde_json::from_value(frame) {
         Ok(request) => request,
         Err(error) => {
-            eprintln!("[execd] malformed unary request: {error}");
+            tracing::warn!(target: "execd", kind = ?error.classify(), "malformed unary request");
             return Ok(());
         }
     };
@@ -200,7 +200,7 @@ fn handle_tool_catalog(frame: serde_json::Value, context: &FrameContext<'_>) {
         instructions,
     }) = serde_json::from_value(frame)
     else {
-        eprintln!("[execd] agent tools: ignored a malformed catalog");
+        tracing::warn!(target: "execd", "agent tools: ignored a malformed catalog");
         return;
     };
     let channel = std::sync::Arc::new(crate::transport::connection::model::ConnectionControls {

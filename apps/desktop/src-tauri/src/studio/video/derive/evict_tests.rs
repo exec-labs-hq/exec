@@ -150,7 +150,7 @@ async fn lazy_worker_recovers_after_shutdown_and_preserves_pre_paused() {
         hash: HASH_A.into(),
         recipe,
         cap_bytes: DEFAULT_CACHE_CAP_BYTES,
-        referenced_hashes: HashSet::new(),
+        referenced_hashes: Default::default(),
         live_hashes: None,
     };
 

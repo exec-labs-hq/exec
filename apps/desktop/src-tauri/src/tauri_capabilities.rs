@@ -20,8 +20,8 @@ impl EventSink for TauriEventSink {
             EventScope::Everyone => self.app.emit(event, payload),
             EventScope::Owner(subscriber) => self.app.emit_to(subscriber.as_str(), event, payload),
         };
-        if let Err(error) = result {
-            eprintln!("[events] emit '{event}' failed: {error}");
+        if result.is_err() {
+            tracing::warn!(target: "events", event, "event emit failed");
         }
     }
 }

@@ -106,6 +106,7 @@ pub(crate) struct StudioState {
     pub(crate) drops: super::file_operations::DropRegistry,
     pub(crate) closing: AtomicBool,
     pub(crate) tearing_down: AtomicBool,
+    /// Held across a final publish so account teardown can wait for it to settle.
     pub(crate) epoch: AtomicU64,
     pub(crate) exit_phase: AtomicU8,
     pub(crate) close_owner: AtomicU64,

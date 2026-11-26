@@ -12,7 +12,12 @@ const captured = vi.hoisted(() => ({
   browserDetach: vi.fn().mockResolvedValue(undefined),
   popOut: vi.fn(),
   detachTab: vi.fn().mockResolvedValue(undefined),
-  props: null as null | { leading?: boolean; renderEndControl?: () => React.ReactNode },
+  props: null as null | { leading?: boolean; renderEndControl?: () => React.ReactNode; onImportMotion?: () => void },
+  motionImportStart: vi.fn(),
+  motionImportCancel: vi.fn(),
+  dialogProps: null as null | { onUseGuideAsReference?: (guide: unknown, brief: string) => void },
+  postDraft: vi.fn(),
+  focusRequest: vi.fn(),
   edge: 'both' as 'left' | 'right' | 'both',
   showRight: false,
   canShowRight: true,
@@ -37,6 +42,12 @@ vi.mock('../../../../../features/orchestration/public.js', () => ({
 }));
 vi.mock('../../../../../features/studio/public.js', () => ({
   usePendingCanvasTitles: () => new Map(),
+  useMotionImport: () => ({
+    phase: 'idle', busy: false, review: null, guide: null, error: null,
+    start: captured.motionImportStart, confirmImport: vi.fn(), cancel: captured.motionImportCancel,
+    dismissGuide: vi.fn(), dismissError: vi.fn(),
+  }),
+  MotionImportDialogs: (props: never) => { captured.dialogProps = props; return null; },
 }));
 vi.mock('../../../../../platform/tauri/browser.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../../../platform/tauri/browser.js')>(),
@@ -56,7 +67,10 @@ function Probe(): React.JSX.Element {
       detachWorkspaceTab: captured.detachTab,
       documentAgent: { state: { run: null } },
     },
-    conversation: { activateWorkspaceTab: vi.fn(), openSavedConversation: vi.fn() },
+    conversation: {
+      activateWorkspaceTab: vi.fn(), openSavedConversation: vi.fn(), draftContextId: 'draft-ctx',
+      postComposerDraftRequest: captured.postDraft, setWorkspaceComposerFocusRequest: captured.focusRequest,
+    },
     terminal: { createTerminalTab: vi.fn(), createTerminalAgentTab: vi.fn() },
     workspace: {
       showRight: captured.showRight,
@@ -216,4 +230,16 @@ test('activating a focused FilesPanelToggle hands focus to the newly mounted cou
   } finally {
     rafSpy.mockRestore();
   }
+});
+
+test('passes onImportMotion to the primary workspace tab strip and triggers the shared import flow', () => {
+  expect(captured.props?.onImportMotion).toBeTypeOf('function');
+  captured.props?.onImportMotion?.();
+  expect(captured.motionImportStart).toHaveBeenCalledTimes(1);
+});
+
+test('the workspace guide hands its brief to the active composer draft', () => {
+  captured.dialogProps?.onUseGuideAsReference?.({}, 'Reference brief');
+  expect(captured.postDraft).toHaveBeenCalledWith({ targetTabId: 'draft-ctx', text: 'Reference brief', replace: true });
+  expect(captured.focusRequest).toHaveBeenCalledTimes(1);
 });

@@ -124,3 +124,41 @@ test('backend diagnostics never reach a person', () => {
     "Couldn't complete that action. Try again.",
   );
 });
+
+test('a rejected command reports its name and normalized error, never its arguments', async () => {
+  const failures: Array<{ command: string; error: ServiceError }> = [];
+  const { host: deps } = host({
+    invoke: () => Promise.reject({ code: 'storage_busy', message: 'raw text with /Users/a/file', retryable: true }),
+    onFailure: (command, error) => failures.push({ command, error }),
+  });
+
+  await assert.rejects(callFinite(deps, 'save_project', { path: '/Users/a/file' }));
+
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0]!.command, 'save_project');
+  assert.equal(failures[0]!.error.code, 'storage_busy');
+  assert.equal(JSON.stringify(failures[0]).includes('/Users/a'), false);
+});
+
+test('a successful or timed-out call does not report a command failure', async () => {
+  const failures: string[] = [];
+  const ok = host({ invoke: async <T,>() => 1 as unknown as T, onFailure: (command) => failures.push(command) });
+  await callFinite(ok.host, 'fine');
+  const hung = host({ invoke: neverResolves, onFailure: (command) => failures.push(command) });
+  await assert.rejects(callFinite(hung.host, 'hung'));
+  assert.deepEqual(failures, []);
+});
+
+test('a throwing onFailure callback still rejects the returned promise with the normalized failure', async () => {
+  const { host: deps } = host({
+    invoke: () => Promise.reject({ code: 'storage_busy', message: 'raw backend text', retryable: true }),
+    onFailure: () => {
+      throw new Error('logger callback exploded');
+    },
+  });
+
+  await assert.rejects(
+    callFinite(deps, 'save_project'),
+    (error: ServiceError) => error.code === 'storage_busy' && error.retryable === true,
+  );
+});

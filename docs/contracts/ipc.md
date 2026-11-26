@@ -817,6 +817,23 @@ cleanup. No retry, new host, timeout-killing call or separate completion grant
 is introduced. Real delayed host response tests call this actual helper; lease
 primitive or fixture-owned settlement tasks cannot prove coordinator lifetime.
 
+### 2.0.1 Renderer log forwarding (`ui_log`)
+
+`ui_log` carries one renderer log line into the native log file.
+It is fire and forget and never goes through `invokeFinite`, so a log call cannot time out or log about itself.
+
+Request: `{ event: { level, component, message, fields? } }`, camelCase, unknown fields rejected.
+
+- `level` is `warn` or `error`. `info` and `debug` are rejected and stay in the dev console.
+- `component` is 1 to 48 characters of `[A-Za-z0-9._-]`.
+- `message` is 1 to 200 bytes.
+- `fields` is optional JSON text of at most 2048 bytes, already redacted by the renderer logger.
+
+A malformed event is dropped silently.
+More than 100 events in a 10 second window are dropped, and the throttle is logged once per window.
+There is no return value.
+The renderer reduces an `Error` to its `name` and `code` before sending, so message text never crosses this command.
+
 ### 2.1 Events (Rust -> UI)
 
 | Event | Exact UI payload |

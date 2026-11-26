@@ -5,7 +5,7 @@ import { framesToMs, framesToSec, timelineDurationFrames } from '../model/time.j
 import type { Clip, MediaClip, ParamValue, SourceRef, Track } from '../model/types.js';
 import type { DuckingOptions, PeaksLookup } from './audio-ducking.js';
 import { buildAudioMixPlan, type AudioMixClip, type AudioMixPlan } from './audio-plan.js';
-import { buildBrandStyles } from './brand.js';
+import { buildBrandStyles, round6 } from './brand.js';
 import { buildCaptionStylesCss, renderCaptionClip } from './caption.js';
 import { assembleCompositionDocument, renderMediaClipElement } from './render-document.js';
 import { renderMotionClip } from './scoping.js';
@@ -204,15 +204,19 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
       }
     } else if (clip.type === 'motion') {
       for (const asset of motionAssetSources(clip)) recordMedia(asset);
+      const mediaStartSec = round6(((clip.inMs ?? 0) / 1000) + framesToSec(headTrimF, fps));
+      const sceneDurationSec = clip.sourceDurationMs
+        ? round6(clip.sourceDurationMs / 1000)
+        : round6((clip.inMs ?? 0) / 1000 + framesToSec(clip.dur, fps));
       const rendered = renderMotionClip({
         clip,
         startSec,
         durSec,
-        mediaStartSec: framesToSec(headTrimF, fps),
+        mediaStartSec,
         trackIndex,
         width,
         height,
-        sceneDurationSec: framesToSec(clip.dur, fps),
+        sceneDurationSec,
         fragmentHtml: options.motionFragments?.[clip.source.hash],
         resolveMedia: options.resolveMedia,
       });
@@ -244,6 +248,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
     height,
     durationSec,
     target,
+    background: plan.settings.background !== undefined && (target !== 'capture' || !clips.some((c) => c.type === 'media' && c.mediaKind !== 'audio')) ? plan.settings.background : undefined,
     brandCss: brandOut.css,
     captionCss: hasCaptionClips ? buildCaptionStylesCss() : undefined,
     scopedStyles,

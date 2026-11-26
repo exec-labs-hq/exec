@@ -51,12 +51,12 @@ impl Store {
             match self.connection.try_lock() {
                 Ok(guard) => break guard,
                 Err(std::sync::TryLockError::Poisoned(_)) => {
-                    eprintln!("[store] shutdown WAL checkpoint skipped: store lock poisoned");
+                    tracing::warn!(target: "store", "shutdown WAL checkpoint skipped: store lock poisoned");
                     return false;
                 }
                 Err(std::sync::TryLockError::WouldBlock) => {
                     if std::time::Instant::now() >= deadline {
-                        eprintln!("[store] shutdown WAL checkpoint skipped: writer still active");
+                        tracing::warn!(target: "store", "shutdown WAL checkpoint skipped: writer still active");
                         return false;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(10));
@@ -78,11 +78,11 @@ impl Store {
         }) {
             Ok(0) => true,
             Ok(_) => {
-                eprintln!("[store] shutdown WAL checkpoint incomplete: log still in use");
+                tracing::warn!(target: "store", "shutdown WAL checkpoint incomplete: log still in use");
                 false
             }
-            Err(error) => {
-                eprintln!("[store] shutdown WAL checkpoint failed: {error}");
+            Err(_error) => {
+                tracing::warn!(target: "store", "shutdown WAL checkpoint failed");
                 false
             }
         }

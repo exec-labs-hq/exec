@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -77,6 +78,10 @@ func TestAudioSubmitUpstreamFailureFailsOnceWithoutSilentRetry(t *testing.T) {
 // Fault row: gateway aborts audio mid-stream. The client sees a failed stream, never a clean EOF that could
 // be installed as a finished blob, and the ledger settles as partial.
 func TestAudioMidStreamUpstreamAbortIsNeverACleanEOF(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	ledger := &inferencetest.Ledger{}
 	payload := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), bytes.Repeat([]byte{7}, 4096)...)
 	fake := &inferencetest.Audio{
@@ -93,5 +98,8 @@ func TestAudioMidStreamUpstreamAbortIsNeverACleanEOF(t *testing.T) {
 	}
 	if entry := waitSettled(t, ledger); entry.Outcome.Status == inference.OutcomeOK {
 		t.Fatalf("outcome %q must not be ok after an abort", entry.Outcome.Status)
+	}
+	if !strings.Contains(logBuf.String(), "media audio stream copy failed") || !strings.Contains(logBuf.String(), "media_stream_interrupted") {
+		t.Fatalf("expected mid-stream copy failure log, got: %s", logBuf.String())
 	}
 }

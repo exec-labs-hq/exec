@@ -228,10 +228,7 @@ impl<K: Eq + Hash + Copy + Send + 'static> NdjsonWriter<K> {
         // Log at a few thresholds rather than every frame: a backlog is worth
         // knowing about, a log line per frame is its own outage.
         if depth == self.limits.normal_capacity / 2 || depth == self.limits.normal_capacity {
-            eprintln!(
-                "[{}] normal writer queue at {depth}/{}",
-                self.limits.log_tag, self.limits.normal_capacity
-            );
+            tracing::warn!(target: "ndjson", writer = self.limits.log_tag, depth, "normal writer queue is filling");
         }
         WriteAcceptance::Accepted
     }
@@ -390,10 +387,7 @@ fn writer_main<W: Write, K: Eq + Hash + Copy>(
             // pretending later frames were delivered would be worse than
             // rejecting them, and the supervisor restarts the child.
             status.unhealthy = true;
-            eprintln!(
-                "[{log_tag}] writer failed ({error}); dropping {}",
-                frame.label
-            );
+            tracing::error!(target: "ndjson", writer = log_tag, kind = ?error.kind(), dropped = frame.label, "writer failed; dropping queued frames");
             drop(status);
             let (lock, wake) = &**queue;
             lock.lock().unwrap().drain_and_close();

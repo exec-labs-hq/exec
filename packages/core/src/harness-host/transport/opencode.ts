@@ -9,7 +9,8 @@
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 
-import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
+import type { LogFields } from '../../logging/index.js';
+import { allowlistedEnvironment, channelLog, type ChannelLogSink, type SpawnFn } from './childProcessChannel.js';
 import { attachOpenCodeMcp } from './opencodeMcp.js';
 import { OpenCodeStartup, hasExited, waitForExit } from './opencodeProcess.js';
 import { OpenCodeTransportError, OpenCodeStartupCleanupError } from './opencodeErrors.js';
@@ -143,7 +144,7 @@ export class OpenCodeServer implements OpenCodeConnection {
   private readonly child: ChildProcess;
   private client: OpenCodeHttpClient | undefined;
   private readonly startup: OpenCodeStartup;
-  private readonly logSink: (message: string) => void;
+  private readonly logSink: ChannelLogSink;
   private closed = false;
   private cleanupConfirmed = false;
   private closeAttempt: Promise<void> | undefined;
@@ -154,7 +155,7 @@ export class OpenCodeServer implements OpenCodeConnection {
     private readonly options: OpenCodeServerOptions,
     password: string,
   ) {
-    this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    this.logSink = options.log ? (message) => options.log!(message) : channelLog(options.logTag);
     const spawnFn = options.spawnFn ?? spawn;
     this.child = spawnFn(options.command, ['serve', '--hostname', LOOPBACK_HOST, '--port', '0'], {
       cwd: options.cwd,
@@ -172,10 +173,10 @@ export class OpenCodeServer implements OpenCodeConnection {
     this.child.stderr?.on('data', (chunk: Buffer | string) => this.logOutput('stderr', chunk));
     this.child.on('error', (error) => {
       this.spawnFailed = this.child.pid === undefined;
-      this.finish(this.options.canvasOnly ? 'OpenCode could not start.' : `could not start OpenCode: ${error.message}`);
+      this.finish('opencode child failed to start', { code: 'spawn_failed', error });
     });
     this.child.on('exit', (code, signal) => {
-      this.finish(signal ? `OpenCode stopped (${signal})` : `OpenCode exited (code ${code ?? 0})`);
+      this.finish('opencode child exited', { exit_code: code ?? 0, ...(signal ? { signal } : {}) });
     });
   }
 
@@ -284,10 +285,10 @@ export class OpenCodeServer implements OpenCodeConnection {
     );
   }
 
-  private finish(message: string): void {
+  private finish(message: string, fields?: LogFields): void {
     if (this.closed) return;
     this.closed = true;
-    this.log(message);
+    this.log(message, fields);
     // A failed startup attempt is discarded and retried internally. It must
     // not poison the adapter session that will use a later successful server.
     if (this.active) this.options.onClosed?.();
@@ -300,16 +301,15 @@ export class OpenCodeServer implements OpenCodeConnection {
   }
 
   private logOutput(source: 'stdout' | 'stderr', chunk: Buffer | string): void {
-    if (this.options.canvasOnly) {
-      if (chunk.length > 0) this.log(`OpenCode wrote ${source}.`);
-      return;
+    const bytes = Buffer.byteLength(chunk);
+    const lines = String(chunk).split('\n').filter(Boolean).length;
+    if (bytes > 0 && lines > 0) {
+      this.log('opencode child wrote output', { source, lines, bytes, code: 'child_output' });
     }
-    const text = String(chunk).trim();
-    if (text !== '') this.log(`${source}: ${text}`);
   }
 
-  private log(message: string): void {
-    this.logSink(`[${this.options.logTag}] ${message}`);
+  private log(message: string, fields?: LogFields): void {
+    this.logSink(message, fields);
   }
 }
 

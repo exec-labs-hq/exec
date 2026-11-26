@@ -83,6 +83,10 @@ impl Engine {
     }
 
     pub(super) fn log(&self, action: &str, run_id: &str, detail: &str) {
-        eprintln!("[execd] loop.{action} run={run_id} {detail}");
+        if action.contains("failed") {
+            tracing::warn!(target: "loops", action, run_id, detail, "loop engine event");
+        } else {
+            tracing::info!(target: "loops", action, run_id, detail, "loop engine event");
+        }
     }
 }

@@ -21,23 +21,10 @@
 //! moves windows to match; data events (`ipc.rs`) flow to the webviews
 //! straight from the bridge's reader thread.
 //!
-//! Plain English: when the app starts, this file plugs everything in — the
-//! "which app is in front?" helper, the menu-bar icon, and the summon keys
-//! first, and then the Exec Console becomes the visible desktop app
-//! while Voice Input Host finishes waking up in the background, so a slow voice
-//! host never freezes the menu bar; presses that land
-//! in those first seconds are noted in the log and dropped. If the
-//! Voice Input Host won't start at all, the app still boots: the pill shows an error
-//! face with the exact reason, and the log says how to fix it. Once the
-//! voice host is up, little background loops run forever: one watches the
-//! situation board and shows/hides/resizes the pill to match. The Exec Console is the
-//! normal desktop control center; the pill is the separate
-//! voice surface that appears only when summoned. Loudness for the pill's
-//! waveform arrives straight from the voice host. The
-//! voice keys are physical and deterministic:
-//! hold the chosen Option key (left by default) to capture, release to
-//! send, and Escape to end voice.
-
+//! Plain English: when the app starts, this file plugs everything in - the
+//! focused-app helper, the menu-bar icon, and the summon keys first, and then
+//! the Exec Console becomes the visible desktop app while Voice Input Host
+//! wakes in the background.
 // Hide the console window on Windows release builds; harmless elsewhere.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -72,6 +59,7 @@ mod ndjson;
 mod operation;
 // macOS privacy-grant deep links + screen-grant detection.
 mod keep_awake;
+mod ui_log;
 use exec_domain::lifecycle_switch;
 mod permissions;
 mod qa;
@@ -203,9 +191,7 @@ impl BridgeSlot {
         }
         let bridge = self.bridge.lock().unwrap().clone();
         if bridge.is_none() {
-            eprintln!(
-                "[bridge] {what} ignored: Voice Input Host is still booting (or failed to start)"
-            );
+            tracing::warn!(target: "bridge", action = what, "voice action ignored while host is unavailable");
         }
         bridge
     }
@@ -271,8 +257,8 @@ struct ServiceHealth {
 }
 
 fn emit_service_health(app: &AppHandle, health: ServiceHealth) {
-    if let Err(error) = app.emit("service:health", health) {
-        eprintln!("[health] failed to emit service health: {error}");
+    if app.emit("service:health", health).is_err() {
+        tracing::warn!(target: "health", "failed to emit service health");
     }
 }
 
@@ -284,9 +270,12 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
             match VoiceInputBridge::spawn(app.clone()).await {
                 Ok(bridge) => {
                     let info = bridge.ready_info();
-                    eprintln!(
-                        "[boot] Voice Input Host ready: realtime_model={} voice_ok={} engine_ok={}",
-                        info.realtime_model, info.voice_ok, info.engine_ok
+                    tracing::info!(
+                        target: "boot",
+                        realtime_model = %info.realtime_model,
+                        voice_ok = info.voice_ok,
+                        engine_ok = info.engine_ok,
+                        "voice input host ready"
                     );
                     let bridge = Arc::new(bridge);
                     slot.fill(bridge.clone());
@@ -330,12 +319,12 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
                     spawn_state_pump(app, &bridge);
                     return;
                 }
-                Err(error) if attempt < VOICE_INPUT_START_ATTEMPTS => {
-                    eprintln!("[boot] Voice Input Host start attempt {attempt}/{VOICE_INPUT_START_ATTEMPTS} failed: {error}");
+                Err(_error) if attempt < VOICE_INPUT_START_ATTEMPTS => {
+                    tracing::warn!(target: "boot", attempt, max_attempts = VOICE_INPUT_START_ATTEMPTS, "voice input host start attempt failed");
                     tokio::time::sleep(VOICE_INPUT_RETRY_BACKOFF[(attempt - 1) as usize]).await;
                 }
                 Err(error) => {
-                    eprintln!("[boot] Voice Input Host recovery exhausted after {VOICE_INPUT_START_ATTEMPTS} attempts: {error}");
+                    tracing::error!(target: "boot", attempts = VOICE_INPUT_START_ATTEMPTS, "voice input host recovery exhausted");
                     slot.boot_finished();
                     emit_service_health(
                         &app,
@@ -383,6 +372,7 @@ fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
 // --- entry point ----------------------------------------------------------------
 
 fn main() {
+    exec_runtime_logging::init("app");
     composition::run();
 }
 
@@ -397,7 +387,10 @@ fn maybe_trigger_fatal_test() {
         Ok("sigint") => trigger_sigint(),
         // This exits only after bootstrap has classified a retained prior run.
         // The packaged proof reads that durable classification after exit.
-        Ok("verify-prior-run") => std::process::exit(0),
+        Ok("verify-prior-run") => {
+            exec_runtime_logging::shutdown();
+            std::process::exit(0);
+        }
         _ => {}
     }
 }
@@ -542,15 +535,15 @@ fn finish_application_setup(
     let callback_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
-            if let Err(error) = auth::enqueue_browser_callback(&callback_app, url) {
-                eprintln!("[auth] ignored browser callback: {error}");
+            if auth::enqueue_browser_callback(&callback_app, url).is_err() {
+                tracing::warn!(target: "auth", "ignored browser callback");
             }
         }
     });
     if let Some(urls) = app.deep_link().get_current()? {
         for url in urls {
-            if let Err(error) = auth::enqueue_browser_callback(app, url) {
-                eprintln!("[auth] ignored startup browser callback: {error}");
+            if auth::enqueue_browser_callback(app, url).is_err() {
+                tracing::warn!(target: "auth", "ignored startup browser callback");
             }
         }
     }
@@ -587,7 +580,7 @@ fn finish_application_setup(
         spawn_voice_input_service(app.clone(), slot.clone());
     } else {
         slot.boot_finished();
-        eprintln!("[boot] Voice Input is disabled");
+        tracing::warn!(target: "boot", "Voice Input is disabled");
     }
 
     // Both windows stay hidden until Clerk resolves the saved session. A
@@ -745,12 +738,8 @@ fn sync_activation_policy(_app: &AppHandle) {}
 /// and put the board on `SessionState::Error` so
 /// the pill shows its error face (S8) instead of sitting silently idle. The
 /// slot stays empty forever after this — no panic, no fake Idle.
-fn boot_failed(app: &AppHandle, cause: &str) {
-    eprintln!("[boot] Voice Input Host failed to start: {cause}");
-    eprintln!(
-        "[boot] fix guidance: is node installed? does <voxroot>/packages/core/node_modules/.bin/tsx exist? \
-         (run `make install` at the exec repo root; set EXEC_TS_ROOT if the app can't find it)"
-    );
+fn boot_failed(app: &AppHandle, _cause: &str) {
+    tracing::error!(target: "boot", code = "voice_input_boot", "voice input host failed to start");
     let error = ErrorEvent {
         kind: "voice_input_boot".to_string(),
         message: "Exec couldn’t start. Restart Exec to continue.".into(),
@@ -877,7 +866,7 @@ fn monotonic_millis() -> u64 {
 /// are independent surfaces.
 pub(crate) fn show_exec_console_window(app: &AppHandle, page: Option<String>, focus: bool) -> bool {
     let Some(console) = app.get_window("console") else {
-        eprintln!("[main] console window missing; cannot show");
+        tracing::warn!(target: "main", "console window missing; cannot show");
         return false;
     };
     if !qa::windows_ready() {
@@ -920,8 +909,8 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                 let app = window.app_handle().clone();
                 let label = label.to_owned();
                 tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(error) = browser::return_to_console(&app, &label) {
-                        eprintln!("[browser] could not return popout {label}: {error}");
+                    if browser::return_to_console(&app, &label).is_err() {
+                        tracing::warn!(target: "browser", label = %label, "could not return browser popout");
                     }
                 });
                 return;

@@ -48,6 +48,10 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - While coding, run only the single test file you touch. Run `agent-verify` once before `Done`.
   - Don't run all of the test cases all at the same time while checking or testing the feature. Instead, run specific test cases that you actually changed, you have actually created, or the files that you have actually changed. This will actually save a lot of time.
   - See [`.agents/skills/fast-test-case-verify/SKILL.md`](.agents/skills/fast-test-case-verify/SKILL.md).
+- **Logging By Construction (Every Feature):**
+  - Every new failure path, external call, retry, and lifecycle transition logs through the language adapter: Go `slog` via `internal/logging`, Rust `tracing` via `exec-runtime-logging`, Node `packages/core/src/logging`, renderer `platform/logging`.
+  - Never use `console.*`, `eprintln!`, `println!`, `fmt.Print*`, or a hand-built logger for diagnostics, and never log prompts, content, tokens, bodies, or free-form error text.
+  - Load [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md) whenever you add or change code that can fail or cross a process boundary.
 - **Naming Authority:**
   - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**.
   - See [`docs/architecture/naming.md`](docs/architecture/naming.md).
@@ -105,6 +109,7 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | **Process lifecycle & cancellation** | [`docs/architecture/reliability.md`](docs/architecture/reliability.md) |
 | **Auth, Keychain, & Secrets** | [`docs/architecture/security.md`](docs/architecture/security.md) |
 | **Desktop React UI & Astryx** | [`docs/architecture/design-system.md`](docs/architecture/design-system.md) |
+| **Logs, tracing, and observability** | [`docs/architecture/logging.md`](docs/architecture/logging.md) and [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md) |
 | **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) and [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md) |
 | **Verification gates & test suites** | [`docs/architecture/testing.md`](docs/architecture/testing.md) |
 | **External research & benchmarks** | [`docs/research/README.md`](docs/research/README.md) |
@@ -126,6 +131,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Isolated Desktop QA and WebKit Debugging:** [`.agents/skills/isolated-desktop-qa/SKILL.md`](.agents/skills/isolated-desktop-qa/SKILL.md)
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
 - **Toast-Only Error Handling & Voice Recovery:** [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md)
+- **Structured Logging & Request Tracing (every feature, every language):** [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md)
 
 ## Specialist Subagents & Review Roles (`.claude/agents/`)
 
@@ -155,7 +161,7 @@ bash scripts/agents/agent-verify --only desktop-ui,core-test   # iterate on one 
 bash scripts/agents/agent-verify --with-build              # also the desktop release bundle check
 ```
 
-Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, video-typecheck, video-lint, video-vendor, video-test, media-swift-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
+Gates: logging-rust, line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, video-typecheck, video-lint, video-vendor, video-test, media-swift-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
 Do not hand-run the underlying commands in sequence. Add any new gate to `scripts/agents/agent-verify`.
 
 Never label a task `Done` until `agent-verify` passes cleanly.

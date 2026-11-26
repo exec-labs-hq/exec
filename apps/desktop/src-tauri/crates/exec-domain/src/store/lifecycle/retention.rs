@@ -26,8 +26,8 @@ pub async fn run_retention(store: Arc<Store>, conversations_root: PathBuf) {
             )
         })
         .await;
-        if let Ok(Err(error)) = result {
-            eprintln!("[storage] conversation retention deferred: {error}");
+        if matches!(result, Ok(Err(_))) {
+            tracing::warn!(target: "storage", "conversation retention deferred");
         }
         tokio::time::sleep(RETENTION_INTERVAL).await;
     }
@@ -43,10 +43,11 @@ pub fn purge_expired_conversations(
         let result = store.purge_tombstoned_conversations(&user_id, cutoff)?;
         purged = purged.saturating_add(result.conversations);
         for conversation_id in result.conversation_ids {
-            if let Err(error) = artifacts.remove_conversation_storage(&conversation_id) {
-                eprintln!(
-                    "[storage] conversation folder cleanup deferred for {conversation_id}: {error}"
-                );
+            if artifacts
+                .remove_conversation_storage(&conversation_id)
+                .is_err()
+            {
+                tracing::warn!(target: "storage", conversation_id = %conversation_id, "conversation folder cleanup deferred");
             }
         }
     }

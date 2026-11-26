@@ -82,7 +82,7 @@ func (s *Service) Bootstrap(ctx context.Context, userID, activeOrganizationID st
 			// Reconciliation is a repair path, not an authorization path. A
 			// provider outage must not erase memberships Postgres already knows.
 			s.logger.WarnContext(ctx, "organization membership reconciliation deferred",
-				"user_id", userID, "reason", safeReason(err))
+				"reason", safeReason(err))
 		} else {
 			memberships = reconciled
 		}

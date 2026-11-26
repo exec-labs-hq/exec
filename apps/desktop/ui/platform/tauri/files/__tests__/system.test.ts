@@ -19,8 +19,8 @@ test('browser preview retains workspace path mock labels and payloads', async ()
   await system.openWorkspacePathExternal('/repo/Notes.md');
 
   expect(debug.mock.calls).toEqual([
-    ['[ui-dev] reveal_path', { path: '/repo/Notes.md' }],
-    ['[ui-dev] open_path_external', { path: '/repo/Notes.md' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'reveal_path' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'open_path_external' }],
   ]);
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });

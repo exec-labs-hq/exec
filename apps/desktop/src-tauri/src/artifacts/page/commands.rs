@@ -46,13 +46,13 @@ pub(crate) fn artifact_page_open(
 ) -> Result<String, String> {
     let rect = crate::browser::logical_page_rect(&app, &window, rect);
     let session = state.pages.sessions.get(&token).ok_or_else(|| {
-        eprintln!("[artifact-page] failed code=view_unavailable");
+        tracing::warn!(target: "artifact-page", code = "view_unavailable", "artifact page open failed");
         "This artifact is no longer open. Reload it, then try again."
     })?;
     let (label, key) = state
         .pages
         .reserve(session.clone(), Viewer::Person)
-        .inspect_err(|_| eprintln!("[artifact-page] failed code=page_capacity"))?;
+        .inspect_err(|_| tracing::warn!(target: "artifact-page", code = "page_capacity", "artifact page open failed"))?;
     let opened = page_url(&key, &session.entry).and_then(|url| {
         let spec = PageSpec {
             label: &label,
@@ -67,7 +67,7 @@ pub(crate) fn artifact_page_open(
     match opened {
         Ok(_) => Ok(label),
         Err(error) => {
-            eprintln!("[artifact-page] failed code=page_create_failed");
+            tracing::warn!(target: "artifact-page", code = "page_create_failed", "artifact page open failed");
             state.pages.forget(&label);
             Err(error)
         }
@@ -85,7 +85,7 @@ pub(crate) fn artifact_page_load(
 ) -> Result<(), String> {
     let webview = person_page(&app, &state, &window, &label)?;
     let session = state.pages.sessions.get(&token).ok_or_else(|| {
-        eprintln!("[artifact-page] failed code=view_unavailable");
+        tracing::warn!(target: "artifact-page", code = "view_unavailable", "artifact page load failed");
         "This artifact is no longer open. Reload it, then try again."
     })?;
     let entry = session.entry.clone();
@@ -105,10 +105,10 @@ pub(crate) fn artifact_page_reload(
     label: String,
 ) -> Result<(), String> {
     person_page(&app, &state, &window, &label)
-        .inspect_err(|_| eprintln!("[artifact-page] failed code=page_unavailable"))?
+        .inspect_err(|_| tracing::warn!(target: "artifact-page", code = "page_unavailable", "artifact page reload failed"))?
         .reload()
         .map_err(|error| error.to_string())
-        .inspect_err(|_| eprintln!("[artifact-page] failed code=page_reload_failed"))
+        .inspect_err(|_| tracing::warn!(target: "artifact-page", code = "page_reload_failed", "artifact page reload failed"))
 }
 
 /// Keep page `label` exactly over the Console's placeholder for it.

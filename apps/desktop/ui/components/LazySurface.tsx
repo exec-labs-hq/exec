@@ -12,10 +12,10 @@ import {
 import { Button } from '@astryxdesign/core/Button';
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { createLogger } from '../platform/logging/index.js';
 import { LoadingIndicator } from './LoadingIndicator.js';
 import { RecoveryGlyph } from './icons/index.js';
 import { showErrorToast } from './toast.js';
-
 let lazyRetryEpoch = 0;
 
 /** Advances the retry epoch so rejected `lazyWithRetry` wrappers re-import on recovery. */
@@ -98,7 +98,8 @@ export class LazySurfaceBoundary extends Component<BoundaryProps, BoundaryState>
     return { error };
   }
 
-  componentDidCatch(): void {
+  componentDidCatch(error: Error): void {
+    createLogger('lazy-surface').error('lazy surface crashed', { error });
     showErrorToast(this.props.title ?? 'This panel ran into a problem. Try again.', 'lazy-surface');
   }
 
