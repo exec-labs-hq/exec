@@ -2,13 +2,13 @@ import type { Timeline, TransitionKind } from 'exec-video/model';
 import type { TimelineEditOp, TimelineSourceRef } from '../../../../platform/tauri/studio/timeline.js';
 import {
   buildShiftSubsequentOps,
-  buildTransitionBatch,
   buildTrimBatch,
   canCutClipAtFrame,
   canDropClipOnTrack,
   computeStartTrimInMs,
   findEditableClip,
 } from './ops-helpers.js';
+import { buildTransitionBatch } from './transition-batch.js';
 
 export { computeStartTrimInMs };
 

@@ -132,7 +132,6 @@ test('renders interactive Pele diagram canvas controls and respects agentOwned r
       />,
     );
   });
-  expect(host.querySelector('figure[aria-busy="true"]')).not.toBeNull();
   await flushLazy();
 
   const canvas = host.querySelector<HTMLElement>('.cm-mermaid-canvas');

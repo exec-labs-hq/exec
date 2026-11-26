@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Clip } from 'exec-video/model';
 import { studioSceneStill } from '../../../../platform/tauri/studio/scene-still.js';
 import { buildAddNodesToTimelineOps, collectProjectAssets, type TimelineAssetItem } from '../model/add-to-timeline.js';
@@ -7,13 +7,14 @@ import { timelineContentWidthPx } from '../model/extent.js';
 import { placeGeneratedAudio } from '../model/generated-audio-placement.js';
 import { placementForMode } from '../model/popover-placement.js';
 import { selectClipsByTrack } from '../model/timeline-selectors.js';
-import { COMPACT_DOCK_WIDTH, DEFAULT_DOCK_HEIGHT, DEFAULT_VIEWPORT_WIDTH_PX, RESIZE_HANDLE_HEIGHT, ZOOM_BAR_DOCK_WIDTH, clampDockHeight, recallTimelineState, rememberTimelineState, type TimelineUiMode } from '../model/timeline-state.js';
+import { COMPACT_DOCK_WIDTH, DEFAULT_DOCK_HEIGHT, DEFAULT_VIEWPORT_WIDTH_PX, RESIZE_HANDLE_HEIGHT, ZOOM_BAR_DOCK_WIDTH, clampDockHeight, rememberTimelineState } from '../model/timeline-state.js';
 import { computeVisibleFrameRange } from '../model/visible-range.js';
-import { DEFAULT_PX_PER_FRAME } from '../model/zoom.js';
 import { createCanvasDrawScheduler } from '../runtime/canvas-draw-scheduler.js';
 import { useBelowWidth } from '../runtime/useBelowWidth.js';
 import { useClipRange } from '../runtime/useClipRange.js';
 import { useDockActions } from '../runtime/useDockActions.js';
+import { useDockDelete } from '../runtime/useDockDelete.js';
+import { useDockViewState } from '../runtime/useDockViewState.js';
 import { useDockResize } from '../runtime/useDockResize.js';
 import { useDerivedRevision } from '../runtime/useDerivedRevision.js';
 import { useDockPanels } from '../runtime/useDockPanels.js';
@@ -26,7 +27,7 @@ import { useTrackPaneResize } from '../runtime/useTrackPaneResize.js';
 import { useTimelineKeys } from '../runtime/useTimelineKeys.js';
 import { useTimelineSelection } from '../runtime/useTimelineSelection.js';
 import { useVideoProbeForQa } from '../runtime/useVideoProbeForQa.js';
-import { ClipContextMenu } from './ClipContextMenu.js';
+import { DockClipMenu } from './DockClipMenu.js';
 import { supportsClipRange } from '../model/clip-range.js';
 import type { ClipMenuTarget } from './ClipView.js';
 import type { DockShellProps } from './dock-shell-props.js';
@@ -46,37 +47,16 @@ export default function DockShell(props: DockShellProps) {
   } = props;
   const dockRef = useRef<HTMLElement | null>(null), scrollerRef = useRef<HTMLElement | null>(null);
   const prevByTrackRef = useRef<ReadonlyMap<string, readonly Clip[]> | null>(null);
-  const saved = recallTimelineState(projectId);
-  const [localMode, setLocalMode] = useState<TimelineUiMode>(() => saved?.mode ?? 'dock');
-  const [pxPerFrame, setPxPerFrame] = useState(() => saved?.pxPerFrame ?? DEFAULT_PX_PER_FRAME);
-  const [scrollX, setScrollX] = useState(() => saved?.scrollX ?? 0);
   const [viewportWidthPx, setViewportWidthPx] = useState(DEFAULT_VIEWPORT_WIDTH_PX);
-  const [snap, setSnap] = useState(() => saved?.snap ?? true), [ripple, setRipple] = useState(() => saved?.ripple ?? false);
+  const { saved, effectiveMode, setMode, pxPerFrame, setPxPerFrame, scrollX, setScrollX, snap, setSnap, ripple, setRipple, sceneLocation, setSceneLocation } =
+    useDockViewState({ projectId, controlledMode, modeLocked, onModeChange });
   const [muted, setMuted] = useState(false), [playerReady, setPlayerReady] = useState(true);
   const [clipMenu, setClipMenu] = useState<(ClipMenuTarget & { clipId: string }) | null>(null);
-  const [sceneLocation, setSceneLocation] = useState<{ projectId: string; clipId: string; frame: number } | null>(
-    () => (saved?.sceneClipId ? { projectId, clipId: saved.sceneClipId, frame: saved.sceneFrame } : null),
-  );
   const compact = useBelowWidth(dockRef, COMPACT_DOCK_WIDTH);
   const zoomOnBar = !useBelowWidth(dockRef, ZOOM_BAR_DOCK_WIDTH);
   const panels = useDockPanels(compact, editorMediaAccess !== undefined);
   const toggleMotion = () => { panels.set('assets', false); panels.set('storyboard', false); panels.toggle('motion'); };
   const toggleStoryboard = () => { panels.set('assets', false); panels.set('motion', false); panels.toggle('storyboard'); };
-
-  const effectiveMode: TimelineUiMode = controlledMode ?? localMode;
-  const setMode = useCallback((next: TimelineUiMode) => {
-    if (modeLocked) return;
-    rememberTimelineState(projectId, { mode: next }); setLocalMode(next); onModeChange?.(next);
-  }, [modeLocked, onModeChange, projectId]);
-  useEffect(() => {
-    const nextSaved = recallTimelineState(projectId);
-    if (controlledMode === undefined) setLocalMode(nextSaved?.mode ?? 'dock');
-    setPxPerFrame(nextSaved?.pxPerFrame ?? DEFAULT_PX_PER_FRAME);
-    setScrollX(nextSaved?.scrollX ?? 0);
-    setSnap(nextSaved?.snap ?? true);
-    setRipple(nextSaved?.ripple ?? false);
-    setSceneLocation(nextSaved?.sceneClipId ? { projectId, clipId: nextSaved.sceneClipId, frame: nextSaved.sceneFrame } : null);
-  }, [controlledMode, projectId]);
 
   const drawScheduler = useMemo(() => createCanvasDrawScheduler(), []);
   useEffect(() => () => { drawScheduler.dispose(); }, [drawScheduler]);
@@ -122,31 +102,9 @@ export default function DockShell(props: DockShellProps) {
   const trackCreation: TrackCreation | undefined = canEditTimeline
     ? { tracks: timeline.tracks, onAdd: (kind) => { void edit.addTrack(kind, TRACK_KINDS[kind].label); } }
     : undefined;
-  const selectedTrack = timeline.tracks.find(({ id }) => id === trackSelection);
-  const selectedTrackId = selectedTrack?.id ?? null;
-  const canDeleteTrack = canEditTimeline && Boolean(selectedTrack && !selectedTrack.locked && !clipsByTrack.get(selectedTrack.id)?.length);
-  const { removeTrack: removeTimelineTrack } = edit;
-  const removeTrack = useCallback((id: string) => {
-    void removeTimelineTrack(id);
-    setSelectedTrackId((current) => current === id ? null : current);
-    dockRef.current?.focus();
-  }, [removeTimelineTrack, setSelectedTrackId]);
-  const deleteSelection = (withRipple = ripple) => {
-    if (editorMediaAccess === 'read') return;
-    if (clipRange.active) {
-      if (clipRange.ready) {
-        void clipRange.apply('remove', withRipple || ripple);
-        setSelection(new Set());
-      }
-      return;
-    }
-    if (selectedTrackId !== null) {
-      if (canDeleteTrack) removeTrack(selectedTrackId);
-    } else {
-      void edit.deleteSelected(withRipple);
-      setSelection(new Set());
-    }
-  };
+  const { selectedTrackId, canDeleteTrack, removeTrack, deleteSelection } = useDockDelete({
+    tracks: timeline.tracks, clipsByTrack, trackSelection, canEditTimeline, editorMediaAccess, ripple, clipRange, edit, dockRef, setSelection, setSelectedTrackId,
+  });
 
   useTimelineKeys({
     containerRef: dockRef, enabled: surfaceVisible && !sceneClip, onTogglePlay: playhead.togglePlay, onStepFrames: playhead.stepFrames, onShuttle: playhead.shuttle,
@@ -162,10 +120,6 @@ export default function DockShell(props: DockShellProps) {
   const contentWidthPx = timelineContentWidthPx({ durationF, fps, pxPerFrame, viewportPx: viewportWidthPx, dragEndFrame: edit.dragPreview && edit.dragPreview.start + edit.dragPreview.dur });
   const clampedHeight = clampDockHeight(height, containerHeight);
   const onResizeDown = useDockResize(clampedHeight, containerHeight, onHeightChange);
-  const menuClip = clipMenu && timeline.clips.find((item) => item.id === clipMenu.clipId);
-  const menuFrame = clipMenu?.frame ?? playhead.frame;
-  const menuTrackLocked = Boolean(menuClip && timeline.tracks.find((track) => track.id === menuClip.track)?.locked);
-  const menuHasRange = Boolean(menuClip && clipRange.range?.clipId === menuClip.id);
 
   return (
     <section ref={dockRef} tabIndex={sceneClip ? -1 : 0} data-testid="timeline-dock" data-timeline-focus-root="true" data-timeline-mode={effectiveMode} aria-label={sceneClip ? undefined : 'Video timeline'}
@@ -224,22 +178,10 @@ export default function DockShell(props: DockShellProps) {
               }} onAddEmptyMedia={() => onImportMedia?.()} onGenerateEmptyAudio={actions.handleEmptyAudio} trackCreation={trackCreation}
               onDragOver={drop.handleDragOver} onDragLeave={drop.handleDragLeave} onDrop={drop.handleDrop} />
           } />
-        {clipMenu && menuClip && (
-          <ClipContextMenu clip={menuClip} x={clipMenu.x} y={clipMenu.y} anchor={clipMenu.anchor}
-            locked={menuTrackLocked}
-            onSelectRange={rangeAvailable && !clipRange.active && !menuTrackLocked && supportsClipRange(menuClip) ? clipRange.toggle : undefined}
-            range={clipRange.active && supportsClipRange(menuClip) ? {
-              onSplit: menuHasRange && clipRange.canSplit ? splitSelection : undefined,
-              onDelete: menuHasRange && clipRange.ready ? () => deleteSelection() : undefined,
-              onExit: clipRange.toggle,
-            } : undefined}
-            cut={!clipRange.active && editorMediaAccess !== 'read' ? { frame: menuFrame, fps, atPointer: clipMenu.frame !== undefined,
-              onCut: (action) => { void edit.cutClipAtFrame(menuClip.id, menuFrame, action); } } : undefined}
-            onRetryAudio={canEditTimeline ? actions.handleRetryAudioClip : undefined} onCaptions={actions.handleTranscribeClip}
-            onOpenScene={editorMediaAccess && !popout.poppedOut ? actions.openScene : undefined}
-            onDuplicate={clipRange.active ? undefined : () => { void edit.duplicateSelected(); }}
-            onDelete={clipRange.active ? undefined : () => { void edit.deleteSelected(ripple); setSelection(new Set()); }}
-            onRevealNode={onRevealNode} onClose={() => setClipMenu(null)} />
+        {clipMenu && (
+          <DockClipMenu target={clipMenu} timeline={timeline} playheadFrame={playhead.frame} ripple={ripple} rangeAvailable={rangeAvailable} canEditTimeline={canEditTimeline}
+            editorMediaAccess={editorMediaAccess} poppedOut={popout.poppedOut} clipRange={clipRange} actions={actions} edit={edit} onSplit={splitSelection}
+            onDelete={() => deleteSelection()} onDeleted={() => setSelection(new Set())} onRevealNode={onRevealNode} onClose={() => setClipMenu(null)} />
         )}
       </div>
       {sceneClip && surfaceVisible && (
