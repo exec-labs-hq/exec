@@ -10,6 +10,15 @@ export function modelEfforts(model: HarnessModel | null | undefined): readonly H
   return model?.efforts ?? [];
 }
 
+/** Resolves the active model entry, falling back to the catalog default when `modelId` is unset. */
+export function resolveEffectiveModel(
+  models: readonly HarnessModel[],
+  modelId: string | null | undefined,
+): HarnessModel | null {
+  if (modelId) return models.find((model) => model.id === modelId) ?? null;
+  return models.find((model) => model.isDefault) ?? models[0] ?? null;
+}
+
 /** The vendor default wins. A local choice must still be offered by this model. */
 export function defaultModelEffort(model: HarnessModel | null | undefined): string | null {
   const efforts = modelEfforts(model);

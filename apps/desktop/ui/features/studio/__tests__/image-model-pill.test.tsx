@@ -2,9 +2,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest';
 import type { StudioImageCatalog, StudioImageModel } from '../../../platform/tauri/studio/image-models.js';
 import { CanvasGenerateModelPill } from '../composer/components/CanvasGenerateModelPill.js';
+import type { MediaComposerState } from '../composer/runtime/useMediaModelChoice.js';
 import type { ImageModelState } from '../composer/runtime/useImageModelChoice.js';
 
 const model = (ref: string, patch: Partial<StudioImageModel> = {}): StudioImageModel => ({
@@ -16,7 +17,7 @@ const catalog: StudioImageCatalog = {
   updatedAt: 't', defaultRef: 'a',
   models: [model('a', { rank: 1 }), model('b', { rank: 2 }), model('c', { featured: false, rank: 3, priceByResolution: {}, priceEstimate: 'estimated' })],
 };
-let root: Root; let host: HTMLDivElement; let open: boolean; let onOpenChange: ReturnType<typeof vi.fn>;
+let root: Root; let host: HTMLDivElement; let open: boolean; let onOpenChange: Mock<(open: boolean) => void>;
 let state: ImageModelState; let compact = false;
 const base = (patch: Partial<ImageModelState> = {}): ImageModelState => ({
   choice: { ref: 'a', source: 'catalog_default' },
@@ -24,7 +25,7 @@ const base = (patch: Partial<ImageModelState> = {}): ImageModelState => ({
   saved: { model: null, params: {} },
   choose: vi.fn(), persist: vi.fn(async () => true), ...patch,
 });
-const render = () => act(async () => root.render(<CanvasGenerateModelPill context={{ open, onOpenChange: onOpenChange as unknown as (open: boolean) => void, compact }} state={state} />));
+const render = () => act(async () => root.render(<CanvasGenerateModelPill context={{ open, onOpenChange, compact }} state={state} />));
 const $ = <T extends Element = HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
 const press = (key: string, target: Element = $('[role="dialog"]')) =>
   act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
@@ -94,6 +95,14 @@ test('Escape closes the menu and returns focus to the pill', async () => {
   expect(document.activeElement).toBe(button);
 });
 
+test('Home and End jump to the first and last visible model rows', async () => {
+  open = true; await render();
+  await press('End');
+  expect($('input').getAttribute('aria-activedescendant')).toBe('image-model-option-1');
+  await press('Home');
+  expect($('input').getAttribute('aria-activedescendant')).toBe('image-model-option-0');
+});
+
 test('loading shows the skeleton and an offline catalog shows the failure with Try again', async () => {
   state = base({ catalog: { status: 'loading', catalog: null, stale: false, retry: vi.fn() }, choice: { ref: null, source: 'none' } });
   open = true; await render();
@@ -156,4 +165,30 @@ test('a compact pill is an icon whose tooltip names the model, with the same acc
 test('a full pill adds no tooltip', async () => {
   await render();
   expect($('button').getAttribute('aria-describedby')).toBeNull();
+});
+
+test('a design Canvas shows image options without exposing or loading audio generation', async () => {
+  const enableAudioCatalogs = vi.fn();
+  const setImageChip = vi.fn();
+  const mediaState = {
+    imageChips: {},
+    setImageChip,
+    enableAudioCatalogs,
+  } as unknown as MediaComposerState;
+  const renderPill = (isOpen: boolean) => act(async () => root.render(
+    <CanvasGenerateModelPill
+      context={{ open: isOpen, onOpenChange, compact: false }}
+      state={state}
+      mediaState={mediaState}
+      audioEnabled={false}
+    />,
+  ));
+
+  await renderPill(false);
+  await act(async () => $('button[aria-haspopup="dialog"]').click());
+  expect(enableAudioCatalogs).not.toHaveBeenCalled();
+  await renderPill(true);
+  expect(host.querySelector('[aria-label="Media type"]')).toBeNull();
+  expect(host.textContent).toContain('Name a');
+  expect(host.querySelector('[aria-label*="Resolution" i]')).not.toBeNull();
 });

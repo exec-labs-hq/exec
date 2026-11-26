@@ -12,7 +12,7 @@ use super::authority_call::{
     authorize, recheck as make_recheck, recheck_worktrees, Recheck, Target,
 };
 use super::open_args::{parse_open, OpenRequest};
-use super::{discovery, errors, open_project::open_project};
+use super::{discovery, errors, open_project::open_project, surface_guard};
 use crate::studio::{
     authority, deadline::Deadline, files::Root, host::errors as host_errors, project_access,
     state::StudioState,
@@ -71,11 +71,25 @@ async fn execute(
     state.require_epoch(epoch)?;
     match tool {
         "canvas_list" => super::list::run(state, context, args, deadline, epoch, slot).await,
-        "canvas_open" => open(state, session, context, args, deadline, epoch, slot).await,
+        "canvas_open" | "video_open" => {
+            open(
+                state,
+                session,
+                context,
+                args,
+                deadline,
+                epoch,
+                slot,
+                tool == "video_open",
+            )
+            .await
+        }
         _ => Err(host_errors::invalid()),
     }
 }
 
+/// `video_open` creates or resolves the project in the Editor's own storage.
+#[allow(clippy::too_many_arguments)]
 async fn open(
     state: &Arc<StudioState>,
     session: &str,
@@ -84,6 +98,7 @@ async fn open(
     deadline: Deadline,
     epoch: u64,
     slot: &mut Option<Recheck>,
+    video: bool,
 ) -> Result<Value, ServiceError> {
     let request = parse_open(args, context.workspace_path.as_deref())?;
     let canvas = match &request {
@@ -104,7 +119,7 @@ async fn open(
                     canvas: Some(canvas.clone()),
                     worktree: Some(found.worktree),
                     run_id: None,
-                    draft: found.root == Root::Drafts,
+                    draft: found.root.is_draft(),
                 },
                 None,
                 found.root,
@@ -135,8 +150,9 @@ async fn open(
     {
         return Err(host_errors::unavailable());
     }
-    let (canvas, slug) = match title {
+    let (canvas, slug, storage_root) = match title {
         Some(title) => {
+            let create_root = if video { root.editor() } else { root };
             let before_effect = |deadline: Deadline| {
                 let (state, recheck, expected) = (state.clone(), recheck.clone(), grant.clone());
                 async move {
@@ -149,13 +165,13 @@ async fn open(
             let created = project_access::create_checked(
                 state,
                 &grant,
-                root,
+                create_root,
                 &title,
                 deadline,
                 before_effect,
             )
             .await?;
-            (created.project_id, created.slug)
+            (created.project_id, created.slug, create_root)
         }
         None => {
             let canvas = canvas.ok_or_else(host_errors::invalid)?;
@@ -165,27 +181,35 @@ async fn open(
                 .and_then(Value::as_str)
                 .ok_or_else(host_errors::unavailable)?
                 .to_owned();
-            (canvas, slug)
+            let is_video = surface_guard::entry_is_video(root, &row);
+            let target_root = surface_guard::enforce_surface_and_target_root(
+                state, &canvas, &grant, root, is_video, video,
+            )?;
+            (canvas, slug, target_root)
         }
     };
-    let (_, _lease) = open_project(
+    let (project, _lease) = open_project(
         state,
         session,
         &grant,
-        (&canvas, &slug, root),
+        (&canvas, &slug, storage_root),
         &recheck,
         deadline,
     )
     .await?;
+    let root = project.root;
     let row = discovery::entry(state, &grant, &canvas, root, deadline).await?;
     recheck(deadline).await?; // authority still live before publication
     let mut event =
         json!({"projectId": canvas, "slug": slug, "threadId": authority_result.thread_id});
+    if video {
+        event["surface"] = json!("editor");
+    }
     let mut result = json!({
         "canvas": canvas, "title": row["title"], "folder": discovery::folder(&row, root),
         "worktree": grant.worktree.to_string_lossy(), "pages": discovery::pages(&row),
     });
-    if root == Root::Drafts {
+    if root.is_draft() {
         event["draft"] = json!(true);
         result["draft"] = json!(true);
     }

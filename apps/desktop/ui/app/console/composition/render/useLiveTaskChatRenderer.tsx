@@ -21,10 +21,11 @@ interface LiveTaskChatRendererInput {
   onTaskPanelPresentation: NonNullable<TaskPageProps['onPresentationChange']>;
   askAbout?: ReturnType<typeof useTaskAskAbout>;
   onTalkToBot?: (conversationId: string) => void;
+  onReturnToBot?: () => void;
 }
 
 /** Keeps active task chat rendering aligned with the dock clearance. */
-export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation, askAbout, onTalkToBot }: LiveTaskChatRendererInput) {
+export function useLiveTaskChatRenderer({ conversation, review, root, workspace, shell, workspaceCommands, onTaskPanelPresentation, askAbout, onTalkToBot, onReturnToBot }: LiveTaskChatRendererInput) {
   const onCompose = (conversationId: string) => (text: string) => {
     // Without `replace`, an unsent draft is kept and the text is only prefilled into an empty one.
     conversation.postComposerDraftRequest({ targetTabId: conversationId, text });
@@ -40,7 +41,7 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
     const task = conversation.activeTask;
     return task && task.conversationId === conversationId && task.scopeId ? task.scopeId : null;
   };
-  return (conversationId: string): React.JSX.Element => {
+  return (conversationId: string, renderComposer?: TaskPageProps['renderComposer']): React.JSX.Element => {
     const task = conversation.activeTask?.conversationId === conversationId ? conversation.activeTask : null;
     const snapshot = conversation.activeTaskSnapshot?.binding.id === conversationId ? conversation.activeTaskSnapshot : undefined;
     const taskThreadId = () => taskThreadIdFor(conversationId);
@@ -58,8 +59,11 @@ export function useLiveTaskChatRenderer({ conversation, review, root, workspace,
       inventory={createPersonalResourceInventory({ list: listPersonalResources, browserList: browserTaskList }, taskThreadId, conversationId)}
       closeGuard={(tab) => dismissWorkspaceTabViews([tab])}
       onPresentationChange={onTaskPanelPresentation}
+      renderComposer={renderComposer}
+      botSummary={task ?? undefined}
       // Same Projects policy as opening a Canvas: the viewer gets the whole workspace. The user can reopen either rail.
       onViewerOpened={() => workspace.setWorkspaceRailVisibility({ sidebarOpen: false, filesPanelOpen: false })}
+      onReturnToBot={onReturnToBot}
       renderViewer={(entry, context) => renderTaskResourceViewer({
         worktreePath: workspace.activeThread?.worktreePath ?? null,
         navigate: shell.navigate,

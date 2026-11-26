@@ -62,6 +62,19 @@ function notifyObservers(type: 'error' | 'info', body: string, uniqueID: string,
   for (const observer of testObservers) observer({ type, body, description, uniqueID });
 }
 
+function isElementNode(node: EventTarget): node is Element {
+  return 'nodeType' in node && node.nodeType === 1;
+}
+
+/** True when an event originated inside an Exec Toast or the Notifications top-layer region. */
+export function isToastInteraction(event: Event): boolean {
+  return event.composedPath().some((node) => isElementNode(node) && (
+    node.hasAttribute('data-exec-toast')
+    || node.hasAttribute('data-exec-standalone-toast')
+    || (node.getAttribute('role') === 'region' && node.getAttribute('aria-label') === 'Notifications')
+  ));
+}
+
 /** Subscribe to imperative toast dispatches in unit tests without mounting the full theme tree. */
 export function onToastDispatchedForTest(observer: ToastObserver): () => void {
   testObservers.add(observer);

@@ -73,6 +73,7 @@ async fn lab() -> Lab {
         saved_hashes: Mutex::new(Default::default()),
         media: Mutex::new(Default::default()),
         active_generations: AtomicUsize::new(0),
+        timeline_write: Arc::new(tokio::sync::Semaphore::new(1)),
         runs: Mutex::new(Default::default()),
         touched: Mutex::new(Instant::now()),
         watcher: Mutex::new(None),

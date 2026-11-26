@@ -88,6 +88,8 @@ test.describe('Settings > Agents: vendor installation', () => {
       await expect(settings.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
       expectNoEnablement(tauriHost);
 
+      // The top-end toast covers the header Install control until it is dismissed.
+      await toasts(page).getByRole('button', { name: /Dismiss/ }).click();
       await settings.getByRole('button', { name: 'Install', exact: true }).click();
       await expect(settings.getByText(failure.message, { exact: true })).toHaveCount(0);
       await expect(settings.getByText('Installing the latest Codex', { exact: true })).toBeVisible();

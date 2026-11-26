@@ -99,6 +99,18 @@ test('loads generated outputs independently of ordinary files and retains draft 
   ]));
 });
 
+test('a generation is named by its canvas and carries its length, because its file name is a hash', async () => {
+  mocks.generations.mockResolvedValue({ generations: [
+    { id: 'gen_1:a', name: 'a1.mp3', path: '/m/a1.mp3', relativePath: 'canvases/home/media/a1.mp3', updatedAt: 1, draft: false, canvasId: 'cp_1', canvasTitle: 'Launch teaser', durationMs: 42_000, threadId: null },
+    { id: 'gen_2:b', name: 'b2.png', path: '/m/b2.png', relativePath: 'canvases/home/media/b2.png', updatedAt: 2, draft: false, canvasId: 'cp_1', canvasTitle: null, durationMs: null, threadId: null },
+  ], truncated: false, unavailable: false });
+  const { items } = await loadLibraryCatalogue([location], () => true);
+  const generated = items.filter(value => value.kind === 'generation');
+  expect(generated.find(value => value.title === 'a1.mp3')).toMatchObject({ label: 'Launch teaser', durationMs: 42_000 });
+  const untitled = generated.find(value => value.title === 'b2.png')!;
+  expect('label' in untitled || 'durationMs' in untitled).toBe(false);
+});
+
 test('generation provider failures and partial scans retain the other providers', async () => {
   mocks.files.mockResolvedValue({ files: [{ name: 'README.md', path: '/tree/README.md', relativePath: 'README.md', updatedAt: 1 }], truncated: false, unavailable: false });
   mocks.generations.mockRejectedValueOnce(new Error('unavailable'));
@@ -116,4 +128,44 @@ test('repositories without an active workspace still list saved generations', as
   await loadLibraryCatalogue([{ ...location, threadId: null }], () => true);
   expect(mocks.generations).toHaveBeenCalledExactlyOnceWith({ repositoryId: 'repo', threadId: null });
   expect(mocks.canvases).not.toHaveBeenCalled();
+});
+
+test('supports editor/<slug> projects, skips raw editor manifests, deduplicates editor folder files, and loads editor audio generations', async () => {
+  mocks.files.mockResolvedValue({
+    files: [
+      { name: 'canvas.json', path: '/tree/editor/reel/canvas.json', relativePath: 'editor/reel/canvas.json', updatedAt: 4 },
+      { name: 'motion.html', path: '/tree/editor/reel/motion.html', relativePath: 'editor/reel/motion.html', updatedAt: 5 },
+      { name: 'notes.md', path: '/tree/notes.md', relativePath: 'notes.md', updatedAt: 6 },
+    ],
+    truncated: false,
+    unavailable: false,
+  });
+  mocks.canvases.mockImplementation(async ({ draft }: { draft: boolean }) => ({
+    projects: draft
+      ? [{ projectId: 'cp_draft_vid', slug: 'rough', title: 'Rough Cut', surface: 'editor', updatedAt: null, missing: false }]
+      : [{ projectId: 'cp_reel', slug: 'reel', title: 'Launch Reel', surface: 'editor', updatedAt: null, missing: false }],
+  }));
+  mocks.generations.mockResolvedValue({
+    generations: [{
+      id: 'saved:cp_reel:ab12',
+      name: 'ab12.mp3',
+      path: '/tree/editor/reel/media/ab/ab12.mp3',
+      relativePath: 'editor/reel/media/ab/ab12.mp3',
+      updatedAt: 11,
+      draft: false,
+      canvasId: 'cp_reel',
+      canvasTitle: 'Launch Reel',
+      durationMs: 15_000,
+      threadId: null,
+    }],
+    truncated: false,
+    unavailable: false,
+  });
+  const result = await loadLibraryCatalogue([location], () => true);
+  expect(result.items.filter(item => item.kind === 'file').map(item => item.relativePath)).toEqual(['notes.md']);
+  expect(result.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: 'canvas', state: 'saved', objectId: 'cp_reel', relativePath: 'editor/reel', surface: 'editor' }),
+    expect.objectContaining({ kind: 'canvas', state: 'draft', objectId: 'cp_draft_vid', relativePath: '.exec/editor/rough', surface: 'editor' }),
+    expect.objectContaining({ kind: 'generation', objectId: 'saved:cp_reel:ab12', label: 'Launch Reel', durationMs: 15_000, sourceCanvasId: 'cp_reel' }),
+  ]));
 });

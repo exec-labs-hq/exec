@@ -42,24 +42,24 @@
 :root {
   color-scheme: dark;
 
-  --background: #0a0a0b;
+  --background: #1b1b1c;
   --foreground: #ededed;
 
-  --card: #151517;
+  --card: #242425;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
 
-  --primary: #7b87f5;
+  --primary: #939df8;
   --primary-foreground: #0a0a0b;
-  --secondary: #0c0c0d;
+  --secondary: #202021;
   --secondary-foreground: var(--foreground);
   --muted: rgb(255 255 255 / 5%);
   --muted-foreground: rgb(237 237 237 / 68%);
   --accent: rgb(255 255 255 / 9%);
   --accent-foreground: var(--foreground);
-  --destructive: #e5484d;
-  --destructive-foreground: #ffffff;
+  --destructive: #ff7a7f;
+  --destructive-foreground: #0a0a0b;
 
   --icon-foreground: #ffffff;
   --icon-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
@@ -67,24 +67,25 @@
 
   --border: rgb(255 255 255 / 7%);
   --border-strong: rgb(255 255 255 / 12%);
+  --composer-focus-border: rgb(255 255 255 / 22%);
   --input: var(--border-strong);
   --ring: var(--primary);
 
   /* Shared interaction feedback. Alpha washes layer over each screen's surface. */
-  --interaction-wash: color-mix(in srgb, var(--primary) 10%, transparent);
-  --interaction-scrollbar: color-mix(in srgb, var(--primary) 42%, transparent);
+  --interaction-wash: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --interaction-scrollbar: color-mix(in srgb, var(--foreground) 28%, transparent);
   --interaction-danger-wash: color-mix(in srgb, var(--destructive) 10%, transparent);
-  --interaction-border: color-mix(in srgb, var(--primary) 48%, var(--border));
+  --interaction-border: var(--border-strong);
   --interaction-card-gradient: linear-gradient(
     160deg,
-    color-mix(in srgb, var(--primary) 14%, transparent),
-    color-mix(in srgb, var(--primary) 3%, transparent) 70%,
+    color-mix(in srgb, var(--foreground) 5%, transparent),
+    color-mix(in srgb, var(--foreground) 1.5%, transparent) 70%,
     transparent
   );
 
-  /* Window frame (title bar + side rails): one step lighter than the main card
-     so the rounded workspace reads as a raised surface above the chrome. */
-  --sidebar: #19191b;
+  /* Window frame (title bar + side rails): charcoal, one step lighter than the
+     main surface. */
+  --sidebar: #212122;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -93,24 +94,24 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
-  --listen: #e8503a;
+  --listen: #ff806b;
   --agent: var(--primary);
   --act: #e3a63c;
-  --success: #4caf7d;
+  --success: #57c48b;
   --success-foreground: #0a0a0b;
   --danger: var(--destructive);
   --warning: var(--act);
 
   /* Specialized application chrome. These preserve approved values that are
      intentionally distinct from the general surface ladder. */
-  --control: #1c1c1e;
+  --control: #2a2a2b;
   --control-foreground: #c7c7cc;
-  --floating-panel: #1d1d1f;
+  --floating-panel: #272728;
   --aura-background: #030407;
-  --user-message: #21191a;
-  --brand-tile: #16171b;
-  --home-card: #18181a;
-  --home-card-hover: #1d1d20;
+  --user-message: #2c2526;
+  --brand-tile: #242426;
+  --home-card: #232324;
+  --home-card-hover: #29292a;
   --profile-avatar: #2f6b45;
   --overlay-foreground: #fafafa;
   --overlay-muted-foreground: #a3a3a3;
@@ -121,7 +122,7 @@
   --launcher-border: #404040;
   --launcher-foreground: #fafafa;
   /* Canvas workspace presentation; artwork colors remain document data. */
-  --canvas-floor: #121316;
+  --canvas-floor: #1e1e1f;
   --canvas-selection: var(--primary);
   --canvas-selection-wash: color-mix(in srgb, var(--primary) 14%, transparent);
   --canvas-component: #9747ff;
@@ -181,8 +182,8 @@
   --control-shadow: 0 5px 20px rgb(0 0 0 / 32%);
   --floating-shadow: 0 16px 48px rgb(0 0 0 / 42%);
   --inset-hairline-shadow: inset 0 1px 0 rgb(255 255 255 / 3.5%);
-  --home-composer-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent), 0 0 32px color-mix(in srgb, var(--primary) 14%, transparent);
-  --home-composer-focus-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent), 0 0 42px color-mix(in srgb, var(--primary) 20%, transparent);
+  --home-composer-shadow: 0 1px 2px rgb(0 0 0 / 24%), 0 10px 28px rgb(0 0 0 / 20%);
+  --home-composer-focus-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 6px rgb(0 0 0 / 32%), 0 16px 40px rgb(0 0 0 / 30%);
   --shadow-color: rgb(0 0 0 / 35%);
 
   --motion-ease-standard: cubic-bezier(0.3, 0.8, 0.3, 1);
@@ -243,16 +244,11 @@
   --type-message-size: 14.5px;
   --type-message-line-height: 1.35;
 
-  /* Opaque composition against the card surface keeps 10px plan metadata at
-     4.97:1 contrast in dark mode. Transparent muted text would compound its
-     alpha and fail contrast at this size. */
-  --kanban-micro-foreground: color-mix(in srgb, var(--foreground) 52%, var(--card));
-
   --ptt-lock-show-ms: 2000ms;
   --ptt-lock-at-ms: 30000ms;
   --docked-composer-gap: 2rem;
   --terminal-selection-background: color-mix(in srgb, var(--foreground) 20%, transparent);
-  --terminal-ansi-black: #1e1e2e;
+  --terminal-ansi-black: #3a3a3d;
   --terminal-ansi-red: #f38ba8;
   --terminal-ansi-green: #a6e3a1;
   --terminal-ansi-yellow: #f9e2af;
@@ -260,7 +256,7 @@
   --terminal-ansi-magenta: #cba6f7;
   --terminal-ansi-cyan: #89dceb;
   --terminal-ansi-white: #cdd6f4;
-  --terminal-ansi-bright-black: #585b70;
+  --terminal-ansi-bright-black: #8e8e93;
   --terminal-ansi-bright-white: #ffffff;
 
 }
@@ -276,16 +272,22 @@
   --foreground: #1b1917;
   --card: #ffffff;
   --popover: #ffffff;
+  --primary: #404bc4;
   --primary-foreground: #ffffff;
   --secondary: #f4f2ec;
   --muted: rgb(0 0 0 / 5%);
   --muted-foreground: rgb(27 25 23 / 68%);
   --accent: rgb(0 0 0 / 8%);
+  --destructive: #b0191f;
+  --destructive-foreground: #ffffff;
   --border: rgb(0 0 0 / 8%);
   --border-strong: rgb(0 0 0 / 14%);
+  --composer-focus-border: rgb(27 25 23 / 30%);
   --sidebar: #e8e5de;
+  --listen: #a82d16;
+  --act: #7c4f00;
+  --success: #136639;
   --success-foreground: #ffffff;
-
   --icon-foreground: #18181b;
   --icon-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
   --icon-subtle: color-mix(in srgb, var(--foreground) 55%, transparent);
@@ -296,8 +298,8 @@
   --control-shadow: none;
   --floating-shadow: none;
   --inset-hairline-shadow: none;
-  --home-composer-shadow: none;
-  --home-composer-focus-shadow: none;
+  --home-composer-shadow: 0 1px 2px rgb(27 25 23 / 6%), 0 8px 24px rgb(27 25 23 / 6%);
+  --home-composer-focus-shadow: 0 0 0 1px rgb(27 25 23 / 12%), 0 2px 6px rgb(27 25 23 / 10%), 0 12px 28px rgb(27 25 23 / 10%);
   --shadow-color: transparent;
   --floating-panel: #ffffff;
   --user-message: #eee8e6;
@@ -338,9 +340,16 @@
   --bot-brown: #9e603d;
   --bot-graphite: #68707e;
 
-  /* 4.60:1 against the light card surface. The distinct mix is intentional:
-     the light foreground needs a stronger contribution to remain accessible. */
-  --kanban-micro-foreground: color-mix(in srgb, var(--foreground) 60%, var(--card));
+  --terminal-ansi-black: #44403c;
+  --terminal-ansi-red: #b91c1c;
+  --terminal-ansi-green: #15803d;
+  --terminal-ansi-yellow: #92400e;
+  --terminal-ansi-blue: #1d4ed8;
+  --terminal-ansi-magenta: #7e22ce;
+  --terminal-ansi-cyan: #0e7490;
+  --terminal-ansi-white: #57534e;
+  --terminal-ansi-bright-black: #78716c;
+  --terminal-ansi-bright-white: #1b1917;
 }
 
 /* --- Tailwind v4 bridge -----------------------------------------------------
@@ -365,6 +374,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-composer-focus-border: var(--composer-focus-border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
@@ -413,7 +423,6 @@
   --color-icon-foreground: var(--icon-foreground);
   --color-icon-muted: var(--icon-muted);
   --color-icon-subtle: var(--icon-subtle);
-  --color-kanban-micro-foreground: var(--kanban-micro-foreground);
   --color-chart-claude: var(--chart-harness-claude);
   --color-chart-codex: var(--chart-harness-codex);
   --color-chart-pi: var(--chart-harness-pi);
@@ -571,7 +580,17 @@
   --text-body-leading: var(--type-hint-line-height);
 }
 
+[role='region'][aria-label='Notifications'] {
+  padding-inline: 12px;
+}
+
+[data-toast-id]:has([data-exec-toast]) {
+  max-width: 356px;
+  margin-left: auto;
+}
+
 .astryx-toast:has([data-exec-toast]) {
+  margin-left: auto;
   background-color: var(--floating-panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);

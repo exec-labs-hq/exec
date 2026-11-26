@@ -22,7 +22,7 @@ export function InspectorConnections({ editor, id, getCanEdit }: {
       if (!targetId) return null;
       const target = editor.graph.getNode(targetId);
       return <div key={side} className="flex items-center gap-2 type-caption">
-        <span className="min-w-0 flex-1 truncate">{side === 'start' ? 'Start' : 'End'} · {target?.name ?? 'Layer removed'}</span>
+        <span className="min-w-0 flex-1 truncate">{side === 'start' ? 'Start' : 'End'} - {target?.name ?? 'Layer removed'}</span>
         <ChromeButton size="barText" aria-label={`Detach ${side}`} tooltip={`Detach ${side}`}
           disabled={!getCanEdit() || node?.locked} onClick={() => detach(side)}>Detach</ChromeButton>
       </div>;

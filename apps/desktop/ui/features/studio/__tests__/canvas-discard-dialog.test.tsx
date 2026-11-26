@@ -6,12 +6,12 @@ import { CanvasDraftCloseDialog } from "../components/CanvasDiscardDialog.js";
 let root: Root;
 let host: HTMLDivElement;
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-async function render(request: { tabId: string; title: string; empty?: boolean } | null, onAnswer = vi.fn()) {
+async function render(request: { tabId: string; title: string; empty?: boolean; noun?: 'video' | 'canvas' } | null, onAnswer = vi.fn()) {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root.render(<CanvasDraftCloseDialog request={request && { empty: false, ...request }} onAnswer={onAnswer} />));
+  await act(async () => root.render(<CanvasDraftCloseDialog request={request && { empty: false, noun: 'canvas', ...request }} onAnswer={onAnswer} />));
   return onAnswer;
 }
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => b.textContent === label)!;
@@ -69,4 +69,29 @@ test("closing restores focus to the original trigger", async () => {
     expect(document.activeElement).toBe(trigger);
     expect(onAnswer).not.toHaveBeenCalled();
   } finally { trigger.remove(); }
+});
+
+test("a video from the editor is asked about as a video, never as a canvas", async () => {
+  await render({ tabId: "t", title: "Launch", noun: "video" });
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe('Save this video?');
+  await act(async () => root.render(<CanvasDraftCloseDialog request={{ tabId: "t", title: "Launch", empty: true, noun: "video" }} onAnswer={vi.fn()} />));
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe('Close this video?');
+  expect(document.body.textContent).not.toContain('canvas');
+});
+
+test("deleting a non-empty video or canvas draft requires explicit confirmation and preserves Cancel and Keep as draft", async () => {
+  const onAnswer = await render({ tabId: "t", title: "Launch", noun: "video" });
+  await press("Delete draft");
+  expect(onAnswer).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe("Delete this video draft?");
+  expect(document.body.textContent).toContain('"Launch" has unsaved work.');
+  expect(document.body.textContent).not.toContain("canvas");
+  await press("Cancel");
+  expect(onAnswer).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe("Save this video?");
+  expect(button("Save")).toBeDefined();
+  expect(button("Keep as draft")).toBeDefined();
+  await press("Delete draft");
+  await press("Delete draft");
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith("discard");
 });

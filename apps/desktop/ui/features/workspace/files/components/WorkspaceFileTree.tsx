@@ -10,7 +10,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
-import type { WorkspaceFileTreeNode } from '../model/file-tree.js';
+import { workspaceTreePathKey, type WorkspaceFileTreeNode } from '../model/file-tree.js';
 
 export interface WorkspaceFileTreeProps {
   rootPath: string | null;
@@ -20,6 +20,7 @@ export interface WorkspaceFileTreeProps {
   error: string | null;
   collapsed: boolean;
   activeFilePath?: string;
+  resourceTitles?: ReadonlyMap<string, string>;
   hasRootMenu: boolean;
   onToggleRoot: () => void;
   onRootContextMenu: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -41,6 +42,7 @@ export function WorkspaceFileTree({
   error,
   collapsed,
   activeFilePath,
+  resourceTitles,
   hasRootMenu,
   onToggleRoot,
   onRootContextMenu,
@@ -86,6 +88,7 @@ export function WorkspaceFileTree({
             nodes={tree}
             depth={0}
             activeFilePath={activeFilePath}
+            resourceTitles={resourceTitles}
             onToggleFolder={onToggleFolder}
             onOpenFile={onOpenFile}
             onFileContextMenu={onFileContextMenu}
@@ -103,6 +106,7 @@ interface WorkspaceFileTreeRowsProps {
   nodes: readonly WorkspaceFileTreeNode[];
   depth: number;
   activeFilePath?: string;
+  resourceTitles?: ReadonlyMap<string, string>;
   onToggleFolder: (folder: WorkspaceFileTreeNode) => void;
   onOpenFile: (file: WorkspaceFileTreeNode) => void;
   onFileContextMenu: (event: MouseEvent<HTMLButtonElement>, file: WorkspaceFileTreeNode) => void;
@@ -115,6 +119,7 @@ function WorkspaceFileTreeRows({
   nodes,
   depth,
   activeFilePath,
+  resourceTitles,
   onToggleFolder,
   onOpenFile,
   onFileContextMenu,
@@ -141,13 +146,14 @@ function WorkspaceFileTreeRows({
                 : <Icon icon={node.expanded ? ChevronDownGlyph : ChevronRightGlyph} size="xsm" color="inherit" />}
             </span>
             {renderFolderIcon(node.name, !!node.expanded)}
-            <span className="truncate">{node.name}</span>
+            <span className="truncate">{resourceTitles?.get(workspaceTreePathKey(node.path)) || node.name}</span>
           </button>
           {node.expanded && (
             <WorkspaceFileTreeRows
               nodes={node.children ?? []}
               depth={depth + 1}
               activeFilePath={activeFilePath}
+              resourceTitles={resourceTitles}
               onToggleFolder={onToggleFolder}
               onOpenFile={onOpenFile}
               onFileContextMenu={onFileContextMenu}

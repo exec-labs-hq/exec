@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { studioMediaImport } from '../../../platform/tauri/studio/media.js';
+import { isEditorSurface } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
-import type { StudioFileOperationStatus } from '../model/file-operation.js';
+import type { StudioFileOperationResult, StudioFileOperationStatus } from '../model/file-operation.js';
 import { formatImportToast, IMPORT_FAILED } from '../model/import-notice.js';
 import type { StudioProjectView } from '../model/project-view.js';
 import { useCanvasFileOperation } from './useCanvasFileOperation.js';
+import { useDerivedMediaFills } from './useDerivedMediaFills.js';
 
 export { IMPORT_FAILED };
 
@@ -20,7 +22,8 @@ export type ImportRequest =
   | { source: 'clipboard'; at: { x: number; y: number } }
   | { source: 'drop'; dropToken: string; at: { x: number; y: number } };
 
-/** The retained session the import settles against; read at call time, never captured. */
+export type ImportedMediaBatch = Extract<StudioFileOperationResult, { kind: 'import' }>;
+
 interface ImportSession {
   settle: () => Promise<void>;
   getCanEdit: () => boolean;
@@ -34,17 +37,31 @@ interface LocalImportNotice {
   dismissedId: unknown;
 }
 
+export interface CanvasImportCallbacks {
+  readonly onImported?: (batch: ImportedMediaBatch) => void;
+  readonly onImportFailed?: () => void;
+}
+
 /**
- * Native image import for one canvas. The dialog, clipboard and file reads are native;
- * this owner settles completed edits first, then starts the finite file operation and
- * formats terminal failures or partial-batch skips into safe structured toast copy.
+ * Native media import for one project. File reads stay native;
+ * settles completed edits first, then runs the finite file operation and formats structured toast copy.
  */
 export function useCanvasImport(
   tab: CanvasWorkspaceTab,
   view: StudioProjectView,
   getSession: () => ImportSession | null,
+  callbacks?: CanvasImportCallbacks,
 ) {
-  const files = useCanvasFileOperation(tab.projectId);
+  const timeline = isEditorSurface(tab);
+  const cbRef = useRef(callbacks);
+  cbRef.current = callbacks;
+  const files = useCanvasFileOperation(tab.projectId, {
+    onCompleted: (res) => {
+      if (res.kind === 'import') cbRef.current?.onImported?.(res);
+    },
+    onTerminalError: () => cbRef.current?.onImportFailed?.(),
+  });
+  useDerivedMediaFills(tab.projectId, timeline ? null : view.project ?? null, timeline ? null : view.editor ?? null);
   const inFlightRef = useRef(false);
   const [notice, setNotice] = useState<LocalImportNotice>({
     projectId: tab.projectId,
@@ -58,8 +75,7 @@ export function useCanvasImport(
       ? notice
       : { projectId: tab.projectId, refusedId: null, statusAtRefusal: null, dismissedId: null };
 
-  const importMedia = async (request: ImportRequest = { source: 'dialog' }) => {
-    // Synchronous ref lock coalesces same-tick Cmd+V triggers (window keydown + WebKit DOM paste).
+  const importMedia = async (request: ImportRequest = { source: 'dialog' }): Promise<void> => {
     if (request.source === 'clipboard' && (inFlightRef.current || files.status?.state === 'pending')) {
       return;
     }
@@ -75,10 +91,14 @@ export function useCanvasImport(
           project_id: tab.projectId,
           client_id: view.clientId,
           source: request.source,
-          ...(request.at !== undefined ? { at: request.at } : {}),
-          ...(request.source === 'dialog' && request.fillNodeId !== undefined
-            ? { fill_node_id: request.fillNodeId }
-            : {}),
+          ...(timeline
+            ? { destination: 'timeline' }
+            : {
+                ...(request.at !== undefined ? { at: request.at } : {}),
+                ...(request.source === 'dialog' && request.fillNodeId !== undefined
+                  ? { fill_node_id: request.fillNodeId }
+                  : {}),
+              }),
           ...(request.source === 'drop' ? { drop_token: request.dropToken } : {}),
         }),
       );
@@ -89,6 +109,7 @@ export function useCanvasImport(
         statusAtRefusal: files.status,
         dismissedId: null,
       }));
+      cbRef.current?.onImportFailed?.();
       throw error;
     } finally {
       inFlightRef.current = false;

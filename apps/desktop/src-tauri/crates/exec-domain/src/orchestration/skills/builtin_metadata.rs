@@ -31,6 +31,10 @@ pub(super) fn builtin_metadata(name: &str) -> (&str, &str) {
             "Canvas guide",
             "Design and edit an Exec Canvas with the canvas tools, and discover the rest of them.",
         ),
+        "exec-video-guide" => (
+            "Video guide",
+            "Make and edit videos in the Exec video editor: plan the film, cut a timeline, write motion graphics, generate music and voice, check real frames and export.",
+        ),
         "exec-artifacts-guide" => (
             "Artifacts guide",
             "Explain or visualize something with an Exec Artifact and check it before handing it over.",

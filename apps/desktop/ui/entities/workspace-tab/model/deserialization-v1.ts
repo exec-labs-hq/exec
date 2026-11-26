@@ -70,6 +70,7 @@ export function deserializeWorkspaceTabs(raw: string): WorkspaceTabsState | null
             threadId: item.threadId ?? null,
             harnessId: item.harnessId ?? null,
             selectedModelId: item.selectedModelId ?? null,
+            ...(item.planning === true ? { planning: true } : {}),
             ...(delegation ? { delegation } : {}),
             ...(workerOutcome ? { workerOutcome } : {}),
           });

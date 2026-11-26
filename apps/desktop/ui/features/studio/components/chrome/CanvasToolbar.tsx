@@ -1,7 +1,8 @@
-import { ChevronDown, Frame, Hand, ImagePlus, MessageSquare, MousePointer2, Pencil, Type } from "lucide-react";
+import { Ellipsis, Frame, Hand, ImagePlus, MessageSquare, MousePointer2, Pencil, Type } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Tool } from "@exec-studio/core/editor/types";
 import { ErrorNotice } from "../../../../components/ErrorNotice.js";
+import { isToastInteraction } from "../../../../components/toast.js";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { IMPORT_FAILED } from "../../model/import-notice.js";
 import { useEditorRevision } from "../../runtime/useEditorRevision.js";
@@ -17,7 +18,18 @@ const tools = [
 ] as const;
 
 export function CanvasToolbar(
-  props: Pick<CanvasChromeProps, "view" | "onImport" | "importError" | "onDismissImportToast" | "onFocusPrompt" | "getDrawingStyle" | "toolLocked" | "onDrawingStyleChange" | "onToggleToolLock"> & {
+  props: Pick<
+    CanvasChromeProps,
+    | "view"
+    | "onImport"
+    | "importError"
+    | "onDismissImportToast"
+    | "onFocusPrompt"
+    | "getDrawingStyle"
+    | "toolLocked"
+    | "onDrawingStyleChange"
+    | "onToggleToolLock"
+  > & {
     getCanEdit: () => boolean;
     narrow?: boolean;
     onOptionsVisibilityChange?: (open: boolean) => void;
@@ -41,6 +53,7 @@ export function CanvasToolbar(
     const owner = region.current;
     if (!expanded || !owner) return;
     const dismissOutside = (event: PointerEvent) => {
+      if (isToastInteraction(event)) return;
       if (!owner.contains(event.target as Node | null)) setOpen(false);
     };
     owner.ownerDocument.addEventListener("pointerdown", dismissOutside, { capture: true });
@@ -102,7 +115,7 @@ export function CanvasToolbar(
             disabled={!canAsk} onClick={ask}><MessageSquare size={18} /></ChromeButton>}
         </>}
         <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-        <ChromeButton ref={trigger} size="barText" className="shrink-0" tooltip="More Canvas tools"
+        <ChromeButton ref={trigger} size="icon" className="shrink-0" tooltip="More Canvas tools"
           aria-label="More Canvas tools" aria-controls={expanded ? panelId : undefined} aria-expanded={expanded}
           tone={expanded || !tools.some(([tool]) => tool === active) ? "pressed" : "quiet"} disabled={!canOpen}
           onClick={() => { setOpen(!expanded); trigger.current?.focus(); }}
@@ -111,7 +124,7 @@ export function CanvasToolbar(
             event.preventDefault();
             panel.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
           }}>
-          Tools <ChevronDown size={13} className={expanded ? "rotate-180" : undefined} />
+          <Ellipsis size={18} aria-hidden="true" />
         </ChromeButton>
       </div>
       {expanded && <CanvasToolOptions id={panelId} panelRef={panel} active={active} canEdit={canEdit} narrow={props.narrow}

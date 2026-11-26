@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  bindVoiceConversation,
   cancel,
   endSession,
   releaseVoiceInput,
@@ -13,6 +14,7 @@ import { voiceSettingsGet } from '../../../platform/tauri/voice-settings.js';
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
 import { showErrorToast } from '../../../components/toast.js';
+import type { PrepareVoiceChat, VoiceChatTarget } from '../model/voice-chat-target.js';
 
 const LIVE_STATES: ReadonlySet<SessionState> = new Set([
   'listening',
@@ -28,11 +30,15 @@ const LIVE_STATES: ReadonlySet<SessionState> = new Set([
 /** True while the person is talking to Exec or Exec is answering. */
 export const isLiveVoiceState = (state: SessionState): boolean => LIVE_STATES.has(state);
 
+const CHAT_WAKE_DEADLINE_MS = 8_000;
+const START_FAILED: ErrorPayload = { kind: 'voice_start_failed', message: "Couldn't start voice. Use the voice button to try again.", transient: true };
 const END_FAILED: ErrorPayload = { kind: 'voice_end_failed', message: "Couldn't end the call. Try again.", transient: true };
 
 export interface VoiceRuntimeStatus {
   error: ErrorPayload | null;
   liveSessionId: string | null;
+  chatTarget: VoiceChatTarget | null;
+  preparingChat: boolean;
   muted: boolean;
   sessionState: SessionState;
   unavailable: boolean;
@@ -54,7 +60,11 @@ export interface VoiceRuntimeActions {
   dismissError: () => void;
   setMuted: (muted: boolean) => void;
   /** Hang up a live call, or start one. The one action every Voice button runs. */
-  toggle: () => Promise<void>;
+  toggle: (prepareChat?: PrepareVoiceChat) => Promise<void>;
+  /** Keeps the ambient binder from interrupting a call being handed to a specific chat. */
+  chatBindingOwned: () => boolean;
+  /** Updates or clears an Editor-scoped Voice target on mid-call editor switches. */
+  retargetChat: (target: VoiceChatTarget | null) => void;
 }
 
 export interface VoiceRuntime {
@@ -69,14 +79,37 @@ export function useVoiceRuntime({
   onLiveSession: () => void;
 }): VoiceRuntime {
   const [sessionState, setSessionState] = useState<SessionState>('idle');
+  const latestState = useRef<SessionState | null>(null);
   const [liveSessionId, setLiveSessionId] = useState<string | null>(null);
   const liveIdRef = useRef<string | null>(null);
   const [error, setError] = useState<ErrorPayload | null>(null);
   const [muted, setMutedState] = useState(false);
   const startPending = useRef(false);
+  const scopedStart = useRef(false);
+  const [preparingChat, setPreparingChat] = useState(false);
+  const scope = useRef<VoiceChatTarget | null>(null);
+  const [chatTarget, setChatTarget] = useState<VoiceChatTarget | null>(null);
+  const wakeDeadline = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearWakeDeadline = useCallback(() => {
+    clearTimeout(wakeDeadline.current);
+    wakeDeadline.current = undefined;
+  }, []);
+  useEffect(() => clearWakeDeadline, [clearWakeDeadline]);
+  const setTarget = useCallback((target: VoiceChatTarget | null) => {
+    clearWakeDeadline();
+    scope.current = target;
+    setChatTarget(target);
+  }, [clearWakeDeadline]);
+  const retargetChat = useCallback((target: VoiceChatTarget | null) => {
+    if (target === null) clearWakeDeadline();
+    scope.current = target;
+    setChatTarget(target);
+  }, [clearWakeDeadline]);
+  const chatBindingOwned = useCallback(() => scopedStart.current || scope.current !== null, []);
   const unavailable = error !== null
     && error.kind !== 'voice_input_boot'
     && error.kind !== 'microphone_permission'
+    && error.kind !== START_FAILED.kind
     && error.kind !== END_FAILED.kind;
 
   useCoreEvent('error', setError);
@@ -85,17 +118,16 @@ export function useVoiceRuntime({
     if (microphone === 'granted') setError((current) => (current?.kind === 'microphone_permission' ? null : current));
   });
 
-  // Pull once on mount: a fast Voice Input Host boot failure broadcasts its error before
-  // any window's listeners exist and tauri never replays it. Seed only if no
-  // live event has moved us off idle yet, so a real transition always wins.
-  // Prime the cached preferences, so the first call already knows whether replies are spoken.
   useEffect(() => {
     void voiceSettingsGet().catch(() => undefined);
   }, []);
 
   useEffect(() => {
     void getState().then(({ state, error: snapshotError, muted: snapshotMuted }) => {
-      if (state) setSessionState((current) => (current === 'idle' ? state.state : current));
+      if (state && latestState.current === null) {
+        latestState.current = state.state;
+        setSessionState(state.state);
+      }
       if (snapshotError) setError((current) => current ?? snapshotError);
       setMutedState(snapshotMuted);
     }).catch(() => undefined);
@@ -103,11 +135,14 @@ export function useVoiceRuntime({
 
   useCoreEvent('state:changed', (payload) => {
     const live = payload.session_id !== null && LIVE_STATES.has(payload.state);
+    latestState.current = payload.state;
     setSessionState(payload.state);
-    if (live) onLiveSession();
-    // Voice errors clear once capture returns to idle.
-    if (payload.state === 'idle') setError(null);
-    else if (live) setError((current) => (current?.kind === 'microphone_permission' ? null : current));
+    if (live) { clearWakeDeadline(); onLiveSession(); }
+    if (payload.state === 'idle') setError(current => current?.kind === START_FAILED.kind ? current : null);
+    if ((payload.state === 'idle' || payload.state === 'error') && (liveIdRef.current !== null || !startPending.current)) {
+      setTarget(null);
+    }
+    if (live) setError((current) => (current?.kind === 'microphone_permission' ? null : current));
     if (live && payload.session_id !== liveIdRef.current) {
       liveIdRef.current = payload.session_id;
       setLiveSessionId(payload.session_id);
@@ -135,7 +170,6 @@ export function useVoiceRuntime({
     }
   }, []);
   const release = useCallback(() => releaseVoiceInput(), []);
-  // A hang up that fails leaves the call as it is, with its controls, and says so so it can be retried.
   const end = useCallback(async (): Promise<void> => {
     try {
       await endSession();
@@ -162,22 +196,60 @@ export function useVoiceRuntime({
         : cancel()
   ), [retry, sessionState, unavailable]);
 
-  const start = useCallback(async (): Promise<boolean> => {
-    if (sessionState !== 'idle' || startPending.current) return false;
+  const startCall = useCallback(async (prepareChat?: PrepareVoiceChat): Promise<boolean> => {
+    const isIdle = () => (latestState.current ?? 'idle') === 'idle';
+    if (!isIdle() || startPending.current || scope.current !== null) return false;
     startPending.current = true;
+    scopedStart.current = prepareChat !== undefined;
+    if (prepareChat) setPreparingChat(true);
+    setTarget(null);
     try {
+      if (prepareChat) {
+        const { target, isCurrent } = await prepareChat();
+        const checkTarget = () => {
+          if (!isIdle() || !isCurrent()) throw new Error('This video chat is no longer ready. Try again.');
+        };
+        checkTarget();
+        await bindVoiceConversation(target.ready.binding.sessionId);
+        checkTarget();
+        setTarget(target);
+      }
       await wake('hands_free');
+      if (prepareChat && scope.current && !LIVE_STATES.has(latestState.current ?? 'idle')) {
+        wakeDeadline.current = setTimeout(() => {
+          setTarget(null);
+          setError(current => current ?? START_FAILED);
+        }, CHAT_WAKE_DEADLINE_MS);
+      }
       return true;
+    } catch (reason) {
+      setTarget(null);
+      throw reason;
     } finally {
       startPending.current = false;
+      scopedStart.current = false;
+      if (prepareChat) setPreparingChat(false);
     }
-  }, [sessionState]);
+  }, [setTarget]);
+  const start = useCallback(() => startCall(), [startCall]);
 
   const live = isLiveVoiceState(sessionState);
-  const toggle = useCallback((): Promise<void> => (live ? end() : activate()), [live, end, activate]);
+  const toggle = useCallback(async (prepareChat?: PrepareVoiceChat): Promise<void> => {
+    if (live) return end();
+    try {
+      if (sessionState === 'idle') {
+        if (await startCall(prepareChat)) setError((current) => current?.kind === START_FAILED.kind ? null : current);
+      } else if (!prepareChat || sessionState === 'error') {
+        await activate();
+      }
+    } catch {
+      setError((current) => current?.kind === 'microphone_permission' || sessionState === 'error'
+        ? current ?? START_FAILED : START_FAILED);
+    }
+  }, [activate, end, live, sessionState, startCall]);
 
   return {
-    actions: { activate, start, end, release, retry, retryCall, dismissError, setMuted, toggle },
-    status: { error, liveSessionId, muted, sessionState, unavailable, live },
+    actions: { activate, start, end, release, retry, retryCall, dismissError, setMuted, toggle, chatBindingOwned, retargetChat },
+    status: { error, liveSessionId, chatTarget, preparingChat, muted, sessionState, unavailable, live },
   };
 }

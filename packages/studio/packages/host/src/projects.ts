@@ -155,19 +155,15 @@ export class Projects {
     if (!session) {
       const closing = this.closingById.get(id);
       if (!closing) return { future: Promise.resolve() };
+      if ((discard || projectDir !== undefined) && closing.dir !== projectDir)
+        throw new HostError("invalid_arguments", "Canvas directories do not match.");
       if (discard) {
-        if (closing.dir !== projectDir) {
-          throw new HostError(
-            "invalid_arguments",
-            "Canvas directories do not match.",
-          );
-        }
         closing.session.preview.cancel();
         return { future: closing.finish.catch(() => undefined) };
       }
       return { future: closing.finish };
     }
-    if (discard && session.dir !== projectDir)
+    if ((discard || projectDir !== undefined) && session.dir !== projectDir)
       throw new HostError("invalid_arguments", "Canvas directories do not match.");
     if (this.isBusy(session))
       throw new HostError("busy", "This canvas is still in use.");

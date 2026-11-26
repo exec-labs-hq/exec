@@ -15,9 +15,20 @@ let root: Root;
 const first = { oid: 'a'.repeat(40), parents: [], subject: 'First commit', author: 'A Person', date: '2026-11-18' };
 const second = { ...first, oid: 'b'.repeat(40), parents: [first.oid], subject: 'Second commit' };
 function button(text: string): HTMLButtonElement {
-  const found = [...host.querySelectorAll('button')].find((node) => node.textContent?.trim() === text);
+  const found = [...host.querySelectorAll('button')].find((node) => {
+    const label = node.textContent?.trim() ?? '';
+    return label === text || label.startsWith(`${text} `) || node.getAttribute('aria-label') === text;
+  });
   if (!found) throw new Error(`Missing button ${text}`);
   return found;
+}
+function disclosure(title: string): { header: HTMLButtonElement; panel: HTMLElement } {
+  const header = [...host.querySelectorAll<HTMLButtonElement>('section > button[aria-expanded]')].find((node) =>
+    node.textContent?.trim().startsWith(title),
+  );
+  if (!header) throw new Error(`Missing disclosure ${title}`);
+  const panel = host.querySelector<HTMLElement>(`#${CSS.escape(header.getAttribute('aria-controls')!)}`)!;
+  return { header, panel };
 }
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,10 +62,18 @@ test('pages commit history against one pinned HEAD and opens actual commit patch
     allRefs: false,
     expectedHead: gitSnapshot.head,
   });
-  expect([...host.querySelectorAll('button')].filter((node) => node.textContent === 'First commit')).toHaveLength(1);
+  const firstCommitButtons = [...host.querySelectorAll('ol li > button')].filter((node) =>
+    node.textContent?.startsWith('First commit'),
+  );
+  expect(firstCommitButtons).toHaveLength(1);
+  expect(firstCommitButtons[0]!.getAttribute('title')).toBeNull();
   await act(async () => button('Second commit').click());
   expect(api.patch).toHaveBeenCalledWith('/repo', second.oid);
   expect(host.textContent).toContain('-old');
+  // Rows are flat: no graph dots or middle-dot separators, and no <details> elements.
+  expect(host.textContent).not.toContain('·');
+  expect(host.querySelector('ol .rounded-full')).toBeNull();
+  expect(host.querySelectorAll('details')).toHaveLength(0);
 });
 
 test('opens a comparison patch using immutable merge-base and head commits', async () => {
@@ -67,11 +86,9 @@ test('opens a comparison patch using immutable merge-base and head commits', asy
   await act(async () =>
     root.render(<HistoryPane rootPath="/repo" snapshot={gitSnapshot} busy={false} run={vi.fn()} />),
   );
-  const details = [...host.querySelectorAll('details')].find(
-    (node) => node.querySelector('summary')?.textContent === 'Compare with a branch',
-  )!;
+  const compareSection = disclosure('Compare with a branch');
   await act(async () => {
-    const input = details.querySelector('input')!;
+    const input = compareSection.panel.querySelector('input')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'origin/main');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -81,25 +98,80 @@ test('opens a comparison patch using immutable merge-base and head commits', asy
   expect(api.patch).toHaveBeenCalledWith('/repo', 'c'.repeat(40), 'src/app.ts', 'd'.repeat(40));
 });
 
-test('collapses the previously open section whenever another section is opened', async () => {
+test('sections open independently so several can stay open at once', async () => {
   await act(async () =>
     root.render(<HistoryPane rootPath="/repo" snapshot={gitSnapshot} busy={false} run={vi.fn()} />),
   );
-  const findSection = (title: string) =>
-    [...host.querySelectorAll('details')].find((node) =>
-      node.querySelector('summary')?.textContent?.startsWith(title),
-    )!;
+  expect(disclosure('Commits').header.getAttribute('aria-expanded')).toBe('true');
+  expect(disclosure('Branches').header.getAttribute('aria-expanded')).toBe('false');
 
-  expect(findSection('Commits').open).toBe(true);
-  expect(findSection('Branches').open).toBe(false);
+  await act(async () => disclosure('Branches').header.click());
+  expect(disclosure('Branches').header.getAttribute('aria-expanded')).toBe('true');
+  expect(disclosure('Commits').header.getAttribute('aria-expanded')).toBe('true');
 
-  await act(async () => findSection('Branches').querySelector('summary')!.click());
-  expect(findSection('Branches').open).toBe(true);
-  expect(findSection('Commits').open).toBe(false);
+  await act(async () => disclosure('Manage current branch').header.click());
+  expect(disclosure('Manage current branch').header.getAttribute('aria-expanded')).toBe('true');
+  expect(disclosure('Branches').header.getAttribute('aria-expanded')).toBe('true');
 
-  await act(async () => findSection('Manage current branch').querySelector('summary')!.click());
-  expect(findSection('Manage current branch').open).toBe(true);
-  expect(findSection('Branches').open).toBe(false);
+  await act(async () => disclosure('Branches').header.click());
+  expect(disclosure('Branches').header.getAttribute('aria-expanded')).toBe('false');
+  expect(disclosure('Commits').header.getAttribute('aria-expanded')).toBe('true');
+});
+
+test('badges actual HEAD across Current and All branches, mounts inline patch with aria-controls, and avoids double bottom border', async () => {
+  const aheadOnMain = {
+    oid: 'c'.repeat(40),
+    parents: [first.oid],
+    subject: 'Main ahead',
+    author: 'B Person',
+    date: '2026-11-19',
+  };
+  api.history
+    .mockReset()
+    .mockResolvedValueOnce({ commits: [first], hasMore: false, head: gitSnapshot.head })
+    .mockResolvedValueOnce({ commits: [aheadOnMain, first], hasMore: false, head: gitSnapshot.head });
+
+  await act(async () =>
+    root.render(<HistoryPane rootPath="/repo" snapshot={gitSnapshot} busy={false} run={vi.fn()} />),
+  );
+
+  const list = host.querySelector('ol')!;
+  expect(list.classList.contains('border-t')).toBe(true);
+  expect(list.classList.contains('border-y')).toBe(false);
+  expect(list.classList.contains('border-b')).toBe(false);
+
+  const radios = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  expect(radios).toHaveLength(2);
+  for (const radio of radios) {
+    expect(radio.className).toContain('focus-visible:ring-1');
+    expect(radio.className).toContain('focus-visible:ring-ring');
+  }
+
+  const currentHeadButton = host.querySelector<HTMLButtonElement>('ol li > button')!;
+  expect(currentHeadButton.className).toContain('interactive-surface');
+  expect(currentHeadButton.className).toContain('focus-visible:ring-2');
+  expect(currentHeadButton.className).toContain('focus-visible:ring-inset');
+  expect(currentHeadButton.textContent).not.toContain('First commitHEAD');
+  expect(currentHeadButton.textContent).toMatch(/^First commit HEAD - A Person - a{7} - /);
+
+  await act(async () => button('All branches').click());
+  const items = [...host.querySelectorAll('ol > li')];
+  expect(items).toHaveLength(2);
+  expect(items[0]!.querySelector('button')!.textContent).not.toContain('HEAD');
+  expect(items[0]!.querySelector('button')!.textContent).toMatch(/^Main ahead - B Person - c{7} - /);
+  expect(items[1]!.querySelector('button')!.textContent).toContain('First commit HEAD - A Person - aaaaaaa - ');
+
+  const targetButton = items[1]!.querySelector<HTMLButtonElement>('button')!;
+  expect(targetButton.getAttribute('aria-expanded')).toBe('false');
+  expect(targetButton.getAttribute('aria-controls')).toBeNull();
+
+  await act(async () => targetButton.click());
+  expect(targetButton.getAttribute('aria-expanded')).toBe('true');
+  const patchId = targetButton.getAttribute('aria-controls');
+  expect(patchId).toBeTruthy();
+  const inlinePatch = items[1]!.querySelector(`#${CSS.escape(patchId!)}`);
+  expect(inlinePatch).not.toBeNull();
+  expect(inlinePatch!.textContent).toContain('-old');
 });
 
 test(

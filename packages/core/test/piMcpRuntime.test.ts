@@ -69,7 +69,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   const q=JSON.parse(line); if(q.id===undefined)return;
   const names = canvas
     ? ['canvas_list','canvas_screenshot',...(existsSync(${JSON.stringify(extraFile)})?['canvas_conflict']:[])]
-    : ['artifact_read','loop_status','loop_report'];
+    : ['artifact_read','loop_status','loop_report',
+      ...(process.env.EXEC_MCP_TOKEN ? ['video_open','video_timeline_read'] : [])];
   let result={};
   if(q.method==='initialize')result={protocolVersion:q.params.protocolVersion,capabilities:{tools:{listChanged:true}},serverInfo:{name:'exec',version:'test'}};
   if(q.method==='tools/list')result={tools:names.map(name=>({name,description:'Smoke fixture',inputSchema:{type:'object',properties:{fail:{type:'boolean'}},additionalProperties:false}}))};
@@ -247,8 +248,31 @@ export default function(pi){
     assert.equal(reporting.token, false);
     await adapter.close(session);
     session = undefined;
+
+    // Plan approval reopens the same native Pi conversation with a capability and the same plan folder.
+    const planning = {
+      ...request, sessionId: 'plan-smoke',
+      planningEnvironment: { directory: join(directory, '.exec', 'plans', 'EXE-1-launch') },
+    };
+    await mkdir(planning.planningEnvironment.directory, { recursive: true });
+    session = (await adapter.create(planning)).session;
+    await extensionCommand(children.at(-1)!, '/exec_mcp_probe');
+    assert.ok(!JSON.parse(await readFile(resultFile, 'utf8')).tools.includes('video_open'));
+    const planNativeId = session.nativeSessionId!;
+    await adapter.close(session);
+    session = (await adapter.resume({
+      ...planning, bindingGeneration: 2, nativeSessionId: planNativeId, mcpToken: 'fixture_capability',
+    })).session;
+    assert.equal(session.nativeSessionId, planNativeId);
+    await extensionCommand(children.at(-1)!, '/exec_mcp_probe video_open');
+    const editor = JSON.parse(await readFile(resultFile, 'utf8'));
+    assert.ok(editor.tools.includes('video_open') && editor.tools.includes('video_timeline_read'));
+    assert.equal(editor.result.structuredContent.capabilityPresent, true);
+    assert.deepEqual(editor.descendant, { socket: false, token: false });
+    await adapter.close(session);
+    session = undefined;
     const mcpSpawns = (await readFile(spawnsFile, 'utf8')).trim().split('\n').filter(Boolean).length;
-    assert.equal(mcpSpawns, 4, 'exactly one exec-mcp process per opened session without duplicate native attachment');
+    assert.equal(mcpSpawns, 6, 'exactly one exec-mcp process per opened session without duplicate native attachment');
     assert.ok(children.every((child) => child.exitCode !== null || child.signalCode !== null));
     assert.ok(!JSON.stringify(events).includes('fixture_capability'));
   } finally {

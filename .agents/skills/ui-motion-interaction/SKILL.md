@@ -21,14 +21,16 @@ Animate transform and opacity only. No layout-shifting motion.
 
 ## Hover and focus utilities (`styles/interaction.css`)
 
-- `interactive-surface`: neutral buttons, menu items, actionable rows, icon buttons. Adds a quiet primary wash on hover and focus-visible. It skips disabled, selected, checked, pressed and current states automatically.
-- `interactive-card`: bordered cards and empty states. Fades a gradient underlay and tints the border on hover, focus-visible, or when a nested control has focus.
+- `interactive-surface`: neutral buttons, menu items, actionable rows, icon buttons. Adds a neutral foreground wash (6%) on hover and focus-visible. It skips disabled, selected, checked, pressed and current states automatically.
+- `interactive-card`: bordered cards and empty states. Fades a neutral foreground gradient underlay and darkens the border (`--border-strong`) on hover, focus-visible, or when a nested control has focus.
 - `quiet-scrollbar`: thin scrollbar for compact lists and menus.
 - `divide-rows`: hairline between rows (see `ui-list-row`).
 
 Pair with `transition-colors duration-(--duration-fast)` on the element.
 
 ## Reading surfaces stay quiet
+
+Hover is always neutral. Never tint hover with `primary` (no purple wash, border or icon). Primary is for the selected state, filled actions and focus rings only.
 
 No hover wash on: tool-call, Input, Output, Thought, Result and detail disclosure headers, section labels, read-only output, nested content inside a card.
 Highlight the outer card instead, never nested content.

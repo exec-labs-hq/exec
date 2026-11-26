@@ -22,7 +22,7 @@ export function McpConnectionCard({ connection, busy, onRevoke }: {
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const status = connection.status === 'active'
-    ? connection.activeSessions > 0 ? `Connected · ${connection.activeSessions} ${connection.activeSessions === 1 ? 'chat' : 'chats'}` : 'Ready to connect'
+    ? connection.activeSessions > 0 ? `Connected - ${connection.activeSessions} ${connection.activeSessions === 1 ? 'chat' : 'chats'}` : 'Ready to connect'
     : MCP_STATUS_LABELS[connection.status];
   useEffect(() => { setConfig(null); setCopied(false); setLoading(false); setError(null); generation.current++; }, [client, connection.connectionId, connection.status]);
   useEffect(() => () => { generation.current++; }, []);
@@ -56,7 +56,7 @@ export function McpConnectionCard({ connection, busy, onRevoke }: {
       <SettingsRow title={connection.allowWrite ? 'Changes allowed' : connection.allowExternal ? 'Sending data and paid actions allowed' : 'View only'} description={`Expires ${new Date(connection.expiresAt).toLocaleDateString()}`} hint={[
         ...(connection.allowExternal ? ['Sending data and paid actions allowed'] : []),
         ...(connection.allowPersonalMemory ? ['Personal notes included'] : []),
-      ].join(' · ')} />
+      ].join(' - ')} />
       {(connection.status === 'needs_approval' || connection.status === 'expired') && <SettingsRow title="New approval required" description="Add a new connection and review its folder and permissions, then replace the setup configuration in your coding app." />}
       {connection.status === 'active' && <McpDisclosure label="Setup instructions">
         <SettingsField id={`mcp-client-${connection.connectionId}`} label="Coding app" hint="Choose your app, then copy the configuration into its MCP settings.">

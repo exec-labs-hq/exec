@@ -85,12 +85,14 @@ fn valid_tab_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'))
 }
 
-/// The popout page: the console bundle in its standalone canvas face.
+/// The popout page: the console bundle in its standalone canvas or player face.
 fn popout_page(payload: &str) -> Result<String, String> {
     if payload.is_empty() || payload.len() > MAX_PAYLOAD_BYTES {
         return Err("That canvas cannot be opened in a window.".into());
     }
-    let query_key = if window::tab_popout_title(payload)?.is_some() {
+    let query_key = if window::player_popout_title(payload)?.is_some() {
+        "standalone_player"
+    } else if window::tab_popout_title(payload)?.is_some() {
         "standalone_tab"
     } else {
         "standalone_canvas"
@@ -132,14 +134,20 @@ pub async fn studio_popout_open(
         .inner_size()
         .map_err(|e| e.to_string())?
         .to_logical::<f64>(scale);
-    // Canvas and tab windows open at the size of the Exec window they leave.
-    let win_title = window::tab_popout_title(&payload)?.unwrap_or_else(|| "Exec Canvas".to_owned());
+    let player_title = window::player_popout_title(&payload)?;
+    let (win_title, init_w, init_h, min_w, min_h) = if let Some(title) = player_title {
+        (title, 720.0, 460.0, 480.0, 320.0)
+    } else {
+        // Canvas and tab windows open at the size of the Exec window they leave.
+        let title = window::tab_popout_title(&payload)?.unwrap_or_else(|| "Exec Canvas".to_owned());
+        (title, size.width, size.height, 640.0, 480.0)
+    };
     let plan = crate::qa::new_window_plan(crate::qa::isolated());
     let mut builder =
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(popout_page(&payload)?.into()))
             .title(win_title)
-            .inner_size(size.width, size.height)
-            .min_inner_size(640.0, 480.0)
+            .inner_size(init_w, init_h)
+            .min_inner_size(min_w, min_h)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true);
     if plan.center {

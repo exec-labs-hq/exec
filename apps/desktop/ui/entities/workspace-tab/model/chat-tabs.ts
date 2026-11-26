@@ -129,6 +129,7 @@ export function addBoundHarnessChat(
     sessionId: string;
     harnessId: string;
     selectedModelId: string | null;
+    planning?: boolean;
   },
 ): WorkspaceTabsState {
   const tab: ChatWorkspaceTab = {
@@ -136,6 +137,7 @@ export function addBoundHarnessChat(
     sessionId: input.sessionId,
     harnessId: input.harnessId,
     selectedModelId: input.selectedModelId,
+    ...(input.planning ? { planning: true } : {}),
   };
   return { tabs: [...state.tabs, tab], activeId: tab.id };
 }

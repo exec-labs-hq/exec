@@ -2,7 +2,7 @@ import { EmptyStateCard } from '../../../../../components/EmptyStateCard.js';
 import { DocumentGlyph } from '../../../../../components/icons/index.js';
 
 const editButtonClass = 'h-8 cursor-pointer rounded-sm border border-border bg-muted px-4 type-caption font-medium text-foreground outline-none '
-  + 'transition-colors duration-(--duration-fast) ease-standard interactive-surface hover:border-primary/40 hover:text-primary '
+  + 'transition-colors duration-(--duration-fast) ease-standard interactive-surface hover:border-border-strong hover:text-foreground '
   + 'focus-visible:ring-2 focus-visible:ring-ring';
 
 /** A blank document fills the reading surface; its one next step, Edit, sits inside the card. */

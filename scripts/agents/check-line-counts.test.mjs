@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -70,6 +71,62 @@ test('a provenance entry cannot exempt files outside forked packages', () => {
     assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
     const result = spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 1, result.stdout + result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('exempts only sha256-verified packages/editor/vendor files, still checks packages/editor/src', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-video-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    const video = join(root, 'packages/editor');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(join(video, 'vendor'), { recursive: true });
+    mkdirSync(join(video, 'src'), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    const vendoredBody = 'export const v = 1;\n'.repeat(305);
+    const vendoredPath = join(video, 'vendor/runtime.js');
+    writeFileSync(vendoredPath, vendoredBody);
+    const sha256 = createHash('sha256').update(vendoredBody).digest('hex');
+    writeFileSync(join(video, 'vendor.lock.json'), JSON.stringify({
+      files: [
+        { file: 'vendor/runtime.js', source: '@hyperframes/core/dist/r.js', version: '0.9.46', sha256, license: 'Apache-2.0' },
+        { file: 'src/authored.ts', source: 'spoof', version: '0.0.0', sha256, license: 'none' },
+      ],
+    }));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const run = () => spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    const allowed = run();
+    assert.equal(allowed.status, 0, allowed.stdout + allowed.stderr);
+    writeFileSync(join(video, 'src/authored.ts'), vendoredBody);
+    const denied = run();
+    assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+    assert.match(denied.stderr, /packages\/editor\/src\/authored\.ts has 305 lines/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('enforces the 300-line budget on Swift and Objective-C source files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-native-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    const swiftSource = join(root, 'apps/desktop/native/exec-media/Sources/Oversized.swift');
+    const objcSource = join(root, 'scripts/qa/oversized.m');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(dirname(swiftSource), { recursive: true });
+    mkdirSync(dirname(objcSource), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    writeFileSync(swiftSource, 'func sample() {}\n'.repeat(300));
+    writeFileSync(objcSource, 'void sample(void) {}\n'.repeat(301));
+    const init = spawnSync('git', ['init', '-q'], { cwd: root, encoding: 'utf8' });
+    assert.equal(init.status, 0, init.stderr);
+
+    const result = spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /apps\/desktop\/native\/exec-media\/Sources\/Oversized\.swift has 300 lines/u);
+    assert.match(result.stderr, /scripts\/qa\/oversized\.m has 301 lines/u);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

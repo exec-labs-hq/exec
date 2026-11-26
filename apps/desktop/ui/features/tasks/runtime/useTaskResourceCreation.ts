@@ -10,12 +10,13 @@ import { releaseTaskBrowserAdmissions } from '../../workspace/browser/public.js'
 import { mapOpenedResource } from '../model/personal-open-map.js';
 import type { TaskResourcePanelController } from './useTaskResourcePanel.js';
 
-type Resource = 'markdown' | 'browser' | 'canvas' | 'artifact';
+type Resource = 'markdown' | 'browser' | 'canvas' | 'editor' | 'artifact';
 type AdoptArgs = Parameters<TaskResourcePanelController['adoptTab']>;
 const FAILURE: Record<Resource, string> = {
   markdown: 'Could not create a Markdown document. Try again.',
   browser: 'Could not open a browser tab. Try again.',
   canvas: 'Could not create a Canvas. Try again.',
+  editor: 'Could not create a video. Try again.',
   artifact: 'Could not create an artifact. Try again.',
 };
 
@@ -33,11 +34,16 @@ async function createResource(threadId: string, kind: Resource): Promise<AdoptAr
       const { tab, resourceId } = await createTaskBrowser(threadId);
       return [tab, 'browser', resourceId, { sessionOnly: true }];
     }
-    case 'canvas': {
-      const title = 'Untitled canvas';
-      const created = await studioProjectCreate({ thread_id: threadId, title, draft: true });
-      if (!created.draft) throw new Error(FAILURE.canvas);
-      return [newCanvasTab({ ...created, title, threadId }), 'canvas', created.projectId];
+    case 'canvas':
+    case 'editor': {
+      const editor = kind === 'editor';
+      const title = editor ? 'Untitled video' : 'Untitled canvas';
+      const created = await studioProjectCreate({
+        thread_id: threadId, title, draft: true,
+        ...(editor && { editor }),
+      });
+      if (!created.draft) throw new Error(FAILURE[kind]);
+      return [newCanvasTab({ ...created, title, threadId, ...(editor && { surface: 'editor' }) }), 'canvas', created.projectId];
     }
     case 'artifact': {
       const created = await artifactProjectCreate({ thread_id: threadId, title: 'Untitled artifact', draft: true });
@@ -74,7 +80,7 @@ export function useTaskResourceCreation(threadId: string | undefined, controller
     return () => { owner.current = null; };
   }, [threadId]);
 
-  const create = async (kind: Resource) => {
+  const create = async (kind: Resource): Promise<void> => {
     const scope = owner.current;
     if (!threadId || !scope || pending.current || browserAwaitingCommit.current) return;
     const operation = {};
@@ -103,6 +109,7 @@ export function useTaskResourceCreation(threadId: string | undefined, controller
     onNewMarkdown: () => { void create('markdown'); },
     onNewBrowser: () => { void create('browser'); },
     onNewCanvas: () => { void create('canvas'); },
+    onNewEditor: () => { void create('editor'); },
     onNewArtifact: () => { void create('artifact'); },
   } : undefined;
   return { actions, error: threadId ? error : null };

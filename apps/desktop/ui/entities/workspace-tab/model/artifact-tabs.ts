@@ -49,6 +49,15 @@ export function openArtifactTab(
     : { tabs: [...state.tabs, tab], activeId: tab.id };
 }
 
+export function updateArtifactTitle(state: WorkspaceTabsState, resource: {
+  threadId: string; artifactId: string; slug: string; draft: boolean; title: string;
+}): WorkspaceTabsState {
+  const tab = findArtifactTab(state, resource.threadId, resource.artifactId);
+  return tab?.slug === resource.slug && Boolean(tab.draft) === resource.draft
+    ? updateArtifactTab(state, tab.id, { title: resource.title })
+    : state;
+}
+
 export function updateArtifactTab(
   state: WorkspaceTabsState,
   tabId: string,

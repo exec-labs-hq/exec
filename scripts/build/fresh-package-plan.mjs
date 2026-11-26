@@ -22,22 +22,23 @@ const REQUIRED_RUST_BINARY_PATHS = Object.freeze([
   'Contents/Resources/exec-harness/engine/target/release/exec-audiod',
 ]);
 
+export const PACKAGING_LOCKFILES = Object.freeze([
+  'apps/desktop/package-lock.json', 'apps/desktop/src-tauri/Cargo.lock',
+  'packages/core/package-lock.json', 'packages/studio/package-lock.json',
+  'packages/editor/package-lock.json', 'packages/editor/vendor.lock.json',
+  'packages/engine/Cargo.lock',
+]);
+export const MEDIA_WATERMARK_SOURCE = 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png';
 export const SLICE1_BUNDLE_CEILINGS = Object.freeze({
-  coreFileCount: 5,
-  maxCoreLogicalBytes: 10 * 1024 * 1024,
-  studioFileCount: 13,
-  maxStudioLogicalBytes: 22 * 1024 * 1024,
+  coreFileCount: 5, maxCoreLogicalBytes: 10 * 1024 * 1024,
+  studioFileCount: 13, maxStudioLogicalBytes: 22 * 1024 * 1024,
 });
-
 export const SLICE2_BUNDLE_CEILINGS = Object.freeze({
-  maxNodeLogicalBytes: 112 * 1024 * 1024,
-  maxEngineLogicalBytes: 20 * 1024 * 1024,
-  maxSidecarsLogicalBytes: 38 * 1024 * 1024,
-  maxAppNativeLogicalBytes: 42 * 1024 * 1024,
-  maxMacosBinariesLogicalBytes: 76 * 1024 * 1024,
+  maxNodeLogicalBytes: 112 * 1024 * 1024, maxEngineLogicalBytes: 20 * 1024 * 1024,
+  maxSidecarsLogicalBytes: 38 * 1024 * 1024, maxAppNativeLogicalBytes: 42 * 1024 * 1024,
+  maxMacosBinariesLogicalBytes: 76 * 1024 * 1024, maxMediaLogicalBytes: 512 * 1024,
   maxTotalLogicalBytes: 245 * 1024 * 1024,
 });
-
 export function verifySlice1BundleCeilings(manifest) {
   const { bundleMetrics, inputs } = manifest;
   if (bundleMetrics.coreFileCount !== SLICE1_BUNDLE_CEILINGS.coreFileCount) {
@@ -88,12 +89,17 @@ export function verifySlice2BundleCeilings(manifest) {
     (sum, name) => sum + byPath.get(`Contents/MacOS/${name}`).byteLength,
     0,
   );
+  const mediaBinary = byPath.get('Contents/Resources/exec-media.app/Contents/MacOS/exec-media');
+  if (!mediaBinary || mediaBinary.byteLength <= 0 || !manifest.inputs?.mediaApp?.treeSha256 || !manifest.inputs?.mediaApp?.watermarkSha256) {
+    throw new Error('Missing packaged exec-media binary, tree hash, or watermark digest in manifest.');
+  }
   const checks = [
     ['Node', bundleMetrics.nodeLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxNodeLogicalBytes],
     ['exec-audiod', bundleMetrics.engineLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxEngineLogicalBytes],
     ['sidecars', sidecarsBytes, SLICE2_BUNDLE_CEILINGS.maxSidecarsLogicalBytes],
     ['app-native', appNativeBytes, SLICE2_BUNDLE_CEILINGS.maxAppNativeLogicalBytes],
     ['MacOS binaries', bundleMetrics.macosBinariesLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxMacosBinariesLogicalBytes],
+    ['exec-media', bundleMetrics.mediaLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxMediaLogicalBytes],
     ['total bundle', bundleMetrics.totalLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes],
   ];
   for (const [label, actual, limit] of checks) {
@@ -208,6 +214,7 @@ export function freshPackagePlan(
   const coreDistDir = path.join(workDir, 'core-dist');
   const studioDistDir = path.join(workDir, 'studio-dist');
   const notifyApp = path.join(resourcesDir, 'exec-notify.app');
+  const mediaApp = path.join(resourcesDir, 'exec-media.app');
   const tauriConfigPath = path.join(workDir, 'tauri.fresh-package.json');
   const dsymDirectory = path.join(cargoTargetDir, targetTriple, 'release');
   const engineDsymDirectory = path.join(engineTargetDir, targetTriple, 'release');
@@ -228,6 +235,7 @@ export function freshPackagePlan(
     coreDistDir,
     studioDistDir,
     notifyApp,
+    mediaApp,
     tauriConfigPath,
     dsymDirectory,
     engineDsymDirectory,
@@ -262,8 +270,10 @@ export function freshPackagePlan(
         resources: {
           'resources/exec-harness': null,
           'resources/exec-notify.app': null,
+          'resources/exec-media.app': null,
           [path.join(resourcesDir, 'exec-harness')]: 'exec-harness',
           [notifyApp]: 'exec-notify.app',
+          [mediaApp]: 'exec-media.app',
         },
       },
     },

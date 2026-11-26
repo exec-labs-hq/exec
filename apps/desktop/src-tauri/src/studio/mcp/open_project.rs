@@ -23,7 +23,7 @@ pub(super) async fn open_project(
     deadline: Deadline,
 ) -> Result<(Arc<Project>, ClientLease), ServiceError> {
     let (canvas, slug, root) = target;
-    let temporary = root == Root::Drafts;
+    let temporary = root.is_draft();
     let id = if temporary {
         hidden_client_id(&uuid::Uuid::new_v4().to_string())
     } else {
@@ -60,6 +60,7 @@ pub(super) async fn open_project(
         project_access::OpenTarget {
             root,
             slug,
+            editor_project_id: None,
             observation: &mut project_access::OpeningObservation::inert(),
         },
         canvas,

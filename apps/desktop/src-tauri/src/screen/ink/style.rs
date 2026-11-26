@@ -3,9 +3,9 @@
 
 /// `--primary` in `ui/styles/index.css`, as 0-1 channels. A test keeps the two in step.
 pub const PRIMARY: (f64, f64, f64) = (
-    0x7b as f64 / 255.0,
-    0x87 as f64 / 255.0,
-    0xf5 as f64 / 255.0,
+    0x93 as f64 / 255.0,
+    0x9d as f64 / 255.0,
+    0xf8 as f64 / 255.0,
 );
 /// Width of the line, in display points.
 pub const LINE_POINTS: f64 = 3.0;

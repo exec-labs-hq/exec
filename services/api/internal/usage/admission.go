@@ -22,10 +22,10 @@ const concurrencyRetryAfter = 5 * time.Second
 // orphaned entries, then checks the entry against its limits.
 //
 // Only gateway calls count: realtime rows are reported by the desktop after
-// the fact and are never in flight here. Spend counts reported costs; a call
-// whose cost is unknown is bounded instead by the concurrency, rate, and
-// output-token limits. Pending images also reserve source-backed estimates;
-// those estimates never replace actual provider charges.
+// the fact and are never in flight here. Spend counts reported costs, while
+// pending and unknown-cost rows retain their admission reservation
+// (reserved_cost_usd) in the rolling 24h window. Uncharged refusals ('none')
+// record zero and release their reservation.
 func admit(ctx context.Context, tx pgx.Tx, entry inference.LedgerEntry) error {
 	if err := lockInferenceUser(ctx, tx, entry.Owner.UserID); err != nil {
 		return err
@@ -48,9 +48,9 @@ func admit(ctx context.Context, tx pgx.Tx, entry inference.LedgerEntry) error {
 		SELECT count(*) FILTER (WHERE status = 'pending'),
 			count(*) FILTER (WHERE created_at > $2::timestamptz - interval '1 minute'),
 			min(created_at) FILTER (WHERE created_at > $2::timestamptz - interval '1 minute'),
-			COALESCE(sum(CASE WHEN status = 'pending' THEN COALESCE(reserved_cost_usd, 0) ELSE COALESCE(cost_usd, 0) END), 0)::text
+			COALESCE(sum(CASE WHEN status = 'pending' OR cost_state = 'unknown' THEN COALESCE(reserved_cost_usd, 0) ELSE COALESCE(cost_usd, 0) END), 0)::text
 		FROM inference_requests
-		WHERE user_id = $1 AND capability IN ('completion', 'decision', 'image')
+		WHERE user_id = $1 AND capability IN ('completion', 'decision', 'image', 'music', 'voice', 'sfx', 'transcribe')
 			AND created_at > $2::timestamptz - interval '24 hours'`,
 		entry.Owner.UserID, now).Scan(&inFlight, &lastMinute, &oldestInMinute, &exposure); err != nil {
 		return err

@@ -4,7 +4,7 @@ import { loadStoredWorkspaceTabs, saveStoredWorkspaceTabs } from '../../../entit
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
 import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
-import { parseConsoleRoute, routeKeyFor, type ConsoleRoute } from '../model/route.js';
+import { parseConsoleRoute, routeKeyFor, selectConsoleRoute, type ConsoleRoute } from '../model/route.js';
 import { appendNavigationHistory, canGoBack, canGoForward, createNavigationHistory, nextNavigationHistory, previousNavigationHistory, type NavView } from './history.js';
 
 type MutableRef<Value> = { current: Value };
@@ -184,12 +184,20 @@ export function useConsoleNavigation({
   const canBack = canGoBack(activeHistory);
   const canForward = canGoForward(activeHistory);
   const closeSettings = useCallback(() => {
-    if (canBack) {
-      goBack();
-      return;
-    }
-    navigate('home');
-  }, [canBack, goBack, navigate]);
+    withLeaveGuard(() => {
+      const history = historyRef.current;
+      for (let idx = history.index - 1; idx >= 0; idx -= 1) {
+        const candidate = history.stack[idx]!;
+        if (!selectConsoleRoute(candidate.route, {}).isSettingsRoute) {
+          historyRef.current = { ...history, index: idx };
+          applyView(candidate);
+          setHistoryVersion((version) => version + 1);
+          return;
+        }
+      }
+      navigateNow(parseConsoleRoute('home'));
+    });
+  }, [applyView, navigateNow, withLeaveGuard]);
 
   useCoreEvent('console:navigate', (payload) => navigate(payload.page));
 

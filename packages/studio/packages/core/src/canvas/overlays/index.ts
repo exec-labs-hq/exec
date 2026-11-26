@@ -2,13 +2,13 @@ export {
   drawEnteredContainer,
   drawGroupBounds,
   drawHandle,
-  drawHoverHighlight,
   drawNodeOutline,
   drawNodeSelection,
   drawParentFrameOutlines,
   drawSelection,
   getRotatedCorners
 } from './selection'
+export { drawHoverHighlight } from './hover'
 export { drawAutoLayoutHover } from './auto-layout-hover'
 export { drawFlashes, drawLayoutInsertIndicator, drawMarquee, drawSnapGuides } from './feedback'
 export { drawMeasurements } from './measurement'

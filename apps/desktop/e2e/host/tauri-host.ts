@@ -43,6 +43,7 @@ export class PlaywrightTauriHost {
   private readonly tasks = new OwnedTasks();
   private readonly invocations: RecordedInvocation[] = [];
   private readonly openedExternalUrls: string[] = [];
+  private readonly pickedFolders: string[] = [];
   private readonly holds = new Map<string, {
     promise: Promise<void>;
     release: () => void;
@@ -156,6 +157,19 @@ export class PlaywrightTauriHost {
     return this.openedExternalUrls;
   }
 
+  grantPickedFolder(folder: string): void {
+    const normalized = folder.replace(/\/+$/, '') || '/';
+    const existing = this.pickedFolders.indexOf(normalized);
+    if (existing !== -1) this.pickedFolders.splice(existing, 1);
+    this.pickedFolders.push(normalized);
+    if (this.pickedFolders.length > 64) this.pickedFolders.shift();
+  }
+
+  isPickedFolderGranted(folder: string): boolean {
+    const normalized = folder.replace(/\/+$/, '') || '/';
+    return this.pickedFolders.includes(normalized);
+  }
+
   async emit(event: string, payload: unknown): Promise<void> {
     checkHostContract(event, () => validateEventPayload(event, payload));
     if (event === 'harness:event' && payload && typeof payload === 'object') {
@@ -230,6 +244,9 @@ export class PlaywrightTauriHost {
       if (!handler) throw new HostContractFault(command, new Error('No handler registered'));
       const result = await handler(args, webviewLabel);
       checkHostContract(command, () => validateCommandResponse(command, result));
+      if (command === 'pick_folder' && typeof result === 'string' && result.length > 0) {
+        this.grantPickedFolder(result);
+      }
       hold?.settle({ ok: true, value: result });
       return result;
     } catch (error) {

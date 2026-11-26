@@ -1,10 +1,11 @@
-import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph } from '../icons/index.js';
+import { ArtifactsGlyph, BrowserGlyph, CanvasGlyph, DocumentGlyph, VideoEditorGlyph } from '../icons/index.js';
 import { PopoverMenuRow } from './PopoverMenu.js';
 
 export interface ResourceCreateActions {
   onNewMarkdown: () => void;
   onNewBrowser: () => void;
   onNewCanvas: () => void;
+  onNewEditor?: () => void;
   onNewArtifact?: () => void;
 }
 
@@ -17,6 +18,7 @@ export function ResourceCreateRows({ actions, select, onMouseEnter }: {
     ['New markdown', DocumentGlyph, actions.onNewMarkdown],
     ['New browser', BrowserGlyph, actions.onNewBrowser],
     ['New canvas', CanvasGlyph, actions.onNewCanvas],
+    ['New editor', VideoEditorGlyph, actions.onNewEditor],
     ['New artifact', ArtifactsGlyph, actions.onNewArtifact],
   ] as const;
   return <>{rows.map(([label, icon, action]) => action &&

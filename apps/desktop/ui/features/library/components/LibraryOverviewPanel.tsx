@@ -27,7 +27,7 @@ function formatProjectCounts(project: LibraryProjectGroup): string {
   if (project.generationCount > 0) parts.push(`${project.generationCount} ${project.generationCount === 1 ? 'generation' : 'generations'}`);
   if (project.artifactCount > 0) parts.push(`${project.artifactCount} ${project.artifactCount === 1 ? 'artifact' : 'artifacts'}`);
   if (project.canvasCount > 0) parts.push(`${project.canvasCount} ${project.canvasCount === 1 ? 'canvas' : 'canvases'}`);
-  return parts.length > 0 ? parts.join(' · ') : 'Empty project';
+  return parts.length > 0 ? parts.join(' - ') : 'Empty project';
 }
 
 export function LibraryOverviewPanel({
@@ -105,7 +105,7 @@ export function LibraryOverviewPanel({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate type-caption font-medium text-foreground">{project.repositoryName}</span>
                       <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">
-                        {updated ? `${countsLabel} · ${updated}` : countsLabel}
+                        {updated ? `${countsLabel} - ${updated}` : countsLabel}
                       </span>
                     </span>
                   </span>

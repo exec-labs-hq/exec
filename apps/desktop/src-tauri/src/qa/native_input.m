@@ -56,6 +56,28 @@ static void send_click(WKWebView *view, NSWindow *window, NSPoint point,
   [view mouseUp:up];
 }
 
+#define QA_DRAG_STEPS 16
+
+static void send_drag(WKWebView *view, NSWindow *window, NSPoint from, NSPoint to,
+                      NSTimeInterval now) {
+  NSInteger number = window.windowNumber;
+  NSTimeInterval t = now + 0.01;
+  [view mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+    location:from modifierFlags:0 timestamp:t windowNumber:number
+    context:nil eventNumber:1 clickCount:1 pressure:1]];
+  for (int i = 1; i <= QA_DRAG_STEPS; i++) {
+    double f = (double)i / QA_DRAG_STEPS;
+    NSPoint p = NSMakePoint(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f);
+    t += 0.016;
+    [view mouseDragged:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+      location:p modifierFlags:0 timestamp:t windowNumber:number
+      context:nil eventNumber:1 clickCount:1 pressure:1]];
+  }
+  [view mouseUp:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+    location:to modifierFlags:0 timestamp:t + 0.016 windowNumber:number
+    context:nil eventNumber:2 clickCount:1 pressure:0]];
+}
+
 int qa_native_place(void *raw_window, unsigned int display_id, int show) {
   if (!raw_window) return -1;
   @try {
@@ -142,9 +164,11 @@ int qa_native_info(void *raw_view, void *raw_window, QaNativeInfo *out) {
   }
 }
 
-// kind: 1=click, 2=type, 3=scroll. Coordinates are view-local from top left.
+// kind: 1=click, 2=type, 3=scroll, 4=drag. Coordinates are view-local from top left.
+// A drag presses at (x, y), moves in equal steps and releases at (x2, y2).
 int qa_native_action(void *raw_view, void *raw_window, int kind,
                      double x, double y, const char *utf8, double delta,
+                     double x2, double y2,
                      long long expected_window_number, unsigned int expected_display_id) {
   if (!raw_view || !raw_window) return -1;
   @try {
@@ -208,6 +232,13 @@ int qa_native_action(void *raw_view, void *raw_window, int kind,
       if (fabs(wheel.locationInWindow.y - point.y) > 5) { CFRelease(raw); return -32; }
       [view scrollWheel:wheel];
       CFRelease(raw);
+    } else if (kind == 4) {
+      if (!isfinite(x2) || !isfinite(y2) || x2 < 0 || y2 < 0 ||
+          x2 >= bounds.size.width || y2 >= bounds.size.height) return -1;
+      NSPoint end_local = NSMakePoint(x2, view.isFlipped ? y2 : bounds.size.height - y2);
+      NSPoint end = [view convertPoint:end_local toView:nil];
+      [window makeFirstResponder:view];
+      send_drag(view, window, point, end, now);
     } else {
       return -1;
     }

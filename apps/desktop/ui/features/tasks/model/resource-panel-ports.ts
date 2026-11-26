@@ -22,6 +22,7 @@ export interface PanelInventoryItem {
   readonly resourceId: string;
   readonly kind: 'file' | 'document' | 'artifact' | 'canvas' | 'browser';
   readonly title: string;
+  readonly surface?: 'editor';
   readonly version?: string;
   readonly state: 'saved' | 'draft';
   readonly claim: { readonly workerId: string; readonly generation: number; readonly reportRevision: number } | null;

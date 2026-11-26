@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 /**
  * The chat agent a person used last, so `New chat` can commit instead of ask.
  *
@@ -15,6 +17,19 @@
  * memory of last time", which is exactly the first-run behaviour.
  */
 const STORAGE_KEY = 'exec.lastChatAgent';
+const CHANGE_EVENT = 'exec:last-chat-agent';
+
+/** Re-renders when the remembered agent changes; the value is the harness id. */
+export function useLastChatAgentId(): string | null {
+  return useSyncExternalStore(
+    (notify) => {
+      window.addEventListener(CHANGE_EVENT, notify);
+      return () => window.removeEventListener(CHANGE_EVENT, notify);
+    },
+    () => readLastChatAgent()?.harnessId ?? null,
+    () => null,
+  );
+}
 
 export interface LastChatAgent {
   harnessId: string;
@@ -24,6 +39,7 @@ export interface LastChatAgent {
 export function rememberLastChatAgent(harnessId: string, modelId: string | null): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ harnessId, modelId }));
+    window.dispatchEvent(new Event(CHANGE_EVENT));
   } catch {
     // A preference that cannot be saved is not worth an error.
   }

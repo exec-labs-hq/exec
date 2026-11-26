@@ -14,6 +14,8 @@ import {
   parentWorkspaceEntryDirectory,
   type WorkspaceEntryAction,
   type WorkspaceEntryMenuTarget,
+  type WorkspaceEntryTarget,
+  isManagedResourceEntry,
   type WorkspaceEntryNameDialogState,
 } from './model/workspace-entry-actions.js';
 
@@ -41,8 +43,8 @@ export interface WorkspaceEntryActions {
   fileMenuTarget: WorkspaceEntryMenuTarget | null;
   fileMenuTriggerRef: { current: HTMLElement | null };
   nameDialog: WorkspaceEntryNameDialogState | null;
-  openFileMenu: (event: MouseEvent<HTMLButtonElement>, target: FileNode) => void;
-  openFileMenuFromKeyboard: (event: KeyboardEvent<HTMLButtonElement>, target: FileNode) => void;
+  openFileMenu: (event: MouseEvent<HTMLButtonElement>, target: WorkspaceEntryTarget) => void;
+  openFileMenuFromKeyboard: (event: KeyboardEvent<HTMLButtonElement>, target: WorkspaceEntryTarget) => void;
   selectFileAction: (action: WorkspaceEntryAction, target: WorkspaceEntryMenuTarget) => void;
   submitEntryName: (name: string) => Promise<void>;
   trashTarget: FileNode | null;
@@ -90,21 +92,21 @@ export function useWorkspaceEntryActions({
     });
   }, []);
 
-  const openFileMenu = useCallback((event: MouseEvent<HTMLButtonElement>, target: FileNode): void => {
+  const openFileMenu = useCallback((event: MouseEvent<HTMLButtonElement>, target: WorkspaceEntryTarget): void => {
     event.preventDefault();
     event.currentTarget.focus();
     fileMenuTriggerRef.current = event.currentTarget;
     setFileActionError(null);
-    setFileMenuTarget({ ...target, x: event.clientX, y: event.clientY });
-  }, []);
-  const openFileMenuFromKeyboard = useCallback((event: KeyboardEvent<HTMLButtonElement>, target: FileNode): void => {
+    setFileMenuTarget({ ...target, x: event.clientX, y: event.clientY, managed: isManagedResourceEntry(rootPath, target.path) });
+  }, [rootPath]);
+  const openFileMenuFromKeyboard = useCallback((event: KeyboardEvent<HTMLButtonElement>, target: WorkspaceEntryTarget): void => {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     event.preventDefault();
     const bounds = event.currentTarget.getBoundingClientRect();
     fileMenuTriggerRef.current = event.currentTarget;
     setFileActionError(null);
-    setFileMenuTarget({ ...target, x: bounds.left, y: bounds.bottom });
-  }, []);
+    setFileMenuTarget({ ...target, x: bounds.left, y: bounds.bottom, managed: isManagedResourceEntry(rootPath, target.path) });
+  }, [rootPath]);
 
   const selectFileAction = useCallback((action: WorkspaceEntryAction, target: WorkspaceEntryMenuTarget): void => {
     const parentPath = target.kind === 'folder' ? target.path : parentWorkspaceEntryDirectory(target.path);
@@ -135,8 +137,8 @@ export function useWorkspaceEntryActions({
           });
         }
         return;
-      case 'rename': if (protectAgentDocument()) setNameDialog({ mode: 'rename', target, parentPath }); return;
-      case 'delete': if (protectAgentDocument()) setTrashTarget(target); return;
+      case 'rename': if (target.managed) return; if (protectAgentDocument()) setNameDialog({ mode: 'rename', target, parentPath }); return;
+      case 'delete': if (target.managed) return; if (protectAgentDocument()) setTrashTarget(target); return;
     }
   }, [activeThread, copyText, entryStatus, onOpenFile, onOpenTerminal, rootPath, showFileActionError]);
 

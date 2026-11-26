@@ -10,9 +10,7 @@ use super::{
     authority_call::{recheck_worktrees, worktrees, Recheck},
     discovery,
 };
-use crate::studio::{
-    deadline::Deadline, files::Root, host::errors as host_errors, state::StudioState,
-};
+use crate::studio::{deadline::Deadline, host::errors as host_errors, state::StudioState};
 
 pub(super) async fn run(
     state: &Arc<StudioState>,
@@ -86,7 +84,7 @@ fn project(found: Vec<discovery::Found>, args: &ListArgs<'_>) -> Result<Value, S
             "pages": discovery::pages(&item.entry),
         });
         if args.include_drafts {
-            row["draft"] = json!(item.root == Root::Drafts);
+            row["draft"] = json!(item.root.is_draft());
         }
         let size = serde_json::to_vec(&row)
             .map_err(|_| host_errors::unavailable())?

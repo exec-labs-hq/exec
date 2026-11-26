@@ -4,6 +4,7 @@ export type LibraryKind = 'file' | 'generation' | 'artifact' | 'canvas';
 export type LibraryTab = 'overview' | 'files' | 'generation' | 'artifact' | 'canvas';
 export type LibrarySaveState = 'saved' | 'draft';
 export type LibraryStateFilter = 'all' | LibrarySaveState;
+export type LibraryMediaFilter = 'all' | 'image' | 'video' | 'audio';
 
 export interface LibraryLocation {
   key: string;
@@ -21,12 +22,16 @@ export interface LibraryItem {
   state: LibrarySaveState;
   locationKey: string;
   title: string;
+  /** What to show instead of `title` when the file's own name says nothing, such as a generation's hash. */
+  label?: string;
+  durationMs?: number;
   relativePath: string;
   path?: string;
   updatedAt: number;
   objectId?: string;
   sourceCanvasId?: string;
   slug?: string;
+  surface?: 'editor';
   tabId?: string;
   ownerThreadId?: string;
   open?: boolean;
@@ -40,6 +45,7 @@ export interface LibraryFilters {
   tab: LibraryTab;
   query: string;
   state?: LibraryStateFilter;
+  media?: LibraryMediaFilter;
 }
 
 export interface LibraryTabCounts {
@@ -54,6 +60,8 @@ export interface LibraryStateCounts {
   saved: number;
   draft: number;
 }
+
+export type LibraryMediaCounts = Record<LibraryMediaFilter, number>;
 
 export interface LibraryOverviewStats {
   projectCount: number;
@@ -84,6 +92,7 @@ export interface LibraryProjectGroup {
 export interface LibrarySelection {
   counts: LibraryTabCounts;
   stateCounts: LibraryStateCounts;
+  mediaCounts: LibraryMediaCounts;
   stats: LibraryOverviewStats;
   projectSummaries: LibraryProjectGroup[];
   recentItems: LibraryItem[];
@@ -92,6 +101,8 @@ export interface LibrarySelection {
   artifactGroups: LibraryProjectGroup[];
   canvasGroups: LibraryProjectGroup[];
 }
+
+export const libraryItemName = (item: LibraryItem): string => item.label ?? item.title;
 
 export function resolveLibraryStateTokenTone(
   state: 'saved' | 'draft' | 'modified',

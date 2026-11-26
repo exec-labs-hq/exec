@@ -53,9 +53,7 @@ function EvidenceRow({ item, index, onOpenTrajectory }: {
             {(agentName || date) && (
               <p className="mt-0.5 flex items-center gap-1.5 type-hint normal-case tracking-normal text-muted-foreground">
                 {item.harness_id && <HarnessIcon harnessId={item.harness_id} label="" size="sm" />}
-                {agentName && <span>{agentName}</span>}
-                {agentName && date && <span aria-hidden="true">·</span>}
-                {date && <span>{date}</span>}
+                <span>{[agentName, date].filter(Boolean).join(' - ')}</span>
               </p>
             )}
           </div>

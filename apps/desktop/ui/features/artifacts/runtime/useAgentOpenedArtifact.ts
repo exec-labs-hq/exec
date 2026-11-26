@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { findArtifactTab } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { on } from '../../../platform/tauri/events.js';
+import type { EventPayloadMap } from '../../../platform/tauri/event-contract.js';
 import type { ArtifactTabCommands } from '../model/contracts.js';
 import { notifyArtifactChange } from './artifact-changes.js';
 
@@ -9,6 +10,7 @@ interface Options {
   activeThreadId: string | null;
   workspaceTabsRef: { current: WorkspaceTabsState };
   openArtifactTab: ArtifactTabCommands['openArtifactTab'];
+  onRenamed: (event: EventPayloadMap['artifact://renamed']) => void;
 }
 
 /**
@@ -44,6 +46,10 @@ export function useAgentOpenedArtifact(options: Options): void {
         notifyArtifactChange(threadId);
       }),
     );
+    register(on('artifact://renamed', (event) => {
+      latest.current.onRenamed(event);
+      notifyArtifactChange(event.threadId);
+    }));
     return () => {
       mounted = false;
       for (const stop of stops) stop();

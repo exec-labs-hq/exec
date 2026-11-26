@@ -70,9 +70,12 @@ Commands (replace coordinates after inspecting the current frame):
 python3 scripts/qa/control.py --dev click 700 430
 python3 scripts/qa/control.py --dev type 500 330 'Short text to enter'
 python3 scripts/qa/control.py --dev scroll 800 650 350
+python3 scripts/qa/control.py --dev drag 400 700 640 700
 ```
 
-`type` first clicks the coordinate, then sends the text as individual key events. Its text argument must be nonempty and at most **512 UTF-8 bytes**. Keep agent prompts short; long or Unicode-heavy prompts may exceed the limit. Scroll at a point inside the intended scroll pane, with a modest nonzero delta (absolute value at most 1000); inspect movement and reverse the sign if needed. The bridge provides click, type, and scroll, not drag, hover, keyboard modifiers, or a general OS input API.
+`drag x y x2 y2` presses at the first point, moves in 16 equal steps and releases at the second point, both in PNG pixel coordinates inside the viewRect. Use it for timeline clips, trim handles, playheads and panel resizers.
+
+`type` first clicks the coordinate, then sends the text as individual key events. Its text argument must be nonempty and at most **512 UTF-8 bytes**. Keep agent prompts short; long or Unicode-heavy prompts may exceed the limit. Scroll at a point inside the intended scroll pane, with a modest nonzero delta (absolute value at most 1000); inspect movement and reverse the sign if needed. The bridge provides click, type, scroll, and drag, not hover, keyboard modifiers, or a general OS input API.
 
 For an agent prompt inside an Exec terminal, use the terminal's visible input row. A reliable sequence is **capture -> type prompt -> capture and read it -> fresh capture -> send Return -> capture and confirm generation**. In zsh/bash, Return can be sent with `python3 scripts/qa/control.py --dev type 500 330 $'\r'`. Use a fresh coordinate from the current screenshot. Pass text as one safely quoted argument; never interpolate untrusted text into a shell command. If `applied: true` appears but text is absent, treat it as unverified: inspect the tab/process and, if the terminal is dead, start a fresh session in the UI.
 

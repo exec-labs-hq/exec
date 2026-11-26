@@ -9,11 +9,13 @@ import { WorkspaceTabContentAdapter } from '../components/WorkspaceTabContentAda
 import { useWorkspaceTabContentRenderer } from '../../../app/console/composition/render/useWorkspaceTabContentRenderer.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 
-const children = vi.hoisted(() => ({ canvas: vi.fn(), terminal: vi.fn() }));
+const children = vi.hoisted(() => ({ canvas: vi.fn(), preview: vi.fn(), terminal: vi.fn() }));
 vi.mock('../../studio/canvas-view-public.js', () => ({ CanvasView: (props: unknown) => { children.canvas(props); return null; } }));
+vi.mock('../../studio/timeline/preview-tab-public.js', () => ({ PreviewTab: (props: unknown) => { children.preview(props); return null; } }));
 vi.mock('../../terminal/public.js', () => ({ TerminalView: (props: unknown) => { children.terminal(props); return null; } }));
 vi.mock('../../conversations/public.js', async () => ({
   TurnArtifactsProvider: (await import('../../conversations/transcript/runtime/turn-artifacts-context.js')).TurnArtifactsProvider,
+  TurnResourcesProvider: (await import('../../conversations/transcript/runtime/turn-resources-context.js')).TurnResourcesProvider,
   useForkContinuation: () => ({ forkToManaged: vi.fn(), forkToTerminal: vi.fn() }),
   surfaceBottomInset: (await import('../../conversations/transcript/model/composer-clearance.js')).surfaceBottomInset,
 }));
@@ -91,7 +93,7 @@ function input(isLive: boolean): RendererInput {
     document: { documentAgent: { state: { run: null, results: {} } }, closeWorkspaceTab: vi.fn() },
     root: { routeState: { isLive }, restoredConversationSnapshots: {}, conversationResumeStates: {} },
     review: {}, shell: { setRepositoryFlowError: vi.fn() },
-    workspace: { activeRepository: null, activeThread: { id: 'thread', worktreePath: null }, setWorkspaceTabs: vi.fn() },
+    workspace: { activeRepository: null, activeThread: { id: 'thread', worktreePath: null }, workspaceTabs: { tabs: [], activeId: '' }, setWorkspaceTabs: vi.fn() },
     workspaceCommands: { startNewHarnessChat: vi.fn(), prefillTerminalAgentPrompt: vi.fn() },
   } as unknown as RendererInput;
 }
@@ -112,4 +114,14 @@ test('root uses its exact route state for every primary/split Canvas invocation'
   children.canvas.mockClear();
   await act(async () => root.render(<Rendered value={input(true)} tabs={[first, second]} />));
   expect(children.canvas.mock.calls.map(call => (call[0] as CanvasViewProps).isVisible)).toEqual([true, true]);
+});
+
+test('adapter forwards visibility changes to PreviewTab so hidden previews pause rAF and decoders', async () => {
+  const original = props();
+  const preview = { id: 'preview-1', kind: 'preview', threadId: 'thread', projectId: 'cp_canvas', slug: 'canvas', title: 'Preview' } as WorkspaceTab;
+  await act(async () => root.render(<WorkspaceTabContentAdapter {...original} tab={preview} />));
+  await vi.waitFor(() => expect(children.preview).toHaveBeenCalled());
+  expect(children.preview.mock.lastCall![0]).toMatchObject({ tab: preview, isVisible: true });
+  await act(async () => root.render(<WorkspaceTabContentAdapter {...original} tab={preview} isVisible={false} />));
+  expect(children.preview.mock.lastCall![0]).toMatchObject({ tab: preview, isVisible: false });
 });

@@ -71,6 +71,8 @@ export interface ComposerContextItem {
   detail: string;
   /** What is actually sent, ahead of the person's own words. Empty means the chip only labels structure. */
   text: string;
+  /** System-provided context stays out of the person's visible message. */
+  includeInTranscript?: false;
   glyph?: ComposerContextGlyph;
   /**
    * A long body sent as the existing pasted-text attachment instead of message text, so the transcript shows

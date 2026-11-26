@@ -10,6 +10,7 @@ pub(in crate::studio) mod drawing_retirement;
 mod errors;
 mod generation_call;
 mod host_call;
+mod host_timeline;
 mod identity;
 mod list;
 mod native;
@@ -22,6 +23,11 @@ mod route;
 // `schemas.rs` declares its four siblings itself with `#[path]`, so only `schemas` is declared here.
 mod schemas;
 mod screenshot;
+mod surface_guard;
+mod video_call;
+mod video_motion_check;
+mod video_render;
+mod video_timeline_look;
 
 pub(crate) use activity::descriptor_effect;
 pub use provider::StudioTools;
@@ -30,7 +36,7 @@ pub use provider::StudioTools;
 pub(super) const INSTRUCTIONS: &str = concat!(
     "canvas_* tools edit Exec Canvas, a design canvas shown to the person beside the chat. Files live in canvases/<slug>/. ",
     "Call canvas_list or canvas_open first and pass the canvas id to every other tool. Reuse one canvas per task and never ask which. ",
-    "Call canvas tools one at a time. ",
+    "Call canvas and video_* tools one at a time (never run video_motion_check or video_timeline_look in parallel). ",
     "For drawing and connectors, use canvas_call with name read_drawing, then canvas_apply with name edit_drawing and args.base_revision set to the read revision. Use canvas_tool_schema for argument details, canvas_screenshot to inspect, and canvas_apply with name checkpoint to flush accepted changes. " ,
     "Use a private draft when the person asks: canvas_open with create.draft true in a managed workspace, then let the person Save it. ",
     "Ids: canvas_read lists every node id in one call and canvas_render_jsx returns the ids it made in `nodes`. ",
@@ -48,6 +54,7 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "An invalid call names its reason and field: fix the call once, never repeat it unchanged. ",
     "If a call returns busy, another run holds that part of the canvas or the canvas is full: wait one second, then continue. ",
     "To implement a design as code in a project, read build-as-code.md in the exec-canvas-guide skill first. ",
+    "For video, motion graphics, music or export read the exec-video-guide skill first, open the project with video_open and use only video_* tools on it; read the timeline with video_timeline_read, edit it in batches with video_timeline_edit, add music, voice or sound effects with video_generate_audio and check video_generation_status, write motion graphics as code with video_motion_write then video_motion_check (fixing every error finding before moving on), look at frames with video_timeline_look before reporting, and export with video_render_start only when asked. ",
     "For anything else, canvas_tools lists more tools by category, canvas_tool_schema shows one tool's arguments ",
     "(a canvas_* tool by its full name, a tool behind canvas_call or canvas_apply by its short name), ",
     "canvas_call runs a listed tool that only reads and canvas_apply runs one that changes the canvas."
@@ -55,5 +62,39 @@ pub(super) const INSTRUCTIONS: &str = concat!(
 
 #[cfg(test)]
 mod guide_tests;
+#[cfg(test)]
+mod motion_blocks_tests;
+#[cfg(test)]
+mod motion_check_tests;
+#[cfg(test)]
+mod motion_source_tests;
+#[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
+mod render_job_tests;
+#[cfg(test)]
+mod render_look_tests;
+#[cfg(test)]
+mod timeline_concurrency_tests;
+#[cfg(test)]
+mod timeline_tests;
+#[cfg(test)]
+mod video_flow_tests;
+#[cfg(test)]
+mod video_guide_dedicated_tests;
+#[cfg(test)]
+mod video_guide_tests;
+#[cfg(test)]
+mod video_host_e2e_tests;
+#[cfg(test)]
+mod video_launch_proof_rig;
+#[cfg(test)]
+mod video_launch_proof_still;
+#[cfg(test)]
+mod video_launch_proof_tests;
+#[cfg(test)]
+mod video_recipe_tests;
+#[cfg(test)]
+mod video_surface_tests;
 
 pub(in crate::studio) mod work;

@@ -20,7 +20,7 @@ export function useTaskAgentCanvas({ threadId, conversationId, controller }: Opt
       if (panel.state.entries.some((entry) => entry.kind === 'canvas' && entry.resourceId === event.projectId)) return;
       panel.openResource({
         conversationId, workerId: null, generation: null, reportRevision: null,
-        resource: { resourceId: event.projectId, kind: 'canvas', title: 'Canvas',
+        resource: { resourceId: event.projectId, kind: 'canvas', title: event.surface === 'editor' ? 'Video' : 'Canvas',
           state: event.draft ? 'draft' : 'saved', version: '' },
       });
     });

@@ -54,7 +54,7 @@ body {
    Hairline column separators come from each column's own border, not fills. */
 #root {
   display: grid;
-  grid-template-columns: var(--col-side) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) var(--col-right);
+  grid-template-columns: var(--col-side) minmax(0, 1fr) var(--col-right);
   height: 100%;
   box-sizing: border-box;
   /* Frame tone: the rails sit on it and the main pane floats above it as a
@@ -65,68 +65,119 @@ body {
 
 /* Live column resizing sets this to suppress the toggle animation so the
    drag tracks the pointer 1:1 without easing lag. */
-#root[data-resizing='true'] {
+#root[data-resizing] {
   transition: none;
 }
 
 /* Collapsing the rail shrinks it to an icon-only strip (Sidebar renders its
    compact variant); dropping the right panel zeroes that column's width. The
    asides stay in the grid (overflow hidden) so the layout keeps its three
-   items and can animate the columns. --right-width is also driven inline by the
-   resizer (drag-to-resize); the data attr wins when hidden. */
+   items and can animate the columns. Each resize handle updates its own width. */
 #root {
-  /* Content widths of the rails, updated by useConsoleGridChrome and written
-     directly while a rail is dragged. Each rail's inner box uses its own width
-     too, so content keeps a fixed width while the column animates. */
-  --sidebar-width: 260px;
-  --right-width: 260px;
+  /* Keep the inner content at rail width during the column toggle animation. */
+  --rail-left-width: 280px;
+  --rail-right-width: 300px;
+  --room-for-rails: calc(100vw - 540px);
+  --rail-left-budget: var(--room-for-rails);
+  --rail-right-budget: var(--room-for-rails);
+  --rail-left-visible: clamp(220px, var(--rail-left-budget), var(--rail-left-width));
+  --rail-right-visible: clamp(220px, var(--rail-right-budget), var(--rail-right-width));
   --col-side-collapsed: 52px;
-  --col-side: var(--sidebar-width);
-  --col-right: var(--right-width);
+  --col-side: var(--rail-left-visible);
+  --col-right: var(--rail-right-visible);
+}
+#root[data-sidebar='on'][data-rightpanel='on'] {
+  /* Split room dynamically around the opposite rail while guaranteeing at least half when needed. */
+  --half-room: calc(var(--room-for-rails) / 2);
+  --rail-left-budget: max(var(--half-room), calc(var(--room-for-rails) - clamp(220px, var(--half-room), var(--rail-right-width))));
+  --rail-right-budget: max(var(--half-room), calc(var(--room-for-rails) - clamp(220px, var(--half-room), var(--rail-left-width))));
 }
 #root[data-sidebar='off'] {
+  --rail-right-budget: calc(var(--room-for-rails) - var(--col-side-collapsed));
   --col-side: var(--col-side-collapsed);
 }
 #root[data-rightpanel='off'] {
   --col-right: 0px;
 }
 
+/* Keep the grab area separate from the visible resize indicator. */
+.workspace-rail-resize[data-side='left'] { right: 0; }
+.workspace-rail-resize[data-side='right'] { left: 0; }
+#root[data-rightpanel='off'] .workspace-rail-resize[data-side='right'] { display: none; }
+.workspace-rail-resize::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--muted-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast);
+}
+.workspace-rail-resize[data-side='left']::after { left: auto; right: 0; }
+.workspace-rail-resize[data-side='right']::after { left: 0; }
+.workspace-rail-resize:hover::after { opacity: 0.32; }
+#root[data-resizing='left'] .workspace-rail-resize[data-side='left']::after,
+#root[data-resizing='right'] .workspace-rail-resize[data-side='right']::after { opacity: 0.48; }
+.workspace-rail-resize:focus-visible { outline: none; }
+.workspace-rail-resize:focus-visible::after {
+  background: var(--ring);
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .workspace-rail-resize:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+
 /* A narrow desktop cannot sustain both rails without crushing the chat/file
    canvas. Hide the secondary file/terminal column automatically; its state is
    retained and returns when the window widens. The composer lives inside main,
-   so it follows the newly available width without viewport math. */
-@media (max-width: 900px) {
-  #root {
-    grid-template-columns: var(--col-side) minmax(min(100%, var(--main-pane-min, 540px)), 1fr) 0;
+   so it follows the newly available width. 980px fits 540px plus two 220px rails. */
+@media (width < 980px) {
+  #root[data-rightpanel='on'] { --col-right: 0px; }
+  #root[data-sidebar='on'][data-rightpanel='on'] {
+    --rail-left-budget: var(--room-for-rails);
   }
-
   #root > main + aside,
   #root > [data-astryx-theme] > main + aside {
     display: none;
   }
 }
 
-/* Main pane = inset rounded card. The 36px title strip becomes margin so the
-   card starts below the traffic lights; 8px gaps on the other sides expose the
-   frame. overflow:hidden (from the shared column rule) clips content to the
-   radius. The shared rule uses :where() so this one wins on padding/height. */
+/* Main pane sits flush in the frame: no inset card. Each sidebar draws its own
+   hairline on the edge facing the pane, so full-bleed pane content (Settings,
+   editors) can never paint over it and the line takes no layout space. The
+   shared column rule below uses :where() so these win. */
 #root > main,
 #root > [data-astryx-theme] > main {
-  min-width: min(100%, var(--main-pane-min, 540px));
+  min-width: 0;
   box-sizing: border-box;
-  margin: 36px 8px 8px 0;
-  padding-top: 0;
-  height: calc(100% - 44px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  margin: 0;
   background: var(--background);
 }
+#root > aside.sidebar::after,
+#root > [data-astryx-theme] > aside.sidebar::after,
+#root > main + aside::before,
+#root > [data-astryx-theme] > main + aside::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+  z-index: 1;
+}
+#root > aside.sidebar::after,
+#root > [data-astryx-theme] > aside.sidebar::after { right: 0; }
+#root > main + aside::before,
+#root > [data-astryx-theme] > main + aside::before { left: 0; }
+#root > main + aside,
+#root > [data-astryx-theme] > main + aside { position: relative; }
 
-/* The three columns all clear the drag strip. The window-nav overlay
-   (.win-nav) is excluded — it is position:fixed in the top strip and must NOT
-   be stretched to full height by this rule. <dialog> is excluded too: Astryx
-   modals render as direct children here, and stretching them to 100% breaks
-   the dialog's own height:fit-content sizing (huge empty modals). */
+/* The columns clear the 36px title strip. The title bar (.win-nav) is excluded -
+   it is a position:fixed chrome strip and must NOT be stretched to full height
+   by this rule. <dialog> is excluded too: Astryx modals render as direct
+   children here, and stretching them to 100% breaks the dialog's own
+   height:fit-content sizing (huge empty modals). */
 #root > :where(*:not(.win-nav):not(dialog):not([popover])),
 #root > [data-astryx-theme] > :where(*:not(.win-nav):not(dialog):not([popover])) {
   padding-top: 36px;
@@ -135,11 +186,60 @@ body {
   overflow: hidden;
 }
 
+/* Title bar modes (set by useConsoleGridChrome as #root[data-titlebar]):
+   compact - workspace tabs own the top row; sidebar - no tabs but the open
+   sidebar holds the window controls. In both the title bar only spans the
+   sidebar column and the pages start flush at the top - no empty band. full keeps the
+   full-width strip (task chats, collapsed sidebar without tabs). */
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) > main,
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) > main + aside,
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) > [data-astryx-theme] > main,
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) > [data-astryx-theme] > main + aside {
+  padding-top: 0;
+}
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) .win-nav {
+  right: auto;
+  width: var(--col-side);
+}
+/* The fixed title bar covers the sidebar's own edge line, so it carries the
+   same hairline and the border runs unbroken from the very top of the window. */
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar'])[data-sidebar='on'] .win-nav {
+  border-right: 1px solid var(--border);
+}
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) .win-nav-title {
+  display: none;
+}
+/* Open sidebar: the toggle is pinned to the sidebar's top-right corner. */
+#root:is([data-titlebar='compact'], [data-titlebar='sidebar']) .win-nav-sidebar-toggle {
+  margin-left: auto;
+}
+/* Collapsed sidebar with tabs: the title bar is one row with the tabs, like
+   [lights][toggle][back][forward][tabs...]. Its width is the lights plus three
+   buttons (80 + 3x28 + gaps + padding); fullscreen has no lights. The leading
+   tab strip starts right where it ends. */
+#root { --nav-collapsed-width: 180px; }
+#root[data-fullscreen='on'] { --nav-collapsed-width: 108px; }
+#root[data-titlebar='full'] .win-nav {
+  border-bottom: 1px solid var(--border);
+}
+#root[data-titlebar='compact'][data-sidebar='off'] .win-nav {
+  width: var(--nav-collapsed-width);
+  /* Same hairline as the tab strip beside it, so the top row reads as one rule. */
+  border-bottom: 1px solid var(--border);
+}
+#root[data-sidebar='off'] .win-nav-sidebar-toggle {
+  margin: 0 4px 0 0;
+}
+#root[data-titlebar='compact'][data-sidebar='off'] :is(.top-chrome-leading, .workspace-tab-strip-leading, .bot-header-leading) {
+  padding-left: calc(var(--nav-collapsed-width) - var(--col-side-collapsed));
+}
+
 /* AppTheme renders a display:contents wrapper. It must remain boxless: the
    second selector above styles its visual children, while this reset prevents
    the structural direct-child rule from assigning geometry to the wrapper. */
 #root > [data-astryx-theme] {
   padding-top: 0;
+  padding-bottom: 0;
   min-height: auto;
   height: auto;
   overflow: visible;

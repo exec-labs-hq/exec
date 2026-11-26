@@ -34,7 +34,7 @@ export function ReviewReportBody({
       </>
     );
   }
-  const meta = [formatTimeAgo(report.reviewedAt, nowMs), report.reviewer].filter(Boolean).join(' · ');
+  const meta = [formatTimeAgo(report.reviewedAt, nowMs), report.reviewer].filter(Boolean).join(' - ');
   return (
     <div data-review-report={report.id} className="flex flex-col gap-1.5">
       <p className="m-0 truncate text-[11.5px] leading-4 text-muted-foreground" title={meta}>{meta}</p>

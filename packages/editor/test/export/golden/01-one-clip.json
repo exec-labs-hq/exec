@@ -1,0 +1,40 @@
+{
+  "spec": {
+    "v": 1,
+    "roots": ["/media"],
+    "jobDir": "/tmp/job",
+    "outDir": "/out",
+    "name": "export",
+    "settings": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "videoKbps": 8000,
+      "audioKbps": 192,
+      "keyframeSec": 2
+    },
+    "durationF": 90,
+    "visual": [
+      {
+        "id": "vid_1",
+        "track": 0,
+        "kind": "video",
+        "path": "/media/1111111111111111111111111111111111111111.mp4",
+        "startF": 0,
+        "durF": 90,
+        "inMs": 500,
+        "speed": 1,
+        "fit": "cover"
+      }
+    ],
+    "overlays": [],
+    "audio": []
+  },
+  "motionSpans": [],
+  "estimate": {
+    "estSeconds": 0.45,
+    "estPeakMb": 220,
+    "motionSeconds": 0,
+    "bytes": 3072000
+  }
+}

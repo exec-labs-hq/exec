@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import * as notificationsPublic from '../../../../features/notifications/public.js';
 import { parseConsoleRoute, selectConsoleRoute } from '../route.js';
 
 describe('parseConsoleRoute', () => {
@@ -16,6 +17,7 @@ describe('parseConsoleRoute', () => {
     ['perms', { kind: 'settings', key: 'perms' }],
     ['notifications', { kind: 'settings', key: 'notifications' }],
     ['plans', { kind: 'plans', key: 'plans' }],
+    ['plans:repo_1:EXE-42-launch', { kind: 'plans', key: 'plans:repo_1:EXE-42-launch', target: { repositoryId: 'repo_1', folder: 'EXE-42-launch' } }],
     ['library', { kind: 'library', key: 'library' }],
     ['loops', { kind: 'loops', key: 'loops' }],
     ['loop-new', { kind: 'loops', key: 'loop-new' }],
@@ -32,7 +34,7 @@ describe('parseConsoleRoute', () => {
     expect(parseConsoleRoute(legacyRoute)).toEqual(expected);
   });
 
-  it.each([undefined, '', 'thread:', 'session:', 'archived-plan:', 'loops:project:', 'loop:', 'unknown-route', 'goals', 'kanban', 'artifacts'])(
+  it.each([undefined, '', 'thread:', 'session:', 'archived-plan:', 'loops:project:', 'loop:', 'unknown-route', 'goals', 'kanban', 'artifacts', 'plans:repo_1:../EXE-2-x'])(
     'falls back to Home for malformed or unknown input %j',
     (legacyRoute) => {
       expect(parseConsoleRoute(legacyRoute)).toEqual({ kind: 'home', key: 'home' });
@@ -55,6 +57,10 @@ describe('parseConsoleRoute', () => {
       isSettingsRoute: true,
     });
     expect(selectConsoleRoute('workspace', pages).isSettingsRoute).toBe(false);
+    expect(selectConsoleRoute('notifications', pages).isSettingsRoute).toBe(false);
+    expect(selectConsoleRoute('settings:notifications', pages).isSettingsRoute).toBe(true);
+    expect('NotificationInbox' in notificationsPublic).toBe(false);
+    expect('HOME_ROWS' in notificationsPublic).toBe(false);
     expect(selectConsoleRoute('profile', pages).pageSpec).toEqual({ title: 'Profile' });
     expect(selectConsoleRoute('memory', pages)).toMatchObject({
       isMemoryRoute: true,

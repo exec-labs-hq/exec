@@ -15,8 +15,8 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        24,
-        "twenty original tools and four discovery doors"
+        41,
+        "the original tools and doors, plus the dedicated video tools"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
     assert_eq!(
@@ -25,18 +25,43 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     );
     for tool in &tools {
         tool.validate().unwrap();
+        let expected_timeout = match tool.name.as_str() {
+            "video_media_probe"
+            | "video_timeline_read"
+            | "video_timeline_edit"
+            | "video_timeline_verify"
+            | "video_generate_audio"
+            | "video_media_transcribe"
+            | "video_motion_write"
+            | "video_motion_blocks"
+            | "video_render_start"
+            | "video_render_cancel" => Some(15_000),
+            "video_media_frame" => Some(20_000),
+            "video_motion_check" | "video_timeline_look" => Some(60_000),
+            _ => Some(30_000),
+        };
         assert_eq!(
-            tool.timeout_ms,
-            Some(30_000),
-            "contracts 3: 30 s, not README 60 s"
+            tool.timeout_ms, expected_timeout,
+            "unexpected timeout for {}",
+            tool.name
         );
-        assert_eq!(tool.max_in_flight, Some(8));
+        let expected_in_flight = if matches!(
+            tool.name.as_str(),
+            "video_motion_check" | "video_timeline_look" | "video_render_start"
+        ) {
+            Some(1)
+        } else {
+            Some(8)
+        };
+        assert_eq!(tool.max_in_flight, expected_in_flight);
         assert!(
             tool.scope.is_none(),
             "a catalog can never grant itself reach"
         );
         assert!(kind(&tool.name).is_some());
     }
+    assert!(matches!(kind("video_media_probe"), Some(Kind::Video)));
+    assert!(matches!(kind("video_media_frame"), Some(Kind::Video)));
     assert_eq!(
         kind("browser_read").map(|_| ()),
         None,
@@ -51,7 +76,7 @@ fn every_mutating_tool_accepts_run_id_and_no_read_tool_claims_a_run() {
         // canvas_open and canvas_models are catalog-write/read tools that never claim a run (contracts 3).
         let writes = !matches!(
             tool.name.as_str(),
-            "canvas_list" | "canvas_open" | "canvas_models"
+            "canvas_list" | "canvas_open" | "canvas_models" | "video_open" | "video_models"
         ) && tool.effect != exec_mcp_protocol::tool::Effect::Read;
         assert_eq!(keys.contains(&"run_id".to_owned()), writes, "{}", tool.name);
     }
@@ -62,7 +87,10 @@ fn generation_tools_route_to_the_shared_generation_runner() {
     for tool in [
         "canvas_models",
         "canvas_generate_image",
+        "video_generate_audio",
         "canvas_generation_status",
+        "video_models",
+        "video_generation_status",
     ] {
         assert!(matches!(kind(tool), Some(Kind::Generation)), "{tool}");
     }

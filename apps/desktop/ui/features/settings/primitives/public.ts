@@ -5,5 +5,6 @@ export { SettingsHeader, SettingsGroup } from './components/SettingsSection.js';
 export { SettingsRow, SettingsField, SettingsEmpty, SettingsError } from './components/SettingsRows.js';
 export { SettingsSelect } from './components/SettingsSelect.js';
 export { SettingsSegmented } from './components/SettingsSegmented.js';
+export { SettingsTabs, type SettingsTabOption } from './components/SettingsTabs.js';
 export type { SettingsButtonVariant } from './components/SettingsButton.js';
 export type { SettingsStatusTone } from './components/SettingsStatus.js';

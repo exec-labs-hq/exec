@@ -12,6 +12,9 @@
   "references": [
     {
       "path": "../../packages/studio/tsconfig.build.json"
+    },
+    {
+      "path": "../../packages/editor/tsconfig.build.json"
     }
   ]
 }

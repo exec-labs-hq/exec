@@ -14,6 +14,7 @@ export const guards = {
   browserWindowChange: null as null | ((label: string, detached: boolean, page?: { url: string; title: string }) => void),
 };
 export const owner = {
+  lookup: vi.fn<() => { getSnapshot: () => { clientId: string } } | null>(() => null),
   settleAll: vi.fn<() => Promise<boolean>>(async () => true),
   closeTab: vi.fn<() => Promise<boolean>>(async () => true),
   askDraftClose: vi.fn<(tabId: string) => Promise<DraftCloseChoice>>(async () => 'cancel'),

@@ -204,3 +204,18 @@ test('a surface with no terminal offers only managed agents, and none at all hid
   });
   expect(host.querySelector('button[aria-label="Continue with agent"]')).toBeNull();
 });
+
+
+test('keeps a continuation menu within its parent overlay when it provides a local portal root', async () => {
+  await act(async () => {
+    root.render(
+      <div data-local-overlay-root>
+        <AssistantMessageFooter content="Assistant message" createdAt={1727780000} onForkToManaged={mocks.onForkToManaged} />
+      </div>,
+    );
+  });
+  const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Continue with agent"]')!;
+  await act(async () => trigger.click());
+  const menu = host.querySelector('[data-local-overlay-root] [role="menu"]');
+  expect(menu).not.toBeNull();
+});

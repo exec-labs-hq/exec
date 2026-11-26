@@ -16,6 +16,9 @@ type Provider struct {
 	Catalog      Catalog
 	Images       ImageGenerator
 	ImageCatalog ImageCatalog
+	Audio        AudioGenerator
+	Transcribe   Transcriber
+	MediaCatalog MediaCatalog
 }
 
 // Registry is the immutable set of configured providers.
@@ -34,7 +37,9 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 		if _, duplicate := registry.providers[provider.Name]; duplicate {
 			return nil, fmt.Errorf("provider %q is registered twice", provider.Name)
 		}
-		if provider.Chat == nil && provider.Decide == nil && provider.Catalog == nil && provider.Images == nil && provider.ImageCatalog == nil {
+		if provider.Chat == nil && provider.Decide == nil && provider.Catalog == nil &&
+			provider.Images == nil && provider.ImageCatalog == nil &&
+			provider.Audio == nil && provider.Transcribe == nil && provider.MediaCatalog == nil {
 			return nil, fmt.Errorf("provider %q offers no capability", provider.Name)
 		}
 		registry.providers[provider.Name] = provider

@@ -1,5 +1,6 @@
 import { DetachedWindowPane } from '../../../../components/standalone-window/DetachedWindowPane.js';
 import { WorkspaceResourceContentAdapter, isWorkspaceResourceTab } from '../../../../features/workspace/public.js';
+import { clearTimelineAudioTarget, peekTimelineAudioTarget } from '../../../../features/studio/public.js';
 import type { PanelEntry, TaskViewerContext } from '../../../../features/tasks/public.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { PersonalResourceSaved } from '../../../../platform/tauri/personal-resources.js';
@@ -31,6 +32,7 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
     const patch: Patch = (apply) => context.patchTab(entry.key, apply);
     const merge = (fields: Record<string, unknown>) => patch((current) => ({ ...current, ...fields }) as WorkspaceTab);
     const { artifact, canvas } = context.lifecycle;
+    const editableVideo = tab.kind === 'canvas' && tab.surface === 'editor' && !tab.readOnly;
     const saveText = async (content: string) => {
       if (tab.kind !== 'edit' || !tab.metadata || !tab.personalSha256 || tab.readOnly) throw new Error('This result cannot be saved here.');
       const result = await input.save({ resourceId: entry.resourceId, claim: entry.claim, content, expectedModifiedAt: tab.metadata.modifiedAt, expectedSha256: tab.personalSha256 });
@@ -62,13 +64,21 @@ export function renderTaskResourceViewer(input: TaskResourceViewerInput) {
         onEditSave={async (edit) => { if (edit.content !== null) await saveText(edit.content); }}
         onActivateCanvas={canvas.activate}
         onCloseCanvas={canvas.close}
+        onCanvasFocusPrompt={editableVideo ? () => {
+          const target = peekTimelineAudioTarget(tab.projectId);
+          if (!target) return;
+          clearTimelineAudioTarget(tab.projectId);
+          context.focusCanvasComposer?.(tab.projectId);
+          const track = target.trackId ? ` on timeline track "${target.trackName ?? target.trackId}" (ID ${target.trackId})` : ' on the timeline';
+          input.onCompose(`Generate ${target.kind}${track} starting at frame ${target.startFrame}.${target.prompt ? ` ${target.prompt}` : ''}`);
+        } : undefined}
         onIsCanvasFocused={canvas.isFocused}
         onPopOutCanvas={canvas.popOut}
         onReturnCanvas={canvas.returnHere}
-        onOpenCanvas={async (_slug, projectId, isCurrent, draft) => {
+        onOpenCanvas={context.openCanvas ? async (_slug, projectId, isCurrent, draft, surface) => {
           if (!projectId || !isCurrent || !context.openCanvas) return null;
-          return context.openCanvas(projectId, isCurrent, Boolean(draft));
-        }}
+          return context.openCanvas(projectId, isCurrent, Boolean(draft), surface);
+        } : undefined}
         onOpenArtifact={async (_slug, artifactId) => { if (!artifactId) return null; context.openLinked('artifact', artifactId, 'Artifact'); return artifactId; }}
         onRenameArtifact={artifact.rename}
         onSaveArtifactDraft={artifact.saveDraft}

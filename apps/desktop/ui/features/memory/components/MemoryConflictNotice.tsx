@@ -12,6 +12,7 @@ export interface MemoryConflictNoticeProps {
 export function MemoryConflictNotice({ message, onRead }: MemoryConflictNoticeProps): React.JSX.Element | null {
   return (
     <ErrorNotice
+      persistent
       title={message ?? DEFAULT_MESSAGE}
       action={{ label: 'Read latest memory', onClick: onRead }}
     />

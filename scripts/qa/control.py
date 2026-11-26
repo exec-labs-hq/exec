@@ -48,10 +48,13 @@ def main():
         command.add_argument("--window", type=window_label, help="Exact console, auth, companion, or canvas-popout label")
     commands.add_parser("smoke-fixture")
     commands.add_parser("clear-fixture")
-    for name in ("click", "type", "scroll"):
+    for name in ("click", "type", "scroll", "drag"):
         command = commands.add_parser(name)
         command.add_argument("x", type=float)
         command.add_argument("y", type=float)
+        if name == "drag":
+            command.add_argument("x2", type=float)
+            command.add_argument("y2", type=float)
         if name == "type":
             command.add_argument("text")
         if name == "scroll":
@@ -89,8 +92,13 @@ def dispatch(args, root):
     else:
         lease = json.loads((root / "qa-last-frame.json").read_text())
         rect = lease["viewRect"]
-        x = (args.x - rect["x"]) * lease["window"]["viewWidth"] / rect["width"]
-        y = (args.y - rect["y"]) * lease["window"]["viewHeight"] / rect["height"]
+        def view_point(px, py):
+            return (
+                (px - rect["x"]) * lease["window"]["viewWidth"] / rect["width"],
+                (py - rect["y"]) * lease["window"]["viewHeight"] / rect["height"],
+            )
+
+        x, y = view_point(args.x, args.y)
         payload = {
             "op": args.command,
             "pid": lease["pid"],
@@ -104,6 +112,8 @@ def dispatch(args, root):
             payload["text"] = args.text
         if args.command == "scroll":
             payload["delta"] = args.delta
+        if args.command == "drag":
+            payload["x2"], payload["y2"] = view_point(args.x2, args.y2)
         (root / "qa-last-frame.json").unlink()
         result = request(payload, root)
     print(json.dumps(result, indent=2))

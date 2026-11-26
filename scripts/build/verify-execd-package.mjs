@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import {
+  verifyMediaHelperMetadata,
+  verifyMediaHelperResources,
+  verifyPackagedExecMediaProbe,
+} from './verify-exec-media-package.mjs';
+import {
   verifyStagedCheckExecUiCli,
   verifyStagedCoreRuntime,
   verifyStagedHarnessHostRuntime,
@@ -97,9 +102,13 @@ export function packagePaths(app, mainExecutable) {
   const harness = path.join(contents, 'Resources', 'exec-harness');
   const harnessCore = path.join(harness, 'core');
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
+  const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
+  const mediaBinary = path.join(mediaApp, 'Contents', 'MacOS', 'exec-media');
   return {
     daemon: path.join(macos, 'execd'),
     notifyApp: path.join(contents, 'Resources', 'exec-notify.app'),
+    mediaApp,
+    mediaBinary,
     harnessCore,
     node: path.join(harness, 'node'),
     engine,
@@ -111,6 +120,7 @@ export function packagePaths(app, mainExecutable) {
       path.join(macos, 'exec-memoryd'),
       path.join(macos, 'exec-memory-ingest'),
       path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'MacOS', 'exec-notify'),
+      mediaBinary,
       path.join(harness, 'node'),
       engine,
     ],
@@ -251,6 +261,9 @@ export async function verifyPackage({
   await assertRegularFile(paths.piExtensionEntrypoint);
   await assertRegularFile(paths.studioHostEntrypoint);
   await assertPathAbsent(paths.harnessDependencies, 'Contents/Resources/exec-harness/core/node_modules');
+  await verifyMediaHelperMetadata(path.join(paths.mediaApp, 'Contents', 'Info.plist'));
+  await verifyMediaHelperResources(paths.mediaApp);
+  await verifyPackagedExecMediaProbe(paths.mediaBinary, START_TIMEOUT_MS);
   await verifyPackagedNodeWasm(paths, START_TIMEOUT_MS);
   await verifyStagedStudioRuntime(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);
   await verifyStagedCoreRuntime(paths, START_TIMEOUT_MS, EXIT_TIMEOUT_MS);

@@ -13,10 +13,12 @@ export interface SerializedWorkspaceTab {
   pageId?: string | null;
   versionId?: string | null;
   draft?: boolean;
+  surface?: 'editor';
   sessionId?: string | null;
   threadId?: string | null;
   harnessId?: string | null;
   selectedModelId?: string | null;
+  planning?: boolean;
   path?: string;
   language?: string;
   readOnly?: boolean;

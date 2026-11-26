@@ -10,6 +10,7 @@ function options(overrides: Record<string, unknown> = {}) {
     attachments: [],
     captureMode: false,
     clearDraft: vi.fn(),
+    clearDraftIfUnchanged: vi.fn(),
     clearPendingSwitch: vi.fn(),
     commands: [],
     contextItems: [],
@@ -70,10 +71,10 @@ test('a managed send retains its exact retry payload after failure', async () =>
 
   expect(clearDraft).not.toHaveBeenCalled();
   expect(onContextConsumed).not.toHaveBeenCalled();
-  expect(setSendError).toHaveBeenCalledWith({
+  expect(setSendError).toHaveBeenLastCalledWith(expect.objectContaining({
     message: 'Try sending it again.',
     text: 'Retry this exact task.',
-  });
+  }));
   expect(setSubmitting).toHaveBeenLastCalledWith(false);
 });
 
@@ -93,6 +94,27 @@ test('sending to markdown preserves the chosen agent and bypasses the chat sessi
     modelId: 'gpt-6.1-sol', agentLabel: 'Codex', effort: 'medium',
   });
   expect(clearDraft).toHaveBeenCalledOnce();
+});
+
+test('terminal delivery retires the submitted draft after navigation and preserves it on failure', async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const terminalAgent = { id: 'terminal:managed:codex', name: 'Codex', icon: 'codex' };
+  const submit = vi.fn().mockReturnValueOnce(promise).mockRejectedValueOnce(new Error('Terminal could not start'));
+  const clearDraftIfUnchanged = vi.fn();
+  const onContextConsumed = vi.fn();
+  const controller = useComposerSubmission(options({
+    terminalAgent, onSubmitToTerminalAgent: submit, clearDraftIfUnchanged, onContextConsumed,
+    isTargetCurrent: () => false,
+  }));
+
+  const sending = controller.sendComposer('Review the README.');
+  expect(clearDraftIfUnchanged).not.toHaveBeenCalled();
+  resolve();
+  await sending;
+  expect(clearDraftIfUnchanged).toHaveBeenCalledOnce();
+  expect(onContextConsumed).not.toHaveBeenCalled();
+  await controller.sendComposer('Retry after failure.');
+  expect(clearDraftIfUnchanged).toHaveBeenCalledOnce();
 });
 
 test('a Swarm choice made before the chat existed is saved before the first message goes out', async () => {
@@ -163,6 +185,16 @@ test('surfaces clear user-safe guidance for subscription_required, needs_sign_in
     await useComposerSubmission(
       options({ agentLabel: 'Kimi Code', onSubmitText, setSendError }),
     ).sendComposer('Ship this');
-    expect(setSendError).toHaveBeenCalledWith({ message: expected, text: 'Ship this' });
+    expect(setSendError).toHaveBeenLastCalledWith(expect.objectContaining({ message: expected, text: 'Ship this' }));
   }
+});
+
+test('sends an Editor context to the agent without recording it as the person’s message', async () => {
+  const onSubmitText = vi.fn(async () => undefined);
+  const contextItems = [{
+    id: 'video', label: 'Agent Relay', detail: 'Current video',
+    text: 'Edit with video tools.', includeInTranscript: false,
+  }];
+  await useComposerSubmission(options({ contextItems, onSubmitText })).sendComposer('Add a title.');
+  expect(onSubmitText).toHaveBeenCalledWith('Edit with video tools.\n\n---\n\nAdd a title.', [], 'Add a title.', ready, null);
 });

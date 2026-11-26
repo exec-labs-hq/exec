@@ -3,6 +3,7 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import type { KeyboardEvent, MouseEvent } from 'react';
 
 import { DetachGlyph, EndGlyph, PinGlyph } from '../../../components/icons/index.js';
+import { TopChromeRow } from '../../../components/layout/TopChromeRow.js';
 
 export interface WorkspaceTabItemProps {
   title: string;
@@ -140,11 +141,25 @@ export function WorkspaceTabListFrame({ label, children }: { label: string; chil
 }
 
 /** The strip row (height, hairline, surface). An empty strip drops its hairline and surface. */
-export function WorkspaceTabStripFrame({ empty = false, children }: { empty?: boolean; children: React.ReactNode }): React.JSX.Element {
+export function WorkspaceTabStripFrame({ empty = false, leading = false, children, onMouseDown, onDoubleClick }: {
+  empty?: boolean;
+  leading?: boolean;
+  children: React.ReactNode;
+  /** Window drag on the strip background when it doubles as the title row. */
+  onMouseDown?: React.MouseEventHandler<HTMLElement>;
+  onDoubleClick?: React.MouseEventHandler<HTMLElement>;
+}): React.JSX.Element {
   return (
-    <div className={'flex h-9 min-w-0 shrink-0 items-stretch gap-1 pl-2 pr-1.5 ' + (empty ? 'bg-transparent' : 'border-b border-border bg-sidebar/55')}>
+    <TopChromeRow
+      leading={leading}
+      leadingClassName="workspace-tab-strip-leading"
+      unbordered={empty}
+      className={`items-stretch gap-1 pl-2 pr-1.5 ${empty ? 'bg-transparent' : 'bg-sidebar/55'}`}
+      onMouseDown={onMouseDown}
+      onDoubleClick={onDoubleClick}
+    >
       {children}
-    </div>
+    </TopChromeRow>
   );
 }
 

@@ -9,7 +9,7 @@ use serde::Serialize;
 use tauri::State;
 
 use super::duplicate::duplicate_artifact;
-use super::events::{emit_updated, ArtifactIdent};
+use super::events::{emit_renamed, emit_updated, ArtifactIdent};
 use super::files::{unavailable, ArtifactGrant, Root};
 use super::manifest::ArtifactVersionRecord;
 use super::model::{ArtifactFile, ArtifactRef, ArtifactRow};
@@ -141,10 +141,12 @@ pub(crate) async fn artifact_project_rename(
     draft: Option<bool>,
 ) -> Result<ArtifactRef, ServiceError> {
     let root = Root::from_draft_flag(draft);
-    run(&state, &thread_id, move |grant| {
+    let renamed = run(&state, &thread_id, move |grant| {
         rename_artifact(&grant, root, &slug, &title)
     })
-    .await
+    .await?;
+    emit_renamed(&state.app, &thread_id, &renamed);
+    Ok(renamed)
 }
 
 #[tauri::command(rename_all = "snake_case")]

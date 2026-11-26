@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import type { ConsoleComposerSurfaceProps } from '../ConsoleComposerSurface.js';
 import { ConsoleComposerRegion } from '../ConsoleComposerRegion.js';
+import { selectEditorChat } from '../model/editor-chat.js';
 import type { ConsoleCompositionPorts } from '../model/ports.js';
 import { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 
@@ -19,8 +20,8 @@ vi.mock('../../../../features/orchestration/api/swarm.js', () => ({
   orchestrationGetSwarm: swarmApi.get, orchestrationSetSwarm: swarmApi.set,
 }));
 
-const tab = { id: 'canvas-a', kind: 'canvas', threadId: 'thread-a', projectId: 'cp_1', slug: 'a', title: 'Sunrise', pageId: null };
-const chat = { id: 'chat', kind: 'chat', threadId: 'thread-a', sessionId: 's', harnessId: 'codex', selectedModelId: 'm', title: 'Chat' };
+const tab = { id: 'canvas-a', kind: 'canvas' as const, threadId: 'thread-a', projectId: 'cp_1', slug: 'a', title: 'Sunrise', pageId: null };
+const chat = { id: 'chat', kind: 'chat' as const, threadId: 'thread-a', sessionId: 's', harnessId: 'codex', selectedModelId: 'm', title: 'Chat' };
 const canvasAgent = () => ({
   state: { run: null, results: {}, notice: null }, start: vi.fn(() => true), stop: vi.fn(), respond: vi.fn(),
   undoRun: vi.fn(), reclaim: vi.fn(), dismissNotice: vi.fn(), settleForThreads: vi.fn(), settleForTab: vi.fn(),
@@ -33,7 +34,7 @@ const promptDestination: ConsoleCompositionPorts['composer']['promptDestination'
   sendToBot: vi.fn(),
 };
 const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
-  composer: { promptDestination, taskComposerRuntime: {}, ensureHarnessSession: vi.fn(), submitHarnessText: vi.fn() },
+  composer: { promptDestination, voiceDestination: { selectionRevision: 0 }, taskComposerRuntime: {}, ensureHarnessSession: vi.fn(), submitHarnessText: vi.fn() },
   conversation: { promptDocument: null, promptCanvas, composerOwnerTab: chat, activateWorkspaceTab: vi.fn(),
     composerDockRef: { current: null }, composerDockInsets: null, activeTask: null, contextItems: [] },
   document: { documentAgent: { state: { run: null, results: {}, notice: null }, stop: vi.fn() }, canvasAgent: canvasAgent() },
@@ -48,19 +49,19 @@ const ports = (promptCanvas: unknown, states: Record<string, string> = {}) => ({
 }) as never;
 
 /** The console assembles the canvas composer once and hands it to the region as a port. */
-function Region({ value }: { value: { conversation: Record<string, never> } }) {
+function Region({ value, editorChat }: { value: { conversation: Record<string, never> }; editorChat?: ReturnType<typeof selectEditorChat> }) {
   const canvasComposer = useConsoleCanvasComposer({
     promptCanvas: (value.conversation as { promptCanvas: never }).promptCanvas,
     contextItems: [], onRemoveContextItem: vi.fn(), onContextConsumed: vi.fn(),
     pinCanvas: vi.fn(), releaseCanvasPin: vi.fn(), requestFocus: vi.fn(), postDraft: vi.fn(),
   });
-  return <ConsoleComposerRegion ports={{ ...value, canvasComposer } as never} />;
+  return <ConsoleComposerRegion ports={{ ...value, canvasComposer } as never} editorChat={editorChat} />;
 }
 
-async function render(value: unknown): Promise<ConsoleComposerSurfaceProps['conversation']> {
+async function render(value: unknown, editorChat?: ReturnType<typeof selectEditorChat>): Promise<ConsoleComposerSurfaceProps['conversation']> {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement('div'));
-  await act(async () => root.render(<Region value={value as never} />));
+  await act(async () => root.render(<Region value={value as never} editorChat={editorChat} />));
   await act(async () => root.unmount());
   return (seen.props as ConsoleComposerSurfaceProps).conversation;
 }
@@ -141,4 +142,100 @@ test("an agent's own chat and a document request offer no Swarm switch", async (
   expect((await render(withOwner(delegated))).swarm).toBeUndefined();
   expect(swarmApi.get).not.toHaveBeenCalledWith('s');
   expect((await render(withOwner(chat, { tabId: 'doc' }))).swarm).toBeUndefined();
+});
+
+const editor = { ...tab, id: 'video-tab', projectId: 'cp_video', title: 'Cloud Study', surface: 'editor' as const };
+const editorChatWith = (primary: typeof chat & { detachedWindow?: string } = chat) => selectEditorChat({
+  hasWorkspaceSplit: true, activeWorkspaceTab: primary,
+  primaryWorkspaceTab: primary, splitWorkspaceTab: editor,
+});
+
+test('an attached workspace chat shares the editor presentation and detached chats are excluded', () => {
+  expect(editorChatWith()).toEqual({ editor, chat });
+  expect(editorChatWith({ ...chat, detachedWindow: 'window' })).toBeNull();
+  expect(editorChatWith({ ...chat, threadId: 'somewhere-else' })).toBeNull();
+});
+
+test('the editor composer carries the synced project context and discards a stale Canvas context', async () => {
+  const value = ports(editor) as unknown as {
+    conversation: Record<string, unknown>;
+    render: ConsoleCompositionPorts['render'];
+  };
+  const pinCanvas = vi.fn();
+  const renderWorkspaceTabContent = vi.fn(() => <div>Agent transcript</div>);
+  Object.assign(value.conversation, { canvasPromptEnabled: true, pinCanvas });
+  Object.assign(value, { render: { renderWorkspaceTabContent } });
+
+  const bound = await render(value, editorChatWith());
+  expect(bound.activeConversationId).toBe(chat.sessionId);
+  expect(bound.canvasContextTabId).toBe(editor.id);
+  expect(bound.contextItems?.[0]?.text).toContain('project id cp_video');
+
+  const open = (seen.props as ConsoleComposerSurfaceProps).editorChat;
+  expect(open?.synced).toBe(true);
+  open?.synchronize?.();
+  open?.renderTranscript?.();
+  expect(pinCanvas).toHaveBeenCalledExactlyOnceWith(editor.id);
+  expect(renderWorkspaceTabContent).toHaveBeenCalledExactlyOnceWith(chat, { editor });
+
+  value.conversation.promptCanvas = tab;
+  const stale = await render(value, editorChatWith());
+  expect(stale.canvasContextTabId).toBeNull();
+  expect(stale.contextItems).toEqual([]);
+  expect((seen.props as ConsoleComposerSurfaceProps).editorChat?.synced).toBe(false);
+});
+
+test('clicking the Bot Editor mic button routes Voice to activeTaskConversationId with the video_* context', async () => {
+  const chooseDestination = vi.fn();
+  const setTaskVoiceContext = vi.fn();
+  const toggle = vi.fn(async () => undefined);
+  const value = ports(null) as unknown as {
+    composer: {
+      voiceDestination: {
+        selectionRevision: number;
+        chooseDestination: typeof chooseDestination;
+        setTaskVoiceContext: typeof setTaskVoiceContext;
+      };
+      taskComposerRuntime: { activeTaskPurpose?: 'personal' };
+    };
+    taskPanel: {
+      canvas?: { accountId: string; conversationId: string; projectId: string; title: string; draft: boolean; surface?: 'editor' };
+    };
+    root: {
+      voiceInputEnabled: boolean;
+      voice: { status: { live: boolean }; actions: { toggle: typeof toggle } };
+      taskRuntimeState: { activeTaskConversationId: string };
+      currentUser: { id: string };
+    };
+  };
+  value.root.voiceInputEnabled = true;
+  value.root.voice = { status: { live: false }, actions: { toggle } };
+  value.root.taskRuntimeState.activeTaskConversationId = 'bot-active';
+  value.composer.taskComposerRuntime = { activeTaskPurpose: 'personal' };
+  value.composer.voiceDestination = { selectionRevision: 0, chooseDestination, setTaskVoiceContext };
+  value.taskPanel.canvas = {
+    accountId: 'account',
+    conversationId: 'bot-active',
+    projectId: 'video_bot_1',
+    title: 'Launch Video',
+    draft: true,
+    surface: 'editor',
+  };
+
+  const root = createRoot(document.createElement('div'));
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  await act(async () => root.render(<Region value={value as never} />));
+  const surface = seen.props as ConsoleComposerSurfaceProps;
+  expect(setTaskVoiceContext).toHaveBeenLastCalledWith({
+    accountId: 'account',
+    conversationId: 'bot-active',
+    text: expect.stringContaining('video_*'),
+  });
+
+  surface.task.runtime.voice?.onToggle();
+  expect(chooseDestination).toHaveBeenCalledExactlyOnceWith({ kind: 'tasks', conversationId: 'bot-active' });
+  expect(toggle).toHaveBeenCalledOnce();
+
+  await act(async () => root.unmount());
+  expect(setTaskVoiceContext).toHaveBeenLastCalledWith(null);
 });

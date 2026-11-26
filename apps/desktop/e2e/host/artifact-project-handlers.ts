@@ -59,7 +59,11 @@ export function registerArtifactProjectHandlers(host: PlaywrightTauriHost): void
     return { path, content: files[path] };
   });
   host.registerHandler('artifact_project_rename', async (args) => {
-    const item = find(args); item.title = String(args.title ?? item.title); return ref(item);
+    const item = find(args);
+    item.title = String(args.title ?? item.title);
+    await host.emit('artifact://renamed', { threadId: String(args.thread_id), artifactId: item.artifactId,
+      slug: item.slug, draft: item.draft, title: item.title });
+    return ref(item);
   });
   host.registerHandler('artifact_project_publish_draft', async (args) => {
     const slug = String(args.slug ?? 'artifact');

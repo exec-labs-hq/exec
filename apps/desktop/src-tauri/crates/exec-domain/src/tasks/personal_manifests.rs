@@ -1,11 +1,13 @@
-//! Read-only discovery of Exec Artifact (`artifact.json`) and Canvas (`canvas.json`) manifests in
+//! Read-only discovery of Artifact and Studio project manifests in
 //! a Task folder, using the layouts the Artifact and Studio stores own. A manifest that fails the
 //! stores' own shared validation is ignored, never invented.
 use super::personal_resources::{
     safe_title, PersonalResourceCandidate as Candidate, PersonalResourceTarget as Target,
 };
 use crate::manifests::{artifact as art, canvas as cv};
-use crate::store::orchestration::{PersonalResource, PersonalResourceKind, PersonalResourceState};
+use crate::store::orchestration::{
+    PersonalResource, PersonalResourceKind, PersonalResourceState, PersonalResourceSurface,
+};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
@@ -14,7 +16,7 @@ use std::time::{Duration, Instant};
 const LISTED_PER_ROOT: usize = 32;
 const KEPT_PER_KIND: usize = 8;
 
-/// `drafts` is the native-owned folder holding this Task's unsaved Canvases, when it has one.
+/// `drafts` is the native-owned folder holding this Task's unsaved Studio projects.
 pub(super) fn discover(
     folder: &Path,
     drafts: Option<&Path>,
@@ -36,20 +38,22 @@ pub(super) fn discover(
         ));
     }
     // Unsaved work comes first so a draft and its saved copy keep one reachable identity.
-    let canvases = drafts
+    let studio_roots = drafts
         .filter(|base| base.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
         .into_iter()
         .map(|base| (base, true))
         .chain([(folder, false)]);
-    for (base, draft) in canvases {
-        batches.push(valid_in_root(
-            base,
-            "canvases",
-            started,
-            budget,
-            only_id,
-            |slug| canvas(base, slug, draft, started, budget),
-        ));
+    for (base, draft) in studio_roots {
+        for root in ["editor", "canvases"] {
+            batches.push(valid_in_root(
+                base,
+                root,
+                started,
+                budget,
+                only_id,
+                |slug| studio(base, root, slug, draft, started, budget),
+            ));
+        }
     }
     for candidate in batches.into_iter().flatten() {
         // A draft and saved copy share one identity; keep unsaved work reachable first.
@@ -192,6 +196,7 @@ fn artifact(folder: &Path, root: &str, slug: &str, draft: bool) -> Option<Candid
         descriptor: PersonalResource {
             resource_id: manifest.id,
             kind: PersonalResourceKind::Artifact,
+            surface: None,
             title: safe_title(&manifest.title, "Artifact"),
             version: format!("v{version}"),
             state: if draft {
@@ -207,14 +212,15 @@ fn artifact(folder: &Path, root: &str, slug: &str, draft: bool) -> Option<Candid
     })
 }
 
-fn canvas(
+fn studio(
     folder: &Path,
+    root: &str,
     slug: &str,
     draft: bool,
     started: Instant,
     budget: Duration,
 ) -> Option<Candidate> {
-    let directory = format!("canvases/{slug}");
+    let directory = format!("{root}/{slug}");
     let bytes = read_limited(
         folder,
         &format!("{directory}/{}", cv::FILE),
@@ -252,11 +258,18 @@ fn canvas(
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
+    let in_canvases = root == "canvases";
+    let editor = !in_canvases
+        || manifest
+            .timeline
+            .as_ref()
+            .is_some_and(serde_json::Value::is_object);
     Some(Candidate {
         descriptor: PersonalResource {
             resource_id: manifest.id,
             kind: PersonalResourceKind::Canvas,
-            title: safe_title(&manifest.title, "Canvas"),
+            surface: editor.then_some(PersonalResourceSurface::Editor),
+            title: safe_title(&manifest.title, if editor { "Video" } else { "Canvas" }),
             version: format!("m{}", &hex[..16]),
             state: if draft {
                 PersonalResourceState::Draft
@@ -264,9 +277,17 @@ fn canvas(
                 PersonalResourceState::Saved
             },
         },
-        target: Target::Canvas {
-            slug: slug.to_string(),
-            draft,
+        target: if editor {
+            Target::Editor {
+                slug: slug.to_string(),
+                draft,
+                in_canvases,
+            }
+        } else {
+            Target::Canvas {
+                slug: slug.to_string(),
+                draft,
+            }
         },
     })
 }

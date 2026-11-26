@@ -7,6 +7,7 @@ import { updateDiffTab } from '../../../../entities/workspace-tab/model/diff-tab
 import { updateEditTab } from '../../../../entities/workspace-tab/model/file-tabs.js';
 import { updateMarkdownTab } from '../../../../entities/workspace-tab/model/markdown-tabs.js';
 import { openOutputTab } from '../../../../entities/workspace-tab/model/output-tabs.js';
+import type { CanvasWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
 import type { useConsoleCanvasComposer } from '../runtime/useConsoleCanvasComposer.js';
 import type { useConsoleComposerRuntime } from '../runtime/useConsoleComposerRuntime.js';
@@ -17,8 +18,10 @@ import type { useConsoleReviewLauncher } from '../runtime/useConsoleReviewLaunch
 import type { useConsoleShellRuntime } from '../runtime/useConsoleShellRuntime.js';
 import type { useConsoleWorkspaceCommands } from '../runtime/useConsoleWorkspaceCommands.js';
 import type { useConsoleWorkspaceRuntime } from '../runtime/useConsoleWorkspaceRuntime.js';
-import { TurnArtifactsProvider, useForkContinuation } from '../../../../features/conversations/public.js';
+import { TurnArtifactsProvider, TurnResourcesProvider, useForkContinuation } from '../../../../features/conversations/public.js';
+import { canvasPreviewPort } from '../../../../features/studio/public.js';
 import { useTurnArtifactsPort } from './useTurnArtifactsPort.js';
+import { useTurnResourcesPort } from './useTurnResourcesPort.js';
 
 interface WorkspaceTabContentRendererInput {
   canvasComposer: ReturnType<typeof useConsoleCanvasComposer>;
@@ -55,26 +58,42 @@ export function useWorkspaceTabContentRenderer({
   });
 
   const turnArtifacts = useTurnArtifactsPort(workspace.activeThread?.id ?? null, workspaceCommands);
+  const turnResources = useTurnResourcesPort(
+    workspace.activeThread?.id ?? null, workspace.activeRepository?.id ?? null, shell.navigate, workspaceCommands.openCanvasTab,
+  );
   const workspaceFileLinks = useMemo(() => ({
     openWorkspaceFile: workspaceCommands.openWorkspaceFile,
     resolveWorkspaceFileLink: workspaceCommands.resolveWorkspaceFileLink,
     openBrowserUrl: workspaceCommands.openBrowserUrl,
   }), [workspaceCommands.openBrowserUrl, workspaceCommands.openWorkspaceFile, workspaceCommands.resolveWorkspaceFileLink]);
 
-  return (tab: WorkspaceTab): React.JSX.Element => {
+  return (tab: WorkspaceTab, { editor, hideComposerInset = false }: {
+    editor?: CanvasWorkspaceTab;
+    hideComposerInset?: boolean;
+  } = {}): React.JSX.Element => {
     const detachedKey = tab.detachedWindow;
     if (detachedKey) {
       return <DetachedWindowPane detail={tab.title} onReturn={() => void document.returnDetachedTab(detachedKey)} />;
     }
-    const composerOwnsTab = conversation.composerOwnerTab?.id === tab.id;
+    const composerOwnsTab = !editor && !hideComposerInset && conversation.composerOwnerTab?.id === tab.id;
     return (
       <div className="h-full min-h-0" onPointerDownCapture={() => {
+        if (editor) return;
         if (tab.kind === 'canvas') conversation.pinCanvas(tab.id);
         else if (!['terminal', 'browser', 'computer', 'output', 'artifact'].includes(tab.kind)) conversation.releaseCanvasPin();
       }}>
       <TurnArtifactsProvider value={turnArtifacts}>
+      <TurnResourcesProvider value={turnResources}>
       <WorkspaceTabContentAdapter
         onCompose={(text) => {
+          if (editor) {
+            const synchronize = !editor.readOnly && conversation.canvasPromptEnabled;
+            if (synchronize) conversation.pinCanvas(editor.id);
+            const targetTabId = synchronize ? editor.id : conversation.draftContextId;
+            conversation.postComposerDraftRequest({ targetTabId, text, replace: true });
+            conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+            return;
+          }
           if (tab.kind === 'canvas' && tab.readOnly) return;
           if (tab.kind === 'canvas' && conversation.canvasPromptEnabled) {
             conversation.pinCanvas(tab.id);
@@ -91,8 +110,10 @@ export function useWorkspaceTabContentRenderer({
         }}
         onSendMessage={(text) => {
           // Aim the composer at this chat before asking it to send, as Compose does for a draft.
-          conversation.promptDestination?.onSelectConversation();
-          conversation.activateWorkspaceTab(tab.id);
+          if (!editor) {
+            conversation.promptDestination?.onSelectConversation();
+            conversation.activateWorkspaceTab(tab.id);
+          }
           conversation.postComposerSubmitRequest(text);
         }}
         tab={tab}
@@ -164,6 +185,9 @@ export function useWorkspaceTabContentRenderer({
         onCloseTerminal={document.closeWorkspaceTab}
         terminalArtifacts={turnArtifacts}
         onOpenCanvas={workspaceCommands.openCanvasTab}
+        editorPreview={tab.kind === 'canvas' ? canvasPreviewPort(tab, {
+          tabs: workspace.workspaceTabs, setTabs: workspace.setWorkspaceTabs, returnWindow: (key) => void document.returnDetachedTab(key),
+        }) : undefined}
         onActivateCanvas={(id) => {
           conversation.pinCanvas(id);
           if (workspace.hasWorkspaceSplit && workspace.splitWorkspaceTabs.some((item) => item.id === id)) {
@@ -192,6 +216,7 @@ export function useWorkspaceTabContentRenderer({
           void forkToTerminal(agent, tab);
         }}
       />
+      </TurnResourcesProvider>
       </TurnArtifactsProvider>
       </div>
     );

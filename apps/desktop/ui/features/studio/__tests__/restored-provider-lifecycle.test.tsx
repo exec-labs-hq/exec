@@ -114,6 +114,90 @@ test("two restored tabs of the new thread both survive the thread change", async
   expect([view("b").canEdit, view("c").canEdit]).toEqual([true, true]);
 });
 
+test("returning to a workspace waits for its exact closing client and reopens the saved edits", async () => {
+  await setup(["a"]);
+  const tab = projects.tab("a", "thread-a");
+  await render("L1", [tab]);
+  await until(() => expect(view("a").state).toBe("ready"));
+  const original = view("a");
+  const pageId = original.project!.pages.get(0)!;
+  await act(async () => {
+    original.editor!.updateNodeWithUndo(pageId, { name: "Edited before leaving" }, "Edit before leaving");
+  });
+  const close = Promise.withResolvers<void>();
+  native.close.mockImplementationOnce(async (args) => {
+    await close.promise;
+    return projects.close(args);
+  });
+  try {
+    await render("L2", []);
+    await until(() => expect(native.close).toHaveBeenCalledExactlyOnceWith({
+      project_id: tab.projectId, client_id: original.clientId,
+    }));
+    await render("L1", [tab]);
+    expect(view("a").state).toBe("loading");
+    expect(openedSlugs()).toEqual([tab.slug]);
+  } finally {
+    await act(async () => close.resolve());
+  }
+  await until(() => expect(owner.refusal(tab.projectId)).toBeNull());
+  await until(() => {
+    expect(view("a").state).toBe("ready");
+    expect(view("a").clientId).not.toBe(original.clientId);
+    expect(view("a").editor!.graph.getNode(pageId)?.name).toBe("Edited before leaving");
+  });
+  expect(openedSlugs()).toEqual([tab.slug, tab.slug]);
+});
+
+test("a failed close can be retried from the restored pane without starting a second client early", async () => {
+  await setup(["a"]);
+  const tab = projects.tab("a", "thread-a");
+  await render("L1", [tab]);
+  await until(() => expect(view("a").state).toBe("ready"));
+  const clientId = view("a").clientId;
+  const close = Promise.withResolvers<void>();
+  native.close.mockReturnValueOnce(close.promise);
+  try {
+    await render("L2", []);
+    await until(() => expect(native.close).toHaveBeenCalledOnce());
+    await render("L1", [tab]);
+    expect(view("a").state).toBe("loading");
+  } finally {
+    await act(async () => close.reject(new Error("Close could not be confirmed")));
+  }
+  await until(() => expect(view("a").state).toBe("failed"));
+  expect(native.close).toHaveBeenCalledOnce();
+  expect(native.open).toHaveBeenCalledOnce();
+  await act(async () => view("a").retry());
+  await until(() => expect(view("a").state).toBe("ready"));
+  expect(closedProjects()).toEqual([tab.projectId, tab.projectId]);
+  expect(native.close).toHaveBeenLastCalledWith({ project_id: tab.projectId, client_id: clientId });
+  expect(native.open).toHaveBeenCalledTimes(2);
+});
+
+test("leaving again before cleanup finishes never reopens the abandoned pane", async () => {
+  await setup(["a"]);
+  const tab = projects.tab("a", "thread-a");
+  await render("L1", [tab]);
+  await until(() => expect(view("a").state).toBe("ready"));
+  const close = Promise.withResolvers<void>();
+  native.close.mockImplementationOnce(async (args) => {
+    await close.promise;
+    return projects.close(args);
+  });
+  try {
+    await render("L2", []);
+    await until(() => expect(native.close).toHaveBeenCalledOnce());
+    await render("L1", [tab]);
+    expect(view("a").state).toBe("loading");
+    await render("L2", []);
+  } finally {
+    await act(async () => close.resolve());
+  }
+  await until(() => expect(owner.refusal(tab.projectId)).toBeNull());
+  expect(native.open).toHaveBeenCalledOnce();
+});
+
 test("after native retirement the SAME tab is admitted and opened again under the new lifetime key", async () => {
   await setup(["a"]);
   const tab = projects.tab("a", "thread-a");

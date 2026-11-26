@@ -4,8 +4,6 @@ import type { InboxFilter, NotificationSummary } from '../model/contracts.js';
 import { notificationView, type NotificationView } from '../model/notification-types.js';
 import { EMPTY_SUMMARY, useInbox } from './useInbox.js';
 
-export const HOME_ROWS = 4;
-
 export interface NotificationState {
   rows: NotificationView[];
   summary: NotificationSummary;

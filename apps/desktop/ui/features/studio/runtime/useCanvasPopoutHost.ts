@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
-import { updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
+import { isEditorSurface, updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { on } from '../../../platform/tauri/events.js';
@@ -76,7 +76,7 @@ export function useCanvasPopoutHost(options: Options) {
     const tab = latest.current.workspaceTabsRef.current.tabs.find(
       (item): item is CanvasWorkspaceTab => item.kind === 'canvas' && item.id === tabId,
     );
-    if (!tab || tab.detached || moving.current.has(tabId)) return;
+    if (!tab || isEditorSurface(tab) || tab.detached || moving.current.has(tabId)) return;
     if (!accountKey) {
       latest.current.onError(OPEN_FAILED);
       return;

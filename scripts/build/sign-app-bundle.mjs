@@ -115,6 +115,7 @@ export async function signPackagedAppBundle(app, {
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
   const nodeBin = path.join(harness, 'node');
   const notifyApp = path.join(contents, 'Resources', 'exec-notify.app');
+  const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
   const mainBin = path.join(macos, mainExecutable);
   const seenMacosInodes = new Set();
 
@@ -139,6 +140,7 @@ export async function signPackagedAppBundle(app, {
   if (stripSymbols) await stripStep(nodeBin);
   await signStep(nodeBin, 'com.exec.app.node', ['--entitlements', entitlementsPath]);
   await signStep(notifyApp, 'com.exec.app.exec-notify');
+  await signStep(mediaApp, 'com.exec.app.exec-media');
   for (const sidecar of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
     const sidecarPath = path.join(macos, sidecar);
     await assertSeparateRegularBinary(sidecarPath, seenMacosInodes);

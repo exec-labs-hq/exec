@@ -102,7 +102,7 @@ export function OrchestrationTreePanel({ run, anchor, onClose, onOpenNode }: Orc
       </header>
       <ExternalRunSelector runs={availableRuns} selected={visibleRun} onSelect={(runId) => { setSelectedRunId(runId); orchestration?.selectRun?.(run.threadId, runId); }} />
       {visibleRun.externalSessionId && <div className="border-b border-border px-3 py-2 type-caption text-muted-foreground">
-        {visibleRun.externalClientLabel ?? 'External connection'} · {CONNECTION_LABELS[visibleRun.externalConnectionState ?? 'connected'] ?? 'Connection status unavailable'}
+        {visibleRun.externalClientLabel ?? 'External connection'} - {CONNECTION_LABELS[visibleRun.externalConnectionState ?? 'connected'] ?? 'Connection status unavailable'}
       </div>}
       <div className="exec-scrollable min-h-0 flex-1 overflow-y-auto">
         <AgentsView

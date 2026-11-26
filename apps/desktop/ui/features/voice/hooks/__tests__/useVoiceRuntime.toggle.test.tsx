@@ -3,10 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const wake = vi.fn<(mode: string) => Promise<void>>();
+const bindConversation = vi.fn<(id: string) => Promise<void>>();
 const endSession = vi.fn<() => Promise<void>>();
 const cancel = vi.fn<() => Promise<void>>();
 const handlers = new Map<string, (payload: unknown) => void>();
 vi.mock('../../../../platform/tauri/voice.js', () => ({
+  bindVoiceConversation: (id: string) => bindConversation(id),
   cancel: () => cancel(), endSession: () => endSession(), releaseVoiceInput: vi.fn(), retryVoice: vi.fn(), setVoiceMuted: vi.fn(), wake: (mode: string) => wake(mode),
 }));
 vi.mock('../../../../platform/tauri/state.js', () => ({
@@ -26,6 +28,7 @@ let root: ReturnType<typeof createRoot>;
 let runtime: VoiceRuntime;
 function Probe(): null { runtime = useVoiceRuntime({ onLiveSession: () => undefined }); return null; }
 beforeEach(async () => {
+  bindConversation.mockReset().mockResolvedValue(undefined);
   wake.mockReset().mockResolvedValue(undefined);
   endSession.mockReset().mockResolvedValue(undefined);
   cancel.mockReset().mockResolvedValue(undefined);
@@ -83,4 +86,87 @@ test('granting microphone permission clears a sticky microphone permission error
   let started: unknown;
   await act(async () => { started = await runtime.actions.start(); });
   expect(started).toBe(true);
+});
+
+test('a failed click to start voice is reported and a second click can recover', async () => {
+  wake.mockRejectedValueOnce(new Error('native unavailable'));
+  await act(async () => { await runtime.actions.toggle(); });
+  expect(runtime.status.error?.kind).toBe('voice_start_failed');
+  expect(runtime.status.unavailable).toBe(false);
+  await act(async () => { await runtime.actions.toggle(); });
+  expect(wake).toHaveBeenCalledTimes(2);
+  expect(runtime.status.error).toBeNull();
+});
+
+test('a microphone permission event is more actionable than the generic start failure', async () => {
+  wake.mockImplementationOnce(async () => {
+    handlers.get('error')?.({ kind: 'microphone_permission', message: 'Allow microphone access.', transient: false });
+    throw new Error('wake refused');
+  });
+  await act(async () => { await runtime.actions.toggle(); });
+  expect(runtime.status.error?.kind).toBe('microphone_permission');
+});
+
+
+test('an editor start binds its prepared chat before waking and restores ordinary routing after hangup', async () => {
+  const target = { ready: { binding: { sessionId: 'editor-chat' } } } as unknown as NonNullable<VoiceRuntime['status']['chatTarget']>;
+  await act(async () => {
+    await runtime.actions.toggle(async () => ({ target, isCurrent: () => true }));
+  });
+  expect(bindConversation).toHaveBeenCalledExactlyOnceWith('editor-chat');
+  expect(bindConversation.mock.invocationCallOrder[0]).toBeLessThan(wake.mock.invocationCallOrder[0]!);
+  await act(async () => { handlers.get('state:changed')?.({ state: 'on_call', session_id: 'call-1' }); });
+  expect(runtime.status.chatTarget).toBe(target);
+
+  await act(async () => { await runtime.actions.toggle(); });
+  await act(async () => { handlers.get('state:changed')?.({ state: 'idle', session_id: null }); });
+  expect(runtime.status.chatTarget).toBeNull();
+});
+
+test('a rejected editor chat binding stays idle and can retry the same chat', async () => {
+  const target = { ready: { binding: { sessionId: 'editor-chat' } } } as unknown as NonNullable<VoiceRuntime['status']['chatTarget']>;
+  bindConversation.mockRejectedValueOnce(new Error('native unavailable'));
+  await act(async () => { await runtime.actions.toggle(async () => ({ target, isCurrent: () => true })); });
+  expect(runtime.status.error?.kind).toBe('voice_start_failed');
+  expect(wake).not.toHaveBeenCalled();
+  expect(runtime.status.chatTarget).toBeNull();
+  await act(async () => { handlers.get('state:changed')?.({ state: 'idle', session_id: null }); });
+  expect(runtime.status.error?.kind).toBe('voice_start_failed');
+
+  await act(async () => { await runtime.actions.toggle(async () => ({ target, isCurrent: () => true })); });
+  expect(wake).toHaveBeenCalledExactlyOnceWith('hands_free');
+  expect(runtime.status.chatTarget).toBe(target);
+});
+
+test('the same pending editor start cannot wake twice, even before the live event arrives', async () => {
+  const target = { ready: { binding: { sessionId: 'editor-chat' } } } as unknown as NonNullable<VoiceRuntime['status']['chatTarget']>;
+  const prepare = vi.fn(async () => ({ target, isCurrent: () => true }));
+  await act(async () => { await Promise.all([runtime.actions.toggle(prepare), runtime.actions.toggle(prepare)]); });
+  await act(async () => { await runtime.actions.toggle(prepare); });
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(wake).toHaveBeenCalledOnce();
+});
+
+test('navigating away during the native bind keeps the microphone idle', async () => {
+  const target = { ready: { binding: { sessionId: 'editor-chat' } } } as unknown as NonNullable<VoiceRuntime['status']['chatTarget']>;
+  let current = true;
+  bindConversation.mockImplementationOnce(async () => { current = false; });
+  await act(async () => { await runtime.actions.toggle(async () => ({ target, isCurrent: () => current })); });
+  expect(wake).not.toHaveBeenCalled();
+  expect(runtime.actions.chatBindingOwned()).toBe(false);
+});
+
+
+test('an accepted wake without a live event eventually releases the editor binding and reports the failure', async () => {
+  vi.useFakeTimers();
+  try {
+    const target = { ready: { binding: { sessionId: 'editor-chat' } } } as unknown as NonNullable<VoiceRuntime['status']['chatTarget']>;
+    await act(async () => { await runtime.actions.toggle(async () => ({ target, isCurrent: () => true })); });
+    expect(runtime.actions.chatBindingOwned()).toBe(true);
+    await act(async () => { vi.runOnlyPendingTimers(); });
+    expect(runtime.actions.chatBindingOwned()).toBe(false);
+    expect(runtime.status.error?.kind).toBe('voice_start_failed');
+  } finally {
+    vi.useRealTimers();
+  }
 });

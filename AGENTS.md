@@ -67,6 +67,7 @@ Every service has an unambiguous file placement contract. Never guess file locat
 - `ui/styles/`: Astryx design tokens, Tailwind v4 theme, window geometry (`console.css`).
 - `src-tauri/src/`: Privileged Rust Tauri v2 shell, commands, daemon supervision, SQLite storage (`store.rs`).
 - `src-tauri/crates/`: Internal Rust crates (`exec-protocol`, `exec-domain`, `exec-daemon`, `exec-fatal-record`).
+- `native/exec-media/`: Short-lived macOS Swift media helper (`exec-media.app`) for AVFoundation probing, proxy/poster/peaks/sprite derivation, WebKit motion capture, and video export composition.
 
 ### 2. Core Library (`packages/core/`)
 - `src/harness-host/`: Coding harness orchestrator, adapter registry (`packs/claude_code`, `packs/codex`, `packs/pi`, `packs/opencode`), JSON-RPC transports.
@@ -74,10 +75,14 @@ Every service has an unambiguous file placement contract. Never guess file locat
 - `src/exec-protocol/`: JSON schemas (`protocol.schema.json`) and generated TypeScript models.
 - `test/`: Node test runner unit and integration tests.
 
-### 3. Native Audio Engine (`packages/engine/`)
+
+### 3. Studio & Video Editor Libraries (`packages/studio/`, `packages/editor/`)
+- `packages/studio/`: Canvas document engine, Yjs synchronization, per-actor undo, and supervised headless Studio host (`packages/host/`).
+- `packages/editor/`: Pure TypeScript Editor timeline model, compiler, export planner, motion kit, 21 gallery motion blocks, and lint rules. Preserves the `"exec-video"` Vite/TS package alias (`exec-video/*`) and `video_*` MCP tool surface for compatibility.
+### 4. Native Audio Engine (`packages/engine/`)
 - `execd/src/`: Low-latency Rust audio engine (`exec-audiod`), AEC (`aec.rs`), VAD (`detect/`), full-duplex pipeline (`duplex.rs`), circular buffers (`ring.rs`), stdio IPC (`protocol.rs`).
 
-### 4. API Gateway (`services/api/`)
+### 5. API Gateway (`services/api/`)
 - `cmd/api/`: Cloud API entry point.
 - `cmd/migrate/`: CLI database migration runner.
 - `internal/http/`: Router setup, Clerk auth middleware, CORS.
@@ -150,7 +155,7 @@ bash scripts/agents/agent-verify --only desktop-ui,core-test   # iterate on one 
 bash scripts/agents/agent-verify --with-build              # also the desktop release bundle check
 ```
 
-Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
+Gates: line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, video-typecheck, video-lint, video-vendor, video-test, media-swift-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
 Do not hand-run the underlying commands in sequence. Add any new gate to `scripts/agents/agent-verify`.
 
 Never label a task `Done` until `agent-verify` passes cleanly.

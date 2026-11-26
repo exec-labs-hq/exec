@@ -20,14 +20,15 @@ export type TaskViewerContext = ResourceViewerContext & {
   /** A viewer's linked resource (an artifact or canvas it points to) opens as an explicit panel Open. */
   openLinked: (kind: 'artifact' | 'canvas', resourceId: string, title: string) => void;
   focusCanvasComposer?: (projectId: string) => void;
-  openCanvas?: (id: string, isCurrent: () => boolean, draft: boolean) => Promise<string | null>;
+  openCanvas?: (id: string, isCurrent: () => boolean, draft: boolean, surface?: 'editor') => Promise<string | null>;
 };
 
 /** Inside the panel's Studio scope: wires the real close lifecycle and hands viewers their ports. */
-export function TaskResourceSurface({ controller, conversationId, mode, visible, otherClose, inventoryPort, inventoryVersion, overview, onFocusWork, onMutate, onGuard, renderViewer, createActions, creationError, resolver, focusCanvasComposer }: {
+export function TaskResourceSurface({ controller, conversationId, mode, keepOverviewOpenOnBack, visible, otherClose, inventoryPort, inventoryVersion, overview, onFocusWork, onMutate, onGuard, renderViewer, createActions, creationError, resolver, focusCanvasComposer }: {
   controller: TaskResourcePanelController;
   conversationId: string;
   mode: 'docked' | 'replace';
+  keepOverviewOpenOnBack?: boolean;
   visible: boolean;
   otherClose?: PanelCloseGuard;
   inventoryPort?: PanelInventoryPort;
@@ -49,12 +50,12 @@ export function TaskResourceSurface({ controller, conversationId, mode, visible,
   const inventory = useResourceInventory(inventoryPort, visible, inventoryVersion);
   useEffect(() => { onGuard(closeGuard); }, [closeGuard, onGuard]);
   return (
-    <TaskResourcePanel controller={controller} mode={mode} inventory={inventoryPort ? inventory : undefined} message={message ?? creationError} createActions={createActions}
+    <TaskResourcePanel controller={controller} mode={mode} keepOverviewOpenOnBack={keepOverviewOpenOnBack} inventory={inventoryPort ? inventory : undefined} message={message ?? creationError} createActions={createActions}
       overview={overview} onFocusWork={onFocusWork}
       getDetach={(entry) => {
         const tab = entry.tab;
         if (!tab || entry.status !== 'ready') return undefined;
-        if (tab.kind === 'canvas') return tab.detached ? undefined : () => lifecycle.canvas.popOut(tab.id);
+        if (tab.kind === 'canvas') return tab.detached || tab.surface === 'editor' ? undefined : () => lifecycle.canvas.popOut(tab.id);
         // An editable personal text saves through its own native path, which a tab window does not have.
         if (tab.kind === 'edit' && tab.personalSha256 && !tab.readOnly) return undefined;
         return isGenericDetachable(tab) ? () => lifecycle.detach.start(tab.id) : undefined;
@@ -67,14 +68,14 @@ export function TaskResourceSurface({ controller, conversationId, mode, visible,
       })}
       renderViewer={(entry, context) => renderViewer(entry, {
         ...context, visible, lifecycle, focusCanvasComposer,
-        openCanvas: async (id, isCurrent, draft) => {
-          if (!isCurrent() || !resolver) return null;
+        openCanvas: resolver ? async (id, isCurrent, draft, surface) => {
+          if (!isCurrent()) return null;
           const resolved = await resolver.resolve({ conversationId, ref: { kind: 'canvas', workerId: null, resourceId: id }, claim: null });
           if (!isCurrent() || resolved.status !== 'ready' || resolved.tab.kind !== 'canvas'
-            || resolved.tab.projectId !== id || (!draft && resolved.tab.draft === true)) return null;
-          controller.adoptTab(resolved.tab, 'canvas', id);
-          return resolved.tab.id;
-        },
+            || resolved.tab.projectId !== id || (!draft && resolved.tab.draft === true)
+            || (surface && resolved.tab.surface !== surface)) return null;
+          return controller.adoptTab(resolved.tab, 'canvas', id) ? resolved.tab.id : null;
+        } : undefined,
         openLinked: (kind, resourceId, title) => controller.openResource({
           conversationId, workerId: null, generation: null, reportRevision: null,
           resource: { resourceId, kind, title, version: '', state: 'saved' },

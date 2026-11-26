@@ -45,12 +45,18 @@ pub(crate) fn response(error: &Value) -> ServiceError {
             "This Canvas changed. Read the drawing again before editing.",
             false,
         ),
+        "agent_busy" => ServiceError::new(code, "The agent is still editing the timeline.", true),
+        "corrupt_media" => ServiceError::new(
+            code,
+            "A clip could not be read. Replace it and try again.",
+            false,
+        ),
         "conflict" => ServiceError::new(
             code,
             "This canvas changed on disk. Choose which version to keep.",
             false,
         ),
-        "too_large" => too_large(),
+        "too_large" | "limit" => too_large(),
         "timeout" => timeout(),
         "unavailable" => unavailable(),
         _ => ServiceError::new(

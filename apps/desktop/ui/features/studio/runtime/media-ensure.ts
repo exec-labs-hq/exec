@@ -93,7 +93,7 @@ export async function ensureHashes(
   let total = 0;
   for (const hash of distinct) {
     const record = host.ports.media(hash);
-    if (record) total += record.bytes;
+    if (record && record.kind === "image") total += record.bytes;
     else missing.push(hash);
   }
   if (missing.length > 0) throw new MediaEnsureError("failed", required, missing, missing.length);

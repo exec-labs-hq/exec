@@ -28,15 +28,15 @@ impl Fixture {
         std::fs::create_dir_all(&parent).unwrap();
         let file = parent.join(format!("{hash}.png"));
         std::fs::write(&file, BYTES).unwrap();
-        let entry = manifest::Media {
-            hash: hash.clone(),
-            ext: "png".to_owned(),
-            mime: "image/png".to_owned(),
-            bytes: BYTES.len() as u64,
-            width: 1,
-            height: 1,
-            source: "imported".to_owned(),
-        };
+        let entry = manifest::Media::image(
+            hash.clone(),
+            "png".to_owned(),
+            "image/png".to_owned(),
+            BYTES.len() as u64,
+            1,
+            1,
+            "imported".to_owned(),
+        );
         let project = Project {
             id: "cp_a".to_owned(),
             slug: "fixture".to_owned(),
@@ -58,6 +58,7 @@ impl Fixture {
             saved_hashes: Mutex::new(HashMap::new()),
             media: Mutex::new(HashMap::from([(hash.clone(), entry)])),
             active_generations: AtomicUsize::new(0),
+            timeline_write: Arc::new(tokio::sync::Semaphore::new(1)),
             runs: Mutex::new(HashMap::new()),
             touched: Mutex::new(Instant::now()),
             watcher: Mutex::new(None),

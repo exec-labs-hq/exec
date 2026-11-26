@@ -3,6 +3,7 @@ import { openRecoveryChat } from './recovery-helpers.js';
 import { seedRecoveryScaleConversation } from './recovery-scale-seed.js';
 import { expandTreeFolder, openFilesPanel } from './helpers/workspace-files.js';
 import { MULTILINGUAL_DOCUMENTS, SCALE_FOLDER, seedRecoveryWorkspaceScale } from './recovery-scale-workspace.js';
+import { openSettings } from './support/account-menu.js';
 
 const FORBIDDEN_JARGON = /\b(sidecar|local service|handshake|transport|rejected|bridge)\b/i;
 
@@ -108,7 +109,7 @@ test.describe('Paged History Scale, Astryx Token Hygiene & Copy Invariants', () 
         await expect(page.getByRole('heading', { name: 'Loops' })).toBeVisible();
       },
       async () => {
-        await page.getByRole('button', { name: 'Settings' }).click();
+        await openSettings(page);
         await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
       },
     ];

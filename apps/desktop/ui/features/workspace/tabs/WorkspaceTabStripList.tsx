@@ -1,6 +1,7 @@
 import type { KeyboardEvent, MutableRefObject, MouseEvent } from 'react';
 
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
+import { isEditorSurface } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { IconManifest } from '../files/model/material-icons.js';
 import { WorkspaceTabItem, WorkspaceTabListFrame } from './WorkspaceTabItem.js';
 import { WorkspaceTabStripIcon } from './WorkspaceTabStripIcon.js';
@@ -66,9 +67,11 @@ export function WorkspaceTabStripList({
           : tab.kind === 'terminal'
             ? 'terminal'
           : tab.kind === 'canvas'
-            ? 'canvas'
+            ? isEditorSurface(tab) ? 'video editor' : 'canvas'
           : tab.kind === 'artifact'
             ? 'artifact'
+          : tab.kind === 'preview'
+            ? 'video preview'
           : tab.kind === 'markdown'
             ? 'markdown document'
             : 'file';

@@ -50,6 +50,9 @@ export function resourcePanelReducer(state: ResourcePanelState, action: Resource
       const index = state.entries.findIndex((entry) => entry.key === action.key);
       if (index < 0) return state;
       const entries = state.entries.filter((entry) => entry.key !== action.key);
+      if (action.returnToChat && state.activeKey === action.key) {
+        return { ...state, entries, activeKey: null, open: action.returnToChat === 'overview' };
+      }
       const activeKey = state.activeKey !== action.key ? state.activeKey : (entries[Math.min(index, entries.length - 1)]?.key ?? null);
       return { ...state, entries, activeKey };
     }

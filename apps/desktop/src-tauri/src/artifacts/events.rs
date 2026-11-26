@@ -6,6 +6,8 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
+use super::model::ArtifactRef;
+
 const CONSOLE: &str = "console";
 
 #[derive(Clone, Debug, Serialize)]
@@ -47,6 +49,17 @@ pub(crate) fn emit_updated(
         thread_id,
         ident,
         json!({ "versionId": version_id }),
+    );
+}
+
+pub(crate) fn emit_renamed(app: &AppHandle, thread_id: &str, artifact: &ArtifactRef) {
+    crate::studio::popout::emit_studio(
+        app,
+        "artifact://renamed",
+        json!({
+            "threadId": thread_id, "artifactId": artifact.artifact_id,
+            "slug": artifact.slug, "draft": artifact.draft, "title": artifact.title,
+        }),
     );
 }
 

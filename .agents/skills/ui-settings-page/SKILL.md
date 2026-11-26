@@ -19,6 +19,7 @@ Never hand-roll a settings header, row, field, button, status pill, or empty sta
 | `SettingsSegmented` | 2-3 choices as a radiogroup. |
 | `SettingsButton` | `secondary`, `primary`, `quiet`, `danger`, with `busy`. |
 | `SettingsStatus` | Read-only pill: `success`, `attention`, `neutral`, `danger`. |
+| `SettingsTabs` | Underlined peer-view tabs inside a multi-view section. |
 | `SettingsTokenList` | Read-only fact chips. |
 | `SettingsEmpty`, `SettingsError` | Empty band and announced failure. |
 
@@ -34,8 +35,8 @@ Never hand-roll a settings header, row, field, button, status pill, or empty sta
 ## Rules
 
 - Primitives are presentational. No IPC, routing, or domain models inside them.
-- Sections sit in a left-aligned 720px column. Row descriptions cap at 560px.
-- Settings is a full-window page (`fixed inset-0 z-[70] pt-9`), navigation is a vertical rail.
+- `SettingsOverlay` (`absolute inset-0 z-[70] bg-background` inside `<main>`) renders sections in a centered `mx-auto w-full max-w-[880px] px-8 pb-10` column, with `data-settings-fill` opt-out (`max-w-none h-full flex flex-col`) for full-bleed views like Archive. Row descriptions cap at `max-w-[560px]`.
+- Navigation lives in the main sidebar (`SidebarSettingsBody` + `SettingsNavigation`, reusing `RailButton` + `Tooltip` when collapsed, and sharing `#sidebar-voice-dock` and the `Account` footer with the workspace sidebar), not inside the page. A new section is one entry in `SettingsNavigation`'s `TABS` plus a route in `features/settings/model/routes.ts`.
 - Loading: `SettingsGroupSkeleton`, `SettingsRowSkeleton`.
 - A feature that does not exist yet is a `SettingsRow` statement, not a disabled control.
 - Account and identity come from Clerk (`useUser`, `useClerk`). Never copy Clerk fields into local state. Hand editing to Clerk's profile UI (`ui-clerk-auth`).

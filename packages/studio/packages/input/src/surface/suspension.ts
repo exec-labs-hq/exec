@@ -160,6 +160,14 @@ function resolveObservedDocument(getDocument?: () => Document | null | undefined
   return typeof document !== 'undefined' ? document : null
 }
 
+export interface SurfaceVisibilityController {
+  isVisible: () => boolean
+  clearTimer: () => void
+  syncVisibility: () => void
+  setVisible: (nextVisible: boolean) => void
+  destroy: () => void
+}
+
 export function createSurfaceVisibilityController({
   initialVisible = true,
   getDocument,

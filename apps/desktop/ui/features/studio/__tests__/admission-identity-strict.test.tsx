@@ -118,16 +118,28 @@ test("control: StrictMode double effects admit and open the project exactly once
   expect(owner.lookup(tab)).not.toBeNull();
 });
 
-test("control: a same-account lifetime change leaves the pane out of any captured old session", async () => {
+test("control: a same-account lifetime change never renders the old session, and the pane readmits a fresh one once cleanup ends", async () => {
   await setup(["a"]);
   const tab = projects.tab("a", "thread-a");
   await mount(tab);
   await until(() => expect(renders.some((item) => item.state === "ready")).toBe(true));
   const old = renders.findLast((item) => item.session)!.session;
   renders.length = 0;
+  const closing = Promise.withResolvers<unknown>();
+  const realClose = native.close.getMockImplementation()!;
+  native.close.mockImplementation((args) => closing.promise.then(() => realClose(args)));
   await mount(tab, false, "L2");                                 // owner.advance pauses the entry into cleanup
   await quiet();
   expect(owner.lookup(tab)).toBeNull();                          // authoritative: cleanup entries are not live
-  expect(renders.filter((item) => item.session === old).length).toBeLessThanOrEqual(1);   // at most the commit before advance
   expect(renders.findLast(() => true)!.session).toBeNull();
+  expect(renders.findLast(() => true)!.refusal).not.toBeNull();  // the pane says it is closing, it is not blank
+  expect(opens("a")).toBe(1);                                    // nothing reopens while the old client is closing
+  await act(async () => closing.resolve(undefined));
+  await quiet();                                                 // the close finishes, the cleanup entry is dropped, the pane readmits
+  await until(() => expect(renders.findLast(() => true)!.session).not.toBeNull());
+  const fresh = renders.findLast(() => true)!.session;
+  expect(fresh).not.toBe(old);                                   // a new lifetime, never the captured old session
+  expect(owner.lookup(tab)).toBe(fresh);
+  expect(opens("a")).toBe(2);
+  expect(renders.filter((item) => item.session === old).length).toBeLessThanOrEqual(1);   // at most the commit before advance
 });

@@ -2,7 +2,7 @@
 //! Provider failure mapping, one table row per code (contracts 13.9).
 use exec_domain::reliability::{ServiceError, SuggestedActionKind};
 
-use super::errors::post_failure;
+use super::errors::{audio_post_failure, post_failure, transcribe_post_failure};
 
 const FORBIDDEN: [&str; 6] = [
     "sidecar",
@@ -117,4 +117,36 @@ fn a_failure_before_dispatch_is_unchanged_because_nothing_was_sent() {
             (error.code, error.message, true)
         );
     }
+}
+
+#[test]
+fn audio_and_transcription_failures_are_kind_aware_and_never_mention_image_or_canvas() {
+    for code in [
+        "invalid_request",
+        "model_not_allowed",
+        "budget_exceeded",
+        "concurrency_limited",
+        "provider_unavailable",
+        "provider_rejected",
+        "timeout",
+        "cloud_unavailable",
+    ] {
+        for mapped in [
+            audio_post_failure(server(code, true), true),
+            transcribe_post_failure(server(code, true), true),
+        ] {
+            assert_safe(&mapped);
+            let lower = mapped.message.to_lowercase();
+            assert!(!lower.contains("image"), "{lower}");
+            assert!(!lower.contains("canvas"), "{lower}");
+        }
+    }
+    assert_eq!(
+        audio_post_failure(server("timeout", true), true).message,
+        "Check the timeline before trying again."
+    );
+    assert_eq!(
+        transcribe_post_failure(server("timeout", true), true).message,
+        "Check your captions before trying again."
+    );
 }

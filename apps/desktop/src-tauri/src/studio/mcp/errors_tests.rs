@@ -5,7 +5,7 @@ use exec_domain::reliability::ServiceError;
 use exec_mcp_protocol::tool::ErrorCode;
 use serde_json::json;
 
-use super::{publish, tool};
+use super::{publish, tool, OPEN_CANVAS_WITH_CANVAS_OPEN, OPEN_VIDEO_WITH_VIDEO_OPEN};
 use crate::studio::{
     deadline::Deadline,
     host::{errors, CallFailure, LeaseConflict, LeaseScope},
@@ -210,4 +210,65 @@ fn native_refusals_publish_their_next_step() {
         .ends_with("Call canvas_models for the allowed values."));
     let open = tool(&crate::studio::host::invalid_reason::bad_open("create"));
     assert!(open.message.contains("{\"create\":{\"title\""));
+}
+
+#[test]
+fn surface_mismatch_and_kind_aware_generation_errors_publish_accurate_copy() {
+    let vid_err = tool(&ServiceError::new(
+        "invalid_arguments",
+        OPEN_VIDEO_WITH_VIDEO_OPEN,
+        false,
+    ));
+    assert_eq!(vid_err.code, ErrorCode::InvalidArguments);
+    assert_eq!(vid_err.message, OPEN_VIDEO_WITH_VIDEO_OPEN);
+
+    let canvas_err = tool(&ServiceError::new(
+        "invalid_arguments",
+        OPEN_CANVAS_WITH_CANVAS_OPEN,
+        false,
+    ));
+    assert_eq!(canvas_err.code, ErrorCode::InvalidArguments);
+    assert_eq!(canvas_err.message, OPEN_CANVAS_WITH_CANVAS_OPEN);
+
+    let music_model = tool(&ServiceError::new(
+        "model_not_allowed",
+        "That music model is not available.",
+        false,
+    ));
+    assert!(music_model.message.contains("music model"));
+    assert!(music_model.message.contains("video_models"));
+
+    let audio_budget = tool(&ServiceError::new(
+        "budget_exceeded",
+        "Your audio budget is used up.",
+        false,
+    ));
+    assert_eq!(
+        audio_budget.message,
+        "Your audio generation limit has been reached."
+    );
+    let neutral_budget = tool(&ServiceError::new(
+        "budget_exceeded",
+        "Your generation budget is used up for now.",
+        false,
+    ));
+    assert_eq!(
+        neutral_budget.message,
+        "Your generation limit has been reached."
+    );
+
+    let audio_rejected = tool(&ServiceError::new(
+        "provider_rejected",
+        "The audio service couldn't make that audio.",
+        false,
+    ));
+    assert!(audio_rejected.message.contains("audio model"));
+    assert!(!audio_rejected.message.contains("image"));
+
+    let tx_rejected = tool(&ServiceError::new(
+        "provider_rejected",
+        "The transcription service couldn't transcribe that audio.",
+        false,
+    ));
+    assert!(tx_rejected.message.contains("transcription model"));
 }

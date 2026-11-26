@@ -23,10 +23,10 @@ export function StartCard({
       onClick={onSelect}
     >
       <span className="flex w-full items-center justify-between gap-3">
-        <span className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ${accent ? 'bg-primary/15 text-primary group-hover:bg-primary/20' : 'bg-muted text-muted-foreground group-hover:bg-accent group-hover:text-foreground'}`}>
+        <span className={`flex h-7 w-7 items-center justify-center rounded-sm transition-colors duration-(--duration-fast) ${accent ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground group-hover:bg-accent group-hover:text-foreground'}`}>
           <Icon icon={glyph} size="xsm" color="inherit" />
         </span>
-        <span className={`flex h-6 w-6 items-center justify-center rounded-sm transition-[background-color,color,transform] duration-(--duration-medium) group-hover:translate-x-0.5 ${accent ? 'text-primary group-hover:bg-primary/10' : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground'}`}>
+        <span className={`flex h-6 w-6 items-center justify-center rounded-sm transition-[background-color,color,transform] duration-(--duration-medium) group-hover:translate-x-0.5 ${accent ? 'text-primary group-hover:bg-muted' : 'text-muted-foreground group-hover:bg-muted group-hover:text-foreground'}`}>
           <Icon icon={ChevronRightGlyph} size="xsm" color="inherit" />
         </span>
       </span>

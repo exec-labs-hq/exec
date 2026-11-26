@@ -4,11 +4,9 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { MEDIA_WATERMARK_SOURCE, PACKAGING_LOCKFILES } from './fresh-package-plan.mjs';
 import {
-  ALL_RUST_DSYM_BINARIES,
-  extractMachOUuids,
-  pairBinaryAndDsymUuids,
-  resolveContainedDsym,
+  ALL_RUST_DSYM_BINARIES, extractMachOUuids, pairBinaryAndDsymUuids, resolveContainedDsym,
 } from './sign-app-bundle.mjs';
 
 const execFile = promisify(execFileCallback);
@@ -20,6 +18,7 @@ export const PACKAGED_MACHO_BINARIES = Object.freeze([
   'Contents/MacOS/exec-memoryd',
   'Contents/MacOS/exec-memory-ingest',
   'Contents/Resources/exec-notify.app/Contents/MacOS/exec-notify',
+  'Contents/Resources/exec-media.app/Contents/MacOS/exec-media',
   'Contents/Resources/exec-harness/node',
   'Contents/Resources/exec-harness/engine/target/release/exec-audiod',
 ]);
@@ -131,15 +130,20 @@ export async function createPackageManifest({
     hashDirectoryTree(coreDist),
     hashDirectoryTree(studioDist),
   ]);
-  const lockfilePaths = [
-    'apps/desktop/package-lock.json', 'apps/desktop/src-tauri/Cargo.lock',
-    'packages/core/package-lock.json', 'packages/studio/package-lock.json', 'packages/engine/Cargo.lock',
-  ];
   const lockfiles = {};
-  for (const rel of lockfilePaths) lockfiles[rel] = (await hashFile(path.join(repoRoot, rel))).sha256;
+  for (const rel of PACKAGING_LOCKFILES) lockfiles[rel] = (await hashFile(path.join(repoRoot, rel))).sha256;
 
   const contents = path.join(app, 'Contents');
   const notifyPlist = path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist');
+  const mediaPlist = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist');
+  const mediaWatermark = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png');
+  const [sourceWatermark, stagedWatermark] = await Promise.all([
+    hashFile(path.join(repoRoot, MEDIA_WATERMARK_SOURCE)),
+    hashFile(mediaWatermark),
+  ]);
+  if (stagedWatermark.sha256 !== sourceWatermark.sha256) {
+    throw new Error('Packaged exec-media watermark does not match source watermark.');
+  }
   const binaryRelPaths = mainExecutable === 'app-native'
     ? PACKAGED_MACHO_BINARIES
     : [`Contents/MacOS/${mainExecutable}`, ...PACKAGED_MACHO_BINARIES.slice(1)];
@@ -167,12 +171,13 @@ export async function createPackageManifest({
     });
   }
 
-  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree] = await Promise.all([
+  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree, mediaTree] = await Promise.all([
     hashDirectoryTree(app),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashDirectoryTree(path.join(contents, 'MacOS')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-notify.app')),
+    hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
   ]);
   const nodeDigest = await hashFile(path.join(contents, 'Resources', 'exec-harness', 'node'));
   const engineDigest = await hashFile(path.join(contents, 'Resources/exec-harness/engine/target/release/exec-audiod'));
@@ -208,6 +213,7 @@ export async function createPackageManifest({
         sourceDistTreeSha256: studioTree.treeSha256,
       },
       notifyApp: { infoPlistSha256: (await hashFile(notifyPlist)).sha256 },
+      mediaApp: { infoPlistSha256: (await hashFile(mediaPlist)).sha256, watermarkSha256: sourceWatermark.sha256, treeSha256: mediaTree.treeSha256 },
     },
     binaries,
     bundleMetrics: {
@@ -221,26 +227,27 @@ export async function createPackageManifest({
       engineLogicalBytes: engineDigest.byteLength,
       macosBinariesLogicalBytes: macosTree.logicalBytes,
       notifyLogicalBytes: notifyTree.logicalBytes,
+      mediaLogicalBytes: mediaTree.logicalBytes,
     },
   };
 }
 
 export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [] } = {}) {
   const contents = path.join(app, 'Contents');
-  const [packagedCoreDist, packagedStudio, packagedNotifyPlist] = await Promise.all([
+  const [packagedCoreDist, packagedStudio, packagedNotifyPlist, packagedMediaPlist, packagedMediaWatermark, packagedMediaTree] = await Promise.all([
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core', 'dist')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashFile(path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist')),
+    hashFile(path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist')),
+    hashFile(path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png')),
+    hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
   ]);
-  if (packagedCoreDist.treeSha256 !== manifest.inputs.harnessCoreDist.treeSha256) {
-    throw new Error('Packaged Core dist bytes do not match the isolated build manifest.');
-  }
-  if (packagedStudio.treeSha256 !== manifest.inputs.studioRuntime.treeSha256) {
-    throw new Error('Packaged Studio runtime bytes do not match the isolated build manifest.');
-  }
-  if (packagedNotifyPlist.sha256 !== manifest.inputs.notifyApp.infoPlistSha256) {
-    throw new Error('Packaged exec-notify Info.plist does not match the isolated build manifest.');
-  }
+  if (packagedCoreDist.treeSha256 !== manifest.inputs.harnessCoreDist.treeSha256) throw new Error('Packaged Core dist bytes do not match the isolated build manifest.');
+  if (packagedStudio.treeSha256 !== manifest.inputs.studioRuntime.treeSha256) throw new Error('Packaged Studio runtime bytes do not match the isolated build manifest.');
+  if (packagedNotifyPlist.sha256 !== manifest.inputs.notifyApp.infoPlistSha256) throw new Error('Packaged exec-notify Info.plist does not match the isolated build manifest.');
+  if (packagedMediaPlist.sha256 !== manifest.inputs.mediaApp.infoPlistSha256) throw new Error('Packaged exec-media Info.plist does not match the isolated build manifest.');
+  if (packagedMediaWatermark.sha256 !== manifest.inputs.mediaApp.watermarkSha256) throw new Error('Packaged exec-media watermark does not match the isolated build manifest.');
+  if (packagedMediaTree.treeSha256 !== manifest.inputs.mediaApp.treeSha256) throw new Error('Packaged exec-media bundle tree does not match the isolated build manifest.');
   for (const binary of manifest.binaries) {
     if (manifest.architecture && !binary.uuids?.[manifest.architecture]) {
       throw new Error(`Missing ${manifest.architecture} Mach-O UUID for ${binary.relativePath}`);

@@ -1,12 +1,4 @@
 //! The Exec app's agent tools, attached over its native daemon connection.
-//!
-//! ```text
-//!   app ── ToolCatalog ──▶ execd: register provider "app" with the hub
-//!   hub ── call ─▶ AppLink ── ToolCall ──▶ app runs it ── ToolResult ──▶ AppLink ─▶ hub
-//!   hub ── session ended ─▶ AppLink ── ToolSessionEnded ──▶ app releases that session
-//!   app disconnects ─▶ unregister; its in-flight calls end provider_unavailable
-//! ```
-//!
 //! Only the native shell connection may attach (the same trust as shell
 //! effects). A reconnecting app replaces its previous registration.
 
@@ -31,9 +23,14 @@ const PROVIDER_ID: &str = "app";
 /// A catalog larger than this is refused as malformed.
 const MAX_TOOLS: usize = 128;
 /// Tools that start work outliving their own call (contracts 13.9, background job authority).
-const BACKGROUND_TOOLS: [&str; 1] = ["canvas_generate_image"];
-/// The 150-second job deadline plus a 10-second margin, from the moment the call settles.
-const BACKGROUND_CALL_WINDOW: Duration = Duration::from_secs(160);
+const BACKGROUND_TOOLS: [&str; 4] = [
+    "canvas_generate_image",
+    "video_generate_audio",
+    "video_media_transcribe",
+    "video_render_start",
+];
+/// The 240-second audio job deadline plus a 10-second margin, from the moment the call settles.
+const BACKGROUND_CALL_WINDOW: Duration = Duration::from_secs(250);
 /// Most kept calls per app connection; the oldest leaves first.
 const MAX_BACKGROUND_CALLS: usize = 64;
 

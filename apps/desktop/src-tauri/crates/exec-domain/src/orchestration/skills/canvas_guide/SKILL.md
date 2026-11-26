@@ -33,6 +33,7 @@ For several screens, render every skeleton first (use `x` to place them, with 80
 Read `jsx-cheatsheet.md` before your first `canvas_render_jsx`.
 Read `design-recipes.md` for a website, a mobile flow or a slide deck.
 Read `build-as-code.md` when the person asks you to implement a design in their project.
+For video, motion graphics, music or export read exec-video-guide.
 
 ## Exact calls
 
@@ -65,6 +66,7 @@ canvas_generation_status {"canvas":"<canvas id>","generation":"<generation id>",
 Create the variables first with `canvas_variables`, then write `designVar('bg')` in the JSX instead of the hex.
 Changing a variable restyles everything that uses it, so never recolor nodes one by one.
 A `designVar` name that does not exist fails the render.
+Brand guidelines the person set live in the same variables (`primary`, `accent`, `background`, `text`, `font`, `brand voice`). Read them first, bind to them, and add to your image prompts the palette and mood they describe.
 
 ## Images
 

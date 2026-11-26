@@ -30,12 +30,12 @@ description: Text fields, textareas, search inputs, and form field layout in Exe
 ## SettingsInput
 
 `h-7 w-full min-w-0 rounded-sm border border-border bg-card px-2`, text `type-caption`, or `type-transcript font-mono` when `mono` (paths, commands, keys).
-Focus: `focus:border-border-strong`.
+Focus: neutral `focus:border-border-strong` (`focus-within:border-border-strong` on composite wrappers).
 Use inside `SettingsField` (stacked label above) or as a `SettingsRow` control.
 
 ## Source-control fields
 
-`rounded-compact-control border border-border bg-background px-2 text-xs`, focus `focus:border-primary`, disabled `opacity-45`.
+`rounded-compact-control border border-border bg-background px-2 text-xs`, neutral focus `focus:border-border-strong` (`focus-within:border-border-strong` on composite wrappers), disabled `opacity-45`.
 `h-7` for single line (`compactInputClass`).
 
 ## Rules
@@ -47,3 +47,9 @@ Use inside `SettingsField` (stacked label above) or as a `SettingsRow` control.
 - `spellCheck={false}` for paths, commands, keys.
 - Password and secret fields use `type="password"` and never echo values into logs or errors.
 - Keep inputs controlled and report the value, not the event, through `onChange`.
+
+## Prompt composers (Home, Docked, and compact)
+
+- Focus is neutral across all text inputs and composers, never a primary accent focus border.
+- Home, Docked, and compact prompt composers use `border-border` at rest and transition to `focus-within:border-(--composer-focus-border)` on focus (`rgb(255 255 255 / 22%)` dark, `rgb(27 25 23 / 30%)` light), with `shadow-home-composer` and `--home-composer-focus-shadow` on the Home composer.
+- The `primary` border token is reserved strictly for `dragOver` file drop-target feedback while dragging files over a composer.

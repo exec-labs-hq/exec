@@ -92,6 +92,6 @@ test('the update time reads as a relative age near now and a date beyond a week'
   assert.equal(updatedLabel(now - 120, now), 'Updated 2m ago');
   assert.equal(updatedLabel(now - 5 * 3600, now), 'Updated 5h ago');
   assert.equal(updatedLabel(now - 3 * 86400, now), 'Updated 3d ago');
-  assert.match(updatedLabel(now - 30 * 86400, now), /^Updated \w+ \d+$/);
+  assert.match(updatedLabel(now - 30 * 86400, now), /^Updated (\w+ \d+|\d+ \w+)$/);
   assert.equal(updatedLabel(now + 60, now), 'Updated just now', 'clock skew never reads as the future');
 });

@@ -1,4 +1,4 @@
-import { AnimatedExecWordmark } from '../../../features/home/components/AnimatedExecWordmark.js';
+import { AnimatedExecWordmark } from '../../../components/brand/AnimatedExecWordmark.js';
 import { ExecRecovery } from './ExecRecovery.js';
 
 export interface CoreRecoveryOverlayProps {

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isEditorSurface } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import { studioProjectDiscardDraft, studioProjectList } from '../../../platform/tauri/studio/projects.js';
 import type { StudioProjectListEntry } from '../../../platform/tauri/studio/contracts.js';
 import type { CanvasOpenPickerProps, CanvasPickerScope } from '../model/open-picker.js';
+import { useSavedCanvasRefresh } from './useSavedCanvasRefresh.js';
 
-/** Lists saved canvases and the worktree's drafts without admitting a replica or changing the original tab. */
+/** Lists projects without admitting a replica or changing the original tab. */
 export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
   const latest = useRef(props);
   latest.current = props;
@@ -12,10 +14,14 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
   const originalTab = useRef(props.tab);
   const opening = useRef(false);
   const [attempt, setAttempt] = useState(0);
+  const refresh = useCallback(() => setAttempt(value => value + 1), []);
+  useSavedCanvasRefresh(props.tab.threadId, true, () => { if (!opening.current) refresh(); });
   const [query, setQuery] = useState('');
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [lists, setLists] = useState<Record<CanvasPickerScope, readonly StudioProjectListEntry[]>>({ drafts: [], saved: [] });
-  const [scope, setScope] = useState<CanvasPickerScope>('saved');
+  const editor = isEditorSurface(props.tab);
+  const userChoseScope = useRef(false);
+  const [scope, setScope] = useState<CanvasPickerScope>(props.initialScope ?? 'saved');
   const [openError, setOpenError] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -47,19 +53,26 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
     setDeleteError(false);
     setConfirming(null);
     const readable = tab.readOnly ? { allow_read_only: true } : {};
+    const matchesSurface = (project: StudioProjectListEntry) =>
+      editor ? project.surface === 'editor' : project.surface !== 'editor';
     void Promise.all([
       studioProjectList({ thread_id: tab.threadId, ...readable }),
-      // A workspace without a drafts folder must not hide the saved canvases.
+      // A failed draft listing must not hide saved projects.
       studioProjectList({ thread_id: tab.threadId, draft: true, ...readable }).catch(() => ({ projects: [] })),
     ]).then(([saved, drafts]) => {
       if (!current(captured, tab)) return;
-      setLists({ saved: saved.projects, drafts: drafts.projects });
+      const nextSaved = saved.projects.filter(matchesSurface);
+      const nextDrafts = drafts.projects.filter(project => matchesSurface(project) && (!editor || project.projectId !== tab.projectId));
+      setLists({ saved: nextSaved, drafts: nextDrafts });
+      if (!userChoseScope.current && latest.current.initialScope === 'drafts' && nextDrafts.length === 0 && nextSaved.length > 0) {
+        setScope('saved');
+      }
       setState('ready');
     }).catch(() => {
       if (current(captured, tab)) setState('failed');
     });
     return () => { generation.current += 1; };
-  }, [props.tab.id, props.tab.threadId, props.tab.projectId, attempt, current]);
+  }, [props.tab.id, props.tab.threadId, props.tab.projectId, attempt, current, editor]);
 
   const open = async (project: StudioProjectListEntry): Promise<void> => {
     const captured = generation.current;
@@ -69,7 +82,10 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
     setOpeningSlug(project.slug);
     setOpenError(false);
     try {
-      const result = await latest.current.openCanvas(project.slug, project.projectId, isCurrent, scope === 'drafts');
+      const isDraft = scope === 'drafts';
+      const result = editor
+        ? await latest.current.openCanvas(project.slug, project.projectId, isCurrent, isDraft, 'editor')
+        : await latest.current.openCanvas(project.slug, project.projectId, isCurrent, isDraft);
       if (!current(captured, tab)) return;
       if (result !== null) latest.current.onDismiss();
       else setOpenError(true);
@@ -83,7 +99,7 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
   const remove = async (project: StudioProjectListEntry): Promise<void> => {
     const captured = generation.current;
     const tab = latest.current.tab;
-    if (tab.readOnly || opening.current || !project.projectId || !current(captured, tab)) return;
+    if (scope !== 'drafts' || tab.readOnly || opening.current || !project.projectId || !current(captured, tab)) return;
     setDeleteError(false);
     try {
       await studioProjectDiscardDraft({ thread_id: tab.threadId, project_id: project.projectId, slug: project.slug });
@@ -94,10 +110,8 @@ export function useCanvasOpenPicker(props: CanvasOpenPickerProps) {
       if (current(captured, tab)) setDeleteError(true);
     }
   };
-  const choose = (value: CanvasPickerScope) => { setScope(value); setConfirming(null); setDeleteError(false); };
-  const retry = () => {
-    if (!opening.current && latest.current.isCurrent()) setAttempt(value => value + 1);
-  };
+  const choose = (value: CanvasPickerScope) => { userChoseScope.current = true; setScope(value); setConfirming(null); setDeleteError(false); };
+  const retry = () => { if (!opening.current && latest.current.isCurrent()) refresh(); };
   const search = (value: string) => setQuery(value.slice(0, 256));
   const normalized = query.trim().toLocaleLowerCase();
   const listed = lists[scope];

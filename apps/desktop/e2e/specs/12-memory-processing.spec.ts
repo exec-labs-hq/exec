@@ -120,7 +120,7 @@ test('the Processing screen groups chats, shows results and Exec work, and links
   await expect(page.getByRole('heading', { name: 'Exec', exact: true })).toBeVisible();
   await expect(page.getByText('The saved chat history is too large to import safely.', { exact: true })).toBeVisible();
   await expect(page.getByText('/private/path')).toHaveCount(0);
-  await expect(page.getByText('Memory agent: Codex · 1 of 10 daily runs', { exact: true })).toBeVisible();
+  await expect(page.getByText('Memory agent: Codex - 1 of 10 daily runs', { exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('processing-screen.png') });
 
   await page.getByRole('button', { name: 'Open session sess-1', exact: true }).click();

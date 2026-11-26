@@ -13,8 +13,7 @@ import { useCanvasViewport } from '../runtime/useCanvasViewport.js';
 import { usePresentationThemeOwner } from '../runtime/usePresentationThemeOwner.js';
 import { useGenerationOverlay } from '../runtime/useGenerationOverlay.js';
 import { useGenerationRetry } from '../runtime/useGenerationRetry.js';
-import { GenerationRetryLayer } from './overlay/GenerationRetryLayer.js';
-import { useCanvasImport } from '../runtime/useCanvasImport.js';
+import { useCanvasImport, type ImportRequest } from '../runtime/useCanvasImport.js';
 import { useCanvasClipboard } from '../runtime/useCanvasClipboard.js';
 import { useCanvasDrop } from '../runtime/useCanvasDrop.js';
 import { useCanvasPanels } from '../runtime/useCanvasPanels.js';
@@ -22,8 +21,7 @@ import { useViewportMemory } from '../runtime/useViewportMemory.js';
 import { CanvasChrome } from './chrome/CanvasChrome.js';
 import { useCanvasDrawingStyle } from '../runtime/useCanvasDrawingStyle.js';
 import { CanvasSurfacePane } from './CanvasSurfacePane.js';
-import { CanvasViewStatus } from './CanvasViewStatus.js';
-import { CanvasPerformanceQa } from './CanvasPerformanceQa.js';
+import { CanvasNodeOverlays, CanvasPostChromeOverlays } from './CanvasViewOverlays.js';
 
 /** The Canvas surface composition. The chrome is mounted here and shares the same session, input owner and theme owner. */
 export function CanvasView(props: CanvasViewProps) {
@@ -32,7 +30,6 @@ export function CanvasView(props: CanvasViewProps) {
   useEffect(() => {
     if (performanceQa.snapshot?.state === 'retired') setQaWidth(null);
   }, [performanceQa.snapshot?.state]);
-  // The session is admitted from an effect; render never allocates, never throws, and an inert view stands in until then.
   const { view, session, refusal } = useStudioSession(props.tab);
   const latest = useRef({ props, view, session });
   latest.current = { props, view, session };
@@ -45,57 +42,40 @@ export function CanvasView(props: CanvasViewProps) {
     session?.getOpeningStages);
   const currentAttempt = useRef(attempt);
   currentAttempt.current = attempt;
-  // Local chrome state; never persisted, never in editor state.
   const [chromeHidden, setChromeHidden] = useState(false);
   const [showRulers, setShowRulers] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<CanvasContextMenuEvent | null>(null);
   const [obstacles, setObstacles] = useState<readonly Rect[]>([]);
-  const { panels, toggle: togglePanel } = useCanvasPanels(); // window-wide preference, hidden by default
+  const { panels, toggle: togglePanel } = useCanvasPanels();
   const togglePanelRef = useRef(togglePanel);
   togglePanelRef.current = togglePanel;
-  // Read straight from the context: a surface rendered without an owner simply has no Save shortcut.
   const workspace = useContext(StudioWorkspaceContext);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const editable = () => latest.current.props.isVisible !== false
     && !failed.current && (latest.current.session?.getCanEdit() ?? false);
-  const { importMedia, importToast, dismissImportToast } = useCanvasImport(
-    props.tab,
-    view,
-    () => (latest.current.props.isVisible !== false && !failed.current ? latest.current.session : null),
-  );
-  const importRef = useRef(importMedia);
+  const pane = useRef<HTMLElement>(null);
+  const importRef = useRef<(request?: ImportRequest) => Promise<void>>(async () => {});
+  const { importMedia, importToast, dismissImportToast } = useCanvasImport(props.tab, view,
+    () => (latest.current.props.isVisible !== false && !failed.current ? latest.current.session : null));
   importRef.current = importMedia;
   const clipboard = useCanvasClipboard(props.tab, () => latest.current.view, () => latest.current.session, request => importRef.current(request));
   const clipboardRef = useRef(clipboard);
   clipboardRef.current = clipboard;
-  const pane = useRef<HTMLElement>(null);
   const drawing = useCanvasDrawingStyle(pane);
   const [dragOver, setDragOver] = useState(false);
   useCanvasDrop({
-    pane,
-    getEditor: () => latest.current.view.editor,
-    canEdit: editable,
-    importMedia,
-    onDragOverChange: setDragOver,
+    pane, getEditor: () => latest.current.view.editor, canEdit: editable, importMedia, onDragOverChange: setDragOver,
   });
-  // First open fits the content; a remount shows each page where the person left it (UI memory, this session).
   useViewportMemory({ tabId: props.tab.id, editor: view.state === 'ready' && input ? view.editor : null, ready: input !== null });
-  // Reports start once a surface is attached and measured, and restart after
-  // every recovery. They are advisory: a failed report is sent again on the
-  // next real change and never fails the pane.
   const markViewportResize = useCanvasViewport({
-    projectId: props.tab.projectId,
-    clientId: view.clientId,
+    projectId: props.tab.projectId, clientId: view.clientId,
     editor: view.state === 'ready' && input ? view.editor : null,
     getViewportSize: () => session?.getViewportSize() ?? { width: 0, height: 0 },
-    obstacles,
-    isCurrent: () => session?.isCurrent() ?? false,
-    onError: () => {},
+    obstacles, isCurrent: () => session?.isCurrent() ?? false, onError: () => {},
   });
   const fail = () => { failed.current = true; setFailure(true); };
-  // The one presentation-theme observer lives here (always mounted), not in the conditional surface pane.
   const theme = usePresentationThemeOwner(fail, attempt);
   const generation = useGenerationOverlay(view.project);
   const generationRetry = useGenerationRetry({
@@ -108,7 +88,6 @@ export function CanvasView(props: CanvasViewProps) {
     setAttempt(value => value + 1);
     void view.retry().catch(fail);
   };
-  // Preset creation at current authority (re-read at call time, copied editor action creates, centers and selects).
   const createPreset = (preset: CanvasPreset) => {
     const editor = latest.current.view.editor;
     if (!editor || !editable()) return;
@@ -119,8 +98,8 @@ export function CanvasView(props: CanvasViewProps) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (latest.current.props.isVisible === false) return;
       dispatchCanvasShortcut(event, {
-        latest, togglePanelRef, workspaceRef, clipboardRef, importRef, editable,
-        setPresetsOpen, setShowRulers, setChromeHidden, fail,
+        latest, togglePanelRef, workspaceRef, clipboardRef, importRef,
+        editable, setPresetsOpen, setShowRulers, setChromeHidden, fail,
       });
     };
     const owner = pane.current?.ownerDocument.defaultView;
@@ -155,7 +134,6 @@ export function CanvasView(props: CanvasViewProps) {
       obstacles,
       onActivate: () => props.onActivate(props.tab.id),
       onContextMenu: setContextMenu,
-      // Finder drops arrive through the native drop capability (useCanvasDrop); only pasted images start here.
       onImport: request => request.source === 'clipboard' ? importRef.current({ source: 'clipboard', at: request.at }) : undefined,
       onInputChange: () => {},
       onInput: next => { if (currentAttempt.current === attempt) setInput(next); },
@@ -163,8 +141,8 @@ export function CanvasView(props: CanvasViewProps) {
       onViewportResize: markViewportResize,
       onError: fail,
     }} />}
-    {session && view.editor && generation && <GenerationRetryLayer editor={view.editor} owner={generation} pane={pane}
-      retry={generationRetry} canEdit={editable} />}
+    <CanvasNodeOverlays hasSession={Boolean(session)} editor={view.editor}
+      pane={pane} generation={generation} generationRetry={generationRetry} canEdit={editable} />
     {view.state === 'ready' && <CanvasChrome {...chrome} getDrawingStyle={drawing.getStyle} toolLocked={drawing.locked}
       onDrawingStyleChange={patch => {
         if (editable()) drawing.update(latest.current.view.editor?.state.activeTool, patch);
@@ -181,18 +159,8 @@ export function CanvasView(props: CanvasViewProps) {
       onDismissImportToast={dismissImportToast}
       onCopySelection={clipboard.copySelection} onPasteAt={clipboard.pasteAt}
       onFocusPrompt={props.onFocusPrompt} />}
-    {dragOver && editable() && (
-      <div aria-hidden className="pointer-events-none absolute inset-2 z-20 flex items-start justify-center rounded-card border border-dashed border-primary/40 bg-primary/[0.04] pt-14 transition-opacity duration-(--duration-fast)">
-        <span className="rounded-card border border-border bg-floating-panel px-3 py-1.5 type-caption text-foreground shadow-floating">
-          Drop images to import - up to 100 MB
-        </span>
-      </div>
-    )}
-    <CanvasViewStatus view={view.state === 'ready' ? { ...view, saveError: null } : view} refusal={refusal}
-      opening={view.state === 'ready' && !input} failure={failure} retry={retry}
-      onClose={() => props.onClose(props.tab.id)} />
-    {performanceQa.probe && performanceQa.snapshot && <CanvasPerformanceQa
-      probe={performanceQa.probe} snapshot={performanceQa.snapshot}
-      qaWidth={qaWidth} onQaWidth={setQaWidth} />}
+    <CanvasPostChromeOverlays view={view.state === 'ready' ? { ...view, saveError: null } : view} refusal={refusal}
+      opening={view.state === 'ready' && !input} failure={failure} retry={retry} onClose={() => props.onClose(props.tab.id)}
+      dragOver={dragOver && editable()} performanceQa={performanceQa} qaWidth={qaWidth} onQaWidth={setQaWidth} />
   </section>;
 }

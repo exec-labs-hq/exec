@@ -4,7 +4,7 @@
 use super::personal_open_types::{
     PersonalAccess, PersonalAdmission, PersonalClaim, PersonalResourceOpened, PersonalResourceSaved,
 };
-use super::personal_open_view::{claim_view, file_admission, item};
+use super::personal_open_view::{candidate_item, claim_view, file_admission};
 use super::personal_resources::{
     self as resources, PersonalResourceCandidate, PersonalResourceLookup, PersonalResourceTarget,
 };
@@ -102,17 +102,19 @@ impl TaskService {
                 draft: *draft,
                 version_id: None,
             },
-            PersonalResourceTarget::Canvas { slug, draft } => PersonalAdmission::Canvas {
+            PersonalResourceTarget::Canvas { slug, draft }
+            | PersonalResourceTarget::Editor { slug, draft, .. } => PersonalAdmission::Canvas {
                 project_id: candidate.descriptor.resource_id.clone(),
                 slug: slug.clone(),
                 draft: *draft,
+                surface: candidate.target.surface(),
             },
             PersonalResourceTarget::File { relative } => file_admission(&scope, relative)?,
         };
         Ok(PersonalResourceOpened {
             thread_id: target.thread.to_string(),
             access: scope.access,
-            item: item(&candidate.descriptor, target.claim.map(claim_view)),
+            item: candidate_item(&candidate, target.claim.map(claim_view)),
             admission,
         })
     }

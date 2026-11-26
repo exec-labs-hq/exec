@@ -38,3 +38,35 @@ test('collapsed rail is icon-only with accessible names and navigation', () => {
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Library"]')?.click());
   expect(onNavigate).toHaveBeenLastCalledWith('library');
 });
+
+function mount(collapsed: boolean, onOpenInbox?: () => void): HTMLElement {
+  const container = document.createElement('div');
+  document.body.append(container);
+  act(() => {
+    createRoot(container).render(
+      <SidebarPrimaryActions
+        activePage=""
+        attentionCount={0}
+        collapsed={collapsed}
+        onNavigate={vi.fn()}
+        onOpenInbox={onOpenInbox}
+        onOpenSearch={vi.fn()}
+        searchOpen={false}
+      />,
+    );
+  });
+  return container;
+}
+
+test('Inbox is a destination row only when the shell provides it', () => {
+  expect(mount(false).textContent).not.toContain('Inbox');
+  expect(mount(false, vi.fn()).textContent).toContain('Inbox');
+});
+
+test('collapsed Inbox is an icon with a name that opens the inbox', () => {
+  const onOpenInbox = vi.fn();
+  const button = mount(true, onOpenInbox).querySelector<HTMLButtonElement>('button[aria-label="Inbox"]');
+  expect(button).not.toBeNull();
+  act(() => button?.click());
+  expect(onOpenInbox).toHaveBeenCalledOnce();
+});

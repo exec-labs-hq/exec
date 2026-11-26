@@ -1,6 +1,6 @@
 import { invokeFinite } from './client.js';
 
-export const MCP_TOOLSETS = ['browser', 'computer', 'canvas', 'artifacts', 'memory', 'swarm'] as const;
+export const MCP_TOOLSETS = ['browser', 'computer', 'canvas', 'video', 'artifacts', 'memory', 'swarm'] as const;
 export type McpToolset = typeof MCP_TOOLSETS[number];
 export type McpConfigClient = 'generic' | 'cursor' | 'vscode' | 'claude_code' | 'zed' | 'windsurf' | 'antigravity';
 export interface McpClientApproval {

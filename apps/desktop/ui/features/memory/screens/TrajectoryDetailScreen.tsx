@@ -100,7 +100,7 @@ export function TrajectoryDetailScreen({
           <div>
             <h1 className="type-display text-foreground">{trajectoryTitle(trajectory)}</h1>
             <p className="mt-1 type-caption text-muted-foreground">
-              {resolvedProjectName ? `${resolvedProjectName} · ` : ''}
+              {resolvedProjectName ? `${resolvedProjectName} - ` : ''}
               {formatDateRange(trajectory.started_at, trajectory.ended_at)}
             </p>
           </div>

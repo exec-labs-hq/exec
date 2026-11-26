@@ -1,5 +1,5 @@
 /**
- * Vite config — multi-page React build, one HTML entry per window
+ * Vite config - multi-page React build, one HTML entry per window
  * (console/auth), tuned for Tauri per the official Vite guide.
  * Why: Tauri opens each window at a plain URL; there is no client router, so
  * every window must be its own page in both dev and production builds.
@@ -19,7 +19,7 @@ import { studioAliases, studioAssets } from './config/vite/studio.js';
 
 // Material Icon Theme ships ~1250 tiny SVGs. Rather than feeding them all
 // through Rollup (an asset per file), we serve them verbatim under
-// /material-icons/ — from node_modules in dev, and copied into dist at build.
+// /material-icons/ - from node_modules in dev, and copied into dist at build.
 // The UI fetches only the icons it actually renders (see ui/features/workspace/files/model/material-icons).
 function materialIcons(outputRoot: string): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
@@ -134,7 +134,7 @@ function harnessAssets(outputRoot: string): Plugin {
   };
 }
 
-// package.json is "type": "module", so this config loads as ESM — no __dirname.
+// package.json is "type": "module", so this config loads as ESM - no __dirname.
 const page = (name: string) => fileURLToPath(new URL(`ui/${name}/index.html`, import.meta.url));
 const consolePage = fileURLToPath(new URL('ui/console.html', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -157,7 +157,7 @@ export default defineConfig(({ command }) => {
   // source for the local hosts, desktop UI, and OAuth starter config. Only
   // VITE_-prefixed keys reach the browser bundle (envPrefix below).
   envDir: repoRoot,
-  // tailwindcss(): Tailwind v4 has no config file — the Vite plugin scans the
+  // tailwindcss(): Tailwind v4 has no config file - the Vite plugin scans the
   // pages and compiles ui/styles/index.css, our single token/@theme source.
   plugins: [react(), tailwindcss(), materialIcons(outputRoot), harnessAssets(outputRoot), pdfjsAssets(outputRoot), studioAssets(repoRoot), studioLayoutInitialization(process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13'), devDependencyRevalidation()],
   resolve: { alias: studioAliases(repoRoot), dedupe: ['yjs', 'lib0'] },
@@ -165,7 +165,7 @@ export default defineConfig(({ command }) => {
   clearScreen: false,
   server: {
     port: 5173,
-    strictPort: true, // tauri.conf.json hardcodes the devUrl — fail loudly, never drift
+    strictPort: true, // tauri.conf.json hardcodes the devUrl - fail loudly, never drift
     // Bind IPv4 loopback explicitly. With `false`, Vite listens on "localhost",
     // which Node can resolve to IPv6 ::1; tauri then polls http://localhost:5173
     // over IPv4 127.0.0.1, never connects, and waits forever for the dev server.
@@ -174,14 +174,14 @@ export default defineConfig(({ command }) => {
     host: host || '127.0.0.1',
     // HMR over a fixed ws port when developing against a remote/mobile device.
     hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
-    // The Rust side rebuilds via cargo, not vite — watching it would loop dev restarts.
+    // The Rust side rebuilds via cargo, not vite - watching it would loop dev restarts.
     watch: { ignored: ['**/src-tauri/**'] },
     fs: { allow: devAllowedFsRoots(repoRoot) },
   },
   // Only these env vars leak into the webview bundle (no accidental secret exposure).
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   build: {
-    // Tauri uses Chromium on Windows and WebKit on macOS/Linux — target the floor of each.
+    // Tauri uses Chromium on Windows and WebKit on macOS/Linux - target the floor of each.
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
     // Debug builds: readable output + sourcemaps; release: minified.
     minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',
@@ -231,6 +231,12 @@ export default defineConfig(({ command }) => {
             normalizedId.includes('/node_modules/yoga-layout/')
           ) {
             return 'studio-engine';
+          }
+          if (
+            normalizedId.includes('/node_modules/@hyperframes/') ||
+            normalizedId.includes('/node_modules/gsap/')
+          ) {
+            return 'vendor-video-player';
           }
           return undefined;
         },

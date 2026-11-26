@@ -14,6 +14,7 @@ use crate::studio::{
     file_dialogs::ImageDialog,
     file_job::FileJob,
     file_operations::Kind,
+    files::Root,
     host::errors,
     import_job::{self, Target},
     state::StudioState,
@@ -29,21 +30,27 @@ pub(crate) async fn studio_media_import(
         project_id,
         client_id,
         source,
+        destination,
         drop_token,
         at,
         replace,
         fill_node_id,
     } = super::media_input::decode(request.body())?;
-    let target = import_job::validate(
+    let target = super::media_input::validate(
         &source,
         drop_token.as_deref(),
         at.as_ref(),
         replace.as_ref(),
         fill_node_id.as_deref(),
+        matches!(
+            destination,
+            Some(super::media_input::ImportDestination::Timeline)
+        ),
     )?;
     let (deadline, _admission) = admission(&webview, &state).await?;
     let (project, grant) =
         authority::project(&state, &project_id, Some(&client_id), deadline).await?;
+    check_import_surface(&target, project.root)?;
     let host_lease = state.host.owned_lease();
     let generation = project
         .generation
@@ -79,6 +86,7 @@ pub(crate) async fn studio_media_import(
             Target::Replace(_) => ImageDialog::Replace,
             Target::Fill { .. } => ImageDialog::Fill,
             Target::Place { .. } => ImageDialog::Import,
+            Target::Timeline => ImageDialog::ImportTimeline,
         };
         Some(crate::studio::file_dialogs::pick_images(
             &state.app,
@@ -111,4 +119,28 @@ pub(crate) async fn studio_media_import(
         operation.finish_with_details(result.map_err(Into::into));
     });
     Ok(json!({"state":"pending","operationToken":token}))
+}
+
+fn check_import_surface(target: &Target, root: Root) -> Result<(), ServiceError> {
+    if matches!(target, Target::Timeline) != root.is_editor() {
+        return Err(errors::invalid());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_target_matches_the_admitted_project_surface() {
+        for root in [Root::Saved, Root::Drafts] {
+            assert!(check_import_surface(&Target::Place { at: None }, root).is_ok());
+            assert!(check_import_surface(&Target::Timeline, root).is_err());
+        }
+        for root in [Root::EditorSaved, Root::EditorDrafts] {
+            assert!(check_import_surface(&Target::Timeline, root).is_ok());
+            assert!(check_import_surface(&Target::Place { at: None }, root).is_err());
+        }
+    }
 }

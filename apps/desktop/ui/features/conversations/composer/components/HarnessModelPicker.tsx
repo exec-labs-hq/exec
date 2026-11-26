@@ -7,7 +7,7 @@ import { ChevronDownGlyph } from '../../../../components/icons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
 import { useRememberedHarnessModels } from '../runtime/harness-model-cache.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
-import { defaultModelEffort, modelEffortLabel } from '../model/model-effort.js';
+import { defaultModelEffort, modelEffortLabel, resolveEffectiveModel } from '../model/model-effort.js';
 import { type HarnessModelPickerProps, agentButtonLabel } from '../model/harness-model-picker.js';
 import { CompactTooltip } from './CompactTooltip.js';
 import { ModelEffortSelector } from './ModelEffortSelector.js';
@@ -58,7 +58,7 @@ export function HarnessModelPicker({
     ?? models.find((model) => model.isDefault)?.id
     ?? models[0]?.id
     ?? null;
-  const selectedModel = models.find((model) => model.id === effectiveModelId) ?? null;
+  const selectedModel = resolveEffectiveModel(models, effectiveModelId);
   const selectedModelLabel = nativeDefault && effectiveModelId === '' ? 'Default model' : selectedModel?.displayName
     ?? (effectiveModelId || (modelsLoading ? 'Loading models' : 'Choose model'));
   const modelButtonLoading = modelsLoading && models.length === 0;

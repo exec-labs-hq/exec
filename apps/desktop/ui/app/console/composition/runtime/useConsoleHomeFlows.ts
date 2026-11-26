@@ -134,6 +134,7 @@ export function useConsoleHomeFlows({
         id: ready.binding.sessionId,
         harnessId: ready.binding.harnessId,
         modelId: ready.binding.modelId,
+        ...(planningIntent !== undefined ? { planning: true } : {}),
       });
       tabs.setCurrent((current) => nameChatFromFirstMessage(current, ready.binding.sessionId, displayOutcome, pastedText));
       pending.current = null;

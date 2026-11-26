@@ -6,7 +6,7 @@ The view is written as a fenced block with the language `exec-ui` inside the ass
 ## How it works
 
 1. **Guidance.** `packages/core/src/harness-host/mcp/intelligentUiInstructions.ts` teaches the language.
-   It rides in `browserToolDeveloperInstructions` alongside the interactive `exec` MCP tools, so tool-enabled Codex, Claude, Pi, OpenCode and ACP chat sessions receive it, while tool-less sessions (such as read-only Project Plan Mode, canvas-only sessions, and background memory workers) omit it intentionally.
+   It rides in `browserToolDeveloperInstructions` alongside the interactive `exec` MCP tools, so tool-enabled Codex, Claude, Pi, OpenCode and ACP chat sessions receive it. Project Plan Mode omits the interactive tools while drafting. When the person explicitly approves a valid plan in its chat, Exec reattaches that conversation with its normal project tools. Canvas-only sessions and background memory workers omit the guidance.
 2. **Splitting.** `ThreadAssistantMessage` splits a reply into prose and `exec-ui` blocks (`packages/core/src/exec-ui/segments.ts`, imported as `@exec-core/exec-ui`).
    A block still being written has no closing fence and is drawn as far as it has arrived.
 3. **Parsing.** `packages/core/src/exec-ui/markup-parse.ts` reads the markup and `expression-parse.ts` reads `{expressions}`.

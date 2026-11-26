@@ -12,6 +12,7 @@ export function PanelDisclosure({
   open,
   onToggle,
   description,
+  trailing,
   nested = false,
 }: {
   title: string;
@@ -20,7 +21,8 @@ export function PanelDisclosure({
   defaultOpen?: boolean;
   open?: boolean;
   onToggle?: () => void;
-  description?: string;
+  description?: string | number;
+  trailing?: ReactNode;
   nested?: boolean;
 }): React.JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -49,7 +51,8 @@ export function PanelDisclosure({
         </span>
         {icon && <Icon icon={icon} size="xsm" color="inherit" />}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        {description && (
+        {trailing}
+        {description !== undefined && description !== '' && (
           <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-pill bg-muted px-1.5 tabular-nums type-micro text-muted-foreground">
             {description}
           </span>

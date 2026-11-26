@@ -32,6 +32,36 @@ impl WiringMove {
         })
     }
 
+    pub(super) fn publish_new(&self) -> Result<(), ServiceError> {
+        self.move_between(false)
+    }
+
+    pub(super) fn undo_new(&self) -> Result<(), ServiceError> {
+        self.move_between(true)
+    }
+
+    fn move_between(&self, reverse: bool) -> Result<(), ServiceError> {
+        let (from_parent, from, to_parent, to) = if reverse {
+            (
+                &self.destination_parent,
+                &self.destination,
+                &self.source_parent,
+                &self.source,
+            )
+        } else {
+            (
+                &self.source_parent,
+                &self.source,
+                &self.destination_parent,
+                &self.destination,
+            )
+        };
+        rename(from_parent, from, to_parent, to)?;
+        let _ = from_parent.sync_all();
+        let _ = to_parent.sync_all();
+        Ok(())
+    }
+
     pub(super) fn publish(&self) -> Result<(), ServiceError> {
         match rename(
             &self.source_parent,

@@ -12,31 +12,37 @@ use serde_json::{json, Value};
 
 use super::effects::{Effects, LiveEffects};
 use super::fences::Fences;
-use super::job::{Capability, GenerationJob, Recheck, JOB_DEADLINE};
-use super::memory::reservation_units;
+use super::job::{Capability, GenerationJob, Recheck};
+use super::memory::reservation_units_for_kind;
 use super::reads::{self, LiveReads};
 use super::registry::WorkHold;
-use super::request::{begin_args, host_request, retry_error};
-use super::runner::{self, Plan};
+use super::request::{begin_args, host_request, retry_error_for_kind};
+use super::runner;
+use super::runner_transcribe::spawn_job_for_kind;
 use crate::studio::{
     authority::Grant,
     deadline::Deadline,
     host::errors,
-    manifest,
     state::{Project, StudioState},
-    validation,
 };
 
+#[path = "begin_confirm.rs"]
+mod confirm;
 pub(crate) use super::request::Start;
+use confirm::{check_generation_target, confirm_filled};
+#[cfg(test)]
+pub(super) use confirm::{
+    confirm_for_kind, confirm_for_tests, parse_for_tests, requested_length_s,
+};
+#[cfg(not(test))]
+use confirm::{confirm_for_kind, requested_length_s};
 
 pub(crate) struct BeginInput {
     pub(crate) project: Arc<Project>,
     pub(crate) grant: Grant,
     pub(crate) capability: Capability,
     pub(crate) start: Start,
-    /// Set only by the S9 retained trusted-call provider. Console passes None.
     pub(crate) recheck: Option<Recheck>,
-    /// The existing finite UI/MCP admission deadline for the memory wait, catalog and begin.
     pub(crate) deadline: Deadline,
 }
 
@@ -60,8 +66,6 @@ pub(crate) async fn begin_and_spawn(
     if grant.actor != format!("person:{user}") {
         return Err(errors::unavailable());
     }
-    // One 150-second deadline starts here and includes the memory and auth waits.
-    let job_deadline = Deadline(Instant::now() + JOB_DEADLINE);
     let slot = state.generations.admit(&user, &project)?;
     let host_lease = state.host.owned_lease();
     let live = LiveReads {
@@ -71,10 +75,17 @@ pub(crate) async fn begin_and_spawn(
     };
     // A fresh start validates its request; a retry reads and validates the failed record.
     let parsed = reads::source(&live, &start, deadline).await?;
+    let job_kind = parsed.wire.job_kind();
+    check_generation_target(job_kind, project.root, parsed.wire.place.is_some())?;
+    let job_deadline = Deadline(Instant::now() + job_kind.deadline());
     let count = parsed.count;
     let refs = parsed.wire.refs.clone().unwrap_or_default();
-    let units = reservation_units(count, refs.len())?;
-    let memory = state.generations.memory.reserve(units, deadline).await?;
+    let units = reservation_units_for_kind(job_kind, count, refs.len())?;
+    let memory = state
+        .generations
+        .memory
+        .reserve_for_kind(units, deadline, job_kind)
+        .await?;
     let hold = WorkHold::new(slot, memory);
     let connection = state
         .host
@@ -84,6 +95,7 @@ pub(crate) async fn begin_and_spawn(
         )
         .ok_or_else(errors::unavailable)?;
     let id = format!("gen_{}", uuid::Uuid::new_v4().simple());
+    let cancel = state.generations.bind_cancel(&hold.slot, &id);
     let fences = Arc::new(Fences::live(
         state.clone(),
         project.clone(),
@@ -91,6 +103,7 @@ pub(crate) async fn begin_and_spawn(
         grant.clone(),
         capability.clone(),
         recheck,
+        cancel.clone(),
     ));
     let job = Arc::new(GenerationJob {
         state: state.clone(),
@@ -100,7 +113,9 @@ pub(crate) async fn begin_and_spawn(
         capability,
         hold,
         id: id.clone(),
+        kind: job_kind,
         deadline: job_deadline,
+        cancel,
         _lease: host_lease,
         fences,
     });
@@ -132,7 +147,7 @@ pub(crate) async fn begin_and_spawn(
         Ok(reply) => reply,
         Err(error) => {
             let error = if parsed.retry_of.is_some() {
-                retry_error(error)
+                retry_error_for_kind(error, job_kind)
             } else {
                 error
             };
@@ -146,31 +161,29 @@ pub(crate) async fn begin_and_spawn(
             return Err(error);
         }
     };
-    let (placeholders, held) = match confirm(&reply, usize::from(count), refs.len()) {
-        Ok(confirmed) => confirmed,
-        Err(error) => {
-            tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-                crate::studio::mcp::work::current(),
-                runner::settle_unknown(job.clone(), error.clone()),
-            ));
-            return Err(error);
-        }
-    };
+    let (placeholders, held) =
+        match confirm_for_kind(job_kind, &reply, usize::from(count), refs.len()) {
+            Ok(confirmed) => confirmed,
+            Err(error) => {
+                let fut = runner::settle_unknown(job.clone(), error.clone());
+                tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+                    crate::studio::mcp::work::current(),
+                    fut,
+                ));
+                return Err(error);
+            }
+        };
     let filled = confirm_filled(&reply).unwrap_or_default();
-    let plan = Plan {
-        count: usize::from(count),
-        prompt: parsed.wire.prompt,
-        model: resolved.model,
-        params: resolved.params,
-        refs: held,
-    };
-    tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-        crate::studio::mcp::work::current(),
-        runner::run(job, plan),
-    ));
-    Ok(json!({"generationId":id,"placeholders":placeholders,"filled":filled}))
+    let req_len = requested_length_s(&parsed, &resolved);
+    spawn_job_for_kind(
+        job_kind, job, &reply, parsed, resolved, count, held, req_len,
+    )?;
+    let mut out = json!({"generationId":id,"placeholders":placeholders,"filled":filled});
+    if let Some(clip) = reply.get("clip").and_then(Value::as_str) {
+        out["clip"] = json!(clip);
+    }
+    Ok(out)
 }
-
 /// The initial `generation.begin` call (contracts 13.7). `initial` is the caller's admission
 /// deadline and `job` the original 150-second job deadline.
 pub(in crate::studio) async fn send_begin<F, Fut>(
@@ -185,72 +198,4 @@ where
 {
     let _ = job;
     host(begin, initial).await
-}
-
-/// Placeholder node ids and the stored reference (hash, extension) of each requested reference.
-type Confirmed = (Vec<String>, Vec<(String, String)>);
-
-/// The Host reply must carry exactly one placeholder per image and one stored reference
-/// (hash and extension) per requested reference.
-fn confirm(reply: &Value, count: usize, refs: usize) -> Result<Confirmed, ServiceError> {
-    let ids = reply
-        .get("placeholders")
-        .and_then(Value::as_array)
-        .filter(|ids| ids.len() == count)
-        .ok_or_else(errors::unavailable)?;
-    let mut placeholders = Vec::new();
-    for id in ids {
-        let id = id.as_str().ok_or_else(errors::unavailable)?;
-        validation::id(id)?;
-        placeholders.push(id.to_owned());
-    }
-    let stored = reply
-        .get("refs")
-        .and_then(Value::as_array)
-        .filter(|stored| stored.len() == refs)
-        .ok_or_else(errors::unavailable)?;
-    let mut held = Vec::new();
-    for item in stored {
-        let hash = item
-            .get("hash")
-            .and_then(Value::as_str)
-            .ok_or_else(errors::unavailable)?;
-        let ext = item
-            .get("ext")
-            .and_then(Value::as_str)
-            .ok_or_else(errors::unavailable)?;
-        if !manifest::image_reference(hash, ext) {
-            return Err(errors::unavailable());
-        }
-        held.push((hash.to_owned(), ext.to_owned()));
-    }
-    Ok((placeholders, held))
-}
-
-fn confirm_filled(reply: &Value) -> Option<Vec<Value>> {
-    let items = reply.get("filled")?.as_array()?;
-    items
-        .iter()
-        .map(|item| {
-            let id = item.get("id")?.as_str()?;
-            validation::id(id).ok()?;
-            let name = item.get("name")?.as_str()?;
-            let kind = item.get("type")?.as_str()?;
-            Some(json!({"id": id, "name": name, "type": kind}))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-pub(super) fn confirm_for_tests(
-    reply: &Value,
-    count: usize,
-    refs: usize,
-) -> Result<Confirmed, ServiceError> {
-    confirm(reply, count, refs)
-}
-
-#[cfg(test)]
-pub(super) fn parse_for_tests(request: &Value) -> Result<u8, ServiceError> {
-    super::request::parse(request).map(|(_, count)| count)
 }

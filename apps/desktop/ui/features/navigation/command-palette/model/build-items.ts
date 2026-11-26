@@ -15,7 +15,7 @@ export function toMillis(timestamp: number): number {
 }
 
 function joinDetail(parts: ReadonlyArray<string | null | undefined>): string | undefined {
-  const text = parts.filter(Boolean).join(' · ');
+  const text = parts.filter(Boolean).join(' - ');
   return text || undefined;
 }
 

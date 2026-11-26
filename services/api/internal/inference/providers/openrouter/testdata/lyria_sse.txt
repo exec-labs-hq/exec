@@ -1,0 +1,13 @@
+: openrouter keepalive
+
+data: {"id": "gen-lyria-fixture-1", "model": "google/lyria-3-pro-preview", "choices": [{"index": 0, "delta": {"content": "Warm acoustic guitar loop"}}]}
+
+data: {"id": "gen-lyria-fixture-1", "model": "google/lyria-3-pro-preview", "choices": [{"index": 0, "delta": {"audio": {"data": "SUQzAwAAAAAAAP/7kAA"}}}]}
+
+data: {"id": "gen-lyria-fixture-1", "model": "google/lyria-3-pro-preview", "choices": [{"index": 0, "delta": {"audio": {"data": "AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYG"}}}]}
+
+data: {"id": "gen-lyria-fixture-1", "model": "google/lyria-3-pro-preview", "choices": [{"index": 0, "delta": {"audio": {"data": "RobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QEFCQ0RFRkdISUpLTE1OT1BR"}}}]}
+
+data: {"id": "gen-lyria-fixture-1", "model": "google/lyria-3-pro-preview", "choices": [], "usage": {"prompt_tokens": 18, "completion_tokens": 0, "cost": 0.08}}
+
+data: [DONE]

@@ -66,9 +66,9 @@ var errStopping = errors.New("inference gateway is stopping")
 // succeed settles a completed call. Without a reported cost the amount is
 // unknown: the provider charged something we could not see.
 func (m *meter) succeed(providerRequestID, modelResolved string, usage Usage) {
-	cost := CostReported
-	if usage.Cost == "" {
-		cost = CostUnknown
+	cost := CostUnknown
+	if imageUSD.MatchString(usage.Cost) {
+		cost = CostReported
 	}
 	m.finish(Outcome{
 		Status: OutcomeOK, Cost: cost, ProviderRequestID: providerRequestID,
@@ -85,7 +85,7 @@ func (m *meter) fail(err *Error, providerRequestID, modelResolved string, accept
 		status = OutcomeCanceled
 	}
 	cost := CostUnknown
-	if !accepted && refusedBeforeRunning(err.Status) {
+	if !accepted && (refusedBeforeRunning(err.Status) || (err.Status == 0 && err.Kind.provablyNotPurchased())) {
 		cost = CostNone
 	}
 	m.finish(Outcome{

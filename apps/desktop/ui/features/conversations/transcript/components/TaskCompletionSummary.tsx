@@ -15,7 +15,7 @@ function fileBreakdown(summary: WorkspaceChangeSummary): string {
   if (summary.updatedFiles > 0) parts.push(`${countLabel(summary.updatedFiles, 'file')} updated`);
   if (summary.addedFiles > 0) parts.push(`${countLabel(summary.addedFiles, 'file')} added`);
   if (summary.removedFiles > 0) parts.push(`${countLabel(summary.removedFiles, 'file')} removed`);
-  return parts.join(' · ');
+  return parts.join(' - ');
 }
 
 function fileName(change: ChangeEntry): string {
@@ -116,7 +116,7 @@ export function TaskCompletionSummary({
                   <li key={change.path} className="flex min-w-0 items-baseline justify-between gap-3 py-0.5 type-hint normal-case tracking-normal">
                     <span className="min-w-0 truncate text-foreground">
                       {fileName(change)}
-                      {directory && <span className="text-muted-foreground"> · {directory}</span>}
+                      {directory && <span className="text-muted-foreground"> - {directory}</span>}
                     </span>
                     <span className="shrink-0 text-muted-foreground">
                       {change.additions > 0 && <span className="text-success">+{change.additions}</span>}

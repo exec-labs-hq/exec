@@ -123,6 +123,7 @@ export async function verifyBundleSigningPolicy(app, paths, mode) {
   const targets = [
     [app, 'com.exec.app'],
     [paths.notifyApp, 'com.exec.app.exec-notify'],
+    [paths.mediaApp, 'com.exec.app.exec-media'],
     [paths.daemon, 'com.exec.app.execd'],
     [path.join(macos, 'exec-mcp'), 'com.exec.app.exec-mcp'],
     [path.join(macos, 'exec-memoryd'), 'com.exec.app.exec-memoryd'],

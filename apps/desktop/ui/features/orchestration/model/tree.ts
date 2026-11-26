@@ -109,7 +109,7 @@ export function directChildrenSummary(children: readonly OrchestrationTreeNode[]
   for (const child of children.slice(0, 2)) {
     parts.push(`${child.worker.title} ${treeLivenessLabel(child.worker.liveness)}`);
   }
-  return parts.join(' · ');
+  return parts.join(' - ');
 }
 
 /** The bar and badge use the worst state below their current direct node. */

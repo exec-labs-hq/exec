@@ -15,11 +15,9 @@ const EXPANDED_TEXTAREA_MAX_HEIGHT = 240;
 export function useExpandableComposer({
   value,
   forceExpanded = false,
-  onCollapse,
 }: {
   value: string;
   forceExpanded?: boolean;
-  onCollapse?: () => void;
 }): {
   composerRef: React.RefObject<HTMLFormElement | null>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -30,8 +28,6 @@ export function useExpandableComposer({
   const [expanded, setExpanded] = useState(false);
   const composerRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const onCollapseRef = useRef(onCollapse);
-  onCollapseRef.current = onCollapse;
   const controlsExpanded = expanded || forceExpanded;
 
   useLayoutEffect(() => {
@@ -52,7 +48,6 @@ export function useExpandableComposer({
     const collapseWhenOutside = (event: PointerEvent): void => {
       if (event.target instanceof Node && !composerRef.current?.contains(event.target)) {
         setExpanded(false);
-        onCollapseRef.current?.();
       }
     };
 
@@ -69,7 +64,6 @@ export function useExpandableComposer({
     );
     if (!collapse) return;
     setExpanded(false);
-    onCollapseRef.current?.();
   }, []);
 
   return { composerRef, textareaRef, controlsExpanded, expand, onBlur };

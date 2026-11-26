@@ -33,3 +33,7 @@ test('view-only access travels to the window, so its local session can never edi
   expect(encodePopoutPayload(tab, 'user_1')).not.toContain('readOnly');
   expect(parsePopoutPayload(encodePopoutPayload(tab, 'user_1'))?.tab).not.toHaveProperty('readOnly');
 });
+
+test('the standalone canvas window does not accept a video editor tab', () => {
+  expect(parsePopoutPayload(JSON.stringify({ accountKey: 'u', tab: { ...tab, surface: 'editor' } }))).toBeNull();
+});

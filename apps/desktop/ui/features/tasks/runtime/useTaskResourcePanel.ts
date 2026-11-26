@@ -29,7 +29,7 @@ export interface TaskResourcePanelController {
   retry: (key: string) => void;
   reopenBrowser: (key: string) => void;
   /** Resolves false, leaving the owning tab in place, when the viewer refuses to close. */
-  closeResource: (key: string) => Promise<boolean>;
+  closeResource: (key: string, options?: { returnToChat: 'chat' | 'overview' }) => Promise<boolean>;
   /** A native close failed. Cancel and an already-pending close remain quiet. */
   closeFailure: string | null;
   patchTab: (key: string, patch: (tab: WorkspaceTab) => WorkspaceTab) => void;
@@ -119,7 +119,7 @@ export function useTaskResourcePanel({ accountId, conversationId, storage, resol
     });
   }, [conversationId]);
 
-  const closeResource = useCallback(async (key: string) => {
+  const closeResource = useCallback(async (key: string, options?: { returnToChat: 'chat' | 'overview' }) => {
     if (closing.current) return false;
     const entry = stateRef.current.entries.find((item) => item.key === key);
     if (!entry) return true;
@@ -130,7 +130,7 @@ export function useTaskResourcePanel({ accountId, conversationId, storage, resol
       if (entry.tab && guard && !await guard(entry.tab)) return false;
       if (!alive.current) return false;
       inflight.current.delete(key);
-      dispatch({ type: 'close', key });
+      dispatch({ type: 'close', key, returnToChat: options?.returnToChat });
       return true;
     } catch {
       if (alive.current) setCloseFailure(key);

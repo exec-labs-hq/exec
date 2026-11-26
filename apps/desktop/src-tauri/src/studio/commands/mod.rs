@@ -9,6 +9,7 @@ mod export_job;
 mod export_png;
 mod file_operations;
 mod fonts;
+mod generated_audio;
 mod generation;
 mod import_fig;
 mod media;
@@ -29,6 +30,7 @@ pub(crate) use export_fig::*;
 pub(crate) use export_png::*;
 pub(crate) use file_operations::*;
 pub(crate) use fonts::*;
+pub(crate) use generated_audio::*;
 pub(crate) use generation::*;
 pub(crate) use import_fig::*;
 pub(crate) use media::*;
@@ -55,6 +57,14 @@ async fn admission(
     webview: &CallerWebview,
     state: &Arc<StudioState>,
 ) -> Result<(Deadline, tokio::sync::OwnedSemaphorePermit), ServiceError> {
+    admission_with_deadline(webview, state, Duration::from_secs(42)).await
+}
+
+pub(in crate::studio) async fn admission_with_deadline(
+    webview: &CallerWebview,
+    state: &Arc<StudioState>,
+    budget: Duration,
+) -> Result<(Deadline, tokio::sync::OwnedSemaphorePermit), ServiceError> {
     if !crate::ui_webview::is_primary(webview) || !super::popout::is_studio_window(webview.label())
     {
         return Err(ServiceError::new(
@@ -63,7 +73,7 @@ async fn admission(
             false,
         ));
     }
-    let deadline = Deadline::command();
+    let deadline = Deadline(std::time::Instant::now() + budget);
     let permit = state
         .admission
         .clone()
@@ -73,7 +83,7 @@ async fn admission(
     crate::auth::require_workspace_session(
         &state.app,
         &state.auth,
-        deadline.remaining(Duration::from_secs(20))?,
+        deadline.remaining(budget.min(Duration::from_secs(20)))?,
     )
     .await?;
     state.require_epoch(epoch)?;

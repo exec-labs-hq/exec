@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLeaveGuard } from '../../../../components/navigation-guard/public.js';
 import { USER_MCP_AGENTS, type UserMcpServer, type UserMcpServerInput } from '../../../../platform/tauri/user-mcp-servers.js';
 import { SettingsButton, SettingsError, SettingsField, SettingsGroup, SettingsInput, SettingsRow } from '../../primitives/public.js';
 import { McpDisclosure, McpSelect } from './McpControls.js';
@@ -21,6 +22,16 @@ export function McpServerForm({ server, busy, onSave, onCancel }: {
   const [credentials, setCredentials] = useState('');
   const [enabled, setEnabled] = useState(server?.enabled ?? true);
   const [error, setError] = useState<string | null>(null);
+  const initialArgs = JSON.stringify(server?.args ?? []);
+  const dirty = name !== (server?.name ?? '')
+    || harnessId !== (server?.harnessId ?? 'claude_code')
+    || type !== (server?.type ?? 'http')
+    || url !== (server?.url ?? '')
+    || command !== (server?.command ?? '')
+    || args !== initialArgs
+    || credentials !== ''
+    || enabled !== (server?.enabled ?? true);
+  useLeaveGuard(async () => (dirty ? 'unsaved' : 'allow'));
   const selectedAgent = USER_MCP_AGENTS.find((agent) => agent.value === harnessId);
   const valid = selectedAgent && (type !== 'http' || selectedAgent.http) && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && (type === 'http' ? url.trim() : command.trim());
   const save = async (): Promise<void> => {
@@ -87,7 +98,7 @@ export function McpServerForm({ server, busy, onSave, onCancel }: {
       </SettingsField>
       <SettingsRow title="Use this server" description="Make its tools available to the selected agent." control={<input type="checkbox" aria-label="Use this server" checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} />} />
     </McpDisclosure>
-    {error && <SettingsError message={error} />}
+    {error && <SettingsError message={error} onDismiss={() => setError(null)} />}
     <SettingsRow title={selectedAgent?.kind === 'terminal' ? 'Available in new terminals' : 'Available in new chats'}
       description={selectedAgent?.kind === 'terminal' ? 'Running terminals keep their current tools. Open a new terminal to use changes.'
         : 'Running chats keep their current tools. Start a new chat to use changes.'} control={<>

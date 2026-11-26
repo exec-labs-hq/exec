@@ -1,5 +1,21 @@
 import type { TaskSummary } from '../../../entities/harness/model/tasks.js';
 import type { Repository, Workspace } from '../../../entities/workspace/model/workspace.js';
+import type { KeepAwakeMode } from '../../resources/public.js';
+import type { SettingsTab } from '../../settings/public.js';
+
+/** App-level controls the sidebar hosts: the Inbox row and the account menu's preferences. */
+export interface SidebarShortcuts {
+  /** The Inbox destination is the open page. */
+  inboxActive: boolean;
+  onOpenInbox: () => void;
+  onOpenUsage: () => void;
+  themeMode: 'light' | 'dark';
+  onToggleTheme: () => void;
+  /** Absent while voice input is off, which hides the action. */
+  voice?: { live: boolean; onToggle: () => void };
+  /** The hold itself is owned by the shell, so it outlives this menu. */
+  keepAwake: { supported: boolean; mode: KeepAwakeMode; active?: boolean; onChange: (mode: KeepAwakeMode) => void };
+}
 
 /** Temporary public contract while Console callers are migrated. */
 export interface SidebarProps {
@@ -10,6 +26,12 @@ export interface SidebarProps {
   selectedRepositoryId: string | null;
   activeTaskConversationId: string | null;
   activePage: string;
+  /** Increments when explicit Bot return navigation asks the sidebar to expand the Bots list. */
+  revealTasksRequest?: number;
+  /** On a Settings route the sidebar lists the settings sections instead of the workspace navigation. */
+  settings?: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void; onClose: () => void };
+  /** Inbox, theme, usage, voice and keep-awake controls. Absent hides them. */
+  shortcuts?: SidebarShortcuts;
   /** Icon-only rail shown while the sidebar is toggled closed. */
   collapsed?: boolean;
   /** Expands the sidebar; used by the collapsed rail's Projects, Earlier tasks, and Bots entries. */

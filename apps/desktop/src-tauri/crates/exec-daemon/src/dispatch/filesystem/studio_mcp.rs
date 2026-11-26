@@ -12,7 +12,7 @@ use std::path::Path;
 
 use exec_domain::fs::ensure_registered_path;
 use exec_domain::reliability::ServiceError;
-use exec_mcp_protocol::canvas::ListArgs;
+use exec_mcp_protocol::canvas::{is_open_tool, ListArgs};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -74,7 +74,7 @@ pub(super) fn authorize_mcp(
     if args.canvas.as_deref() != canvas || args.run_id.as_deref() != run {
         return Err(refused());
     }
-    let creates_draft = call.record.tool == "canvas_open"
+    let creates_draft = is_open_tool(&call.record.tool)
         && call
             .record
             .arguments
@@ -132,7 +132,7 @@ pub(super) fn authorize_mcp(
     let personal_target = if canvas.is_none()
         && created.is_none()
         && args.worktree.is_none()
-        && call.record.tool == "canvas_open"
+        && is_open_tool(&call.record.tool)
         && call
             .record
             .arguments
@@ -155,7 +155,7 @@ pub(super) fn authorize_mcp(
     if canvas.is_none()
         && created.is_none()
         && personal_target.is_none()
-        && call.record.tool == "canvas_open"
+        && is_open_tool(&call.record.tool)
         && args.worktree.as_deref() != call.context.workspace_path.as_deref()
     {
         return Err(refused());
@@ -224,7 +224,7 @@ pub(super) fn authorize_worktrees(
     }
     let (canvas, created, _) = original_targets(&call.record.arguments);
     let allow_drafts = drafts::allowed(services, &call, false);
-    let targeted = canvas.is_some() || created.is_some() || call.record.tool == "canvas_open";
+    let targeted = canvas.is_some() || created.is_some() || is_open_tool(&call.record.tool);
     let discovery_policy = if matches!(
         call.record.tool.as_str(),
         "canvas_tools" | "canvas_tool_schema"

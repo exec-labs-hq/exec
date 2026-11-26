@@ -3,6 +3,7 @@ use super::personal_open::{not_found, Scope};
 use super::personal_open_types::{
     ClaimView, PersonalAccess, PersonalAdmission, PersonalClaim, PersonalResourceItem,
 };
+use super::personal_resources::PersonalResourceCandidate;
 use crate::fs::read_regular_file;
 use crate::reliability::ServiceError;
 use crate::store::orchestration::PersonalResource;
@@ -25,7 +26,18 @@ pub(super) fn item(
         title: descriptor.title.clone(),
         version: descriptor.version.clone(),
         state: descriptor.state,
+        surface: None,
         claim,
+    }
+}
+
+pub(super) fn candidate_item(
+    candidate: &PersonalResourceCandidate,
+    claim: Option<ClaimView>,
+) -> PersonalResourceItem {
+    PersonalResourceItem {
+        surface: candidate.target.surface(),
+        ..item(&candidate.descriptor, claim)
     }
 }
 

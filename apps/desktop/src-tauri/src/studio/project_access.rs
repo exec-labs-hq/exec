@@ -1,5 +1,6 @@
 //! Shared checked native open/create; caller-specific authority fences remain native.
 mod create;
+mod editor_placement;
 mod font_observation;
 mod open;
 mod opening_observation;
@@ -34,6 +35,7 @@ use super::{
 pub(crate) struct OpenTarget<'a> {
     pub(crate) root: files::Root,
     pub(crate) slug: &'a str,
+    pub(crate) editor_project_id: Option<&'a str>,
     pub(crate) observation: &'a mut OpeningObservation,
 }
 

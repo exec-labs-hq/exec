@@ -86,6 +86,8 @@ test.describe('Library artifacts and canvases use workspace viewers', () => {
     await page.getByRole('menuitem', { name: 'index.html', exact: true }).click();
     await expect(toasts(page).getByRole('alert').filter({ hasText: 'This file could not be read.' })).toBeVisible();
     await expect(page.getByLabel('Source of index.html')).toHaveCount(0);
+    // The top-end toast covers the header controls until it is dismissed.
+    await toasts(page).getByRole('button', { name: /Dismiss/ }).click();
     await page.getByRole('button', { name: 'Back to preview', exact: true }).click();
     await page.getByRole('button', { name: 'Source files', exact: true }).click();
     await page.getByRole('menuitem', { name: 'index.html', exact: true }).click();

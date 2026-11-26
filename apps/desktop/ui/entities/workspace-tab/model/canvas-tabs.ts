@@ -1,19 +1,24 @@
 import { createWorkspaceTabId } from './id.js';
+import { followCanvas } from './preview-tabs.js';
 import { activateTab, type WorkspaceTabsState } from './state.js';
 import type { CanvasWorkspaceTab } from './types.js';
 
 export function newCanvasTab(project: {
   projectId: string; slug: string; threadId: string; title: string;
-  pageId?: string | null; draft?: boolean;
+  pageId?: string | null; draft?: boolean; surface?: 'editor';
 }): CanvasWorkspaceTab {
   return {
     id: createWorkspaceTabId('canvas'), kind: 'canvas',
     title: project.title, projectId: project.projectId,
     slug: project.slug, threadId: project.threadId,
     pageId: project.pageId ?? null,
+    ...(project.surface ? { surface: project.surface } : {}),
     ...(project.draft ? { draft: true } : {}),
   };
 }
+
+/** True when the project is shown in the video editor rather than on the design canvas. */
+export const isEditorSurface = (tab: Pick<CanvasWorkspaceTab, 'surface'>): boolean => tab.surface === 'editor';
 
 /** Native project identity, never title or slug, determines an existing tab. */
 export function openCanvasTab(state: WorkspaceTabsState, tab: CanvasWorkspaceTab): WorkspaceTabsState {
@@ -37,7 +42,9 @@ export function updateCanvasTab(state: WorkspaceTabsState, tabId: string,
     const { draft: _draft, ...rest } = tab;
     return { ...(saved ? rest : tab), title, pageId, slug };
   });
-  return changed ? { ...state, tabs } : state;
+  if (!changed) return state;
+  const updated = tabs.find((tab): tab is CanvasWorkspaceTab => tab.id === tabId && tab.kind === 'canvas');
+  return { ...state, tabs: updated ? followCanvas(tabs, updated) : tabs };
 }
 
 /** V1 restores only durable fields; live bytes, owners and paths are excluded. */
@@ -56,6 +63,7 @@ export function deserializeCanvasTab(value: unknown): CanvasWorkspaceTab | null 
     projectId: item.projectId as string, slug: item.slug as string,
     threadId: item.threadId as string, pageId: item.pageId as string | null,
     ...(item.draft === true ? { draft: true } : {}),
+    ...(item.surface === 'editor' ? { surface: 'editor' as const } : {}),
     // View-only access only ever narrows what a window may do, so it survives the round trip.
     ...(item.readOnly === true ? { readOnly: true } : {}),
     ...(typeof item.pinned === 'boolean' ? { pinned: item.pinned } : {}),

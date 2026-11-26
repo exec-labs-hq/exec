@@ -162,7 +162,7 @@ export class PiMcpLaunch {
     const hasSwarmTools = names.has('orchestration_status') && names.has('orchestration_send');
     if ((server.token && !server.canvasOnly && !hasLoopTools && !hasSwarmTools) || (server.canvasOnly &&
       (!names.has('canvas_list') || !names.has('canvas_screenshot') ||
-       [...names].some((name) => !name.startsWith('canvas_'))))) {
+       [...names].some((name) => !/^(canvas|video)_/.test(name))))) {
       throw new AdapterError('unsupported_capability', 'Exec tools are unavailable for this Pi conversation.', true);
     }
   }

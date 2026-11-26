@@ -53,8 +53,10 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         active: routeState.plansRoute !== null,
         renderPlans: () => (
           <PlansPage
+            key={route}
             repositories={workspace.repositories.map(({ id, name }) => ({ id, name }))}
             activeRepositoryId={workspaceRuntime.activeRepository?.id ?? null}
+            target={routeState.plansRoute?.target}
             onOpenChat={(threadId) => shell.navigateExplicitly(`thread:${threadId}`)}
             onOpenPlanFile={plans.openPlanInWorkspace}
           />

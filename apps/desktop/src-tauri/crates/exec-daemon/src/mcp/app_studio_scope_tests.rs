@@ -94,6 +94,98 @@ fn worktree_discovery_lists_only_owned_checkouts_and_refuses_untargeted_or_unkno
 }
 
 #[test]
+fn retained_call_gate_admits_video_media_probe_and_video_media_frame() {
+    let lab = lab();
+    let _probe = lab.hold(
+        "probe-call",
+        "video_media_probe",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "node": "1:2"}),
+    );
+    let _frame = lab.hold(
+        "frame-call",
+        "video_media_frame",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "node": "1:2", "at": "first"}),
+    );
+    for call_id in ["probe-call", "frame-call"] {
+        let out = lab
+            .authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.worktree}),
+            )
+            .expect("retained media tool call must be admitted");
+        assert_eq!(out["thread_id"], "thread-1");
+    }
+}
+
+#[test]
+fn retained_call_gate_admits_timeline_tools_and_refuses_wrong_project_or_foreign_worktree() {
+    let lab = lab();
+    let _read = lab.hold(
+        "tl-read",
+        "video_timeline_read",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test"}),
+    );
+    let _edit = lab.hold(
+        "tl-edit",
+        "video_timeline_edit",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "ops": [{"op": "track_add", "kind": "video"}]}),
+    );
+    let _motion = lab.hold(
+        "tl-motion",
+        "video_motion_write",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "html": "<template></template>", "place": {"start": 0, "dur": 60}}),
+    );
+    let _blocks = lab.hold(
+        "tl-blocks",
+        "video_motion_blocks",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test"}),
+    );
+    let _motion_check = lab.hold(
+        "tl-motion-check",
+        "video_motion_check",
+        lab.principal.clone(),
+        json!({"canvas": "cp_test", "clip": "c_mot1"}),
+    );
+    for call_id in [
+        "tl-read",
+        "tl-edit",
+        "tl-motion",
+        "tl-blocks",
+        "tl-motion-check",
+    ] {
+        let out = lab
+            .authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.worktree}),
+            )
+            .expect("retained timeline tool call must be admitted");
+        assert_eq!(out["thread_id"], "thread-1");
+        assert!(
+            lab.authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_other", "worktree": lab.worktree}),
+            )
+            .is_err(),
+            "wrong project id must be refused"
+        );
+        assert!(
+            lab.authorize(
+                NATIVE,
+                json!({"call_id": call_id, "canvas": "cp_test", "worktree": lab.foreign}),
+            )
+            .is_err(),
+            "foreign worktree must be refused"
+        );
+    }
+}
+
+#[test]
 fn worktree_discovery_checks_retained_canvas_list_arguments() {
     let lab = lab();
     for args in [

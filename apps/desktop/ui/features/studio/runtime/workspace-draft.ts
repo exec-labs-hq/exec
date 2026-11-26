@@ -3,8 +3,8 @@ import { studioProjectDiscardDraft, studioProjectPublishDraft } from "../../../p
 import type { CanvasTabChange } from "../model/contracts.js";
 import { reportCloseFailure } from "./close-diagnostics.js";
 
-export const SAVING_COPY = "Saving this canvas. One moment.";
-export const CLOSING_COPY = "Closing this canvas. One moment.";
+export const SAVING_COPY = "Saving. One moment.";
+export const CLOSING_COPY = "Closing. One moment.";
 
 interface Ports {
   getTab: (tabId: string) => CanvasWorkspaceTab | undefined;
@@ -18,7 +18,7 @@ interface Ports {
 }
 
 /**
- * Saving and discarding an unsaved canvas (contracts 11.11). Both need the canvas CLOSED, because native
+ * Saving and discarding an unsaved canvas or video (contracts 11.11). Both need the canvas CLOSED, because native
  * moves or removes its folder. While one runs, the project is sealed so the pane cannot reopen it, and a
  * reopen is requested afterwards so the pane picks up the retargeted tab (or recovers the draft on failure).
  */

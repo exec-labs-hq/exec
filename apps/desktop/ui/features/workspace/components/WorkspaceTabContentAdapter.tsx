@@ -9,7 +9,7 @@ import type { HarnessConversationSnapshot } from '../../../entities/harness/mode
 import { ConversationWelcome, HarnessThreadView, type WorkspaceFileLinkPort } from '../../conversations/transcript/public.js';
 import { surfaceBottomInset } from '../../conversations/public.js';
 import { TerminalView, type TerminalArtifactsPort, type TerminalPromptAgent } from '../../terminal/public.js';
-import type { CanvasViewProps } from '../../studio/public.js';
+import type { CanvasViewProps, EditorViewProps } from '../../studio/public.js';
 import { WorkspaceResourceContentAdapter, isWorkspaceResourceTab } from './WorkspaceResourceContentAdapter.js';
 import { ManagedWorkerState } from '../../orchestration/public.js';
 import type {
@@ -62,6 +62,7 @@ export interface WorkspaceTabContentAdapterProps {
   onIsCanvasFocused?: (tabId: string) => boolean;
   onCanvasFocusPrompt?: CanvasViewProps['onFocusPrompt'];
   onOpenCanvas?: CanvasViewProps['onOpenCanvas'];
+  editorPreview?: EditorViewProps['preview'];
   onOpenArtifact?: (slug: string, artifactId?: string, draft?: boolean) => Promise<string | null>;
   onRenameArtifact?: (tabId: string, title: string) => Promise<void>;
   onSaveArtifactDraft?: (tabId: string, title?: string) => Promise<unknown>;
@@ -112,6 +113,7 @@ export function WorkspaceTabContentAdapter({
   onIsCanvasFocused,
   onCanvasFocusPrompt,
   onOpenCanvas,
+  editorPreview,
   onOpenArtifact,
   onRenameArtifact,
   onSaveArtifactDraft,
@@ -159,7 +161,7 @@ export function WorkspaceTabContentAdapter({
   if (isWorkspaceResourceTab(tab)) {
     return <WorkspaceResourceContentAdapter {...{ tab, isVisible, worktreePath, bottomInset, documentResult, agentOwnedDocumentId, workspaceFileLinks, onCompose,
       onMarkdownChange, onMarkdownSave, onEditDiagnosticsChange, onEditChange, onEditSave, onDiffModeChange, onDiffChange, onDiffSave,
-      onActivateCanvas, onCloseCanvas, onPopOutCanvas, onReturnCanvas, onIsCanvasFocused, onCanvasFocusPrompt, onOpenCanvas,
+      onActivateCanvas, onCloseCanvas, onPopOutCanvas, onReturnCanvas, onIsCanvasFocused, onCanvasFocusPrompt, onOpenCanvas, editorPreview,
       onOpenArtifact, onRenameArtifact, onSaveArtifactDraft, onDuplicateArtifact, onSelectArtifactVersion, onRestoreArtifactVersion,
       onNavigate, onBrowserPageChange, onOpenBrowserUrl }} />;
   }

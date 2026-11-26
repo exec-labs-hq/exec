@@ -15,9 +15,9 @@ use crate::computer::tools::{self as computer, ComputerTools};
 use crate::screen_grant::tools::ScreenTools;
 use crate::studio::mcp::StudioTools;
 
-/// Canvas tools share one prefix and need the daemon-retained call context (contracts 12.1).
+/// Canvas and video tools share the daemon-retained call context (contracts 12.1).
 fn studio_tool(name: &str) -> bool {
-    name.starts_with("canvas_")
+    name.starts_with("canvas_") || name.starts_with("video_")
 }
 
 pub struct AgentTools {

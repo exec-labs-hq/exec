@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/test.js';
 import { dragHorizontally, openMainWorktree } from './support/workspace-actions.js';
+import { openAccountMenu } from './support/account-menu.js';
 
 test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Palette', () => {
   test('toggles sidebar open/closed and clamps sidebar resize handle within [220px, 420px]', async ({
@@ -52,9 +53,20 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     // A narrow rail stays visible instead of the sidebar disappearing.
     await expect.poll(railWidth).toBe(52);
     await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
-    for (const name of ['Home', 'Search', 'Memory', 'Plans', 'Loops', 'Projects', 'New bot', 'Settings']) {
+    for (const name of ['Home', 'Search', 'Inbox', 'Memory', 'Plans', 'Loops', 'Projects', 'New bot']) {
       await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
     }
+    // Settings and the other app actions live in the account menu, reachable in one click without expanding the rail.
+    await expect(rail.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+    const collapsedAccount = rail.getByRole('button', { name: 'Account and settings', exact: true });
+    await expect(collapsedAccount).toBeVisible();
+    await expect(page.locator('.win-nav button').first()).toHaveAccessibleName('Expand sidebar');
+    expect(await page.locator('.win-nav').evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('1px');
+    await collapsedAccount.click();
+    await expect(page.getByRole('menu', { name: 'Account and workspace', exact: true })).toBeVisible();
+    await expect.poll(railWidth).toBe(52);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Account and workspace', exact: true })).toHaveCount(0);
     // Earlier tasks only appears while legacy task rows exist; every seeded row is a bot now.
     await expect(rail.getByRole('button', { name: 'Earlier tasks', exact: true })).toHaveCount(0);
 
@@ -67,14 +79,58 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     await expect(page.getByRole('button', { name: /^Projects/i })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('the sidebar and the files panel share the same default width', async ({ page }) => {
+  test('workspace rails start at 280 and 300 and resize independently', async ({ page }) => {
     await openMainWorktree(page);
     const toggle = page.getByRole('button', { name: 'Toggle files panel' });
     if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
-    const asideWidth = (name: string) => page.getByRole('separator', { name })
-      .evaluate((node) => node.closest('aside')!.getBoundingClientRect().width);
-    await expect.poll(() => asideWidth('Resize sidebar')).toBe(260);
-    await expect.poll(() => asideWidth('Resize files panel')).toBe(260);
+    const left = page.getByRole('separator', { name: 'Resize sidebar' });
+    const right = page.getByRole('separator', { name: 'Resize files panel' });
+    const asideWidth = (edge: typeof left) => edge.evaluate((node) => node.closest('aside')!.getBoundingClientRect().width);
+    const widths = () => Promise.all([asideWidth(left), asideWidth(right)]);
+    await expect.poll(widths).toEqual([280, 300]);
+    const composer = page.getByRole('form', { name: 'Prompt composer' });
+    await expect.poll(() => composer.evaluate((node) => {
+      const form = node.getBoundingClientRect();
+      const pane = node.closest('main')!.getBoundingClientRect();
+      return [form.width, Math.abs((form.left - pane.left) - (pane.right - form.right)) < 1];
+    })).toEqual([760, true]);
+
+    await dragHorizontally(page, left, 32);
+    await expect.poll(widths).toEqual([312, 300]);
+    await dragHorizontally(page, right, 24);
+    await expect.poll(widths).toEqual([312, 276]);
+
+    for (const edge of [left, right]) {
+      await edge.hover();
+      await expect.poll(() => edge.evaluate((node) => {
+        const line = getComputedStyle(node, '::after');
+        return [line.width, line.opacity];
+      })).toEqual(['1px', '0.32']);
+    }
+
+    await right.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(widths).toEqual([312, 284]);
+
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect.poll(widths).toEqual([230, 230]);
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect(right).toBeHidden();
+    await expect.poll(() => asideWidth(left)).toBe(312);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(widths).toEqual([312, 284]);
+  });
+
+  test('preserves >=280px saved rail width on ArrowRight when squeezed at 1000px and hides FilesPanelToggle below 980px', async ({ page }) => {
+    await openMainWorktree(page);
+    const left = page.getByRole('separator', { name: 'Resize sidebar' });
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await left.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect(page.getByRole('button', { name: 'Toggle files panel' })).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => left.evaluate((node) => node.closest('aside')!.getBoundingClientRect().width)).toBeGreaterThanOrEqual(280);
   });
 
   test('navigates across routes and traverses Back and Forward history stack', async ({
@@ -107,19 +163,19 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
   }) => {
     await page.goto('/console.html');
 
-    const switchLight = page.getByRole('button', { name: 'Switch to light theme' });
-    await expect(switchLight).toBeVisible();
-    await switchLight.click();
+    const darkTheme = async () => (await openAccountMenu(page)).getByRole('menuitemcheckbox', { name: 'Dark mode' });
+    await expect(await darkTheme()).toHaveAttribute('aria-checked', 'true');
+    await (await darkTheme()).click();
 
-    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
-    const storedMode = await page.evaluate(() => localStorage.getItem('exec.appearance'));
-    expect(storedMode).toBe('light');
+    // A preference leaves the menu open, so the change is visible where it was made.
+    await expect(await darkTheme()).toHaveAttribute('aria-checked', 'false');
+    expect(await page.evaluate(() => localStorage.getItem('exec.appearance'))).toBe('light');
 
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+    await expect(await darkTheme()).toHaveAttribute('aria-checked', 'false');
 
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeVisible();
+    await (await darkTheme()).click();
+    await expect(await darkTheme()).toHaveAttribute('aria-checked', 'true');
   });
 
   test('opens Search command palette, filters items, and jumps to selected target', async ({

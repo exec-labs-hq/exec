@@ -41,7 +41,7 @@ export async function loadLibraryCatalogue(
         result.truncated ||= response.truncated;
         if (response.unavailable) error('Files');
         for (const file of response.files) {
-          if (/^(artifacts|canvases)\/([^/]+)\/(artifact|canvas)\.json$/.test(file.relativePath)) {
+          if (/^(artifacts|canvases|editor)\/([^/]+)\/(artifact|canvas)\.json$/.test(file.relativePath)) {
             continue;
           }
           result.items.push({
@@ -72,6 +72,8 @@ export async function loadLibraryCatalogue(
             state: row.draft ? 'draft' : 'saved',
             locationKey: location.key,
             title: row.name,
+            ...(row.canvasTitle ? { label: row.canvasTitle } : {}),
+            ...(row.durationMs ? { durationMs: row.durationMs } : {}),
             relativePath: row.relativePath,
             path: row.path,
             updatedAt: row.updatedAt,
@@ -117,13 +119,17 @@ export async function loadLibraryCatalogue(
           if (!isCurrent()) return;
           result.truncated ||= response.projects.length >= 1_000;
           for (const row of response.projects) {
+            const editor = row.surface === 'editor';
             result.items.push({
               id: libraryObjectKey(location.key, 'canvas', row.projectId ?? `${draft}:${row.slug}`),
               kind: 'canvas',
               state: draft ? 'draft' : 'saved',
               locationKey: location.key,
               title: row.title,
-              relativePath: draft ? `.exec/design/${row.slug}` : `canvases/${row.slug}`,
+              relativePath: draft
+                ? `${editor ? '.exec/editor' : '.exec/design'}/${row.slug}`
+                : `${editor ? 'editor' : 'canvases'}/${row.slug}`,
+              ...(editor ? { surface: 'editor' as const } : {}),
               updatedAt: Date.parse(row.updatedAt ?? '') || 0,
               objectId: row.projectId,
               slug: row.slug,
@@ -140,7 +146,10 @@ export async function loadLibraryCatalogue(
   const objectFolders = new Set(
     result.items
       .filter(item => (item.kind === 'artifact' || item.kind === 'canvas') && item.state === 'saved' && item.slug)
-      .map(item => JSON.stringify([item.locationKey, `${item.kind === 'canvas' ? 'canvases' : 'artifacts'}/${item.slug}`])),
+      .map(item => JSON.stringify([
+        item.locationKey,
+        `${item.kind === 'artifact' ? 'artifacts' : item.surface === 'editor' ? 'editor' : 'canvases'}/${item.slug}`,
+      ])),
   );
   result.items = result.items.filter(item => {
     if (item.kind !== 'file') return true;

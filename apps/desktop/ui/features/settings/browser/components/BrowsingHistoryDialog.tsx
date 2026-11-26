@@ -82,7 +82,7 @@ export function BrowsingHistoryDialog({ open, onClose }: BrowsingHistoryDialogPr
                 <span className="min-w-0 flex-1">
                   <span className="block truncate type-caption text-foreground">{entry.title || entry.url}</span>
                   <span className="block truncate type-hint normal-case tracking-normal text-muted-foreground">
-                    {hostOf(entry.url)} · {formatWhen(entry.lastVisitMs)}
+                    {hostOf(entry.url)} - {formatWhen(entry.lastVisitMs)}
                   </span>
                 </span>
                 <button

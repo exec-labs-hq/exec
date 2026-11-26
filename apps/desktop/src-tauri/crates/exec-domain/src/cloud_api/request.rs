@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::ImageProfile;
+use super::{ImageProfile, MediaProfile};
 use crate::reliability::ServiceError;
 
 /// One outgoing cloud request.
@@ -12,6 +12,8 @@ pub struct Request<'a> {
     pub body: Option<serde_json::Value>,
     /// Private: only `with_image_profile` sets it; every ordinary constructor is None.
     pub(super) profile: Option<ImageProfile>,
+    /// Private: only `with_media_profile` sets it (`POST v1/media/audio`).
+    pub(super) media_profile: Option<MediaProfile>,
 }
 
 impl<'a> Request<'a> {
@@ -23,6 +25,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: None,
             profile: None,
+            media_profile: None,
         }
     }
 
@@ -56,6 +59,22 @@ impl<'a> Request<'a> {
         Ok(self)
     }
 
+    /// Apply the trusted audio media profile (`POST v1/media/audio` only).
+    pub fn with_media_profile(mut self, profile: MediaProfile) -> Result<Self, ServiceError> {
+        if self.method != reqwest::Method::POST
+            || self.body.is_none()
+            || self.segments != ["v1", "media", "audio"]
+        {
+            return Err(ServiceError::new(
+                "invalid_request",
+                "That request cannot use the audio profile.",
+                false,
+            ));
+        }
+        self.media_profile = Some(profile);
+        Ok(self)
+    }
+
     pub fn post(segments: &'a [&'a str], body: impl Serialize) -> Result<Self, ServiceError> {
         Ok(Self {
             method: reqwest::Method::POST,
@@ -64,6 +83,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
             profile: None,
+            media_profile: None,
         })
     }
 
@@ -80,6 +100,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
             profile: None,
+            media_profile: None,
         })
     }
 
@@ -91,6 +112,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: Some(serde_json::to_value(body).map_err(|_| ServiceError::internal())?),
             profile: None,
+            media_profile: None,
         })
     }
 
@@ -102,6 +124,7 @@ impl<'a> Request<'a> {
             headers: &[],
             body: None,
             profile: None,
+            media_profile: None,
         }
     }
 }

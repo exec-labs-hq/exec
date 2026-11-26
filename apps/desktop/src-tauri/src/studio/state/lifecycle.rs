@@ -19,6 +19,10 @@ impl StudioState {
             .app_cache_dir()
             .map_err(|_| errors::unavailable())?
             .join("studio/fonts");
+        let app_data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| errors::unavailable())?;
         let launch = paths::resolve();
         let io = Arc::new(tokio::sync::Semaphore::new(16));
         let (sender, receiver) = mpsc::channel(128);
@@ -42,6 +46,27 @@ impl StudioState {
                     }
                 },
             );
+            let owner = weak.clone();
+            let derive_events: crate::studio::video::derive::queue::DeriveEventSink =
+                Arc::new(move |event| {
+                    if let Some(state) = owner.upgrade() {
+                        if state.require_epoch(state.auth.transition_epoch()).is_ok() {
+                            if let Ok(payload) = serde_json::to_value(&event) {
+                                crate::studio::popout::emit_studio(
+                                    &state.app,
+                                    "studio://derived",
+                                    payload,
+                                );
+                            }
+                        }
+                    }
+                });
+            let derive = Arc::new(crate::studio::video::derive::LazyDeriveWorker::new(
+                Arc::new(crate::studio::video::derive::HelperDeriveRunner::new(
+                    app_data_dir.clone(),
+                )),
+                derive_events,
+            ));
             Self {
                 app,
                 auth,
@@ -55,6 +80,13 @@ impl StudioState {
                 blobs: super::super::blobs::BlobExchange::new(io.clone()),
                 fonts: FontCatalog::new(font_dir),
                 media: crate::studio::media_registry::MediaRegistry::new(),
+                media_leases: crate::studio::media_lease::MediaLeaseTable::new(),
+                av_workers: crate::studio::media_scheme::AvWorkerPool::new(),
+                derive,
+                jobs: crate::studio::video::job::registry::JobRegistry::new(Arc::new(
+                    crate::keep_awake::KeepAwake::default(),
+                )),
+                app_data_dir,
                 generations: crate::studio::generation::GenerationRegistry::new(),
                 file_operations: file_operations::Registry::new(operation_events),
                 drops: file_operations::DropRegistry::default(),
@@ -93,6 +125,9 @@ impl StudioState {
                 state.file_operations.fence();
                 state.drops.fence();
                 state.media.clear();
+                state.media_leases.revoke_all();
+                state.derive.shutdown();
+                state.jobs.clear();
                 // Native retirement is independent of old-host generation metadata.
                 crate::studio::popout::emit_studio(
                     &state.app,
@@ -152,11 +187,18 @@ impl StudioState {
                 owner.file_operations.fence();
                 owner.drops.fence();
                 owner.media.clear();
+                owner.media_leases.revoke_all();
+                owner.derive.shutdown();
+                owner.jobs.clear();
                 owner.host.shutdown(Duration::from_millis(4_800)).await;
             };
             let _ = tokio::time::timeout(Duration::from_secs(5), cleanup).await;
             owner.exit_phase.store(2, Ordering::Release);
             owner.app.exit(code.unwrap_or(0));
         });
+    }
+
+    pub(crate) fn revoke_project_leases(&self, project_id: &str) {
+        self.media_leases.revoke_project(project_id);
     }
 }

@@ -58,7 +58,9 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
   });
   useVoiceConversationBinding({
     activeThread: workspace.activeThread,
-    callActive: isLiveVoiceState(root.voice.status.sessionState),
+    callActive: isLiveVoiceState(root.voice.status.sessionState)
+      || root.voice.status.preparingChat || root.voice.status.chatTarget != null,
+    chatBindingOwned: root.voice.actions?.chatBindingOwned,
     composerOwnerTab: conversation.voiceOwnerTab,
     ownerInWindow: conversation.voiceOwnerWindowKey !== null,
     conversationRetry: root.conversationRetry,

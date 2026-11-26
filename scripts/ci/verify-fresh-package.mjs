@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { build as buildMedia } from '../build/build-exec-media.mjs';
 import { build as buildNotify } from '../build/build-exec-notify.mjs';
 import { buildAndStage, hostTarget } from '../build/build-execd-sidecars.mjs';
 import {
@@ -31,6 +32,7 @@ import {
   verifyDesktopFatalEvidenceSuite,
   verifyDesktopFatalSymbolication,
 } from '../build/verify-desktop-fatal-evidence.mjs';
+import { verify as verifyMediaPackage } from '../build/verify-exec-media-package.mjs';
 import { verify as verifyNotifyPackage } from '../build/verify-exec-notify-package.mjs';
 import { verifyPackage } from '../build/verify-execd-package.mjs';
 
@@ -146,6 +148,12 @@ export async function buildAndVerifyFreshPackage({
         development: signing.mode === 'local',
         identity: signing.identity,
       }),
+      buildMedia({
+        output: plan.mediaApp,
+        architecture,
+        development: signing.mode === 'local',
+        identity: signing.identity,
+      }),
     ]);
 
     await writeFile(plan.tauriConfigPath, `${JSON.stringify(plan.tauriConfigValue, null, 2)}\n`, 'utf8');
@@ -197,6 +205,7 @@ export async function buildAndVerifyFreshPackage({
     });
     if (signing.mode === 'release') {
       await verifyNotifyPackage({ app: plan.appBundle, architecture });
+      await verifyMediaPackage({ app: plan.appBundle, architecture });
     }
     await verifyDesktopFatalEvidenceSuite(plan.appBundle);
     await verifyDesktopFatalSymbolication(

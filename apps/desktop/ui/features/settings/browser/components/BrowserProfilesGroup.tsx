@@ -14,14 +14,14 @@ interface BrowserProfilesGroupProps {
   importStatus: string | null;
 }
 
-/** "ada@example.com · Synced today 14:05", or why it is not synced. */
+/** "ada@example.com - Synced today 14:05", or why it is not synced. */
 function describe(profile: BrowserProfile): string {
   const sync = !profile.chromeFolder
     ? 'Not linked to Chrome'
     : profile.syncedMs === null
       ? 'Not synced'
       : `Synced ${formatWhen(profile.syncedMs).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase())}`;
-  return profile.email ? `${profile.email} · ${sync}` : sync;
+  return profile.email ? `${profile.email} - ${sync}` : sync;
 }
 
 /**

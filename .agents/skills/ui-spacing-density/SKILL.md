@@ -42,10 +42,10 @@ Spacing steps are on Tailwind's 4px scale, half steps allowed (`gap-1.5`, `py-2.
 
 ## Widths
 
-- Page column: `mx-auto w-full max-w-[920px] px-8` (narrow `880`).
-- Settings column: 720px, left aligned, never centered.
+- Page column: `mx-auto w-full max-w-[920px] px-8` (narrow `max-w-[880px]`).
+- Settings column: centered `mx-auto w-full max-w-[880px] px-8 pb-10` inside `SettingsOverlay` (`data-settings-fill` opts out to full-bleed width and height for views like Archive).
 - Row description cap: `max-w-[560px]`.
-- Rail: default 260, min 220, max 420 (`components/layout/rail-width.ts`).
+- Rail: sidebar default 280 (`52px` collapsed), right panel default 300, min 220, max 420 (`components/layout/rail-width.ts`, dynamic per-rail CSS width budgets). Top chrome row and panel headers are 36px (`h-9`), sidebar footer row is about 40px, and columns run flush to the bottom window edge.
 - Menu: fixed `width` prop, 8px viewport margin.
 - Drawer: `maxWidth` prop in px, full width when narrower.
 - Modal: `width` 640 default.

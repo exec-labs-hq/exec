@@ -36,11 +36,13 @@ export function WorkerListPopover({
   const panelId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !anchor) return;
+    const doc = anchor.ownerDocument;
+    const win = doc.defaultView ?? window;
 
-    const handlePointerDown = (event: MouseEvent): void => {
+    const handlePointerDown = (event: PointerEvent): void => {
       const target = event.target as Node;
-      if (panelRef.current?.contains(target) || anchor?.contains(target)) {
+      if (panelRef.current?.contains(target) || anchor.contains(target)) {
         return;
       }
       onClose();
@@ -53,22 +55,28 @@ export function WorkerListPopover({
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    const handleResize = (): void => onClose();
+
+    doc.addEventListener('pointerdown', handlePointerDown);
+    doc.addEventListener('keydown', handleKeyDown);
+    win.addEventListener('resize', handleResize);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      doc.removeEventListener('pointerdown', handlePointerDown);
+      doc.removeEventListener('keydown', handleKeyDown);
+      win.removeEventListener('resize', handleResize);
     };
   }, [open, anchor, onClose]);
 
   if (!open || !anchor) return null;
 
+  const doc = anchor.ownerDocument;
+  const win = doc.defaultView ?? window;
   const rect = anchor.getBoundingClientRect();
   const width = 280;
   let left = align === 'right' ? rect.right - width : rect.left;
 
   // Keep within viewport boundaries
-  left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  left = Math.max(8, Math.min(left, win.innerWidth - width - 8));
   const top = rect.bottom + 6;
 
   return createPortal(
@@ -102,7 +110,7 @@ export function WorkerListPopover({
           >
             <HarnessIcon harnessId={worker.harnessId} label="" size="sm" />
             <div className="min-w-0 flex-1">
-              <span className="block truncate text-[12px] font-medium text-foreground transition-colors group-hover:text-primary">
+              <span className="block truncate text-[12px] font-medium text-foreground transition-colors group-hover:text-foreground">
                 {worker.title}
               </span>
               <span className="block truncate text-[11px] text-muted-foreground">
@@ -119,6 +127,6 @@ export function WorkerListPopover({
         )}
       </div>
     </div>,
-    document.body,
+    doc.body,
   );
 }

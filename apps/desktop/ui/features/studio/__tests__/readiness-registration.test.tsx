@@ -220,7 +220,7 @@ test("control: the CURRENT registration's callback retires immediately; no sessi
   await act(async () => { current?.({}); });
   await quiet();
   expect(owner?.lookup(tab)).toBeNull();                           // retired at once: no editable session remains
-  expect(owner?.admit(tab)).toBe("Canvas is unavailable right now. Try again.");
+  expect(owner?.admit(tab)).toBe("This tab is unavailable right now. Try again.");
   expect(opens()).toBe(1);                                         // nothing reopens
   expect(native.push).not.toHaveBeenCalled();
   expect(native.close).not.toHaveBeenCalled();

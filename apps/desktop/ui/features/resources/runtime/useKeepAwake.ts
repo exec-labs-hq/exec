@@ -37,6 +37,10 @@ export function useKeepAwake(workingAgents: number): {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => () => {
+    void setKeepAwake(false).catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (!supported) return undefined;
     let cancelled = false;

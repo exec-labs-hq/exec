@@ -30,6 +30,28 @@ impl ActivityState {
     }
 }
 
+/// Human label for the Activity panel for video/media tools.
+pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
+    match tool {
+        "video_open" => Some("Opening video"),
+        "video_timeline_verify" => Some("Checking timeline"),
+        "video_media_probe" => Some("Probing media"),
+        "video_media_frame" => Some("Extracting frame"),
+        "video_timeline_read" => Some("Reading timeline"),
+        "video_timeline_edit" => Some("Editing timeline"),
+        "video_generate_audio" => Some("Generating audio"),
+        "video_media_transcribe" => Some("Transcribing audio"),
+        "video_motion_write" => Some("Writing motion graphic"),
+        "video_motion_blocks" => Some("Listing motion blocks"),
+        "video_motion_check" => Some("Checking motion graphic"),
+        "video_timeline_look" => Some("Inspecting timeline frames"),
+        "video_render_start" => Some("Starting video export"),
+        "video_render_status" => Some("Checking video export"),
+        "video_render_cancel" => Some("Cancelling video export"),
+        _ => None,
+    }
+}
+
 /// The effect the existing descriptor table declares for this tool, or `None` for any other name.
 pub(crate) fn descriptor_effect(tool: &str) -> Option<Effect> {
     schemas::descriptors()

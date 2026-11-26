@@ -19,7 +19,7 @@ const selector: ComposerWorkspaceSelector = next => { context = next; return nul
 function Probe({ request }: { request: ComposerDraftRequest | null }): React.ReactNode {
   draft = useComposerDraftState({ initialText: 'Initial request', initialPastedTextAttachments: [] });
   const accessory = useComposerWorkspaceSelector(selector, { text: draft.text, attachments: draft.attachments },
-    { harnessId: 'codex', modelId: 'model' });
+    { harnessId: 'codex', modelId: 'model', effort: null });
   useComposerDraftRequest({ request, onHandled: handled, scopedTabId: 'bot', text: draft.text,
     setText: draft.setText, setAttachments: draft.setAttachments });
   return accessory?.({ open: true, onOpenChange: vi.fn(), compact: false });
@@ -37,7 +37,7 @@ test('a previously captured destination callback reads text and attachments edit
   await act(async () => { draft.setText('Edited while choosing'); draft.setAttachments([file, pasted]); });
   expect(beforeLookup.draft).toEqual({ text: 'Initial request', attachments: [] });
   expect(beforeLookup.getDraft()).toEqual({ text: 'Edited while choosing', attachments: [file, pasted] });
-  expect(context.agent).toEqual({ harnessId: 'codex', modelId: 'model' });
+  expect(context.agent).toEqual({ harnessId: 'codex', modelId: 'model', effort: null });
 });
 
 test('the last draft remains available to an admitted navigation callback after its source unmounts', async () => {

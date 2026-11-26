@@ -10,6 +10,7 @@ import type { ComposerToolsButtonProps } from '../hooks/useComposerTools.js';
 
 interface ComposerInputProps {
   activeConversationId: string | null;
+  compact?: boolean;
   controlsExpanded: boolean;
   disabled: boolean;
   hasPrompt: boolean;
@@ -44,6 +45,7 @@ const toolButton =
 /** View-only composer input and action controls; all state transitions remain in its caller. */
 export function ComposerInput({
   activeConversationId,
+  compact = false,
   controlsExpanded,
   disabled,
   hasPrompt,
@@ -87,13 +89,14 @@ export function ComposerInput({
               : 'Choose an agent to start')}
         aria-label="Task for coding agent"
         className={
-          'block w-full resize-none bg-transparent pt-1.5 text-[14.5px] leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 transition-[height] duration-(--duration-medium) ease-emphasized ' +
-          (layout === 'home'
+          'block w-full resize-none bg-transparent pt-1.5 text-foreground outline-none placeholder:text-muted-foreground transition-[height] duration-(--duration-medium) ease-emphasized ' +
+          (compact ? 'type-caption pl-3 ' : 'text-[14.5px] leading-6 ') +
+          (compact ? actionPadding : layout === 'home'
             ? (controlsExpanded ? `pl-0 ${actionPadding}` : 'px-0')
             : (controlsExpanded ? `pl-4 ${actionPadding}` : 'px-4'))
         }
       />
-      <div className={'absolute bottom-3 right-4 z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+      <div data-composer-actions className={(compact ? 'absolute bottom-2 right-2 ' : 'absolute bottom-3 right-4 ') + 'z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
         <div className="min-h-0 overflow-hidden">
           <div className="flex items-center gap-1">
             <div className="ml-auto flex items-center gap-1">

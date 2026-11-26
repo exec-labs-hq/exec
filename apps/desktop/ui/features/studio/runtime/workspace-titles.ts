@@ -1,5 +1,6 @@
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { CanvasTabChange } from '../model/contracts.js';
+import { projectNoun } from '../model/project-noun.js';
 import type { Entry } from './workspace-entries.js';
 
 interface Ports {
@@ -9,7 +10,15 @@ interface Ports {
   onTabChange: (change: CanvasTabChange) => void;
 }
 
-const RENAME_FAILED = 'This canvas could not be renamed. Try again.';
+const renameFailed = (tab: CanvasWorkspaceTab) => `This ${projectNoun(tab)} could not be renamed. Try again.`;
+
+/** One title write is in flight per project. A different name sent meanwhile is refused, not queued. */
+export class RenameBusyError extends Error {
+  constructor(tab: CanvasWorkspaceTab) {
+    super(`This ${projectNoun(tab)} is still saving its previous name. Try again in a moment.`);
+    this.name = 'RenameBusyError';
+  }
+}
 
 type PendingRename = { title: string; entry: Entry; saved: Promise<boolean> };
 export type CanvasTitlePreview = {
@@ -52,10 +61,11 @@ export function createWorkspaceTitles({ getTab, getEntry, canRename, onTabChange
       const title = value.trim();
       const tab = getTab(id);
       const entry = tab && getEntry(tab);
-      if (!tab || !entry || !canRename(tab) || !title || title.length > 256) throw new Error(RENAME_FAILED);
+      if (!tab || !entry || !canRename(tab) || !title || title.length > 256) throw new Error(tab ? renameFailed(tab) : 'This project could not be renamed. Try again.');
       const existing = pending.get(id);
       if (existing?.entry === entry) {
-        if (existing.title !== title || !(await existing.saved)) throw new Error(RENAME_FAILED);
+        if (existing.title !== title) throw new RenameBusyError(tab);
+        if (!(await existing.saved)) throw new Error(renameFailed(tab));
         return;
       }
       if (title === entry.title) return;
@@ -81,7 +91,7 @@ export function createWorkspaceTitles({ getTab, getEntry, canRename, onTabChange
       const rename: PendingRename = { title, entry, saved };
       pending = new Map(pending).set(id, rename);
       notify();
-      if (!(await rename.saved) && stillOwned()) throw new Error(RENAME_FAILED);
+      if (!(await rename.saved) && stillOwned()) throw new Error(renameFailed(tab));
     },
   };
 }

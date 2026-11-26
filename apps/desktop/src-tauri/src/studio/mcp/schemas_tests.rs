@@ -84,3 +84,38 @@ fn static_discovery_tools_do_not_require_a_canvas_id() {
         .unwrap();
     assert_eq!(schema.input_schema["required"], json!(["name"]));
 }
+
+#[test]
+fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
+    let video: Vec<_> = descriptors()
+        .into_iter()
+        .filter(|tool| {
+            matches!(
+                tool.name.as_str(),
+                "video_media_probe"
+                    | "video_media_frame"
+                    | "video_timeline_read"
+                    | "video_timeline_edit"
+                    | "video_generate_audio"
+                    | "video_media_transcribe"
+                    | "video_motion_write"
+                    | "video_motion_blocks"
+                    | "video_motion_check"
+                    | "video_timeline_look"
+                    | "video_render_start"
+                    | "video_render_status"
+                    | "video_render_cancel"
+            )
+        })
+        .collect();
+    assert_eq!(video.len(), 13);
+    let encoded = serde_json::to_vec(&video).unwrap();
+    assert!(
+        encoded.len() <= 24 * 1024,
+        "video descriptors exceeded 24 KB budget: {} bytes",
+        encoded.len()
+    );
+    for tool in &video {
+        assert_eq!(tool.input_schema["additionalProperties"], json!(false));
+    }
+}

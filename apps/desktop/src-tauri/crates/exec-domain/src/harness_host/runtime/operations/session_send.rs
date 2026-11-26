@@ -52,12 +52,16 @@ async fn deliver_prepared_session_send(
         harness_text,
         display_text,
         expected_binding_generation,
+        approval,
     }: PreparedSessionSend,
     request: Option<SendIdentity>,
 ) -> Result<AcknowledgedResult, ServiceError> {
     // Held until the agent has acknowledged the turn, so a second request cannot slip in between.
     let admitted = async {
-        let claim = runtime.claim_send(&user_id, &conversation_id).await?;
+        let claim = match approval {
+            Some(approval) => approval.claim,
+            None => runtime.claim_send(&user_id, &conversation_id).await?,
+        };
         super::personal_engine_fence::validate_prepared(&runtime, &user_id, &binding).await?;
         super::personal_engine_fence::validate_expected(
             &runtime,

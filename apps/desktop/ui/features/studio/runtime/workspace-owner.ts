@@ -11,7 +11,9 @@ import { createNamedSave } from "./workspace-naming.js";
 import { createWorkspaceTitles } from "./workspace-titles.js";
 import { studioProjectList } from "../../../platform/tauri/studio/projects.js";
 import { closeOwnedCanvasTab, createClosingMarks } from './workspace-tab-close.js';
+import { clearAllExportActivity } from "./export-activity-bus.js";
 import type { StudioWorkspaceOwner } from "./workspace-context.js";
+import { projectNoun } from "../model/project-noun.js";
 
 /** Active and cleanup entries share this one bound, like the host's loaded set. */
 export const MAX_RETAINED_CANVASES = 12;
@@ -43,7 +45,6 @@ export type WorkspaceOwner = Omit<StudioWorkspaceOwner, "getSnapshot"> & {
   answerDraftClose: (choice: DraftCloseChoice) => void;
   mount: () => () => void;
   advance: (lifetimeKey: string) => void;
-  retryRecovery: (projectId: string) => Promise<void>;
   getSnapshot: () => OwnerSnapshot;
 };
 
@@ -81,7 +82,6 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
       },
     );
   }
-
   const prompt = createDraftClosePrompt(() => notify());
   // Every notify publishes the CURRENT lifetime key, so subscribed panes re-render when it changes.
   const notify = () => {
@@ -104,16 +104,13 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     const entry = entries.get(tab.projectId);
     return active() && entry?.state === 'active' && entry.threadId === tab.threadId ? entry : undefined;
   };
-  const cleanup = createEntryCleanup({
-    entries,
-    isRetired: () => retired,
-    notify,
-  });
+  const cleanup = createEntryCleanup({ entries, isRetired: () => retired, notify });
   const closing = createClosingMarks(() => options.getTabs());
   // Account or window teardown: fence first, never settle old-account input.
   const retire = () => {
     if (retired) return;
     retired = true;
+    clearAllExportActivity();
     uninstallFonts?.();
     uninstallFonts = null;
     retirement?.();
@@ -144,7 +141,8 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
   const publishNamed = createNamedSave({
     getTab: titles.getConfirmedTab,
     settleTitle: titles.settle,
-    savedTitles: async (tab) => (await studioProjectList({ thread_id: tab.threadId })).projects.map((project) => project.title),
+    savedTitles: async (tab) => (await studioProjectList({ thread_id: tab.threadId })).projects
+      .filter((project) => project.surface === tab.surface).map((project) => project.title),
     publish: drafts.publish,
     requests: nameRequests,
   });
@@ -155,7 +153,7 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
   };
   /** Effect-only: refusals are copy, never exceptions; an entry is never rebound to another thread. */
   const admit = (tab: CanvasWorkspaceTab): StudioSession | string => {
-    if (retired) return "Canvas is unavailable right now. Try again.";
+    if (retired) return "This tab is unavailable right now. Try again.";
     const pending = drafts.refusal(tab.projectId);
     if (pending) return pending;
     const entry = entries.get(tab.projectId);
@@ -163,19 +161,19 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
       if (entry.threadId !== tab.threadId)
         return "This canvas is open in another workspace. Close it there and try again.";
       if (entry.state === "cleanup")
-        return "This canvas is still closing. Try again in a moment.";
+        return "This tab is still closing. Try again in a moment.";
       if (entry.state === "closed")
-        return "This canvas was closed for a workspace change. Close its tab and open it again.";
+        return "This tab was closed for a workspace change. Close it and open it again.";
       return entry.session;
     }
     if (entries.size >= MAX_RETAINED_CANVASES)
-      return "Close a canvas before opening another.";
+      return "Close a canvas or video before opening another.";
     // The constructor owns no listener, timer or native call before start(); a throw leaves only unreachable memory.
     let session: StudioSession;
     try {
       session = options.createSession(tab, (change) => titles.confirm(tab, session, change));
     } catch {
-      return "Canvas is unavailable right now. Try again.";
+      return "This tab is unavailable right now. Try again.";
     }
     const created: Entry = {
       session,
@@ -207,20 +205,21 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     },
     lookup,
     admit,
+    cleanupStatus: cleanup.status,
     isClosing: (projectId) => !entries.has(projectId) && closing.has(projectId),
     refusal(projectId) {
-      if (retired) return "Canvas is unavailable right now. Try again.";
+      if (retired) return "This tab is unavailable right now. Try again.";
       const pending = projectId ? drafts.refusal(projectId) : null;
       if (pending) return pending;
       if (projectId && entries.has(projectId) && closing.has(projectId)) return CLOSING_COPY;
       const entry = projectId ? entries.get(projectId) : undefined;
       if (entry?.state === "cleanup")
-        return "This canvas is still closing. Try again in a moment.";
+        return "This tab is still closing. Try again in a moment.";
       if (entry?.state === "closed")
-        return "This canvas was closed for a workspace change. Close its tab and open it again.";
+        return "This tab was closed for a workspace change. Close it and open it again.";
       if (entry) return null;
       return entries.size >= MAX_RETAINED_CANVASES
-        ? "Close a canvas before opening another."
+        ? "Close a canvas or video before opening another."
         : null;
     },
     registerRetirement(listener) {
@@ -235,7 +234,7 @@ export function createWorkspaceOwner(options: Options): WorkspaceOwner {
     askDraftClose: (tabId) => {
       const tab = getTab(tabId);
       return tab?.draft && !retired
-        ? prompt.ask({ tabId, title: tab.title, empty: isDraftEmpty(tabId) })
+        ? prompt.ask({ tabId, title: tab.title, empty: isDraftEmpty(tabId), noun: projectNoun(tab) })
         : Promise.resolve('cancel');
     },
     answerDraftClose: prompt.answer,

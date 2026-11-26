@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures/test.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import type { LoopRunSnapshot } from '../../ui/features/loops/model/run-page.js';
 import { toasts } from '../fixtures/toasts.js';
+import { chooseAccountItem } from './support/account-menu.js';
 test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resume & Lifecycle', () => {
   test('renders Loops index table, filters by search query, and opens LoopDetailPage', async ({
     page,
@@ -260,10 +261,9 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await page.goto('/console.html');
     await page.getByRole('button', { name: /^Loops/i }).click();
     await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
-
-    const titleBar = page.getByRole('banner').filter({ has: page.getByRole('button', { name: 'Back', exact: true }) });
-    await titleBar.getByRole('button', { name: 'Start voice', exact: true }).click();
-    await expect(titleBar.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
+    const dock = page.locator('#sidebar-voice-dock');
+    await chooseAccountItem(page, 'Start voice');
+    await expect(dock.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
     await tauriHost.emit('voice:tool_call', {
       callId: 'voice-loop-call-1',
@@ -286,8 +286,8 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
       startedNow: false,
     });
     await expect(page.getByRole('button', { name: /^Voice Security Sweep/i })).toBeVisible();
-    await titleBar.getByRole('button', { name: 'End call', exact: true }).click();
-    await expect(titleBar.getByRole('button', { name: 'Start voice', exact: true })).toBeVisible();
+    await dock.getByRole('button', { name: 'End call', exact: true }).click();
+    await expect(dock).toBeHidden();
   });
 });
 

@@ -33,7 +33,7 @@ function footer(status: ProcessingStatus): string {
     status.writer && `Memory agent: ${formatMemoryAgentName(status.writer.harness_id)}`,
     status.lessons_today && `${status.lessons_today.used} of ${status.lessons_today.limit} daily runs`,
   ];
-  return parts.filter(Boolean).join(' · ');
+  return parts.filter(Boolean).join(' - ');
 }
 
 /** What memory processing is doing for each chat, attention first, with the results that came out of it. */

@@ -68,7 +68,7 @@ describe('ProcessingScreen', () => {
     const text = host.textContent ?? '';
     expect(text).toContain("This agent's chat history format isn't supported yet.");
     expect(text).toContain('2 suggestions waiting for review.');
-    expect(text).toContain('Memory agent: Codex · 3 of 10 daily runs');
+    expect(text).toContain('Memory agent: Codex - 3 of 10 daily runs');
     expect(host.querySelectorAll('.astryx-token')).toHaveLength(5);
   });
 

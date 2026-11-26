@@ -10,6 +10,7 @@ import { OPEN_PENCIL_PLUGIN_DATA } from '@exec-studio/scene-graph/plugin-data/fi
  */
 export function isProjectEmpty(project: ProjectDoc): boolean {
   if (project.media.size > 0 || project.generations.size > 0) return false
+  if (project.doc.share.has('timeline') && project.doc.getMap('timeline').size > 0) return false
   const graph = createProjectGraph(project)
   for (const node of graph.getAllNodes()) {
     if (node.type !== 'CANVAS' && node.id !== graph.rootId) return false

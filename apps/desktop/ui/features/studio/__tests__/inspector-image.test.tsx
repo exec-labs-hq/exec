@@ -50,8 +50,8 @@ test("provenance matches the displayed hash to its finished generation, with or 
   imageNode();
   const found = imageProvenance(fixture.project, HASH);
   expect(found).toEqual({ source: "generated", model: "openrouter:google/gemini-3-pro-image", resolution: "2K", aspectRatio: "16:9" });
-  expect(provenanceLine(found)).toBe("gemini-3-pro-image · 2K · 16:9");
-  expect(provenanceLine(found, new Map([[found.model!, "Nano Banana Pro"]]))).toBe("Nano Banana Pro · 2K · 16:9");
+  expect(provenanceLine(found)).toBe("gemini-3-pro-image - 2K - 16:9");
+  expect(provenanceLine(found, new Map([[found.model!, "Nano Banana Pro"]]))).toBe("Nano Banana Pro - 2K - 16:9");
   expect(provenanceLine(imageProvenance(fixture.project, "c".repeat(40)))).toBeNull();
 });
 test("fit mode preserves the immutable hash and every other paint field in one undo step", async () => {
@@ -64,7 +64,7 @@ test("fit mode preserves the immutable hash and every other paint field in one u
   expect(fixture.editor.undo.undoLabel).toBe("Change image fit");
   await act(async () => fixture.editor.undoAction());
   expect(fixture.editor.graph.getNode(node.id)!.fills[0]!.imageScaleMode).toBe("CROP");
-  expect(fixture.container.textContent).toContain("gemini-3-pro-image · 2K · 16:9");
+  expect(fixture.container.textContent).toContain("gemini-3-pro-image - 2K - 16:9");
 });
 test("New version hands the exact node to the prompt owner and edits nothing", async () => {
   fixture = createFixture();

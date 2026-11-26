@@ -17,10 +17,12 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  Merge,
   MessageSquare,
   Quote,
   Redo2,
   RotateCcw,
+  Split,
   Square,
   Strikethrough,
   Table,
@@ -60,3 +62,5 @@ export const EyeOpenGlyph: IconType = Eye;
 export const EyeClosedGlyph: IconType = EyeOff;
 export const ArtifactsGlyph: IconType = FileBox;
 export const XGlyph: IconType = X;
+export const SplitWordGlyph: IconType = Split;
+export const MergeWordGlyph: IconType = Merge;

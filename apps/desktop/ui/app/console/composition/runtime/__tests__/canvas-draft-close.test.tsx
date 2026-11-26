@@ -19,7 +19,8 @@ vi.mock('../../../../../features/workspace/public.js', () => ({
   useDocumentWriteRuntime: () => ({ documentAgent: { state: { run: null }, stop: vi.fn() }, documentAgentRef: { current: { settleForThreads: vi.fn(async () => true) } } }),
   useWorkspaceTabLifecycle: () => ({ closeWorkspaceTab: ports.genericClose, renameWorkspaceTab: vi.fn() }),
 }));
-vi.mock('../../../../../features/studio/public.js', () => ({
+vi.mock('../../../../../features/studio/public.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useCanvasAgent: () => ({ state: { run: null, results: {}, notice: null }, settleForTab: vi.fn(async () => true), settleForThreads: vi.fn(async () => true) }),
   useCanvasTabSettle: () => async () => undefined,
 }));

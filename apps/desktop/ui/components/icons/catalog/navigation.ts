@@ -2,21 +2,25 @@ import type { IconType } from '@astryxdesign/core/Icon';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Bell,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsDown,
+  ChevronsRight,
   ChevronsUp,
   CircleAlert,
   CircleHelp,
   Clock,
+  Coffee,
   Copy,
   Database,
   ExternalLink,
   GitFork,
   Info,
+  Maximize2,
   MemoryStick,
   Minimize2,
   Moon,
@@ -26,6 +30,7 @@ import {
   PictureInPicture2,
   Pin,
   Search,
+  SearchX,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -36,6 +41,8 @@ import {
   User,
   Users,
   Workflow,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 
@@ -48,6 +55,7 @@ export const MemoryStickGlyph: IconType = MemoryStick;
 export const SettingsGlyph: IconType = Settings;
 export const NotificationGlyph: IconType = Bell;
 export const UsageGlyph: IconType = ChartNoAxesCombined;
+export const KeepAwakeGlyph: IconType = Coffee;
 export const LightModeGlyph: IconType = Sun;
 export const DarkModeGlyph: IconType = Moon;
 export const ProfileGlyph: IconType = User;
@@ -79,3 +87,9 @@ export const ChevronLeftGlyph: IconType = ChevronLeft;
 export const BackGlyph: IconType = ArrowLeft;
 export const ForwardGlyph: IconType = ArrowRight;
 export const SidebarToggleGlyph: IconType = PanelLeft;
+export const ExpandGlyph: IconType = Maximize2;
+export const ZoomInGlyph: IconType = ZoomIn;
+export const ZoomOutGlyph: IconType = ZoomOut;
+export const OpenSceneGlyph: IconType = ArrowUpRight;
+export const ChevronsRightGlyph: IconType = ChevronsRight;
+export const NoResultsGlyph: IconType = SearchX;

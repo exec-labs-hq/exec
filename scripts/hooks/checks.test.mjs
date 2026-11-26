@@ -30,7 +30,7 @@ test('every CI lint step has a pre-commit check', () => {
   const required = {
     api: ['gofmt -s -l .', 'go vet ./...', 'golangci-lint'],
     core: ['npm run lint', 'npm run typecheck'],
-    'desktop-ui': ['npm run lint', 'npm run typecheck'],
+    'desktop-ui': ['npm run lint', 'npm run typecheck', 'npm run vendor:check'],
     'desktop-e2e': ['npm run lint:e2e', 'npm run typecheck:e2e'],
     studio: ['npm run lint', 'npm run typecheck'],
     'desktop-rust': ['cargo fmt', 'cargo clippy'],
@@ -60,6 +60,11 @@ test('staged files select only the services they belong to', () => {
   assert.ok(ids(['packages/studio/packages/core/src/a.ts']).includes('desktop-typecheck'));
   assert.ok(ids(['packages/core/src/harness-host/protocol.ts']).includes('desktop-typecheck'));
   assert.ok(ids(['packages/core/src/exec-ui/resolve.ts']).includes('desktop-typecheck'));
+  assert.ok(ids(['packages/editor/src/index.ts']).includes('video-lint'));
+  assert.ok(ids(['packages/editor/src/index.ts']).includes('video-typecheck'));
+  assert.ok(ids(['packages/editor/src/index.ts']).includes('studio-typecheck'));
+  assert.ok(ids(['packages/editor/src/index.ts']).includes('desktop-typecheck'));
+  assert.ok(ids(['packages/editor/vendor.lock.json']).includes('video-vendor'));
 });
 
 test('a deleted Rust file still triggers its checks', () => {

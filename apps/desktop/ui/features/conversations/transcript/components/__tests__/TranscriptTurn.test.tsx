@@ -7,6 +7,7 @@ import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entiti
 import type { HarnessContentBlock } from '../../../../../entities/harness/model/content.js';
 import type { HarnessTranscriptTurn } from '../../model/harness-transcript/public.js';
 import { TranscriptTurn } from '../TranscriptTurn.js';
+import { TurnResourcesProvider } from '../../runtime/turn-resources-context.js';
 
 vi.mock('../../../../../platform/tauri/harness/snapshots.js', () => ({
   getHarnessItemContentBlocks: vi.fn(),
@@ -64,6 +65,69 @@ function render(
     ...overrides,
   }));
 }
+
+test('settled turns link the owned plan and the successful Editor tool result under the assistant reply', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const plan = { id: 'EXE-1', title: 'Launch film plan', folder: 'EXE-1-launch' };
+  const resolvePlan = vi.fn(async () => plan);
+  const openPlan = vi.fn();
+  const openEditor = vi.fn(async () => undefined);
+  const publish: { listener?: () => void } = {};
+  const renamed = { projectId: 'cp_1', slug: 'launch', title: 'Final film', draft: false };
+  const resolveEditors = vi.fn(async () => [renamed]).mockResolvedValueOnce([]);
+  const subscribeEditors = (listener: () => void) => {
+    publish.listener = listener;
+    return () => { delete publish.listener; };
+  };
+  const video = { canvas: 'cp_1', title: 'Launch film', folder: 'editor/launch', worktree: '/repo', pages: [] };
+  const output: HarnessContentBlock = {
+    id: 'output', blockKey: 'output', ordinal: 1, contentModelVersion: 1,
+    semanticType: 'tool.output', relation: 'tool_output', label: 'Output', mediaType: 'application/json',
+    revision: 1, storage: { kind: 'inline_json', value: {
+      content: [{ type: 'text', text: JSON.stringify(video) }], details: { execMcp: { isError: false } },
+    } }, metadata: null, complete: true, contentSha256: null, byteCount: 120,
+  };
+  const tool = (label: string, status: string, id: string) => ({
+    kind: 'item' as const, item: item({ id, kind: 'activity',
+      payloadJson: JSON.stringify({ label, status }), contentBlocks: [output] }),
+  });
+  const turn: HarnessTranscriptTurn = {
+    kind: 'turn', id: 'turn_1', status: 'completed', rows: [
+      tool('mcp__exec__video_open', 'succeeded', 'open'),
+      tool('video_open', 'succeeded', 'open-again'),
+      tool('video_timeline_read', 'succeeded', 'read'),
+      tool('video_open', 'failed', 'failed'),
+      { kind: 'item', item: item({ textContent: 'Built the draft.\n\nEXE-1 is planned. Reply "approved" to start implementation.' }) },
+    ],
+  };
+  try {
+    await act(async () => { root.render(
+      <TurnResourcesProvider value={{ resolvePlan, openPlan, openEditor, resolveEditors, subscribeEditors }}>
+        <TranscriptTurn turn={turn} incompleteTurns={new Set()} completionSummary={null} latestCompletedTurn={null}
+          conversationId="conversation_1" worktreePath="/repo" decisionsByItemId={new Map()} settledByItemId={new Map()} />
+      </TurnResourcesProvider>,
+    ); });
+    const planCard = host.querySelector<HTMLButtonElement>('[aria-label="Open plan EXE-1 Launch film plan"]')!;
+    const editorCards = host.querySelectorAll<HTMLButtonElement>('[aria-label="Open video Launch film"]');
+    expect(editorCards).toHaveLength(1);
+    const footer = host.querySelector('[aria-label="Copy message"]')!;
+    expect(planCard.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(resolvePlan).toHaveBeenCalledWith('EXE-1');
+    await act(async () => { planCard.click(); editorCards[0]!.click(); });
+    expect(openPlan).toHaveBeenCalledWith(plan);
+    expect(openEditor).toHaveBeenCalledWith({ projectId: 'cp_1', slug: 'launch', title: 'Launch film', draft: false }, expect.any(Function));
+    await act(async () => publish.listener?.());
+    expect(host.querySelector('[aria-label="Open video Launch film"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Open video Final film"]')).not.toBeNull();
+    expect(resolvePlan).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 test('preserves user, row, activity, and task-delimiter order', () => {
   const markup = render({

@@ -109,12 +109,13 @@ test('audioEngineBuildPlan honors EXEC_ENGINE_CARGO_TARGET_DIR and ignores ambie
   assert.equal(explicitEnv.EXEC_ENGINE_CARGO_TARGET_DIR, '/cache/engine-target');
 });
 
-test('Tauri maps the generated runtime and notification helper to stable bundle resource paths', async () => {
+test('Tauri maps the generated runtime, notification helper and media helper to stable bundle resource paths', async () => {
   const pathname = path.join(repositoryRoot, 'apps', 'desktop', 'src-tauri', 'tauri.conf.json');
   const config = JSON.parse(await readFile(pathname, 'utf8'));
   assert.deepEqual(config.bundle.resources, {
     'resources/exec-harness': 'exec-harness',
     'resources/exec-notify.app': 'exec-notify.app',
+    'resources/exec-media.app': 'exec-media.app',
   });
 });
 
@@ -166,10 +167,12 @@ test('copyRuntimeFiles stages only package.json and bundled Core entrypoints wit
     const fakeEngine = path.join(root, 'exec-audiod');
     await writeFile(fakeNode, '#!/bin/sh\nexit 0\n');
     await writeFile(fakeEngine, '#!/bin/sh\nexit 0\n');
-    await chmod(fakeNode, 0o755);
+    await chmod(fakeNode, 0o555);
     await chmod(fakeEngine, 0o755);
 
     await copyRuntimeFiles(paths, fakeNode, fakeEngine, dist);
+    assert.equal((await lstat(path.join(paths.temporary, 'node'))).mode & 0o777, 0o755);
+    assert.equal((await lstat(fakeNode)).mode & 0o777, 0o555);
     const stagedCore = path.join(paths.temporary, 'core');
     assert.equal((await lstat(path.join(stagedCore, 'package.json'))).isFile(), true);
     await assert.rejects(lstat(path.join(stagedCore, 'node_modules')), { code: 'ENOENT' });

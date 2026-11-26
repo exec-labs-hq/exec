@@ -5,9 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tab } from "./support/chrome-fixture.js";
 
-const h = vi.hoisted(() => ({ chrome: null as null | Record<string, unknown> }));
+const h = vi.hoisted(() => ({
+  chrome: null as null | Record<string, unknown>,
+  project: { meta: new Map() } as null | Record<string, unknown>,
+}));
 vi.mock("../runtime/useStudioSession.js", () => ({
-  useStudioSession: () => ({ view: { state: "ready", editor: null, project: null, clientId: "c" }, refusal: null, session: null }),
+  useStudioSession: () => ({ view: { state: "ready", editor: null, project: h.project, clientId: "c" }, refusal: null, session: null }),
 }));
 vi.mock("../runtime/useCanvasViewport.js", () => ({ useCanvasViewport: () => () => {} }));
 vi.mock("../runtime/usePresentationThemeOwner.js", () => ({ usePresentationThemeOwner: () => ({}) }));
@@ -32,7 +35,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 const base = { tab, bottomInset: 0, onActivate: () => {}, onClose: () => {}, isFocused: () => true };
 
-test("a connected owner's prompt port reaches the chrome and answers through the owner", async () => {
+test("a connected owner's prompt port reaches the chrome", async () => {
   const onFocusPrompt = vi.fn();
   await act(async () => root.render(<CanvasView {...base} onFocusPrompt={onFocusPrompt} />));
   (h.chrome!.onFocusPrompt as (intent: unknown) => void)({ kind: "selection" });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { FontCatalogState } from "../../runtime/useFontCatalog.js";
 const LIMIT = 50;
 /**
@@ -12,14 +12,21 @@ export function FontFamilyPicker({
   disabled,
   onOpen,
   onSelect,
+  label = "Font family",
+  placeholder = "Mixed",
+  maxLength,
 }: {
   value: string | null;
   catalog: FontCatalogState;
   disabled: boolean;
-  onOpen: () => void;
+  onOpen?: () => void;
   onSelect: (family: string) => void;
+  label?: string;
+  placeholder?: string;
+  maxLength?: number;
 }) {
   const [query, setQuery] = useState<string | null>(null);
+  const listId = useId();
   const open = query !== null;
   const needle = (query ?? "").trim().toLowerCase();
   const matches =
@@ -33,38 +40,44 @@ export function FontFamilyPicker({
     setQuery(null);
     onSelect(family);
   };
+  const startSearch = () => {
+    setQuery("");
+    onOpen?.();
+  };
   return (
     <div className="relative">
       <input
         role="combobox"
-        aria-label="Font family"
+        aria-label={label}
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         aria-autocomplete="list"
         disabled={disabled}
         value={open ? (query ?? "") : (value ?? "")}
-        placeholder={value ?? "Mixed"}
-        onFocus={() => {
-          setQuery("");
-          onOpen();
-        }}
+        placeholder={value ?? placeholder}
+        maxLength={maxLength}
+        onFocus={startSearch}
+        onClick={() => { if (!open) startSearch(); }}
         onBlur={() => setQuery(null)}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
             setQuery(null);
-          } else if (event.key === "Enter") {
+          } else if (event.key === "Enter" && open) {
             event.preventDefault();
             const typed = (query ?? "").trim();
+            if (!typed) return;
             const first = matches[0];
             if (first) pick(first);
-            else if (catalog.status !== "ready" && typed) pick(typed);
+            else if (catalog.status === "unavailable") pick(typed);
           }
         }}
         className="h-7 w-full rounded-sm bg-muted px-2 type-caption text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/70 disabled:opacity-40"
       />
       {open && (
         <ul
+          id={listId}
           role="listbox"
           aria-label="Font families"
           onMouseDown={(event) => event.preventDefault()}

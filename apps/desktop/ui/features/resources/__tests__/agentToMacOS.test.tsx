@@ -24,7 +24,13 @@ vi.mock('../../../platform/tauri/app.js', () => ({
   },
 }));
 
-import { KeepAwakeChip } from '../components/KeepAwakeChip.js';
+import { useKeepAwake } from '../runtime/useKeepAwake.js';
+
+/** The hook is what holds the Mac; the shell mounts it for the window's whole life. */
+function Holder({ workingAgents }: { workingAgents: number }): null {
+  useKeepAwake(workingAgents);
+  return null;
+}
 
 const osHolds = (pid: number | undefined): boolean =>
   execFileSync('/usr/bin/pmset', ['-g', 'assertions'], { encoding: 'utf8' })
@@ -35,7 +41,7 @@ describe.skipIf(process.platform !== 'darwin')('agent working to macOS holding t
   let host: HTMLDivElement;
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
   const render = (states: Record<string, string>) =>
-    act(async () => root.render(<KeepAwakeChip workingAgents={countWorkingAgents(states)} />));
+    act(async () => root.render(<Holder workingAgents={countWorkingAgents(states)} />));
 
   beforeEach(() => {
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);

@@ -13,12 +13,12 @@ vi.mock('../../../platform/tauri/app.js', () => ({
   },
 }));
 
-import { ResourceChip } from '../components/ResourceChip.js';
+import { ResourceSummary } from '../components/ResourceSummary.js';
 
 let root: Root;
 let host: HTMLDivElement;
 let visibility = 'visible';
-const label = () => host.querySelector('button[aria-label^="Agent resources"]')?.getAttribute('aria-label');
+const label = () => host.querySelector('[role="menuitem"][aria-label^="Agent resources"]')?.getAttribute('aria-label');
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(async () => {
@@ -30,7 +30,7 @@ beforeEach(async () => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root.render(<ResourceChip />));
+  await act(async () => root.render(<ResourceSummary />));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -38,14 +38,14 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-test('an agent process appears, is counted, and the chip drops when it exits', async () => {
-  expect(label()).toBe('Agent resources, 0 MB memory');
+test('an agent process appears, is counted, and the summary drops when it exits', async () => {
+  expect(label()).toBe('Agent resources, 0 MB memory, 0 processes, 0% CPU');
   native.next = () => sample(320, 2);
   await tick(5000);
-  expect(label()).toBe('Agent resources, 320 MB memory');
+  expect(label()).toBe('Agent resources, 320 MB memory, 2 processes, 1% CPU');
   native.next = () => sample(0, 0);
   await tick(5000);
-  expect(label()).toBe('Agent resources, 0 MB memory');
+  expect(label()).toBe('Agent resources, 0 MB memory, 0 processes, 1% CPU');
 });
 
 test('a failed or unsupported sample keeps the last good reading', async () => {
@@ -53,10 +53,10 @@ test('a failed or unsupported sample keeps the last good reading', async () => {
   await tick(5000);
   native.next = () => { throw new Error('ps failed'); };
   await tick(5000);
-  expect(label()).toBe('Agent resources, 500 MB memory');
+  expect(label()).toBe('Agent resources, 500 MB memory, 1 process, 1% CPU');
   native.next = () => null;
   await tick(5000);
-  expect(label()).toBe('Agent resources, 500 MB memory');
+  expect(label()).toBe('Agent resources, 500 MB memory, 1 process, 1% CPU');
 });
 
 test('a hidden window stops sampling and resumes when visible again', async () => {
@@ -85,11 +85,11 @@ test('unmounting stops all polling', async () => {
   root = createRoot(host);
 });
 
-test('the chip turns amber at 3 GB and red at 6 GB without changing its text shape', async () => {
+test('the memory value turns amber at 3 GB and red at 6 GB without changing its text shape', async () => {
   native.next = () => sample(3 * 1024, 4);
   await tick(5000);
-  expect(host.querySelector('button')?.className).toContain('text-warning');
+  expect(host.querySelector('[role="menuitem"] span:last-child')?.className).toContain('text-warning');
   native.next = () => sample(6 * 1024, 4);
   await tick(5000);
-  expect(host.querySelector('button')?.className).toContain('text-destructive');
+  expect(host.querySelector('[role="menuitem"] span:last-child')?.className).toContain('text-destructive');
 });

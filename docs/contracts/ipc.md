@@ -269,7 +269,8 @@ survive partial read failures.
 
 `library_list_generations` accepts the same owned repository and optional thread
 arguments and returns `{generations: [{id, name, path, relativePath, updatedAt,
-draft, canvasId, threadId}], truncated, unavailable}`. Generated images, video,
+draft, canvasId, canvasTitle, durationMs, threadId}], truncated, unavailable}`.
+`canvasTitle` and `durationMs` are null when the manifest has none. Generated images, video,
 and audio come only from Canvas manifests with `source: "generated"`; imported
 media is excluded.
 Saved canvases and the checkout's derived private drafts are scanned read-only,
@@ -520,11 +521,31 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `studio_run_begin` | `{project_id, run_id}` | `{leaseId}` |
 | `studio_run_end` | `{project_id, run_id, outcome}` | `{summary}` |
 | `studio_run_undo` | `{project_id, run_id}` | `{undone}` |
-| `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}}` | `StudioFileOperationStart` (dialog: starts native file selection; clipboard/drop can complete immediately. The UI never passes paths.) |
+| `studio_media_import` | `{project_id, client_id, source: "dialog" \| "clipboard" \| "drop", drop_token?, at? {x, y}, replace? {nodeId, fillIndex, expectedHash}, fill_node_id?}` | `StudioFileOperationStart` (dialog/drop accept images up to 100 MiB, audio `m4a/mp3/wav/aac/aiff` up to 512 MiB, and video `mp4/mov/m4v` up to 8 GiB via streaming SHA-1 install and `exec-media probe`; unsupported video containers fail with `unsupported_video_format` and `"Exec can't read this video format. Convert it to MP4 or MOV and add it again."` creating nothing. Replace/fill remain image-only. The UI never passes paths.) |
+| `studio_media_derive_status` | `{project_id, hashes: string[<=64]}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{[hash]: {poster, sprite, peaks, proxy: "missing" \| "queued" \| "ready" \| "failed"}}` (read-only; never spawns the lazy derive worker while idle) |
+| `studio_media_lease` | `{project_id, hash}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{token, expiresInMs}` (authorizes once via `project_readable` and mints a 64-hex capability bound to `(webview_label, project_id, hash, local_epoch, project_generation)`, max 8 active leases evicting oldest idle, 60 s lazy idle expiry with zero timers, revoked on project close and account change) |
+| `studio_timeline_edit` | `{project_id, client_id, ops: TimelineEditOp[1..64]}` (`deny_unknown_fields`, Console only, 10 s deadline, 1-in-flight write per canvas, no `path`/`url` keys outside primitive motion `params`) | `{applied, created: id[], changed: id[], durationF, warnings: string[]}` \| `{error: {code, op_index, message}}` (authority, writable grant, active client, and project generation fenced before and after Host `timeline.edit`; supports `track_set {duck?, duckDb?}`, `place {from_nodes?, layout: "sequence", gap?, transition?, fit_to_music?}`, and `split {id, at, right_id?}` with an optional unused ID for the right-hand clip that later ops in the batch can reference; timeline reads and `timeline_verify` badge findings derive from the Yjs replica; `storyboard` ops take identity from the grant: only a person actor may `approve` or `unapprove`, and a `comment`'s author is set by the Host, never read from the payload) |
+| `studio_scene_still` | `{project_id, client_id, scene_id, expected_revision: "sr2:<16 hex>", at_f}` (`deny_unknown_fields`, Console only, writable grant, 40 s deadline so it answers before the 45 s UI watchdog, `at_f <= 216000`) | `{hash, ext, atF, revision}` (Host `timeline.still_begin` validates the scene, the revision and that the frame is inside the scene, and compiles the page from that same timeline state; one capture on the single heavy-job slot; exactly one frame is accepted, it must lie under the job's `frames` directory, and it is read with an 8 MiB limit on a blocking thread; the PNG is installed as an immutable content-addressed blob that is never deleted; project, client and authority are rechecked; then Host `timeline.still_commit` verifies the image and, with no await between, rechecks the revision and writes the media record and the board link together. A request whose scene changed fails with `scene_changed` and leaves no media record and no replacement still. The commit takes the project's timeline writer slot, capture does not) |
+| `studio_popout_open` | `{tabId, payload}` (Console only, `payload <= 4,096` bytes) | `{}` (opens `canvas-popout-<tabId>` at `console.html?standalone_canvas=<payload>` for detached Canvas editing, or `console.html?standalone_player=<payload>` (`720x460`, min `480x320`) when `payload` is validated `{projectId: "cp_<uuid>", view: "player", ...}`. Player pop-outs open a read-only replica, synchronize playhead via `studio://player-playhead {projectId, frame, playing, muted?, source: "console" \| "popout"}`, and unmount the Console's `PlayerSurface` until `studio://popout-returned` so at most one `PlayerSurface` is ever live.) |
+| `studio_popout_request_return` | `{tabId}` (Console only) | `{}` (emits `studio://popout-close-requested` to `canvas-popout-<tabId>`) |
+| `studio_popout_return` | `{}` (`canvas-popout-*` primary webview only) | `{}` (emits `studio://popout-returned {tabId}` to `console` and destroys the pop-out window) |
+| `studio_export_estimate` | `{project_id, size: "project" \| "1080p" \| "4k" \| "720p" \| {width, height}, fps: 24 \| 25 \| 30 \| 60, quality: "standard" \| "draft"}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{estSeconds, estPeakMb, motionSeconds, bytes}` (read-only Host `timeline.export_plan` estimate) |
+| `studio_export_start` | `{project_id, client_id, size, fps, quality, name?, folder?}` (`deny_unknown_fields`, Console only, 10 s deadline) | `{jobId}` (claims single heavy-job slot with `busy`, checks active agent run lease with `agent_busy`, snapshots frozen export plan, drops Host lease before rendering, and re-acquires brief completion handle in `Saving` to register a 64-hex viewer handle in `media_registry` without exposing raw paths) |
+| `studio_export_cancel` | `{job_id}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{}` (`SIGTERM` to helper process group, `SIGKILL` after 2 s grace, removes `video-tmp/<job_id>`, emits `cancelled`) |
+| `studio_export_status` | `{job_id}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{state, pct, error?: {code, message, stderrTail?}, output?: {handle, projectId, fileName, bytes, durationMs, planHash, loudness?}}` |
+| `studio_export_reveal` | `{job_id}` (`deny_unknown_fields`, Console only, 5 s deadline) | `{}` (verifies epoch/thread authority on the completed job's native path and spawns `/usr/bin/open -R <path>` as a discrete argument array) |
 | `studio_generate_image` | `{project_id, client_id, request}` | `{generationId, placeholders}` |
-| `studio_image_default` | `{}` | `{model: string \| null}`: this device's default image model for new canvases |
-| `studio_image_default_set` | `{model: string \| null}` | `{model}`: saves a model the catalog offers, or clears the choice with null; refused with `model_not_allowed` otherwise. A new canvas is created with it as its saved model; an existing canvas keeps its own |
-| `studio_image_models` | `{}` | catalog (section 5.2) |
+| `studio_generate_audio` | `{project_id, client_id, request: {kind, place, ...}}` (`deny_unknown_fields`, Console/studio only, 15 s admission deadline, 240 s background audio job deadline, 3 x (32 + 8) MiB weighted memory reservation) | `{generationId, placeholders: [], clip}` (creates a pending audio clip on the editor timeline, streams `POST /v1/media/audio` to `.part` with 32 MiB cap, probes via `exec-media`, installs CAS blob, registers media + `peaks-v1` waveform derive, and records Spike S3 `trimOutMs`/`fadeOutMs` when upstream returns a longer track than requested; retains `jobId` from `X-Exec-Generation-Id` on failure after payment and never falls back to another paid model) |
+| `studio_generated_audio_list` | `{project_id, client_id, cursor?}` (Editor client only, current account and organization) | `{items: {id, kind, durationMs, createdAt}[], nextCursor}` (32 items per page, newest first, from local Exec storage) |
+| `studio_generated_audio_import` | `{project_id, client_id, asset_id}` (writable Editor client only) | `{hash, ext, durationMs}` (streams a digest-verified copy into the video and registers it for timeline placement) |
+| `studio_media_transcribe` | `{project_id, client_id, request: {kind: "transcribe", node \| clip, model?, language?, to_captions?}}` (`deny_unknown_fields`, Console/studio only, 15 s admission deadline, 240 s background transcribe job deadline, 2 x (25 + 8) MiB weighted memory reservation) | `{generationId, placeholders: []}` (creates zero placeholder canvas nodes; extracts 16 kHz mono WAV part(s) via `exec-media audio-extract` inside an `0700` RAII temp dir, enforces `< 25 MiB` per part, streams multipart parts to `POST /v1/media/transcribe` with per-part `Idempotency-Key`, merges word timestamps by part `offsetMs` and clip `speed`, refuses unavailable models without paid fallback, and populates a `caption` track + `CaptionClip` on completion when `to_captions` is true) |
+| `studio_generation_chips` | `{project_id, client_id, kind: "image" \| "music" \| "voice" \| "sfx" \| "transcribe", model?, params?, set_by_person: string[]}` (`deny_unknown_fields`, Console/studio only, 10 s deadline) | `{}` (stores session-memory person option chips on the Host for the 4-level precedence rule `person chip > agent value > project saved > model default` without mutating Yjs history) |
+| `studio_media_default` | `{kind: "image" \| "music" \| "voice" \| "sfx" \| "transcribe"}` | `{model: string \| null}`: this device's default model for `kind` on new canvases |
+| `studio_media_default_set` | `{kind, model: string \| null}` | `{model}`: saves a model the `kind` catalog offers in `media-generation.json`, or clears the choice with null; refused with `model_not_allowed` otherwise |
+| `studio_media_models` | `{kind}` | per-kind catalog (`GET /v1/media/models?kind=<kind>`, coercing catalog string defaults to typed numbers/booleans) |
+| `studio_image_default` | `{}` | `{model: string \| null}`: alias for `studio_media_default {kind: "image"}` (reads legacy `image-generation.json` when `media-generation.json` has no `image` key) |
+| `studio_image_default_set` | `{model: string \| null}` | `{model}`: alias for `studio_media_default_set {kind: "image", model}` |
+| `studio_image_models` | `{}` | alias for `studio_media_models {kind: "image"}` |
 | `studio_fonts_list` | `{}` | `{families}` |
 | `studio_export_code` | `{project_id, node_id?, node_ids?, format: "jsx" \| "tailwind"}` | `{code}` (same exact-target union as host export.code) |
 | `studio_clipboard_copy` | `{project_id, client_id, node_ids}` | `{}` (native encodes the selection through the host and writes HTML plus plain text to the pasteboard; no HTML or bytes cross IPC) |
@@ -537,24 +558,26 @@ and value; project/connection/deadline/I/O ownership and marker bytes are unchan
 | `canvas_harness_session_respond` | `{thread_id, project_id, session_id, native_request_id, response}` | `AcknowledgedResult` |
 | `canvas_harness_session_close` | `{thread_id, project_id, session_id}` | `AcknowledgedResult` |
 
-S11 adds internal Host `generation.progress {projectId,generationId,done}` and
+S11/SL10 internal Host operations include `generation.progress {projectId,generationId,done}` and
 immediate `generation.status {projectId,generationId}`. Progress is monotonic
-0..total (total <=4); status returns `{state,done,total,nodeIds?,error?}`.
-Internal `generation.settings {projectId}` returns the existing saved image
-`{model?,params?:{resolution?,aspect_ratio?,quality?,seed?}}` before catalog
-validation and begin. It is a serialized read, with no document/history change
-and no renderer IPC command; absent values are omitted.
-String bounds match the Host's existing 1..256 UTF-16-unit schema. A malformed
+0..total (total <=4); status returns `{kind,state,done,total,elapsedS,items:[{node,state,error?}],nodeIds?,error?}`.
+Internal `generation.settings {projectId,kind?}` returns saved `{model?,params?}` plus session-memory
+`chips?: {model?,params?,setByPerson}` for the requested `kind` (default `"image"`, migrating legacy flat
+`{model,params}` as `models.image` on read without mutating `project.doc`) before catalog
+validation and begin. Internal `generation.chips {projectId,kind,model?,params?,setByPerson}` updates
+session-memory person chip selections. String bounds match the Host's existing 1..256 UTF-16-unit schema. A malformed
 saved model fails with `invalid_arguments`; malformed saved parameter values
 are omitted individually. Native refuses malformed reply fields before fresh
-catalog validation. Canonical Canvas contracts section 13.2 owns the full policy.
-`generation.fail` additionally accepts optional provider-reported `costUsd`.
-These do not add renderer IPC commands. Native generation owns one 150-second
-background deadline, four jobs per verified user, sixteen globally, and a
-separate 2 GiB weighted memory budget retained by real work. Existing initial
-IPC/watchdog deadlines remain unchanged. Paid image POST disables redirects
-and automatic retries, retains fresh account authority, and uses the generation
-id as its idempotency key. Canonical Canvas contracts section 13 owns these ports.
+catalog validation and refuses unavailable explicit or saved models without paid fallback.
+`generation.complete` accepts image or audio outputs (`{index,hash,ext,kind:"audio",durationMs,trimOutMs?,fadeOutMs?}`) or transcribe outputs (`transcribe: {language?, durationS?, words: [{ms, dur, text}]}`);
+`generation.status` additionally surfaces `words`, `language`, and `captionClipId` for completed `transcribe` jobs;
+`generation.fail` additionally accepts optional provider-reported `costUsd` and retained `jobId`.
+Native generation owns a 150-second image deadline and a 240-second audio deadline,
+four jobs per verified user, sixteen globally, and a separate 2 GiB weighted memory budget
+(3 x (32 + 8) MiB for audio) retained by real work. Existing initial
+IPC/watchdog deadlines remain unchanged. Paid image and audio POST calls disable redirects
+and automatic retries, retain fresh account authority, and use the generation
+id as their idempotency key (`Idempotency-Key` on `/v1/media/audio`, reading `X-Exec-Generation-Id`). Canonical Canvas contracts section 13 owns these ports.
 
 `studio_project_list` entries with `missing: false` always contain a validated
 nonempty `projectId` from their manifest. Entries with `missing: true` may omit
@@ -616,7 +639,8 @@ The following commands fill verified interface gaps in the planned UI flows. The
 
 `edit` is a discriminated union: `{kind:"title",title}`, `{kind:"page_create",name}`,
 `{kind:"page_rename",id,name}`, `{kind:"page_delete",id}`,
-`{kind:"page_order",ids}`, or `{kind:"image_settings",model,params}`. Last-page
+`{kind:"page_order",ids}`, `{kind:"image_settings",model,params}`, or
+`{kind:"media_settings",mediaKind:"image"|"music"|"voice"|"sfx"|"transcribe",model,params}`. Last-page
 removal fails with `invalid_arguments`. These edits use person origins and undo.
 `project.edit` and `files.resolve` are the matching host operations with camelCase
 arguments. The three native mutation commands accept optional state_vector,
@@ -809,6 +833,8 @@ primitive or fixture-owned settlement tasks cannot prove coordinator lifetime.
 | `studio://retired` | `{}`; native account-epoch retirement, Console only |
 | `studio://agent-opened` | `{projectId, slug, threadId}` |
 | `studio://file-operation` | `{projectId, operationToken, kind: "import"|"export_png"|"export_fig"|"duplicate_canvas", status: StudioFileOperationStatus}` |
+| `studio://derived` | `{projectId, hash, recipe: "poster-v1"|"sprite-v1"|"peaks-v1"|"proxy-v1", state: "queued"|"ready"|"failed"}` |
+| `studio://export` | `{jobId, state: "idle"|"preparing"|"capturing"|"encoding"|"verifying"|"saving"|"done"|"cancelling"|"cancelled"|"failed", pct, error?: {code, message, stderrTail?}, output?: {handle, projectId, fileName, bytes, durationMs, planHash, loudness?}}` (progress throttled to at most 4 per second; `output.handle` is a 64-hex capability served at `exec-studio://<projectId>/export/<handle>.mp4`, never a raw path) |
 | `studio://drop` | `{dropToken, x, y}` (Console client coordinates in CSS pixels; paths stay native) |
 
 Native emits `studio://retired` directly to the Console after fencing the old
@@ -920,10 +946,14 @@ metadata and coordinate validation.
 
 ### 2.2 Media scheme
 
-`exec-studio://<projectId>/<hash>.<ext>` served by `src-tauri/src/studio/media_scheme.rs`:
-- Console webview only; `hash` must be 40 lowercase hex; `ext` in `png|jpg|jpeg|webp|gif`; project must be open; else 403.
-- Range requests, 8 MiB max per response (copy `doc/protocol.rs`).
-- CSP: `img-src` and `connect-src` gain `exec-studio:`.
+`exec-studio://<projectId>/<hash>.<ext>`, `exec-studio://<projectId>/derived/<hash>/<file>`, `exec-studio://<projectId>/motion/<hash>.html`, and `exec-studio://<projectId>/export/<handle>.mp4` served by `src-tauri/src/studio/media_scheme.rs`:
+- Studio webviews only (`console` and `canvas-popout-*`); GET and OPTIONS only; `hash` must be 40 lowercase hex (`handle` 64 lowercase hex for `export`); else 403.
+- Originals: images (`png|jpg|jpeg|webp|gif`) keep the unleased path and 8 MiB response cap; audio (`m4a|mp3|wav|aac|aiff`) and video (`mp4|mov|m4v`) require a valid `studio_media_lease` token via `?lease=<token>` or `x-studio-lease` header.
+- Derived assets (`exec-studio://<projectId>/derived/<hash>/<file>`): read-only, strict filename allow-list (`poster-v1.jpg`, `sprite-v1.jpg`, `sprite-v1.json`, `peaks-v1.bin`, `peaks-v1.png`, `proxy-v1.mp4`), returns 404 when not yet generated, and never serves `.part` or `.failed` files. `proxy-v1.mp4` uses the leased A/V fast path (`?lease=<token>` or `x-studio-lease`).
+- Motion fragments (`exec-studio://<projectId>/motion/<hash>.html`, 45 s command deadline): read-only `media/<hash[..2]>/<hash>.html`, strictly capped at 128 KiB (`131_072` UTF-8 bytes), no-symlink descriptor check plus SHA-1 content verification, returned with `Content-Type: text/plain; charset=utf-8` and `X-Content-Type-Options: nosniff` so HTML never enters Yjs or executes on the `exec-studio://` origin.
+- Export viewer handles (`exec-studio://<projectId>/export/<handle>.mp4`): read-only range serving (`2 MiB` max per `206 Partial Content` response via `state.av_workers`) over `MediaRegistry`'s bounded 8-entry `ExportHandleTable` (`64`-hex capability bound to `(project_id, local_epoch, account_epoch)` with descriptor/parent chain verification and `clear()` on teardown, exposing no raw filesystem paths).
+- Range requests: images and non-video derived files cap at 8 MiB per response (`state.media.workers`, 8 permits). Audio and video (`Original` A/V and `proxy-v1.mp4`) use the leased fast path: atomic lease/epoch/generation verification with zero daemon round trips per range read, 2 MiB max per `206 Partial Content` response, and a dedicated 4-permit worker semaphore with a bounded 32-waiter queue (2 s timeout, returning 503 only on queue overflow or timeout).
+- CSP: `img-src`, `media-src` and `connect-src` gain `exec-studio:`.
 
 The existing scheme guards expose two private owning-test seams:
 `request_reference(label:&str,request:&Request<Vec<u8>>)` returns

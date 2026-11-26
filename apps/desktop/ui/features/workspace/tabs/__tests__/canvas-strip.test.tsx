@@ -10,7 +10,7 @@ vi.mock('../../files/model/material-icons.js', () => ({
 }));
 vi.mock('../../../agents/public.js', () => ({
   useReadyHarnesses: () => ({ items: [], status: 'ready' }),
-  rememberLastChatAgent: vi.fn(), HarnessIcon: () => null,
+  rememberLastChatAgent: vi.fn(), useLastChatAgentId: () => null, HarnessIcon: () => null,
 }));
 vi.mock('../../../terminal/public.js', () => ({
   useTerminalAgentCatalog: () => ({ items: [], status: 'ready' }),
@@ -114,6 +114,31 @@ test('primary New canvas invokes its Canvas owner rather than ordinary chat crea
   expect(value.onNewHarnessChat).not.toHaveBeenCalled();
 });
 
+test('New editor is offered only to an owner that can open the editor, and opens it', async () => {
+  const without = props();
+  await act(async () => root.render(<WorkspaceTabStrip {...without} />));
+  await act(async () => button('New workspace tab').click());
+  expect([...document.body.querySelectorAll('[role="menuitem"]')].some(item => item.textContent === 'New editor')).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+
+  const value = props({ onNewEditor: vi.fn() });
+  await act(async () => root.render(<WorkspaceTabStrip {...value} />));
+  await act(async () => button('New workspace tab').click());
+  const row = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === 'New editor')!;
+  await act(async () => row.click());
+  expect(value.onNewEditor).toHaveBeenCalledOnce();
+  expect(value.onNewCanvas).not.toHaveBeenCalled();
+});
+
+test('a video editor tab is named as one, apart from the canvases beside it', async () => {
+  const video: CanvasWorkspaceTab = { ...canvas('Promo'), surface: 'editor' };
+  const value = props({ tabs: [video, canvas('Landing')], activeId: video.id });
+  await act(async () => root.render(<WorkspaceTabStrip {...value} />));
+  expect(button('Promo, video editor')).not.toBeNull();
+  expect(button('Landing, canvas')).not.toBeNull();
+});
+
 test('reopening New workspace tab after using Agents submenu and resizing does not strand Agents menu at top-left (2px, 8px)', async () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1508 });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: 859 });
@@ -192,4 +217,23 @@ test('dismissing menu while Agents submenu is open resets submenu and falls back
   expect(document.body.querySelector('[role="menu"]')).toBeNull();
   await act(async () => plus.click());
   expect(document.body.querySelector('[role="menu"][aria-label="Agents"]')).toBeNull();
+});
+
+test('renders the end control after the create button and flags the leading strip', async () => {
+  const value = props({ renderEndControl: () => <button type="button" aria-label="End control" /> });
+  await act(async () => root.render(<WorkspaceTabStrip {...value} leading />));
+  const create = button('New workspace tab');
+  const end = button('End control');
+  expect(create.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(host.querySelector('.workspace-tab-strip-leading')).not.toBeNull();
+  expect(host.querySelector('.top-chrome-leading')).not.toBeNull();
+});
+
+test('background presses reach the drag handler but tab buttons stay clickable', async () => {
+  const onBackgroundMouseDown = vi.fn();
+  await act(async () => root.render(<WorkspaceTabStrip {...props({ onBackgroundMouseDown })} />));
+  const frame = host.firstElementChild as HTMLElement;
+  await act(async () => { frame.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+  expect(onBackgroundMouseDown).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('.workspace-tab-strip-leading')).toBeNull();
 });

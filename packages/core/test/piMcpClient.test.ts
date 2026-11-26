@@ -127,6 +127,18 @@ test('Canvas refuses ordinary catalogs and invalid capabilities before spawning'
   assert.equal(peer.closeAttempts, 1);
 });
 
+test('Canvas-only catalogs admit video_* tools and still refuse every other prefix', async () => {
+  const schema = { type: 'object' as const, properties: {} };
+  const ok = fixture();
+  ok.peer.tools = [{ name: 'canvas_list', inputSchema: schema }, { name: 'video_open', inputSchema: schema }];
+  await ok.client.connect({ command: '/usr/bin/exec-mcp', canvasOnly: true, token: 'capability' });
+  assert.deepEqual(ok.client.listTools().map((tool) => tool.name), ['canvas_list', 'video_open']);
+  await ok.client.close();
+  const bad = fixture();
+  bad.peer.tools = [{ name: 'canvas_list', inputSchema: schema }, { name: 'videos_open', inputSchema: schema }];
+  await assert.rejects(bad.client.connect({ command: '/usr/bin/exec-mcp', canvasOnly: true, token: 'capability' }), /catalog is invalid/);
+});
+
 test('cancels an in-flight action without replaying it', async () => {
   const { peer, client } = fixture();
   peer.hangCalls = true;

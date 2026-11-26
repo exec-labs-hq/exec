@@ -1,0 +1,32 @@
+{
+  "files": [
+    {
+      "file": "vendor/hf-runtime.iife.js",
+      "source": "@hyperframes/core/dist/hyperframe.runtime.iife.js",
+      "version": "0.9.46",
+      "sha256": "e5702a93408abbbca0bf52f923c5ef015eb627607f4966a67189611d3ae6e732",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "vendor/gsap.min.js",
+      "source": "gsap/dist/gsap.min.js",
+      "version": "3.15.0",
+      "sha256": "92bb9a96476f983d212a2bc4f54c889039c1696dd4461d40a736860938570fbb",
+      "license": "Standard 'no charge' license: https://gsap.com/standard-license."
+    },
+    {
+      "file": "vendor/player.js",
+      "source": "@hyperframes/player/dist/hyperframes-player.global.js",
+      "version": "0.9.46",
+      "sha256": "87f2ea5ee1cbbed3e967c440ae117e828f07b819c23c7b300c59736dd00c6828",
+      "license": "Apache-2.0"
+    },
+    {
+      "file": "vendor/exec-kit.iife.js",
+      "source": "packages/editor/src/motion/kit",
+      "version": "0.0.1",
+      "sha256": "09e936c2c7119cf905cf773726956f65a000ddda75c549b66862602486c0185f",
+      "license": "original"
+    }
+  ]
+}

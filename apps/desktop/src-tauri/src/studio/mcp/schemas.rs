@@ -6,12 +6,14 @@ mod schema_paints;
 mod schema_structure;
 #[path = "schema_variables.rs"]
 mod schema_variables;
+#[path = "schema_video.rs"]
+mod schema_video;
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor};
 use schema_fields::{array, choices, id, ids, integer, name, number, object, string};
 use serde_json::{json, Value};
 
 pub(super) fn descriptors() -> Vec<ToolDescriptor> {
-    vec![
+    let mut list = vec![
         entry(
             "canvas_list",
             "List canvases in your authorized repository worktrees.",
@@ -21,6 +23,12 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         entry(
             "canvas_open",
             "Open a canvas, or create one in an authorized worktree.",
+            open_schema(),
+            Effect::Write,
+        ),
+        entry(
+            "video_open",
+            "Open a video project in the video editor, or create one in an authorized worktree.",
             open_schema(),
             Effect::Write,
         ),
@@ -136,8 +144,11 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         entry(
             "canvas_models",
-            "List image models and the default for an explicitly authorized canvas.",
-            object(json!({"kind":choices(&["image"]),"canvas":id()}), &[]),
+            "List media models and current settings for an explicitly authorized canvas.",
+            object(
+                json!({"kind":choices(&["image","music","voice","sfx","transcribe"]),"canvas":id()}),
+                &[],
+            ),
             Effect::Read,
         ),
         canvas(
@@ -153,6 +164,22 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         canvas(
             "canvas_generation_status",
+            "Read generation progress; optionally wait up to 25 seconds.",
+            json!({"generation":id(),"wait_s":number(Some(0.0),Some(25.0))}),
+            &["generation"],
+            Effect::Read,
+        ),
+        entry(
+            "video_models",
+            "List media models and current settings for a video project.",
+            object(
+                json!({"kind":choices(&["music","voice","sfx","transcribe"]),"canvas":id()}),
+                &[],
+            ),
+            Effect::Read,
+        ),
+        canvas(
+            "video_generation_status",
             "Read generation progress; optionally wait up to 25 seconds.",
             json!({"generation":id(),"wait_s":number(Some(0.0),Some(25.0))}),
             &["generation"],
@@ -184,7 +211,9 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             &["name"],
             Effect::Write,
         ),
-    ]
+    ];
+    list.extend(schema_video::descriptors());
+    list
 }
 
 fn screenshot_region() -> Value {
@@ -254,7 +283,11 @@ fn entry(name: &str, description: &str, input_schema: Value, effect: Effect) -> 
         scope: None,
         timeout_ms: Some(30_000),
         max_in_flight: Some(8),
-        class: ToolClass::Call,
+        class: if matches!(name, "canvas_generation_status" | "video_generation_status") {
+            ToolClass::Parked
+        } else {
+            ToolClass::Call
+        },
     }
 }
 

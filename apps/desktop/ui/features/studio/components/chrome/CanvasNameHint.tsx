@@ -1,6 +1,7 @@
-import { X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { IconAction } from "../../../../components/IconAction.js";
+import { XGlyph } from "../../../../components/icons/index.js";
 import type { NameRequest } from "../../runtime/name-requests.js";
-import { ChromeButton } from "./ChromeButton.js";
 
 /**
  * Sits under the title bar, exactly as wide as it, while a save is waiting for a name. A taken name offers
@@ -13,20 +14,44 @@ export function CanvasNameHint({ request, title, onUse, onDismiss }: {
   onDismiss: () => void;
 }) {
   const { issue } = request;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+
+  useEffect(() => {
+    const doc = rootRef.current?.ownerDocument ?? document;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissRef.current();
+    };
+    doc.addEventListener("keydown", handleKeyDown, true);
+    return () => doc.removeEventListener("keydown", handleKeyDown, true);
+  }, []);
+
   return (
-    <div role="status" className="absolute inset-x-0 top-full z-10 mt-2 flex flex-col gap-1 rounded-card border border-border bg-canvas-panel p-1.5 pl-2.5 type-caption text-muted-foreground shadow-canvas-panel">
-      <div className="flex items-center gap-1">
-        <span className="min-w-0 flex-1 truncate" title={issue.kind === "taken" ? title : undefined}>
+    <div
+      ref={rootRef}
+      role="status"
+      className="absolute inset-x-0 top-full z-30 mt-2 flex min-w-52 flex-col gap-1.5 rounded-card border border-border-strong bg-floating-panel p-2.5 type-caption text-muted-foreground shadow-floating"
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="min-w-0 flex-1 truncate">
           {issue.kind === "untitled" ? "Name it to save" : `"${title}" is taken`}
         </span>
-        <ChromeButton size="compact" aria-label="Dismiss" tooltip="Dismiss" onClick={onDismiss}><X size={12} /></ChromeButton>
+        <IconAction size="compact" label="Dismiss" icon={XGlyph} onClick={onDismiss} hasTooltip={false} />
       </div>
       {issue.kind === "taken" && (
-        <ChromeButton size="barText" className="mr-1 justify-start px-1.5 text-foreground"
+        <button
+          type="button"
+          className="inline-flex h-7 w-full items-center justify-start rounded-sm px-2 type-button text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           // Keep focus in the title field, so using the suggestion never counts as leaving it.
-          onMouseDown={(event) => event.preventDefault()} onClick={() => onUse(issue.suggestion)}>
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onUse(issue.suggestion)}
+        >
           <span className="truncate">{`Use "${issue.suggestion}"`}</span>
-        </ChromeButton>
+        </button>
       )}
     </div>
   );

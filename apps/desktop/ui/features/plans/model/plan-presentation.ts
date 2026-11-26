@@ -84,9 +84,9 @@ export function planNextStep(item: PlanBoardItem): string {
   }
 }
 
-/** `Tech PRD 1 · Port config`, or just `Plan`. */
+/** `Tech PRD 1 - Port config`, or just `Plan`. */
 export function planFileTitle(file: PlanFile): string {
-  return file.topic === null ? file.label : `${file.label} · ${file.topic}`;
+  return file.topic === null ? file.label : `${file.label} - ${file.topic}`;
 }
 
 export interface PlanTab {

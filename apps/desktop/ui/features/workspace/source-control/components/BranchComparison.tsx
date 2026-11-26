@@ -5,7 +5,8 @@ import { getGitWorkspaceComparison } from '../../../../platform/tauri/git/source
 import type { GitBranchComparison } from '../../../../platform/tauri/git/source-control-types.js';
 import { sourceControlError } from '../model/error-copy.js';
 import { ComparisonPatch } from './ComparisonPatch.js';
-import { DetailsSection, RowList, Submit, compactInputClass } from './SourceControlControls.js';
+import { PanelDisclosure } from './PanelDisclosure.js';
+import { RowList, Submit, compactInputClass } from './SourceControlControls.js';
 
 function statusTextTone(status: string): string {
   switch (status) {
@@ -64,7 +65,7 @@ export function BranchComparison({
     }
   };
   return (
-    <DetailsSection title="Compare with a branch" open={open} onToggle={onToggle}>
+    <PanelDisclosure title="Compare with a branch" open={open} onToggle={onToggle}>
       <form
         className="flex flex-col gap-1.5"
         onSubmit={(event) => {
@@ -90,7 +91,7 @@ export function BranchComparison({
       {result && (
         <div className="mt-2">
           <p className="mb-1.5 truncate rounded-compact-control bg-muted/50 px-2 py-1 font-mono type-micro text-muted-foreground">
-            {comparedBase} · {result.mergeBase.slice(0, 7)} → {result.headOid.slice(0, 7)}
+            {comparedBase} - {result.mergeBase.slice(0, 7)} → {result.headOid.slice(0, 7)}
           </p>
           {!result.files.length ? (
             <p className="py-1 text-xs text-muted-foreground">No committed changes from this base.</p>
@@ -134,6 +135,6 @@ export function BranchComparison({
           )}
         </div>
       )}
-    </DetailsSection>
+    </PanelDisclosure>
   );
 }

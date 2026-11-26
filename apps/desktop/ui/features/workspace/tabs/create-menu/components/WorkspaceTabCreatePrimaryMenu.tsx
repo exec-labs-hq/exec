@@ -10,7 +10,7 @@ import type { WorkspaceTabCreateMenuProps, WorkspaceTabCreateMenuTarget } from '
 import { useWorkspaceTabCreateMenu } from '../hooks/useWorkspaceTabCreateMenu.js';
 
 type CreateMenuController = ReturnType<typeof useWorkspaceTabCreateMenu>;
-type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrowser' | 'onNewMarkdown' | 'onNewTerminal' | 'onNewCanvas' | 'onNewArtifact' | 'trigger'>;
+type CreateActions = Pick<WorkspaceTabCreateMenuProps, 'onDismiss' | 'onNewBrowser' | 'onNewMarkdown' | 'onNewTerminal' | 'onNewCanvas' | 'onNewEditor' | 'onNewArtifact' | 'trigger'>;
 
 /** The compact primary menu keeps every creation action in one keyboardable list. */
 export function WorkspaceTabCreatePrimaryMenu({
@@ -18,6 +18,7 @@ export function WorkspaceTabCreatePrimaryMenu({
   controller,
   onNewBrowser,
   onNewCanvas,
+  onNewEditor,
   onNewArtifact,
   onNewMarkdown,
   onNewTerminal,
@@ -32,7 +33,7 @@ export function WorkspaceTabCreatePrimaryMenu({
       onDismiss={controller.dismissMenu}
       additionalSafeNodes={() => [controller.submenuRef.current]}
     >
-      <ResourceCreateRows actions={{ onNewMarkdown, onNewBrowser, onNewCanvas, onNewArtifact }}
+      <ResourceCreateRows actions={{ onNewMarkdown, onNewBrowser, onNewCanvas, onNewEditor, onNewArtifact }}
         select={controller.invoke} onMouseEnter={controller.closeSubmenuImmediately} />
       {controller.canUseTerminals && (
         <WorkspaceMenuRow label="New terminal" icon={ToolGlyph} onClick={() => controller.invoke(onNewTerminal)} onMouseEnter={controller.closeSubmenuImmediately} />

@@ -1,9 +1,16 @@
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
+import type { StudioMediaModel } from '../../../../platform/tauri/studio/media-models.js';
 
-export interface ModelPriceBadge { label: string; description: string }
+import { audioRatePrice } from './audio-price.js';
+import { formatExactUsd, formatUsd, parseUsd, type ModelPriceBadge } from './price-format.js';
+
+export { formatUsd };
+export type { ModelPriceBadge };
+
+type AnyModel = StudioImageModel | StudioMediaModel;
 
 /** Strips a redundant leading `Maker: ` prefix when the remainder is non-empty. */
-export function displayModelName(model: StudioImageModel): string {
+export function displayModelName(model: AnyModel): string {
   const raw = model.name.trim();
   const maker = model.maker.trim();
   if (maker.length > 0 && raw.toLowerCase().startsWith(`${maker.toLowerCase()}:`)) {
@@ -14,15 +21,15 @@ export function displayModelName(model: StudioImageModel): string {
 }
 
 /** Recommended models first (by rank), then the rest alphabetically by display name. */
-export function orderedModels(models: readonly StudioImageModel[]): StudioImageModel[] {
+export function orderedModels<T extends AnyModel>(models: readonly T[]): T[] {
   return [...models].sort((a, b) => Number(b.featured) - Number(a.featured)
     || (a.featured && b.featured ? a.rank - b.rank : 0)
     || displayModelName(a).localeCompare(displayModelName(b)));
 }
 
 /** Orders, filters by name or maker, and splits models into Recommended and More groups. */
-export function partitionModels(models: readonly StudioImageModel[], query: string): {
-  recommended: StudioImageModel[]; more: StudioImageModel[]; filtered: StudioImageModel[];
+export function partitionModels<T extends AnyModel>(models: readonly T[], query: string): {
+  recommended: T[]; more: T[]; filtered: T[];
 } {
   const ordered = orderedModels(models);
   const needle = query.trim().toLowerCase();
@@ -32,36 +39,7 @@ export function partitionModels(models: readonly StudioImageModel[], query: stri
   return { recommended: filtered.filter((m) => m.featured), more: filtered.filter((m) => !m.featured), filtered };
 }
 
-function parseUsd(raw: string | undefined): number | null {
-  if (raw === undefined || raw.trim() === '') return null;
-  const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? value : null;
-}
-
-const FMT_SUB_DOLLAR = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3, useGrouping: false });
-const FMT_SUB_CENT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
-const FMT_MICRO = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2, useGrouping: false });
-
-export function formatUsd(value: number): string {
-  if (value === 0) return '$0.00';
-  if (value >= 10) return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2).replace(/\.?0+$/, (m) => (m.length === 3 ? '' : m))}`;
-  if (value >= 0.01) return `$${FMT_SUB_DOLLAR.format(value)}`;
-  if (value >= 0.0001) return `$${FMT_SUB_CENT.format(value)}`;
-  return `$${FMT_MICRO.format(value)}`;
-}
-
-function formatExactUsd(raw: string): string {
-  const trimmed = raw.trim();
-  const amount = parseUsd(trimmed);
-  if (amount === null) return `$${trimmed}`;
-  if (amount === 0) return '$0.00';
-  if (/e/i.test(trimmed)) return formatUsd(amount);
-  const dot = trimmed.indexOf('.');
-  if (dot === -1) return amount >= 10 ? `$${amount}` : `$${amount.toFixed(2)}`;
-  return trimmed.length - dot - 1 < 2 ? `$${amount.toFixed(2)}` : `$${trimmed}`;
-}
-
-function resolutionPrice(model: StudioImageModel): ModelPriceBadge | null {
+function resolutionPrice(model: AnyModel): ModelPriceBadge | null {
   if (model.priceEstimate === 'unavailable') return null;
   const entries = Object.entries(model.priceByResolution)
     .map(([res, raw]) => ({ res, raw, amount: parseUsd(raw) }))
@@ -75,11 +53,13 @@ function resolutionPrice(model: StudioImageModel): ModelPriceBadge | null {
 }
 
 /** Compact pricing badge for a model row, preferring resolution price and falling back to upstream rate. */
-export function modelPrice(model: StudioImageModel): ModelPriceBadge | null {
+export function modelPrice(model: AnyModel): ModelPriceBadge | null {
   const byRes = resolutionPrice(model);
   if (byRes) return byRes;
   const rate = parseUsd(model.rateUsd);
   if (rate === null || !model.rateUsd) return null;
+  const audio = audioRatePrice(model, rate);
+  if (audio) return audio;
   if (model.rateUnit === 'megapixel') return { label: `${formatUsd(rate)}/MP`, description: `${formatExactUsd(model.rateUsd)} per megapixel` };
   if (model.rateUnit === 'token') {
     const perMillion = Number((rate * 1_000_000).toPrecision(12));
@@ -90,6 +70,6 @@ export function modelPrice(model: StudioImageModel): ModelPriceBadge | null {
 }
 
 /** The model a new canvas starts with: this device's choice while the catalog still lists it, else the catalog default. */
-export function selectedRef(deviceDefault: string | null, models: readonly StudioImageModel[], catalogDefault: string | null): string | null {
+export function selectedRef(deviceDefault: string | null, models: readonly AnyModel[], catalogDefault: string | null): string | null {
   return deviceDefault !== null && models.some((model) => model.ref === deviceDefault) ? deviceDefault : catalogDefault;
 }

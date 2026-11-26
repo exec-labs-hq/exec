@@ -8,7 +8,7 @@ export function useGenerationPreview(item: LibraryItem, location: LibraryLocatio
   const [visible, setVisible] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const media = generationMedia(item.title);
+  const media = generationMedia(item.relativePath);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;

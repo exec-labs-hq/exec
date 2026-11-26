@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from '../fixtures/test.js';
+import { openSettings } from './support/account-menu.js';
 
 export async function openRecoveryChat(page: Page): Promise<void> {
   await page.goto('/console.html');
@@ -17,10 +18,10 @@ export async function openRecoveryChat(page: Page): Promise<void> {
 }
 
 export async function openRecoverySettings(page: Page, tab = 'General') {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const settings = page.getByRole('region', { name: 'Settings', exact: true });
   await expect(settings).toBeVisible();
-  await settings.getByRole('tab', { name: tab, exact: true }).click();
+  await page.getByRole('tab', { name: tab, exact: true }).click();
   await expect(settings.getByRole('heading', { name: tab, exact: true })).toBeVisible();
   return settings;
 }

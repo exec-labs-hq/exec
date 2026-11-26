@@ -39,12 +39,20 @@ pub enum PersonalResourceState {
     Draft,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonalResourceSurface {
+    Editor,
+}
+
 /// Descriptor authority only: an id to look up natively under the owned Task, never a path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalResource {
     pub resource_id: String,
     pub kind: PersonalResourceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<PersonalResourceSurface>,
     pub title: String,
     pub version: String,
     pub state: PersonalResourceState,

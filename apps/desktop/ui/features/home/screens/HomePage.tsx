@@ -34,9 +34,9 @@ export function HomePage({
   bots,
 }: HomePageProps): React.JSX.Element {
   const actions = [
-    { title: 'Start from scratch', detail: 'New Project', icon: ScaffoldGlyph, action: onStartFromScratch, primary: false },
-    { title: 'Open Project', detail: 'Local folder', icon: FolderGlyph, action: onOpenRepository, primary: false },
-    { title: 'Clone from GitHub', detail: 'From GitHub', icon: GitHubGlyph, action: onOpenGitHub, primary: false },
+    { title: 'Start from scratch', detail: 'New Project', icon: ScaffoldGlyph, action: onStartFromScratch },
+    { title: 'Open Project', detail: 'Local folder', icon: FolderGlyph, action: onOpenRepository },
+    { title: 'Clone from GitHub', detail: 'From GitHub', icon: GitHubGlyph, action: onOpenGitHub },
   ];
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[720px] min-w-0 min-w-[min(100%,480px)] flex-col justify-center px-6 py-10 sm:px-10">
@@ -57,18 +57,14 @@ export function HomePage({
             type="button"
             key={action.title}
             onClick={action.action}
-            className={`group flex min-h-[96px] flex-col justify-between rounded-card border p-4 text-left shadow-inset-hairline interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 cursor-pointer ${
-              action.primary
-                ? 'border-primary/30 bg-primary/[0.08] hover:border-primary/50 hover:bg-primary/[0.12]'
-                : 'border-border bg-home-card'
-            }`}
+            className="group flex min-h-[96px] flex-col justify-between rounded-card border border-border bg-home-card p-4 text-left shadow-inset-hairline interactive-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
           >
-            <div className="flex size-7 items-center justify-center rounded-compact-control bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) ease-standard group-hover:bg-primary/15 group-hover:text-primary">
+            <div className="flex size-7 items-center justify-center rounded-compact-control bg-muted/60 text-muted-foreground transition-colors duration-(--duration-fast) ease-standard group-hover:bg-muted group-hover:text-foreground">
               <Icon icon={action.icon} size="sm" color="inherit" />
             </div>
             <div>
               <span className="block text-[13px] font-medium text-foreground/90 transition-colors duration-(--duration-fast) group-hover:text-foreground">{action.title}</span>
-              <span className="mt-0.5 block text-[10.5px] text-muted-foreground/70 transition-colors duration-(--duration-fast) group-hover:text-muted-foreground">{action.detail}</span>
+              <span className="mt-0.5 block text-[10.5px] text-muted-foreground transition-colors duration-(--duration-fast)">{action.detail}</span>
             </div>
           </button>
         ))}

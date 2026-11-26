@@ -16,12 +16,12 @@ Run through this for every UI change.
 - [ ] Hover only on actionable things (`interactive-surface` or `interactive-card`).
 - [ ] Both light and dark checked.
 - [ ] Loading, empty, error, and populated states all exist.
-- [ ] Long text truncates, narrow widths do not break layout.
+- [ ] Long text truncates, narrow widths (`240-280px` side rails/inspectors) do not squeeze `flex-1` text into 1-word vertical columns: stack card/empty-state action buttons in a bottom row beneath the horizontal `[icon + copy]` row, use 2-row layouts when combining text inputs with multiple action buttons, and size 2-line subtitle `PopoverMenu`s at `>= 280px`.
 - [ ] Copy follows `ui-copy-voice`: no em dash, no banned jargon.
 
 ## Accessibility
 
-- [ ] Keyboard only pass: reach, focus ring, activate, Escape, focus return.
+- [ ] Keyboard only pass: reach, focus ring, activate, Escape (including portaled popovers/menus while focus remains on the trigger), focus return. Never put `focus-within:ring-*` on multi-control structural `<section>` wrappers or `focus-visible:ring-*` on programmatic `tabIndex={-1}` containers.
 - [ ] Names on icon-only controls, roles on custom widgets.
 - [ ] Status not conveyed by color alone.
 

@@ -123,6 +123,7 @@ impl StudioState {
             return Err(not_open());
         }
         project.retire_client(client_id, &self.close_owner)?;
+        self.revoke_project_leases(id);
         self.file_operations.cancel_project(id, Some(client_id));
         self.retirements.notify_one();
         Ok(())

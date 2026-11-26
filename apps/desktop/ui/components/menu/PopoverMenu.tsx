@@ -1,20 +1,11 @@
 /** Shared anchored menu behavior for Console and final feature surfaces. */
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { CheckGlyph } from '../icons/index.js';
+import { PopoverMenuContext, usePopoverMenu, type MenuPosition } from './usePopoverMenu.js';
 
-const VIEWPORT_MARGIN = 8;
-
-export interface MenuPosition {
-  x: number;
-  y: number;
-}
-
-function enabledItems(menu: HTMLDivElement): HTMLButtonElement[] {
-  return Array.from(menu.querySelectorAll<HTMLButtonElement>(
-    '[role="menuitem"]:not([disabled]),[role="menuitemradio"]:not([disabled])',
-  ));
-}
+export type { MenuPosition } from './usePopoverMenu.js';
 
 export function PopoverMenu({
   target,
@@ -23,6 +14,9 @@ export function PopoverMenu({
   trigger,
   onDismiss,
   additionalSafeNodes,
+  placement: preferredPlacement = 'below',
+  header,
+  footer,
   children,
 }: {
   target: MenuPosition | null;
@@ -31,94 +25,42 @@ export function PopoverMenu({
   trigger: () => HTMLElement | null;
   onDismiss: () => void;
   additionalSafeNodes?: () => (HTMLElement | null)[];
+  placement?: 'below' | 'above';
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element | null {
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef(trigger);
-  const dismissRef = useRef(onDismiss);
-  const additionalSafeNodesRef = useRef(additionalSafeNodes);
-  const [placement, setPlacement] = useState<MenuPosition | null>(null);
-  triggerRef.current = trigger;
-  dismissRef.current = onDismiss;
-  additionalSafeNodesRef.current = additionalSafeNodes;
+  const { menuRef, position, onKeyDown, onClickCapture, selectRow, doc } = usePopoverMenu({
+    target,
+    width,
+    preferredPlacement,
+    trigger,
+    onDismiss,
+    additionalSafeNodes,
+  });
+  const actions = useMemo(() => ({ selectRow }), [selectRow]);
 
-  useLayoutEffect(() => {
-    if (!target || !menuRef.current) {
-      setPlacement(null);
-      return;
-    }
-    const height = menuRef.current.getBoundingClientRect().height;
-    const left = Math.max(VIEWPORT_MARGIN, Math.min(target.x, window.innerWidth - width - VIEWPORT_MARGIN));
-    const top = Math.max(VIEWPORT_MARGIN, Math.min(target.y, window.innerHeight - height - VIEWPORT_MARGIN));
-    setPlacement((current) => current?.x === left && current.y === top ? current : { x: left, y: top });
-  }, [target, width]);
+  if (!target || !position) return null;
 
-  useEffect(() => {
-    if (!target) return;
-    const dismissOutside = (event: PointerEvent): void => {
-      const node = event.target as Node;
-      if (menuRef.current?.contains(node) || triggerRef.current()?.contains(node)) return;
-      const additional = additionalSafeNodesRef.current?.() ?? [];
-      if (additional.some((element) => element?.contains(node))) return;
-      dismissRef.current();
-    };
-    const dismissOnResize = (): void => dismissRef.current();
-    window.addEventListener('pointerdown', dismissOutside);
-    window.addEventListener('resize', dismissOnResize);
-    return () => {
-      window.removeEventListener('pointerdown', dismissOutside);
-      window.removeEventListener('resize', dismissOnResize);
-    };
-  }, [target]);
-
-  useEffect(() => {
-    if (!target) return;
-    const frame = window.requestAnimationFrame(() => {
-      const menu = menuRef.current;
-      if (!menu) return;
-      const items = enabledItems(menu);
-      const checked = items.find((item) => item.getAttribute('aria-checked') === 'true');
-      (checked ?? items[0])?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [target]);
-
-  if (!target) return null;
-
-  const dismissAndRestoreFocus = (): void => {
-    onDismiss();
-    window.requestAnimationFrame(() => triggerRef.current()?.focus());
-  };
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      dismissAndRestoreFocus();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const menu = menuRef.current;
-    if (!menu) return;
-    const items = enabledItems(menu);
-    if (items.length === 0) return;
-    event.preventDefault();
-    const focusedIndex = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'Home') items[0]?.focus();
-    else if (event.key === 'End') items.at(-1)?.focus();
-    else if (event.key === 'ArrowDown') items[(focusedIndex + 1 + items.length) % items.length]?.focus();
-    else items[(focusedIndex - 1 + items.length) % items.length]?.focus();
-  };
-  const fallback = {
-    x: Math.max(VIEWPORT_MARGIN, Math.min(target.x, window.innerWidth - width - VIEWPORT_MARGIN)),
-    y: Math.max(VIEWPORT_MARGIN, target.y),
-  };
-  const position = placement ?? fallback;
   return createPortal(
-    <div ref={menuRef} role="menu" aria-label={ariaLabel} onKeyDown={onKeyDown}
-      className="fixed z-[90] max-h-[calc(100vh-16px)] overflow-y-auto rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating"
-      style={{ left: position.x, top: position.y, width }}>
-      {children}
-    </div>,
-    document.body,
+    <PopoverMenuContext.Provider value={actions}>
+      <div
+        ref={menuRef}
+        role="menu"
+        aria-label={ariaLabel}
+        data-placement={preferredPlacement}
+        onKeyDown={onKeyDown}
+        onClickCapture={onClickCapture}
+        onClick={(event) => event.stopPropagation()}
+        className="fixed z-[90] max-h-[calc(100vh-16px)] overflow-y-auto quiet-scrollbar rounded-card border border-border-strong bg-floating-panel p-1 shadow-floating"
+        style={{ left: position.x, top: position.y, width }}
+      >
+        {header}
+        {children}
+        {footer}
+      </div>
+    </PopoverMenuContext.Provider>,
+    doc.body,
   );
 }
 
@@ -132,8 +74,10 @@ export function PopoverMenuRow({
   trailing,
   destructive = false,
   active = false,
+  checked,
   disabled = false,
   density = 'regular',
+  keepOpen,
   onClick,
   onMouseEnter,
   onMouseLeave,
@@ -141,14 +85,17 @@ export function PopoverMenuRow({
   buttonRef,
   ariaHasPopup,
   ariaExpanded,
+  dataClipAction,
 }: {
   label: string;
   icon: IconType;
   trailing?: React.ReactNode;
   destructive?: boolean;
   active?: boolean;
+  checked?: boolean;
   disabled?: boolean;
   density?: 'regular' | 'compact';
+  keepOpen?: boolean;
   onClick: () => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
@@ -156,12 +103,31 @@ export function PopoverMenuRow({
   buttonRef?: React.Ref<HTMLButtonElement>;
   ariaHasPopup?: 'menu' | boolean;
   ariaExpanded?: boolean;
+  dataClipAction?: string;
 }): React.JSX.Element {
-  return <button ref={buttonRef} type="button" role="menuitem" aria-haspopup={ariaHasPopup} aria-expanded={ariaExpanded} disabled={disabled}
-    onClick={onClick} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} onKeyDown={onKeyDown}
-    className={'flex w-full items-center gap-2 rounded-sm px-2 text-left type-caption outline-none transition-colors duration-(--duration-fast) disabled:pointer-events-none disabled:opacity-40 ' + (density === 'compact' ? 'h-7 ' : 'h-8 ') + (active ? 'bg-muted ' : 'interactive-surface ') + (destructive ? 'text-danger' : 'text-foreground')}>
-    <span className={destructive ? 'text-danger' : 'text-muted-foreground'}><Icon icon={icon} size="xsm" color="inherit" /></span>
-    <span className="min-w-0 flex-1 truncate">{label}</span>
-    {trailing && <span className="text-muted-foreground">{trailing}</span>}
-  </button>;
+  const menuContext = useContext(PopoverMenuContext);
+  const role = checked !== undefined ? 'menuitemcheckbox' : 'menuitem';
+  const resolvedTrailing = trailing ?? (checked ? <Icon icon={CheckGlyph} size="xsm" color="inherit" /> : undefined);
+  const handleClick = menuContext ? () => menuContext.selectRow(onClick, keepOpen) : onClick;
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      role={role}
+      aria-checked={checked}
+      aria-haspopup={ariaHasPopup}
+      aria-expanded={ariaExpanded}
+      data-clip-action={dataClipAction}
+      disabled={disabled}
+      onClick={handleClick}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onKeyDown={onKeyDown}
+      className={'flex w-full items-center gap-2 rounded-sm px-2 text-left type-caption outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 ' + (density === 'compact' ? 'h-7 ' : 'h-8 ') + (active ? 'bg-muted ' : 'interactive-surface ') + (destructive ? 'text-danger' : 'text-foreground')}
+    >
+      <span className={destructive ? 'text-danger' : 'text-muted-foreground'}><Icon icon={icon} size="xsm" color="inherit" /></span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {resolvedTrailing && <span className={checked ? 'text-primary' : 'text-muted-foreground'}>{resolvedTrailing}</span>}
+    </button>
+  );
 }

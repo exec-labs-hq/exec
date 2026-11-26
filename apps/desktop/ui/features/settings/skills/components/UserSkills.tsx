@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-
+import { useLeaveGuard } from '../../../../components/navigation-guard/public.js';
 import {
   orchestrationDeleteSkill,
   orchestrationGetSkill,
@@ -23,9 +23,12 @@ interface UserSkillsProps {
 /** Person-authored skill editor and publish/remove controls. */
 export function UserSkills({ skills, onChanged, onView, onError }: UserSkillsProps): React.JSX.Element {
   const [editing, setEditing] = useState<SkillEditorValue | null>(null);
+  const [baseline, setBaseline] = useState<{ name: string; body: string }>({ name: '', body: '' });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const intentEpochRef = useRef(0);
+  const isDirty = editing !== null && (editing.name !== baseline.name || editing.body !== baseline.body);
+  useLeaveGuard(async () => (isDirty ? 'unsaved' : 'allow'));
 
   useEffect(() => () => {
     intentEpochRef.current += 1;
@@ -88,7 +91,7 @@ export function UserSkills({ skills, onChanged, onView, onError }: UserSkillsPro
     <SettingsGroup
       title="Your skills"
       labelledBy="user-skills-heading"
-      action={<SettingsButton label="Create skill" variant="quiet" onClick={() => { cancelPendingOpen(); setEditing({ id: null, name: '', body: '' }); }} />}
+      action={<SettingsButton label="Create skill" variant="quiet" onClick={() => { cancelPendingOpen(); setBaseline({ name: '', body: '' }); setEditing({ id: null, name: '', body: '' }); }} />}
     >
       {editing && (
         <div className="border-b border-border bg-card/40 px-3.5 py-3">
@@ -109,7 +112,7 @@ export function UserSkills({ skills, onChanged, onView, onError }: UserSkillsPro
           actions={(
             <>
               <SettingsButton label="Publish" variant="quiet" busy={busyId === skill.id} busyLabel="Publishing" onClick={() => void publish(skill.id)} />
-              <SettingsButton label="Edit" variant="quiet" busy={openingId === skill.id} busyLabel="Opening" onClick={() => void open(skill.id, (full) => setEditing({ id: full.id, name: full.name, body: full.body }))} />
+              <SettingsButton label="Edit" variant="quiet" busy={openingId === skill.id} busyLabel="Opening" onClick={() => void open(skill.id, (full) => { setBaseline({ name: full.name, body: full.body }); setEditing({ id: full.id, name: full.name, body: full.body }); })} />
               <SettingsButton label="Remove" variant="danger" onClick={() => void remove(skill.id)} />
             </>
           )}

@@ -19,9 +19,27 @@ use crate::studio::{
     host::{errors, Connection},
     retained_file_call::{dispatch_owned_call, OwnedHostCall},
     state::{Project, StudioState},
+    video::job::cancel::CancelToken,
 };
 
 pub(crate) const JOB_DEADLINE: Duration = Duration::from_secs(150);
+pub(crate) const AUDIO_JOB_DEADLINE: Duration = Duration::from_secs(240);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JobKind {
+    Image,
+    Audio,
+    Transcribe,
+}
+
+impl JobKind {
+    pub(crate) fn deadline(self) -> Duration {
+        match self {
+            Self::Image => JOB_DEADLINE,
+            Self::Audio | Self::Transcribe => AUDIO_JOB_DEADLINE,
+        }
+    }
+}
 
 /// Who asked for the images. Never serialized, never taken from caller JSON.
 #[derive(Clone)]
@@ -46,7 +64,9 @@ pub(crate) struct GenerationJob {
     pub(crate) capability: Capability,
     pub(crate) hold: WorkHold,
     pub(crate) id: String,
+    pub(crate) kind: JobKind,
     pub(crate) deadline: Deadline,
+    pub(crate) cancel: CancelToken,
     pub(crate) _lease: crate::studio::host_bridge::OwnedLease,
     /// The one retained set of checks (contracts 13.6); the optional S9 `Recheck` lives inside.
     pub(super) fences: Arc<Fences>,
@@ -148,7 +168,7 @@ impl GenerationJob {
         });
         // The hold lives inside `job` (a clone of this Arc) until the closure ends, so a
         // timeout here never releases capacity for work that is still running.
-        let result = tokio::time::timeout(self.deadline.remaining(JOB_DEADLINE)?, task)
+        let result = tokio::time::timeout(self.deadline.remaining(self.kind.deadline())?, task)
             .await
             .map_err(|_| errors::timeout())?
             .map_err(|_| errors::unavailable())??;

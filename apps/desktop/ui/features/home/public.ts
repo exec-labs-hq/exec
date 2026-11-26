@@ -11,5 +11,5 @@ export type {
 } from './hooks/useHomeEntryFlow.js';
 export type { HomeDraft } from './hooks/useHomeDraft.js';
 export type { HomeWorkMode } from '../conversations/composer/model/contracts.js';
-export { ParticleExecWordmark, type ParticleExecWordmarkProps } from './components/ParticleExecWordmark.js';
+export { ParticleExecWordmark, type ParticleExecWordmarkProps } from '../../components/brand/ParticleExecWordmark.js';
 export { HomeBots, type HomeBotsProps } from './components/HomeBots.js';

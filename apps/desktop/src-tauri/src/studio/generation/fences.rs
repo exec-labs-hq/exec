@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use exec_domain::reliability::ServiceError;
 
-use super::job::{Capability, Recheck, JOB_DEADLINE};
+use super::job::{Capability, Recheck, AUDIO_JOB_DEADLINE};
 use crate::studio::{
     authority::{self, Grant},
     deadline::Deadline,
     host::{errors, Connection},
     state::{Project, StudioState},
+    video::job::cancel::CancelToken,
 };
 
 pub(in crate::studio) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -34,7 +35,7 @@ pub(super) struct Fences {
 impl Fences {
     /// Remaining time, authorize, then the MCP Recheck, then local. A refusal short-circuits.
     pub(super) async fn check_at(&self, deadline: Deadline) -> Result<(), ServiceError> {
-        deadline.remaining(JOB_DEADLINE)?;
+        deadline.remaining(AUDIO_JOB_DEADLINE)?;
         (self.authorize)(deadline).await?;
         if let Some(recheck) = self.recheck.as_ref().filter(|_| !self.is_retained()) {
             recheck(deadline).await?;
@@ -53,7 +54,7 @@ impl Fences {
 
     /// The same synchronous part, for blocking closures.
     pub(super) fn check_local_at(&self, deadline: Deadline) -> Result<(), ServiceError> {
-        deadline.remaining(JOB_DEADLINE)?;
+        deadline.remaining(AUDIO_JOB_DEADLINE)?;
         (self.local)(deadline)
     }
 
@@ -64,6 +65,7 @@ impl Fences {
         grant: Grant,
         capability: Capability,
         recheck: Option<Recheck>,
+        cancel: CancelToken,
     ) -> Self {
         let client = match &capability {
             Capability::Person { client_id } => Some(client_id.clone()),
@@ -107,7 +109,14 @@ impl Fences {
         let local: Arc<dyn Fn(Deadline) -> Result<(), ServiceError> + Send + Sync> = {
             let retained = retained.clone();
             Arc::new(move |deadline: Deadline| {
-                deadline.remaining(JOB_DEADLINE)?;
+                deadline.remaining(AUDIO_JOB_DEADLINE)?;
+                if cancel.is_cancelled() {
+                    return Err(ServiceError::new(
+                        "cancelled",
+                        "Generation was stopped.",
+                        false,
+                    ));
+                }
                 let retained = retained.load(Ordering::Acquire);
                 let client = client.as_deref().filter(|_| !retained);
                 let current = state.project(&project.id, client)?;

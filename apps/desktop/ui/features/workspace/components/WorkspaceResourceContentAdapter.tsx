@@ -1,6 +1,6 @@
 /**
  * The one renderer catalog for resource-like tabs (documents, diffs, output,
- * Browser, Canvas, Artifact, Computer).
+ * Browser, Canvas, Artifact, Computer, Preview).
  *
  * The workspace tab adapter and the personal task resource panel both render
  * through this component, so a viewer cannot drift between hosts.
@@ -15,11 +15,12 @@ import { DocumentView } from '../documents/reader/public.js';
 import { BrowserView } from '../browser/public.js';
 import { ComputerView } from '../computer/public.js';
 import { DetachedWindowPane } from '../../../components/standalone-window/DetachedWindowPane.js';
-import type { CanvasViewProps } from '../../studio/public.js';
+import type { CanvasViewProps, EditorViewProps } from '../../studio/public.js';
 import { ArtifactView } from '../../artifacts/public.js';
+import { isEditorSurface } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type {
   ArtifactWorkspaceTab, BrowserWorkspaceTab, CanvasWorkspaceTab, ComputerWorkspaceTab, DiffWorkspaceTab,
-  EditWorkspaceTab, MarkdownWorkspaceTab, OutputWorkspaceTab,
+  EditWorkspaceTab, MarkdownWorkspaceTab, OutputWorkspaceTab, PreviewWorkspaceTab,
 } from '../../../entities/workspace-tab/model/types.js';
 
 const LazyCodeEditor = lazyWithRetry(async () => ({
@@ -31,13 +32,19 @@ const LazyDiffView = lazyWithRetry(async () => ({
 const LazyCanvasView = lazyWithRetry(async () => ({
   default: (await import('../../studio/canvas-view-public.js')).CanvasView,
 }));
+const LazyEditorView = lazyWithRetry(async () => ({
+  default: (await import('../../studio/editor-view-public.js')).EditorView,
+}));
+const LazyPreviewTab = lazyWithRetry(async () => ({
+  default: (await import('../../studio/timeline/preview-tab-public.js')).PreviewTab,
+}));
 
 export type WorkspaceResourceTab =
   | EditWorkspaceTab | DiffWorkspaceTab | MarkdownWorkspaceTab | OutputWorkspaceTab
-  | BrowserWorkspaceTab | ComputerWorkspaceTab | CanvasWorkspaceTab | ArtifactWorkspaceTab;
+  | BrowserWorkspaceTab | ComputerWorkspaceTab | CanvasWorkspaceTab | ArtifactWorkspaceTab | PreviewWorkspaceTab;
 
 export const RESOURCE_TAB_KINDS: readonly WorkspaceResourceTab['kind'][] =
-  ['edit', 'diff', 'markdown', 'output', 'browser', 'computer', 'canvas', 'artifact'];
+  ['edit', 'diff', 'markdown', 'output', 'browser', 'computer', 'canvas', 'artifact', 'preview'];
 
 export function isWorkspaceResourceTab(tab: { kind: string }): tab is WorkspaceResourceTab {
   return (RESOURCE_TAB_KINDS as readonly string[]).includes(tab.kind);
@@ -69,6 +76,8 @@ export interface WorkspaceResourceContentAdapterProps {
   onIsCanvasFocused?: (tabId: string) => boolean;
   onCanvasFocusPrompt?: CanvasViewProps['onFocusPrompt'];
   onOpenCanvas?: CanvasViewProps['onOpenCanvas'];
+  /** A canvas's way to its preview tab; a surface without a tab strip leaves it out. */
+  editorPreview?: EditorViewProps['preview'];
   onOpenArtifact?: (slug: string, artifactId?: string, draft?: boolean) => Promise<string | null>;
   onRenameArtifact?: (tabId: string, title: string) => Promise<void>;
   onSaveArtifactDraft?: (tabId: string, title?: string) => Promise<unknown>;
@@ -88,7 +97,7 @@ export function WorkspaceResourceContentAdapter({
   tab, isVisible = true, taskBrowserPage = false, worktreePath, bottomInset, documentResult, agentOwnedDocumentId, workspaceFileLinks, onCompose,
   onMarkdownChange, onMarkdownSave, onEditDiagnosticsChange, onEditChange, onEditSave,
   onDiffModeChange, onDiffChange, onDiffSave,
-  onActivateCanvas, onCloseCanvas, onPopOutCanvas, onReturnCanvas, onIsCanvasFocused, onCanvasFocusPrompt, onOpenCanvas,
+  onActivateCanvas, onCloseCanvas, onPopOutCanvas, onReturnCanvas, onIsCanvasFocused, onCanvasFocusPrompt, onOpenCanvas, editorPreview,
   onOpenArtifact, onRenameArtifact, onSaveArtifactDraft, onDuplicateArtifact, onSelectArtifactVersion, onRestoreArtifactVersion,
   onNavigate, onBrowserPageChange, onOpenBrowserUrl,
 }: WorkspaceResourceContentAdapterProps): React.JSX.Element {
@@ -144,13 +153,27 @@ export function WorkspaceResourceContentAdapter({
     if (tab.detached) {
       return <DetachedWindowPane detail={tab.title} onReturn={() => onReturnCanvas?.(tab.id)} />;
     }
+    if (isEditorSurface(tab)) {
+      return (
+        <LazySurfaceBoundary resetKeys={[tab.id, tab.projectId, tab.surface]} title="Video editor ran into a problem" fallback={<PaneLoadingFallback label="Loading video editor" visuallyHidden />}>
+          <LazyEditorView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} preview={editorPreview} />
+        </LazySurfaceBoundary>
+      );
+    }
     return (
-      <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading canvas" visuallyHidden />}>
+      <LazySurfaceBoundary resetKeys={[tab.id, tab.projectId, tab.surface]} title="Canvas ran into a problem" fallback={<PaneLoadingFallback label="Loading canvas" visuallyHidden />}>
         <LazyCanvasView key={tab.id} tab={tab} bottomInset={bottomInset} onActivate={onActivateCanvas} onClose={onCloseCanvas} isVisible={isVisible} isFocused={() => isVisible && onIsCanvasFocused(tab.id)} onFocusPrompt={onCanvasFocusPrompt} onCompose={onCompose} onOpenCanvas={onOpenCanvas} onOpenWindow={onPopOutCanvas ? () => onPopOutCanvas(tab.id) : undefined} />
       </LazySurfaceBoundary>
     );
   }
   if (tab.kind === 'computer') return <ComputerView key={tab.id} tab={tab} />;
+  if (tab.kind === 'preview') {
+    return (
+      <LazySurfaceBoundary resetKeys={[tab.id]} title="Preview ran into a problem" fallback={<PaneLoadingFallback label="Loading preview" />}>
+        <LazyPreviewTab key={tab.id} tab={tab} isVisible={isVisible} />
+      </LazySurfaceBoundary>
+    );
+  }
   if (tab.kind === 'artifact') {
     return (
       <ArtifactView

@@ -226,3 +226,37 @@ test('generic edit tabs attach only to exact native catalogue paths and preserve
   );
   expect(aliasEditMerged[0]?.ownerThreadId).toBe('alias-thread');
 });
+
+test('published open video editor tab resolves editor/<slug> path and retains editor surface', () => {
+  const draftCandidate: LibraryItem = {
+    id: JSON.stringify([one.key, 'canvas', 'cp_vid']),
+    kind: 'canvas',
+    state: 'draft',
+    locationKey: one.key,
+    title: 'Untitled video',
+    relativePath: '.exec/editor/untitled-video',
+    surface: 'editor',
+    objectId: 'cp_vid',
+    slug: 'untitled-video',
+    updatedAt: 5,
+  };
+  const merged = mergeLibraryTabs([draftCandidate], locations, [{
+    id: 'tab-vid',
+    kind: 'canvas',
+    projectId: 'cp_vid',
+    slug: 'launch-reel',
+    surface: 'editor',
+    threadId: 'one',
+    title: 'Launch Reel',
+    pageId: null,
+  }]);
+  expect(merged).toEqual([expect.objectContaining({
+    kind: 'canvas',
+    state: 'saved',
+    title: 'Launch Reel',
+    slug: 'launch-reel',
+    relativePath: 'editor/launch-reel',
+    surface: 'editor',
+    open: true,
+  })]);
+});

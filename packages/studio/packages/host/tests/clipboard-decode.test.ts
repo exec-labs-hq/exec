@@ -1,4 +1,4 @@
-import { deflateRawSync, zstdCompressSync, constants } from "node:zlib";
+import { deflateRawSync, zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { ClipboardLimitError } from "@exec-studio/core/clipboard";
 import { createClipboardDecoder } from "../src/ops/clipboard-decode";
@@ -38,14 +38,14 @@ describe("clipboard decoder bounds", () => {
   });
 
   it("refuses a Zstd frame that declares a window above the cap", () => {
-    const data = Buffer.alloc(300 * 1024 * 1024);
-    const wide = zstdCompressSync(data, {
-      params: {
-        [constants.ZSTD_c_windowLog]: 30,
-        [constants.ZSTD_c_enableLongDistanceMatching]: 1,
-      },
-    });
-    expect(() => createClipboardDecoder()("zstd", wide)).toThrow(ClipboardLimitError);
+    // Only the frame header matters: it declares the window before any data is decoded, so the frame
+    // is built by hand instead of compressing hundreds of MiB. Magic, descriptor, window descriptor, one empty last block.
+    const frame = (windowLog: number) => Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00, (windowLog - 10) << 3, 0x01, 0x00, 0x00]);
+    for (const windowLog of [29, 30]) {
+      expect(() => createClipboardDecoder()("zstd", frame(windowLog))).toThrow(ClipboardLimitError);
+    }
+    // The same frame at the cap decodes, so the refusal above is about the window alone.
+    expect(createClipboardDecoder()("zstd", frame(28)).length).toBe(0);
   });
 
   it("passes other decode failures through unchanged", () => {

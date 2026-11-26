@@ -5,7 +5,7 @@ import { GenerationSettingsPage } from '../generation/public.js';
 import { OrchestrationSettingsPage } from '../orchestration/public.js';
 import { SkillsSettingsPage } from '../skills/public.js';
 import { MemorySettingsPage } from '../memory/public.js';
-import { NotificationsPage } from '../../notifications/public.js';
+import { NotificationsPage, type NotificationView } from '../../notifications/public.js';
 import { GeneralSettingsPage } from '../general/public.js';
 import { VoiceSettingsPage } from '../voice/public.js';
 import { PrivacyDataSettingsPage } from './PrivacyDataSettingsPage.js';
@@ -13,7 +13,6 @@ import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
 import { BrowserSettingsPage } from '../browser/public.js';
 import { UsagePage } from '../../usage/public.js';
 
-import type { NotificationView } from '../../notifications/model/notification-types.js';
 import type { SettingsTab } from '../model/routes.js';
 
 /** Maps the selected Settings route to the existing section roots. */

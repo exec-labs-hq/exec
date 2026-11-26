@@ -45,6 +45,8 @@ export interface VoiceCallPillContainerProps {
   /** The agent of the chat open in the project, which voice continues by default. */
   openChatAgent: AgentChoice | null;
   agentPick: AgentChoice | null;
+  /** A prepared chat already resolves its agent and model. */
+  sessionAgent?: AgentChoice | null;
   /**
    * The Tasks agent exactly as Tasks admission reads it: the open Task's agent, else the home
    * composer's agent. Only used while the destination is Tasks.
@@ -133,8 +135,9 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     ? { harnessId: personal.selected.harnessId, modelId: personal.selected.modelId } : null;
   const keepTask = currentTask && (!agentPick || (agentPick.harnessId === currentTask.harnessId
     && (agentPick.modelId === null || agentPick.modelId === currentTask.modelId)));
-  const agent: AgentChoice | null = personalId ? keepTask ? currentTask : agentPick ?? currentTask : pick?.kind === 'terminal' ? pick : keepTask ? currentTask
-    : awaitingSaved ? null : resolution.kind === 'agent' ? resolution.agent : null;
+  const agent: AgentChoice | null = props.sessionAgent ?? (personalId
+    ? keepTask ? currentTask : agentPick ?? currentTask : pick?.kind === 'terminal' ? pick : keepTask ? currentTask
+      : awaitingSaved ? null : resolution.kind === 'agent' ? resolution.agent : null);
   const agentKind = agent?.kind;
   const agentHarness = agent?.harnessId;
   const agentModel = agent?.modelId;

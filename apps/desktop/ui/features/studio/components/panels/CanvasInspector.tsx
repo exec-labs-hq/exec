@@ -11,6 +11,7 @@ import { InspectorPaints } from "./InspectorPaints.js";
 import { InspectorEffects } from "./InspectorEffects.js";
 import { InspectorStrokeOptions } from "./InspectorStrokeOptions.js";
 import { InspectorImage } from "./InspectorImage.js";
+import { InspectorMedia } from "./InspectorMedia.js";
 import { CanvasExport } from "./CanvasExport.js";
 type InspectorProps = Pick<CanvasChromeProps, "view" | "tab" | "onSettle"> &
   Partial<Pick<CanvasChromeProps, "onFocusPrompt" | "onAddImageFill">>;
@@ -60,6 +61,7 @@ export function CanvasInspector(props: InspectorProps) {
                 onSettle={props.onSettle}
                 onFocusPrompt={props.onFocusPrompt}
               />
+              <InspectorMedia editor={editor} view={props.view} />
             </div>
             <div className="shrink-0">
               <CanvasExport view={props.view} onSettle={props.onSettle} />

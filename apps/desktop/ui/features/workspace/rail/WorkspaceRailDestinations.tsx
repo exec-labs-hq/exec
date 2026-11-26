@@ -7,15 +7,18 @@ import type { WorkspaceRailTab } from './model.js';
 interface WorkspaceRailDestinationsProps {
   activeTab: WorkspaceRailTab;
   onSelect: (tab: WorkspaceRailTab) => void;
+  /** Pinned to the header's trailing edge. */
+  trailing?: React.ReactNode;
 }
 
 /** Fixed destinations for one workspace right rail. */
-export function WorkspaceRailDestinations({ activeTab, onSelect }: WorkspaceRailDestinationsProps): React.JSX.Element {
+export function WorkspaceRailDestinations({ activeTab, onSelect, trailing }: WorkspaceRailDestinationsProps): React.JSX.Element {
   return (
-    <header className="flex items-center gap-1.5 px-3 py-2">
+    <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border px-3">
       <TabBtn id="all" label="All files" activeTab={activeTab} onSelect={onSelect} />
       <TabBtn id="changes" label="Changes" activeTab={activeTab} onSelect={onSelect} />
       <TabBtn id="sessions" label="Agent sessions" activeTab={activeTab} onSelect={onSelect} />
+      {trailing !== undefined && <div className="ml-auto flex items-center">{trailing}</div>}
     </header>
   );
 }

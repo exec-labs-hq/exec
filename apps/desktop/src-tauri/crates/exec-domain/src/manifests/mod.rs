@@ -10,4 +10,6 @@ pub mod explanation_validate;
 #[cfg(test)]
 mod artifact_kind_tests;
 #[cfg(test)]
+mod canvas_tests;
+#[cfg(test)]
 mod explanation_tests;

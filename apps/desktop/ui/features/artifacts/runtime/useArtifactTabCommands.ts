@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import {
   newArtifactTab,
   updateArtifactTab,
+  updateArtifactTitle,
 } from '../../../entities/workspace-tab/model/artifact-tabs.js';
 import type { ArtifactWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
@@ -12,7 +13,6 @@ import {
   artifactProjectRestore,
 } from '../../../platform/tauri/artifacts.js';
 import type { ArtifactTabCommands } from '../model/contracts.js';
-import { notifyArtifactChange } from './artifact-changes.js';
 import { useAgentOpenedArtifact } from './useAgentOpenedArtifact.js';
 import { useArtifactDraftCommands } from './useArtifactDraftCommands.js';
 import { useArtifactPlacement, type ArtifactPlacementOptions } from './useArtifactPlacement.js';
@@ -148,7 +148,6 @@ export function useArtifactTabCommands(options: Options): ArtifactTabCommands {
         draft: tab.draft,
       });
       reconcile(tab, { title: renamed.title }, scope);
-      notifyArtifactChange(tab.threadId);
     },
     [reconcile],
   );
@@ -181,6 +180,13 @@ export function useArtifactTabCommands(options: Options): ArtifactTabCommands {
     activeThreadId: options.activeThreadId,
     workspaceTabsRef: options.workspaceTabsRef,
     openArtifactTab,
+    onRenamed: (event) => {
+      const current = latest.current;
+      const update = (state: WorkspaceTabsState) => updateArtifactTitle(state, event);
+      const owner = current.activeThreadIdRef ? current.activeThreadIdRef.current : current.activeThreadId;
+      if (current.updateWorkspaceTabsForThread) current.updateWorkspaceTabsForThread(event.threadId, update);
+      else if (owner === event.threadId) current.setWorkspaceTabs(update);
+    },
   });
 
   return {

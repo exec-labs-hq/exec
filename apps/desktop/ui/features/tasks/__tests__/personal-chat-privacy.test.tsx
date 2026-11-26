@@ -106,6 +106,16 @@ test('the Task inventory renders outside any worker, is not duplicated, and refr
   expect(state.host.querySelector('[data-result-id="res-2"]')?.textContent).not.toContain('Draft');
 });
 
+test('labels an Editor result as a video while ordinary Canvas results keep their name', async () => {
+  const canvas: PersonalResource = { ...resource, kind: 'canvas', title: 'Design concept', state: 'draft' };
+  const video = { ...canvas, resourceId: 'res-video', title: 'Agent Relay', surface: 'editor' as const };
+  ports.run.mockReturnValue(personalRun([], { personalResources: [canvas, video] }));
+  ports.view.mockReturnValue(chatView([]));
+  const state = await mountChat(); cleanup = state.unmount;
+  expect(state.host.querySelector('[data-result-id="res-video"]')?.textContent).toContain('Video - Draft');
+  expect(state.host.querySelector('[data-result-id="res-1"]')?.textContent).toContain('Canvas - Draft');
+});
+
 test('a coordinator decision uses the transcript components, answers once and then shows a receipt', async () => {
   const request = { kind: 'question', nativeRequestId: 'native-1', prompt: 'Which color?', choices: ['Blue'] };
   const pending = new Map([['q', { kind: 'question', itemId: 'q', request }]]);

@@ -1,16 +1,10 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi, type Mock } from "vitest";
 import type { CanvasWorkspaceTab } from "../../../entities/workspace-tab/model/types.js";
 import type { StudioSession } from "../runtime/project-session.js";
 import { at } from "./support/at.js";
-import {
-  createWorkspaceOwner,
-  MAX_RETAINED_CANVASES,
-  type WorkspaceOwner,
-} from "../runtime/workspace-owner.js";
+import { createWorkspaceOwner, MAX_RETAINED_CANVASES, type WorkspaceOwner } from "../runtime/workspace-owner.js";
 
-const events = vi.hoisted(() => ({
-  retired: null as null | ((payload: unknown) => void),
-}));
+const events = vi.hoisted(() => ({ retired: null as null | ((payload: unknown) => void) }));
 const native = vi.hoisted(() => ({ publish: vi.fn(), discard: vi.fn() }));
 vi.mock("../../../platform/tauri/studio/projects.js", () => ({
   studioProjectPublishDraft: native.publish,
@@ -19,36 +13,16 @@ vi.mock("../../../platform/tauri/studio/projects.js", () => ({
 vi.mock("../../../platform/tauri/events.js", () => ({
   on: async (_name: string, callback: (payload: unknown) => void) => {
     events.retired = callback;
-    return () => {
-      events.retired = null;
-    };
+    return () => { events.retired = null; };
   },
 }));
 
 type Fake = StudioSession & {
-  settle: ReturnType<typeof vi.fn>;
-  close: ReturnType<typeof vi.fn>;
-  pauseForCleanup: ReturnType<typeof vi.fn>;
-  retire: ReturnType<typeof vi.fn>;
-  edit: ReturnType<typeof vi.fn>;
+  settle: Mock; close: Mock; pauseForCleanup: Mock; retire: Mock; edit: Mock;
 };
-function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
+const deferred = <T = void>() => Promise.withResolvers<T>();
 const tab = (n: number): CanvasWorkspaceTab => ({
-  id: `tab-${n}`,
-  kind: "canvas",
-  projectId: `cp_${n}`,
-  slug: `canvas-${n}`,
-  threadId: "thread",
-  title: `Canvas ${n}`,
-  pageId: null,
+  id: `tab-${n}`, kind: "canvas", projectId: `cp_${n}`, slug: `canvas-${n}`, threadId: "thread", title: `Canvas ${n}`, pageId: null,
 });
 
 let tabs: CanvasWorkspaceTab[];
@@ -61,18 +35,13 @@ function makeOwner(lifetimeKey = "account/one") {
     lifetimeKey,
     createSession: () => {
       const session = {
-        settle: vi.fn(async () => {}),
-        close: vi.fn(async () => {}),
-        pauseForCleanup: vi.fn(),
-        retire: vi.fn(),
-        edit: vi.fn(async () => true),
+        settle: vi.fn(async () => {}), close: vi.fn(async () => {}),
+        pauseForCleanup: vi.fn(), retire: vi.fn(), edit: vi.fn(async () => true),
       } as unknown as Fake;
       created.push(session);
       return session;
     },
-    getTabs: () => tabs,
-    onTabChange: changed,
-    installFonts,
+    getTabs: () => tabs, onTabChange: changed, installFonts,
   });
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -91,13 +60,8 @@ function admitted(owner: WorkspaceOwner, item: CanvasWorkspaceTab): Fake {
   if (typeof result === "string") throw new Error(`setup admission refused: ${result}`);
   return result as Fake;
 }
-const UNAVAILABLE = "Canvas is unavailable right now. Try again.";
-beforeEach(() => {
-  tabs = [];
-  created = [];
-  vi.clearAllMocks();
-  events.retired = null;
-});
+const UNAVAILABLE = "This tab is unavailable right now. Try again.";
+beforeEach(() => { tabs = []; created = []; vi.clearAllMocks(); events.retired = null; });
 afterEach(() => vi.useRealTimers());
 
 test("a same-account lifetime change pauses each active entry and closes it once, holding capacity until then", async () => {
@@ -107,7 +71,7 @@ test("a same-account lifetime change pauses each active entry and closes it once
   tabs.forEach((item) => admitted(owner, item));
   created.forEach((session, i) => session.close.mockReturnValue(at(closes, i).promise));
   // Admission at the cap returns refusal copy (it never throws) and allocates nothing.
-  expect(owner.admit(tab(99))).toBe("Close a canvas before opening another.");
+  expect(owner.admit(tab(99))).toBe("Close a canvas or video before opening another.");
   expect(created).toHaveLength(MAX_RETAINED_CANVASES);
   owner.advance("account/two");
   created.forEach((session) => {
@@ -115,8 +79,8 @@ test("a same-account lifetime change pauses each active entry and closes it once
     expect(session.close).toHaveBeenCalledOnce();
     expect(session.retire).not.toHaveBeenCalled();
   });
-  expect(owner.refusal(null)).toBe("Close a canvas before opening another.");
-  expect(owner.refusal("cp_0")).toBe("This canvas is still closing. Try again in a moment.");
+  expect(owner.refusal(null)).toBe("Close a canvas or video before opening another.");
+  expect(owner.refusal("cp_0")).toBe("This tab is still closing. Try again in a moment.");
   at(closes, 0).resolve();
   await flush();
   expect(at(created, 0).retire).toHaveBeenCalledOnce();
@@ -260,8 +224,8 @@ test("saving a draft closes its canvas, refuses to reopen it meanwhile, retarget
   await flush();
   expect(session.close).toHaveBeenCalledOnce();
   expect(native.publish).toHaveBeenCalledWith({ thread_id: "thread", project_id: "cp_1", slug: "canvas-1" });
-  expect(owner.admit(at(tabs, 0))).toBe("Saving this canvas. One moment.");
-  expect(owner.refusal("cp_1")).toBe("Saving this canvas. One moment.");
+  expect(owner.admit(at(tabs, 0))).toBe("Saving. One moment.");
+  expect(owner.refusal("cp_1")).toBe("Saving. One moment.");
   release({ slug: "landing", dirLabel: "canvases/landing" });
   expect(await saving).toBe(true);
   expect(changed).toHaveBeenCalledWith({ tabId: "tab-1", slug: "landing", draft: false });
@@ -283,7 +247,7 @@ test("closing an unsaved canvas asks first, publishes the question in the snapsh
   const { owner } = await mounted();
   tabs = [{ ...tab(1), draft: true }, tab(2)];
   const asked = owner.askDraftClose("tab-1");
-  expect(owner.getSnapshot().draftClose).toEqual({ tabId: "tab-1", title: "Canvas 1", empty: false });
+  expect(owner.getSnapshot().draftClose).toEqual({ tabId: "tab-1", title: "Canvas 1", empty: false, noun: "canvas" });
   owner.answerDraftClose('keep');
   expect(await asked).toBe('keep');
   expect(owner.getSnapshot().draftClose).toBeNull();

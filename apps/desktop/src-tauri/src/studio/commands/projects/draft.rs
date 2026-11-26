@@ -39,12 +39,15 @@ async fn release_closed(
 ) -> Result<(), ServiceError> {
     let until = Instant::now() + deadline.remaining(IDLE_WAIT)?;
     loop {
+        let active_export = state.jobs.has_active_for_project(project_id);
         let idle = state
             .projects
             .lock()
             .map_err(|_| errors::unavailable())?
             .get(project_id)
-            .is_none_or(|project| project.idle());
+            .map_or(!active_export, |project| {
+                project_ready_to_release(project, active_export)
+            });
         if idle {
             break;
         }
@@ -53,6 +56,7 @@ async fn release_closed(
         }
         tokio::time::sleep(IDLE_POLL).await;
     }
+    state.derive.cancel_project(project_id);
     let mut args = unload_args(project_id, discard_directory.as_deref());
     if require_empty {
         args["requireEmpty"] = json!(true);
@@ -62,6 +66,10 @@ async fn release_closed(
         .call(grant.local_epoch, "project.unload", args, deadline)
         .await?;
     state.release_idle(project_id)
+}
+
+fn project_ready_to_release(project: &Project, active_export: bool) -> bool {
+    project.idle() && !active_export
 }
 
 fn unload_args(project_id: &str, discard_directory: Option<&Path>) -> Value {
@@ -79,7 +87,7 @@ fn registered_draft(
     slug: &str,
 ) -> Result<(), ServiceError> {
     authority::same_grant(&project.grant, grant)?;
-    if project.root != files::Root::Drafts || project.slug != slug {
+    if !project.root.is_draft() || project.slug != slug {
         return Err(errors::invalid());
     }
     Ok(())
@@ -105,15 +113,10 @@ async fn owns_discard(
     }
     let (grant, id, slug) = (grant.clone(), project_id.to_owned(), slug.to_owned());
     state
-        .blocking(
-            deadline,
-            Duration::from_secs(42),
-            move || match files::project(&grant, files::Root::Drafts, &slug) {
-                Ok(directory) => Ok((manifest::read(&directory)?.id == id).then_some(directory)),
-                Err(error) if error.code == files::project_missing().code => Ok(None),
-                Err(error) => Err(error),
-            },
-        )
+        .blocking(deadline, Duration::from_secs(42), move || {
+            files::find_draft(&grant, &slug, &id)
+                .map(|draft| draft.map(|(_, directory, _)| directory))
+        })
         .await
 }
 
@@ -164,20 +167,20 @@ pub(crate) async fn studio_project_publish_draft(
     still_authorized(&state, &grant, deadline).await?;
     let checked = grant.clone();
     let (draft, id) = (slug.clone(), project_id.clone());
-    let published = state
+    let (saved_root, published) = state
         .blocking(deadline, Duration::from_secs(42), move || {
-            let published = files::publish_draft(&checked, &draft, &id)?;
-            // The folder now answers to its saved name and still holds the same canvas.
-            let directory = files::project(&checked, files::Root::Saved, &published)?;
+            let (root, published) = files::publish_draft_at(&checked, &draft, &id)?;
+            // The folder now answers to its saved name and still holds the same project.
+            let directory = files::project(&checked, root, &published)?;
             if manifest::read(&directory)?.id != id {
                 return Err(errors::unavailable());
             }
-            Ok(published)
+            Ok((root, published))
         })
         .await?;
     still_authorized(&state, &grant, deadline).await?;
     crate::studio::events::publish_catalog_change(&state.app, &grant.thread_id);
-    Ok(json!({"slug": &published, "dirLabel": files::dir_label(files::Root::Saved, &published)}))
+    Ok(json!({"slug": &published, "dirLabel": files::dir_label(saved_root, &published)}))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -226,15 +229,18 @@ pub(crate) async fn studio_project_discard_draft(
                 }
             } else {
                 // An old generation may still own a client while it retires. Never remove its files.
-                if state
-                    .projects
-                    .lock()
-                    .map_err(|_| errors::unavailable())?
-                    .get(&project_id)
-                    .is_some_and(|project| !project.idle())
+                let active_export = state.jobs.has_active_for_project(&project_id);
+                if active_export
+                    || state
+                        .projects
+                        .lock()
+                        .map_err(|_| errors::unavailable())?
+                        .get(&project_id)
+                        .is_some_and(|project| !project.idle())
                 {
                     return Err(errors::busy());
                 }
+                state.derive.cancel_project(&project_id);
             }
         } else {
             release_closed(
@@ -261,35 +267,5 @@ pub(crate) async fn studio_project_discard_draft(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{registered_draft, unload_args};
-    use crate::studio::{files::Root, test_project::project};
-    use serde_json::json;
-
-    #[test]
-    fn draft_unload_mode_preserves_save_and_selects_explicit_discard() {
-        assert_eq!(
-            unload_args("cp_draft", None),
-            json!({"projectId":"cp_draft","discard":false})
-        );
-        assert_eq!(
-            unload_args("cp_draft", Some(std::path::Path::new("/owned/draft"))),
-            json!({"projectId":"cp_draft","discard":true,"projectDir":"/owned/draft"})
-        );
-    }
-
-    #[test]
-    fn discard_cannot_forget_a_saved_project_or_another_draft() {
-        let mut owned = project(std::env::temp_dir(), 1);
-        let saved = std::sync::Arc::get_mut(&mut owned).unwrap();
-        let grant = saved.grant.clone();
-        let slug = saved.slug.clone();
-        assert!(registered_draft(saved, &grant, &slug).is_err());
-        saved.root = Root::Drafts;
-        assert!(registered_draft(saved, &grant, &slug).is_ok());
-        assert!(registered_draft(saved, &grant, "different-draft").is_err());
-        let mut foreign = grant;
-        foreign.thread_id = "another-thread".into();
-        assert!(registered_draft(saved, &foreign, &slug).is_err());
-    }
-}
+#[path = "draft_tests.rs"]
+mod tests;

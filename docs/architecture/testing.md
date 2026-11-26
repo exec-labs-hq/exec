@@ -7,7 +7,7 @@ Rules for verification gates, regression tests, and the definition of Done.
 Every commit runs the static-analysis steps that CI enforces, scoped to the services with staged files.
 Install it once per clone with `bash scripts/hooks/install.sh` (sets `core.hooksPath=.githooks`; worktrees share it).
 
-- **TypeScript** (`packages/core`, `packages/studio`, `apps/desktop`): `npm run lint` (zero warnings) and `npm run typecheck`, plus the protocol drift checks for core contracts.
+- **TypeScript** (`packages/core`, `packages/studio`, `packages/editor`, `apps/desktop`): `npm run lint` (zero warnings) and `npm run typecheck`, plus `npm run vendor:check` for `packages/editor` and the protocol drift checks for core contracts.
 - **Go** (`services/api`): `gofmt -s -l`, `go vet`, and `golangci-lint` at the version CI pins.
 - **Rust** (`apps/desktop/src-tauri`, `packages/engine`, `packages/runtime-diagnostics`): `cargo fmt --check` and `cargo clippy` with CI's exact flags (`--locked`, `-D warnings -D clippy::all`).
 - **Repository**: `git diff --cached --check`, the line budget, agent-context validation, and the CI workflow contract test.
@@ -59,10 +59,10 @@ bash scripts/agents/agent-verify --cargo test --manifest-path apps/desktop/src-t
 
 Native Canvas readiness measures process startup against the same four-second budget
 as the app. Compilation and asset staging happen before that window: the runner prepares
-Studio once before native test gates, and CI prepares it before host tests. For a direct
-`cargo test` of the real Canvas host, first run `npm --prefix packages/studio run bundle:host`
-from the repository root. Tauri development refreshes the bundle before each native reload;
-`npm --prefix packages/studio run host` prepares it through `prehost`.
+Studio once and stages `exec-media.app` (`node scripts/build/stage-exec-media.mjs`) on macOS before native test gates, and CI does the same before host tests. For a direct
+`cargo test` of the real Canvas/Video host on a fresh clone, first run `npm --prefix packages/studio run bundle:host` and `node scripts/build/stage-exec-media.mjs`
+from the repository root. Tauri development refreshes both through `prepare-execd-bundle`;
+`npm --prefix packages/studio run host` prepares Studio through `prehost`.
 CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
 Each self-hosted runner slot isolates persistent Cargo target directories under `EXEC_CI_CACHE_ROOT` (`CARGO_TARGET_DIR`, `EXEC_SIDECAR_CARGO_TARGET_DIR`, and `EXEC_ENGINE_CARGO_TARGET_DIR`) via `scripts/ci/prepare-rust-cache.sh`; sharing cached build outputs across same-repository pull requests is an accepted trade-off bounded by the fork admission guard (`github.event.pull_request.head.repo.full_name == github.repository`).
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.

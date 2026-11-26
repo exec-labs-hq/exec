@@ -68,8 +68,10 @@ export function WorkspaceRightPanelChanges({
         >
           <div className="flex items-center gap-1.5 text-xs text-warning">
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
-            <h3 className="font-medium">Unsaved in editor</h3>
-            <span className="tabular-nums text-muted-foreground">· {unsavedChanges.length}</span>
+            <h3 className="font-medium">Unsaved in editor</h3>{' '}
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-muted px-1.5 tabular-nums type-micro text-muted-foreground">
+              {unsavedChanges.length}
+            </span>
           </div>
           <p className="mt-0.5 type-micro text-muted-foreground">
             Save these files before staging or updating files on disk.

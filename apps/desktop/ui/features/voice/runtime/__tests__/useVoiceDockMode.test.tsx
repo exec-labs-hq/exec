@@ -28,8 +28,8 @@ let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let slot: HTMLDivElement;
 let mode: VoiceDockMode;
-function Probe({ live = true, covered = false }: { live?: boolean; covered?: boolean }): null {
-  mode = useVoiceDockMode({ live, overlayCovered: covered, sidebarOpen: true, onExpandSidebar: native.expand, onOpenConsole: native.open });
+function Probe({ live = true, covered = false, sidebarOpen = true }: { live?: boolean; covered?: boolean; sidebarOpen?: boolean }): null {
+  mode = useVoiceDockMode({ live, overlayCovered: covered, sidebarOpen, onExpandSidebar: native.expand, onOpenConsole: native.open });
   return null;
 }
 const render = async (live = true, covered = false): Promise<void> => {

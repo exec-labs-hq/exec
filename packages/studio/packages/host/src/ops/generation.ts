@@ -1,31 +1,34 @@
-import * as Y from "yjs";
 import { fitEnclosingGroups } from "@exec-studio/scene-graph";
-import { createOrigin, type Origin } from "@exec-studio/sync";
-import { imageFill } from "./media";
+import type { Origin } from "@exec-studio/sync";
 import type { GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";
 import { HostError } from "../errors";
 import { NEW_GROUP, planPlacement } from "./placement";
 import { captureNodes, trackNodes } from "../run-changes";
-import { generationChanged, plugin } from "./generation-state";
+import { GENERATED_CARD_RADIUS } from "./generation-audio";
+import { beginTimelineAudio, isGeneratedAudio } from "./generation-timeline-audio";
+import { beginTranscribeGeneration } from "./generation-transcribe";
+import { generationChanged, plugin, rememberGeneration } from "./generation-state";
 import { assertCapacity, newRecord, resolveRefs } from "./generation-record";
-import { refreshSessionConnectors } from "./drawing/connectors";
-function recordOrigin(record: Y.Map<unknown>): Origin {
-  return createOrigin({
-    actor: String(record.get("actor")),
-    runId: record.get("runId") as string | undefined,
-    clientId: record.get("clientId") as string | undefined,
-    label: "Generate images",
-  });
-}
-const event = generationChanged;
+export {
+  cancelGeneration,
+  completeGeneration,
+  failGeneration,
+  undoRun,
+} from "./generation-settle";
 export function beginGeneration(
   session: ProjectSession,
   generationId: string,
   request: GenerationRequest,
   origin: Origin,
 ) {
+  if (request.kind === "transcribe") {
+    return beginTranscribeGeneration(session, generationId, request, origin);
+  }
   assertCapacity(session, generationId);
+  if (isGeneratedAudio(request)) {
+    return beginTimelineAudio(session, generationId, request, origin);
+  }
   const graph = session.editor.graph;
   const refs = resolveRefs(session, request);
   // The whole placement resolves (and every refusal is raised) before any document mutation.
@@ -76,6 +79,7 @@ export function beginGeneration(
           height: item.height,
           x: item.x,
           y: item.y,
+          cornerRadius: GENERATED_CARD_RADIUS,
           fills: [],
           pluginData: plugin(generationId, "pending"),
         },
@@ -96,165 +100,11 @@ export function beginGeneration(
   // A person's begin is exactly one undo step: explicit boundaries, no capture timing.
   if (origin.clientId) session.personHistory.boundary(origin.clientId, apply);
   else apply();
-  event(session, generationId, session.project.generations.get(generationId)!);
+  const savedRecord = session.project.generations.get(generationId)!;
+  rememberGeneration(session, generationId, savedRecord);
+  generationChanged(session, generationId, savedRecord);
   for (const id of [...placeholders, ...(createdGroup ? [createdGroup] : [])])
     if (!before.has(id)) before.set(id, undefined);
   trackNodes(session, origin, before);
   return { placeholders, refs, filled };
-}
-export function completeGeneration(
-  session: ProjectSession,
-  id: string,
-  outputs: { hash: string; ext: string; width: number; height: number }[],
-  costUsd?: string,
-  partial?: true,
-) {
-  const record = session.project.generations.get(id);
-  if (!record)
-    throw new HostError("not_found", "Image request does not exist.");
-  if (!["pending", "running"].includes(String(record.get("state"))))
-    throw new HostError("conflict", "Image request is already finished.");
-  const placeholders = (record.get("placement") as { placeholders: string[] })
-    .placeholders;
-  const validCount = partial
-    ? outputs.length > 0 && outputs.length < placeholders.length
-    : outputs.length === placeholders.length;
-  if (
-    !validCount ||
-    outputs.some((output) => !session.project.media.has(output.hash))
-  )
-    throw new HostError("invalid_arguments", "Image results are incomplete.");
-  const nodeIds: string[] = [];
-  const before = captureNodes(session, placeholders);
-  const placement = record.get("placement") as { mode?: string; target?: string };
-  const apply = () =>
-    session.binding.transact(recordOrigin(record), () => {
-    for (const [index, output] of outputs.entries()) {
-      const node = session.editor.graph.getNode(placeholders[index]);
-      if (!node) continue;
-      // A fill target keeps its paints and children. Fills paint in array order, so the image
-      // is appended to land on top of them, as a newly added fill does in the inspector.
-      const fillTarget = placement.mode === "fill" && placement.target === node.id;
-      session.editor.graph.updateNode(node.id, {
-        name: fillTarget ? node.name : node.name.replace(" · generating", ""),
-        fills: fillTarget
-          ? [...node.fills, ...imageFill(output.hash)]
-          : imageFill(output.hash),
-        pluginData: [
-          ...node.pluginData.filter((entry) => entry.pluginId !== "studio"),
-          ...plugin(id, "done"),
-        ],
-      });
-      nodeIds.push(node.id);
-    }
-    if (partial) {
-      for (const nodeId of placeholders.slice(outputs.length)) {
-        const node = session.editor.graph.getNode(nodeId);
-        if (node) session.editor.graph.updateNode(nodeId, {
-          pluginData: [
-            ...node.pluginData.filter((entry) => entry.pluginId !== "studio"),
-            ...plugin(id, "failed"),
-          ],
-        });
-      }
-      record.set("partial", true);
-      record.set("done", outputs.length);
-      record.set("error", {
-        code: "partial_result",
-        message: `${outputs.length} of ${placeholders.length} images were generated.`,
-      });
-    }
-    record.set("state", partial ? "failed" : "done");
-    record.set(
-      "outputs",
-      outputs.map((output) => output.hash),
-    );
-    if (costUsd !== undefined) record.set("costUsd", costUsd);
-    });
-  // A person's completion is exactly one undo step, but only while that client is still
-  // attached: a late completion for a closed client never recreates its history.
-  const owner = record.get("clientId") as string | undefined;
-  if (owner && session.clients.has(owner))
-    session.personHistory.boundary(owner, apply);
-  else apply();
-  event(session, id, record);
-  trackNodes(session, recordOrigin(record), before);
-  return { nodeIds };
-}
-export function failGeneration(
-  session: ProjectSession,
-  id: string,
-  code: string,
-  message: string,
-  costUsd?: string,
-) {
-  const record = session.project.generations.get(id);
-  if (!record)
-    throw new HostError("not_found", "Image request does not exist.");
-  if (!["pending", "running"].includes(String(record.get("state")))) return {};
-  const before = captureNodes(
-    session,
-    (record.get("placement") as { placeholders: string[] }).placeholders,
-  );
-  session.binding.transact(recordOrigin(record), () => {
-    record.set("state", "failed");
-    record.set("error", { code, message });
-    // Known provider cost survives a later local failure; never replace a recorded value.
-    if (costUsd !== undefined && !record.has("costUsd"))
-      record.set("costUsd", costUsd);
-    for (const nodeId of (record.get("placement") as { placeholders: string[] })
-      .placeholders) {
-      const node = session.editor.graph.getNode(nodeId);
-      if (node)
-        session.editor.graph.updateNode(nodeId, {
-          pluginData: [
-            ...node.pluginData.filter((entry) => entry.pluginId !== "studio"),
-            ...plugin(id, "failed"),
-          ],
-        });
-    }
-  });
-  event(session, id, record);
-  trackNodes(session, recordOrigin(record), before);
-  return {};
-}
-export function undoRun(session: ProjectSession, runId: string) {
-  const pending = [...session.project.generations.entries()].filter(
-    ([, record]) =>
-      record.get("runId") === runId &&
-      ["pending", "running"].includes(String(record.get("state"))),
-  );
-  const cancelled = pending.map(([id, record]) => ({
-    id,
-    record: record.toJSON(),
-  }));
-  const undone = session.history.undoRun(runId);
-  session.binding.transact(
-    createOrigin({ actor: "system:cancel", label: "Cancel run images" }),
-    () => {
-      for (const item of cancelled) {
-        const record = new Y.Map(
-          Object.entries({ ...item.record, state: "cancelled" }),
-        );
-        session.project.generations.set(item.id, record);
-        const placement = item.record.placement as { placeholders: string[] };
-        for (const id of placement.placeholders)
-          if (
-            session.editor.graph
-              .getNode(id)
-              ?.pluginData.some(
-                (entry) =>
-                  entry.pluginId === "studio" && entry.value === item.id,
-              )
-          )
-            session.editor.graph.deleteNode(id);
-        event(session, item.id, record);
-      }
-    },
-  );
-  const run = session.runs.get(runId);
-  if (run) refreshSessionConnectors(session, [run.pageId]);
-  if (run?.phase === "running") session.leases.release(run.leaseId, run.actor);
-  if (run) run.phase = "undone";
-  return { undone, cancelledGenerations: cancelled.length };
 }

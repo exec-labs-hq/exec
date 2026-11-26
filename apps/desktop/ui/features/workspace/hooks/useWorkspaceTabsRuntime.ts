@@ -11,7 +11,7 @@ import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/t
 import { orchestrationThreadSessionSeen } from '../../orchestration/public.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
-export type BoundHarnessSession = { id: string; harnessId: string; modelId: string | null };
+export type BoundHarnessSession = { id: string; harnessId: string; modelId: string | null; planning?: boolean };
 
 export interface UseWorkspaceTabsRuntimeOptions {
   navigation: {
@@ -88,6 +88,7 @@ export function useWorkspaceTabsRuntime({
         sessionId: boundSession.id,
         harnessId: boundSession.harnessId,
         selectedModelId: boundSession.modelId,
+        ...(boundSession.planning ? { planning: true } : {}),
       });
     // Async completions must see the destination owner before React flushes this switch.
     activeThreadIdRef.current = threadId;

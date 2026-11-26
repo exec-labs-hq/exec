@@ -35,7 +35,7 @@ export function useCanvasPromptIntent(ports: CanvasPromptIntentPorts): (tab: Can
     });
     if (!resolved.ok) return 'unavailable';
     ports.pinCanvas(tab.id);
-    if (intent.kind !== 'selection') ports.setExplicit(tab.id, resolved.nodeIds, resolved.placement);
+    if (intent.kind !== 'selection' && intent.kind !== 'timeline_audio') ports.setExplicit(tab.id, resolved.nodeIds, resolved.placement);
     if (resolved.draft) ports.postDraft({ targetTabId: tab.id, text: resolved.draft });
     ports.requestFocus();
     return 'queued';

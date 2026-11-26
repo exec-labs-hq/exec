@@ -77,7 +77,7 @@ export function DocumentComposerHeader({
       ) : recovery ? <span aria-hidden="true" className="flex-1" /> : (
         <>
           <LoadingIndicator
-            label={`${agentLabel} is editing this document${elapsed ? ` \u00b7 ${elapsed}` : ''}`}
+            label={`${agentLabel} is editing this document${elapsed ? ` - ${elapsed}` : ''}`}
             className="min-w-0 shrink-0 px-1 type-caption text-muted-foreground"
             labelClassName="truncate"
           />

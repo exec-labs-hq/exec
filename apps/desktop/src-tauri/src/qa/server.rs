@@ -30,6 +30,8 @@ struct Request {
     frame_id: Option<u64>,
     x: Option<f64>,
     y: Option<f64>,
+    x2: Option<f64>,
+    y2: Option<f64>,
     text: Option<String>,
     delta: Option<f64>,
 }
@@ -182,7 +184,7 @@ impl Session {
                 )
             }
             "capture" => self.capture(request.label.as_deref()),
-            "click" | "type" | "scroll" => self.action(request),
+            "click" | "type" | "scroll" | "drag" => self.action(request),
             "smokeFixture" if !super::dev_attach_enabled() => {
                 self.fixture(request.label.as_deref(), false)
             }
@@ -282,6 +284,7 @@ impl Session {
                 y,
                 delta: request.delta.ok_or("QA scroll delta missing")?,
             },
+            "drag" => native::drag_input(x, y, request.x2, request.y2)?,
             _ => return Err("QA operation invalid".into()),
         };
         native::send(&self.app, &lease.label, input, current)?;

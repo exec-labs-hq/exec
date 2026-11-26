@@ -47,3 +47,19 @@ test('clicking the image preview div triggers onOpen to open in workspace', asyn
     expect(host.querySelector('.astryx-token')?.textContent).toBe('Draft');
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
+
+test('a generation shows its canvas name and a caption instead of its hashed file name', async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const item = { id: 'gen-a', kind: 'generation' as const, state: 'saved' as const, locationKey: 'loc', title: 'ab12.mp3', label: 'Launch teaser', durationMs: 42_000, relativePath: 'canvases/x/media/ab/ab12.mp3', updatedAt: 1 };
+  state.kind = 'audio';
+  try {
+    await act(async () => root.render(<LibraryGenerationCard item={item} location={undefined} opening={false} onOpen={vi.fn()} />));
+    const open = host.querySelector('button')!;
+    expect(open.getAttribute('aria-label')).toBe('Open generation: Launch teaser, saved');
+    expect(open.textContent).toContain('Launch teaser');
+    expect(open.textContent).toContain('Audio - 0:42 - MP3');
+    expect(open.textContent).not.toContain('ab12');
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});

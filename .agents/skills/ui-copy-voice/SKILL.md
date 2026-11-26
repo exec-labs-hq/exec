@@ -10,6 +10,7 @@ Full policy: `docs/architecture/error-ux.md`.
 ## Hard rules
 
 - Never use the em dash. Use a plain `-`.
+- Never use the middle dot (`·`) or drawn dots as separators or markers. Join inline meta with a plain `-` (`Draft - 720p`), or lay parts out with gaps and alignment. Timelines and lists use hairline rows, not dot-and-line graphs.
 - Never use these words in user-facing copy: sidecar, local service, handshake, transport, rejected, bridge.
 - Product is **Exec**, the surface is **Exec Console**, the audio engine is **exec-audiod** (never user-facing).
 - No exclamation marks, no emoji, no "Oops".

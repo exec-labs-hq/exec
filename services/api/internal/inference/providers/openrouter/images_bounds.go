@@ -17,12 +17,20 @@ type boundedImageDoer struct {
 
 func (d boundedImageDoer) Do(request *http.Request) (*http.Response, error) {
 	response, err := d.next.Do(request)
-	if response == nil || response.Body == nil || !strings.Contains(request.URL.Path, "/images") {
+	if response == nil || response.Body == nil {
 		return response, err
 	}
-	limit := int64(4 << 20)
-	if request.Method == http.MethodPost {
-		limit = 72 << 20
+	var limit int64
+	switch {
+	case strings.Contains(request.URL.Path, "/images"):
+		limit = 4 << 20
+		if request.Method == http.MethodPost {
+			limit = 72 << 20
+		}
+	case strings.Contains(request.URL.Path, "/audio/transcriptions"):
+		limit = 16 << 20
+	default:
+		return response, err
 	}
 	response.Body = &boundedImageBody{ReadCloser: response.Body, remaining: limit}
 	return response, err

@@ -208,7 +208,7 @@ describe('SourceDetailScreen MCP configuration', () => {
     renderSource({ ...mockBaseSource, discovered_count: 240, imported_count: 170212 }, vi.fn());
     expect(host.textContent).toContain('Sessions found');
     expect(host.textContent).toContain('240');
-    expect(host.textContent).toContain('170,212 events');
+    expect(host.textContent).toContain(`${(170212).toLocaleString()} events`);
     expect(host.textContent).not.toContain('Previous sessions');
   });
 });

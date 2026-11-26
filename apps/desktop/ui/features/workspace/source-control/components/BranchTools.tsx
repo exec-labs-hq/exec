@@ -5,11 +5,8 @@ import type {
   GitWorkspaceSnapshot,
 } from '../../../../platform/tauri/git/source-control-types.js';
 import { ConfirmAction } from './ConfirmAction.js';
-import {
-  CompactIconAction,
-  DetailsSection,
-  compactInputClass,
-} from './SourceControlControls.js';
+import { PanelDisclosure } from './PanelDisclosure.js';
+import { CompactIconAction, compactInputClass } from './SourceControlControls.js';
 
 export function BranchTools({
   snapshot,
@@ -30,7 +27,7 @@ export function BranchTools({
   const renameId = `${id}-rename`;
   const rebaseId = `${id}-rebase`;
   return (
-    <DetailsSection title="Manage current branch" open={open} onToggle={onToggle}>
+    <PanelDisclosure title="Manage current branch" open={open} onToggle={onToggle}>
       <form
         className="flex flex-col gap-1"
         onSubmit={(event) => {
@@ -83,6 +80,6 @@ export function BranchTools({
           onConfirm={() => run({ kind: 'rebase', base: base.trim() })}
         />
       </div>
-    </DetailsSection>
+    </PanelDisclosure>
   );
 }

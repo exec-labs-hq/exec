@@ -80,11 +80,14 @@ export function mergeLibraryTabs(
     const state = found?.state === 'saved' || !tab.draft ? 'saved' : 'draft';
     const publishedSinceRead = found?.state === 'draft' && !tab.draft;
     const slug = publishedSinceRead ? tab.slug : found?.slug ?? tab.slug;
+    const editor = (tab.kind === 'canvas' && tab.surface === 'editor') || found?.surface === 'editor';
+    const folder = tab.kind === 'artifact' ? 'artifacts' : editor ? 'editor' : 'canvases';
     items.set(key, {
       ...found, id: found?.id ?? key, kind: tab.kind, state, locationKey: location.key,
       title: publishedSinceRead ? tab.title : found?.title ?? tab.title,
       relativePath: (!publishedSinceRead && found?.relativePath)
-        || (state === 'draft' ? '' : `${tab.kind === 'canvas' ? 'canvases' : 'artifacts'}/${slug}`),
+        || (state === 'draft' ? '' : `${folder}/${slug}`),
+      ...(editor ? { surface: 'editor' as const } : {}),
       updatedAt: found?.updatedAt ?? 0, objectId, slug, tabId: tab.id, ownerThreadId: tab.threadId, open: true,
     });
   }

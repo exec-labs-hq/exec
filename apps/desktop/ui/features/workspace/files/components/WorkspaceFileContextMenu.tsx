@@ -14,7 +14,7 @@ export function WorkspaceFileContextMenu({ target, trigger, onAction, onDismiss 
 }): React.JSX.Element | null {
   if (!target) return null;
   const invoke = (action: WorkspaceEntryAction): void => { onAction(action, target); onDismiss(); };
-  return <WorkspacePopoverMenu target={target} width={MENU_WIDTH} ariaLabel={`Actions for ${target.name}`} trigger={trigger} onDismiss={onDismiss}>
+  return <WorkspacePopoverMenu target={target} width={MENU_WIDTH} ariaLabel={`Actions for ${target.title ?? target.name}`} trigger={trigger} onDismiss={onDismiss}>
     {target.kind === 'file' && <><WorkspaceMenuRow label="Open in Split Right" icon={PanelToggleGlyph} onClick={() => invoke('open-split-right')} /><WorkspaceMenuRow label="Open in Split Left" icon={SidebarToggleGlyph} onClick={() => invoke('open-split-left')} /><WorkspaceMenuDivider /></>}
     <WorkspaceMenuRow label="New File" icon={ScaffoldGlyph} onClick={() => invoke('new-file')} />
     <WorkspaceMenuRow label="New Folder" icon={AddRepositoryGlyph} onClick={() => invoke('new-folder')} />
@@ -25,6 +25,6 @@ export function WorkspaceFileContextMenu({ target, trigger, onAction, onDismiss 
     <WorkspaceMenuDivider />
     <WorkspaceMenuRow label="Open in Terminal" icon={ToolGlyph} onClick={() => invoke('open-terminal')} />
     {!target.isRoot && <WorkspaceMenuRow label="Reveal in Finder" icon={OpenRefGlyph} onClick={() => invoke('reveal')} />}
-    {!target.isRoot && <><WorkspaceMenuDivider /><WorkspaceMenuRow label="Rename" icon={EditGlyph} onClick={() => invoke('rename')} /><WorkspaceMenuDivider /><WorkspaceMenuRow label="Delete" icon={ForgetGlyph} destructive onClick={() => invoke('delete')} /></>}
+    {!target.isRoot && !target.managed && <><WorkspaceMenuDivider /><WorkspaceMenuRow label="Rename" icon={EditGlyph} onClick={() => invoke('rename')} /><WorkspaceMenuDivider /><WorkspaceMenuRow label="Delete" icon={ForgetGlyph} destructive onClick={() => invoke('delete')} /></>}
   </WorkspacePopoverMenu>;
 }

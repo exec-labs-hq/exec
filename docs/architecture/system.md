@@ -55,6 +55,11 @@ Exec is an AI-first native desktop execution environment designed for developers
 - **Technology:** Go 1.22+, PostgreSQL with `pgvector`, Clerk authentication.
 - **Role:** Cloud sync, multi-tenant organization workspaces, shared plan execution, and subscription metering.
 
+
+### 5. Studio & Video Editor (`packages/studio`, `packages/editor`, `apps/desktop/native/exec-media`)
+- **Studio (`packages/studio`):** Canvas document engine, Yjs synchronization, per-actor undo, and supervised headless Node host (`packages/host`).
+- **Editor (`packages/editor`, package/alias `"exec-video"`):** Pure TypeScript timeline model, compiler, export planner, motion sanitization/lint, and 21 gallery motion blocks. Imported by `packages/studio` and `apps/desktop/ui` via the `"exec-video"` TS/Vite alias while preserving `video_*` MCP compatibility.
+- **Media Helper (`apps/desktop/native/exec-media`):** Short-lived macOS Swift helper (`exec-media.app`) invoked by `src-tauri/src/studio/video/` for AVFoundation probing, derived assets, WebKit motion capture, audio extraction, and video export.
 ---
 
 ## Inter-Process Communication (IPC) Contracts

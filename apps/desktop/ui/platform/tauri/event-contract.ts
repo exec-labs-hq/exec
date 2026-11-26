@@ -1,11 +1,6 @@
 /**
  * TS mirror of the Rust IPC event contract (src-tauri/src/ipc.rs, report §9).
- * Why: this is the protocol seam — if a name or payload drifts from the Rust
- * side, windows silently render nothing. Change both sides in one commit.
- * How it fits: native hosts emit these events → ipc.ts wraps them in typed listeners
- * → the components/hooks (useCoreEvent/useAppState - the only
- * sanctioned subscribers) → each window's React components render. No logic
- * lives here, only shapes.
+ * Change Rust and TS event shapes together so every window stays type-safe.
  */
 
 // --- state vocabulary (serde snake_case mirrors of state.rs enums) ----------
@@ -27,9 +22,9 @@ export type SessionState =
 /** Which summon gesture started the session: push-to-talk vs hands-free. */
 export type Mode = 'push_to_talk' | 'hands_free';
 
-// --- event names (literal strings — must match the Rust `emit` calls) -------
+// --- event names (literal strings - must match the Rust `emit` calls) -------
 // Separator is ':' not '.': tauri v2 validates event names and aborts with
-// `IllegalEventName` on anything outside [a-zA-Z0-9-/:_] — dots are forbidden.
+// `IllegalEventName` on anything outside [a-zA-Z0-9-/:_] - dots are forbidden.
 
 /** Every native event, as `as const` literals so keys stay checkable. */
 export const EVENTS = {
@@ -49,17 +44,13 @@ export const EVENTS = {
   error: 'error',
   /** macOS permission snapshot changed; the console re-renders its status. */
   permsChanged: 'perms:changed',
-  /** Exec Console finished mounting a session — only now may the pill collapse.
-   * Emitted exactly once per page lifetime; the Rust side latches it. */
+  /** Exec Console finished mounting a session - only now may the pill collapse. */
   consoleReady: 'console:ready',
   /** Core-driven deep link: route the Exec Console content pane (open_exec_console's `page`). */
   consoleNavigate: 'console:navigate',
-  /** Shell-driven UI hint (IDE redesign): the Exec Console gained/lost focus, so the
-   * voice capsule should dock into the IDE / undock back to the floating pill.
-   * Emitted by the Tauri shell (main.rs), not a child process. */
+  /** Shell-driven UI hint: Exec Console focus toggles the docked voice capsule vs floating pill. */
   dockChanged: 'dock:changed',
-  /** RESERVED — chat tabs drive live session lifecycle directly; durable
-   * conversation-list hydration uses the SQLite store. Do not subscribe. */
+  /** RESERVED - chat tabs drive live session lifecycle directly; do not subscribe. */
   sessionListUpdated: 'session:list_updated',
   /** Persistent capability health transition from the native host. */
   serviceHealth: 'service:health',
@@ -92,6 +83,10 @@ export const EVENTS = {
   studioPopoutCloseRequested: 'studio://popout-close-requested',
   /** A canvas window renamed, saved or changed the page of its tab. */
   studioPopoutTabChange: 'studio://popout-tab-change',
+  /** Synchronized playhead update between Console and pop-out video player. */
+  studioPlayerPlayhead: 'studio://player-playhead',
+  /** Video export job state, throttled progress (<= 4/s), error, or viewer handle. */
+  studioExport: 'studio://export',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -151,7 +146,7 @@ export interface VoiceToolCallPayload {
 export interface AudioLevelPayload {
   rms: number;
   /** ≤16 peak bands (Rust ships `Vec<f32>`): a tick that drained fewer than
-   * 16 samples ships fewer bands, so consumers must pad — the shared
+   * 16 samples ships fewer bands, so consumers must pad - the shared
    * waveform pads missing bands with `rms`. Never index a fixed peaks[15]. */
   peaks: number[];
 }
@@ -193,7 +188,7 @@ export interface DockChangedPayload {
   docked: boolean;
 }
 
-/** Events that carry no data — the name itself is the message. */
+/** Events that carry no data - the name itself is the message. */
 export type EmptyPayload = Record<string, never>;
 
 // --- typed listener map --------------------------------------------------------
@@ -249,12 +244,15 @@ export interface EventPayloadMap {
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
   'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};
+  'studio://derived': import('./studio/media.js').StudioDerivedEvent;
+  'studio://export': import('./studio/export.js').StudioExportEvent;
   'studio://retired': EmptyPayload;
-  'studio://agent-opened': { projectId: string; slug: string; threadId: string; draft?: boolean };
+  'studio://agent-opened': { projectId: string; slug: string; threadId: string; draft?: boolean; surface?: 'editor' };
   'studio://popout-returned': { tabId: string };
   'studio://popout-focused': { tabId: string };
   'studio://popout-close-requested': EmptyPayload;
   'studio://popout-tab-change': import('./studio/popout.js').StudioPopoutTabChange;
+  'studio://player-playhead': import('./studio/popout.js').StudioPlayerPlayheadEvent;
   'studio://drop': {dropToken:string;x:number;y:number};
   'studio://sync': {
     projectId: string; update: string;
@@ -278,6 +276,7 @@ export interface EventPayloadMap {
   'studio://run': { projectId: string; runId: string; phase: string };
   'artifact://agent-opened': ArtifactEventBase & { title: string };
   'artifact://updated': ArtifactEventBase & { versionId: string };
+  'artifact://renamed': ArtifactEventBase & { title: string };
   // Artifact page events name the native page by the label Rust minted for it.
   'artifact://open-link': { label: string; url: string };
   'artifact://download': { label: string; fileName: string; ok: boolean };

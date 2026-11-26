@@ -1,4 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -66,7 +68,7 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     expect(COMMAND_INVENTORY.core_command_count).toBe(coreCount);
     expect(COMMAND_INVENTORY.shell_command_count).toBe(shellCount);
     expect(COMMAND_INVENTORY.commands).toHaveLength(COMMAND_INVENTORY.command_count);
-    expect(STUDIO_SHELL_COMMANDS).toHaveLength(37);
+    expect(STUDIO_SHELL_COMMANDS).toHaveLength(54);
   });
 
   test('every command in command-inventory.generated.json is registered in PlaywrightTauriHost', async () => {
@@ -236,5 +238,55 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     };
     walk(e2eRoot);
     expect(offenders).toEqual([]);
+  });
+
+  test('E2E Studio host enforces native studio_project_edit and pick_folder export capability bounds', async () => {
+    const prevHostDir = process.env.EXEC_E2E_STUDIO_HOST_DIR;
+    const tempHostDir = await mkdtemp(join(tmpdir(), 'parity-studio-host-'));
+    await writeFile(join(tempHostDir, 'host.mjs'), [
+      "import { createInterface } from 'node:readline';",
+      "process.stdout.write('{\"t\":\"ready\"}\\n');",
+      "const history = { revision: 1, canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };",
+      "const conflict = { externalChangedFiles: [], mergeConflicts: [] };",
+      "createInterface({ input: process.stdin }).on('line', (line) => {",
+      "  const req = JSON.parse(line);",
+      "  if (req.t === 'shutdown') process.exit(0);",
+      "  const value = req.op === 'project.open'",
+      "    ? { projectId: 'proj_1', title: 'Parity cut', update: 'AAAA', history, conflict }",
+      "    : req.op === 'project.edit' ? { update: 'AAAA', history } : {};",
+      "  process.stdout.write(JSON.stringify({ t: 'res', id: req.id, ok: true, value }) + '\\n');",
+      "});",
+    ].join('\n'));
+    process.env.EXEC_E2E_STUDIO_HOST_DIR = tempHostDir;
+    const host = new PlaywrightTauriHost();
+    try {
+      const created = await host.invoke('console', 'studio_project_create', {
+        thread_id: 'wt-main', title: 'Parity cut', draft: true, editor: true,
+      }) as { projectId: string; slug: string };
+      await host.invoke('console', 'studio_project_open', {
+        thread_id: 'wt-main', slug: created.slug, client_id: 'client-1', draft: true, editor_project_id: created.projectId,
+      });
+      await expect(host.invoke('console', 'studio_project_edit', {
+        project_id: created.projectId, client_id: 'client-1',
+        edit: { kind: 'media_settings', mediaKind: 'music', model: 'openrouter:test/music', params: { length_s: 30, instrumental: true } },
+      })).resolves.toMatchObject({ update: expect.any(String) });
+      await expect(host.invoke('console', 'studio_project_edit', {
+        project_id: created.projectId, client_id: 'client-1', edit: { kind: 'unknown_edit_kind' },
+      })).rejects.toMatchObject({ code: 'invalid_arguments' });
+
+      const exportBase = { project_id: created.projectId, client_id: 'client-1', size: '1080p', fps: 30, quality: 'standard' };
+      await expect(host.invoke('console', 'studio_export_start', {
+        ...exportBase, folder: '/workspace/unpicked-exports',
+      })).rejects.toMatchObject({ code: 'invalid_arguments' });
+      const chosen = await host.invoke('console', 'pick_folder', { title: 'Choose export folder' }) as string;
+      await expect(host.invoke('console', 'studio_export_start', {
+        ...exportBase, folder: chosen,
+      })).resolves.toMatchObject({ jobId: expect.stringMatching(/^exp_/) });
+    } finally {
+      await host.dispose();
+      if (prevHostDir === undefined) delete process.env.EXEC_E2E_STUDIO_HOST_DIR;
+      else process.env.EXEC_E2E_STUDIO_HOST_DIR = prevHostDir;
+      await rm(tempHostDir, { recursive: true, force: true });
+    }
   });
 });

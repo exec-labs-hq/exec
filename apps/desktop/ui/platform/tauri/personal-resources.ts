@@ -22,6 +22,7 @@ export interface PersonalResourceClaim {
 export interface PersonalResourceItem {
   resourceId: string;
   kind: PersonalResourceKind;
+  surface?: 'editor';
   title: string;
   /** Opaque change token. */
   version: string;
@@ -42,7 +43,7 @@ export interface PersonalResourceList {
 
 export type PersonalAdmission =
   | { type: 'artifact'; artifactId: string; slug: string; draft: boolean; versionId: string | null }
-  | { type: 'canvas'; projectId: string; slug: string; draft: boolean }
+  | { type: 'canvas'; projectId: string; slug: string; draft: boolean; surface?: 'editor' }
   | {
     type: 'file';
     name: string;

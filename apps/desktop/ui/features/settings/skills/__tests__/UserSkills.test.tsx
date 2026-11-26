@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-
+import { NavigationGuardContext, type LeaveGuard } from '../../../../components/navigation-guard/public.js';
 import { SkillsSettingsPage } from '../SkillsSettingsPage.js';
 import { SkillViewer } from '../components/SkillViewer.js';
 import { UserSkills } from '../components/UserSkills.js';
@@ -217,6 +217,36 @@ it('renders an empty-body user skill as SingleDocument without listing folder fi
   expect(mocks.listSkillFiles).not.toHaveBeenCalled();
   expect(host.querySelector('nav[aria-label="Files"]')).toBeNull();
   expect(host.querySelector('section[aria-label="SKILL.md"]')).not.toBeNull();
+
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('registers a leave guard that blocks navigation while a skill draft has unsaved changes', async () => {
+  let activeGuard = null as LeaveGuard | null;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <NavigationGuardContext.Provider value={{ registerLeaveGuard: (guard) => { activeGuard = guard; }, confirmLeave: async () => true }}>
+        <UserSkills skills={[summary]} onChanged={async () => undefined} onView={vi.fn()} onError={vi.fn()} />
+      </NavigationGuardContext.Provider>,
+    );
+  });
+
+  const button = (label: string) => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+  expect(await activeGuard?.()).toBe('allow');
+
+  await act(async () => { button('Create skill')?.click(); });
+  expect(await activeGuard?.()).toBe('allow');
+
+  const nameInput = host.querySelector<HTMLInputElement>('#skill-name')!;
+  await act(async () => { setFormValue(nameInput, 'Unsaved Skill'); });
+  expect(await activeGuard?.()).toBe('unsaved');
+
+  await act(async () => { button('Cancel')?.click(); });
+  expect(await activeGuard?.()).toBe('allow');
 
   await act(async () => root.unmount());
   host.remove();

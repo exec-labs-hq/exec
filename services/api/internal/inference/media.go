@@ -2,7 +2,70 @@ package inference
 
 import (
 	"context"
+	"io"
 )
+
+// MediaKind identifies a supported media generation or transcription capability.
+// Video generation is intentionally deferred (D11) and must not be added here.
+type MediaKind string
+
+const (
+	MediaKindImage      MediaKind = "image"
+	MediaKindMusic      MediaKind = "music"
+	MediaKindVoice      MediaKind = "voice"
+	MediaKindSFX        MediaKind = "sfx"
+	MediaKindTranscribe MediaKind = "transcribe"
+)
+
+func (k MediaKind) Valid() bool {
+	switch k {
+	case MediaKindImage, MediaKindMusic, MediaKindVoice, MediaKindSFX, MediaKindTranscribe:
+		return true
+	default:
+		return false
+	}
+}
+
+func (k MediaKind) Operation() (Operation, bool) {
+	switch k {
+	case MediaKindImage:
+		return OperationImage, true
+	case MediaKindMusic:
+		return OperationMusic, true
+	case MediaKindVoice:
+		return OperationVoice, true
+	case MediaKindSFX:
+		return OperationSFX, true
+	case MediaKindTranscribe:
+		return OperationTranscribe, true
+	default:
+		return "", false
+	}
+}
+
+// AudioGenerator streams one paid audio generation call. Adapters never retry it.
+type AudioGenerator interface {
+	GenerateAudio(context.Context, AudioRequest) (AudioStream, error)
+}
+
+// AudioStream delivers audio bytes incrementally without buffering the whole payload.
+type AudioStream interface {
+	io.ReadCloser
+	ContentType() string
+	Model() string
+	ProviderRequestID() string
+	Usage() Usage
+}
+
+// Transcriber runs one paid speech-to-text request. Adapters never retry it.
+type Transcriber interface {
+	Transcribe(context.Context, TranscribeRequest) (TranscribeResult, error)
+}
+
+// MediaCatalog lists provider media models for a given MediaKind.
+type MediaCatalog interface {
+	MediaModels(context.Context, MediaKind) ([]MediaModel, error)
+}
 
 // ImageGenerator buys one image request. Adapters never retry it.
 type ImageGenerator interface {
@@ -85,4 +148,28 @@ type ImageModel struct {
 	ProviderTag       string                                               `json:"-"`
 	ReferencePriceUSD string                                               `json:"-"`
 	EstimatePrice     func(ImageParams) (priceUSD, size string, err error) `json:"-"`
+}
+
+// MediaParameter shares the parameter descriptor contract across all media kinds.
+type MediaParameter = ImageParameter
+
+type MediaPrice struct {
+	Unit     string `json:"unit"`
+	RateUSD  string `json:"rate_usd,omitempty"`
+	RateUnit string `json:"rate_unit,omitempty"`
+	Estimate string `json:"estimate"`
+}
+
+type MediaModel struct {
+	Ref           string                             `json:"ref"`
+	Name          string                             `json:"name"`
+	Maker         string                             `json:"maker"`
+	Featured      bool                               `json:"featured"`
+	Rank          int                                `json:"rank"`
+	Blurb         string                             `json:"blurb"`
+	Kind          MediaKind                          `json:"kind"`
+	Experimental  bool                               `json:"experimental,omitempty"`
+	Params        map[string]MediaParameter          `json:"params"`
+	Price         MediaPrice                         `json:"price"`
+	EstimatePrice func(AudioRequest) (string, error) `json:"-"`
 }

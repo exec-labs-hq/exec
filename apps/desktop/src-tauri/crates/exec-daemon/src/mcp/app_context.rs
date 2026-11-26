@@ -88,7 +88,7 @@ impl TrustedToolCall {
         if context
             .as_ref()
             .is_some_and(|context| !context.valid_for(&call.call_id))
-            || (call.tool.starts_with("canvas_")
+            || ((call.tool.starts_with("canvas_") || call.tool.starts_with("video_"))
                 || matches!(
                     call.principal,
                     Principal::Canvas(_) | Principal::ExternalClient(_) | Principal::Terminal(_)

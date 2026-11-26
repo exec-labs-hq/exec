@@ -14,7 +14,7 @@ const theme: GenerationOverlayTheme = {
   reducedMotion: false
 }
 
-function harness(overlay: GenerationOverlay | null, existing = true) {
+function harness(overlay: GenerationOverlay | null, existing = true, cornerRadius = 12) {
   const ops: string[] = []
   const strokes: Array<{ width: number; dash: unknown; color: unknown }> = []
   let shaders = 0
@@ -35,6 +35,7 @@ function harness(overlay: GenerationOverlay | null, existing = true) {
   const ck = {
     Color4f: (r: number, g: number, b: number, a: number) => [r, g, b, a],
     LTRBRect: (...v: number[]) => v,
+    RRectXY: (rect: number[], rx: number) => ({ rect, rx }),
     ClipOp: { Intersect: 1 },
     TileMode: { Clamp: 0 },
     PathEffect: { MakeDash: (v: number[]) => ({ dash: v, delete: () => {} }) },
@@ -50,7 +51,8 @@ function harness(overlay: GenerationOverlay | null, existing = true) {
     restore: () => {},
     concat: () => {},
     scale: () => {},
-    clipRect: () => ops.push('clip'),
+    clipRRect: () => ops.push('clip'),
+    drawRRect: (shape: { rx: number }) => ops.push(`rrect:${shape.rx}`),
     drawRect: () => ops.push('rect'),
     drawText: (text: string) => ops.push(`text:${text}`)
   }
@@ -64,7 +66,7 @@ function harness(overlay: GenerationOverlay | null, existing = true) {
     labelFont: font,
     generationOverlay: overlay
   }
-  const node = { id: 'n1', x: 0, y: 0, width: 200, height: 100, rotation: 0 }
+  const node = { id: 'n1', x: 0, y: 0, width: 200, height: 100, rotation: 0, cornerRadius }
   const graph = { getNode: (id: string) => (existing && id === 'n1' ? node : undefined) }
   return { r, graph, canvas, ops, strokes, counts: () => ({ shaders, deleted }) }
 }
@@ -85,13 +87,20 @@ function draw(h: ReturnType<typeof harness>) {
 }
 
 describe('generation placeholders in the overlay pass (design 8.4)', () => {
-  test('a pending item draws a dashed outline, labels and one swept shader that is freed', () => {
+  test('a pending item draws a solid card in the own radius of its node (12 here, scaling with the canvas like the outline around it), labels and one swept shader that is freed', () => {
     const h = harness({ items: [item('pending')], theme })
     draw(h)
-    expect(h.strokes.at(-1)?.dash).toEqual(expect.objectContaining({ dash: [3, 2] }))
+    expect(h.strokes.at(-1)?.dash).toBeNull()
+    expect(h.ops).toContain('rrect:12')
     expect(h.ops).toContain('text:Warm sunrise')
     expect(h.ops).toContain('text:1 of 2')
     expect(h.counts()).toEqual({ shaders: 1, deleted: 1 })
+  })
+
+  test('the placeholder takes the node radius so the hover outline hugs it', () => {
+    const h = harness({ items: [item('pending')], theme }, true, 20)
+    draw(h)
+    expect(h.ops).toContain('rrect:20')
   })
 
   test('a long prompt is cut to the placeholder instead of running onto the work beside it', () => {
@@ -105,17 +114,19 @@ describe('generation placeholders in the overlay pass (design 8.4)', () => {
     expect(h.ops).toContain('text:1 of 2')
   })
 
-  test('reduced motion draws no sweep but keeps the outline', () => {
+  test('reduced motion draws no sweep but keeps the rounded outline', () => {
     const h = harness({ items: [item('running')], theme: { ...theme, reducedMotion: true } })
     draw(h)
     expect(h.counts().shaders).toBe(0)
-    expect(h.strokes.at(-1)?.dash).toBeTruthy()
+    expect(h.ops.filter((op) => op.startsWith('rrect:')).length).toBe(2)
   })
 
   test('a failed item shows its message without a sweep', () => {
     const h = harness({ items: [item('failed')], theme })
     draw(h)
     expect(h.counts().shaders).toBe(0)
+    expect(h.strokes.at(-1)?.dash).toBeNull()
+    expect(h.ops).toContain('rrect:12')
     expect(h.ops).toContain('text:Generation failed')
   })
 

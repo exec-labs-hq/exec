@@ -4,12 +4,16 @@ import { HostError } from "../errors";
 import type { GenerationRequest } from "../schema";
 import type { ProjectSession } from "../session";
 import { assertCapacity, newRecord, resolveRefs } from "./generation-record";
+import { beginTimelineAudio, isGeneratedAudio } from "./generation-timeline-audio";
 import {
   findGeneration,
   generationChanged,
+  isAudioKind,
   isOpen,
+  placementOf,
   placeholdersOf,
   plugin,
+  rememberGeneration,
 } from "./generation-state";
 import { captureNodes, trackNodes } from "../run-changes";
 
@@ -19,16 +23,25 @@ import { captureNodes, trackNodes } from "../run-changes";
  */
 export function retrySource(session: ProjectSession, id: string) {
   const record = findGeneration(session, id);
-  if (record.get("state") !== "failed")
-    throw new HostError("conflict", "Only a failed image can be retried.");
-  if (record.get("partial") === true)
+  const audio = isAudioKind(record.get("kind"));
+  if (record.get("state") !== "failed") {
+    throw new HostError("conflict", audio ? "Only failed audio can be retried." : "Only a failed image can be retried.");
+  }
+  if (record.get("partial") === true) {
     throw new HostError("conflict", "Keep the generated images and request the missing images separately.");
+  }
   const request = record.get("request") as GenerationRequest | undefined;
-  if (!request || typeof request !== "object")
-    throw new HostError("invalid_arguments", "This image cannot be retried.");
-  for (const other of session.project.generations.values())
-    if (other.get("retryOf") === id)
-      throw new HostError("conflict", "This image request was already retried.");
+  if (!request || typeof request !== "object") {
+    throw new HostError("invalid_arguments", audio ? "This audio request cannot be retried." : "This image cannot be retried.");
+  }
+  if (isGeneratedAudio(request) && !request.place) {
+    throw new HostError("invalid_arguments", "Choose a timeline location and generate audio again.");
+  }
+  for (const other of session.project.generations.values()) {
+    if (other.get("retryOf") === id && other.get("state") !== "cancelled") {
+      throw new HostError("conflict", audio ? "This audio request was already retried." : "This image request was already retried.");
+    }
+  }
   return { record, request, total: Number(record.get("total")) };
 }
 
@@ -41,6 +54,9 @@ export function beginRetry(
 ) {
   assertCapacity(session, generationId);
   const { record: source, request } = retrySource(session, retryOf);
+  if (isGeneratedAudio(request)) {
+    return beginTimelineAudio(session, generationId, request, origin, { id: retryOf, clip: placementOf(source).clip });
+  }
   const graph = session.editor.graph;
   const placeholders = placeholdersOf(source);
   const claimedElsewhere = new Set<string>();
@@ -86,7 +102,9 @@ export function beginRetry(
     });
   if (origin.clientId) session.personHistory.boundary(origin.clientId, apply);
   else apply();
-  generationChanged(session, generationId, session.project.generations.get(generationId)!);
+  const savedRecord = session.project.generations.get(generationId)!;
+  rememberGeneration(session, generationId, savedRecord);
+  generationChanged(session, generationId, savedRecord);
   trackNodes(session, origin, before);
   return { placeholders: [...placeholders], refs };
 }

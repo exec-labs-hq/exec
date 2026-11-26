@@ -1,3 +1,4 @@
+import type { OpenStudioProject } from './open-picker.js';
 import type { Tool } from "@exec-studio/core/editor";
 import type { SketchStyle } from "@exec-studio/core/sketch";
 import type {
@@ -12,6 +13,7 @@ import type { StudioProjectView } from "./project-view.js";
 export type { CanvasPreset } from "@exec-studio/core/exec-frame-presets";
 export type CanvasPromptIntent =
   | { kind: "selection" }
+  | { kind: "timeline_audio" }
   | { kind: "generate_here"; at: { x: number; y: number } }
   | { kind: "generate_into"; nodeId: string }
   | { kind: "new_version"; nodeId: string };
@@ -57,7 +59,7 @@ export interface CanvasChromeProps {
   onFocusPrompt?: (intent: CanvasPromptIntent) => void;
   /** Fills the prompt box with starter text. */
   onCompose?: (prompt: string) => void;
-  onOpenCanvas?: (slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft?: boolean) => Promise<string | null>;
+  onOpenCanvas?: OpenStudioProject;
   /** Opens this canvas in its own window; omitted where that is not offered. */
   onOpenWindow?: () => void;
   onClose: () => void;

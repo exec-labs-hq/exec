@@ -14,7 +14,7 @@ export interface FakePersonalFile {
 export interface FakePersonalChat {
   access: 'edit' | 'read_only';
   files: FakePersonalFile[];
-  manifests?: Array<{ resourceId: string; kind: 'artifact' | 'canvas'; title: string; slug: string; draft?: boolean }>;
+  manifests?: Array<{ resourceId: string; kind: 'artifact' | 'canvas'; title: string; slug: string; draft?: boolean; surface?: 'editor' }>;
 }
 
 const chats = new WeakMap<object, Map<string, FakePersonalChat>>();
@@ -78,7 +78,7 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
   const manifests = (owner: FakePersonalChat, threadId: unknown) => [
     ...(owner.manifests ?? []),
     ...[...host.studio.projectsById.values()].filter(entry => entry.threadId === threadId)
-      .map(entry => ({ resourceId: entry.projectId, kind: 'canvas' as const, title: entry.title, slug: entry.slug, draft: entry.draft })),
+      .map(entry => ({ resourceId: entry.projectId, kind: 'canvas' as const, title: entry.title, slug: entry.slug, draft: entry.draft, surface: entry.editor ? 'editor' as const : undefined })),
   ];
 
   host.registerHandler('personal_resource_list', args => {
@@ -86,6 +86,7 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
     const owner = chat(args.thread_id);
     const all = [
       ...manifests(owner, args.thread_id).map(entry => ({ resourceId: entry.resourceId, kind: entry.kind, title: entry.title,
+        ...(entry.surface && { surface: entry.surface }),
         version: 'v1', state: entry.draft ? 'draft' : 'saved', claim: null })),
       ...owner.files.map(item),
     ];
@@ -106,7 +107,7 @@ export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): voi
         title: manifest.title, version: 'v1', state: manifest.draft ? 'draft' : 'saved', claim: null,
         admission: manifest.kind === 'artifact'
           ? { type: 'artifact', artifactId: manifest.resourceId, slug: manifest.slug, draft: !!manifest.draft, versionId: null }
-          : { type: 'canvas', projectId: manifest.resourceId, slug: manifest.slug, draft: !!manifest.draft } };
+          : { type: 'canvas', projectId: manifest.resourceId, slug: manifest.slug, draft: !!manifest.draft, ...(manifest.surface === 'editor' && { surface: manifest.surface }) } };
     }
     return admitFile(args.thread_id, owner, file(owner, args));
   });

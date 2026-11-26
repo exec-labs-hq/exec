@@ -10,6 +10,7 @@ mod canvas_support;
 mod decorator;
 mod early_cancel;
 mod external;
+mod external_video;
 mod identity;
 mod native_admission;
 mod orchestration_parked;

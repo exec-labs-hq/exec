@@ -8,8 +8,11 @@ use std::time::{Instant, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::manifests::canvas::media_reference;
+
 use super::{
-    directory::Directory, relative_label, MAX_ENTRIES, MAX_FILES, MAX_RESPONSE_BYTES, SCAN_TIME,
+    directory::Directory, rules::relative_label, MAX_ENTRIES, MAX_FILES, MAX_RESPONSE_BYTES,
+    SCAN_TIME,
 };
 
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
@@ -28,6 +31,9 @@ pub struct LibraryGeneration {
     pub updated_at: u64,
     pub draft: bool,
     pub canvas_id: String,
+    /// What the person calls the canvas the file came from.
+    pub canvas_title: Option<String>,
+    pub duration_ms: Option<u64>,
     pub thread_id: Option<String>,
 }
 
@@ -88,7 +94,9 @@ pub fn list_library_generations(root: &Path, thread_id: Option<&str>) -> Library
         bytes: MAX_RESPONSE_BYTES,
     };
     scan.root(root, false, thread_id);
-    if let Some(drafts) = crate::paths::drafts_path_for_worktree(root) {
+    if let Some(drafts) = crate::paths::drafts_path_for_worktree(root)
+        .or_else(|| crate::paths::drafts_path_for_task_scope(root))
+    {
         scan.root(&drafts, true, thread_id);
     }
     scan.page.generations.sort_by(|a, b| a.id.cmp(&b.id));
@@ -112,10 +120,16 @@ impl Scan {
     }
 
     fn root(&mut self, base: &Path, draft: bool, thread_id: Option<&str>) {
+        for surface in ["canvases", "editor"] {
+            self.surface(base, surface, draft, thread_id);
+        }
+    }
+
+    fn surface(&mut self, base: &Path, surface: &str, draft: bool, thread_id: Option<&str>) {
         if self.full() {
             return;
         }
-        let content = base.join("canvases");
+        let content = base.join(surface);
         let canvases = match directory(&content) {
             Ok(directory) => directory,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
@@ -185,6 +199,10 @@ impl Scan {
             self.page.unavailable = true;
             return;
         };
+        let canvas_title = manifest["title"]
+            .as_str()
+            .filter(|title| !title.is_empty())
+            .map(str::to_owned);
         let Some(media) = manifest["media"].as_array() else {
             self.page.unavailable = true;
             return;
@@ -207,13 +225,11 @@ impl Scan {
                 self.page.unavailable = true;
                 continue;
             };
-            let Some(ext) = item["ext"].as_str().filter(|ext| {
-                [
-                    "png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mov", "mp3", "wav", "ogg",
-                    "m4a", "flac",
-                ]
-                .contains(ext)
-            }) else {
+            // The manifest's own rule for which extensions can name a media file.
+            let Some(ext) = item["ext"]
+                .as_str()
+                .filter(|ext| media_reference(hash, ext).is_some())
+            else {
                 self.page.unavailable = true;
                 continue;
             };
@@ -266,6 +282,8 @@ impl Scan {
                     .unwrap_or(0),
                 draft,
                 canvas_id: canvas_id.to_owned(),
+                canvas_title: canvas_title.clone(),
+                duration_ms: item["durationMs"].as_u64(),
                 thread_id: thread_id.map(str::to_owned),
             };
             let size = serde_json::to_vec(&item).map_or(usize::MAX, |bytes| bytes.len() + 1);

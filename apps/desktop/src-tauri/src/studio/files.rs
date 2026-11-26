@@ -1,6 +1,5 @@
-//! Checked canvas folders. A root (the worktree for saved canvases, its own drafts folder beside the
-//! worktrees for unsaved ones) keeps each canvas's content in `canvases/<slug>/` and Exec's private
-//! wiring for it in `.exec/design/<slug>/`: committed `generations/` history and a machine-only `local/`.
+//! Checked Studio folders. Canvas content lives in `canvases/` and Editor content in `editor/`.
+//! Their wiring lives in `.exec/design/` and `.exec/editor/` respectively.
 use std::path::{Path, PathBuf};
 
 use exec_domain::reliability::ServiceError;
@@ -8,13 +7,10 @@ use exec_domain::reliability::ServiceError;
 use super::{authority::Grant, file_io, folder_names, host::errors, manifest};
 mod readonly;
 
-/// A root's folder of canvas content: pages, media and the manifest. Saved ones are visible to git.
-const CONTENT: &str = "canvases";
-/// A root's folder of per-canvas wiring, below `.exec/`. Shared generation history in it is committed.
-const WIRING: &str = "design";
-/// `.exec/.gitignore` rules for saved wiring: each canvas's machine-only `local/` folder, and the hidden
-/// folders duplicate and draft publishing use while they work.
-const WIRING_IGNORE_RULES: [&str; 2] = ["design/*/local/", "design/.*/"];
+mod editor;
+mod roots;
+pub(crate) use editor::{editor_project, has_video_timeline, migrate_editor};
+pub(crate) use roots::Root;
 
 pub(crate) fn title(value: &str) -> Result<&str, ServiceError> {
     folder_names::trimmed_title(value).ok_or_else(errors::invalid)
@@ -26,36 +22,6 @@ pub(crate) fn slug(value: &str) -> Result<&str, ServiceError> {
         .ok_or_else(errors::invalid)
 }
 
-/// Where canvas folders live. A slug is always resolved inside ONE named root, never by searching both,
-/// so a draft can never be mistaken for a saved canvas of the same name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Root {
-    /// The worktree: saved canvases, visible to git and to agents.
-    Saved,
-    /// `<exec>/drafts/<repository>/<thread>/`: unsaved canvases, outside the checkout and private
-    /// to this worktree.
-    Drafts,
-}
-
-impl Root {
-    /// The folder name the user sees in a label.
-    fn label(self) -> &'static str {
-        match self {
-            Root::Saved => CONTENT,
-            Root::Drafts => "drafts",
-        }
-    }
-
-    /// The root a command's optional `draft` flag names; omitted means saved.
-    pub(crate) fn from_draft_flag(draft: Option<bool>) -> Self {
-        if draft == Some(true) {
-            Root::Drafts
-        } else {
-            Root::Saved
-        }
-    }
-}
-
 /// The folder the person sees for the canvas `slug` in `root`, such as `canvases/landing-page`.
 pub(crate) fn dir_label(root: Root, slug: &str) -> String {
     format!("{}/{slug}", root.label())
@@ -65,35 +31,35 @@ pub(crate) fn dir_label(root: Root, slug: &str) -> String {
 /// allocated by Exec (`<exec>/worktrees/<repository>/<thread>`, or a personal chat's managed folder) has a
 /// drafts folder.
 fn base(grant: &Grant, root: Root) -> Result<PathBuf, ServiceError> {
-    match root {
-        Root::Saved => Ok(grant.worktree.clone()),
-        Root::Drafts => exec_domain::paths::drafts_path_for_worktree(&grant.worktree)
+    if root.is_draft() {
+        exec_domain::paths::drafts_path_for_worktree(&grant.worktree)
             .or_else(|| exec_domain::paths::drafts_path_for_task_scope(&grant.worktree))
-            .ok_or_else(errors::unavailable),
+            .ok_or_else(errors::unavailable)
+    } else {
+        Ok(grant.worktree.clone())
     }
 }
 
 /// Where `root`'s canvas content is, without touching the disk.
 pub(crate) fn location(grant: &Grant, root: Root) -> Result<PathBuf, ServiceError> {
-    Ok(base(grant, root)?.join(CONTENT))
+    Ok(base(grant, root)?.join(root.content()))
 }
 
 /// Where `root`'s wiring folder for the canvas `folder` is, without touching the disk.
 fn wiring_location(grant: &Grant, root: Root, folder: &str) -> Result<PathBuf, ServiceError> {
     Ok(base(grant, root)?
         .join(".exec")
-        .join(WIRING)
+        .join(root.wiring())
         .join(slug(folder)?))
 }
 
 pub(crate) fn root(grant: &Grant, root: Root, create: bool) -> Result<PathBuf, ServiceError> {
-    match root {
-        Root::Saved => checked(grant, &[CONTENT], create),
-        Root::Drafts => {
-            exec_domain::fs::ensure_registered_path(&grant.worktree, &grant.roots)
-                .map_err(|_| errors::unavailable())?;
-            file_io::directory(&location(grant, root)?, create)
-        }
+    if root.is_draft() {
+        exec_domain::fs::ensure_registered_path(&grant.worktree, &grant.roots)
+            .map_err(|_| errors::unavailable())?;
+        file_io::directory(&location(grant, root)?, create)
+    } else {
+        checked(grant, &[root.content()], create)
     }
 }
 
@@ -104,39 +70,48 @@ pub(crate) fn wiring(grant: &Grant, root: Root, folder: &str) -> Result<PathBuf,
     if grant.read_only {
         return readonly::scratch(grant, &["wiring", root.label(), folder]);
     }
-    match root {
-        Root::Saved => {
-            let directory = checked(grant, &[".exec", WIRING, folder], true)?;
-            // Validate the whole folder chain before changing the worktree's ignore file.
-            ignore_local_wiring(grant)?;
-            Ok(directory)
-        }
-        Root::Drafts => {
-            exec_domain::fs::ensure_registered_path(&grant.worktree, &grant.roots)
-                .map_err(|_| errors::unavailable())?;
-            file_io::directory(&wiring_location(grant, root, folder)?, true)
-        }
+    if root.is_draft() {
+        exec_domain::fs::ensure_registered_path(&grant.worktree, &grant.roots)
+            .map_err(|_| errors::unavailable())?;
+        file_io::directory(&wiring_location(grant, root, folder)?, true)
+    } else {
+        let directory = checked(grant, &[".exec", root.wiring(), folder], true)?;
+        // Validate the whole folder chain before changing the worktree's ignore file.
+        ignore_local_wiring(grant, root)?;
+        Ok(directory)
     }
 }
 
 /// Checks the parent and ignore rule without creating an otherwise absent canvas wiring folder.
+#[cfg(test)]
 pub(crate) fn saved_wiring_destination(
     grant: &Grant,
     folder: &str,
 ) -> Result<PathBuf, ServiceError> {
-    let folder = slug(folder)?;
-    Ok(saved_wiring_root(grant)?.join(folder))
+    wiring_destination(grant, Root::Saved, folder)
 }
 
-fn saved_wiring_root(grant: &Grant) -> Result<PathBuf, ServiceError> {
-    let parent = checked(grant, &[".exec", WIRING], true)?;
-    ignore_local_wiring(grant)?;
+fn wiring_destination(grant: &Grant, root: Root, folder: &str) -> Result<PathBuf, ServiceError> {
+    let folder = slug(folder)?;
+    if root.is_draft() {
+        let path = wiring_location(grant, root, folder)?;
+        file_io::directory(path.parent().ok_or_else(errors::invalid)?, true)?;
+        Ok(path)
+    } else {
+        Ok(saved_wiring_root(grant, root)?.join(folder))
+    }
+}
+
+fn saved_wiring_root(grant: &Grant, root: Root) -> Result<PathBuf, ServiceError> {
+    let parent = checked(grant, &[".exec", root.wiring()], true)?;
+    ignore_local_wiring(grant, root)?;
     Ok(parent)
 }
 
-fn ignore_local_wiring(grant: &Grant) -> Result<(), ServiceError> {
-    for rule in WIRING_IGNORE_RULES {
-        exec_domain::exec::ensure_ignore_rule(&grant.worktree, rule)
+fn ignore_local_wiring(grant: &Grant, root: Root) -> Result<(), ServiceError> {
+    let folder = root.wiring();
+    for rule in [format!("{folder}/*/local/"), format!("{folder}/.*/")] {
+        exec_domain::exec::ensure_ignore_rule(&grant.worktree, &rule)
             .map_err(|_| errors::unavailable())?;
     }
     Ok(())
@@ -144,7 +119,15 @@ fn ignore_local_wiring(grant: &Grant) -> Result<(), ServiceError> {
 
 /// Fresh operation wiring uses a hidden name that can never collide with a canvas slug.
 pub(crate) fn wiring_stage(grant: &Grant, token: &str) -> Result<PathBuf, ServiceError> {
-    let parent = saved_wiring_root(grant)?;
+    wiring_stage_in(grant, Root::Saved, token)
+}
+
+pub(crate) fn wiring_stage_in(
+    grant: &Grant,
+    saved_root: Root,
+    token: &str,
+) -> Result<PathBuf, ServiceError> {
+    let parent = saved_wiring_root(grant, saved_root)?;
     let path = parent.join(format!(".studio-duplicate-{token}"));
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -222,6 +205,9 @@ pub(crate) fn create_folder(
 ) -> Result<(PathBuf, String), ServiceError> {
     let root_path = root(grant, root_kind, true)?;
     for candidate in candidate_names(canvas_title)? {
+        if !name_available(grant, root_kind, &candidate)? {
+            continue;
+        }
         let path = root_path.join(&candidate);
         match std::fs::create_dir(&path) {
             Ok(()) => {
@@ -233,6 +219,25 @@ pub(crate) fn create_folder(
         }
     }
     Err(errors::busy())
+}
+
+/// Reserve old folder names until a legacy video has had a chance to move.
+pub(crate) fn name_available(
+    grant: &Grant,
+    destination: Root,
+    candidate: &str,
+) -> Result<bool, ServiceError> {
+    if !destination.is_editor() {
+        return Ok(true);
+    }
+    match location(grant, destination.canvas())?
+        .join(candidate)
+        .symlink_metadata()
+    {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(_) => Err(errors::unavailable()),
+    }
 }
 
 fn checked(grant: &Grant, segments: &[&str], create: bool) -> Result<PathBuf, ServiceError> {
@@ -261,7 +266,9 @@ pub(crate) fn project_missing() -> ServiceError {
 }
 
 mod drafts;
-pub(crate) use drafts::{discard_draft, publish_draft, require_empty_canvas};
+#[cfg(test)]
+pub(crate) use drafts::publish_draft;
+pub(crate) use drafts::{discard_draft, find_draft, publish_draft_at, require_empty_canvas};
 mod wiring;
 pub(crate) use wiring::{move_wiring, open_directory};
 

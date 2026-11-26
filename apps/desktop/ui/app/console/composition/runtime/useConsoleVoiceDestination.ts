@@ -135,15 +135,26 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     }
     return send(text, pasted, display, ready, effortFor(ready));
   };
+  const admittedAccount = account.current;
+  const isCurrent = (): boolean => Boolean(admittedAccount.id && admittedAccount.active && account.current === admittedAccount);
+  const taskVoiceContextRef = useRef<{ accountId: string; conversationId: string; text: string } | null>(null);
+  const setTaskVoiceContext = useCallback((next: { accountId: string; conversationId: string; text: string } | null) => {
+    taskVoiceContextRef.current = next;
+  }, []);
   const sendProject = withEffort(project.submit);
-  const sendTask = withEffort(tasks.submit);
+  const sendTaskWithEffort = withEffort(tasks.submit);
+  const sendTask: Send<Ready> = async (text, pasted, display, ready) => {
+    const ctx = taskVoiceContextRef.current;
+    const prompt = ctx && ctx.accountId === admittedAccount.id && ctx.conversationId === ready.binding.sessionId && ctx.text
+      ? [ctx.text, '---', text].join('\n\n')
+      : text;
+    return sendTaskWithEffort(prompt, pasted, display, ready);
+  };
   const homeDraftAgent = root.homeDraft.homeAgent;
   const homeAgent = useMemo(
     () => homeDraftAgent.harnessId ? { harnessId: homeDraftAgent.harnessId, modelId: homeDraftAgent.modelId } : null,
     [homeDraftAgent.harnessId, homeDraftAgent.modelId],
   );
-  const admittedAccount = account.current;
-  const isCurrent = (): boolean => Boolean(admittedAccount.id && admittedAccount.active && account.current === admittedAccount);
   const personal = useConsolePersonalVoice({ accountId: root.currentUser?.id ?? null, isCurrent });
   const admit = useVoiceAdmission({
     isCurrent,
@@ -225,5 +236,5 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
   }, [state.destination, state.chooseAgent, root.homeDraft.setHomeAgent, tasks.changeEngine, admittedAccount]);
   const openChatAgent = owner?.harnessId ? { harnessId: owner.harnessId, modelId: owner.selectedModelId ?? null } : null;
   const tasksAgent = useMemo(() => ({ openTask: null, home: homeAgent }), [homeAgent]);
-  return { admit, pickAgent, loadModels, ...state, open, openChatAgent, projects, tasksAgent };
+  return { admit, pickAgent, loadModels, setTaskVoiceContext, ...state, open, openChatAgent, projects, tasksAgent };
 }

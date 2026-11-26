@@ -1,6 +1,5 @@
-//! The authenticated image catalog and model resolution (contracts 13.4). The server
-//! stays the pricing authority: nothing here hardcodes a model or a price, and an
-//! unavailable explicit or saved choice never falls back to another paid model.
+//! The authenticated media catalog and model resolution (contracts 13.4, SL10).
+//! An unavailable explicit or saved choice never falls back to another paid model.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,11 +8,17 @@ use std::time::Duration;
 use exec_domain::cloud_api::Request;
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use crate::studio::host::invalid_reason::bad_option;
 use crate::studio::state::StudioState;
 use crate::studio::{deadline::Deadline, host::errors};
+
+pub(crate) const CATALOG_KINDS: [&str; 5] = ["image", "music", "voice", "sfx", "transcribe"];
+
+pub(crate) fn valid_catalog_kind(kind: &str) -> bool {
+    CATALOG_KINDS.contains(&kind)
+}
 
 #[derive(Clone, Deserialize)]
 pub(crate) struct Param {
@@ -46,36 +51,44 @@ pub(crate) struct Catalog {
     pub(crate) models: Vec<Model>,
 }
 
-/// The project's saved image choice, read from the Host document before begin.
 #[derive(Clone, Default)]
 pub(crate) struct Saved {
     pub(crate) model: Option<String>,
     pub(crate) params: Map<String, Value>,
 }
 
-/// A request resolved against one catalog model, ready for the Host and the paid POST.
+#[derive(Clone, Default)]
+pub(crate) struct PersonChips {
+    pub(crate) model: Option<String>,
+    pub(crate) params: Map<String, Value>,
+    pub(crate) set_by_person: Vec<String>,
+}
+
 pub(crate) struct Resolved {
     pub(crate) model: String,
     pub(crate) params: Map<String, Value>,
 }
 
-fn unavailable_model() -> ServiceError {
-    ServiceError::new(
-        "model_not_allowed",
-        "That image model is not available.",
-        false,
-    )
-}
-
-/// The parsed catalog plus the exact server payload the picker receives.
 pub(crate) struct Loaded {
     pub(crate) catalog: Catalog,
     pub(crate) raw: Value,
 }
 
-/// Contracts 13.7: the catalog GET is bounded by the caller's admission deadline, covering the
-/// bearer refresh and the response. A GET is read-only, so dropping the future is safe; this is
-/// the ordinary timeout, never the purchase-possible copy.
+fn unavailable_model_for(kind: &str) -> ServiceError {
+    let label = match kind {
+        "music" => "music",
+        "voice" => "voice",
+        "sfx" => "sound effect",
+        "transcribe" => "caption",
+        _ => "image",
+    };
+    ServiceError::new(
+        "model_not_allowed",
+        format!("That {label} model is not available."),
+        false,
+    )
+}
+
 pub(super) async fn get_under_deadline<T>(
     deadline: Deadline,
     scoped: impl std::future::Future<Output = Result<T, ServiceError>>,
@@ -86,24 +99,36 @@ pub(super) async fn get_under_deadline<T>(
         .map_err(|_| errors::timeout())?
 }
 
-/// Existing bounded cloud GET, fenced to the grant's transition epoch.
 pub(crate) async fn load(
     state: &Arc<StudioState>,
     expected_epoch: u64,
     deadline: Deadline,
 ) -> Result<Loaded, ServiceError> {
-    let query = [("kind", "image".to_owned())];
+    load_kind(state, "image", expected_epoch, deadline).await
+}
+
+pub(crate) async fn load_kind(
+    state: &Arc<StudioState>,
+    kind: &str,
+    expected_epoch: u64,
+    deadline: Deadline,
+) -> Result<Loaded, ServiceError> {
+    if !valid_catalog_kind(kind) {
+        return Err(errors::invalid());
+    }
+    let query = [("kind", kind.to_owned())];
     let request = Request::get(&["v1", "media", "models"]).with_query(&query);
     let raw: Value = get_under_deadline(
         deadline,
         crate::cloud_api::send_scoped(&state.app, expected_epoch, request),
     )
     .await?;
-    let catalog = parse(&raw)?;
-    Ok(Loaded { catalog, raw })
+    Ok(Loaded {
+        catalog: parse(&raw)?,
+        raw,
+    })
 }
 
-/// The server payload as a catalog: one to 256 models.
 pub(crate) fn parse(raw: &Value) -> Result<Catalog, ServiceError> {
     let catalog: Catalog =
         serde_json::from_value(raw.clone()).map_err(|_| errors::unavailable())?;
@@ -113,24 +138,58 @@ pub(crate) fn parse(raw: &Value) -> Result<Catalog, ServiceError> {
     Ok(catalog)
 }
 
-/// Explicit request model, then the saved project model, then the catalog default.
 pub(crate) fn select<'a>(
     catalog: &'a Catalog,
     explicit: Option<&str>,
     saved: &Saved,
 ) -> Result<&'a Model, ServiceError> {
+    select_for_kind("image", catalog, explicit, saved, &PersonChips::default())
+}
+
+pub(crate) fn select_for_kind<'a>(
+    kind: &str,
+    catalog: &'a Catalog,
+    explicit: Option<&str>,
+    saved: &Saved,
+    chips: &PersonChips,
+) -> Result<&'a Model, ServiceError> {
     let wanted = explicit
+        .or(chips.model.as_deref())
         .or(saved.model.as_deref())
         .unwrap_or(catalog.default.as_str());
     catalog
         .models
         .iter()
         .find(|model| model.reference == wanted)
-        .ok_or_else(unavailable_model)
+        .ok_or_else(|| unavailable_model_for(kind))
 }
 
-/// Validates mode, references and parameters against the chosen model and fills catalog
-/// defaults. Precedence per parameter: request, then saved (same model only), then default.
+pub(crate) fn parse_default_value(spec: &Param) -> Option<Value> {
+    if spec.default.is_empty() {
+        return None;
+    }
+    match spec.kind.as_str() {
+        "boolean" => match spec.default.as_str() {
+            "true" => Some(Value::Bool(true)),
+            "false" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        "range" | "number" | "integer" => spec
+            .default
+            .parse::<i64>()
+            .ok()
+            .map(|n| Value::Number(n.into()))
+            .or_else(|| {
+                spec.default
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(Number::from_f64)
+                    .map(Value::Number)
+            }),
+        _ => Some(Value::String(spec.default.clone())),
+    }
+}
+
 pub(crate) fn resolve(
     catalog: &Catalog,
     explicit: Option<&str>,
@@ -139,34 +198,69 @@ pub(crate) fn resolve(
     refs: usize,
     requested: &Map<String, Value>,
 ) -> Result<Resolved, ServiceError> {
-    let model = select(catalog, explicit, saved)?;
-    if !matches!(mode, "create" | "edit")
-        || !model.modes.iter().any(|supported| supported == mode)
-        || (mode == "edit" && refs == 0)
-        || refs > model.max_refs
-    {
+    resolve_for_kind(
+        "image",
+        catalog,
+        explicit,
+        saved,
+        &PersonChips::default(),
+        mode,
+        refs,
+        requested,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_for_kind(
+    kind: &str,
+    catalog: &Catalog,
+    explicit: Option<&str>,
+    saved: &Saved,
+    chips: &PersonChips,
+    mode: &str,
+    refs: usize,
+    requested: &Map<String, Value>,
+) -> Result<Resolved, ServiceError> {
+    let model = select_for_kind(kind, catalog, explicit, saved, chips)?;
+    let bad_mode = if kind == "image" {
+        !matches!(mode, "create" | "edit")
+            || !model.modes.iter().any(|s| s == mode)
+            || (mode == "edit" && refs == 0)
+    } else {
+        mode != "create" || (!model.modes.is_empty() && !model.modes.iter().any(|s| s == mode))
+    };
+    if bad_mode || refs > model.max_refs {
         return Err(errors::invalid());
     }
-    if let Some(unknown) = requested
-        .keys()
-        .find(|key| !model.params.contains_key(*key))
-    {
+    if let Some(unknown) = requested.keys().find(|k| !model.params.contains_key(*k)) {
         return Err(bad_option(&format!("params.{unknown}")));
     }
     let use_saved = saved.model.as_deref() == Some(model.reference.as_str());
     let mut params = Map::new();
     for (name, spec) in &model.params {
-        let chosen = requested
-            .get(name)
-            .or_else(|| use_saved.then(|| saved.params.get(name)).flatten())
+        if let Some(v) = requested.get(name).filter(|v| !v.is_null()) {
+            check_value(name, spec, v)?;
+        }
+        let chosen = chips
+            .set_by_person
+            .iter()
+            .any(|k| k == name)
+            .then(|| chips.params.get(name))
+            .flatten()
+            .filter(|v| check_value(name, spec, v).is_ok())
             .cloned()
-            .or_else(|| (!spec.default.is_empty()).then(|| Value::String(spec.default.clone())));
-        if let Some(value) = chosen {
-            if value.is_null() {
-                continue;
-            }
-            check_value(name, spec, &value)?;
-            params.insert(name.clone(), value);
+            .or_else(|| requested.get(name).filter(|v| !v.is_null()).cloned())
+            .or_else(|| {
+                use_saved
+                    .then(|| saved.params.get(name))
+                    .flatten()
+                    .filter(|v| check_value(name, spec, v).is_ok())
+                    .cloned()
+            })
+            .or_else(|| parse_default_value(spec));
+        if let Some(v) = chosen.filter(|v| !v.is_null()) {
+            check_value(name, spec, &v)?;
+            params.insert(name.clone(), v);
         }
     }
     Ok(Resolved {
@@ -175,21 +269,21 @@ pub(crate) fn resolve(
     })
 }
 
-/// `name` is the parameter's key, so a refusal tells the agent which setting to change.
-fn check_value(name: &str, spec: &Param, value: &Value) -> Result<(), ServiceError> {
+pub(crate) fn check_value(name: &str, spec: &Param, value: &Value) -> Result<(), ServiceError> {
     let valid = match spec.kind.as_str() {
         "enum" => value
             .as_str()
-            .is_some_and(|text| spec.values.iter().any(|allowed| allowed == text)),
-        "boolean" => value.as_i64().is_some(),
-        "range" | "number" | "integer" => value.as_f64().is_some_and(|number| {
-            spec.min.is_none_or(|min| number >= min) && spec.max.is_none_or(|max| number <= max)
+            .is_some_and(|t| spec.values.iter().any(|a| a == t)),
+        "boolean" => value.is_boolean() || value.as_i64().is_some(),
+        "range" | "number" | "integer" => value.as_f64().is_some_and(|n| {
+            n.is_finite() && spec.min.is_none_or(|m| n >= m) && spec.max.is_none_or(|m| n <= m)
         }),
+        "text" => value
+            .as_str()
+            .is_some_and(|t| !t.is_empty() && t.chars().count() <= 500),
         _ => false,
     };
-    if valid {
-        Ok(())
-    } else {
-        Err(bad_option(&format!("params.{name}")))
-    }
+    valid
+        .then_some(())
+        .ok_or_else(|| bad_option(&format!("params.{name}")))
 }

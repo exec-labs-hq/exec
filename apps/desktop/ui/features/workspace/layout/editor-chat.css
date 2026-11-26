@@ -1,0 +1,7 @@
+/* The transcript is shared with full-page chats. Scale its Astryx prose only within the editor panel. */
+.editor-chat-transcript {
+  --text-body-size: var(--type-caption-size);
+  --text-body-leading: var(--type-caption-line-height);
+  --text-heading-3-size: var(--type-transcript-size);
+  --text-heading-4-size: var(--type-transcript-size);
+}

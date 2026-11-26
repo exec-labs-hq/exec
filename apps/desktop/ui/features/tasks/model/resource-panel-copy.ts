@@ -8,7 +8,8 @@ export const RESOURCE_KIND_LABEL: Record<PanelResourceKind, string> = {
 /** Accessible tab name: kind, full title and save state. */
 export function resourceTabLabel(entry: PanelEntry): string {
   const state = entry.status === 'unavailable' ? ', unavailable' : isDirtyTab(entry.tab) ? ', unsaved changes' : '';
-  return `${RESOURCE_KIND_LABEL[entry.kind]}: ${entry.title}${state}`;
+  const kind = entry.tab?.kind === 'canvas' && entry.tab.surface === 'editor' ? 'Video' : RESOURCE_KIND_LABEL[entry.kind];
+  return `${kind}: ${entry.title}${state}`;
 }
 
 export const PANEL_COPY = {

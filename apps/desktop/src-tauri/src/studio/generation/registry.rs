@@ -13,6 +13,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit};
 use super::memory::MemoryBudget;
 use crate::studio::host::errors;
 use crate::studio::state::Project;
+use crate::studio::video::job::cancel::CancelToken;
 
 pub(crate) const PER_USER: usize = 4;
 pub(crate) const TOTAL: usize = 16;
@@ -21,8 +22,8 @@ pub(crate) const TOTAL: usize = 16;
 struct Counts {
     total: usize,
     per_user: HashMap<String, usize>,
+    cancels: HashMap<String, (String, CancelToken)>,
 }
-
 pub(crate) struct GenerationRegistry {
     counts: Mutex<Counts>,
     pub(crate) memory: MemoryBudget,
@@ -37,8 +38,8 @@ pub(crate) struct Slot {
     registry: Arc<GenerationRegistry>,
     user: String,
     project: Arc<Project>,
+    generation_id: Mutex<Option<String>>,
 }
-
 /// Everything a task, blocking closure or accepted host settlement must retain.
 #[derive(Clone)]
 pub(crate) struct WorkHold {
@@ -88,7 +89,40 @@ impl GenerationRegistry {
             registry: self.clone(),
             user: user.to_owned(),
             project: project.clone(),
+            generation_id: Mutex::new(None),
         }))
+    }
+
+    pub(crate) fn bind_cancel(&self, slot: &Slot, generation_id: &str) -> CancelToken {
+        let token = CancelToken::new();
+        if let Ok(mut guard) = slot.generation_id.lock() {
+            *guard = Some(generation_id.to_owned());
+        }
+        let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
+        counts.cancels.insert(
+            generation_id.to_owned(),
+            (slot.project.id.clone(), token.clone()),
+        );
+        token
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn cancel_job(&self, project_id: &str, generation_id: &str) -> bool {
+        let token = self
+            .counts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .cancels
+            .get(generation_id)
+            .filter(|(pid, _)| pid == project_id)
+            .map(|(_, token)| token.clone());
+        if let Some(token) = token {
+            token.cancel();
+            self.notify_changed();
+            true
+        } else {
+            false
+        }
     }
 
     pub(crate) fn notify_changed(&self) {
@@ -116,6 +150,14 @@ impl Drop for Slot {
             if *mine == 0 {
                 counts.per_user.remove(&self.user);
             }
+        }
+        if let Some(id) = self
+            .generation_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            counts.cancels.remove(&id);
         }
         self.project
             .active_generations

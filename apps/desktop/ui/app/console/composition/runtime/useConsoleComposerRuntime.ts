@@ -12,9 +12,10 @@ import type { TaskOpenOutcome } from '../../../../features/tasks/public.js';
 import { resolveVoiceConversation } from './voice-conversation-owner.js';
 import { useTaskHarnessSession } from '../../../../features/tasks/public.js';
 import { useConsoleVoiceDestination } from './useConsoleVoiceDestination.js';
+import { useConsoleVoiceChat } from './useConsoleVoiceChat.js';
 import { useConsolePromptDestination } from './useConsolePromptDestination.js';
 import { useLessonVoice } from '../../../../features/intelligent-ui/public.js';
-import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery } from '../../../../features/voice/public.js';
+import { isLiveVoiceState, useVoiceTools, useVoiceTranscriptDelivery, voiceDestinationKey, type AgentChoice, type VoiceDestination } from '../../../../features/voice/public.js';
 import { getHarnessModelsUnscoped } from '../../../../platform/tauri/harness/catalog.js';
 import { interruptHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
 import { openExecConsole } from '../../../../platform/tauri/voice.js';
@@ -133,6 +134,21 @@ export function useConsoleComposerRuntime({
       changeEngine: taskHarness.changeTaskEngine },
     workspace,
   });
+  const editorVoice = useConsoleVoiceChat(root.voice.status.chatTarget, root.currentUser?.id ?? null, submitHarnessText, voice.selectionRevision);
+  const voiceTarget = editorVoice ?? { destination: voice.destination, agent: voice.agentPick, admit: voice.admit };
+  const chooseVoiceDestination = (destination: VoiceDestination): void => {
+    if (editorVoice && voiceDestinationKey(destination) === voiceDestinationKey(editorVoice.destination)) return;
+    voice.chooseDestination(destination);
+  };
+  const chooseVoiceAgent = (agent: AgentChoice | null, repositoryId: string): void => {
+    if (editorVoice?.destination.repositoryId === repositoryId) {
+      if (agent?.harnessId === editorVoice.agent.harnessId && agent.modelId === editorVoice.agent.modelId && !agent.kind) return;
+      voice.chooseDestination(editorVoice.destination);
+    }
+    voice.chooseAgent(agent, repositoryId);
+  };
+  const pickVoiceAgent = editorVoice
+    ? (agent: AgentChoice) => chooseVoiceAgent(agent, editorVoice.destination.repositoryId) : voice.pickAgent;
   const lesson = useLessonVoice(isLiveVoiceState(root.voice.status.sessionState));
   const onOpenConversation = useCallback(async (conversationId: string | null): Promise<boolean> => {
     const intent = shell.captureExplicitThreadAction();
@@ -157,7 +173,11 @@ export function useConsoleComposerRuntime({
   const delivery = useVoiceTranscriptDelivery({
     accountId: root.currentUser?.id ?? null,
     callLive: isLiveVoiceState(root.voice.status.sessionState),
-    admit: voice.admit,
+    admit: voiceTarget.admit,
+    ...(editorVoice ? {
+      pinnedSessionId: editorVoice.sessionId,
+      admitDictation: (text: string) => editorVoice.admit(text, undefined, false),
+    } : {}),
     composerOwnerTab: conversation.voiceOwnerTab,
     ensureHarnessSession: ensureVoiceSession,
     teaching: lesson.teaching,
@@ -173,12 +193,12 @@ export function useConsoleComposerRuntime({
     callSessionId: root.voice.status.liveSessionId,
     selectionRevision: voice.selectionRevision,
     callLive: isLiveVoiceState(root.voice.status.sessionState),
-    destination: voice.destination,
+    destination: voiceTarget.destination,
     projects: voice.projects,
-    agentPick: voice.agentPick,
-    chooseDestination: voice.chooseDestination,
-    chooseAgent: voice.chooseAgent,
-    pickAgent: voice.pickAgent,
+    agentPick: voiceTarget.agent,
+    chooseDestination: chooseVoiceDestination,
+    chooseAgent: chooseVoiceAgent,
+    pickAgent: pickVoiceAgent,
     loadModels: voice.loadModels,
     showRoute: openExecConsole,
     showLatestTask: () => {
@@ -208,17 +228,20 @@ export function useConsoleComposerRuntime({
     lesson: { progress: lesson.progress, stop: lesson.stop },
     topBarFileName: activeFileTab?.title ?? null,
     voiceDestination: {
-      agentPick: voice.agentPick,
-      chooseAgent: voice.chooseAgent,
-      chooseDestination: voice.chooseDestination,
-      destination: voice.destination,
+      agentPick: voiceTarget.agent,
+      chooseAgent: chooseVoiceAgent,
+      chooseDestination: chooseVoiceDestination,
+      destination: voiceTarget.destination,
+      selectionRevision: voice.selectionRevision,
+      sessionAgent: editorVoice?.agent ?? null,
       open: voice.open,
       openChatAgent: voice.openChatAgent,
       openRequest: delivery.openRequest,
-      pickAgent: voice.pickAgent,
+      pickAgent: pickVoiceAgent,
       loadModels: voice.loadModels,
       projects: voice.projects,
       tasksAgent: voice.tasksAgent,
+      setTaskVoiceContext: voice.setTaskVoiceContext,
     },
     workspaceTitle,
     promptDestination,

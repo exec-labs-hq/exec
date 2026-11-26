@@ -13,7 +13,7 @@ interface Options {
 /**
  * An agent created or opened a canvas: show it beside the chat so the person watches it being built.
  * Only the thread on screen reacts, and a canvas that already has a tab is left alone, so a repeated
- * `canvas_open` never re-splits the layout or reloads a pane the person is looking at.
+ * `canvas_open` or `video_open` never re-splits the layout or reloads a pane the person is looking at.
  */
 export function useAgentOpenedCanvas(options: Options): void {
   const latest = useRef(options);
@@ -26,13 +26,13 @@ export function useAgentOpenedCanvas(options: Options): void {
     let stop: (() => void) | undefined;
     const canReveal = () => mounted && latest.current.activeThreadId === activeThreadId
       && latest.current.allowReveal !== false;
-    void on('studio://agent-opened', ({ projectId, slug, threadId, draft }) => {
+    void on('studio://agent-opened', ({ projectId, slug, threadId, draft, surface }) => {
       if (threadId !== activeThreadId || !canReveal()) return;
       const { workspaceTabsRef, openCanvasTab } = latest.current;
       const shown = workspaceTabsRef.current.tabs.some(
         (tab) => tab.kind === 'canvas' && tab.threadId === threadId && tab.projectId === projectId,
       );
-      if (!shown) void openCanvasTab(slug, projectId, canReveal, draft === true);
+      if (!shown) void openCanvasTab(slug, projectId, canReveal, draft === true, surface);
     }).then((unlisten) => { if (mounted) stop = unlisten; else unlisten(); }, () => undefined);
     return () => { mounted = false; stop?.(); };
   }, [activeThreadId, allowReveal]);

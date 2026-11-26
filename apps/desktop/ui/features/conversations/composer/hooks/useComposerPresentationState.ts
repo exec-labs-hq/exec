@@ -12,8 +12,10 @@ export function useComposerPresentationState({
   isWorking,
   text,
   onHomeWorkModeChange,
+  persistentControls = false,
 }: {
   focusRequest?: number;
+  persistentControls?: boolean;
   isWorking: boolean;
   text: string;
   onHomeWorkModeChange?: (mode: HomeWorkMode) => void;
@@ -22,7 +24,6 @@ export function useComposerPresentationState({
   const [conversationOpening, setConversationOpening] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
   const [homeNotice, setHomeNotice] = useState<HomeNotice>(null);
-  const [focusCallout, setFocusCallout] = useState(false);
   const chooseHomeWorkMode = (mode: HomeWorkMode): void => {
     onHomeWorkModeChange?.(mode);
     setHomeNotice(mode === 'free-flow' ? 'free-flow' : null);
@@ -30,14 +31,12 @@ export function useComposerPresentationState({
   };
   const { composerRef, textareaRef: inputRef, controlsExpanded, expand, onBlur } = useExpandableComposer({
     value: text,
-    forceExpanded: isWorking,
-    onCollapse: () => setFocusCallout(false),
+    forceExpanded: isWorking || persistentControls,
   });
   const selectorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!focusRequest) return;
-    setFocusCallout(true);
     inputRef.current?.focus();
   }, [focusRequest]);
   useEffect(() => {
@@ -67,7 +66,6 @@ export function useComposerPresentationState({
     conversationOpening,
     controlsExpanded,
     expand,
-    focusCallout,
     homeNotice,
     inputRef,
     onBlur,

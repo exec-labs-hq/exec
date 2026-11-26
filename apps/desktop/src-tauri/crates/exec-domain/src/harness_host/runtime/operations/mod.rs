@@ -18,6 +18,7 @@ pub mod personal_bot;
 pub mod personal_engine;
 mod personal_engine_fence;
 pub mod personal_identity;
+mod plan_approval;
 pub mod session_interaction;
 pub mod session_lifecycle;
 mod session_prepare;

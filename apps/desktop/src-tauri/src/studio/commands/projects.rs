@@ -25,8 +25,9 @@ pub(crate) async fn studio_project_create(
     thread_id: String,
     title: String,
     draft: Option<bool>,
+    editor: Option<bool>,
 ) -> Result<Value, ServiceError> {
-    create_project(webview, state, thread_id, title, draft)
+    create_project(webview, state, thread_id, title, draft, editor)
         .await
         .inspect_err(|error| {
             eprintln!(
@@ -42,7 +43,14 @@ async fn create_project(
     thread_id: String,
     title: String,
     draft: Option<bool>,
+    editor: Option<bool>,
 ) -> Result<Value, ServiceError> {
+    let root = files::Root::from_draft_flag(draft);
+    let root = if editor == Some(true) {
+        root.editor()
+    } else {
+        root
+    };
     let (deadline, _admission) = admission(&webview, &state).await?;
     let grant = authority::authorize(&state, &thread_id, deadline).await?;
     let before_effect = |deadline| {
@@ -56,7 +64,7 @@ async fn create_project(
     let created = crate::studio::project_access::create_checked(
         &state,
         &grant,
-        files::Root::from_draft_flag(draft),
+        root,
         &title,
         deadline,
         before_effect,
@@ -95,7 +103,10 @@ pub(crate) async fn studio_project_list(
     let root = files::Root::from_draft_flag(draft);
     let projects = state
         .blocking(deadline, Duration::from_secs(42), move || {
-            list_in(&checked, root)
+            Ok(list_pair(&checked, root)?
+                .into_iter()
+                .map(|(_, row)| row)
+                .collect::<Vec<_>>())
         })
         .await?;
     let latest = authorize().await?;
@@ -104,10 +115,20 @@ pub(crate) async fn studio_project_list(
     Ok(json!({"projects":projects}))
 }
 
-/// The saved canvases. Visible to the MCP discovery owner (`studio::mcp::discovery`) so it reuses this exact
-/// bounded scan; agents never see drafts.
-pub(crate) fn list(grant: &authority::Grant) -> Result<Vec<Value>, ServiceError> {
-    list_in(grant, files::Root::Saved)
+/// One bounded inventory for both surfaces at a given visibility (saved or private draft).
+pub(crate) fn list_pair(
+    grant: &authority::Grant,
+    root: files::Root,
+) -> Result<Vec<(files::Root, Value)>, ServiceError> {
+    let mut rows = Vec::new();
+    for root in [root.canvas(), root.editor()] {
+        let entries = list_in(grant, root)?;
+        if rows.len() + entries.len() > 1_000 {
+            return Err(errors::too_large());
+        }
+        rows.extend(entries.into_iter().map(|row| (root, row)));
+    }
+    Ok(rows)
 }
 
 /// The canvases in one root: the worktree's saved ones, or the worktree's drafts.
@@ -149,16 +170,48 @@ pub(crate) fn list_in(
     entries.into_iter().map(|slug| {
         let directory=file_io::directory(&root.join(&slug),false)?;
         match manifest::read(&directory) {
-            Ok(manifest)=>Ok(json!({"projectId":manifest.id,"slug":slug,"title":manifest.title,
-                "pages":manifest.pages.into_iter().map(|page|json!({"id":page.id,"name":page.name,"file":page.file})).collect::<Vec<_>>(),
-                "updatedAt":manifest.created_at,"missing":false})),
+            Ok(manifest)=>{
+                let mut entry=json!({"projectId":manifest.id,"slug":slug,"title":manifest.title,
+                    "pages":manifest.pages.iter().map(|page|json!({"id":page.id,"name":page.name,"file":page.file})).collect::<Vec<_>>(),
+                    "updatedAt":manifest.created_at,"missing":false});
+                if root_kind.is_editor() || files::has_video_timeline(&manifest) {
+                    entry["surface"]=json!("editor");
+                }
+                Ok(entry)
+            },
             Err(_)=>{
                 // Invalid metadata is a recoverable unavailable entry, never a path grant.
                 file_io::directory(&directory,false)?;
-                Ok(json!({"slug":slug,"title":slug,"pages":[],"updatedAt":null,"missing":true}))
+                let mut entry=json!({"slug":slug,"title":slug,"pages":[],"updatedAt":null,"missing":true});
+                if root_kind.is_editor() {
+                    entry["surface"]=json!("editor");
+                }
+                Ok(entry)
             },
         }
     }).collect()
+}
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+
+    fn manifest(timeline: Value) -> manifest::Manifest {
+        let mut value = json!({"schema":1,"id":"cp_x","title":"T","createdAt":"2026-01-01T00:00:00Z",
+            "engine":"exec-studio@1","root":"0:0","pages":[],"media":[]});
+        if !timeline.is_null() {
+            value["timeline"] = timeline;
+        }
+        serde_json::from_value(value).expect("manifest")
+    }
+
+    #[test]
+    fn a_project_with_a_timeline_reopens_as_a_video_and_any_other_as_a_canvas() {
+        assert!(files::has_video_timeline(&manifest(
+            json!({"tracks":[],"clips":[]})
+        )));
+        assert!(!files::has_video_timeline(&manifest(Value::Null)));
+        assert!(!files::has_video_timeline(&manifest(json!("junk"))));
+    }
 }
 
 mod draft;

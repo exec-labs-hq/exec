@@ -3,12 +3,19 @@ import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
 import {
   beginGeneration,
+  cancelGeneration,
   completeGeneration,
   failGeneration,
 } from "./generation";
+import { completeTranscribeGeneration } from "./generation-transcribe";
+import type { TranscribeCompletePayload } from "../generation-schema";
 import { beginRetry, retrySource } from "./generation-retry";
-import { generationSettings } from "./generation-settings";
+import {
+  generationSettings,
+  setGenerationChips,
+} from "./generation-settings";
 import { generationStatus, progressGeneration } from "./generation-state";
+import type { MediaSettingsKind } from "../schema";
 
 /**
  * The generation.* operation branch moved out of runtime.ts (297 lines) unchanged,
@@ -58,22 +65,37 @@ export function dispatchGeneration(
       origin,
     );
   }
-  if (op === "generation.complete")
+  if (op === "generation.complete") {
+    if (args.transcribe !== undefined) {
+      return completeTranscribeGeneration(
+        session,
+        args.generationId as string,
+        args.transcribe as TranscribeCompletePayload,
+        args.costUsd as string | undefined,
+      );
+    }
+    const outputs = args.outputs as Parameters<typeof completeGeneration>[2];
     return completeGeneration(
       session,
       args.generationId as string,
-      args.outputs as Parameters<typeof completeGeneration>[2],
+      outputs,
       args.costUsd as string | undefined,
       args.partial as true | undefined,
     );
-  if (op === "generation.fail")
+  }
+  if (op === "generation.fail") {
     return failGeneration(
       session,
       args.generationId as string,
       args.code as string,
       args.message as string,
       args.costUsd as string | undefined,
+      args.jobId as string | undefined,
     );
+  }
+  if (op === "generation.cancel") {
+    return cancelGeneration(session, args.generationId as string);
+  }
   if (op === "generation.progress")
     return progressGeneration(
       session,
@@ -84,7 +106,19 @@ export function dispatchGeneration(
     const { request, total } = retrySource(session, args.generationId as string);
     return { request, total };
   }
-  if (op === "generation.settings") return generationSettings(session);
+  if (op === "generation.settings")
+    return generationSettings(
+      session,
+      (args.kind as MediaSettingsKind | undefined) ?? "image",
+    );
+  if (op === "generation.chips")
+    return setGenerationChips(session, {
+      clientId: args.clientId as string,
+      kind: args.kind as MediaSettingsKind,
+      model: args.model as string | null | undefined,
+      params: args.params as Record<string, unknown> | undefined,
+      setByPerson: args.setByPerson as string[] | undefined,
+    });
   if (op === "generation.status")
     return generationStatus(session, args.generationId as string);
   throw new HostError("invalid_arguments", "Unknown canvas operation.");

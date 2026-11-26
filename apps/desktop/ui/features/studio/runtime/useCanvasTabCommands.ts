@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { createUntitledChat } from '../../../entities/workspace-tab/model/chat-tabs.js';
-import { newCanvasTab, openCanvasTab as addCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
+import { canEmbedEditorChat } from '../../../entities/workspace-tab/model/editor-chat.js';
+import { isEditorSurface, newCanvasTab, openCanvasTab as addCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import type { WorkspaceSplit, WorkspaceRailVisibility } from '../../workspace/public.js';
@@ -83,10 +84,12 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
         : { ...existing, slug: tab.slug, draft: tab.draft }
       : tab;
     const tabId = placedTab.id;
-    const isPrimary = (item: WorkspaceTabsState['tabs'][number]) =>
-      item.kind !== 'canvas' && item.kind !== 'browser' && item.kind !== 'artifact';
+    const editor = isEditorSurface(placedTab);
+    const isPrimary = (item: WorkspaceTabsState['tabs'][number]) => editor
+      ? canEmbedEditorChat(item, placedTab.threadId)
+      : item.kind !== 'canvas' && item.kind !== 'browser' && item.kind !== 'artifact';
     const needsPrimary = (state: WorkspaceTabsState) =>
-      !state.activeId || !state.tabs.some(isPrimary);
+      (!editor && !state.activeId) || !state.tabs.some(isPrimary);
     const seed = needsPrimary(current.workspaceTabsRef.current)
       ? createUntitledChat(current.activeThreadId) : null;
     const update = (state: WorkspaceTabsState): WorkspaceTabsState => {
@@ -118,64 +121,83 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
       place(selected);
   }, [options.activeThreadId, owner, place]);
 
-  const createCanvasTab = useCallback((): Promise<string | null> => {
-    const title = 'Untitled canvas';
+  /** A new unsaved project, shown as the design canvas or, with `surface`, as the video editor. */
+  const createProjectTab = useCallback((
+    surface?: CanvasWorkspaceTab['surface'],
+  ): Promise<string | null> => {
+    const title = surface === 'editor' ? 'Untitled video' : 'Untitled canvas';
+    const noun = surface === 'editor' ? 'video' : 'canvas';
     const threadId = latest.current.activeThreadId;
-    if (!threadId) { latest.current.onError('Open a project before creating a canvas.'); return Promise.resolve(null); }
+    if (!threadId) { latest.current.onError(`Open a project before creating a ${noun}.`); return Promise.resolve(null); }
     const refusal = owner.refusal(null);
     if (refusal) { latest.current.onError(refusal); return Promise.resolve(null); }
     const captured = epoch.current;
     const lifetime = scope.current;
     const isCurrent = () => captured === epoch.current && scope.current === lifetime
       && latest.current.activeThreadId === threadId && latest.current.allowReveal !== false;
-    return run(Symbol('create-canvas'), async () => {
+    return run(Symbol(`create-${noun}`), async () => {
       try {
-        const created = await studioProjectCreate({ thread_id: threadId, title, draft: true });
+        const created = await studioProjectCreate({
+          thread_id: threadId, title, draft: true,
+          ...(surface === 'editor' && { editor: true }),
+        });
         if (!isCurrent()) return null;
-        if (!created.draft) throw new Error('Canvas creation returned a saved document');
+        if (!created.draft) throw new Error('Project creation returned a saved document');
         const refused = owner.refusal(created.projectId);
         if (refused) { latest.current.onError(refused); return null; }
-        return place(newCanvasTab({ ...created, threadId, title }));
+        return place(newCanvasTab({ ...created, threadId, title, ...(surface ? { surface } : {}) }));
       } catch {
-        if (isCurrent()) latest.current.onError('Canvas could not be created. Try again.');
+        if (isCurrent()) latest.current.onError(`${noun[0]!.toUpperCase()}${noun.slice(1)} could not be created. Try again.`);
         return null;
       }
     }, isCurrent);
   }, [owner, place, run]);
+  const createCanvasTab = useCallback(() => createProjectTab(), [createProjectTab]);
+  const createEditorTab = useCallback(() => createProjectTab('editor'), [createProjectTab]);
 
-  const openCanvasTab = useCallback((slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft = false): Promise<string | null> => {
+  const openCanvasTab = useCallback((slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft = false, surface?: 'editor'): Promise<string | null> => {
     if (isCurrent && !isCurrent()) return Promise.resolve(null);
     const threadId = latest.current.activeThreadId;
-    if (!threadId) { latest.current.onError('Open a project before opening a canvas.'); return Promise.resolve(null); }
+    const noun = surface === 'editor' ? 'video' : 'canvas';
+    if (!threadId) { latest.current.onError(`Open a project before opening a ${noun}.`); return Promise.resolve(null); }
     const captured = epoch.current;
     const lifetime = scope.current;
     const canPlace = () => captured === epoch.current && scope.current === lifetime
       && latest.current.activeThreadId === threadId && (!isCurrent || isCurrent());
-    return run(JSON.stringify([lifetime, captured, threadId, slug, expectedProjectId, draft]), async () => {
+    return run(JSON.stringify([lifetime, captured, threadId, slug, expectedProjectId, draft, surface]), async () => {
       try {
         const { projects } = await studioProjectList({ thread_id: threadId, ...(draft && { draft }) });
         if (!canPlace()) return null;
-        const matches = (item: typeof projects[number]) => !item.missing && item.slug === slug
-          && (expectedProjectId === undefined || item.projectId === expectedProjectId);
-        let project = projects.find(matches);
+        const itemSurface = (item: { surface?: string }) => item.surface;
+        const findProject = (list: typeof projects, bySlug: boolean) => {
+          const eligible = list.filter((item) => !item.missing
+            && (!bySlug || item.slug === slug)
+            && (expectedProjectId === undefined || item.projectId === expectedProjectId));
+          if (!surface) return eligible[0];
+          return eligible.find((item) => itemSurface(item) === surface)
+            ?? eligible.find((item) => itemSurface(item) === undefined);
+        };
+        let project = findProject(projects, true);
+        if (!project && surface === 'editor' && expectedProjectId) project = findProject(projects, false);
         let inDraft = draft;
         if (!project && draft && expectedProjectId) {
           const saved = await studioProjectList({ thread_id: threadId });
           if (!canPlace()) return null;
-          project = saved.projects.find((item) => !item.missing && item.projectId === expectedProjectId);
+          project = findProject(saved.projects, false);
           inDraft = false;
         }
         if (!project?.projectId || project.missing) {
-          latest.current.onError('This canvas could not be found.');
+          latest.current.onError(`This ${noun} could not be found.`);
           return null;
         }
         const refused = owner.refusal(project.projectId);
         if (refused) { latest.current.onError(refused); return null; }
-        const tabId = place(newCanvasTab({ projectId: project.projectId, slug: project.slug, threadId, title: project.title, draft: inDraft }));
+        const resolvedSurface = surface === 'editor' || itemSurface(project) === 'editor' ? 'editor' as const : undefined;
+        const tabId = place(newCanvasTab({ projectId: project.projectId, slug: project.slug, threadId, title: project.title, draft: inDraft, ...(resolvedSurface && { surface: resolvedSurface }) }));
         owner.requestReopen(tabId);
         return tabId;
       } catch {
-        if (canPlace()) latest.current.onError('Canvas could not be opened. Try again.');
+        if (canPlace()) latest.current.onError(`${surface === 'editor' ? 'Video' : 'Canvas'} could not be opened. Try again.`);
         return null;
       }
     }, isCurrent);
@@ -190,6 +212,7 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
 
   return {
     createCanvasTab,
+    createEditorTab,
     openCanvasTab,
     popOutCanvasTab,
     returnCanvasTab,

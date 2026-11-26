@@ -4,6 +4,9 @@ use super::conversation_create::{provision_planning_environment, recover_plannin
 use super::conversation_planning::recover_loop_planning_environment;
 use super::*;
 
+#[path = "plan_approval_send_tests.rs"]
+mod approval_send;
+
 fn runtime_with_chat(worktree: &Path) -> Arc<HarnessHostRuntime> {
     let store = Arc::new(Store::open_in_memory().unwrap());
     let path = worktree.to_str().unwrap();

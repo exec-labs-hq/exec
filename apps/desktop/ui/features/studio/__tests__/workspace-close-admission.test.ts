@@ -18,7 +18,7 @@ function fixture() {
 test('saved Open is refused while the exact native client is still closing', async () => {
   const { owner, tab, session, resolve } = fixture();
   const pending = owner.closeTab(tab.id);
-  expect(owner.refusal(tab.projectId)).toBe('Closing this canvas. One moment.');
+  expect(owner.refusal(tab.projectId)).toBe('Closing. One moment.');
   expect(owner.lookup(tab)).toBe(session);
   resolve();
   expect(await pending).toBe(true);

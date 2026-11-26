@@ -41,6 +41,8 @@ extern "C" {
         y: f64,
         utf8: *const i8,
         delta: f64,
+        x2: f64,
+        y2: f64,
         window_number: i64,
         display_id: u32,
     ) -> i32;
@@ -140,6 +142,22 @@ pub(super) enum Input {
     Click { x: f64, y: f64 },
     Type { x: f64, y: f64, text: String },
     Scroll { x: f64, y: f64, delta: f64 },
+    Drag { x: f64, y: f64, x2: f64, y2: f64 },
+}
+
+/// A drag needs a finite end point; the view bounds are checked natively with the start point.
+pub(super) fn drag_input(
+    x: f64,
+    y: f64,
+    x2: Option<f64>,
+    y2: Option<f64>,
+) -> Result<Input, String> {
+    match (x2, y2) {
+        (Some(x2), Some(y2)) if x2.is_finite() && y2.is_finite() => {
+            Ok(Input::Drag { x, y, x2, y2 })
+        }
+        _ => Err("QA drag end invalid".into()),
+    }
 }
 
 /// Tauri hands each pointer to this closure with one owned retain. Adopt all
@@ -208,16 +226,19 @@ pub(super) fn send(
     expected: WindowInfo,
 ) -> Result<(), String> {
     with_native(app, label, move |view, window| {
-        let (kind, x, y, text, delta) = match input {
-            Input::Click { x, y } => (1, x, y, None, 0.0),
+        let (kind, x, y, text, delta, x2, y2) = match input {
+            Input::Click { x, y } => (1, x, y, None, 0.0, 0.0, 0.0),
             Input::Type { x, y, text } => (
                 2,
                 x,
                 y,
                 Some(CString::new(text).map_err(|_| "QA text contains NUL")?),
                 0.0,
+                0.0,
+                0.0,
             ),
-            Input::Scroll { x, y, delta } => (3, x, y, None, delta),
+            Input::Scroll { x, y, delta } => (3, x, y, None, delta, 0.0, 0.0),
+            Input::Drag { x, y, x2, y2 } => (4, x, y, None, 0.0, x2, y2),
         };
         let code = unsafe {
             qa_native_action(
@@ -228,6 +249,8 @@ pub(super) fn send(
                 y,
                 text.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
                 delta,
+                x2,
+                y2,
                 expected.window_number,
                 expected.display_id,
             )

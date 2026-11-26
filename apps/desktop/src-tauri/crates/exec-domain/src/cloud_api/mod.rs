@@ -10,6 +10,8 @@ mod client;
 mod errors;
 mod profile;
 mod request;
+mod stream_transport;
+mod transcribe_transport;
 mod transport;
 
 #[cfg(test)]
@@ -20,8 +22,16 @@ mod test_server;
 mod tests;
 
 pub use client::CloudApiClient;
-pub use profile::{ImageProfile, IMAGE_ERROR_MAX_BYTES, IMAGE_POST_DEADLINE};
+pub use profile::{
+    ImageProfile, MediaProfile, AUDIO_MAX_BYTES, AUDIO_POST_DEADLINE, IMAGE_ERROR_MAX_BYTES,
+    IMAGE_POST_DEADLINE,
+};
 pub use request::Request;
+pub use stream_transport::{send_authorized_stream, StreamFailure, StreamOutcome};
+pub use transcribe_transport::{
+    send_authorized_transcribe_part, TranscribePartRequest, TranscribePartResponse, TranscribeWord,
+    TRANSCRIBE_MAX_PART_BYTES,
+};
 pub use transport::{send, send_authorized, send_authorized_checked, CloudGateway};
 
 #[cfg(test)]

@@ -2,6 +2,8 @@ import type { Route } from '@playwright/test';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MOTION_PATH = /^(cp_[a-f0-9-]{36})\/motion\/([0-9a-f]{40})\.html$/;
+const MAX_MOTION_BYTES = 128 * 1024;
 const MEDIA_PATH = /^([^/]+)\/([0-9a-f]{40})\.(png|jpg|jpeg|webp|gif)$/;
 
 function parseU64(text: string): bigint | undefined {
@@ -38,6 +40,20 @@ function parseRange(header: string | undefined, size: number): [number, number] 
 }
 
 export async function serveStudioMedia(route: Route, host: PlaywrightTauriHost, path: string): Promise<void> {
+  const motion = MOTION_PATH.exec(path);
+  if (motion && route.request().method() === 'GET') {
+    const [, projectId, hash] = motion;
+    const bytes = await host.studio.resolveMediaBytes(projectId!, hash!, 'html');
+    if (!bytes || bytes.length < 1 || bytes.length > MAX_MOTION_BYTES) {
+      await route.fulfill({ status: 404, body: '' });
+      return;
+    }
+    await route.fulfill({ status: 200, body: bytes, headers: {
+      'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(bytes.length),
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    } });
+    return;
+  }
   const match = MEDIA_PATH.exec(path);
   if (!match) { await route.fulfill({ status: 403, body: '' }); return; }
   if (route.request().method() !== 'GET') {

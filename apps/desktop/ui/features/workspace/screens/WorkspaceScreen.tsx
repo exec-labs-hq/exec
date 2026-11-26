@@ -23,6 +23,8 @@ export interface WorkspaceScreenProps {
   hasActiveThread: boolean;
   activeWorkspaceTabId: string | null;
   split: WorkspaceScreenSplit | null;
+  editor?: WorkspaceScreenPane;
+  composer?: ReactNode;
   renderTaskChat: (conversationId: string) => ReactNode;
   renderActiveWorkspaceTab: () => ReactNode;
   renderEmptyWorkspace: () => ReactNode;
@@ -40,6 +42,8 @@ export function WorkspaceScreen({
   hasActiveThread,
   activeWorkspaceTabId,
   split,
+  editor,
+  composer,
   renderTaskChat,
   renderActiveWorkspaceTab,
   renderEmptyWorkspace,
@@ -54,8 +58,16 @@ export function WorkspaceScreen({
         : renderEmptyWorkspace();
 
   return (
-    <section className="min-h-0 flex-1 overflow-hidden" hidden={!isLive}>
-      {split && !activeTaskConversationId ? (
+    <section className={`min-h-0 flex-1 overflow-hidden ${editor ? 'relative' : ''}`} hidden={!isLive}>
+      {editor && !activeTaskConversationId ? (
+        <WorkspaceScreenPane
+          ariaLabel="Video editor workspace"
+          pane={editor}
+          activeThreadId={activeThreadId}
+          renderErrorBoundary={renderErrorBoundary}
+          className="h-full"
+        />
+      ) : split && !activeTaskConversationId ? (
         <div
           ref={split.containerRef}
           className="grid h-full min-w-0 grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]"
@@ -95,6 +107,7 @@ export function WorkspaceScreen({
         [activeThreadId, activeWorkspaceTabId ?? 'empty-workspace'],
         standardCanvas,
       )}
+      {composer}
     </section>
   );
 }
@@ -105,15 +118,17 @@ function WorkspaceScreenPane({
   chrome,
   activeThreadId,
   renderErrorBoundary,
+  className = '',
 }: {
   ariaLabel: string;
   pane: WorkspaceScreenPane;
   chrome?: ReactNode;
+  className?: string;
   activeThreadId: string | undefined;
   renderErrorBoundary: WorkspaceScreenProps['renderErrorBoundary'];
 }): React.JSX.Element {
   return (
-    <section aria-label={ariaLabel} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+    <section aria-label={ariaLabel} className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${className}`}>
       {pane.renderTabStrip()}
       {chrome}
       <div className="min-h-0 flex-1 overflow-hidden">

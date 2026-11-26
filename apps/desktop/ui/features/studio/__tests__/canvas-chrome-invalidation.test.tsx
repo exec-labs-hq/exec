@@ -91,7 +91,7 @@ test('pan and zoom preserve document panels while actual zoom and retry position
   reads.selection.mockClear();
   await act(async () => editor.pan(30, 20));
   expect(retry().style.left).toBe('230px');
-  expect(retry().style.top).toBe('220px');
+  expect(retry().style.top).toBe('238px');
   expect(query('Canvas zoom').textContent).toBe('100%');
   expect(reads.layers).not.toHaveBeenCalled();
   expect(reads.selection).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ test('pan and zoom preserve document panels while actual zoom and retry position
   await act(async () => editor.setZoomAroundPoint(2, 0, 0));
   expect(query('Canvas zoom').textContent).toBe('200%');
   expect(retry().style.left).toBe('460px');
-  expect(retry().style.top).toBe('440px');
+  expect(retry().style.top).toBe('458px');
   expect(reads.layers).not.toHaveBeenCalled();
   expect(reads.selection).not.toHaveBeenCalled();
 });

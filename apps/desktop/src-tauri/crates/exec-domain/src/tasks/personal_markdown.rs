@@ -24,6 +24,7 @@ fn descriptor(folder: &Path, thread: &str, name: &str) -> PersonalResource {
     PersonalResource {
         resource_id: file_id(thread, name),
         kind: PersonalResourceKind::Document,
+        surface: None,
         title: name.to_owned(),
         version: file_version(folder, name),
         state: PersonalResourceState::Saved,

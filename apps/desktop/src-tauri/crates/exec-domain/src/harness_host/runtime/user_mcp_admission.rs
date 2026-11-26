@@ -68,7 +68,11 @@ pub(super) const PERSON_OWNED: &str = "c.purpose IS NULL AND NOT EXISTS(SELECT 1
     AND NOT EXISTS(SELECT 1 FROM runs AS r WHERE r.parent_conversation_id=c.id AND r.trigger<>'chat')
     AND NOT EXISTS(SELECT 1 FROM mcp_conversation_capabilities AS cap WHERE cap.conversation_id=c.id AND cap.external_session_id IS NOT NULL)";
 
-fn eligible(store: &Store, user: &str, conversation: &str) -> Result<bool, ServiceError> {
+pub(super) fn eligible(
+    store: &Store,
+    user: &str,
+    conversation: &str,
+) -> Result<bool, ServiceError> {
     store.lock_connection().map_err(|_| ServiceError::internal())?
             .query_row(&format!("SELECT EXISTS(SELECT 1 FROM conversations AS c JOIN threads AS t ON t.id=c.thread_id WHERE c.id=?1 AND c.user_id=?2 AND c.deleted_at IS NULL AND t.loop_id IS NULL
                 AND EXISTS(SELECT 1 FROM user_mcp_conversations AS owner WHERE owner.conversation_id=c.id AND owner.user_id=c.user_id)

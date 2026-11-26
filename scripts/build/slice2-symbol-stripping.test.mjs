@@ -48,9 +48,11 @@ test('signPackagedAppBundle runs strip -x before codesign and preserves separate
   const macos = path.join(app, 'Contents/MacOS');
   const harness = path.join(app, 'Contents/Resources/exec-harness');
   const notify = path.join(app, 'Contents/Resources/exec-notify.app/Contents/MacOS');
+  const media = path.join(app, 'Contents/Resources/exec-media.app/Contents/MacOS');
   await mkdir(macos, { recursive: true });
   await mkdir(path.join(harness, 'engine/target/release'), { recursive: true });
   await mkdir(notify, { recursive: true });
+  await mkdir(media, { recursive: true });
 
   await writeFile(path.join(macos, 'app-native'), 'MAIN');
   for (const sidecar of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
@@ -59,6 +61,7 @@ test('signPackagedAppBundle runs strip -x before codesign and preserves separate
   await writeFile(path.join(harness, 'node'), 'NODE');
   await writeFile(path.join(harness, 'engine/target/release/exec-audiod'), 'ENGINE');
   await writeFile(path.join(notify, 'exec-notify'), 'NOTIFY');
+  await writeFile(path.join(media, 'exec-media'), 'MEDIA');
 
   const events = [];
   const entitlementsPath = path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/node.plist');
@@ -74,7 +77,9 @@ test('signPackagedAppBundle runs strip -x before codesign and preserves separate
   for (const [, flag, target] of stripCalls) {
     assert.equal(flag, '-x', 'never invoke bare strip without -x');
     assert.equal(target.includes('exec-notify'), false, 'must not strip exec-notify');
+    assert.equal(target.includes('exec-media'), false, 'must not strip exec-media');
   }
+  assert.ok(events.some(([c, ...a]) => c === '/usr/bin/codesign' && a.includes('com.exec.app.exec-media')));
   for (const target of [
     path.join(harness, 'engine/target/release/exec-audiod'),
     path.join(harness, 'node'),

@@ -20,6 +20,7 @@ import { HostError } from "./errors";
 import type { ProjectSession } from "./session";
 import { admitCandidate } from "./admission";
 import { mediaPathsFor } from "./ops/media-path";
+import { executeTimelineTool, isTimelineToolName } from "./ops/timeline";
 import { renderCandidate } from "./render";
 import { trackCandidate } from "./run-changes";
 import { drawingCategory, drawingDiscovery, isDrawingTool, resolveDrawingPage } from "./ops/drawing/dispatch";
@@ -86,8 +87,15 @@ export async function executeTools(
   if (!actor.startsWith("agent:"))
     throw new HostError("invalid_arguments", "Canvas tool actor is invalid.");
   const pageId = resolveDrawingPage(session, requestedPage, actor, runId);
-  if (calls.some(call => isDrawingTool(call.tool)))
+  if (calls.some((call) => isDrawingTool(call.tool)))
     throw new HostError("invalid_arguments", "Drawing actions use one named canvas call.");
+  if (calls.every((call) => isTimelineToolName(call.tool))) {
+    const out: unknown[] = [];
+    for (const call of calls) {
+      out.push(await executeTimelineTool(session, call.tool, call.args, actor, runId, expect));
+    }
+    return out;
+  }
   const prepared = calls.map((call) => {
     try {
       const tool = getCuratedTool(call.tool);

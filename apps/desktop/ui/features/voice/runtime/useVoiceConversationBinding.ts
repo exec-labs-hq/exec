@@ -8,6 +8,7 @@ import type { ServiceHealthPayload } from '../../../platform/tauri/event-contrac
 
 interface UseVoiceConversationBindingOptions {
   activeThread: Thread | null;
+  chatBindingOwned?: () => boolean;
   /** True while the person is talking or Exec is answering. Rebinding must not cut that off. */
   callActive: boolean;
   composerOwnerTab: WorkspaceTab | null;
@@ -29,6 +30,7 @@ interface UseVoiceConversationBindingOptions {
  */
 export function useVoiceConversationBinding({
   activeThread,
+  chatBindingOwned,
   callActive,
   composerOwnerTab,
   ownerInWindow = false,
@@ -46,6 +48,10 @@ export function useVoiceConversationBinding({
       bound.current = null; // The runtime may come back without its binding.
       return;
     }
+    if (chatBindingOwned?.()) {
+      bound.current = null;
+      return;
+    }
     if (callActive) return;
     const chat = composerOwnerTab?.kind === 'chat' ? composerOwnerTab : null;
     // Only a chat that belongs to the open worktree is named. Anything else binds to no chat rather
@@ -60,6 +66,7 @@ export function useVoiceConversationBinding({
     void (async () => {
       try {
         await releaseVoiceInput();
+        if (chatBindingOwned?.()) { bound.current = null; return; }
         if (cancelled) return;
         await bindVoiceConversation(named?.sessionId ?? null);
         if (!cancelled) {
@@ -76,6 +83,6 @@ export function useVoiceConversationBinding({
       }
     })();
     return () => { cancelled = true; };
-  }, [activeThread?.id, callActive, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
+  }, [activeThread?.id, callActive, chatBindingOwned, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
     ownerInWindow, conversationRetry, coreState, refresh, voiceInputEnabled]);
 }

@@ -17,9 +17,12 @@ import { WorkspaceFileTree } from '../files/components/WorkspaceFileTree.js';
 import type { WorkspaceEntryActions } from '../files/useWorkspaceEntryActions.js';
 import type { WorkspaceFileSearch } from '../files/useWorkspaceFileSearch.js';
 import type { WorkspaceFileTree as WorkspaceFileTreeState } from '../files/useWorkspaceFileTree.js';
+import { workspaceTreePathKey } from '../files/model/file-tree.js';
+import type { FileNode } from '../../../entities/workspace/model/files.js';
+import { useWorkspaceResourceTitles } from '../files/useWorkspaceResourceTitles.js';
 import type { RightPanelProps } from './model.js';
 
-interface WorkspaceRightPanelFilesProps extends Pick<RightPanelProps, 'activeFilePath' | 'onOpenFile' | 'rootPath'> {
+interface WorkspaceRightPanelFilesProps extends Pick<RightPanelProps, 'activeFilePath' | 'onOpenFile' | 'rootPath' | 'thread'> {
   fileTree: WorkspaceFileTreeState<IconManifest>;
   entryActions: WorkspaceEntryActions;
   fileSearch: WorkspaceFileSearch;
@@ -32,8 +35,13 @@ interface WorkspaceRightPanelFilesProps extends Pick<RightPanelProps, 'activeFil
 /** Files destination composition. Its data operations remain in the existing focused Workspace hooks. */
 export function WorkspaceRightPanelFiles({
   activeFilePath, entryActions: actions, fileSearch: search, fileTree, onOpenFile, rootLabel, rootPath,
-  sectionCollapsed, tabIsFiles, toggleSection,
+  sectionCollapsed, tabIsFiles, thread, toggleSection,
 }: WorkspaceRightPanelFilesProps): React.JSX.Element {
+  const resourceTitles = useWorkspaceResourceTitles(thread?.id, rootPath, fileTree.tree, tabIsFiles && !sectionCollapsed);
+  const titled = (node: FileNode) => {
+    const title = resourceTitles.get(workspaceTreePathKey(node.path));
+    return title ? { ...node, title } : node;
+  };
   const searchInputRef = useRef<HTMLInputElement>(null);
   const rootMenuTarget: WorkspaceFileMenuTarget | null = rootPath
     ? { name: rootLabel, path: rootPath, kind: 'folder', isRoot: true, x: 0, y: 0 }
@@ -69,7 +77,7 @@ export function WorkspaceRightPanelFiles({
           <WorkspaceFileSearchResults
             results={search.searchResults} loading={search.searchLoading} error={search.searchError}
             limited={search.searchLimited} activeFilePath={activeFilePath} onOpenFile={onOpenFile}
-            onFileContextMenu={actions.openFileMenu} onFileKeyDown={actions.openFileMenuFromKeyboard}
+            onFileContextMenu={(event, node) => actions.openFileMenu(event, titled(node))} onFileKeyDown={(event, node) => actions.openFileMenuFromKeyboard(event, titled(node))}
             renderFileIcon={renderFileIcon}
           />
         ) : <WorkspaceFileTree
@@ -79,8 +87,8 @@ export function WorkspaceRightPanelFiles({
           onRootContextMenu={(event) => { if (rootMenuTarget) actions.openFileMenu(event, rootMenuTarget); }}
           onRootKeyDown={(event) => { if (rootMenuTarget) actions.openFileMenuFromKeyboard(event, rootMenuTarget); }}
           onToggleFolder={(folder) => void fileTree.toggleFolder(folder)} onOpenFile={onOpenFile}
-          onFileContextMenu={actions.openFileMenu} onFileKeyDown={actions.openFileMenuFromKeyboard}
-          renderFolderIcon={renderFolderIcon} renderFileIcon={renderFileIcon}
+          onFileContextMenu={(event, node) => actions.openFileMenu(event, titled(node))} onFileKeyDown={(event, node) => actions.openFileMenuFromKeyboard(event, titled(node))}
+          renderFolderIcon={renderFolderIcon} renderFileIcon={renderFileIcon} resourceTitles={resourceTitles}
         />}
       </div>
     </>
