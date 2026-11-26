@@ -177,7 +177,7 @@ test('a reply for an id that was never sent is dropped', () => {
 
   channel.emit({ id: 99, result: {} });
 
-  assert.ok(channel.logs.some((line) => line.includes('unknown request 99')));
+  assert.ok(channel.logs.some((l) => l.includes('unknown request')) && channel.logs.every((l) => !l.includes('99')));
 });
 
 /**

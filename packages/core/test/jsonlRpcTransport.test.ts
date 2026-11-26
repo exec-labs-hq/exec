@@ -90,7 +90,8 @@ test('an event is not mistaken for a response and a late reply is discarded', as
   channel.emit({ type: 'response', id: '1', command: 'get_commands', success: true, data: {} });
 
   assert.deepEqual(events, ['agent_start']);
-  assert.ok(channel.logs.some((line) => line.includes('unknown request 1')));
+  // The untrusted id is deliberately not written to the log.
+  assert.ok(channel.logs.some((line) => line.includes('unknown request')));
 });
 
 test('an event handler failure propagates so the Pi session can be stopped', async () => {
