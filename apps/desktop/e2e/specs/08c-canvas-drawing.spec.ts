@@ -184,10 +184,10 @@ test('draws beside and inside a frame, binds an arrow and styles a stroke', asyn
   }).toEqual(['arrow', 'frame', 'freehand', 'freehand', 'rectangle']);
   const response = await inspect();
   const elements = response.elements as Array<{ id: string; kind: string; parent: string | null }>;
-  const frame = elements.find(element => element.kind === 'frame')!;
-  const rectangle = elements.find(element => element.kind === 'rectangle')!;
+  const [frame, rectangle] = ['frame', 'rectangle'].map(kind => elements.find(element => element.kind === kind)!) as [typeof elements[number], typeof elements[number]];
+  const primary = (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary'))).trim().toUpperCase(); // "Blue stroke" follows the theme
   expect(elements).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kind: 'freehand', parent: frame.id, style: expect.objectContaining({ stroke: '#7B87F5' }) }),
+    expect.objectContaining({ kind: 'freehand', parent: frame.id, style: expect.objectContaining({ stroke: primary }) }),
     expect.objectContaining({ kind: 'freehand', parent: null }),
     expect.objectContaining({ kind: 'arrow', start_binding: frame.id, end_binding: rectangle.id }),
   ]));
