@@ -90,14 +90,14 @@ test('the derived command inventory matches the authored operations contract', a
     name: 'memory_conflict_resolve', scope: 'core', lane: 'unary', area: 'memory',
   });
   const studio = inventory.commands.filter((command) => command.area === 'studio');
-  // 37 canvas commands plus 16 Editor/media/audio/export shell commands.
-  assert.equal(studio.length, 53);
+  // 37 canvas commands plus 17 Editor/media/audio/export shell commands.
+  assert.equal(studio.length, 54);
   for (const name of [
     'studio_media_import', 'studio_media_lease', 'studio_media_derive_status', 'studio_timeline_edit',
     'studio_generate_audio', 'studio_generated_audio_list', 'studio_generated_audio_import',
     'studio_generation_chips', 'studio_media_models', 'studio_media_default', 'studio_media_default_set',
     'studio_media_transcribe', 'studio_export_estimate', 'studio_export_start', 'studio_export_status',
-    'studio_export_cancel', 'studio_export_reveal',
+    'studio_export_cancel', 'studio_export_reveal', 'studio_scene_still',
   ]) {
     assert.ok(studio.some((command) => command.name === name), `${name} is a shell-owned studio command`);
   }
