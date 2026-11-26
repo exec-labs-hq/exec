@@ -132,6 +132,7 @@ jobs:
           set -euo pipefail
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
+          npm --prefix ../../../packages/editor ci
 
       - name: Prepare Studio runtime before native readiness tests
         run: npm --prefix ../../../packages/studio run bundle:host
@@ -189,4 +190,5 @@ jobs:
           set -euo pipefail
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
+          npm --prefix ../../../packages/editor ci
           npm --prefix ../ run prepare-execd-bundle
