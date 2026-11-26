@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func TestOnlyPermittedEventsAreAcceptedAndIdleSessionsClose(t *testing.T) {
 }
 
 func TestRelayOpenAndUpgradeFailuresLogClassifiedReasonCodesWithoutRawErrors(t *testing.T) {
-	var logBuf bytes.Buffer
+	var logBuf lockedBuffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	g := newGemini(t)
 	g.server.Close()
@@ -150,4 +151,28 @@ func TestRelayOpenAndUpgradeFailuresLogClassifiedReasonCodesWithoutRawErrors(t *
 			t.Fatalf("raw dial error or secret %q leaked into log: %s", forbidden, logs)
 		}
 	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for a handler goroutine to log into while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *lockedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }
