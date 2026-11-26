@@ -86,7 +86,8 @@ The service reads ordinary process environment variables:
 
 | Variable | Purpose |
 |---|---|
-| `ENV` | `development`, `staging`, or `production` label for logs/config branching |
+| `ENV` | `development`, `staging`, or `production`. Any value other than `development` makes logs JSON on stdout |
+| `EXEC_LOG_LEVEL` | `debug`, `info`, `warn`, or `error`; default `info`. An unknown value falls back to `info` |
 | `ADDR` | HTTP listen address, default `:8080` |
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |

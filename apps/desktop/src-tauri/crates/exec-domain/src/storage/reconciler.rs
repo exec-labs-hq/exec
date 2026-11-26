@@ -17,15 +17,19 @@ pub async fn run(store: Arc<Store>, visible: VisibleRoots, private: PrivateRoots
     let reconcile_store = store.clone();
     let reconcile_visible = visible.clone();
     let reconcile_private = private.clone();
-    if let Err(error) = tokio::task::spawn_blocking(move || {
+    if tokio::task::spawn_blocking(move || {
         roots::reconcile(&reconcile_store, &reconcile_visible, &reconcile_private)
     })
     .await
     .unwrap_or_else(|_| Err("storage reconciliation worker stopped".into()))
+    .is_err()
     {
-        eprintln!("[storage] reconciliation deferred: {error}");
+        tracing::warn!(target: "storage", "reconciliation deferred");
     }
-    if let Err(error) = worktrees::migrate_worktree_paths(store, visible).await {
-        eprintln!("[storage] worktree path migration deferred: {error}");
+    if worktrees::migrate_worktree_paths(store, visible)
+        .await
+        .is_err()
+    {
+        tracing::warn!(target: "storage", "worktree path migration deferred");
     }
 }

@@ -83,13 +83,35 @@ pub(super) fn install_stream_at(
     expected: Option<(&str, u64)>,
     check_local: impl Fn() -> Result<(), ServiceError>,
 ) -> Result<manifest::Media, ServiceError> {
+    check_local()?;
+    let source = open_checked_source(source_path, cap_bytes)?;
+    install_open_stream_at(
+        directory,
+        source,
+        kind,
+        meta,
+        cap_bytes,
+        expected,
+        check_local,
+    )
+}
+
+/// Installs an already-admitted descriptor without resolving its pathname a second time.
+pub(super) fn install_open_stream_at(
+    directory: &Path,
+    mut source: File,
+    kind: manifest::MediaKind,
+    meta: StreamMeta,
+    cap_bytes: u64,
+    expected: Option<(&str, u64)>,
+    check_local: impl Fn() -> Result<(), ServiceError>,
+) -> Result<manifest::Media, ServiceError> {
     if manifest::media_reference(&"0".repeat(40), &meta.ext) != Some(kind) {
         return Err(errors::invalid());
     }
     let mime = media_registry::mime(&meta.ext).ok_or_else(errors::invalid)?;
     check_local()?;
 
-    let mut source = open_checked_source(source_path, cap_bytes)?;
     let media_root = ensure_media_dir(directory, &["media"])?;
     let (mut part_file, mut guard) = create_exclusive_part(&media_root)?;
 

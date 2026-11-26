@@ -87,7 +87,7 @@ impl DaemonSupervisor {
         wait: Duration,
     ) -> Result<Value, ServiceError> {
         let Some(client) = self.client() else {
-            eprintln!("[workspace-open] reconnect code=connection_missing");
+            tracing::warn!(target: "workspace-open", code = "connection_missing", "workspace authority reconnect requested");
             self.reconnect_in_background();
             return Err(engine_unavailable());
         };
@@ -100,7 +100,7 @@ impl DaemonSupervisor {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
             Err(DaemonClientError::Transport(_)) => {
-                eprintln!("[workspace-open] reconnect code=connection_lost");
+                tracing::warn!(target: "workspace-open", code = "connection_lost", "workspace authority reconnect requested");
                 if let Some(retired) = read::take_failed_client(&self.client, &client) {
                     retired.close();
                 }

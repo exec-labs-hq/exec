@@ -1,7 +1,7 @@
 (function () {
   var win = globalThis.window || globalThis, doc = globalThis.document;
   if (!doc) return;
-  var FORBIDDEN = new Set(['constructor', '__proto__', 'prototype']), REGEX_KW = new Set(['return', 'throw', 'case', 'typeof', 'void', 'in', 'of', 'else', 'new', 'delete']);
+  var FORBIDDEN = new Set(['constructor', '__proto__', 'prototype']), BLOCKED_WIN = new Set(['location', 'parent', 'top', 'opener', 'localStorage', 'sessionStorage', 'fetch', 'eval', 'Function']), REGEX_KW = new Set(['return', 'throw', 'case', 'typeof', 'void', 'in', 'of', 'else', 'new', 'delete']);
   var BLOCKED_TAGS = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'link', 'meta', 'base', 'form', 'portal', 'math', 'foreignobject']);
   var SAFE_SVG_PATH_ATTRS = new Set(['d', 'fill', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset', 'opacity', 'class']);
   var SAFE_CTORS = new Set([Map, Set, RegExp, Array, Object, Error, TypeError, RangeError, Number, String, Boolean]), RETURN = 1, BREAK = 2, CONTINUE = 3;
@@ -94,7 +94,7 @@
       }
       var num = /^(?:\d+(?:\.\d+)?(?:e[+-]?\d+)?|\.\d+)/i.exec(src.slice(i)); if (num) { out.push({ k: 'n', v: Number(num[0]) }); i += num[0].length; continue; }
       var id = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(src.slice(i)); if (id) { out.push({ k: 'i', v: id[0] }); i += id[0].length; continue; }
-      var op = multi.find(function (m) { return src.startsWith(m, i); }); out.push({ k: 'p', v: op || ch }); i += op ? op.length : 1;
+      var op = multi.find(function (m) { return src.startsWith(m, i) && !(m === '?.' && /\d/.test(src[i + 2] || '')); }); out.push({ k: 'p', v: op || ch }); i += op ? op.length : 1;
     }
     out.push({ k: 'eof', v: '' }); return out;
   }
@@ -136,15 +136,19 @@
         eat('('); var e = parseAssign(); eat(')'); return e;
       }
       if (match('[')) { var items = []; while (!match(']') && pk().k !== 'eof') { var sp = match('...'); items.push({ sp: sp, e: parseAssign() }); match(','); } return { t: 'arr', a: items }; }
-      if (match('{')) { var props = []; while (!match('}') && pk().k !== 'eof') { var key = pk().k === 's' || pk().k === 'i' || pk().k === 'n' ? String(eat().v) : (eat('['), (function () { var k = parseAssign(); eat(']'); return k; })()); props.push([key, match(':') ? parseAssign() : { t: 'id', n: key }]); match(','); } return { t: 'obj', p: props }; }
+      if (match('{')) { var props = []; while (!match('}') && pk().k !== 'eof') { if (match('...')) { props.push([null, parseAssign()]); match(','); continue; } var key = pk().k === 's' || pk().k === 'i' || pk().k === 'n' ? String(eat().v) : (eat('['), (function () { var k = parseAssign(); eat(']'); return k; })()); props.push([key, match(':') ? parseAssign() : { t: 'id', n: key }]); match(','); } return { t: 'obj', p: props }; }
       pos += 1; return { t: 'lit', v: undefined };
     }
     function parsePostfix() {
       var node = parsePrimary();
       while (true) {
-        if (match('.') || match('?.')) node = { t: 'mem', o: node, p: { t: 'lit', v: eat().v }, oq: toks[pos - 2].v === '?.' };
-        else if (match('[')) { var idx = parseAssign(); eat(']'); node = { t: 'mem', o: node, p: idx, oq: false }; }
-        else if (match('(')) node = { t: 'call', c: node, a: parseArgs() };
+        if (match('.')) node = { t: 'mem', o: node, p: { t: 'lit', v: eat().v }, oq: false };
+        else if (match('?.')) {
+          if (match('(')) node = { t: 'call', c: node, a: parseArgs(), oq: true };
+          else if (match('[')) { var oidx = parseAssign(); eat(']'); node = { t: 'mem', o: node, p: oidx, oq: true }; }
+          else node = { t: 'mem', o: node, p: { t: 'lit', v: eat().v }, oq: true };
+        } else if (match('[')) { var idx = parseAssign(); eat(']'); node = { t: 'mem', o: node, p: idx, oq: false }; }
+        else if (match('(')) node = { t: 'call', c: node, a: parseArgs(), oq: false };
         else if (pk().v === '++' || pk().v === '--') node = { t: 'upd', op: eat().v, a: node, pre: false }; else break;
       }
       return node;
@@ -183,8 +187,9 @@
   }
   function parseMotionExpr(src) { var blk = parseMotion(src); return blk.s[0] && blk.s[0].t === 'expr' ? blk.s[0].e : { t: 'lit', v: undefined }; }
   function runMotionScript(src, compId) {
-    var steps = 0, ast = parseMotion(src);
-    var rootVars = new Map([['window', win], ['document', doc], ['gsap', win.gsap], ['ExecKit', win.ExecKit], ['__hyperframes', win.__hyperframes], ['Math', Math], ['Object', Object], ['Array', Array], ['Map', Map], ['Set', Set], ['RegExp', RegExp], ['Error', Error], ['TypeError', TypeError], ['RangeError', RangeError], ['Number', Number], ['String', String], ['Boolean', Boolean], ['JSON', JSON], ['parseFloat', parseFloat], ['parseInt', parseInt], ['isNaN', isNaN], ['isFinite', isFinite], ['Infinity', Infinity], ['NaN', NaN], ['undefined', undefined]]);
+    var steps = 0, callDepth = 0, ast = parseMotion(src), scope = (win.ExecKit && typeof win.ExecKit._scope === 'function' && compId) ? win.ExecKit._scope(compId) : null;
+    var scopedWin = (scope && scope.window) || win, scopedDoc = (scope && scope.document) || doc;
+    var rootVars = new Map([['window', scopedWin], ['globalThis', scopedWin], ['document', scopedDoc], ['gsap', (scope && scope.gsap) || win.gsap], ['ExecKit', win.ExecKit], ['__hyperframes', (scope && scope.__hyperframes) || win.__hyperframes], ['Math', Math], ['Object', Object], ['Array', Array], ['Map', Map], ['Set', Set], ['RegExp', RegExp], ['Error', Error], ['TypeError', TypeError], ['RangeError', RangeError], ['Number', Number], ['String', String], ['Boolean', Boolean], ['JSON', JSON], ['parseFloat', parseFloat], ['parseInt', parseInt], ['isNaN', isNaN], ['isFinite', isFinite], ['Infinity', Infinity], ['NaN', NaN], ['undefined', undefined]]);
     function findEnv(env, k) { for (var cur = env; cur; cur = cur.p) if (cur.m.has(k)) return cur.m; return null; }
     function step() { if (++steps > MAX_MOTION_STEPS) throw new Error('Motion step limit'); }
     function applyOp(op, cur, rhs) { return op === '=' ? rhs : op === '+=' ? cur + rhs : op === '-=' ? cur - rhs : op === '*=' ? cur * rhs : cur / rhs; }
@@ -201,11 +206,16 @@
       if (n.t === 'tpl') { var ts = n.s[0]; for (var ti = 0; ti < n.e.length; ti++) ts += String(ev(n.e[ti], env)) + n.s[ti + 1]; return ts; }
       if (n.t === 'id') { var m = findEnv(env, n.n); return m ? m.get(n.n) : undefined; }
       if (n.t === 'arr') return evalList(n.a, env);
-      if (n.t === 'obj') { var o = {}; for (var i = 0; i < n.p.length; i++) { var k = typeof n.p[i][0] === 'string' ? n.p[i][0] : String(ev(n.p[i][0], env)); if (!FORBIDDEN.has(k)) o[k] = ev(n.p[i][1], env); } return o; }
+      if (n.t === 'obj') { var o = {}; for (var i = 0; i < n.p.length; i++) { if (n.p[i][0] === null) { var sv = ev(n.p[i][1], env); if (sv !== null && sv !== undefined) { var so = Object(sv); Object.keys(so).forEach(function (sk) { if (!FORBIDDEN.has(sk)) o[sk] = so[sk]; }); } continue; } var k = typeof n.p[i][0] === 'string' ? n.p[i][0] : String(ev(n.p[i][0], env)); if (!FORBIDDEN.has(k)) o[k] = ev(n.p[i][1], env); } return o; }
       if (n.t === 'fn') return function () {
+        if (callDepth >= 64) throw new RangeError('Motion call depth limit');
+        if (callDepth === 0) steps = 0;
+        callDepth += 1;
         var prevComp = win.__execActiveComp; win.__execActiveComp = compId; var child = { p: env, m: new Map() };
-        for (var j = 0; j < n.p.length; j++) { var pm = n.p[j]; if (pm[2]) bindPat(pm[0], Array.prototype.slice.call(arguments, j), child); else bindPat(pm[0], j < arguments.length && arguments[j] !== undefined ? arguments[j] : (pm[1] ? ev(pm[1], child) : undefined), child); }
-        try { var r = exec(n.b, child); return r && r.tag === RETURN ? r.v : undefined; } finally { win.__execActiveComp = prevComp; }
+        try {
+          for (var j = 0; j < n.p.length; j++) { var pm = n.p[j]; if (pm[2]) bindPat(pm[0], Array.prototype.slice.call(arguments, j), child); else bindPat(pm[0], j < arguments.length && arguments[j] !== undefined ? arguments[j] : (pm[1] ? ev(pm[1], child) : undefined), child); }
+          var r = exec(n.b, child); return r && r.tag === RETURN ? r.v : undefined;
+        } finally { callDepth -= 1; win.__execActiveComp = prevComp; }
       };
       if (n.t === 'new') { var ctor = ev(n.c, env); if (typeof ctor !== 'function' || !SAFE_CTORS.has(ctor)) throw new TypeError('Constructor not allowed'); return Reflect.construct(ctor, evalList(n.a, env)); }
       if (n.t === 'mem') {
@@ -214,23 +224,23 @@
         if (isBlockedNode(target)) throw new TypeError('Forbidden');
         var pk = String(ev(n.p, env));
         if (FORBIDDEN.has(pk) || pk === 'contentWindow' || pk === 'contentDocument' || /^on[a-z]/i.test(pk)) return undefined;
-        if (pk === 'location' && (target === win || target === doc)) return undefined;
+        if (((target === win || target === scopedWin) && BLOCKED_WIN.has(pk)) || (pk === 'location' && (target === doc || target === scopedDoc))) return undefined;
         return target[pk];
       }
       if (n.t === 'call') {
         var args = evalList(n.a, env), fn, ctx, mk = '';
         if (n.c.t === 'mem') {
           ctx = ev(n.c.o, env);
-          if (ctx == null && n.c.oq) return undefined;
+          if (ctx == null && (n.c.oq || n.oq)) return undefined;
           if (isBlockedNode(ctx)) throw new TypeError('Forbidden');
           mk = String(ev(n.c.p, env));
-          if (FORBIDDEN.has(mk) || /^on[a-z]/i.test(mk)) return undefined;
+          if (FORBIDDEN.has(mk) || /^on[a-z]/i.test(mk) || ((ctx === win || ctx === scopedWin) && BLOCKED_WIN.has(mk))) return undefined;
           if ((mk === 'createElement' || mk === 'createElementNS') && ctx && typeof ctx.createElement === 'function') {
             var tag = String(mk === 'createElementNS' ? args[1] : args[0] || '').trim().toLowerCase().split(':').pop();
             if (!tag || BLOCKED_TAGS.has(tag)) throw new TypeError('Element not allowed');
           } else if ((mk === 'setAttribute' || mk === 'setAttributeNS') && ctx && typeof ctx.setAttribute === 'function') {
             checkSafeAttr(mk === 'setAttributeNS' ? args[1] : args[0], mk === 'setAttributeNS' ? args[2] : args[1]);
-          } else if (mk === 'setAttributeNode' || mk === 'setAttributeNodeNS' || mk === 'insertAdjacentHTML' || mk === 'insertAdjacentElement' || ((mk === 'write' || mk === 'writeln' || mk === 'open') && ctx === doc)) {
+          } else if (mk === 'setAttributeNode' || mk === 'setAttributeNodeNS' || mk === 'insertAdjacentHTML' || mk === 'insertAdjacentElement' || ((mk === 'write' || mk === 'writeln' || mk === 'open') && (ctx === doc || ctx === scopedDoc))) {
             throw new TypeError('Forbidden');
           } else if ((mk === 'appendChild' || mk === 'insertBefore' || mk === 'replaceChild' || mk === 'append' || mk === 'prepend') && ctx && typeof ctx.nodeType === 'number') {
             for (var ai = 0; ai < args.length; ai++) if (isBlockedNode(args[ai])) throw new TypeError('Element not allowed');
@@ -240,7 +250,7 @@
         return typeof fn === 'function' ? fn.apply(ctx, args) : undefined;
       }
       if (n.t === 'un') { if (n.op === 'typeof') { try { return typeof ev(n.a, env); } catch { return 'undefined'; } } var uv = ev(n.a, env); return n.op === '!' ? !uv : n.op === '-' ? -uv : n.op === '+' ? +uv : undefined; }
-      if (n.t === 'upd') { var d = n.op === '++' ? 1 : -1; if (n.a.t === 'id') { var um = findEnv(env, n.a.n) || env.m, old = Number(um.get(n.a.n)); um.set(n.a.n, old + d); return n.pre ? old + d : old; } return 0; }
+      if (n.t === 'upd') { var d = n.op === '++' ? 1 : -1; if (n.a.t === 'id') { var um = findEnv(env, n.a.n) || env.m, old = Number(um.get(n.a.n)); um.set(n.a.n, old + d); return n.pre ? old + d : old; } if (n.a.t === 'mem') { var umo = ev(n.a.o, env), ump = String(ev(n.a.p, env)); if (FORBIDDEN.has(ump) || isBlockedNode(umo) || ump === 'outerHTML' || ump === 'innerHTML' || ump === 'srcdoc' || ump === 'location' || /^on[a-z]/i.test(ump)) throw new TypeError('Forbidden'); var uold = Number(umo[ump]); umo[ump] = uold + d; return n.pre ? uold + d : uold; } return 0; }
       if (n.t === 'bin') { if (n.op === '&&') return ev(n.l, env) && ev(n.r, env); if (n.op === '||') return ev(n.l, env) || ev(n.r, env); if (n.op === '??') { var lv = ev(n.l, env); return lv != null ? lv : ev(n.r, env); } var a = ev(n.l, env), b = ev(n.r, env); return n.op === '+' ? a + b : n.op === '-' ? a - b : n.op === '*' ? a * b : n.op === '/' ? a / b : n.op === '%' ? a % b : n.op === '**' ? Math.pow(a, b) : n.op === '<' ? a < b : n.op === '<=' ? a <= b : n.op === '>' ? a > b : n.op === '>=' ? a >= b : n.op === 'in' ? a in b : n.op === 'instanceof' ? a instanceof b : n.op === '===' ? a === b : n.op === '!==' ? a !== b : n.op === '==' ? a == b : a != b; }
       if (n.t === 'cond') return ev(n.c, env) ? ev(n.a, env) : ev(n.b, env);
       var rv = ev(n.r, env);

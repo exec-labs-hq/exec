@@ -10,6 +10,7 @@ import { useEditorFileDrop } from '../runtime/useEditorFileDrop.js';
 import { useEditorShortcuts } from '../runtime/useEditorShortcuts.js';
 import { useEditorTimelineBridge } from '../runtime/useEditorTimelineBridge.js';
 import { EditorHistoryButtons } from './EditorHistoryButtons.js';
+import { EditorMotionImport } from './EditorMotionImport.js';
 import { EditorOpenDraft } from './EditorOpenDraft.js';
 import { EditorTitleBar } from './EditorTitleBar.js';
 
@@ -67,6 +68,9 @@ export function EditorView(props: EditorViewProps) {
       {dockView && (
         <EditorTitleBar tab={tab} canEdit={editable}>
           {visible && !tab.readOnly && props.onOpenCanvas && <EditorOpenDraft tab={tab} openCanvas={props.onOpenCanvas} />}
+          {visible && !tab.readOnly && dockView.canEdit && props.onOpenCanvas && (
+            <EditorMotionImport key={`${tab.threadId}:${tab.projectId}`} tab={tab} openCanvas={props.onOpenCanvas} onCompose={props.onCompose} />
+          )}
           <EditorHistoryButtons history={view.history} canEdit={dockView.canEdit} onUndo={() => dockView.editor?.undo.undo()} onRedo={() => dockView.editor?.undo.redo()} />
         </EditorTitleBar>
       )}
@@ -79,7 +83,7 @@ export function EditorView(props: EditorViewProps) {
             popoutContext={bridge.popoutContext} preview={props.preview} externalHover={bridge.externalHover}
             onImportMedia={bridge.importForTimeline}
             onFocusPrompt={onFocusPrompt ? () => onFocusPrompt({ kind: 'timeline_audio' }) : undefined}
-            onCompose={props.onCompose}
+            onCompose={!tab.readOnly && dockView.canEdit ? props.onCompose : undefined}
           />
         )}
       </div>

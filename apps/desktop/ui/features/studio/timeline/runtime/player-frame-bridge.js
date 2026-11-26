@@ -112,17 +112,20 @@
           for (var k = 0; k < mIds.length; k += 1) {
             var mid = mIds[k];
             win.__execActiveComp = mid;
-            win.__hyperframes = {
+            win.__hyperframes = Object.assign({}, win.__hyperframes || {}, {
               getVariables: function () {
                 var m = win.__hfVariablesByComp;
                 return m && win.__execActiveComp && m[win.__execActiveComp]
                   ? Object.assign({}, m[win.__execActiveComp])
                   : {};
               },
-            };
+            });
             try {
               if (typeof win.__runMotionScript === 'function') {
                 win.__runMotionScript(spec.motionScripts[mid], mid);
+              }
+              if (win.ExecKit && typeof win.ExecKit._flush === 'function') {
+                win.ExecKit._flush(mid);
               }
             } catch (err) {
               win.__motionErrors.push({

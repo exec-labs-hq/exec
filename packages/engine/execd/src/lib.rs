@@ -18,6 +18,7 @@ mod decode;
 mod detect;
 mod duplex;
 mod echo_accumulator;
+mod engine_log;
 mod loopback_clock;
 mod output;
 mod output_pump;

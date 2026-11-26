@@ -16,6 +16,7 @@ use tokio::io::{AsyncRead, ReadBuf};
 
 use super::errors::{cloud_unavailable, server_error};
 use super::profile::{MediaProfile, IMAGE_ERROR_MAX_BYTES};
+use super::telemetry::CallTrace;
 use super::CloudApiClient;
 use crate::reliability::ServiceError;
 
@@ -192,10 +193,12 @@ where
         buf: Vec::new(),
     };
 
+    let trace = CallTrace::start();
     let outgoing = client
         .image_http
         .post(url)
         .bearer_auth(bearer_token)
+        .header("traceparent", trace.traceparent())
         .timeout(request.profile.deadline())
         .header(
             reqwest::header::CONTENT_TYPE,
@@ -206,8 +209,18 @@ where
         .body(reqwest::Body::wrap(stream_body));
 
     before_dispatch()?;
-    let mut response = outgoing.send().await.map_err(|_| cloud_unavailable())?;
+    const SEGMENTS: [&str; 3] = ["v1", "media", "transcribe"];
+    let mut response = outgoing.send().await.map_err(|error| {
+        trace.unreachable(&reqwest::Method::POST, &SEGMENTS, &error);
+        cloud_unavailable()
+    })?;
     let status = response.status();
+    trace.responded(
+        &reqwest::Method::POST,
+        &SEGMENTS,
+        status,
+        response.headers(),
+    );
     let max_resp = if status.is_success() {
         MAX_JSON_RESPONSE_BYTES
     } else {

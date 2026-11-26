@@ -128,7 +128,7 @@ pub(crate) fn pump_stop_operations(services: &Services) {
     let operations = match services.store.pending_stop_operations() {
         Ok(operations) => operations,
         Err(_) => {
-            eprintln!("[execd] durable stop operation sweep failed");
+            tracing::warn!(target: "execd", "durable stop operation sweep failed");
             return;
         }
     };
@@ -146,7 +146,7 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
             Ok(Some(scope)) => scope,
             Ok(None) => continue,
             Err(_) => {
-                eprintln!("[execd] durable stop target lookup failed");
+                tracing::warn!(target: "execd", "durable stop target lookup failed");
                 continue;
             }
         };
@@ -166,10 +166,7 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
             operation.user_id.clone(),
             target.worker_id.clone(),
         )) {
-            eprintln!(
-                "[execd] durable stop target teardown failed: {}",
-                error.code
-            );
+            tracing::warn!(target: "execd", code = %error.code, "durable stop target teardown failed");
         }
     }
     match services
@@ -184,12 +181,12 @@ fn execute_stop_operation(services: &Services, operation: &StopOperation) {
                 .dispatch(&operation.run_id, services.now_ms())
                 .is_err()
             {
-                eprintln!("[execd] dispatch after a stop failed");
+                tracing::warn!(target: "execd", "dispatch after a stop failed");
             }
             notify_changed_with_sink(services.events.as_ref(), &operation.thread_id)
         }
         Ok(false) => {}
-        Err(_) => eprintln!("[execd] durable stop operation completion failed"),
+        Err(_) => tracing::warn!(target: "execd", "durable stop operation completion failed"),
     }
 }
 

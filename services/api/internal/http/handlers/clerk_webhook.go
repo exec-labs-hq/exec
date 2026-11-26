@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -41,6 +42,7 @@ func (h *ClerkWebhook) Handle(w http.ResponseWriter, r *http.Request) {
 	// Verify the raw bytes before decoding them. Decoding first would let an
 	// unsigned payload influence parsing behaviour.
 	if !verifyClerkWebhook(body, r.Header, h.SigningSecret) {
+		slog.WarnContext(r.Context(), "clerk webhook signature verification failed")
 		writeError(w, r, http.StatusBadRequest, "invalid_webhook", "Webhook could not be verified.")
 		return
 	}
@@ -50,6 +52,7 @@ func (h *ClerkWebhook) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Events == nil {
+		slog.ErrorContext(r.Context(), "clerk webhook received but no processor is configured", "event_type", event.Type)
 		writeError(w, r, http.StatusServiceUnavailable, "webhook_unavailable", "Webhook could not be processed.")
 		return
 	}
@@ -61,9 +64,12 @@ func (h *ClerkWebhook) Handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		// A 5xx makes Svix redeliver. The delivery ID was rolled back with the
 		// failed transaction, so the retry applies exactly once.
+		slog.ErrorContext(r.Context(), "clerk webhook processing failed",
+			"event_type", event.Type, "svix_id", r.Header.Get("svix-id"), "error", err)
 		writeError(w, r, http.StatusInternalServerError, "webhook_failed", "Webhook could not be processed.")
 		return
 	}
+	slog.InfoContext(r.Context(), "clerk webhook processed", "event_type", event.Type, "svix_id", r.Header.Get("svix-id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

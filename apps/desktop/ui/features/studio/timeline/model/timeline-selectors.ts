@@ -25,8 +25,14 @@ export function selectTimelineSnapshot(project: ProjectDoc | null, prev: Timelin
   }
   const root = project.doc.getMap('timeline');
   const sMap = root.get('settings') as YMapLike | undefined;
-  const rawSettings: TimelineSettings = { width: Number(sMap?.get('width') ?? 1920), height: Number(sMap?.get('height') ?? 1080), fps: Number(sMap?.get('fps') ?? 30) as Fps };
-  const settings = prev && prev.settings.width === rawSettings.width && prev.settings.height === rawSettings.height && prev.settings.fps === rawSettings.fps ? prev.settings : rawSettings;
+  const background = sMap?.get('background');
+  const rawSettings: TimelineSettings = {
+    width: Number(sMap?.get('width') ?? 1920), height: Number(sMap?.get('height') ?? 1080), fps: Number(sMap?.get('fps') ?? 30) as Fps,
+    ...(typeof background === 'string' && background.length > 0 && { background }),
+  };
+  const prior = prev?.settings;
+  const settings = prior && prior.width === rawSettings.width && prior.height === rawSettings.height && prior.fps === rawSettings.fps
+    && prior.background === rawSettings.background ? prior : rawSettings;
   const prevTracks = new Map((prev?.tracks ?? []).map((t) => [t.id, t]));
   const prevClips = new Map((prev?.clips ?? []).map((c) => [c.id, c]));
   const orderArr = root.get('trackOrder') as { toArray(): string[] } | undefined;

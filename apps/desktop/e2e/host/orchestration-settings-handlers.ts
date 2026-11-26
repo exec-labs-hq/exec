@@ -239,4 +239,5 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   host.registerHandler('get_process_resources', async () => null);
   host.registerHandler('keep_awake_supported', async () => false);
   host.registerHandler('set_keep_awake', async () => false);
+  host.registerHandler('ui_log', async () => undefined);
 }

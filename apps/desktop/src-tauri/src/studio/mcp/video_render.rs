@@ -212,7 +212,11 @@ pub(super) async fn run_render_start(
         derive: Some(state.derive.clone()),
         probe: Arc::new(OsSystemProbe),
         resolve_source: Arc::new(move |hash, ext| {
-            media_for_src.resolve_media_path(&proj_for_src, hash, ext)
+            if ext.eq_ignore_ascii_case("woff2") {
+                media_for_src.resolve_font_path(&proj_for_src, hash)
+            } else {
+                media_for_src.resolve_media_path(&proj_for_src, hash, ext)
+            }
         }),
         on_complete: Arc::new(move |final_path| {
             let st = state_for_done.clone();

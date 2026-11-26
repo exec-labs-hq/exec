@@ -116,7 +116,7 @@ impl LoopScheduleRuntime {
                 // A pass that failed is not fatal, and the next tick tries
                 // again, but a failure nobody can see is how a scheduler stops
                 // quietly. The reason code is finite and carries no content.
-                eprintln!("[loops] {name} pass failed: {reason}");
+                tracing::warn!(target: "loops", pass = name, reason, "schedule pass failed");
             }
         }
     }

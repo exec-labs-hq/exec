@@ -4,6 +4,7 @@ import { NIGHT_TEMPLATES } from './library-night.js';
 import type { TemplateDefinition, TemplateMeta } from './types.js';
 
 export { renderTemplateGuide } from './guide.js';
+export { parseMotionGuide, type MotionGuide, type MotionGuideAsset, type MotionGuideDemo, type MotionGuideStage } from './import-motion-guide.js';
 export { buildTemplateTimeline } from './timeline.js';
 export { buildTemplateOps, TEMPLATE_MUSIC_TRACK, TEMPLATE_TRACKS } from './build.js';
 export type {

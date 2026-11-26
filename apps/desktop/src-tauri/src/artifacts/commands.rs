@@ -86,9 +86,11 @@ pub(crate) async fn artifact_project_create(
     })
     .await
     .inspect_err(|error| {
-        eprintln!(
-            "[artifact-create] failed code={} retryable={}",
-            error.code, error.retryable
+        tracing::warn!(
+            target: "artifact-create",
+            code = %error.code,
+            retryable = error.retryable,
+            "artifact creation failed"
         );
     })
 }

@@ -14,6 +14,9 @@ import { initialBrowserSurfaceState, type BrowserSurfaceState } from '../model/t
 import { useNativeBrowserPage } from './useNativeBrowserPage.js';
 import { setUsableBounds } from './usableRect.js';
 import { useBrowserFreeze, type BrowserFreeze } from './useBrowserFreeze.js';
+import { createLogger } from '../../../../platform/logging/index.js';
+
+const log = createLogger('browser');
 
 /** The commands the chrome drives, plus the live state it renders. */
 export interface BrowserSurface {
@@ -119,7 +122,7 @@ export function useBrowserSurface(
       if (!active || outcome.label !== label || outcome.owner !== 'reload') return;
       if (outcome.state === 'retained') {
         recreateNativePage();
-        console.error('[browser] native reload cleanup retries exhausted; reload remains available.');
+        log.error('native reload cleanup retries exhausted; reload remains available.');
         return;
       }
       if (outcome.state !== 'released') return;
@@ -167,9 +170,8 @@ export function useBrowserSurface(
       recreateNativePage();
       return;
     }
-    void browserReload(label).catch((error: unknown) => {
+    void browserReload(label).catch(() => {
       resetMissingNativePage();
-      console.error('[browser] native reload cleanup will finish through bounded recovery:', error);
       showErrorToast("Couldn't reload the page. Try again.", 'browser:reload');
     });
   }, [label, opened, recreateNativePage, resetMissingNativePage]);

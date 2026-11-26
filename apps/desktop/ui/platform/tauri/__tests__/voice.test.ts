@@ -33,20 +33,20 @@ test('browser preview retains every Voice action label and payload', async () =>
   await voice.retryVoice();
 
   expect(debug.mock.calls).toEqual([
-    ['[ui-dev] wake', { mode: 'hands_free' }],
-    ['[ui-dev] send', ''],
-    ['[ui-dev] cancel', ''],
-    ['[ui-dev] lock_handsfree', ''],
-    ['[ui-dev] end_session', ''],
-    ['[ui-dev] snooze', { mins: 30 }],
-    ['[ui-dev] open_exec_console', { page: 'voice' }],
-    ['[ui-dev] expand_session', { session_id: 'session_1' }],
-    ['[ui-dev] collapse_to_pill', ''],
-    ['[ui-dev] bind_voice_conversation', { conversation_id: 'conversation_1' }],
-    ['[ui-dev] unbind_voice_conversation', { conversation_id: 'conversation_1' }],
-    ['[ui-dev] release_voice_input', ''],
-    ['[ui-dev] set_voice_muted', { muted: true }],
-    ['[ui-dev] retry_voice', ''],
+    ['[ui-dev] command skipped in browser preview', { command: 'wake' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'send' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'cancel' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'lock_handsfree' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'end_session' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'snooze' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'open_exec_console' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'expand_session' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'collapse_to_pill' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'bind_voice_conversation' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'unbind_voice_conversation' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'release_voice_input' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'set_voice_muted' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'retry_voice' }],
   ]);
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
@@ -101,7 +101,7 @@ test('a call can be bound to no chat, and the project voice agent commands carry
   const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
   const voice = await import('../voice.js');
   await voice.bindVoiceConversation(null);
-  expect(debug.mock.calls).toEqual([['[ui-dev] bind_voice_conversation', '']]);
+  expect(debug.mock.calls).toEqual([['[ui-dev] command skipped in browser preview', { command: 'bind_voice_conversation' }]]);
 
   Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
   vi.resetModules();

@@ -119,7 +119,7 @@ impl RemoteTestHarness {
             if let Err(error) =
                 serve_listener(daemon, listener, tls, listener_authority, listener_shutdown)
             {
-                eprintln!("[execd] remote test listener ended: {error}");
+                tracing::warn!(target: "execd", kind = ?error.kind(), "remote test listener ended");
             }
         });
 

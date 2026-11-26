@@ -81,7 +81,7 @@ impl InProcess {
                     .build()
                 {
                     Ok(runtime) => runtime,
-                    Err(error) => return eprintln!("[memory] in-process runtime failed: {error}"),
+                    Err(error) => return tracing::warn!(target: "memory", kind = ?error.kind(), "in-process runtime failed"),
                 };
                 // Drop `service` and its returned future before `runtime.shutdown_timeout`
                 // so `SocketLease`s and `.owner.lock` release immediately.
@@ -95,9 +95,9 @@ impl InProcess {
                 };
                 match outcome {
                     Ok(Ok(())) => {}
-                    Ok(Err(error)) => eprintln!("[memory] in-process service ended: {error}"),
+                    Ok(Err(_error)) => tracing::warn!(target: "memory", "in-process service ended with error"),
                     Err(_) => {
-                        eprintln!("[memory] in-process service panicked; it will be restarted")
+                        tracing::error!(target: "memory", "in-process service panicked; it will be restarted")
                     }
                 }
                 runtime.shutdown_timeout(RUNTIME_TEARDOWN);
@@ -134,7 +134,9 @@ impl InProcess {
             Some(thread) if ended => {
                 let _ = thread.join();
             }
-            _ => eprintln!("[memory] in-process service did not stop within {within:?}; detached"),
+            _ => {
+                tracing::warn!(target: "memory", timeout_ms = within.as_millis() as u64, "in-process service did not stop within timeout; detached")
+            }
         }
         ended
     }

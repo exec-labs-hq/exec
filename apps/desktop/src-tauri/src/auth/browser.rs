@@ -70,7 +70,7 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
     listener.set_nonblocking(true)?;
     tauri::async_runtime::spawn(async move {
         let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-            eprintln!("[auth] could not initialize the browser callback listener");
+            tracing::warn!(target: "auth", "could not initialize the browser callback listener");
             return;
         };
         loop {
@@ -104,9 +104,9 @@ pub fn start_development_listener(app: AppHandle) -> Result<(), Box<dyn std::err
                                 "text/html; charset=utf-8",
                                 CONTINUATION_HTML.as_bytes(),
                             ),
-                            Err(error) => {
+                            Err(_error) => {
                                 // Never log the callback URL. Its query can contain Clerk nonces.
-                                eprintln!("[auth] browser callback rejected: {error}");
+                                tracing::warn!(target: "auth", "browser callback rejected");
                                 (
                                     "400 Bad Request",
                                     "text/html; charset=utf-8",

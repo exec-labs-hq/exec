@@ -55,6 +55,7 @@ export function ClipCanvas({
   const [peaks, setPeaks] = useState<Uint8Array | null>(() =>
     isVisible && hash && mediaKind === 'audio' ? (peaksCache.get(`${projectId}:${hash}`) ?? null) : null,
   );
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -62,27 +63,42 @@ export function ClipCanvas({
     if (!isVisible || !hash) {
       setSprite(null);
       setPeaks(null);
+      setSettled(true);
       return () => { activeKeyRef.current = ''; };
     }
     if (mediaKind === 'audio') {
       setSprite(null);
       const cached = peaksCache.get(`${projectId}:${hash}`);
-      if (cached) { setPeaks(cached); return () => { activeKeyRef.current = ''; }; }
+      if (cached) {
+        setPeaks(cached);
+        setSettled(true);
+        return () => { activeKeyRef.current = ''; };
+      }
       setPeaks(null);
-      void peaksCache.load(projectId, hash).then((loaded) => { if (alive && loaded) setPeaks(loaded); });
+      setSettled(false);
+      void peaksCache.load(projectId, hash).then((loaded) => {
+        if (!alive) return;
+        if (loaded) setPeaks(loaded);
+        setSettled(true);
+      });
     } else {
       setPeaks(null);
       const cached = spriteCache.get(spriteKey);
       if (cached && !cached.closed && cached.bitmap.width > 0) {
         setSprite(cached);
+        setSettled(true);
         return () => { activeKeyRef.current = ''; };
       }
       setSprite(null);
-      void spriteCache.load(projectId, hash, mediaKind).then((loaded) => { if (alive && loaded) setSprite(loaded); });
+      setSettled(false);
+      void spriteCache.load(projectId, hash, mediaKind).then((loaded) => {
+        if (!alive) return;
+        if (loaded) setSprite(loaded);
+        setSettled(true);
+      });
     }
     return () => { alive = false; activeKeyRef.current = ''; };
   }, [isVisible, projectId, hash, mediaKind, spriteKey, derivedRevision, spriteCache, peaksCache]);
-
   // A waveform sits below the clip's label strip; a film strip runs full height under a fade (ClipView).
   const topPx = mediaKind === 'audio' ? AUDIO_LABEL_STRIP_PX : 0;
   const innerHeight = Math.max(8, rowHeightPx - 8 - topPx);
@@ -148,15 +164,29 @@ export function ClipCanvas({
   if (!isVisible) return null;
 
   if (!hasPayload) {
-    return (
-      <div
-        data-testid="clip-derive-shimmer"
-        aria-hidden={true}
-        className="pointer-events-none absolute inset-0 bg-muted/40 motion-safe:animate-pulse motion-reduce:animate-none"
-      />
-    );
+    if (!settled) {
+      return (
+        <div
+          data-testid="clip-derive-shimmer"
+          aria-hidden={true}
+          className="pointer-events-none absolute inset-0 bg-muted/40 motion-safe:animate-pulse motion-reduce:animate-none"
+        />
+      );
+    }
+    if (mediaKind === 'audio') {
+      return (
+        <div
+          data-testid="clip-derive-fallback"
+          aria-hidden={true}
+          style={{ left: `${slice.offsetPx}px`, top: `${topPx}px`, width: `${slice.widthPx}px`, height: `${innerHeight}px` }}
+          className="pointer-events-none absolute flex items-center opacity-50"
+        >
+          <div className="h-0.5 w-full rounded-sm bg-current" />
+        </div>
+      );
+    }
+    return null;
   }
-
   return (
     <canvas
       ref={canvasRef}

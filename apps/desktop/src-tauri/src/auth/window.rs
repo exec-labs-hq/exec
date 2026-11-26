@@ -146,7 +146,7 @@ fn ensure_unlocked(app: &AppHandle) -> Result<(), String> {
 /// Show and focus an existing window. Safe on any thread, including the main thread.
 pub(crate) fn show(app: &AppHandle) -> bool {
     let Some(win) = app.get_window(LABEL) else {
-        eprintln!("[auth] returning-user window missing");
+        tracing::warn!(target: "auth", "returning-user window missing");
         return false;
     };
     if !crate::qa::windows_ready() {
@@ -178,8 +178,8 @@ pub(crate) fn reveal_signed_out_for_epoch(
     if !allows() {
         return RevealOutcome::Superseded;
     }
-    if let Err(error) = ensure_unlocked(app) {
-        eprintln!("[auth] could not prepare the sign-in window: {error}");
+    if ensure_unlocked(app).is_err() {
+        tracing::warn!(target: "auth", "could not prepare the sign-in window");
         return RevealOutcome::Failed;
     }
     if !allows() {

@@ -28,6 +28,9 @@ export interface CanonicalMotionClipHashEntry {
   assets: Record<string, string>;
   scope: 'full' | 'overlay';
   scene?: Omit<MotionScene, 'revision'>;
+  inMs?: number;
+  sourceDurationMs?: number;
+  revision?: number;
 }
 
 export interface CanonicalCaptionClipHashEntry {
@@ -57,6 +60,7 @@ export interface ExportSpecWithoutPaths {
   motionClips?: CanonicalMotionClipHashEntry[];
   captionClips?: CanonicalCaptionClipHashEntry[];
   brand?: CanonicalBrandHashEntry;
+  background?: string;
 }
 
 export interface ExportHashContext {
@@ -64,6 +68,7 @@ export interface ExportHashContext {
   clips: TimelinePlan['clips'];
   brand: TimelineBrand;
   motionSpans?: readonly MotionSpanJob[];
+  background?: string;
   audioMix?: AudioMixPlan;
 }
 
@@ -164,6 +169,9 @@ export function specWithoutPaths(
         assets,
         scope: clip.scope,
         ...(clip.scene && { scene: { width: clip.scene.width, height: clip.scene.height, layers: clip.scene.layers } }),
+        ...(clip.inMs !== undefined && clip.inMs > 0 ? { inMs: clip.inMs } : {}),
+        ...(clip.sourceDurationMs !== undefined ? { sourceDurationMs: clip.sourceDurationMs } : {}),
+        ...(clip.revision > 1 ? { revision: clip.revision } : {}),
       };
     });
 
@@ -198,6 +206,7 @@ export function specWithoutPaths(
     motionClips,
     captionClips,
     brand,
+    ...(context.background ? { background: context.background } : {}),
   };
 }
 

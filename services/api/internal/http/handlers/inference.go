@@ -9,8 +9,8 @@ import (
 	"time"
 
 	authmw "github.com/exec/api/internal/http/middleware"
-	"github.com/exec/api/internal/http/requestctx"
 	"github.com/exec/api/internal/inference"
+	"github.com/exec/api/internal/logging"
 )
 
 // Request body bounds. A decision state fits Jev's 32k-token context; a chat
@@ -137,10 +137,8 @@ func (h *Inference) fail(w http.ResponseWriter, r *http.Request, err error) {
 // provider returned is logged at warn or above, including its 400s: an
 // unknown model ID or a misrouted model is an operator signal even when the
 // client caused it.
-//
-// The provider's own message is logged only at debug. It can quote the
-// request (moderation and validation errors often do), and prompts are never
-// stored, so it is for local diagnosis only, never for retained logs.
+// Provider error message text is never logged because moderation and validation
+// errors can quote user prompts.
 func (h *Inference) log(r *http.Request, err *inference.Error) {
 	logger := h.Logger
 	if logger == nil {
@@ -157,18 +155,7 @@ func (h *Inference) log(r *http.Request, err *inference.Error) {
 		inference.KindMeteringUnavailable:
 		level = slog.LevelError
 	}
-	requestID := requestctx.ID(r.Context())
 	logger.Log(r.Context(), level, "inference request failed",
 		"kind", string(err.Kind), "provider", err.Provider, "status", err.Status,
-		"cause", errorText(err.Err), "request_id", requestID)
-	if err.Upstream != "" {
-		logger.DebugContext(r.Context(), "inference provider message", "request_id", requestID, "upstream", err.Upstream)
-	}
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
+		"cause", logging.ErrorClass(err.Err))
 }

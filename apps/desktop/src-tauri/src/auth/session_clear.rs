@@ -51,6 +51,7 @@ pub async fn sign_out_clerk(
     bridge_slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
     publishable_key: String,
 ) -> Result<u64, crate::reliability::ServiceError> {
+    tracing::info!(target: "auth", "sign-out requested");
     super::client_commands::host(&service, &publishable_key)
         .map_err(|code| super::client_commands::storage_error(&code))?;
     run_clear(
@@ -131,6 +132,7 @@ async fn run_clear(
             |was_signed_in, successful| {
                 crate::screen_grant::clear_all(&app);
                 crate::companion::clear(&app);
+                crate::fs::commands::dialog::clear_picked_folders();
                 if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
                     bridge.clear_auth();
                 }

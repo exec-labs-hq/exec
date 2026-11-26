@@ -22,8 +22,8 @@ pub async fn run(db: Arc<DbHandle>, build: bool, cutover: bool, mut shutdown: Sh
         .await
     {
         Ok(phase) => phase,
-        Err(error) => {
-            eprintln!("[exec-memoryd] Trajectory search could not be prepared: {error}");
+        Err(_error) => {
+            tracing::warn!(target: "exec-memoryd", "trajectory search could not be prepared");
             return;
         }
     };
@@ -48,15 +48,15 @@ pub async fn run(db: Arc<DbHandle>, build: bool, cutover: bool, mut shutdown: Sh
                     .await
                 {
                     Ok(phase) => phase,
-                    Err(error) => {
-                        eprintln!("[exec-memoryd] Trajectory search cutover failed: {error}");
+                    Err(_error) => {
+                        tracing::warn!(target: "exec-memoryd", "trajectory search cutover failed");
                         return;
                     }
                 };
             }
-            Err(error) => {
+            Err(_error) => {
                 failures += 1;
-                eprintln!("[exec-memoryd] Trajectory search build failed ({failures}/{MAX_FAILURES}): {error}");
+                tracing::warn!(target: "exec-memoryd", failures, max_failures = MAX_FAILURES, "trajectory search build failed");
                 if failures >= MAX_FAILURES {
                     return;
                 }

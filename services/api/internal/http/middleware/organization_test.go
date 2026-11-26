@@ -1,11 +1,16 @@
 package middleware
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
 	"github.com/go-chi/chi/v5"
 )
@@ -113,6 +118,90 @@ func TestAuthContextCarriesOnlyVerifiedSessionFields(t *testing.T) {
 	}
 	if userID, ok := ClerkUserID(request); !ok || userID != "user_1" {
 		t.Fatalf("ClerkUserID = %q ok=%v", userID, ok)
+	}
+}
+
+type stubMembership struct {
+	member bool
+	err    error
+}
+
+func (s stubMembership) IsMember(context.Context, string, string) (bool, error) {
+	return s.member, s.err
+}
+
+func TestRequireOrganizationMembershipAttachesVerifiedScopeAndLogsRejections(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	for _, tc := range []struct {
+		name       string
+		auth       AuthContext
+		requested  string
+		membership stubMembership
+		wantStatus int
+		wantOrg    string
+	}{
+		{
+			name:       "fast path matches active organization",
+			auth:       AuthContext{UserID: "user_1", ActiveOrganizationID: "org_active"},
+			requested:  "org_active",
+			wantStatus: http.StatusNoContent,
+			wantOrg:    "org_active",
+		},
+		{
+			name:       "membership lookup updates scope to requested organization",
+			auth:       AuthContext{UserID: "user_1", ActiveOrganizationID: "org_active"},
+			requested:  "org_historical",
+			membership: stubMembership{member: true},
+			wantStatus: http.StatusNoContent,
+			wantOrg:    "org_historical",
+		},
+		{
+			name:       "non-member rejected and logged",
+			auth:       AuthContext{UserID: "user_1", ActiveOrganizationID: "org_active"},
+			requested:  "org_other",
+			membership: stubMembership{member: false},
+			wantStatus: http.StatusForbidden,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logBuf.Reset()
+			var gotUser, gotOrg string
+			router := chi.NewRouter()
+			router.Use(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					ctx := observability.WithScope(WithAuth(r.Context(), tc.auth), tc.auth.UserID, tc.auth.ActiveOrganizationID)
+					next.ServeHTTP(w, r.WithContext(ctx))
+				})
+			})
+			router.With(RequireOrganizationMembership(tc.membership)).Post("/v1/organizations/{organization_id}/usage/events", func(w http.ResponseWriter, r *http.Request) {
+				gotUser, gotOrg = observability.ScopeFrom(r.Context())
+				w.WriteHeader(http.StatusNoContent)
+			})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/v1/organizations/"+tc.requested+"/usage/events", nil)
+			req.Header.Set("Authorization", "Bearer secret-jwt-token")
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+			if tc.wantStatus == http.StatusNoContent {
+				if gotUser != tc.auth.UserID || gotOrg != tc.wantOrg {
+					t.Fatalf("scope = (%q, %q), want (%q, %q)", gotUser, gotOrg, tc.auth.UserID, tc.wantOrg)
+				}
+			} else {
+				out := logBuf.String()
+				if !strings.Contains(out, "organization access rejected") || !strings.Contains(out, "organization_membership_required") {
+					t.Fatalf("expected rejection log, got: %s", out)
+				}
+				if strings.Contains(out, "secret-jwt-token") {
+					t.Fatalf("credential leaked into rejection log: %s", out)
+				}
+			}
+		})
 	}
 }
 

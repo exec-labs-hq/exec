@@ -50,7 +50,7 @@ export interface JsonRpcChannel {
   /** Register the exit consumer. Called once. */
   onExit(handler: (reason: string) => void): void;
   /** Diagnostics. Never protocol; never user text or secrets. */
-  log(message: string): void;
+  log(message: string, fields?: { readonly [key: string]: unknown }): void;
 }
 
 /** A JSON-RPC error the peer returned. */
@@ -177,8 +177,8 @@ export class JsonRpcClient {
       params === undefined ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', method, params };
     try {
       this.options.channel.write(`${JSON.stringify(message)}\n`);
-    } catch (error) {
-      this.options.channel.log(`notify ${method} failed: ${describe(error)}`);
+    } catch {
+      this.options.channel.log('notify failed', { code: 'notify_failed' });
     }
   }
 
@@ -196,8 +196,8 @@ export class JsonRpcClient {
     if (this.closed) return;
     try {
       this.options.channel.write(`${JSON.stringify(message)}\n`);
-    } catch (error) {
-      this.options.channel.log(`reply failed: ${describe(error)}`);
+    } catch {
+      this.options.channel.log('reply failed', { code: 'reply_failed' });
     }
   }
 
@@ -234,7 +234,7 @@ export class JsonRpcClient {
     } catch {
       // A vendor writing a stray non-JSON line to stdout is a contract
       // violation, but not a reason to kill a live session.
-      this.options.channel.log(`ignored non-JSON line (${trimmed.length} bytes)`);
+      this.options.channel.log('ignored non-JSON line', { bytes: trimmed.length, code: 'non_json_line' });
       return;
     }
     if (!message || typeof message !== 'object' || Array.isArray(message)) {
@@ -269,7 +269,7 @@ export class JsonRpcClient {
     const entry = this.pending.get(id);
     if (!entry) {
       // Already timed out, or a reply from before a restart.
-      this.options.channel.log(`ignored reply for unknown request ${id}`);
+      this.options.channel.log('ignored reply for unknown request', { code: 'unknown_reply' });
       return;
     }
     this.pending.delete(id);
@@ -303,8 +303,8 @@ export class JsonRpcClient {
     }
     try {
       this.options.onServerRequest({ id, method, params: asObject(params) });
-    } catch (error) {
-      this.options.channel.log(`server request ${method} threw: ${describe(error)}`);
+    } catch {
+      this.options.channel.log('server request handler threw', { code: 'server_request_failed' });
       this.respondError(id, -32_603, 'the client could not handle that request');
     }
   }

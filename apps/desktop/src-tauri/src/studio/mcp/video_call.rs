@@ -128,6 +128,27 @@ pub(super) async fn resolve_project_media(
     Ok((media, blob_path))
 }
 
+pub(super) async fn resolve_project_asset(
+    state: &Arc<StudioState>,
+    opened: &super::host_call::Opened,
+    hash: &str,
+    ext: &str,
+    deadline: Deadline,
+) -> Result<PathBuf, Failure> {
+    if ext.eq_ignore_ascii_case("woff2") {
+        let (registry, project, hash) =
+            (state.media.clone(), opened.project.clone(), hash.to_owned());
+        return Ok(state
+            .blocking(deadline, Duration::from_secs(5), move || {
+                registry.resolve_font_path(&project, &hash)
+            })
+            .await?);
+    }
+    Ok(resolve_project_media(state, opened, hash, deadline)
+        .await?
+        .1)
+}
+
 async fn probe(
     state: &Arc<StudioState>,
     session: &str,

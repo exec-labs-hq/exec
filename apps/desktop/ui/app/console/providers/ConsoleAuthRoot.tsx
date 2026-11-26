@@ -11,6 +11,9 @@ import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
 import { ConsoleSignOutBoundary } from './ConsoleSignOutBoundary.js';
 import { RevealAuthWindow } from './RevealAuthWindow.js';
 import { companionSync } from '../../../platform/tauri/companion.js';
+import { createLogger } from '../../../platform/logging/index.js';
+
+const log = createLogger('auth');
 
 function SignedOutConsoleNotice(): React.JSX.Element {
   useEffect(() => {
@@ -23,7 +26,7 @@ function SignedOutConsoleNotice(): React.JSX.Element {
 export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JSX.Element {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!publishableKey) {
-    console.error("[auth] VITE_CLERK_PUBLISHABLE_KEY is not configured");
+    log.error('VITE_CLERK_PUBLISHABLE_KEY is not configured');
     return <main className="grid h-full place-items-center text-sm text-muted-foreground">Sign-in isn't available right now. Please try again.</main>;
   }
 

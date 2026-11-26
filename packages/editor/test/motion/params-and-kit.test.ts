@@ -253,7 +253,7 @@ test('compile() inlines motion fragments with scoped CSS, namespaced IDs/SVG IDs
   assert.ok(res1.html.includes('/studio/video/exec-kit.iife.js'));
   assert.ok(res1.html.includes('data-composition-id="m_mot_1"'));
   assert.ok(res1.html.includes('data-variable-values=\'{"accent":"#22c55e","headline":"Shipped"}\''));
-  assert.ok(res1.html.includes('style="--p-accent:#22c55e;--p-headline:Shipped"'));
+  assert.ok(res1.html.includes('style="--p-accent:#22c55e;--accent:#22c55e;--p-headline:Shipped;--headline:Shipped"'));
   assert.ok(res1.html.includes('[data-composition-id="m_mot_1"] { position: absolute; inset: 0; color: var(--p-accent, #fff); }'));
   assert.ok(res1.html.includes('id="m_mot_1--grad"'));
   assert.ok(res1.html.includes('id="m_mot_2--grad"'));
@@ -266,9 +266,9 @@ test('compile() inlines motion fragments with scoped CSS, namespaced IDs/SVG IDs
   assert.ok(res1.html.includes('ExecKit._flush("m_mot_1")'));
   assert.equal(res1.html.includes('evil.example'), false);
   assert.equal(res1.html.includes('background:red'), false);
-  assert.match(res1.html, /\/\*__exec_motion:m_mot_1__\*\/\(function\(\) \{[\s\S]*?\}\)\(\);\/\*__exec_motion_end__\*\//u);
+  assert.match(res1.html, /\/\*__exec_motion:m_mot_1__\*\/\(function\((?:__rootWin)?\) \{[\s\S]*?\}\)\((?:window)?\);\/\*__exec_motion_end__\*\//u);
   assert.match(res1.html, /window\.__hfVariablesByComp\s*=\s*Object\.assign\(\{\},\s*window\.__hfVariablesByComp\s*\|\|\s*\{\},\s*(\{[\s\S]*?\})\);/u);
-  assert.ok(res1.html.includes('window.__execActiveComp = "m_mot_1"'));
+  assert.ok(res1.html.includes('__execActiveComp = "m_mot_1"'));
   assert.ok(res1.html.includes('window.__timelines["m_mot_1"] = tl;'));
   assert.equal(res1.html.includes('$ID'), false);
   assert.equal(res1.html.includes('$W'), false);

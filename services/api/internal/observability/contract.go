@@ -10,6 +10,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/exec/api/internal/http/requestctx"
 )
 
 const (
@@ -19,8 +21,6 @@ const (
 
 var (
 	opaqueID   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	hex32      = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	hex16      = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	route      = regexp.MustCompile(`^/[A-Za-z0-9_./{}-]{0,255}$`)
 	httpMethod = regexp.MustCompile(`^[A-Z]{1,16}$`)
 )
@@ -148,38 +148,75 @@ func (event apiPanicEvent) withDropped(dropped uint64) Event {
 	return event
 }
 
-type scopeKey struct{}
+func withScopeSlot(ctx context.Context) context.Context {
+	return requestctx.WithScopeSlot(ctx)
+}
 
 // WithScope attaches identity derived from a verified server-side session.
 // Callers must not use request headers or request bodies as identity sources.
 func WithScope(ctx context.Context, userID, organizationID string) context.Context {
-	return context.WithValue(ctx, scopeKey{}, Correlation{
-		UserID: safeOpaqueID(userID), OrganizationID: safeOpaqueID(organizationID),
-	})
+	return requestctx.WithScope(ctx, safeOpaqueID(userID), safeOpaqueID(organizationID))
 }
 
 func scope(ctx context.Context) Correlation {
-	value, _ := ctx.Value(scopeKey{}).(Correlation)
-	return value
+	userID, organizationID := requestctx.ScopeFrom(ctx)
+	return Correlation{UserID: userID, OrganizationID: organizationID}
+}
+
+// ScopeFrom returns the verified user and organization ids for log correlation.
+func ScopeFrom(ctx context.Context) (userID, organizationID string) {
+	return requestctx.ScopeFrom(ctx)
 }
 
 // ParseTraceparent accepts a W3C traceparent header without making tracing a
 // runtime dependency. Invalid values are intentionally ignored.
 func ParseTraceparent(value string) (traceID, parentSpanID string, ok bool) {
-	parts := strings.Split(strings.TrimSpace(value), "-")
-	if len(parts) != 4 || len(parts[0]) != 2 || parts[0] == "ff" || !hex32.MatchString(parts[1]) || !hex16.MatchString(parts[2]) || len(parts[3]) != 2 {
+	// Fixed layout: 2-32-16-2 hex fields and three separators. Checking the
+	// length first means a hostile header is rejected before any allocation.
+	const width = 2 + 1 + 32 + 1 + 16 + 1 + 2
+	if len(value) != width && len(strings.TrimSpace(value)) != width {
 		return "", "", false
 	}
-	if parts[1] == strings.Repeat("0", 32) || parts[2] == strings.Repeat("0", 16) {
+	if len(value) != width {
+		value = strings.TrimSpace(value)
+	}
+	if value[2] != '-' || value[35] != '-' || value[52] != '-' ||
+		!lowerHex(value[0:2]) || value[0:2] == "ff" || !lowerHex(value[3:35]) || !lowerHex(value[36:52]) || !lowerHex(value[53:55]) {
 		return "", "", false
 	}
-	return parts[1], parts[2], true
+	if allZero(value[3:35]) || allZero(value[36:52]) {
+		return "", "", false
+	}
+	return value[3:35], value[36:52], true
+}
+
+func lowerHex(value string) bool {
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func allZero(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] != '0' {
+			return false
+		}
+	}
+	return true
 }
 
 func correlation(ctx context.Context, requestID, traceparent string) *Correlation {
 	value := scope(ctx)
 	value.RequestID = safeOpaqueID(requestID)
-	if traceID, parentSpanID, ok := ParseTraceparent(traceparent); ok {
+	if requestctx.TraceChecked(ctx) {
+		value.TraceID = requestctx.TraceID(ctx)
+		value.ParentSpanID = requestctx.ParentSpanID(ctx)
+	} else if traceID, parentSpanID, ok := ParseTraceparent(traceparent); ok {
+		// Standalone callers without ingress still get validated correlation.
 		value.TraceID = traceID
 		value.ParentSpanID = parentSpanID
 	}

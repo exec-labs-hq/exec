@@ -25,7 +25,9 @@ pub trait EventSink: Send + Sync {
 pub fn emit<S: Serialize>(sink: &dyn EventSink, scope: EventScope, event: &str, payload: S) {
     match serde_json::to_value(payload) {
         Ok(payload) => sink.publish(scope, event, payload),
-        Err(error) => eprintln!("[events] could not serialize '{event}': {error}"),
+        Err(error) => {
+            tracing::warn!(target: "events", event, kind = ?error.classify(), "could not serialize event")
+        }
     }
 }
 

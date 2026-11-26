@@ -204,7 +204,7 @@ fn client() -> Option<&'static reqwest::Client> {
                     }
                 }))
                 .build()
-                .map_err(|error| eprintln!("[browser] site icons are off: {error}"))
+                .map_err(|_| tracing::warn!(target: "browser", "site icons are off"))
                 .ok()
         })
         .as_ref()

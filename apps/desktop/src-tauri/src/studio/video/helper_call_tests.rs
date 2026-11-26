@@ -3,7 +3,6 @@
 #[path = "helper_call_test_fixture.rs"]
 pub(super) mod fixture;
 
-use std::collections::HashSet;
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -103,7 +102,7 @@ async fn stages_page_and_vendor_js_runs_check_and_capture_caps_50_findings_and_c
         hash: hero_hash.into(),
         recipe: DeriveRecipe::PosterV1,
         cap_bytes: 64 * 1024 * 1024,
-        referenced_hashes: HashSet::new(),
+        referenced_hashes: Default::default(),
         live_hashes: None,
     });
     tokio::time::sleep(Duration::from_millis(50)).await;

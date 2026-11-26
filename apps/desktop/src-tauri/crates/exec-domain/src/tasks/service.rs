@@ -155,14 +155,14 @@ impl TaskService {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    eprintln!("[tasks] skipped one managed scope during cleanup: {error}");
+                    tracing::warn!(target: "tasks", kind = ?error.kind(), "skipped one managed scope during cleanup");
                     continue;
                 }
             };
             let metadata = match entry.metadata() {
                 Ok(metadata) => metadata,
                 Err(error) => {
-                    eprintln!("[tasks] skipped one managed scope during cleanup: {error}");
+                    tracing::warn!(target: "tasks", kind = ?error.kind(), "skipped one managed scope during cleanup");
                     continue;
                 }
             };
@@ -174,7 +174,7 @@ impl TaskService {
                 continue;
             }
             if let Err(error) = std::fs::remove_dir_all(&path) {
-                eprintln!("[tasks] skipped one orphaned managed scope during cleanup: {error}");
+                tracing::warn!(target: "tasks", kind = ?error.kind(), "skipped one orphaned managed scope during cleanup");
             }
         }
         Ok(())
@@ -201,7 +201,7 @@ impl Drop for OwnedScopeDirectory {
         }
         if let Err(error) = std::fs::remove_dir_all(&self.path) {
             if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("[tasks] failed to clean an uncommitted managed scope: {error}");
+                tracing::warn!(target: "tasks", kind = ?error.kind(), "failed to clean an uncommitted managed scope");
             }
         }
     }

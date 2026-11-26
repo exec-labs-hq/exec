@@ -116,8 +116,8 @@ export class JsonlRpcClient {
     if (this.closed) return;
     try {
       this.options.channel.write(`${JSON.stringify(command)}\n`);
-    } catch (error) {
-      this.options.channel.log(`Pi command write failed: ${describe(error)}`);
+    } catch {
+      this.options.channel.log('Pi command write failed', { code: 'write_failed' });
     }
   }
 
@@ -145,7 +145,7 @@ export class JsonlRpcClient {
     try {
       parsed = JSON.parse(line);
     } catch {
-      this.options.channel.log(`ignored non-JSON Pi line (${line.length} bytes)`);
+      this.options.channel.log('ignored non-JSON Pi line', { bytes: line.length, code: 'non_json_line' });
       return;
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -168,7 +168,7 @@ export class JsonlRpcClient {
     }
     const entry = this.pending.get(String(rawId));
     if (!entry) {
-      this.options.channel.log(`ignored Pi response for unknown request ${String(rawId)}`);
+      this.options.channel.log('ignored Pi response for unknown request', { code: 'unknown_reply' });
       return;
     }
     this.pending.delete(String(rawId));

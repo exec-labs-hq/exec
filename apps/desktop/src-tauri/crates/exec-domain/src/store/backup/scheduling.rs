@@ -26,10 +26,11 @@ pub async fn run_scheduled_backup(
     mut preferences: watch::Receiver<BackupPreferences>,
 ) {
     let staging_root = root.clone();
-    if let Ok(Err(error)) =
-        tokio::task::spawn_blocking(move || StagedBackup::discard_interrupted(&staging_root)).await
-    {
-        eprintln!("[backup] could not remove an interrupted backup: {error}");
+    if matches!(
+        tokio::task::spawn_blocking(move || StagedBackup::discard_interrupted(&staging_root)).await,
+        Ok(Err(_))
+    ) {
+        tracing::warn!(target: "backup", "could not remove an interrupted backup");
     }
     while let Ok(settings) = preferences
         .wait_for(|settings| settings.enabled)
@@ -46,12 +47,12 @@ pub async fn run_scheduled_backup(
             .await
             {
                 Ok(Ok(delay)) => delay,
-                Ok(Err(error)) => {
-                    eprintln!("[backup] scheduled backup skipped: {error}");
+                Ok(Err(_error)) => {
+                    tracing::warn!(target: "backup", "scheduled backup skipped");
                     RETRY_INTERVAL
                 }
-                Err(error) => {
-                    eprintln!("[backup] scheduled backup interrupted: {error}");
+                Err(_error) => {
+                    tracing::warn!(target: "backup", "scheduled backup interrupted");
                     RETRY_INTERVAL
                 }
             }

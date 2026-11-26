@@ -19,7 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func TestDebugCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
+func TestCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	recorder := New(Config{Directory: t.TempDir(), Logger: logger})
@@ -36,30 +36,30 @@ func TestDebugCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
 
 	line := output.String()
 	for _, expected := range []string{
-		`level=DEBUG`, `msg="http request completed"`, `method=POST`,
+		`level=INFO`, `msg="http request completed"`, `method=POST`,
 		`route=/v1/organizations/{organization_id}/usage`, `status=201`, `duration_ms=42`,
 	} {
 		if !strings.Contains(line, expected) {
-			t.Fatalf("debug completion log missing %q: %s", expected, line)
+			t.Fatalf("completion log missing %q: %s", expected, line)
 		}
 	}
 	for _, forbidden := range []string{
 		"request_123", "user_123", "org_123", "0123456789abcdef", "Bearer", "Authorization",
 	} {
 		if strings.Contains(line, forbidden) {
-			t.Fatalf("debug completion log leaked %q: %s", forbidden, line)
+			t.Fatalf("completion log leaked %q: %s", forbidden, line)
 		}
 	}
 }
 
-func TestInfoCompletionLogIsSilent(t *testing.T) {
+func TestHealthProbeCompletionLogIsDebugOnly(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	recorder := New(Config{Directory: t.TempDir(), Logger: logger})
 	recorder.RecordCompletion("", "", "/health", http.MethodGet, http.StatusOK, time.Millisecond, context.Background())
 	recorder.Close()
 	if output.Len() != 0 {
-		t.Fatalf("info logger emitted debug completion output: %s", output.String())
+		t.Fatalf("health probe logged above debug: %s", output.String())
 	}
 }
 
@@ -164,8 +164,8 @@ func TestHTTPRecordsSafeScopedAdmissionAndCompletion(t *testing.T) {
 func TestParseTraceparentRejectsMalformedAndZeroIdentifiers(t *testing.T) {
 	t.Parallel()
 	for _, value := range []string{
-		"", "00-00000000000000000000000000000000-0011223344556677-01",
-		"00-0123456789abcdef0123456789abcdef-0000000000000000-01", "ff-0123456789abcdef0123456789abcdef-0011223344556677-01",
+		"", "00-00000000000000000000000000000000-0011223344556677-01", "0G-0123456789abcdef0123456789abcdef-0011223344556677-01", "0A-0123456789abcdef0123456789abcdef-0011223344556677-01",
+		"00-0123456789abcdef0123456789abcdef-0000000000000000-01", "ff-0123456789abcdef0123456789abcdef-0011223344556677-01", "00-0123456789abcdef0123456789abcdef-0011223344556677-ZZ",
 	} {
 		if _, _, ok := ParseTraceparent(value); ok {
 			t.Fatalf("ParseTraceparent(%q) accepted an invalid header", value)

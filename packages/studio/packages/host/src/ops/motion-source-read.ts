@@ -1,8 +1,9 @@
 import { readTimeline } from "@exec-studio/project";
+import { computeVisibleBeatRanges, type MotionClip } from "exec-video/model";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
 import { loadMotionSourceFragment } from "./motion-capture";
-import { motionVersion } from "./motion-version";
+import { motionGroupKey, motionVersion } from "./motion-version";
 
 const MAX_MOTION_READ_HTML_BYTES = 131_072;
 
@@ -18,6 +19,12 @@ export async function readMotionSourceOp(session: ProjectSession, args: { clipId
   const html = loaded.sanitizedHtml ?? "";
   const bytes = Buffer.byteLength(html, "utf8");
   const truncated = bytes > MAX_MOTION_READ_HTML_BYTES;
+  const groupKey = motionGroupKey(clip);
+  const sharedClipIds = timeline.clips
+    .filter((c): c is MotionClip => c.type === "motion" && c.source.hash === clip.source.hash && groupKey !== undefined && motionGroupKey(c) === groupKey)
+    .map((c) => c.id)
+    .sort();
+  const beats = clip.beats?.length ? computeVisibleBeatRanges(clip, timeline.settings.fps) : undefined;
   return {
     motion: {
       clip: clip.id,
@@ -28,6 +35,12 @@ export async function readMotionSourceOp(session: ProjectSession, args: { clipId
       block_id: clip.blockId,
       start_f: clip.start,
       dur_f: clip.dur,
+      in_ms: clip.inMs ?? 0,
+      ...(clip.sourceDurationMs !== undefined ? { source_duration_ms: clip.sourceDurationMs } : {}),
+      ...(clip.sourcePath ? { source_path: clip.sourcePath } : {}),
+      ...(clip.sourceGroupId ? { source_group_id: clip.sourceGroupId } : {}),
+      ...(sharedClipIds.length > 1 ? { shared_clip_ids: sharedClipIds } : {}),
+      ...(beats ? { beats } : {}),
       source_hash: clip.source.hash,
       html: truncated ? Buffer.from(html, "utf8").subarray(0, MAX_MOTION_READ_HTML_BYTES).toString("utf8") : html,
       ...(truncated ? { truncated: true, bytes } : {}),

@@ -11,6 +11,8 @@
 
 export const LAZY_DICTATION = 'EXEC_OPT_LAZY_DICTATION';
 
+import { processLogger } from './logging/index.js';
+
 /** Switches that ship on. Add a name only after its live qualification. */
 export const DEFAULT_ON: readonly string[] = [];
 
@@ -29,13 +31,17 @@ const reported = new Set<string>();
 export function lifecycleSwitchEnabled(
   name: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
-  report: (message: string) => void = (message) => process.stderr.write(`${message}\n`),
+  report?: (message: string) => void,
   defaultOn: readonly string[] = DEFAULT_ON,
 ): boolean {
   const value = parseSwitch(env[name], defaultOn.includes(name));
   if (value === 'invalid' && !reported.has(name)) {
     reported.add(name);
-    report(`[lifecycle] ${name} must be 0 or 1; keeping the previous lifecycle`);
+    if (report) {
+      report(`[lifecycle] ${name} must be 0 or 1; keeping the previous lifecycle`);
+    } else {
+      processLogger().child({ component: 'lifecycle' }).warn('invalid lifecycle switch value', { env: name });
+    }
   }
   return value === 'on';
 }

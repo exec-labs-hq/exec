@@ -61,11 +61,12 @@ pub(crate) async fn artifact_project_open(
     }
     .await;
     result.inspect_err(|error: &ServiceError| {
-        eprintln!(
-            "[artifact-open] failed code={} retryable={} elapsed_ms={}",
-            error.code,
-            error.retryable,
-            started.elapsed().as_millis()
+        tracing::warn!(
+            target: "artifact-open",
+            code = %error.code,
+            retryable = error.retryable,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "artifact open failed"
         );
     })
 }

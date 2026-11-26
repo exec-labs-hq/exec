@@ -116,40 +116,47 @@ function decorateAndScrubDesignNode(
   }
 }
 
+const FONT_ASSET_URL_RE = /\burl\(\s*(?:["']?)assets\/([0-9a-f]{40})\.woff2(?:["']?)\s*\)/gi;
+const RESERVED_KEYS: Readonly<Record<string, boolean>> = { ['__proto__']: true, constructor: true, prototype: true };
+
 export function resolveMotionImageAssets(
   session: ProjectSession,
   paramDefs: readonly ParamDef[],
   params: Readonly<Record<string, ParamValue>>,
   existingAssets: Readonly<Record<string, SourceRef>> = {},
+  sanitizedHtml?: string,
 ): Record<string, SourceRef> {
-  const nextAssets: Record<string, SourceRef> = {};
-  const allowedKeys = new Set(paramDefs.filter((d) => d.type === "image").map((d) => d.key));
+  const nextAssets: Record<string, SourceRef> = Object.create(null) as Record<string, SourceRef>;
+  const allowedKeys = new Set(paramDefs.filter((d) => d.type === "image" && !Object.hasOwn(RESERVED_KEYS, d.key)).map((d) => d.key));
   for (const [k, v] of Object.entries(existingAssets)) {
-    if (allowedKeys.has(k)) nextAssets[k] = structuredClone(v);
+    if (!Object.hasOwn(RESERVED_KEYS, k) && (allowedKeys.has(k) || (v && v.ext === "woff2" && SHA1_HEX_RE.test(v.hash)))) {
+      nextAssets[k] = structuredClone(v);
+    }
   }
   for (const def of paramDefs) {
-    if (def.type !== "image") continue;
+    if (def.type !== "image" || Object.hasOwn(RESERVED_KEYS, def.key)) continue;
     const raw = String(params[def.key] ?? "").trim();
-    if (!raw) {
-      delete nextAssets[def.key];
-      continue;
-    }
+    if (!raw) { delete nextAssets[def.key]; continue; }
     if (session.editor.graph.getNode(raw)) {
       const resolved = resolveNodeMediaSource(session, raw);
-      if (resolved.ok && resolved.value.mediaKind === "image") {
-        nextAssets[def.key] = resolved.value.src;
-      }
+      if (resolved.ok && resolved.value.mediaKind === "image") nextAssets[def.key] = resolved.value.src;
       continue;
     }
     if (SHA1_HEX_RE.test(raw) && session.project.media.has(raw)) {
       const ext = String(session.project.media.get(raw)!.get("ext") ?? "png");
       const resolved = resolveDirectMediaSource(session, { hash: raw, ext });
-      if (resolved.ok && resolved.value.mediaKind === "image") {
-        nextAssets[def.key] = resolved.value.src;
-      }
+      if (resolved.ok && resolved.value.mediaKind === "image") nextAssets[def.key] = resolved.value.src;
     }
   }
-  return nextAssets;
+  if (sanitizedHtml) {
+    let m: RegExpExecArray | null;
+    FONT_ASSET_URL_RE.lastIndex = 0;
+    while ((m = FONT_ASSET_URL_RE.exec(sanitizedHtml)) !== null) {
+      const hash = (m[1] ?? "").toLowerCase();
+      if (SHA1_HEX_RE.test(hash)) nextAssets[`font_${hash.slice(0, 12)}`] = { hash, ext: "woff2" };
+    }
+  }
+  return { ...nextAssets };
 }
 
 export interface PreparedUiDemo {

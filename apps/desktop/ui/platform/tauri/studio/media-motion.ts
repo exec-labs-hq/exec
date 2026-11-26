@@ -13,6 +13,13 @@ export function studioMotionBlobSource(projectId: string, hash: string): string 
   return `exec-studio://${encodeURIComponent(projectId)}/motion/${hash}.html`;
 }
 
+export function studioMotionFontSource(projectId: string, hash: string): string | null {
+  if (!PROJECT_ID_PATTERN.test(projectId) || !HASH_PATTERN.test(hash)) {
+    return null;
+  }
+  return `exec-studio://${encodeURIComponent(projectId)}/font/${hash}.woff2`;
+}
+
 export interface FetchMotionBlobArgs {
   readonly projectId: string;
   readonly hash: string;

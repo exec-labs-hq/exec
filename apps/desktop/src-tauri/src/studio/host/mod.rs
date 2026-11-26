@@ -2,6 +2,7 @@ mod conflict;
 mod connection;
 pub(crate) mod errors;
 mod framing;
+mod host_log;
 pub(crate) mod invalid_reason;
 pub(crate) mod paths;
 mod pending;

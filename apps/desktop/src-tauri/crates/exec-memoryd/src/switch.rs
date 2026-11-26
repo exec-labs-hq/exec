@@ -32,7 +32,7 @@ pub fn enabled(name: &str) -> bool {
         Switch::On => true,
         Switch::Off => false,
         Switch::Invalid => {
-            eprintln!("[lifecycle] {name} must be 0 or 1; keeping the previous lifecycle");
+            tracing::warn!(target: "lifecycle", switch = name, "invalid lifecycle switch value; keeping previous lifecycle");
             false
         }
     }

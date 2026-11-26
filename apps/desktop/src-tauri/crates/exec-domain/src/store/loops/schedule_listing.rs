@@ -41,7 +41,9 @@ impl Store {
             };
             match definition_from_row(row) {
                 Ok(definition) => definitions.push(definition),
-                Err(error) => eprintln!("[loops] skipping unreadable Loop definition row: {error}"),
+                Err(_error) => {
+                    tracing::warn!(target: "loops", "skipping unreadable Loop definition row")
+                }
             }
         }
         Ok(definitions)

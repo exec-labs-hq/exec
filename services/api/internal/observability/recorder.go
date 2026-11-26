@@ -47,18 +47,22 @@ type Config struct {
 // Recorder has one writer goroutine. Record is non-blocking and safe on every
 // HTTP path; all filesystem work, rotation, and retention stay on that owner.
 type Recorder struct {
-	build     Build
-	resource  Resource
-	startedAt time.Time
-	now       func() time.Time
-	level     severity
-	logger    *slog.Logger
-	queue     chan Event
-	done      chan struct{}
-	closed    atomic.Bool
-	sequence  atomic.Uint64
-	dropped   atomic.Uint64
-	once      sync.Once
+	build       Build
+	resource    Resource
+	startedAt   time.Time
+	now         func() time.Time
+	level       severity
+	logger      *slog.Logger
+	appLogs     chan appLogEntry
+	stopLogs    chan struct{}
+	logsDone    chan struct{}
+	droppedLogs atomic.Uint64
+	queue       chan Event
+	done        chan struct{}
+	closed      atomic.Bool
+	sequence    atomic.Uint64
+	dropped     atomic.Uint64
+	once        sync.Once
 }
 
 type severity uint8
@@ -110,6 +114,7 @@ func New(config Config) *Recorder {
 		// slot guarantees lifecycle evidence can still enter during saturation.
 		queue: make(chan Event, queueCapacity+1), done: make(chan struct{}),
 	}
+	recorder.startAppLogs()
 	if config.Directory == "" {
 		close(recorder.done)
 		return recorder
@@ -169,17 +174,7 @@ func (r *Recorder) RecordCompletion(requestID, traceparent, route, method string
 	if err != nil || method == "" || status < 100 || status > 599 {
 		return
 	}
-	if r.logger != nil && httpMethod.MatchString(method) {
-		// The terminal line is intentionally stricter than the persisted event.
-		// It may carry only already-validated protocol metadata, never identity,
-		// headers, a concrete URL, or request/response content.
-		r.logger.DebugContext(ctx, "http request completed",
-			"method", method,
-			"route", safeRoute,
-			"status", status,
-			"duration_ms", duration.Milliseconds(),
-		)
-	}
+	r.logCompletion(ctx, safeRoute, method, status, duration)
 	outcome, level := "ok", "info"
 	if status >= 400 {
 		outcome, level = "error", "warn"
@@ -205,9 +200,11 @@ func (r *Recorder) RecordRecoveredPanic(requestID, traceparent, route string, re
 	if len(panicType) > 128 {
 		panicType = panicType[:128]
 	}
+	stack := redactStack(runtimedebug.Stack())
+	r.logPanic(ctx, safeRoute, panicType, stack)
 	r.enqueue(apiPanicEvent{
 		Base: r.base("error", requestID, traceparent, ctx), Kind: "api.panic",
-		Attributes: apiPanicAttributes{Route: safeRoute, PanicType: panicType, Stack: redactStack(runtimedebug.Stack())},
+		Attributes: apiPanicAttributes{Route: safeRoute, PanicType: panicType, Stack: stack},
 	})
 }
 
@@ -295,6 +292,7 @@ func (r *Recorder) enabled(event Event) bool {
 func (r *Recorder) Close() {
 	r.once.Do(func() {
 		r.closed.Store(true)
+		r.stopAppLogs()
 		r.enqueueForced(r.lifecycle("shutdown", "process_stopping"))
 		select {
 		case <-r.done:
@@ -306,7 +304,9 @@ func (r *Recorder) Close() {
 		select {
 		case r.queue <- nil:
 		case <-r.done:
+			return
 		case <-deadline.C:
+			return
 		}
 		select {
 		case <-r.done:

@@ -16,6 +16,7 @@ export interface WorkspaceTabCreateMenuProps {
   onNewBrowser: () => void;
   onNewCanvas: () => void;
   onNewEditor?: () => void;
+  onImportMotion?: () => void;
   onNewArtifact?: () => void;
   onNewHarnessChat: (harnessId: string, modelId: string | null) => void;
   onNewTerminalAgent: (agentId: string, agentName: string, icon: string) => void;

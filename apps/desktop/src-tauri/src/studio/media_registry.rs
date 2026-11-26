@@ -70,24 +70,16 @@ impl Key {
             .cloned()
             .ok_or_else(errors::invalid)?;
         let max_bytes = manifest::max_bytes_for_kind(kind);
-        let dims_invalid = match kind {
-            manifest::MediaKind::Image => {
-                media.width == 0
-                    || media.height == 0
-                    || media.width > MAX_IMAGE_SIDE
-                    || media.height > MAX_IMAGE_SIDE
-                    || media.width.saturating_mul(media.height) > MAX_IMAGE_PIXELS
-            }
-            manifest::MediaKind::Video => {
-                media.width == 0
-                    || media.height == 0
-                    || media.width > MAX_IMAGE_SIDE
-                    || media.height > MAX_IMAGE_SIDE
-            }
-            manifest::MediaKind::Audio => {
-                media.width > MAX_IMAGE_SIDE || media.height > MAX_IMAGE_SIDE
-            }
-        };
+        let side_too_large = media.width > MAX_IMAGE_SIDE || media.height > MAX_IMAGE_SIDE;
+        let zero_dim = media.width == 0 || media.height == 0;
+        let dims_invalid = side_too_large
+            || match kind {
+                manifest::MediaKind::Image => {
+                    zero_dim || media.width.saturating_mul(media.height) > MAX_IMAGE_PIXELS
+                }
+                manifest::MediaKind::Video => zero_dim,
+                manifest::MediaKind::Audio => false,
+            };
         if media.ext != ext
             || media.resolved_kind() != kind
             || media.bytes == 0
@@ -154,6 +146,24 @@ impl MediaRegistry {
         self.resolve_with(project, hash, ext, || {})
     }
 
+    /// Validates a managed WOFF2 font blob on disk (SHA-1 path, <=4 MiB, `wOF2` header).
+    pub(crate) fn resolve_font_path(
+        &self,
+        project: &Arc<Project>,
+        hash: &str,
+    ) -> Result<PathBuf, ServiceError> {
+        if !manifest::sha1_hex(hash) {
+            return Err(errors::invalid());
+        }
+        let relative = format!("media/{}/{hash}.woff2", &hash[..2]);
+        super::media_scheme::motion::read_verified_font(
+            &project.directory,
+            Path::new(&relative),
+            hash,
+        )?;
+        Ok(project.directory.join(relative))
+    }
+
     /// Validates an admitted project media blob on disk without reading the whole file into RAM.
     pub(crate) fn resolve_media_path(
         &self,
@@ -161,6 +171,9 @@ impl MediaRegistry {
         hash: &str,
         ext: &str,
     ) -> Result<PathBuf, ServiceError> {
+        if ext.eq_ignore_ascii_case("woff2") {
+            return self.resolve_font_path(project, hash);
+        }
         let kind = manifest::media_reference(hash, ext).ok_or_else(errors::invalid)?;
         let key = Key::admit(project, hash, ext)?;
         let limit = usize::try_from(manifest::max_bytes_for_kind(kind)).unwrap_or(usize::MAX);
@@ -211,13 +224,8 @@ impl MediaRegistry {
             }
         }
         let relative = format!("media/{}/{hash}.{ext}", &hash[..2]);
-        let parents = DirectoryChain::capture(
-            project
-                .directory
-                .join(&relative)
-                .parent()
-                .ok_or_else(errors::invalid)?,
-        )?;
+        let full_path = project.directory.join(&relative);
+        let parents = DirectoryChain::capture(full_path.parent().ok_or_else(errors::invalid)?)?;
         let limit = usize::try_from(manifest::max_bytes_for_kind(kind)).unwrap_or(usize::MAX);
         let (file, path, metadata) =
             file_io::open_read(&project.directory, Path::new(&relative), limit)?;

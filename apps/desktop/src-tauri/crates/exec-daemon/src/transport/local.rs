@@ -89,7 +89,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
     // Agent tools are optional: without them the daemon still serves Exec.
     let mcp_socket = socket_path.with_file_name(crate::mcp::SOCKET_NAME);
     let mcp_listener = crate::mcp::spawn(mcp_socket, daemon_services.mcp.clone(), shutdown.clone())
-        .map_err(|error| eprintln!("[execd] agent tools are unavailable: {error}"))
+        .map_err(|error| tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools are unavailable"))
         .ok();
 
     let services = daemon_services.clone();
@@ -101,7 +101,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
                 let previous = connections.fetch_add(1, Ordering::AcqRel);
                 if previous >= MAX_CONNECTIONS {
                     connections.fetch_sub(1, Ordering::Release);
-                    eprintln!("[execd] refusing connection: connection limit reached");
+                    tracing::warn!(target: "execd", "refusing connection: connection limit reached");
                     continue;
                 }
                 let services = services.clone();
@@ -111,7 +111,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
                 thread::spawn(move || {
                     let _permit = permit;
                     if let Err(error) = handle_connection(stream, services, token, shutdown) {
-                        eprintln!("[execd] connection ended: {error}");
+                        tracing::warn!(target: "execd", kind = ?error.kind(), "connection ended");
                     }
                 });
             }
@@ -119,7 +119,7 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
                 thread::sleep(Duration::from_millis(50));
             }
             Err(error) => {
-                eprintln!("[execd] accept failed: {error}");
+                tracing::warn!(target: "execd", kind = ?error.kind(), "accept failed");
                 thread::sleep(Duration::from_millis(200));
             }
         }

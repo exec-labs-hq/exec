@@ -120,6 +120,26 @@ impl AuthService {
         self.transition_generation.load(Ordering::Acquire)
     }
 
+    /// Runs a short, synchronous effect that must settle before account retirement.
+    pub(crate) fn commit_in_epoch<T>(
+        &self,
+        epoch: u64,
+        commit: impl FnOnce() -> Result<T, exec_domain::reliability::ServiceError>,
+    ) -> Result<T, exec_domain::reliability::ServiceError> {
+        use exec_domain::reliability::ServiceError;
+        let unavailable = || {
+            ServiceError::new(
+                "unavailable",
+                "The workspace session changed. Try again.",
+                true,
+            )
+        };
+        let _guard = self.transition_lock.lock().map_err(|_| unavailable())?;
+        self.require_auth_work(epoch, false)
+            .map_err(|_| unavailable())?;
+        commit()
+    }
+
     /// Pending cleanup requires an explicit logout retry, rather than token work.
     /// Scoped provider revocation may continue while local cleanup remains fenced.
     pub(super) fn require_auth_work(&self, epoch: u64, logout: bool) -> Result<(), String> {
@@ -181,4 +201,21 @@ impl AuthService {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn commits_share_the_account_transition_lock_and_refuse_retired_epochs() {
+    let service = AuthService::new();
+    let epoch = service.transition_epoch();
+    service
+        .commit_in_epoch(epoch, || {
+            assert!(service.transition_lock.try_lock().is_err());
+            Ok(())
+        })
+        .unwrap();
+    service.clear().unwrap();
+    assert!(service
+        .commit_in_epoch::<()>(epoch, || panic!("retired commit must not run"))
+        .is_err());
 }

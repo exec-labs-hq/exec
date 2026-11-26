@@ -49,6 +49,12 @@ jobs:
       - name: Lint workspace with Clippy (strict zero-warnings)
         run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
 
+      - name: Lint and test runtime-logging crate
+        run: |
+          cargo fmt --manifest-path ../../../packages/runtime-logging/Cargo.toml --all -- --check
+          cargo clippy --manifest-path ../../../packages/runtime-logging/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path ../../../packages/runtime-logging/Cargo.toml --locked
+
   rust-domain-tests:
     name: Desktop Host & Daemons - Domain & Protocol Tests (Rust)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -126,6 +132,7 @@ jobs:
           set -euo pipefail
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
+          npm --prefix ../../../packages/editor ci
 
       - name: Prepare Studio runtime before native readiness tests
         run: npm --prefix ../../../packages/studio run bundle:host
@@ -183,4 +190,5 @@ jobs:
           set -euo pipefail
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
+          npm --prefix ../../../packages/editor ci
           npm --prefix ../ run prepare-execd-bundle

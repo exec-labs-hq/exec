@@ -87,8 +87,8 @@ pub fn companion_drag(
     let start = || {
         super::drag::emit(&app, feedback)?;
         // A missing visual hint must not prevent the person from moving their controls.
-        if let Err(error) = super::drop_targets::show(&app, feedback.revision) {
-            eprintln!("[companion] {error}");
+        if super::drop_targets::show(&app, feedback.revision).is_err() {
+            tracing::warn!(target: "companion", "could not show companion drop targets");
         }
         store.persist_after_move(app.clone(), true);
         window.start_dragging().map_err(|error| error.to_string())

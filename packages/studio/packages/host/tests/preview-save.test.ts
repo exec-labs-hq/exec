@@ -16,6 +16,9 @@ const FAKE_CLOCK_OPTIONS: Parameters<typeof vi.useFakeTimers>[0] = {
   toFake: ["setTimeout", "clearTimeout", "Date"],
 };
 
+const PREVIEW_LOG_LINE =
+  'EXEC_LOG {"level":"warn","component":"canvas-preview","message":"Canvas preview could not refresh."}\n';
+
 async function waitForIo(predicate: () => boolean): Promise<void> {
   for (let turn = 0; turn < 250 && !predicate(); turn++) {
     await new Promise<void>((resolve) => realSetTimeout(resolve, 2));
@@ -159,17 +162,17 @@ it("propagates explicit preview.render errors while keeping durable saves safe o
   const render = vi
     .spyOn(tools, "screenshot")
     .mockRejectedValue(new Error("Renderer unavailable"));
-  const diagnostics = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => undefined);
+  // The host reports through the marked stderr log line, not console.error.
+  const stderr = vi
+    .spyOn(process.stderr, "write")
+    .mockImplementation((() => true) as typeof process.stderr.write);
+  const refreshLogs = () =>
+    stderr.mock.calls.filter(([text]) => String(text) === PREVIEW_LOG_LINE);
   vi.useFakeTimers(FAKE_CLOCK_OPTIONS);
   try {
     await expect(fixture.session.save()).resolves.toBeUndefined();
     await vi.advanceTimersByTimeAsync(PREVIEW_IDLE_MS);
-    await waitForIo(() => diagnostics.mock.calls.length === 1);
-    expect(diagnostics).toHaveBeenCalledWith(
-      "Canvas preview could not refresh.",
-    );
+    await waitForIo(() => refreshLogs().length === 1);
     expect(
       fixture.events.some((event) => event.name === "project.saveFailed"),
     ).toBe(false);
@@ -180,7 +183,7 @@ it("propagates explicit preview.render errors while keeping durable saves safe o
     await fixture.session.dispose();
     fixture.runtime.projects.sessions.delete(fixture.projectId);
     vi.useRealTimers();
-    diagnostics.mockRestore();
+    stderr.mockRestore();
     render.mockRestore();
   }
 });

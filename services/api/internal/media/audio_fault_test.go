@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,6 +79,10 @@ func TestAudioSubmitUpstreamFailureFailsOnceWithoutSilentRetry(t *testing.T) {
 // Fault row: gateway aborts audio mid-stream. The client sees a failed stream, never a clean EOF that could
 // be installed as a finished blob, and the ledger settles as partial.
 func TestAudioMidStreamUpstreamAbortIsNeverACleanEOF(t *testing.T) {
+	var logBuf lockedBuffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	ledger := &inferencetest.Ledger{}
 	payload := append([]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), bytes.Repeat([]byte{7}, 4096)...)
 	fake := &inferencetest.Audio{
@@ -94,4 +100,31 @@ func TestAudioMidStreamUpstreamAbortIsNeverACleanEOF(t *testing.T) {
 	if entry := waitSettled(t, ledger); entry.Outcome.Status == inference.OutcomeOK {
 		t.Fatalf("outcome %q must not be ok after an abort", entry.Outcome.Status)
 	}
+	if !strings.Contains(logBuf.String(), "media audio stream copy failed") || !strings.Contains(logBuf.String(), "media_stream_interrupted") {
+		t.Fatalf("expected mid-stream copy failure log, got: %s", logBuf.String())
+	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for a handler goroutine to log into while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *lockedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }

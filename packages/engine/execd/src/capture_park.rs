@@ -67,7 +67,7 @@ pub(crate) fn switch_enabled(raw: Option<&str>, default_on: bool) -> bool {
         Some("0") => false,
         Some("1") => true,
         Some(_) => {
-            eprintln!("[lifecycle] {SWITCH} must be 0 or 1; keeping the previous lifecycle");
+            tracing::warn!(target: "lifecycle", switch = SWITCH, "invalid lifecycle switch value; keeping previous lifecycle");
             false
         }
     }

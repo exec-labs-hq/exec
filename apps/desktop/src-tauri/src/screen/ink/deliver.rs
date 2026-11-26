@@ -39,8 +39,8 @@ pub(super) fn start(controller: Arc<Controller>, epoch: u64, strokes: Vec<Stroke
                 controller: worker.clone(),
                 epoch,
             };
-            if let Err(error) = deliver(&worker, epoch, &strokes) {
-                eprintln!("[ink] no picture: {error}");
+            if deliver(&worker, epoch, &strokes).is_err() {
+                tracing::warn!(target: "ink", "screen ink capture failed");
             }
         });
     if spawned.is_err() {
@@ -57,11 +57,12 @@ fn deliver(controller: &Arc<Controller>, epoch: u64, strokes: &[Stroke]) -> Resu
     if !controller.is_current(epoch) {
         return Ok(()); // cancelled while the picture was being taken
     }
-    eprintln!(
-        "[ink] picture {}x{}, {} KB",
-        picture.width,
-        picture.height,
-        picture.jpeg.len() / 1024
+    tracing::info!(
+        target: "ink",
+        width = picture.width,
+        height = picture.height,
+        kilobytes = picture.jpeg.len() / 1024,
+        "screen ink picture captured"
     );
     let data = base64::engine::general_purpose::STANDARD.encode(&picture.jpeg);
     let app = controller.app().ok_or("no app")?;

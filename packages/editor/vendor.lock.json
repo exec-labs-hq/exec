@@ -25,7 +25,7 @@
       "file": "vendor/exec-kit.iife.js",
       "source": "packages/editor/src/motion/kit",
       "version": "0.0.1",
-      "sha256": "09e936c2c7119cf905cf773726956f65a000ddda75c549b66862602486c0185f",
+      "sha256": "a7e667894e3e97a13bf9f9c46a19c4e9101617ccc11b3fcedba06ec844c493b0",
       "license": "original"
     }
   ]

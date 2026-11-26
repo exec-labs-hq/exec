@@ -30,10 +30,10 @@ test('browser preview retains app lifecycle mock labels and health values', asyn
   await app.cancelConsoleClose();
   await app.restartCoreService();
 
-  expect(debug).toHaveBeenNthCalledWith(1, '[ui-dev] emitConsoleReady', '');
-  expect(debug).toHaveBeenNthCalledWith(2, '[ui-dev] restart_exec', '');
-  expect(debug).toHaveBeenNthCalledWith(3, '[ui-dev] quit_exec', '');
-  expect(debug).toHaveBeenNthCalledWith(4, '[ui-dev] restart_core_service', '');
+  expect(debug).toHaveBeenNthCalledWith(1, '[ui-dev] command skipped in browser preview', { command: 'emitConsoleReady' });
+  expect(debug).toHaveBeenNthCalledWith(2, '[ui-dev] command skipped in browser preview', { command: 'restart_exec' });
+  expect(debug).toHaveBeenNthCalledWith(3, '[ui-dev] command skipped in browser preview', { command: 'quit_exec' });
+  expect(debug).toHaveBeenNthCalledWith(4, '[ui-dev] command skipped in browser preview', { command: 'restart_core_service' });
   expect(mocks.emit).not.toHaveBeenCalled();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });

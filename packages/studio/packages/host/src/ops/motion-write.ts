@@ -3,46 +3,31 @@ import { readTimeline } from "@exec-studio/project";
 import { writeOnce } from "@exec-studio/project/files";
 import { computeImageHash } from "@exec-studio/scene-graph";
 import {
-  formatTimelineId,
-  framesToSec,
-  isValidTimelineId,
-  timelineDurationFrames,
-  validate,
-  type MotionClip,
-  type ParamDef,
-  type ParamValue,
-  type Track,
+  formatTimelineId, framesToSec, isValidTimelineId, timelineDurationFrames, validate,
+  type MotionClip, type ParamDef, type ParamValue, type Track,
 } from "exec-video/model";
 import * as v from "valibot";
 import { HostError } from "../errors";
 import { finite } from "../schema";
 import type { ProjectSession } from "../session";
 import {
-  commitTimelineOrigin,
-  getMotionBlockMeta,
-  inferParamDefs,
-  instantiateMotionBlock,
-  lintMotionFragment,
-  MAX_MOTION_WIRE_HTML_BYTES,
-  sanitizeMotionHtml,
-  validateMotionParams,
+  commitTimelineOrigin, getMotionBlockMeta, inferParamDefs, instantiateMotionBlock,
+  lintMotionFragment, MAX_MOTION_WIRE_HTML_BYTES, sanitizeMotionHtml, validateMotionParams,
 } from "./motion-contract";
-import {
-  collectProjectBrand,
-  prepareUiDemoWrite,
-  resolveMotionImageAssets,
-  type PreparedUiDemo,
-} from "./motion-uidemo";
+import { collectProjectBrand, prepareUiDemoWrite, resolveMotionImageAssets, type PreparedUiDemo } from "./motion-uidemo";
 import { resolveMotionPlaceTrack } from "./motion-place-track";
 import { rebaseMotionWrite } from "./motion-commit";
-import { discardMotionResult, motionDiscard, motionVersion, staleMotionResult } from "./motion-version";
+import {
+  clearMotionSourceMetadata, discardMotionResult, motionDiscard, motionGroupKey, motionVersion, propagateSharedMotionPeers,
+  staleMotionResult, type SharedPeerOpts,
+} from "./motion-version";
 import { mediaByteSizes } from "./timeline-validate";
 
 const paramScalar = v.union([v.string(), finite, v.boolean()]);
 const paramType = v.picklist(["text", "color", "number", "enum", "image", "font", "bool"]);
 
 export const hostParamDefSchema = v.strictObject({
-  key: v.pipe(v.string(), v.minLength(1), v.maxLength(64), v.regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/)),
+  key: v.pipe(v.string(), v.minLength(1), v.maxLength(64), v.regex(/^[a-zA-Z_][a-zA-Z0-9_-]*$/), v.check((k) => k !== "__proto__" && k !== "constructor" && k !== "prototype", "Reserved parameter key.")),
   type: paramType,
   label: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
   default: paramScalar,
@@ -69,6 +54,7 @@ const motionWriteSchema = v.strictObject({
   scope: v.optional(v.picklist(["full", "overlay"])),
   expected_version: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(80))),
   allow_discard: v.optional(v.boolean()),
+  shared_scope: v.optional(v.picklist(["single", "all"])),
 });
 
 function allocMotionId(used: Set<string>, requested?: string): string {
@@ -96,32 +82,22 @@ export async function executeMotionWriteTool(
   runId?: string,
   expectDoor?: "read" | "write",
 ): Promise<unknown> {
-  if (expectDoor === "read") {
-    throw new HostError("invalid_arguments", "This tool changes the canvas. Use canvas_apply.");
-  }
+  if (expectDoor === "read") throw new HostError("invalid_arguments", "This tool changes the canvas. Use canvas_apply.");
   const parsed = v.safeParse(motionWriteSchema, rawArgs);
-  if (!parsed.success) {
-    throw new HostError("invalid_arguments", "Canvas tool arguments are invalid.");
-  }
+  if (!parsed.success) throw new HostError("invalid_arguments", "Canvas tool arguments are invalid.");
   const input = parsed.output;
   const hasHtml = input.html !== undefined;
   const hasBlock = input.from_block !== undefined;
   const hasClip = input.clip !== undefined;
   const hasPlace = input.place !== undefined;
   if (hasHtml === hasBlock || hasClip === hasPlace) {
-    throw new HostError(
-      "invalid_arguments",
-      "Pass exactly one of html or from_block, and exactly one of clip or place.",
-    );
+    throw new HostError("invalid_arguments", "Pass exactly one of html or from_block, and exactly one of clip or place.");
   }
   if (hasClip && input.expected_version === undefined) {
-    throw new HostError(
-      "invalid_arguments",
-      "Changing an existing motion clip needs expected_version. Call video_timeline_read with clip and source set to true, then retry with the returned version.",
-    );
+    throw new HostError("invalid_arguments", "Changing an existing motion clip needs expected_version. Call video_timeline_read with clip and source set to true, then retry with the returned version.");
   }
-  if ((input.expected_version !== undefined || input.allow_discard !== undefined) && !hasClip) {
-    throw new HostError("invalid_arguments", "expected_version and allow_discard apply to an existing clip.");
+  if ((input.expected_version !== undefined || input.allow_discard !== undefined || input.shared_scope !== undefined) && !hasClip) {
+    throw new HostError("invalid_arguments", "expected_version, allow_discard, and shared_scope apply to an existing clip.");
   }
   if (input.html !== undefined && Buffer.byteLength(input.html, "utf8") > MAX_MOTION_WIRE_HTML_BYTES) {
     throw new HostError("invalid_arguments", "Motion HTML exceeds the 256 KiB wire limit.");
@@ -129,10 +105,7 @@ export async function executeMotionWriteTool(
 
   const working = structuredClone(readTimeline(session.project.doc));
   const initialDurationF = timelineDurationFrames(working.clips);
-  const usedIds = new Set<string>([
-    ...working.tracks.map((t) => t.id),
-    ...working.clips.map((c) => c.id),
-  ]);
+  const usedIds = new Set<string>([...working.tracks.map((t) => t.id), ...working.clips.map((c) => c.id)]);
 
   let targetClip: MotionClip | undefined;
   let targetTrack: Track;
@@ -218,9 +191,8 @@ export async function executeMotionWriteTool(
   const utf8Bytes = Buffer.from(sanitized.html, "utf8");
   const sourceHash = computeImageHash(utf8Bytes);
   const sourceRef = { hash: sourceHash, ext: "html", bytes: utf8Bytes.length };
-  const nextAssets = resolveMotionImageAssets(session, paramDefs, paramCheck.params, targetClip?.assets);
+  const nextAssets = resolveMotionImageAssets(session, paramDefs, paramCheck.params, targetClip?.assets, sanitized.html);
   if (uiDemo?.frameAsset) nextAssets.frame = uiDemo.frameAsset;
-
   const baseVersion = targetClip ? motionVersion(targetClip) : undefined;
   if (targetClip && input.allow_discard !== true) {
     const discard = motionDiscard(targetClip, { scene, declaredKeys });
@@ -229,6 +201,26 @@ export async function executeMotionWriteTool(
     }
   }
 
+  const originalSourceHash = targetClip?.source.hash;
+  const groupKey = targetClip ? motionGroupKey(targetClip) : undefined;
+  const newGroupId = `sg${randomBytes(9).toString("base64url")}`;
+  const explicitParams: Record<string, ParamValue> = {
+    ...((input.params ?? {}) as Record<string, ParamValue>),
+    ...(uiDemo?.normalizedSteps !== undefined ? { steps: uiDemo.normalizedSteps } : {}),
+  };
+  const peerOpts: SharedPeerOpts | undefined = targetClip && input.shared_scope === "all" && originalSourceHash && groupKey
+    ? {
+        targetClipId: targetClip.id, originalSourceHash, groupKey, newGroupId, allowDiscard: input.allow_discard === true,
+        source: sourceRef, paramDefs, declaredKeys,
+        explicitParams, baseAssets: nextAssets, scene,
+        ...(input.from_block !== undefined ? { blockId: input.from_block } : {}),
+        resolvePeerAssets: (peerParams: Record<string, ParamValue>) =>
+          resolveMotionImageAssets(session, paramDefs, peerParams, nextAssets, sanitized.html),
+        validateParams: (values: Record<string, unknown>) => validateMotionParams(paramDefs, values),
+      }
+    : undefined;
+
+  const replacedSource = originalSourceHash !== undefined && originalSourceHash !== sourceHash;
   let writtenClip: MotionClip;
   if (targetClip) {
     if (scene) targetClip.scene = scene === targetClip.scene ? scene : { ...scene, revision: (targetClip.scene?.revision ?? 0) + 1 };
@@ -239,23 +231,24 @@ export async function executeMotionWriteTool(
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.scope !== undefined ? { scope: input.scope } : {}),
     });
+    if (replacedSource) {
+      clearMotionSourceMetadata(targetClip);
+      if (peerOpts) targetClip.sourceGroupId = newGroupId;
+    }
+    if (peerOpts) {
+      const peerCheck = propagateSharedMotionPeers(working, peerOpts);
+      if ("conflict" in peerCheck) {
+        return discardMotionResult(peerCheck.conflict, baseVersion!, findings, initialDurationF, peerCheck.conflict.clips);
+      }
+    }
     writtenClip = structuredClone(targetClip);
   } else {
     const defaultScope = input.from_block ? getMotionBlockMeta(input.from_block)?.scope : undefined;
     writtenClip = {
-      id: allocMotionId(usedIds, input.place!.id),
-      type: "motion",
-      track: targetTrack.id,
-      start: startF,
-      dur: durF,
+      id: allocMotionId(usedIds, input.place!.id), type: "motion", track: targetTrack.id, start: startF, dur: durF,
       ...(input.name !== undefined ? { name: input.name } : {}),
-      blockId: input.from_block ?? null,
-      source: sourceRef,
-      revision: 1,
-      params: paramCheck.params,
-      paramDefs,
-      assets: nextAssets,
-      scope: input.scope ?? defaultScope ?? "overlay",
+      blockId: input.from_block ?? null, source: sourceRef, revision: 1,
+      params: paramCheck.params, paramDefs, assets: nextAssets, scope: input.scope ?? defaultScope ?? "overlay",
       ...(scene && { scene }),
     };
     working.clips.push(writtenClip);
@@ -265,9 +258,7 @@ export async function executeMotionWriteTool(
   if (uiDemo?.frameAsset?.hash && !blobBytes.has(uiDemo.frameAsset.hash)) blobBytes.set(uiDemo.frameAsset.hash, 1024);
   blobBytes.set(sourceHash, utf8Bytes.length);
   const violations = validate(working, { blobBytes });
-  if (violations.length > 0) {
-    throw new HostError("invalid_arguments", violations[0]!.message);
-  }
+  if (violations.length > 0) throw new HostError("invalid_arguments", violations[0]!.message);
 
   session.assertLive();
   await uiDemo?.writeBlobs?.();
@@ -275,21 +266,34 @@ export async function executeMotionWriteTool(
   session.assertLive();
 
   const written = new Set<keyof MotionClip>(["source", "revision", "paramDefs", "params", "assets", "scene"]);
+  if (replacedSource) for (const k of ["sourcePath", "sourceDurationMs", "beats", "sourceGroupId"] as const) written.add(k);
   if (input.from_block !== undefined) written.add("blockId");
   if (input.name !== undefined) written.add("name");
   if (input.scope !== undefined) written.add("scope");
   const rebased = rebaseMotionWrite(session, { working, targetClip, baseVersion, writtenClip, written, blobBytes });
   if ("conflict" in rebased) return rebased;
   const fresh = rebased.timeline;
+  let affectedPeers: string[] = [];
+  if (peerOpts) {
+    const peerResult = propagateSharedMotionPeers(fresh, peerOpts);
+    if ("conflict" in peerResult) {
+      const liveTarget = fresh.clips.find((c) => c.id === targetClip!.id) as MotionClip;
+      return discardMotionResult(peerResult.conflict, motionVersion(liveTarget), findings, timelineDurationFrames(fresh.clips), peerResult.conflict.clips);
+    }
+    affectedPeers = peerResult.updated;
+  }
+  if (affectedPeers.length > 0) {
+    const freshViolations = validate(fresh, { blobBytes });
+    if (freshViolations.length > 0) throw new HostError("conflict", freshViolations[0]!.message);
+  }
 
   // Everything from the re-read to here is synchronous: derived media is published only with the commit.
   uiDemo?.publish?.();
   commitTimelineOrigin(session, { actor, runId, label: "Write motion graphic" }, fresh);
+  const affectedClips = [writtenClip.id, ...affectedPeers];
   return {
-    clip: writtenClip,
-    version: motionVersion(writtenClip),
-    source_hash: sourceHash,
-    findings,
+    clip: writtenClip, version: motionVersion(writtenClip), source_hash: sourceHash, findings,
     duration_f: timelineDurationFrames(fresh.clips),
+    ...(affectedClips.length > 1 ? { affected_clips: affectedClips } : {}),
   };
 }

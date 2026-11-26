@@ -155,15 +155,25 @@ export function useCanvasTabCommands(options: Options): CanvasTabCommands {
   const createCanvasTab = useCallback(() => createProjectTab(), [createProjectTab]);
   const createEditorTab = useCallback(() => createProjectTab('editor'), [createProjectTab]);
 
-  const openCanvasTab = useCallback((slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft = false, surface?: 'editor'): Promise<string | null> => {
+  const openCanvasTab = useCallback((
+    slug: string,
+    expectedProjectId?: string,
+    isCurrent?: () => boolean,
+    draft = false,
+    surface?: 'editor',
+    targetThreadId?: string,
+  ): Promise<string | null> => {
     if (isCurrent && !isCurrent()) return Promise.resolve(null);
-    const threadId = latest.current.activeThreadId;
+    const threadId = targetThreadId ?? latest.current.activeThreadId;
     const noun = surface === 'editor' ? 'video' : 'canvas';
     if (!threadId) { latest.current.onError(`Open a project before opening a ${noun}.`); return Promise.resolve(null); }
     const captured = epoch.current;
     const lifetime = scope.current;
-    const canPlace = () => captured === epoch.current && scope.current === lifetime
-      && latest.current.activeThreadId === threadId && (!isCurrent || isCurrent());
+    const canPlace = () =>
+      captured === epoch.current &&
+      scope.current === lifetime &&
+      (targetThreadId !== undefined || latest.current.activeThreadId === threadId) &&
+      (!isCurrent || isCurrent());
     return run(JSON.stringify([lifetime, captured, threadId, slug, expectedProjectId, draft, surface]), async () => {
       try {
         const { projects } = await studioProjectList({ thread_id: threadId, ...(draft && { draft }) });

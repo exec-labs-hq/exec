@@ -7,6 +7,8 @@ export interface ComposerDraftRequest {
   attachments?: readonly PromptAttachment[];
   /** Selecting a welcome suggestion replaces the draft; other prefills preserve existing text. */
   replace?: boolean;
+  /** Prepends/merges the brief idempotently while keeping any existing user draft text and attachments. */
+  preserveDraft?: boolean;
 }
 
 /** The outcome of one request: applied text, preserved the draft, or named another target. */

@@ -30,11 +30,12 @@ struct SweepTrajectory {
 
 pub async fn run_sweeper(db: Arc<DbHandle>, mut shutdown: ShutdownSignal) {
     loop {
-        if let Err(error) = db
+        if db
             .with_write(|conn| sweep_once(conn, Utc::now().timestamp()))
             .await
+            .is_err()
         {
-            eprintln!("[exec-memoryd] Curation sweep failed: {error}");
+            tracing::warn!(target: "exec-memoryd", "curation sweep failed");
         }
         tokio::select! {
             _ = shutdown.recv() => break,

@@ -41,15 +41,36 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
             handle: handle.to_owned(),
         });
     }
-    if let Some(rest) = tail.strip_prefix("motion/") {
-        let hash = rest.strip_suffix(".html")?;
+    if let Some(rest) = tail.strip_prefix("font/") {
+        let hash = rest.strip_suffix(".woff2")?;
         if !manifest::sha1_hex(hash) {
             return None;
         }
-        return Some(SchemeTarget::Motion {
+        return Some(SchemeTarget::Font {
             project: project.to_owned(),
             hash: hash.to_owned(),
         });
+    }
+    if let Some(rest) = tail.strip_prefix("motion/") {
+        if let Some(hash) = rest.strip_suffix(".html") {
+            if !manifest::sha1_hex(hash) {
+                return None;
+            }
+            return Some(SchemeTarget::Motion {
+                project: project.to_owned(),
+                hash: hash.to_owned(),
+            });
+        }
+        if let Some(hash) = rest.strip_suffix(".woff2") {
+            if !manifest::sha1_hex(hash) {
+                return None;
+            }
+            return Some(SchemeTarget::Font {
+                project: project.to_owned(),
+                hash: hash.to_owned(),
+            });
+        }
+        return None;
     }
     if let Some(rest) = tail.strip_prefix("derived/") {
         let (hash, file) = rest.split_once('/')?;

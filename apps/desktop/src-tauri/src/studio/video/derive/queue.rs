@@ -250,7 +250,7 @@ impl DeriveWorker {
                 if recipe_status(&item.job.derived_root, &item.job.hash, item.job.recipe)
                     == DeriveState::Ready =>
             {
-                let mut protected = item.job.referenced_hashes.clone();
+                let mut protected: HashSet<String> = (*item.job.referenced_hashes).clone();
                 if let Some(live) = &item.job.live_hashes {
                     protected.extend(live());
                 }

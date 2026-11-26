@@ -5,7 +5,6 @@ import { StandaloneWindowFrame } from '../../../components/standalone-window/Sta
 import type { BrowserWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import { browserReattach } from '../../../platform/tauri/browser.js';
 import { BrowserView } from './BrowserView.js';
-
 interface StandaloneBrowserAppProps {
   /** The workspace tab's webview label; the page is moved here, not reloaded. */
   webviewLabel: string;
@@ -36,8 +35,7 @@ export function StandaloneBrowserApp({
 
   const handleReturnToWorkspace = useCallback((): void => {
     setReturnError(null);
-    void browserReattach(webviewLabel).catch((err) => {
-      console.error('[browser] failed to return to workspace:', err);
+    void browserReattach(webviewLabel).catch(() => {
       setReturnError("Couldn't return this tab to Exec Console. Try again.");
     });
   }, [webviewLabel]);

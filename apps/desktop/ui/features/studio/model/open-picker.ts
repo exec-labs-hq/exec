@@ -4,9 +4,13 @@ import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/t
 export type CanvasPickerScope = 'drafts' | 'saved';
 
 export type OpenStudioProject = (
-  slug: string, expectedProjectId?: string, isCurrent?: () => boolean, draft?: boolean, surface?: 'editor',
+  slug: string,
+  expectedProjectId?: string,
+  isCurrent?: () => boolean,
+  draft?: boolean,
+  surface?: 'editor',
+  targetThreadId?: string,
 ) => Promise<string | null>;
-
 /** Transient project discovery, owned by the exact surface that opened it. */
 export interface CanvasOpenPickerProps {
   tab: CanvasWorkspaceTab;

@@ -50,7 +50,7 @@ impl Drop for PrimeMcp {
             if let Some(directory) = self.directory.take() {
                 let _ = directory.keep();
             }
-            eprintln!("[execd] agent tools: Prime Agent session cleanup could not be confirmed.");
+            tracing::warn!(target: "execd", "agent tools: Prime Agent session cleanup could not be confirmed.");
         }
     }
 }

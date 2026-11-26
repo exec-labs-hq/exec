@@ -142,8 +142,8 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
             }
             server::start(handle.clone(), display)
         })();
-        if let Err(error) = result {
-            eprintln!("[qa] startup failed: {error}");
+        if result.is_err() {
+            tracing::warn!(target: "qa", "qa startup failed");
             handle.exit(1);
         }
     });

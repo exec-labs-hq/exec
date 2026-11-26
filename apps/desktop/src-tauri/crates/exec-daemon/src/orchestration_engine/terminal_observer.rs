@@ -53,7 +53,7 @@ impl PtyObserver for WorkerObserver {
         }
     }
     fn on_exit(&mut self, code: Option<i32>, now: i64) {
-        if let Err(error) = on_terminal_exit(
+        if on_terminal_exit(
             &self.store,
             &self.service,
             &self.worker_id,
@@ -61,8 +61,10 @@ impl PtyObserver for WorkerObserver {
             code,
             self.screen.view(),
             now,
-        ) {
-            eprintln!("[orchestration] terminal exit persistence failed: {error}");
+        )
+        .is_err()
+        {
+            tracing::warn!(target: "orchestration", "terminal exit persistence failed");
         }
     }
 }

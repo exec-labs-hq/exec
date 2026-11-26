@@ -61,7 +61,7 @@ impl HarnessHostRuntime {
                         }
                     }
                     Ok(Err(_)) | Err(_) => {
-                        eprintln!("[harness-host] local output recovery is waiting for storage");
+                        tracing::info!(target: "harness-host", "local output recovery is waiting for storage");
                     }
                 }
             }

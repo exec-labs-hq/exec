@@ -74,10 +74,7 @@ impl CompanionStore {
             return;
         };
         if let Err(error) = super::super::saved::save(path, saved) {
-            eprintln!(
-                "[companion] could not save the pill position ({:?})",
-                error.kind()
-            );
+            tracing::warn!(target: "companion", kind = ?error.kind(), "could not save pill position");
         }
     }
 }

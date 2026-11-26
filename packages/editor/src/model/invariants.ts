@@ -1,8 +1,9 @@
+import { isCssColor } from './css-color.js';
 import { isValidTimelineId, SHA1_HEX_RE } from './ids.js';
-import { isMotionScene } from './scene-validation.js';
+import { validateMotionClip } from './motion-invariants.js';
 import { storyboardViolations } from './storyboard.js';
 import { isSupportedFps, timelineDurationFrames } from './time.js';
-import type { Clip, MediaClip, MotionClip, SourceRef, Timeline, Track, TrackKind } from './types.js';
+import type { Clip, MediaClip, SourceRef, Timeline, Track, TrackKind } from './types.js';
 
 export type ViolationCode =
   | 'id'
@@ -101,6 +102,9 @@ function validateSettingsAndTracks(timeline: Timeline, out: Violation[]): Map<st
   ) {
     out.push({ code: 'range', message: 'Timeline dimensions must be even integers in 240..3840 at 24, 25, 30 or 60 fps.' });
   }
+  if (timeline.settings.background !== undefined && !isCssColor(timeline.settings.background)) {
+    out.push({ code: 'range', message: 'Timeline background must be a plain CSS color.' });
+  }
   if (timeline.tracks.length > MAX_TRACKS) {
     out.push({ code: 'limits', message: `Timeline may contain at most ${MAX_TRACKS} tracks.` });
   }
@@ -168,30 +172,6 @@ function validateMediaClip(clip: MediaClip, out: Violation[]): void {
   }
 }
 
-function validateMotionClip(clip: MotionClip, options: ValidateOptions | undefined, out: Violation[]): number {
-  if (!isValidSourceRef(clip.source)) {
-    out.push({ code: 'src', id: clip.id, message: `Motion clip "${clip.id}" requires a valid source.` });
-  }
-  for (const asset of Object.values(clip.assets)) {
-    if (!isValidSourceRef(asset)) {
-      out.push({ code: 'src', id: clip.id, message: `Motion clip "${clip.id}" has an invalid asset reference.` });
-    }
-  }
-  if (clip.scene !== undefined && !isMotionScene(clip.scene)) {
-    out.push({ code: 'motion', id: clip.id, message: `Motion clip "${clip.id}" has invalid scene layers.` });
-  }
-  const declared = new Set(clip.paramDefs.map((d) => d.key));
-  for (const key of Object.keys(clip.params)) {
-    if (!declared.has(key)) {
-      out.push({ code: 'motion', id: clip.id, message: `Motion clip "${clip.id}" param "${key}" is not declared in paramDefs.` });
-    }
-  }
-  const size = lookupBytes(clip.source, options?.blobBytes) ?? 0;
-  if (size > MAX_MOTION_SOURCE_BYTES) {
-    out.push({ code: 'motion', id: clip.id, message: `Motion clip "${clip.id}" source exceeds 128 KiB.` });
-  }
-  return size;
-}
 
 function validateTrackOverlaps(byTrack: Map<string, Clip[]>, trackMap: Map<string, Track>, out: Violation[]): void {
   for (const [trackId, list] of byTrack) {
@@ -244,6 +224,7 @@ export function validate(timeline: Timeline, options?: ValidateOptions): Violati
   let motionCount = 0;
   let audioCount = 0;
   let totalMotionBytes = 0;
+  const seenMotionHashes = new Set<string>();
   const byTrack = new Map<string, Clip[]>();
 
   for (const clip of timeline.clips) {
@@ -270,7 +251,12 @@ export function validate(timeline: Timeline, options?: ValidateOptions): Violati
     if (clip.type === 'media') validateMediaClip(clip, out);
     else if (clip.type === 'motion') {
       motionCount++;
-      totalMotionBytes += validateMotionClip(clip, options, out);
+      const size = validateMotionClip(clip, options, out, isValidSourceRef, lookupBytes);
+      const hash = clip.source?.hash;
+      if (!hash || !seenMotionHashes.has(hash)) {
+        if (hash) seenMotionHashes.add(hash);
+        totalMotionBytes += size;
+      }
     } else {
       if (clip.words.length > MAX_CAPTION_WORDS) {
         out.push({ code: 'limits', id: clip.id, message: `Caption clip "${clip.id}" exceeds ${MAX_CAPTION_WORDS} words.` });

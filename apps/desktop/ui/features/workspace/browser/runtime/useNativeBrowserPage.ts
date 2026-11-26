@@ -11,12 +11,9 @@ import {
   taskTeardownGeneration,
 } from './taskPageRetention.js';
 import { usableRect } from './usableRect.js';
-
 /** The native command schedules its own bounded close retry after an error. */
 function releaseNativePage(label: string): void {
-  void browserRelease(label).catch((error: unknown) => {
-    console.error('[browser] failed to release native page; native cleanup will retry:', error);
-  });
+  void browserRelease(label).catch(() => {});
 }
 
 interface NativeBrowserPageOptions {
@@ -78,9 +75,8 @@ export function useNativeBrowserPage({
           // Every pane left before this page existed; nobody will show it.
           letGo();
         }
-      }).catch((err) => {
+      }).catch(() => {
         if (!ownsNativePage(label, claim)) return;
-        console.error('[browser] browserCreate failed:', err);
         onMissing();
         showErrorToast("Couldn't open browser page. Try again.", 'browser:create');
       });

@@ -11,11 +11,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 
 	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/logging"
 )
 
 const (
@@ -121,6 +123,7 @@ func (h *Handler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := h.audio(r.Context(), in.Voice)
 	if err != nil {
+		slog.WarnContext(r.Context(), "voice preview provider failed", "voice", in.Voice, "error", logging.ErrorClass(err))
 		fail(w, http.StatusBadGateway, "voice_preview_unavailable", "Couldn't play that voice right now.")
 		return
 	}

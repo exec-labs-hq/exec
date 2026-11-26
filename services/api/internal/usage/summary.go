@@ -3,11 +3,16 @@ package usage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// ErrInvalidQuery indicates a client-supplied usage range or grouping parameter
+// is outside the accepted contract.
+var ErrInvalidQuery = errors.New("invalid usage query")
 
 // Scope bounds a usage query. Exactly one ownership dimension is required so a
 // query can never accidentally read across tenants.
@@ -47,14 +52,17 @@ func (r *Repository) Summary(ctx context.Context, userID string, from, to time.T
 // SummaryFor aggregates the ledger for one explicit ownership scope.
 func (r *Repository) SummaryFor(ctx context.Context, scope Scope, from, to time.Time, groupBy string) (Summary, error) {
 	if !scope.valid() {
-		return Summary{}, errors.New("usage scope required")
+		return Summary{}, fmt.Errorf("%w: usage scope required", ErrInvalidQuery)
 	}
 	if !to.After(from) || to.Sub(from) > 366*24*time.Hour {
-		return Summary{}, errors.New("invalid usage range")
+		return Summary{}, fmt.Errorf("%w: invalid usage range", ErrInvalidQuery)
 	}
 	expr, ok := groupExpression(groupBy)
 	if !ok {
-		return Summary{}, errors.New("invalid group_by")
+		return Summary{}, fmt.Errorf("%w: invalid group_by", ErrInvalidQuery)
+	}
+	if r == nil || r.pool == nil {
+		return Summary{}, errors.New("usage repository is not configured")
 	}
 	predicate, arguments := scope.where(from, to)
 	out := Summary{From: from, To: to, GroupBy: groupBy, ThreadID: scope.ThreadID, Groups: []Group{}}

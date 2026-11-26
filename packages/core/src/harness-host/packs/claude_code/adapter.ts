@@ -94,6 +94,7 @@ import {
   type ClaudeReasoningTracker,
 } from './reasoning.js';
 import { classifyVendorFailure } from '../../vendorErrorMessage.js';
+import { processLogger, type LogFields } from '../../../logging/index.js';
 
 /** Minimal seam over the SDK's `query` export, injected for fixture tests. */
 export type ClaudeQueryFactory = (params: {
@@ -904,7 +905,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     if (!session.processOwner) this.sessions.delete(session.sessionId);
     this.rejectApprovals(session, 'Claude Code stopped before the decision was made.');
     session.toolSnapshots.clear();
-    this.log(session.privateDiagnostics ? 'Claude Code stopped.' : session.execMcp?.canvasOnly ? 'Canvas Claude Code stopped.' : `session ${session.sessionId} ended: ${describe(error)}`);
+    this.log('claude session ended', { session_id: session.sessionId, code: 'stream_failed', error });
     this.emit(session, this.nextEventId(session, 'closed'), {
       kind: 'error',
       failure: {
@@ -947,8 +948,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       await query.applyFlagSettings({ effortLevel: effort as EffortLevel });
       session.effort = effort;
     } catch (error) {
-      this.log(session.privateDiagnostics ? 'Claude Code could not change effort.' : session.execMcp?.canvasOnly ? 'Canvas Claude Code could not change effort.'
-        : `applyFlagSettings(effortLevel) failed: ${describe(error)}`);
+      this.log('claude effort change failed', { session_id: session.sessionId, code: 'effort_change_failed', error });
     }
   }
 
@@ -1024,12 +1024,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         error instanceof AdapterError ? error.retryable : true);
     }
     if (error instanceof AdapterError) return error;
-    this.log(`native failure: ${describe(error)}`);
+    this.log('claude native failure', { code: 'native_protocol_error', error });
     return new AdapterError('native_protocol_error', fallback, true);
   }
 
-  private log(message: string): void {
-    process.stderr.write(`[${CLAUDE_CODE_HARNESS_ID}] ${message}\n`);
+  private log(message: string, fields?: LogFields): void {
+    processLogger().child({ component: CLAUDE_CODE_HARNESS_ID }).info(message, fields);
   }
 }
 
@@ -1114,10 +1114,6 @@ function asObject(value: unknown): Record<string, unknown> | null {
 
 function numberValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function hasQuery(session: ClaudeCodeSession): session is ClaudeCodeSession & { query: Query } {

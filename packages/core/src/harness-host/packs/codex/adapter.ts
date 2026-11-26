@@ -130,6 +130,7 @@ import {
   routeSubagentNotification,
   type CodexSubagentTasks,
 } from './subagentTasks.js';
+import { processLogger, type LogFields } from '../../../logging/index.js';
 
 export const CODEX_HARNESS_ID = 'codex';
 export const CODEX_ADAPTER_VERSION = 'codex-app-server/1.0.0';
@@ -456,7 +457,7 @@ export class CodexAdapter implements HarnessAdapter {
    * worse outcome than an empty model selector.
    */
   private async listModels(
-    client: JsonRpcClient, execMcp: ExecMcpServer | null | undefined,
+    client: JsonRpcClient, _execMcp: ExecMcpServer | null | undefined,
   ): Promise<HarnessModel[]> {
     try {
       const result = (await client.request(CODEX_METHOD.modelList, {})) as unknown as CodexModelListResult;
@@ -487,8 +488,7 @@ export class CodexAdapter implements HarnessAdapter {
           };
         });
     } catch (error) {
-      this.log(execMcp?.canvasOnly ? 'Canvas model catalog could not be read.'
-        : `model/list failed: ${describe(error)}`);
+      this.log('codex model list failed', { code: 'model_list_failed', error });
       return [];
     }
   }
@@ -649,8 +649,7 @@ export class CodexAdapter implements HarnessAdapter {
           bound.activeExecTurnId = null;
           return;
         }
-        this.log(bound.execMcp?.canvasOnly ? 'Canvas task stop could not be confirmed.'
-          : `interrupt was refused (${error.message})`);
+        this.log('codex interrupt was refused', { code: error.code, error });
       }
       throw this.toAdapterError(error, 'Codex could not confirm that the task stopped.', bound.execMcp, bound.privateDiagnostics);
     }
@@ -1000,7 +999,7 @@ export class CodexAdapter implements HarnessAdapter {
    * Publishing a terminal phase matters: without it the UI keeps a conversation
    * looking busy forever after its agent died.
    */
-  private onClose(session: CodexSession, reason: string): void {
+  private onClose(session: CodexSession, _reason: string): void {
     // Capture the turn Codex was running before we clear it: a turn cut off by
     // process death must be settled, or the host keeps its turn open and the
     // conversation is stranded at `working` forever.
@@ -1014,8 +1013,7 @@ export class CodexAdapter implements HarnessAdapter {
     session.closed = true;
     // A logical process end keeps a Canvas owner available for physical cleanup.
     if (session.execMcp?.canvasOnly !== true) this.sessions.delete(session.sessionId);
-    this.log(session.privateDiagnostics ? 'Coding agent stopped.' : session.execMcp?.canvasOnly ? 'Canvas coding agent stopped.'
-      : `session ${session.sessionId} ended: ${reason}`);
+    this.log('codex session ended', { session_id: session.sessionId, code: 'session_closed' });
     if (abandonedTurnId !== null) {
       // Terminal turn before the phase, mirroring the order the other packs use,
       // so the host settles the turn before the UI is told the session failed.
@@ -1201,7 +1199,7 @@ export class CodexAdapter implements HarnessAdapter {
         ? new AdapterError('timeout', 'Codex did not respond in time.', true)
         : new AdapterError('native_protocol_error', 'Exec lost its connection to Codex.', true);
     }
-    this.log(`unexpected failure: ${describe(error)}`);
+    this.log('codex unexpected failure', { code: 'internal_error', error });
     return new AdapterError('internal_error', fallback, true);
   }
 
@@ -1209,8 +1207,8 @@ export class CodexAdapter implements HarnessAdapter {
     if (channel instanceof ChildProcessChannel) await channel.close();
   }
 
-  private log(message: string): void {
-    process.stderr.write(`[${CODEX_HARNESS_ID}] ${message}\n`);
+  private log(message: string, fields?: LogFields): void {
+    processLogger().child({ component: CODEX_HARNESS_ID }).info(message, fields);
   }
 }
 
@@ -1231,10 +1229,6 @@ function readCommand(params: JsonObject): string | undefined {
   const text = readFullCommand(params);
   if (text === undefined) return undefined;
   return text.length > 400 ? `${text.slice(0, 399)}\u2026` : text;
-}
-
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

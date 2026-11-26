@@ -7,11 +7,11 @@ import type * as acp from '@agentclientprotocol/sdk';
 
 import { loadAcpSdk } from './acpSdk.js';
 
-import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
+import { processDiagnostics, StderrTail } from '../../diagnostics/recorder.js';
+import type { LogFields } from '../../logging/index.js';
 import { AcpTransportError } from './acpErrors.js';
 import { ChildExitOwner } from './childExitOwner.js';
-import { allowlistedEnvironment, type SpawnFn } from './childProcessChannel.js';
-
+import { allowlistedEnvironment, channelLog, type ChannelLogSink, type SpawnFn } from './childProcessChannel.js';
 export interface AcpChildProcessOptions {
   readonly command: string;
   readonly args: readonly string[];
@@ -30,7 +30,7 @@ export interface AcpChildProcessOptions {
 /** A supervised stdio child suitable for the official ACP SDK's NDJSON stream. */
 export class AcpChildProcess {
   private readonly child: ChildProcess;
-  private readonly logSink: (message: string) => void;
+  private readonly logSink: ChannelLogSink;
   private terminated = false;
   private readonly closedPromise: Promise<void>;
   private resolveClosed!: () => void;
@@ -42,7 +42,7 @@ export class AcpChildProcess {
   private innerStreamPromise: Promise<acp.Stream> | undefined;
 
   constructor(options: AcpChildProcessOptions) {
-    this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    this.logSink = options.log ? (message) => options.log!(message) : channelLog(options.logTag);
     this.stderrTail = new StderrTail(options.cwd);
     const spawnFn = options.spawnFn ?? spawn;
     const childEnv: Record<string, string> = { ...allowlistedEnvironment(), ...(options.env ?? {}) };
@@ -66,8 +66,13 @@ export class AcpChildProcess {
     this.child.stderr?.on('data', (chunk: Buffer | string) => {
       const text = String(chunk).trim();
       if (text !== '') {
-        for (const line of text.split(/\r?\n/)) this.stderrTail.push(line);
-        this.log(`stderr: ${redactDiagnosticText(text, options.cwd)}`);
+        const lines = text.split(/\r?\n/);
+        for (const line of lines) this.stderrTail.push(line);
+        this.log('child process wrote stderr', {
+          lines: lines.length,
+          bytes: Buffer.byteLength(chunk),
+          code: 'child_stderr',
+        });
       }
     });
     let exitNotified = false;
@@ -78,7 +83,7 @@ export class AcpChildProcess {
     };
     this.child.on('error', (error) => {
       if (typeof this.child.pid !== 'number') notifyExit();
-      this.finish(`could not start ${options.command}: ${error.message}`);
+      this.finish('child process failed to start', { code: 'spawn_failed', error });
     });
     this.child.on('exit', (code, signal) => {
       notifyExit();
@@ -88,11 +93,7 @@ export class AcpChildProcess {
         signal,
         stderrTail: this.stderrTail.snapshot(),
       });
-      this.finish(
-        signal
-          ? `the agent process stopped (${signal})`
-          : `the agent process exited (code ${code ?? 0})`,
-      );
+      this.finish('child process exited', { exit_code: code ?? 0, ...(signal ? { signal } : {}) });
     });
   }
 
@@ -198,14 +199,14 @@ export class AcpChildProcess {
     });
   }
 
-  private finish(reason: string): void {
+  private finish(reason: string, fields?: LogFields): void {
     if (this.terminated) return;
     this.terminated = true;
-    this.log(reason);
+    this.log(reason, fields);
     this.resolveClosed();
   }
 
-  private log(message: string): void {
-    this.logSink(`[acp] ${message}`);
+  private log(message: string, fields?: LogFields): void {
+    this.logSink(message, fields);
   }
 }

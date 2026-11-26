@@ -9,6 +9,7 @@ import {
   installClerkDesktopBridge,
 } from "../platform/clerk/clerk-desktop-bridge.js";
 import { installClerkFapiTransport } from "../platform/clerk/clerk-fapi-transport.js";
+import { createLogger, installGlobalErrorLogging } from "../platform/logging/index.js";
 import { TauriClerkProvider } from "../app/providers/TauriClerkProvider.js";
 import { AnimatedExecWordmark } from "../components/brand/AnimatedExecWordmark.js";
 import { ErrorNotice } from "../components/ErrorNotice.js";
@@ -27,6 +28,9 @@ import { useCoreEvent } from "../components/hooks/index.js";
 import { ProviderButton } from "./ProviderButton.js";
 import { AuthProviderState } from './AuthProviderState.js';
 
+const log = createLogger("auth");
+installGlobalErrorLogging("auth-window");
+
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const authBaseUrl = (): string =>
   `${window.location.origin}${window.location.pathname}`;
@@ -38,7 +42,7 @@ installClerkDesktopBridge(desktopOAuth.transport);
 if (publishableKey) installClerkFapiTransport(publishableKey);
 
 if (!publishableKey) {
-  console.error("[auth] VITE_CLERK_PUBLISHABLE_KEY is not configured");
+  log.error("VITE_CLERK_PUBLISHABLE_KEY is not configured");
 }
 
 function MissingConfiguration(): React.JSX.Element {
@@ -114,7 +118,7 @@ function NativeOAuthCallbackBridge({
       onCallbackError(null);
       return;
     }
-    console.error("[auth] Ignored an unexpected native OAuth callback");
+    log.warn("Ignored an unexpected native OAuth callback");
     desktopOAuth.reset();
     onCallbackError(OAUTH_RECOVERY_COPY);
   };
@@ -130,9 +134,7 @@ function NativeOAuthCallbackBridge({
         if (callbackUrl) accept(callbackUrl);
       })
       .catch(() => {
-        console.error(
-          "[auth] Could not restore the pending OAuth callback",
-        );
+        log.error("Could not restore the pending OAuth callback");
         onCallbackError(OAUTH_RECOVERY_COPY);
       });
   }, []);
@@ -189,7 +191,7 @@ function OAuthSignIn({
         clerkOAuthFlowParams(provider, nativeCallbackUrl),
       );
     } catch {
-      console.error("[auth] Could not start provider sign-in");
+      log.error("Could not start provider sign-in");
       setMessage({
         kind: "error",
         text: "Sign-in isn't available right now. Please try again.",

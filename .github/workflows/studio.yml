@@ -37,6 +37,7 @@ jobs:
           set -euo pipefail
           npm --prefix ../core ci
           npm --prefix ../../apps/desktop ci
+          npm --prefix ../editor ci
           npm ci
 
       # The canvas harness tests drive a real browser and compile the desktop

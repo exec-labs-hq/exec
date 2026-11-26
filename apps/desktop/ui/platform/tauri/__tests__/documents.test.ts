@@ -27,7 +27,7 @@ test('browser preview preserves opaque document capability behavior without nati
   expect(documentUrl('opaque-capability')).toBe('exec-doc://opaque-capability');
   await closeDocument('opaque-capability');
 
-  expect(debug).toHaveBeenCalledWith('[ui-dev] close_document', { capabilityId: 'opaque-capability' });
+  expect(debug).toHaveBeenCalledWith('[ui-dev] command skipped in browser preview', { command: 'close_document' });
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 

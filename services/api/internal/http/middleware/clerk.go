@@ -143,6 +143,8 @@ func canonicalizeRole(role string) string {
 }
 
 func reject(w http.ResponseWriter, r *http.Request, code string) {
+	// Never log the credential itself, only the classification.
+	slog.WarnContext(r.Context(), "authentication rejected", "reason", code, "has_authorization", r.Header.Get("Authorization") != "")
 	w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

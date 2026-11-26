@@ -3,6 +3,9 @@ import { PeleError, render } from 'pele';
 import { clearRenderCache, diagramFonts, renderBlockSync } from './renderQueue.js';
 import { registerModality, type BlockModality, type BlockRenderResult } from './registry.js';
 import { sanitizeSvg } from './sanitize.js';
+import { createLogger } from '../../../../../platform/logging/index.js';
+
+const log = createLogger('canvas-mermaid');
 
 const RENDER_OPTIONS = {
   // The canvas sizes the SVG itself for pan/zoom, so ask for the fixed pixel
@@ -43,7 +46,7 @@ const mermaidModality: BlockModality = {
       if (error instanceof PeleError) {
         return { kind: 'error', message: error.message };
       }
-      console.error('Mermaid diagram failed to render', error);
+      log.error('Mermaid diagram failed to render', { error });
       const message = error instanceof Error ? error.message : String(error);
       return { kind: 'error', message: `Unexpected error: ${message}` };
     }

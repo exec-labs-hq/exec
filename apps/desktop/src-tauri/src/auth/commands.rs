@@ -80,6 +80,7 @@ pub async fn sync_clerk_session(
             },
             |outcome| {
                 let notification = session_notification(&outcome);
+                tracing::info!(target: "auth", ?notification, "session synchronized");
                 match notification {
                     SessionNotification::OtherWindows => {
                         // Each window runs its own Clerk instance over one shared native client.

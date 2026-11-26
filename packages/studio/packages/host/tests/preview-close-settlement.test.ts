@@ -101,9 +101,10 @@ it("cancels scheduled and in-flight preview writes when unloading with discard: 
 
 it("swallows empty-page preview errors on close after logging once so empty-canvas unload succeeds", async () => {
   const fx = await hostFixture();
+  // The host reports through the marked stderr log line, not console.error.
   const diagnostics = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => undefined);
+    .spyOn(process.stderr, "write")
+    .mockImplementation((() => true) as typeof process.stderr.write);
   try {
     await fx.call("project.edit", {
       clientId: "client-a",
@@ -113,7 +114,9 @@ it("swallows empty-page preview errors on close after logging once so empty-canv
     await expect(fx.call("project.unload")).resolves.toEqual({});
     expect(
       diagnostics.mock.calls.filter(
-        (args) => args[0] === "Canvas preview could not refresh.",
+        ([text]) =>
+          String(text) ===
+          'EXEC_LOG {"level":"warn","component":"canvas-preview","message":"Canvas preview could not refresh."}\n',
       ),
     ).toHaveLength(1);
     expect(await fileExists(join(fx.projectDir, "preview.png"))).toBe(false);

@@ -42,7 +42,7 @@ export async function statFile(root: string, file: string, optional = false): Pr
   let handle;
   try {
     const expected = await lstat(target);
-    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = await handle.stat();
     if (stat.dev !== expected.dev || stat.ino !== expected.ino) throw new Error('Project file changed while opening');
     if (!stat.isFile()) throw new Error('Project files must be ordinary files');
@@ -59,7 +59,7 @@ export async function readBytes(root: string, file: string, limit: number, optio
   let handle;
   try {
     const expected = await lstat(target);
-    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stat = await handle.stat();
     if (stat.dev !== expected.dev || stat.ino !== expected.ino) throw new Error('Project file changed while opening');
     if (!stat.isFile() || stat.size > limit) throw new Error('Project file exceeds its size limit');

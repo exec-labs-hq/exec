@@ -2,8 +2,7 @@
 use exec_memoryd::{MemoryConfig, MemoryService};
 use std::path::PathBuf;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut data_dir = None;
     let mut notes_root = None;
     let mut home_dir = None;
@@ -56,4 +55,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     service.run().await?;
     Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    exec_runtime_logging::init("memoryd");
+    let result = run().await;
+    if result.is_err() {
+        tracing::error!(target: "exec-memoryd", "memory daemon stopped with error");
+    }
+    exec_runtime_logging::shutdown();
+    if result.is_err() {
+        std::process::exit(1);
+    }
 }

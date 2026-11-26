@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -213,7 +213,7 @@ async fn happy_motion_and_collision_suffix_throttle_events_pause_derive_and_hide
                     hash: "3".repeat(40),
                     recipe: DeriveRecipe::PosterV1,
                     cap_bytes: 64 * 1024 * 1024,
-                    referenced_hashes: HashSet::new(),
+                    referenced_hashes: Default::default(),
                     live_hashes: None,
                 });
             }

@@ -44,7 +44,8 @@ impl MemoryService {
             let shutdown = self.shutdown.clone();
             Some(tokio::spawn(async move {
                 if let Err(error) = crate::parent_lifetime::watch(shutdown.clone()).await {
-                    eprintln!("[exec-memoryd] Parent lifetime watch failed: {error}");
+                    tracing::warn!(target: "exec-memoryd", "parent lifetime watch failed");
+                    let _ = error;
                     shutdown.shutdown();
                 }
             }))
@@ -73,8 +74,14 @@ impl MemoryService {
         let data_dir = self.config.data_dir.clone();
         match tokio::task::spawn_blocking(move || crate::legacy_cleanup::cleanup(&data_dir)).await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => eprintln!("[exec-memoryd] Legacy storage cleanup deferred: {error}"),
-            Err(error) => eprintln!("[exec-memoryd] Legacy storage cleanup stopped: {error}"),
+            Ok(Err(error)) => {
+                let _ = error;
+                tracing::warn!(target: "exec-memoryd", "legacy storage cleanup deferred")
+            }
+            Err(error) => {
+                let _ = error;
+                tracing::warn!(target: "exec-memoryd", "legacy storage cleanup stopped")
+            }
         }
         if self.shutdown.is_triggered() {
             return Ok(());
@@ -109,7 +116,8 @@ impl MemoryService {
                 )
                 .await
                 {
-                    eprintln!("[exec-memoryd] Query server failed: {e}");
+                    let _ = e;
+                    tracing::warn!(target: "exec-memoryd", "query server failed");
                 }
             })
         };
@@ -122,7 +130,8 @@ impl MemoryService {
             let sig = self.shutdown.subscribe();
             tokio::spawn(async move {
                 if let Err(e) = run_ingest_server(&socket_path, db_c, home_str, sig).await {
-                    eprintln!("[exec-memoryd] Ingest server failed: {e}");
+                    let _ = e;
+                    tracing::warn!(target: "exec-memoryd", "ingest server failed");
                 }
             })
         };
@@ -182,7 +191,7 @@ impl MemoryService {
         let mut main_sig = self.shutdown.subscribe();
         tokio::select! {
             _ = main_sig.recv() => {
-                println!("[exec-memoryd] Shutdown signal received, exiting gracefully...");
+                tracing::info!(target: "exec-memoryd", "shutdown signal received");
             }
             _ = &mut q_task => {}
             _ = &mut ing_task => {}

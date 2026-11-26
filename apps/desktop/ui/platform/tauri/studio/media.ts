@@ -74,5 +74,6 @@ export {
   MAX_MOTION_BLOB_BYTES,
   fetchMotionBlobHtml,
   studioMotionBlobSource,
+  studioMotionFontSource,
   type FetchMotionBlobArgs,
 } from './media-motion.js';

@@ -39,10 +39,8 @@ impl Shared {
         if let Err(rejection) = sequence_result {
             // The counters are the only evidence for why a stream was refused, and
             // they carry no user content, so they belong in the diagnostic.
-            eprintln!(
-                "[harness-host] event stream refused for {}: {rejection}",
-                envelope.session_id.as_deref().unwrap_or("host")
-            );
+            let session = envelope.session_id.as_deref().unwrap_or("host");
+            tracing::warn!(target: "harness-host", session_id = session, rejection = %rejection, "event stream refused");
             let Some(session_id) = envelope.session_id.as_deref() else {
                 return self.fail_epoch("host_sequence_fault");
             };

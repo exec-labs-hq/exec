@@ -185,8 +185,8 @@ pub(super) fn close(webview: &tauri::Webview) {
     #[cfg(target_os = "macos")]
     super::links_mac::detach(webview);
     let _ = webview.hide();
-    if let Err(error) = webview.close() {
-        eprintln!("[artifacts] could not close an artifact page: {error}");
+    if webview.close().is_err() {
+        tracing::warn!(target: "artifacts", "could not close an artifact page");
     }
 }
 

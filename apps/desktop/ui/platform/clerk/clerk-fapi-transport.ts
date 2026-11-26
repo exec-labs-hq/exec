@@ -1,4 +1,7 @@
 import { clerkFapiRequest } from "../tauri/auth.js";
+import { createLogger } from '../logging/index.js';
+
+const log = createLogger('auth');
 
 /**
  * Clerk runs here in its native contract (`standardBrowser: false`,
@@ -120,7 +123,7 @@ export function installClerkFapiTransport(
 
   const fapiHost = clerkFrontendApiHost(publishableKey);
   if (!fapiHost) {
-    console.error("[auth] Could not derive the Clerk Frontend API host");
+    log.error('Could not derive the Clerk Frontend API host');
     return false;
   }
 

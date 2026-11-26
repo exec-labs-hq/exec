@@ -255,7 +255,7 @@ test('validate enforces range, kind, overlap (transitions and audio fades), src,
       id: `mc_${i}`,
       start: i * 10,
       dur: 5,
-      source: { hash: HASH_B, ext: 'html', bytes: 125_000 },
+      source: { hash: i.toString(16).padStart(40, 'b'), ext: 'html', bytes: 125_000 },
     }),
   );
   assert.equal(validate(baseTimeline({ clips: overTotalMotion })).some((v) => v.code === 'motion'), true);

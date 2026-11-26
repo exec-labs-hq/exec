@@ -68,7 +68,7 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     expect(COMMAND_INVENTORY.core_command_count).toBe(coreCount);
     expect(COMMAND_INVENTORY.shell_command_count).toBe(shellCount);
     expect(COMMAND_INVENTORY.commands).toHaveLength(COMMAND_INVENTORY.command_count);
-    expect(STUDIO_SHELL_COMMANDS).toHaveLength(54);
+    expect(STUDIO_SHELL_COMMANDS).toHaveLength(56);
   });
 
   test('every command in command-inventory.generated.json is registered in PlaywrightTauriHost', async () => {

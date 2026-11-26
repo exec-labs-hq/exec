@@ -38,3 +38,6 @@ export { reportCloseFailure } from './runtime/close-diagnostics.js';
 export { CANVAS_COPY } from './agent/model/failure-copy.js';
 export { projectLabel, projectNoun } from './model/project-noun.js';
 export { RenameBusyError } from './runtime/workspace-titles.js';
+export { useMotionImport } from './runtime/useMotionImport.js';
+export type { MotionImportFlow } from './runtime/useMotionImport.js';
+export { MotionImportDialogs } from './editor/components/EditorMotionImport.js';

@@ -129,7 +129,13 @@ pub(crate) async fn studio_scene_still(
             call(st, pr, op, body, deadline).await
         },
         fence,
-        |hash, ext| state.media.resolve_media_path(&project, hash, ext),
+        |hash, ext| {
+            if ext.eq_ignore_ascii_case("woff2") {
+                state.media.resolve_font_path(&project, hash)
+            } else {
+                state.media.resolve_media_path(&project, hash, ext)
+            }
+        },
     )
     .await
 }

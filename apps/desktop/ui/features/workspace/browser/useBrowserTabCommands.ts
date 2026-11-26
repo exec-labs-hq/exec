@@ -11,15 +11,16 @@ import {
   onBrowserCloseRetry, onBrowserWindowChange,
 } from '../../../platform/tauri/browser.js';
 import { isTaskBrowserLabel } from './runtime/taskPageRetention.js';
+import { createLogger } from '../../../platform/logging/index.js';
+
+const log = createLogger('browser');
 
 // Native limits active agent pages to 24. Retaining the same number of
 // release labels covers event reordering without retaining a label forever.
 const MAX_PENDING_AGENT_RELEASES = 24;
 
 function requestNativeClose(label: string): void {
-  void browserClose(label).catch((error: unknown) => {
-    console.error('[browser] native close will finish through bounded recovery:', error);
-  });
+  void browserClose(label).catch(() => {});
 }
 
 type WorkspaceRailVisibility = { sidebarOpen: boolean; filesPanelOpen: boolean };
@@ -171,11 +172,7 @@ export function useBrowserTabCommands({
         const retained = workspaceTabsStateRef.current.current.tabs.some(
           (tab) => tab.kind === 'browser' && tab.webviewLabel === label,
         );
-        console.error(
-          retained
-            ? '[browser] native close retries exhausted; the retained tab remains available to retry.'
-            : '[browser] native close retries exhausted without a workspace tab owner.',
-        );
+        log.error('native close retries exhausted', { retained });
         return;
       }
       if (owner !== 'tab-close' || state !== 'released') return;
@@ -268,9 +265,7 @@ export function useBrowserTabCommands({
           });
           return changed ? { ...current, tabs: reconciled } : current;
         });
-      }).catch((error: unknown) => {
-        console.error('[browser] failed to reconcile native agent tabs:', error);
-      });
+      }).catch(() => {});
     });
     return () => {
       mounted = false;

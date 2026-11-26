@@ -41,9 +41,9 @@ pub(crate) fn delete(
         .ok_or(PROFILE_REMOVED)?;
     registry.with(|c| registry::mark_deleting(c, id))?;
     notify_changed(app);
-    if let Err(error) = purge(app, profiles.dir(), registry, id) {
+    if purge(app, profiles.dir(), registry, id).is_err() {
         // It is already out of the list; the rest is finished at next launch.
-        eprintln!("[browser] removing a profile's data will finish later: {error}");
+        tracing::warn!(target: "browser", "removing profile data deferred");
     }
     Ok(())
 }
@@ -62,13 +62,13 @@ pub(crate) fn resume_removals(app: AppHandle) {
             let _changes = profiles.begin_changes();
             let pending = registry.with(|c| registry::deleting(c)).unwrap_or_default();
             for id in pending {
-                if let Err(error) = purge(&app, profiles.dir(), registry, &id) {
-                    eprintln!("[browser] removing a profile's data will finish later: {error}");
+                if purge(&app, profiles.dir(), registry, &id).is_err() {
+                    tracing::warn!(target: "browser", "removing profile data deferred");
                 }
             }
         });
     if let Err(error) = spawned {
-        eprintln!("[browser] unfinished profile removals wait for next launch: {error}");
+        tracing::warn!(target: "browser", kind = ?error.kind(), "unfinished profile removals wait for next launch");
     }
 }
 

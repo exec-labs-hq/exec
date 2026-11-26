@@ -54,11 +54,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     assets::configure_packaged_harness_assets();
     let config = boot_config_from_args();
-    eprintln!("[execd] data root: {}", config.data_root.display());
+    tracing::info!(target: "execd", "exec-daemon data directory ready");
 
     let daemon = boot::boot_with_config(&config)?;
-    eprintln!("[execd] listening at {}", daemon.socket_path.display());
-    eprintln!("[execd] token file: {}", daemon.token.path().display());
+    tracing::info!(target: "execd", "exec-daemon listening");
+    tracing::info!(target: "execd", "exec-daemon token ready");
     // Command-line agents read only their own configuration; give each one
     // Exec's MCP server. Only a real daemon does this, never a test boot.
     if let Some(stub) = exec_domain::mcp_registration::stub_from_environment() {

@@ -1,14 +1,138 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 import { assertValidStudioProjectEdit } from './studio-native-validation.js';
 
 const slugKey = (slug: string, draft: boolean, editor?: boolean) => `${editor ? 'editor:' : ''}${draft ? 'draft' : 'saved'}:${slug}`;
-const slugifyTitle = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'canvas';
+const slugifyTitle = (title: string, fallback = 'canvas'): string => {
+  const clean = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64).replace(/-$/g, '');
+  return clean || fallback;
+};
+const MAX_GUIDE_BYTES = 256 * 1024;
+const MAX_PLAN_BYTES = 512 * 1024;
+const MAX_RECEIPTS = 64;
+const MOTION_IMPORT_ERRORS: Readonly<Record<string, { code: string; message: string; retryable?: boolean }>> = {
+  scene_count: { code: 'motion_import_scene_count', message: 'This project contains multiple composition mounts. Import a folder with one scene.' },
+  unsupported: { code: 'motion_import_unsupported', message: 'This motion project uses a feature Exec cannot import yet. Choose a folder with supported local assets.' },
+  missing: { code: 'motion_import_missing', message: 'Choose a folder with an index.html motion project or a motion.md guide package.' },
+  missing_asset: { code: 'motion_import_missing_asset', message: 'A referenced asset is missing from this motion folder.' },
+  invalid: { code: 'motion_import_invalid', message: 'This motion project or guide could not be read. Check its files and try again.' },
+  cycle: { code: 'motion_import_cycle', message: 'This motion project contains a circular scene reference.' },
+  stale_source: { code: 'motion_import_stale_source', message: 'Files in this motion folder changed after inspection. Inspect the folder again before importing.' },
+  timeout: { code: 'timeout', message: 'Inspecting or importing this motion folder timed out. Try again.', retryable: true },
+};
+const safeRelPath = (raw: unknown): string | null => {
+  if (typeof raw !== 'string' || !raw || raw.length > 180 || raw.startsWith('/') || raw.startsWith('\\') || raw.includes('\\') || raw.includes(':')) return null;
+  if (/[\x00-\x1f\x7f]/.test(raw) || raw.split('/').some((s) => !s || s === '.' || s === '..')) return null;
+  return raw;
+};
+const safeSceneId = (raw: unknown): string | null => (typeof raw === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : null);
+const motionImportError = (reply: Record<string, unknown>): Error => {
+  const mapped = MOTION_IMPORT_ERRORS[String(reply.reason ?? '')] ?? {
+    code: 'unsupported_capability',
+    message: 'This folder could not be imported. Choose a folder with a supported motion project.',
+  };
+  const scene = safeSceneId(reply.sceneId), file = safeRelPath(reply.relativePath);
+  const ctx = scene && file ? ` (scene ${scene}, file ${file})` : scene ? ` (scene ${scene})` : file ? ` (file ${file})` : '';
+  return Object.assign(new Error(`${mapped.message}${ctx}`), { code: mapped.code, retryable: mapped.retryable ?? false });
+};
+const sanitizeHostError = (err: unknown): Error => {
+  const rawCode = err && typeof err === 'object' && 'code' in err ? String(err.code) : 'unavailable';
+  const rawMsg = err instanceof Error ? err.message : 'This folder could not be imported.';
+  const safeMsg = rawMsg.includes('/') || rawMsg.includes('\\')
+    ? 'This folder could not be imported. Choose a folder with a supported motion project.' : rawMsg;
+  return Object.assign(new Error(safeMsg), { code: rawCode, retryable: rawCode === 'timeout' || rawCode === 'busy' });
+};
+const checkedBounded = (value: unknown, maxBytes: number, requireObj: boolean): unknown => {
+  const ok = value && (!requireObj || (typeof value === 'object' && !Array.isArray(value)));
+  if (!ok || Buffer.byteLength(JSON.stringify(value), 'utf8') > maxBytes) {
+    throw Object.assign(new Error('This motion response could not be read.'), { code: 'unavailable', retryable: false });
+  }
+  return value;
+};
 
 export function registerStudioProjectHandlers(host: PlaywrightTauriHost): void {
   const studio = host.studio;
+  const importReceipts = new Map<string, { result: Record<string, unknown>; projectDir: string }>();
+  host.registerHandler('studio_motion_import_inspect', async (args) => {
+    const sourceDirectory = String(args.source_folder ?? ''), threadId = String(args.thread_id ?? '');
+    if (!threadId || !host.isPickedFolderGranted(sourceDirectory)) {
+      throw Object.assign(new Error('Choose the motion folder again with the folder picker.'), { code: 'invalid_arguments', retryable: false });
+    }
+    let reply: Record<string, unknown>;
+    try {
+      reply = (await studio.call('editor.inspectMotionImport', { sourceDirectory })) as Record<string, unknown>;
+    } catch (err) { throw sanitizeHostError(err); }
+    if (reply.kind === 'plan') return { kind: 'plan', plan: checkedBounded(reply.plan, MAX_PLAN_BYTES, true) };
+    if (reply.kind === 'guide') return { kind: 'guide', guide: checkedBounded(reply.guide, MAX_GUIDE_BYTES, false) };
+    if (reply.kind === 'error') throw motionImportError(reply);
+    throw Object.assign(new Error('The inspection did not return a valid result.'), { code: 'unavailable', retryable: false });
+  });
+  host.registerHandler('studio_motion_import', async (args) => {
+    const sourceDirectory = String(args.source_folder ?? ''), threadId = String(args.thread_id ?? '');
+    const requestId = args.request_id === undefined || args.request_id === null ? null : String(args.request_id);
+    const expectedSnapshotHash = args.expected_snapshot_hash === undefined || args.expected_snapshot_hash === null ? null : String(args.expected_snapshot_hash);
+    if (requestId !== null && !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) {
+      throw Object.assign(new Error('Invalid import request identifier.'), { code: 'invalid_arguments', retryable: false });
+    }
+    if (expectedSnapshotHash !== null && !/^[0-9a-fA-F]{16,64}$/.test(expectedSnapshotHash)) {
+      throw Object.assign(new Error('Invalid motion inspection snapshot hash.'), { code: 'invalid_arguments', retryable: false });
+    }
+    if (!threadId || !host.isPickedFolderGranted(sourceDirectory)) {
+      throw Object.assign(new Error('Choose the motion folder again with the folder picker.'), { code: 'invalid_arguments', retryable: false });
+    }
+    const receiptKey = requestId ? `${threadId}:${requestId}` : null;
+    if (receiptKey) {
+      const cached = importReceipts.get(receiptKey);
+      if (cached && existsSync(cached.projectDir)) return cached.result;
+      if (cached) importReceipts.delete(receiptKey);
+    }
+    const { rootDir } = await studio.ensureRoot();
+    const editorRoot = join(rootDir, 'editor');
+    await mkdir(editorRoot, { recursive: true });
+    const stageDirectory = await mkdtemp(join(editorRoot, '.motion-import-'));
+    try {
+      let imported: Record<string, unknown>;
+      try {
+        imported = (await studio.call('editor.prepareMotionImport', {
+          sourceDirectory, stageDirectory, ...(expectedSnapshotHash ? { expectedSnapshotHash } : {}),
+        })) as Record<string, unknown>;
+      } catch (err) { throw sanitizeHostError(err); }
+      if (imported.kind === 'guide') return { kind: 'guide', guide: checkedBounded(imported.guide, MAX_GUIDE_BYTES, false) };
+      if (imported.kind === 'error') throw motionImportError(imported);
+      if (imported.kind !== 'project' || typeof imported.projectId !== 'string' || typeof imported.title !== 'string') {
+        throw Object.assign(new Error('The import did not return an Editor project.'), { code: 'unavailable', retryable: false });
+      }
+      const { projectId, title } = imported;
+      const manifestRaw = await readFile(join(stageDirectory, 'project', 'canvas.json'), 'utf8');
+      const manifest = JSON.parse(manifestRaw) as { id?: string; schema?: number; title?: string; timeline?: unknown };
+      if (manifest.id !== projectId || manifest.schema !== 1 || manifest.title !== title || !manifest.timeline) {
+        throw Object.assign(new Error('Staged motion project manifest is invalid.'), { code: 'unavailable', retryable: false });
+      }
+      const baseSlug = slugifyTitle(title, 'motion');
+      let slug = baseSlug, suffix = 2;
+      while (studio.projectsBySlug.has(slugKey(slug, false, true)) || existsSync(join(editorRoot, slug))) {
+        const suf = `-${suffix++}`;
+        slug = `${baseSlug.slice(0, Math.max(1, 64 - suf.length)).replace(/-$/g, '')}${suf}`;
+      }
+      const projectDir = join(editorRoot, slug);
+      const wiringDir = join(rootDir, '.exec', 'editor', slug);
+      await mkdir(wiringDir, { recursive: true });
+      await rename(join(stageDirectory, 'project'), projectDir);
+      const record = { projectId, slug, title, draft: false, editor: true, threadId, projectDir, wiringDir };
+      studio.projectsBySlug.set(slugKey(slug, false, true), record);
+      studio.projectsById.set(projectId, record);
+      const result = { kind: 'project', projectId, slug, title };
+      if (receiptKey) {
+        if (importReceipts.size >= MAX_RECEIPTS) importReceipts.delete(importReceipts.keys().next().value!);
+        importReceipts.set(receiptKey, { result, projectDir });
+      }
+      return result;
+    } finally {
+      await rm(stageDirectory, { recursive: true, force: true });
+    }
+  });
   host.registerHandler('studio_project_create', async (args) => {
     const title = String(args.title ?? 'Canvas').trim() || 'Canvas';
     const draft = Boolean(args.draft), threadId = String(args.thread_id ?? 'wt-main');

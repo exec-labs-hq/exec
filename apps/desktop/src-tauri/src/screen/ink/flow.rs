@@ -136,7 +136,7 @@ impl Controller {
             .and_then(|slot| slot.get("ink"))
             .is_some_and(|bridge| bridge.has_live_call());
         if !call_up || !core_graphics::access::ScreenCaptureAccess.preflight() {
-            eprintln!("[ink] drawing is off: no live call, or Screen Recording is not granted");
+            tracing::warn!(target: "ink", "drawing is off: no live call, or Screen Recording is not granted");
             self.dispatch(Event::Declined);
             return;
         }

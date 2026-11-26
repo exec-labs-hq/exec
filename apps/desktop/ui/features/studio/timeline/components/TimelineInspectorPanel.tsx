@@ -27,6 +27,7 @@ export interface TimelineInspectorPanelProps {
   readonly selection: ReadonlySet<string>;
   readonly selectedTrackId: string | null;
   readonly assets: readonly TimelineAssetItem[];
+  readonly currentFrame?: number | undefined;
   readonly ripple: boolean;
   readonly onDispatchOps: (ops: readonly TimelineEditOp[]) => void;
   readonly onRevealNode?: (nodeId: string) => void;
@@ -35,9 +36,18 @@ export interface TimelineInspectorPanelProps {
   readonly onCompose?: ((prompt: string) => void) | undefined;
   /** Absent where the layout cannot select, which also removes the Layers section. */
   readonly onSelectClip?: ((clipId: string) => void) | undefined;
+  readonly onSeek?: ((frame: number) => void) | undefined;
 }
 
 type InspectorView = 'selection' | 'layers' | 'project';
+
+/** Mirrors the host: an explicit group id and hash, else the same source path among ungrouped clips. */
+function sameSourceGroup(clip: MotionClip, selected: MotionClip): boolean {
+  if (clip.id === selected.id) return true;
+  if (clip.source.hash !== selected.source.hash) return false;
+  if (selected.sourceGroupId) return clip.sourceGroupId === selected.sourceGroupId;
+  return Boolean(selected.sourcePath) && !clip.sourceGroupId && clip.sourcePath === selected.sourcePath;
+}
 
 function handleTabKeys(event: KeyboardEvent<HTMLDivElement>) {
   if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
@@ -62,10 +72,17 @@ export function TimelineInspectorPanel({
   selectedTrackId,
   assets,
   ripple,
-  onDispatchOps, onRevealNode, onCompose, onOpenScene, onRetryAudio, onSelectClip,
+  onDispatchOps, onRevealNode, onCompose, onOpenScene, onRetryAudio, onSelectClip, currentFrame, onSeek,
 }: TimelineInspectorPanelProps) {
   const selectedClipId = selection.size === 1 ? [...selection][0] : undefined;
   const selectedClip = selectedClipId ? timeline.clips.find((c) => c.id === selectedClipId) : undefined;
+  const lockedTracks = new Set(timeline.tracks.filter((track) => track.locked).map((track) => track.id));
+  const motionGroup = selectedClip?.type === 'motion'
+    ? timeline.clips.filter((clip): clip is MotionClip => clip.type === 'motion' && sameSourceGroup(clip, selectedClip))
+    : undefined;
+  // The host rejects edits to locked tracks, so only editable placements join the fan-out.
+  const sharedMotionPeers = motionGroup?.filter((clip) => clip.id === selectedClip?.id || !lockedTracks.has(clip.track));
+  const lockedPeerCount = motionGroup && sharedMotionPeers ? motionGroup.length - sharedMotionPeers.length : 0;
   const selectedTrack = timeline.tracks.find((track) => track.id === (selectedClip?.track ?? selectedTrackId));
   const selectionTarget = selectedClip ? `clip:${selectedClip.id}` : selectedTrack ? `track:${selectedTrack.id}` : null;
   const [view, setView] = useState<{ tab: InspectorView; target: string | null }>({ tab: 'selection', target: selectionTarget });
@@ -143,12 +160,17 @@ export function TimelineInspectorPanel({
         ) : selectedClip?.type === 'motion' ? (
           <MotionInspector
             clip={selectedClip}
+            sharedPeers={sharedMotionPeers}
+            lockedPeerCount={lockedPeerCount}
+            fps={timeline.settings.fps}
+            currentFrame={currentFrame}
             project={project}
             editor={editor}
             assets={assets}
             onDispatchOps={onDispatchOps}
             onCompose={onCompose}
             onOpenScene={onOpenScene}
+            onSeek={onSeek}
           />
         ) : selectedClip ? (
           <ClipInspector

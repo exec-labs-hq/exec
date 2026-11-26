@@ -1,4 +1,5 @@
 import { clearTimeout, setTimeout } from "node:timers";
+import { logWarn } from "./log";
 
 export const PREVIEW_IDLE_MS = 5_000;
 export const PREVIEW_MAX_STALENESS_MS = 15_000;
@@ -151,6 +152,6 @@ export class PreviewJob {
   private logFailureOnce(error: unknown): void {
     if (this.lastLoggedError === error) return;
     this.lastLoggedError = error;
-    console.error("Canvas preview could not refresh.");
+    logWarn("canvas-preview", "Canvas preview could not refresh.");
   }
 }

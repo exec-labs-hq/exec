@@ -58,5 +58,5 @@ test('browser preview mock commands only report the action', async () => {
   const { mockCommand } = await import('../runtime.js');
 
   await expect(mockCommand('restart_exec', { reason: 'test' })).resolves.toBeUndefined();
-  expect(debug).toHaveBeenCalledWith('[ui-dev] restart_exec', { reason: 'test' });
+  expect(debug).toHaveBeenCalledWith('[ui-dev] command skipped in browser preview', { command: 'restart_exec' });
 });

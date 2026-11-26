@@ -94,13 +94,13 @@ const SCRIPT_NETWORK_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly lab
   { re: /\bXMLHttpRequest\b/, label: 'XMLHttpRequest' },
   { re: /\bWebSocket\b/, label: 'WebSocket' },
   { re: /\bEventSource\b/, label: 'EventSource' },
+  { re: /\b(?:webkit)?RTCPeerConnection\b|\bRTCDataChannel\b/, label: 'WebRTC' },
   { re: /\bSharedWorker\b/, label: 'SharedWorker' },
   { re: /\bWorker\b/, label: 'Worker' },
   { re: /\bsendBeacon\b/, label: 'navigator.sendBeacon' },
   { re: /\bserviceWorker\b/, label: 'navigator.serviceWorker' },
   { re: /\bBroadcastChannel\b/, label: 'BroadcastChannel' },
 ];
-
 const SCRIPT_ESCAPE_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly label: string }> = [
   { re: /(?:window|self|globalThis)\s*\.\s*(?:parent|top|opener|frames)\b/, label: 'window.parent/top/opener' },
   { re: /(?<![.\w$])(?:parent|top|opener)\s*(?:\.|\[)/, label: 'parent/top/opener frame access' },

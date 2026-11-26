@@ -109,7 +109,7 @@ export function TimelineBody({
   );
   const gallery = (
     <BlockGallery
-      timeline={timeline} playheadFrame={frame} brand={brand} onDispatchOps={onDispatchOps} onClose={onCloseMotion}
+      timeline={timeline} playheadFrame={frame} brand={brand} onDispatchOps={onDispatchOps} onClose={onCloseMotion} onCompose={onCompose}
     />
   );
   const storyboard = (
@@ -119,9 +119,9 @@ export function TimelineBody({
   const inspector = (
     <TimelineInspectorPanel
       projectId={projectId} project={project} editor={editor} timeline={timeline} selection={selection}
-      selectedTrackId={selectedTrackId} assets={assets} ripple={ripple}
+      selectedTrackId={selectedTrackId} assets={assets} ripple={ripple} currentFrame={frame}
       onDispatchOps={onDispatchOps} onRevealNode={onRevealNode} onCompose={onCompose}
-      onSelectClip={onSelectClip} onOpenScene={onOpenScene} onRetryAudio={onRetryAudio}
+      onSelectClip={onSelectClip} onOpenScene={onOpenScene} onRetryAudio={onRetryAudio} onSeek={onSeek}
     />
   );
   const compileNotice = compileError && (

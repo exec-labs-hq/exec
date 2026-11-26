@@ -213,8 +213,8 @@ where
             // One file over the size limit, or one that cannot be decoded, is not imported,
             // but it must not stop the sessions after it. Recording its size keeps later
             // scans from reading or decompressing it again unless the file changes.
-            Err(error @ (SourceError::FileTooLarge(..) | SourceError::CorruptRecord(..))) => {
-                eprintln!("[exec-agent-sources] skipping {}: {error}", file.display());
+            Err(SourceError::FileTooLarge(..) | SourceError::CorruptRecord(..)) => {
+                tracing::warn!(target: "exec-agent-sources", kind = "transcript_skip", "skipping unreadable cursor transcript");
                 checkpoints.insert(
                     path_str,
                     FileCheckpoint {

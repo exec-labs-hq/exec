@@ -21,6 +21,8 @@ name = "integration"
 path = "tests/mod.rs"
 
 [dependencies]
+tracing = "0.1"
+exec-runtime-logging = { path = "../../../../../packages/runtime-logging" }
 exec-memory-protocol = { path = "../exec-memory-protocol" }
 exec-agent-sources = { path = "../exec-agent-sources" }
 rusqlite = { version = "0.32", features = ["bundled", "hooks"] }

@@ -4,7 +4,7 @@ mod derived;
 mod export_serve;
 pub(crate) mod fast_path;
 pub(super) mod generated_audio_serve;
-mod motion;
+pub(in crate::studio) mod motion;
 #[cfg(test)]
 mod playback_mix_228;
 mod ranges;
@@ -45,6 +45,10 @@ pub(super) enum SchemeTarget {
         project: String,
         hash: String,
     },
+    Font {
+        project: String,
+        hash: String,
+    },
     Export {
         project: String,
         handle: String,
@@ -61,6 +65,7 @@ impl SchemeTarget {
             Self::Original { project, .. }
             | Self::Derived { project, .. }
             | Self::Motion { project, .. }
+            | Self::Font { project, .. }
             | Self::Export { project, .. }
             | Self::GeneratedAudio { project, .. } => project,
         }
@@ -70,7 +75,8 @@ impl SchemeTarget {
         match self {
             Self::Original { hash, .. }
             | Self::Derived { hash, .. }
-            | Self::Motion { hash, .. } => hash,
+            | Self::Motion { hash, .. }
+            | Self::Font { hash, .. } => hash,
             Self::Export { handle, .. } => handle,
             Self::GeneratedAudio { id, .. } => id,
         }

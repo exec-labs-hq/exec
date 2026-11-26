@@ -180,7 +180,7 @@ async fn live_hashes_protect_newly_added_media_and_cancel_project_aborts_without
         hash: HASH_1.into(),
         recipe: DeriveRecipe::PosterV1,
         cap_bytes: 700,
-        referenced_hashes: HashSet::from([HASH_1.to_owned()]),
+        referenced_hashes: Arc::new(HashSet::from([HASH_1.to_owned()])),
         live_hashes: Some(live_cb),
     }));
     started.notified().await;
@@ -209,7 +209,7 @@ async fn live_hashes_protect_newly_added_media_and_cancel_project_aborts_without
         hash: HASH_2.into(),
         recipe: DeriveRecipe::ProxyV1,
         cap_bytes: 10_000,
-        referenced_hashes: HashSet::new(),
+        referenced_hashes: Default::default(),
         live_hashes: None,
     }));
     started.notified().await;

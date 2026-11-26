@@ -1,4 +1,5 @@
 import type { PlanMediaEntry } from '../model/plan.js';
+import { isCssColor } from '../model/css-color.js';
 import { framesToMs } from '../model/time.js';
 import type { Fps, MediaClip, ParamValue, Track } from '../model/types.js';
 import {
@@ -13,8 +14,8 @@ import type { CompileMode, CompileTarget, MediaUse, VendorAssetName } from './co
 import { buildCompositionCspMetaTag } from './csp.js';
 import { buildVariablesByCompScript, escapeInlineScriptSource } from './scoping.js';
 
-export function buildBaseCss(width: number, height: number, target: CompileTarget): string {
-  const bg = target === 'capture' ? 'transparent' : '#000';
+export function buildBaseCss(width: number, height: number, target: CompileTarget, background?: string): string {
+  const bg = background !== undefined && isCssColor(background) ? background : target === 'capture' ? 'transparent' : '#000';
   return [
     '    * { margin: 0; padding: 0; box-sizing: border-box; }',
     `    html, body { width: 100%; height: 100%; overflow: hidden; background: ${bg}; }`,
@@ -129,6 +130,7 @@ export function assembleCompositionDocument(params: {
   height: number;
   durationSec: number;
   target: CompileTarget;
+  background?: string;
   brandCss: string;
   captionCss?: string;
   scopedStyles: readonly string[];
@@ -143,6 +145,7 @@ export function assembleCompositionDocument(params: {
     height,
     durationSec,
     target,
+    background,
     brandCss,
     captionCss,
     scopedStyles,
@@ -158,7 +161,7 @@ export function assembleCompositionDocument(params: {
     .filter((url) => url.length > 0)
     .map((url) => `  <script src="${escapeHtmlAttr(url)}"></script>`);
 
-  const styleTags = [`  <style id="exec-base-styles">\n${buildBaseCss(width, height, target)}\n  </style>`];
+  const styleTags = [`  <style id="exec-base-styles">\n${buildBaseCss(width, height, target, background)}\n  </style>`];
   if (brandCss) {
     styleTags.push(`  <style id="exec-brand-styles">\n${brandCss}\n  </style>`);
   }

@@ -33,23 +33,27 @@ import {
   isProtocolPipe,
   type WritableProtocolStream,
 } from './outboundArbiter.js';
-import { HARNESS_PACKS_ENV, loadPacks, type HarnessHostLaunchOptions } from './registry.js';
+import { loadPacks, type HarnessHostLaunchOptions } from './registry.js';
 import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter.js';
 import type { HarnessHostToHost } from './protocol.js';
 import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
 import { HARNESS_TURN_WATCHDOG_TICK_MS } from './deadlines.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
+import { closeProcessLogger, createProcessLogger } from '../logging/index.js';
 
 /** Build identity reported in `ready`, for support and compatibility pinning. */
 const HOST_VERSION = 'harness-host/0.1.0';
 
+const log = createProcessLogger('harness-host');
 if (!isProtocolPipe(process.stdout)) {
-  process.stderr.write('[harness-host] stdout must be a supervised IPC pipe\n');
+  log.error('harness host requires pipe stdout', { code: 'stdout_not_pipe' });
+  await closeProcessLogger();
   process.exit(78);
 }
 
 const diagnostics = DiagnosticRecorder.fromEnvironment('exec.harness-host', 'core');
 configureProcessDiagnostics(diagnostics);
+log.info('harness host starting', { version: HOST_VERSION, pid: process.pid });
 
 const outbound = new HarnessOutboundArbiter(process.stdout as WritableProtocolStream);
 const content = new HostContentClient((line) => outbound.sendControl(line));
@@ -83,7 +87,7 @@ const transport: HostTransport = {
     outbound.forgetSession(sessionId);
   },
   log(message: string) {
-    process.stderr.write(`[harness-host] ${message}\n`);
+    log.info(message);
   },
 };
 
@@ -143,11 +147,10 @@ turnWatchdog.unref();
 for (const id of unknown) {
   // A typo in the gate would otherwise present as "that agent is not installed",
   // sending someone to debug a vendor install instead of an env var.
-  transport.log(`${HARNESS_PACKS_ENV} names an unknown pack: ${id}`);
+  void id;
+  transport.log('harness pack gate names an unknown pack');
 }
-transport.log(
-  `loaded ${adapters.length} pack(s): ${adapters.map((a) => a.harnessId).join(', ') || 'none'}`,
-);
+transport.log('harness packs loaded');
 
 /** Read only the bounded, Rust-produced executable map. Invalid input is ignored. */
 function readLaunchOptions(): HarnessHostLaunchOptions {
@@ -193,7 +196,7 @@ const lines = createInterface({ input: process.stdin });
 const MAX_INBOUND_REQUESTS = 64;
 
 void consumeInput().catch((error: unknown) => {
-  transport.log(`input processing stopped: ${String(error)}`);
+  log.error('input processing stopped', { error });
   process.exitCode = 1;
 }).finally(async () => {
   clearInterval(turnWatchdog);
@@ -201,7 +204,9 @@ void consumeInput().catch((error: unknown) => {
   outbound.close('host_closing');
   await content.close();
   rateTrace?.close();
+  log.info('harness host stopped');
   await diagnostics.close();
+  await closeProcessLogger();
 });
 
 /** Keep inbound concurrency finite while preserving the reserved urgent lane. */
@@ -218,7 +223,7 @@ async function consumeInput(): Promise<void> {
       }
     }
     const task = host.handleLine(line).catch((error: unknown) => {
-      transport.log(`unhandled routing failure: ${String(error)}`);
+      log.error('unhandled routing failure', { error });
     });
     active.add(task);
     void task.finally(() => active.delete(task));
@@ -228,6 +233,7 @@ async function consumeInput(): Promise<void> {
 
 // A broken stdout means the host is gone; there is nothing left to report to.
 process.stdout.on('error', () => {
+  log.warn('protocol stdout closed; host is exiting');
   outbound.close('transport_closed');
-  void content.close().finally(() => process.exit(1));
+  void content.close().finally(() => void closeProcessLogger().finally(() => process.exit(1)));
 });

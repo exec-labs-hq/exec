@@ -128,7 +128,7 @@ impl Shared {
         let mut inner = self.inner.lock().unwrap();
         if let Some(until) = inner.snoozed_until {
             if Instant::now() < until {
-                eprintln!("[voice-input] {action} ignored while voice is snoozed");
+                tracing::warn!(target: "voice-input", action, "voice action ignored while snoozed");
                 return true;
             }
             inner.snoozed_until = None;
@@ -441,7 +441,7 @@ impl VoiceInputBridge {
         self.shared.write_priority(&host::shutdown());
         self.shared.writer.begin_close();
         if !self.shared.writer.wait_closed(SHUTDOWN_GRACE) {
-            eprintln!("[voice-input] writer did not close within {SHUTDOWN_GRACE:?}");
+            tracing::warn!(target: "voice-input", timeout_ms = SHUTDOWN_GRACE.as_millis() as u64, "writer did not close within grace period");
         }
         if let Some(child) = self.shared.child.lock().unwrap().take() {
             wait_or_kill_child(child, SHUTDOWN_GRACE);
@@ -476,16 +476,16 @@ fn reader_main(
         }
         let message = match decode_voice_input_line(&line) {
             Ok(message) => message,
-            Err(error) => {
-                let prefix: String = line.chars().take(2_000).collect();
-                eprintln!("[voice-input] dropped invalid frame ({error}): {prefix}");
+            Err(_error) => {
+                // Length only: a frame can carry the person's speech or transcript.
+                tracing::warn!(target: "voice-input", bytes = line.len(), "dropped invalid frame");
                 continue;
             }
         };
         match message {
             VoiceInputToHost::ReadyMessage(message) => {
                 let Some(tx) = ready_tx.take() else {
-                    eprintln!("[voice-input] duplicate ready ignored");
+                    tracing::warn!(target: "voice-input", "duplicate ready ignored");
                     continue;
                 };
                 if message.v != i64::from(VOICE_INPUT_PROTOCOL_VERSION) {
@@ -512,7 +512,7 @@ fn reader_main(
                 emit_voice_runtime_failure(&shared.app);
             }
             _ if ready_tx.is_some() => {
-                eprintln!("[voice-input] ignored pre-ready frame");
+                tracing::warn!(target: "voice-input", "ignored pre-ready frame");
             }
             VoiceInputToHost::AuthTokenRequiredMessage(message) => {
                 let Some(service) = shared.app.try_state::<Arc<crate::auth::AuthService>>() else {
@@ -534,8 +534,8 @@ fn reader_main(
                             });
                         }
                         Ok(None) => auth_admission::clear_auth(&shared.writer),
-                        Err(error) => {
-                            eprintln!("[voice-input] auth token request failed: {error}");
+                        Err(_error) => {
+                            tracing::warn!(target: "voice-input", "auth token request failed");
                         }
                     }
                 });

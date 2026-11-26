@@ -102,13 +102,12 @@ pub fn sync_parent_directory(parent: &Path) {
         // returns an error there rather than failing the save.
         Ok(handle) => {
             if let Err(error) = handle.sync_all() {
-                eprintln!("[fs] parent directory sync failed: {}", error.kind());
+                tracing::warn!(target: "fs", kind = ?error.kind(), "parent directory sync failed");
             }
         }
-        Err(error) => eprintln!(
-            "[fs] parent directory could not be opened: {}",
-            error.kind()
-        ),
+        Err(error) => {
+            tracing::warn!(target: "fs", kind = ?error.kind(), "parent directory could not be opened")
+        }
     }
 }
 

@@ -43,7 +43,7 @@ pub(crate) async fn replay_once(
         }
     }
     if failures > 0 {
-        eprintln!("[exec-memoryd] {failures} offline hook batch(es) remain pending for retry");
+        tracing::warn!(target: "exec-memoryd", failures, "offline hook batches remain pending for retry");
     }
     Ok(failures)
 }
@@ -58,8 +58,8 @@ pub(crate) async fn run_replay_worker(
     loop {
         let failed = match replay_once(&db, &spool, home_dir.as_deref()).await {
             Ok(count) => count > 0,
-            Err(error) => {
-                eprintln!("[exec-memoryd] Offline hook replay failed: {error}");
+            Err(_error) => {
+                tracing::warn!(target: "exec-memoryd", "offline hook replay failed");
                 true
             }
         };

@@ -197,8 +197,7 @@ pub fn make_non_activating(app: &tauri::AppHandle, window: &tauri::WebviewWindow
             // SAFETY: `window.ns_window()` succeeded on the main thread, so `pointer` is live for
             // this main-thread turn.
             if !unsafe { mac::apply(pointer) } {
-                eprintln!(
-                    "[companion] panel behavior unavailable; the pill may need a first click"
+                tracing::warn!(target: "companion", "panel behavior unavailable; the pill may need a first click"
                 );
             }
         };

@@ -202,6 +202,7 @@ export function planExport(
     brand: plan.brand,
     motionSpans,
     audioMix: options.audioMix,
+    ...(plan.settings.background ? { background: plan.settings.background } : {}),
   });
   const estimate = estimateExport({
     durationF,

@@ -17,14 +17,16 @@ import {
   validateStudioExportEstimate, validateStudioExportStart, validateStudioExportStatus,
   validateStudioGenerateAudioStart, validateStudioGeneratedAudioImport, validateStudioGeneratedAudioList,
   validateStudioMediaDefault, validateStudioMediaDeriveStatus, validateStudioMediaLease,
-  validateStudioMediaModels, validateStudioMediaTranscribe, validateStudioSceneStill, validateStudioTimelineEditResult,
+  validateStudioMediaModels, validateStudioMediaTranscribe, validateStudioMotionImportResult,
+  validateStudioSceneStill, validateStudioTimelineEditResult,
 } from './studio-video-validators.js';
 export {
   validateStudioDerivedEvent, validateStudioExportEstimate, validateStudioExportEvent,
   validateStudioExportStart, validateStudioExportStatus, validateStudioGenerateAudioStart,
   validateStudioGeneratedAudioImport, validateStudioGeneratedAudioList, validateStudioMediaDefault,
   validateStudioMediaDeriveStatus, validateStudioMediaLease, validateStudioMediaModels,
-  validateStudioMediaTranscribe, validateStudioPlayerPlayheadEvent, validateStudioTimelineEditResult,
+  validateStudioMediaTranscribe, validateStudioMotionImportResult, validateStudioPlayerPlayheadEvent,
+  validateStudioTimelineEditResult,
 } from './studio-video-validators.js';
 
 export type GoldenKey = keyof typeof dtoGoldens;
@@ -129,6 +131,9 @@ export function validateCommandResponse(command: string, result: unknown): void 
       return;
     case 'studio_project_edit':
       validateStudioProjectEditResult(result);
+      return;
+    case 'studio_motion_import':
+      validateStudioMotionImportResult(result, command);
       return;
     case 'studio_timeline_edit':
       validateStudioTimelineEditResult(result, command);

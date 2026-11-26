@@ -69,8 +69,8 @@ pub fn schedule(app: AppHandle) {
 async fn run(app: AppHandle) {
     loop {
         PENDING.store(false, Ordering::Release);
-        if let Err(error) = drain(&app).await {
-            eprintln!("[usage] deferred usage synchronization: {error}");
+        if drain(&app).await.is_err() {
+            tracing::warn!(target: "usage", "deferred usage synchronization");
         }
         if PENDING.load(Ordering::Acquire) {
             continue;

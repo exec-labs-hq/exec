@@ -169,9 +169,14 @@ impl ComputerDisplayManager {
         if let Ok(mut display) = self.virtual_display.lock() {
             if display.is_none() {
                 if let Some((disp_ptr, geom)) = virtual_display::create() {
-                    eprintln!(
-                        "[computer-use] Created isolated virtual display ID={} at offset=({}, {}) size={}x{}",
-                        geom.display_id, geom.offset_x, geom.offset_y, geom.width, geom.height
+                    tracing::info!(
+                        target: "computer-use",
+                        display_id = geom.display_id,
+                        offset_x = geom.offset_x,
+                        offset_y = geom.offset_y,
+                        width = geom.width,
+                        height = geom.height,
+                        "created isolated virtual display"
                     );
                     *display = Some(RawVirtualDisplay(disp_ptr));
                     self.set_geometry(geom);
@@ -199,7 +204,7 @@ impl ComputerDisplayManager {
             .and_then(|mut display| display.take());
         if released.is_some() {
             self.set_geometry(Self::fallback_geometry());
-            eprintln!("[computer-use] Removed isolated virtual display");
+            tracing::info!(target: "computer-use", "Removed isolated virtual display");
         }
     }
 

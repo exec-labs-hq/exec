@@ -1,6 +1,9 @@
 import { finishClerkSignOut, getClerkClientToken, signOutClerk } from '../tauri/auth.js';
 import { CLERK_CLIENT_TOKEN_KEY } from './clerk-desktop-bridge.js';
 import { beginAuthSignOut } from './clerk-storage-state.js';
+import { createLogger } from '../logging/index.js';
+
+const log = createLogger('auth');
 
 let logoutCredential: string | null = null;
 let activeSignOut: Promise<void> | null = null;
@@ -33,7 +36,7 @@ async function signOutOnce(providerSignOut: () => Promise<void>): Promise<void> 
       await providerSignOut();
     } catch {
       // The device is already signed out. Revocation can fail while offline.
-      console.error('[auth] Remote sign-out could not be completed');
+      log.error('Remote sign-out could not be completed');
     } finally {
       logoutCredential = null;
       await finishClerkSignOut(authEpoch);

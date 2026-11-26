@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,4 +189,29 @@ func signWebhook(t *testing.T, request *http.Request, secret, id string, signedB
 	request.Header.Set("svix-id", id)
 	request.Header.Set("svix-timestamp", strconv.FormatInt(now.Unix(), 10))
 	request.Header.Set("svix-signature", signature)
+}
+
+// A redelivered 5xx must leave an operator the cause; the response body
+// deliberately carries none.
+func TestClerkWebhookHandleLogsProcessorFailureCause(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	secret := webhookSecret()
+	body := []byte(`{"type":"user.created","data":{"id":"user_test123"}}`)
+	handler := &ClerkWebhook{Events: &recordingProcessor{err: errors.New("database unavailable")}, SigningSecret: secret}
+	serveSignedWebhook(t, handler, secret, "msg_logged", body, http.StatusInternalServerError)
+
+	for _, want := range []string{"clerk webhook processing failed", "user.created", "msg_logged", "database unavailable"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("log missing %q: %s", want, output.String())
+		}
+	}
+	for _, forbidden := range []string{secret, "test webhook key", "user_test123", "v1,"} {
+		if strings.Contains(output.String(), forbidden) {
+			t.Fatalf("webhook failure log leaked secret/header/body %q: %s", forbidden, output.String())
+		}
+	}
 }

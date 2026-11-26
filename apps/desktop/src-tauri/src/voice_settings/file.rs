@@ -27,11 +27,7 @@ pub fn load(path: &Path) -> VoicePreferences {
         Ok(preferences) => preferences,
         Err(error) if error.kind() == io::ErrorKind::NotFound => VoicePreferences::default(),
         Err(error) => {
-            eprintln!(
-                "[voice-settings] {} is unusable ({}); using defaults",
-                path.display(),
-                error.kind()
-            );
+            tracing::warn!(target: "voice-settings", kind = ?error.kind(), "voice settings file is unusable; using defaults");
             if error.kind() == io::ErrorKind::InvalidData {
                 let _ = fs::rename(path, path.with_extension("json.corrupt"));
             }

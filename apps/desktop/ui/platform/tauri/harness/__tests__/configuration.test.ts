@@ -30,9 +30,9 @@ test('browser preview preserves configuration results and mock action labels', a
   expect(previewVerify.check.status).toBe('ready');
 
   expect(debug.mock.calls).toEqual([
-    ['[ui-dev] harness_open_configuration', { harnessId: 'codex', targetId: 'default' }],
-    ['[ui-dev] harness_start_sign_in', { harnessId: 'codex', targetId: 'default' }],
-    ['[ui-dev] harness_install_agent', { harnessId: 'codex' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'harness_open_configuration' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'harness_start_sign_in' }],
+    ['[ui-dev] command skipped in browser preview', { command: 'harness_install_agent' }],
   ]);
   expect(mocks.invokeHarness).not.toHaveBeenCalled();
   expect(mocks.invoke).not.toHaveBeenCalled();

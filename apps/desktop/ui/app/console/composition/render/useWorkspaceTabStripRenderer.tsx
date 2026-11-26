@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   isGenericDetachable,
   WorkspaceTabStrip,
@@ -13,7 +14,7 @@ import {
 } from '../../../../features/orchestration/public.js';
 import { isEditorSurface } from '../../../../entities/workspace-tab/model/canvas-tabs.js';
 import { toggleTabPinned, type WorkspaceTab } from '../../../../entities/workspace-tab/model/state.js';
-import { usePendingCanvasTitles } from '../../../../features/studio/public.js';
+import { MotionImportDialogs, useMotionImport, usePendingCanvasTitles } from '../../../../features/studio/public.js';
 import { showErrorToast } from '../../../../components/toast.js';
 import { browserDetach } from '../../../../platform/tauri/browser.js';
 import { delegatedWorkerOpener } from '../runtime/delegatedWorkerOpener.js';
@@ -91,6 +92,20 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
   const { handleTitleBarDoubleClick, handleTitleBarMouseDown } = useTitleBarInteractions();
   const workerParentLinks = useWorkerParentLinks();
   const activeRun = useThreadRun(workspace.activeThread?.id ?? null);
+  const activeThreadId = workspace.activeThread?.id ?? null;
+  const activeThreadIdRef = useRef<string | null>(activeThreadId);
+  activeThreadIdRef.current = activeThreadId;
+  const motionImport = useMotionImport({
+    getThreadId: () => activeThreadIdRef.current,
+    captureGuard: () => {
+      const startedThreadId = activeThreadIdRef.current;
+      return () => Boolean(startedThreadId && activeThreadIdRef.current === startedThreadId);
+    },
+    openProject: (slug, projectId, isCurrent) => workspaceCommands.openCanvasTab(slug, projectId, isCurrent, false, 'editor'),
+  });
+  const cancelMotionImport = motionImport.cancel;
+  const dismissMotionGuide = motionImport.dismissGuide;
+  useEffect(() => { cancelMotionImport(); dismissMotionGuide(); }, [activeThreadId, cancelMotionImport, dismissMotionGuide]);
   const activeConversationId = workspace.activeWorkspaceTab?.kind === 'chat'
     ? workspace.activeWorkspaceTab.sessionId
     : null;
@@ -118,7 +133,8 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
     onActivate: (id: string) => void = conversation.activateWorkspaceTab,
     edge: TabStripEdge = 'both',
   ): React.JSX.Element => (
-    <WorkspaceTabStrip
+    <>
+      <WorkspaceTabStrip
       tabs={pendingTitles.size ? tabs.map((tab) => {
         const pending = tab.kind === 'canvas' ? pendingTitles.get(tab.id) : undefined;
         return pending ? { ...tab, title: pending.title } : tab;
@@ -137,6 +153,7 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
       onNewBrowser={workspaceCommands.createBrowserTab}
       onNewCanvas={() => void workspaceCommands.createCanvasTab()}
       onNewEditor={() => void workspaceCommands.createEditorTab()}
+      onImportMotion={allowNewChat && activeThreadId ? () => void motionImport.start() : undefined}
       onNewArtifact={() => void workspaceCommands.createArtifactTab()}
       onNewHarnessChat={workspaceCommands.startNewHarnessChat}
       onNewTerminalAgent={terminal.createTerminalAgentTab}
@@ -208,6 +225,14 @@ export function useWorkspaceTabStripRenderer({ conversation, document, terminal,
           />
         );
       }}
-    />
+      />
+      {allowNewChat && <MotionImportDialogs
+        flow={motionImport}
+        onUseGuideAsReference={(_guide, brief) => {
+          conversation.postComposerDraftRequest({ targetTabId: conversation.draftContextId, text: brief, replace: true });
+          conversation.setWorkspaceComposerFocusRequest((count) => count + 1);
+        }}
+      />}
+    </>
   );
 }

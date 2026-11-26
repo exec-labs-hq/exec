@@ -57,8 +57,8 @@ pub(super) fn emit(app: &AppHandle, state: DragFeedback) -> Result<(), String> {
 pub(super) fn finish(app: &AppHandle, store: &super::CompanionStore, revision: u64) {
     if let Some(feedback) = store.finish_drag_feedback(revision) {
         let _ = emit(app, feedback);
-        if let Err(error) = super::drop_targets::hide(app, feedback.revision) {
-            eprintln!("[companion] {error}");
+        if super::drop_targets::hide(app, feedback.revision).is_err() {
+            tracing::warn!(target: "companion", "could not hide companion drop targets");
         }
     }
 }

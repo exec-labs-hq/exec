@@ -61,7 +61,7 @@ describe('SL12 motion preview hydration, bounded byte cache, and CSP sandbox exe
       '/studio/video/hyperframe.runtime.iife.js', '/studio/video/gsap.min.js', '/studio/video/exec-kit.iife.js',
       '/studio/video/player-motion-vm.js', '/studio/video/player-bridge.js',
     ]);
-    expect(urls.map(url => url.search)).toEqual(Array(5).fill('?preview=2'));
+    expect(urls.map(url => url.search)).toEqual(Array(5).fill('?preview=3'));
   });
 
   it('enforces <= 128 KiB on motion .html fetch and tracks exact bytes in BoundedMotionHtmlCache', async () => {

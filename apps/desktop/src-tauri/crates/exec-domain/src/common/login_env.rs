@@ -210,7 +210,7 @@ fn capture() -> LoginEnvironment {
     };
     // Counts and a source token only. Never a name, never a value: this map
     // routinely holds API keys exported from a shell profile.
-    eprintln!("[login-env] captured: {}", environment.diagnostic());
+    tracing::info!(target: "login-env", diagnostic = %environment.diagnostic(), "login environment captured");
     environment
 }
 
@@ -238,10 +238,7 @@ fn capture_from_login_shell() -> Option<BTreeMap<String, String>> {
 
     let output = run_bounded(command, CAPTURE_TIMEOUT, MAX_OUTPUT_BYTES).ok()?;
     if !output.is_success() || output.truncated {
-        eprintln!(
-            "[login-env] capture unusable (timed_out={}, truncated={}); using fallback paths",
-            output.timed_out, output.truncated
-        );
+        tracing::warn!(target: "login-env", timed_out = output.timed_out, truncated = output.truncated, "login environment capture unusable; using fallback paths");
         return None;
     }
 

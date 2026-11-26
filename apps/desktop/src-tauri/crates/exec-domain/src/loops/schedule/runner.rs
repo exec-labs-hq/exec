@@ -92,10 +92,7 @@ fn spawn_pass_loop(host: Arc<LoopScheduleHost>, name: &'static str, pass: Pass) 
             let elapsed = last.elapsed();
             last = std::time::Instant::now();
             if elapsed > TICK + SLEEP_THRESHOLD {
-                eprintln!(
-                    "[loops] {name} pass resumed after {}s asleep or suspended",
-                    elapsed.as_secs()
-                );
+                tracing::info!(target: "loops", pass = name, elapsed_s = elapsed.as_secs(), "schedule pass resumed after sleep");
                 host.runtime.observed_downtime(now_ms());
             }
             let Some(user_id) = host.current_user.current_user_id() else {

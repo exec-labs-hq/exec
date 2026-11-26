@@ -236,6 +236,12 @@ pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, Servi
         }
         forwarded.insert("scope".into(), json!(scope));
     }
+    if let Some(shared_scope) = bounded_str(arguments, "shared_scope", 16)? {
+        if !matches!(shared_scope, "single" | "all") {
+            return Err(errors::invalid());
+        }
+        forwarded.insert("shared_scope".into(), json!(shared_scope));
+    }
 
     Ok(plan(
         Call::Tool {

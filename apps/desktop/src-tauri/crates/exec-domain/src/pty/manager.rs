@@ -81,7 +81,7 @@ impl PtyManager {
                 {
                     retired.extend(instances.remove(&id));
                 } else {
-                    eprintln!("[pty] shutdown retained an unconfirmed terminal owner");
+                    tracing::warn!(target: "pty", "shutdown retained an unconfirmed terminal owner");
                 }
             }
             retired
@@ -109,10 +109,7 @@ impl PtyManager {
 
     pub fn close_supervised(&self, id: &str) {
         if let Err(error) = self.close_supervised_confirmed(id) {
-            eprintln!(
-                "[pty] supervised close did not confirm termination: {}",
-                error.code
-            );
+            tracing::warn!(target: "pty", code = %error.code, "supervised close did not confirm termination");
         }
     }
 }

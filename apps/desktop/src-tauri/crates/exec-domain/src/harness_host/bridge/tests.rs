@@ -13,11 +13,10 @@ mod content_epoch_tests;
 mod stop_witness_tests;
 
 #[test]
-fn ordinary_host_diagnostics_are_not_labelled_as_errors() {
-    assert_eq!(
-        harness_host_diagnostic("[harness-host] loaded 3 pack(s)"),
-        "[harness-host] loaded 3 pack(s)"
-    );
+fn ordinary_host_diagnostics_are_classified_without_raw_text() {
+    let code = harness_host_diagnostic("[harness-host] loaded 3 pack(s) for /Users/alice/secret");
+    assert_eq!(code, "child_stderr");
+    assert!(!code.contains("alice") && !code.contains("secret"));
 }
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Condvar;

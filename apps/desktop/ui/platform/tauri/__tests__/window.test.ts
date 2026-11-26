@@ -30,7 +30,7 @@ test('browser preview retains system-browser behavior and inert window calls', a
   await api.startWindowDragging();
 
   expect(open).toHaveBeenCalledWith('https://exec.example/docs', '_blank', 'noopener,noreferrer');
-  expect(debug).toHaveBeenCalledWith('[ui-dev] openUrl', { url: 'https://exec.example/docs' });
+  expect(debug).toHaveBeenCalledWith('[ui-dev] command skipped in browser preview', { command: 'openUrl' });
   expect(unlisten).toBeTypeOf('function');
   expect(mocks.openUrl).not.toHaveBeenCalled();
   expect(mocks.getCurrentWindow).not.toHaveBeenCalled();

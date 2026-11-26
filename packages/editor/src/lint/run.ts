@@ -19,7 +19,12 @@ export interface LintMotionContext {
   readonly maxBytes?: number;
 }
 
-function checkParamsRules(html: string, paramDefs: readonly ParamDef[] | undefined, out: MotionFinding[]): void {
+function checkParamsRules(
+  html: string,
+  scanned: ScannedMotionHtml,
+  paramDefs: readonly ParamDef[] | undefined,
+  out: MotionFinding[],
+): void {
   if (!paramDefs) return;
   const declared = new Set(paramDefs.map((d) => d.key));
   const used = new Set<string>();
@@ -35,12 +40,28 @@ function checkParamsRules(html: string, paramDefs: readonly ParamDef[] | undefin
       });
     }
   }
-  const cssVarRe = /var\(\s*--p-([A-Za-z_][A-Za-z0-9_-]{0,63})\b/g;
+  for (const tag of scanned.tags) {
+    for (const attr of tag.attrs) {
+      if (attr.name === 'data-var-text' || attr.name === 'data-var-color' || attr.name === 'data-exec-slot') {
+        const k = attr.value.trim();
+        if (k) used.add(k);
+      }
+    }
+  }
+  const cssVarRe = /var\(\s*--(?:p-)?([A-Za-z_][A-Za-z0-9_-]{0,63})\b/g;
   let vm: RegExpExecArray | null;
   while ((vm = cssVarRe.exec(html)) !== null) {
     if (vm[1]) used.add(vm[1]);
   }
+  const scriptText = scanned.scripts.map((s) => s.content).join('\n');
+  const hasGetVariables = /\bgetVariables\s*(?:\?\.\s*)?\(/.test(scriptText);
   for (const def of paramDefs) {
+    if (hasGetVariables && !used.has(def.key)) {
+      const esc = def.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`(?:\\.|\\?\\.|\\b)${esc}\\b|\\[\\s*(['"\`])${esc}\\1\\s*\\]`).test(scriptText)) {
+        used.add(def.key);
+      }
+    }
     if (!used.has(def.key)) {
       out.push({
         level: 'warn',
@@ -78,6 +99,10 @@ function checkDurationOverrunRule(scanned: ScannedMotionHtml, durationSec: numbe
 }
 
 function checkHostVisibilityRule(scanned: ScannedMotionHtml, out: MotionFinding[]): void {
+  const hasInnerRoot = scanned.tags.some(
+    (t) => t.depth > 1 && t.attrs.some((a) => a.name === 'id' && a.value.trim() === 'root'),
+  );
+  if (hasInnerRoot) return;
   const hostTweenRe = /\.\s*(?:to|from|fromTo|set)\s*\(\s*(['"`])#root\1\s*,\s*([\s\S]*?)\)/g;
   for (const sc of scanned.scripts) {
     let m: RegExpExecArray | null;
@@ -111,7 +136,7 @@ export function lintMotionFragment(html: string, ctx: LintMotionContext = {}): M
   checkNondeterministicRule(scanned, findings);
   checkTimelineMissingRule(scanned, findings);
   checkHostVisibilityRule(scanned, findings);
-  checkParamsRules(html, ctx.paramDefs, findings);
+  checkParamsRules(html, scanned, ctx.paramDefs, findings);
   checkDurationOverrunRule(scanned, ctx.durationSec, findings);
 
   return findings;

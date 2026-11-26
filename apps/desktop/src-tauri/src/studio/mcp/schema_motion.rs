@@ -52,6 +52,7 @@ pub(super) fn motion_write_schema() -> Value {
             "place": place,
             "name": name(),
             "scope": choices(&["full", "overlay"]),
+            "shared_scope": choices(&["single", "all"]),
             "expected_version": string(80, true),
             "allow_discard": {"type": "boolean"},
             "run_id": id()

@@ -53,7 +53,7 @@ func (h *Usage) Record(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.Repository.RecordRealtime(r.Context(), userID, request.Events); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.")
+		writeFault(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be saved right now.", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -109,9 +109,13 @@ func (h *Usage) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	summary, err := h.Repository.Summary(r.Context(), userID, from, to, r.URL.Query().Get("group_by"), threadID)
-	if err != nil {
-		writeError(w, r, 400, "invalid_request", "Usage query is invalid.")
+	if errors.Is(err, usage.ErrInvalidQuery) {
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage query is invalid.")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"usage": summary})
+	if err != nil {
+		writeFault(w, r, http.StatusServiceUnavailable, "usage_unavailable", "Usage could not be read right now.", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"usage": summary})
 }

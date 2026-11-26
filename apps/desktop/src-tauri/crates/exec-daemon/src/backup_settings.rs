@@ -21,7 +21,7 @@ pub(crate) struct BackupSettings {
 impl BackupSettings {
     pub(crate) fn open(root: &Path) -> Self {
         let preferences = read_preferences(root).unwrap_or_else(|error| {
-            eprintln!("[backup] could not read preferences: {error}");
+            tracing::warn!(target: "backup", kind = ?error.kind(), "could not read preferences");
             BackupPreferences::default()
         });
         Self {
@@ -68,7 +68,7 @@ impl BackupSettings {
                 if let Err(rollback) =
                     persist_preferences(&self.root, current).and_then(|()| directory.sync_all())
                 {
-                    eprintln!("[backup] could not roll back preferences: {rollback}");
+                    tracing::warn!(target: "backup", kind = ?rollback.kind(), "could not roll back preferences");
                 }
             } else {
                 // A visible pause should also stop the running scheduler.

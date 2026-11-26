@@ -128,6 +128,7 @@ impl StudioState {
                 state.media_leases.revoke_all();
                 state.derive.shutdown();
                 state.jobs.clear();
+                crate::fs::commands::dialog::clear_picked_folders();
                 // Native retirement is independent of old-host generation metadata.
                 crate::studio::popout::emit_studio(
                     &state.app,

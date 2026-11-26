@@ -163,6 +163,7 @@ impl DaemonSupervisor {
         self.reconnecting.store(false, Ordering::Release);
         result?;
         self.publish_health(ServiceHealth::ready());
+        tracing::info!(target: "daemon-supervisor", "engine ready");
         Ok(())
     }
 
@@ -175,6 +176,7 @@ impl DaemonSupervisor {
         let supervisor = self.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(error) = supervisor.start() {
+                tracing::error!(target: "daemon-supervisor", code = %error.code, "engine failed to start");
                 supervisor.reconnecting.store(false, Ordering::Release);
                 supervisor.publish_failure_health(&error);
             }
@@ -205,6 +207,7 @@ impl DaemonSupervisor {
     }
 
     pub(crate) fn restart(self: &Arc<Self>) -> Result<(), ServiceError> {
+        tracing::warn!(target: "daemon-supervisor", "engine restart requested");
         let _guard = self.lifecycle.lock().map_err(|_| engine_unavailable())?;
         self.clear_client();
         self.stop_owned_child_and_wait()?;

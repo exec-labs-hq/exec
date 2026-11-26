@@ -2,8 +2,7 @@ import { build } from "esbuild";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, join } from "node:path";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
+import { studioNodeBundle } from "../../../scripts/studio-node-bundle.mjs";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const args = process.argv.slice(2);
 if (
@@ -31,33 +30,11 @@ const worker = await build({
   logLevel: "warning",
 });
 await build({
+  ...studioNodeBundle(root),
   entryPoints: [join(root, "packages/host/src/main.ts")],
   outfile: join(output, "host.mjs"),
-  bundle: true,
   minify: true,
-  platform: "node",
-  format: "esm",
-  target: "node20",
-  tsconfig,
   define: { __STUDIO_REALM_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
-  external: ["canvaskit-wasm", "canvaskit-wasm/*", "esbuild"],
-  banner: {
-    js: `import {createRequire as __studioCreateRequire} from 'node:module'; const require = __studioCreateRequire(import.meta.url);`,
-  },
-  logLevel: "warning",
-  loader: { ".md": "text", ".kiwi": "text" },
-  plugins: [
-    {
-      name: "bundle-css-data",
-      setup(builder) {
-        // css-tree's ESM createRequire resolves data relative to the emitted bundle.
-        // Its equivalent CommonJS entry uses static imports that esbuild can retain.
-        builder.onResolve({ filter: /^css-tree$/ }, () => ({
-          path: require.resolve("css-tree"),
-        }));
-      },
-    },
-  ],
 });
 await build({
   entryPoints: [join(root, "packages/tools/src/realm-entry.ts")],

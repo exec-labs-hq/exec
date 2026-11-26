@@ -22,7 +22,7 @@ pub(crate) fn spawn_voice_key_source(
         let slot = slot.clone();
         let tracker = tracker.clone();
         move || {
-            eprintln!("[hotkey] ptt down");
+            tracing::debug!(target: "hotkey", "ptt down");
             if let Some(session) = slot.get("voice key") {
                 on_ptt_down(&app, &session, &tracker);
             } else {
@@ -45,7 +45,7 @@ pub(crate) fn spawn_voice_key_source(
         let slot = slot.clone();
         let tracker = tracker.clone();
         move || {
-            eprintln!("[hotkey] ptt up");
+            tracing::debug!(target: "hotkey", "ptt up");
             if let Some(session) = slot.get("voice key release") {
                 on_ptt_up(&app, &session, &tracker);
             }
@@ -55,7 +55,7 @@ pub(crate) fn spawn_voice_key_source(
         let slot = slot.clone();
         let tracker = tracker.clone();
         move || {
-            eprintln!("[hotkey] hands-free toggle");
+            tracing::debug!(target: "hotkey", "hands-free toggle");
             if let Some(session) = slot.get("voice key hands-free") {
                 // Only a hold that was admitted can switch; anything else is a stray Command press.
                 if tracker.lock().unwrap().lock_in_hold() {
@@ -66,7 +66,7 @@ pub(crate) fn spawn_voice_key_source(
     };
     let escape_app = app.clone();
     let escape = move || {
-        eprintln!("[hotkey] escape end");
+        tracing::debug!(target: "hotkey", "escape end");
         if let Some(session) = slot.get("escape") {
             {
                 tracker.lock().unwrap().cancel();
@@ -131,7 +131,7 @@ fn activate(
         };
         match acceptance {
             Some(WriteAcceptance::Rejected) => {
-                eprintln!("[hotkey] voice could not start: runtime is unavailable");
+                tracing::warn!(target: "hotkey", "voice could not start: runtime is unavailable");
                 voice_cues::play(voice_cues::VoiceCue::Error);
                 ipc::emit_all(
                     &app,
@@ -192,7 +192,7 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
     match state {
         permissions::PermissionState::Granted => true,
         permissions::PermissionState::NotGranted => {
-            eprintln!("[hotkey] voice unavailable: microphone permission is not granted");
+            tracing::warn!(target: "hotkey", "voice unavailable: microphone permission is not granted");
             voice_cues::play(voice_cues::VoiceCue::Error);
             ipc::emit_all(
                 app,
@@ -208,7 +208,7 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
             false
         }
         permissions::PermissionState::Unknown => {
-            eprintln!("[hotkey] voice unavailable: microphone permission could not be verified");
+            tracing::warn!(target: "hotkey", "voice unavailable: microphone permission could not be verified");
             voice_cues::play(voice_cues::VoiceCue::Error);
             ipc::emit_all(
                 app,

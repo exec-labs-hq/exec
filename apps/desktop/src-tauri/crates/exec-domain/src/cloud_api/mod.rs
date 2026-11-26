@@ -11,6 +11,7 @@ mod errors;
 mod profile;
 mod request;
 mod stream_transport;
+mod telemetry;
 mod transcribe_transport;
 mod transport;
 

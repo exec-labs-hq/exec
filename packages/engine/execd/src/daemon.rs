@@ -61,7 +61,7 @@ pub fn run(mode: Result<Mode, String>) -> i32 {
                 }
             }
         }
-        Ok(Mode::Duplex { loopback }) => run_engine(loopback),
+        Ok(Mode::Duplex { loopback }) => crate::engine_log::run(loopback, run_engine),
         Err(e) => {
             eprintln!("exec-audiod: {e} (try --help)");
             2

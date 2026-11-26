@@ -22,7 +22,7 @@ for (const canvas of [true, false]) {
       server = await OpenCodeServer.start(options);
       await f.diagnosticsReady;
       assert.ok(logs.length >= 2);
-      assert.equal(logs.join('\n').includes(token), !canvas);
+      assert.equal(logs.join('\n').includes(token), false);
     } finally { await server?.close(); await f.cleanup(); }
   });
 
@@ -42,7 +42,7 @@ for (const canvas of [true, false]) {
     assert.equal(children.length, 1);
     assert.equal(children[0].pid, undefined);
     assert.ok(logs.length > 0);
-    assert.equal(logs.join('\n').includes(token), !canvas);
+    assert.equal(logs.join('\n').includes(token), false);
   });
 }
 

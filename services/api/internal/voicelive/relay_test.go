@@ -1,8 +1,13 @@
 package voicelive
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -98,4 +103,76 @@ func TestOnlyPermittedEventsAreAcceptedAndIdleSessionsClose(t *testing.T) {
 	if closed["type"] != "session.closed" || closed["reason"] != "idle" {
 		t.Fatalf("closed = %v", closed)
 	}
+}
+
+func TestRelayOpenAndUpgradeFailuresLogClassifiedReasonCodesWithoutRawErrors(t *testing.T) {
+	var logBuf lockedBuffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	g := newGemini(t)
+	g.server.Close()
+
+	relay, err := New(Config{
+		APIKey:      "gemini-secret-api-key",
+		UpstreamURL: "ws://127.0.0.1:1/ws?secret=gemini-url-secret",
+		Logger:      logger,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/v1/voice/live", nil)
+	relay.Serve(rec, req, "user_1")
+	if !strings.Contains(logBuf.String(), "reason=client_read_failed") {
+		t.Fatalf("expected classified client_read_failed reason on upgrade failure, got: %s", logBuf.String())
+	}
+
+	logBuf.Reset()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		relay.Serve(w, r, "user_1")
+	}))
+	t.Cleanup(server.Close)
+	conn, ctx := dial(t, server)
+	send(t, conn, ctx, `{"type":"session.start","session":{"model":"gemini-3.8-live","audio":{"output":{"voice":"Puck"}}}}`)
+	frame := read(t, conn, ctx)
+	if frame["type"] != "error" {
+		t.Fatalf("frame = %v", frame)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && !strings.Contains(logBuf.String(), "voice live open failed") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	logs := logBuf.String()
+	if !strings.Contains(logs, "reason=upstream_open_failed") {
+		t.Fatalf("expected classified upstream_open_failed reason, got: %s", logs)
+	}
+	for _, forbidden := range []string{"gemini-secret-api-key", "gemini-url-secret", "127.0.0.1:1"} {
+		if strings.Contains(logs, forbidden) {
+			t.Fatalf("raw dial error or secret %q leaked into log: %s", forbidden, logs)
+		}
+	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for a handler goroutine to log into while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *lockedBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }

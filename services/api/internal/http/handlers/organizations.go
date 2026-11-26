@@ -578,8 +578,8 @@ func writeOrganizationError(w http.ResponseWriter, r *http.Request, err error) {
 		code = "cursor_invalid"
 	}
 	if response, known := organizationErrorResponses[code]; known {
-		writeError(w, r, response.status, code, response.message)
+		writeFault(w, r, response.status, code, response.message, err)
 		return
 	}
-	writeError(w, r, http.StatusInternalServerError, "internal", "The request could not be completed.")
+	writeFault(w, r, http.StatusInternalServerError, "internal", "The request could not be completed.", err)
 }

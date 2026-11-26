@@ -223,3 +223,46 @@ test('child stderr is redacted before it reaches the transient diagnostic sink',
   assert.equal(logs[0]!.includes('/Users/alice/private-worktree'), false);
   child.emit('exit', 1, null);
 });
+
+test('JSON-RPC diagnostics keep only static text and a classification', async () => {
+  const { JsonRpcClient } = await import('../src/harness-host/transport/jsonRpc.js');
+  const logs: string[] = [];
+  const sentinel = '/Users/alice/secret-project sk-sentinel';
+  const channel = {
+    write: () => { throw new Error(sentinel); },
+    onLine: () => undefined,
+    onExit: () => undefined,
+    log: (message: string, fields?: unknown) => logs.push(JSON.stringify({ message, fields })),
+  };
+  const client = new JsonRpcClient({ channel });
+  client.notify(`vendor/${sentinel}`);
+  client.respond(sentinel, {});
+  assert.equal(logs.length, 2);
+  for (const entry of logs) assert.equal(entry.includes('sentinel') || entry.includes('alice'), false, entry);
+});
+
+test('the production channel sink persists only classified fields', async () => {
+  const { mkdtempSync, readdirSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { channelLog } = await import('../src/harness-host/transport/childProcessChannel.js');
+  const { closeProcessLogger, createProcessLogger } = await import('../src/logging/index.js');
+  const dir = mkdtempSync(join(tmpdir(), 'exec-channel-log-'));
+  try {
+    createProcessLogger('channel-test', { EXEC_LOG_DIR: dir } as NodeJS.ProcessEnv);
+    const sentinel = '/Users/alice/secret sk-sentinel';
+    const error = Object.assign(new Error(sentinel), { name: sentinel, code: sentinel });
+    const log = channelLog('fixture');
+    log('codex failure', { code: 'spawn_failed', bytes: 3, error, extra: sentinel, signal: sentinel });
+    log('codex failure', { code: 'sensitive_sentinel', signal: 'SIGSENTINEL' });
+    await closeProcessLogger();
+    const contents = readFileSync(join(dir, readdirSync(dir)[0]!), 'utf8');
+    assert.doesNotMatch(contents, /sentinel|alice/i);
+    const records = contents.trim().split('\n').map((line) => JSON.parse(line));
+    assert.deepEqual([records[0].code, records[0].bytes, records[0].error_class], ['spawn_failed', 3, 'error']);
+    assert.equal(records[1].code, undefined);
+  } finally {
+    await closeProcessLogger();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

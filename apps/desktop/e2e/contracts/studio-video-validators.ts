@@ -159,3 +159,50 @@ export const validateStudioPlayerPlayheadEvent = object(
   },
   { muted: boolean, request: boolean },
 );
+
+const motionGuideStage = object({
+  start: number,
+  end: number,
+  label: text,
+  status: id,
+});
+
+const motionGuideDemo = object({
+  id,
+  src: text,
+  duration: number,
+  status: id,
+});
+
+const motionGuideAsset = object({ path: text });
+
+const motionGuide = object({
+  markdown: text,
+  width: count,
+  height: count,
+  durationSeconds: number,
+  stages: array(motionGuideStage),
+  demos: array(motionGuideDemo),
+  assets: array(motionGuideAsset),
+});
+
+export const validateStudioMotionImportResult: Validator = (v, p) => {
+  const rec = record(v, p);
+  if (rec.kind === 'project') {
+    object({
+      kind: oneOf('project'),
+      projectId: id,
+      slug: id,
+      title: text,
+    })(v, p);
+    return;
+  }
+  if (rec.kind === 'guide') {
+    object({
+      kind: oneOf('guide'),
+      guide: motionGuide,
+    })(v, p);
+    return;
+  }
+  invalid(`${p}.kind`, 'motion import result kind ("project" | "guide")');
+};

@@ -60,12 +60,12 @@ impl HarnessHostRuntime {
                 .await
                 {
                     Ok(Ok(candidates)) => candidates,
-                    Ok(Err(error)) => {
-                        eprintln!("[harness-host] idle session sweep skipped: {error}");
+                    Ok(Err(_error)) => {
+                        tracing::warn!(target: "harness-host", "idle session sweep skipped");
                         continue;
                     }
                     Err(_) => {
-                        eprintln!("[harness-host] idle session sweep worker stopped");
+                        tracing::info!(target: "harness-host", "idle session sweep worker stopped");
                         continue;
                     }
                 };
@@ -105,7 +105,7 @@ impl HarnessHostRuntime {
                 }
                 while let Some(result) = closes.join_next().await {
                     let Ok((session_id, request_bridge, response)) = result else {
-                        eprintln!("[harness-host] idle session close worker stopped");
+                        tracing::info!(target: "harness-host", "idle session close worker stopped");
                         continue;
                     };
                     if matches!(
@@ -114,7 +114,7 @@ impl HarnessHostRuntime {
                     ) {
                         request_bridge.forget_session(&session_id);
                     } else if response.is_some() {
-                        eprintln!("[harness-host] idle session close did not complete");
+                        tracing::warn!(target: "harness-host", "idle session close did not complete");
                     }
                 }
             }

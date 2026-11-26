@@ -86,3 +86,33 @@ fn server_envelopes_are_carried_through_and_unknown_bodies_are_not() {
     assert_eq!(unavailable.code, "cloud_unavailable");
     assert!(unavailable.retryable);
 }
+
+#[tokio::test]
+async fn every_request_carries_a_fresh_w3c_traceparent() {
+    use super::test_server::{response, Reply, Server};
+
+    let server = Server::start(|_, _| Reply::Raw(response("200 OK", "", b"{}")));
+    let client = CloudApiClient::new(&server.base).unwrap();
+    for _ in 0..2 {
+        send_authorized(&client, "token", Request::get(&["v1", "usage"]))
+            .await
+            .unwrap();
+    }
+
+    let seen = server.seen.lock().unwrap();
+    let trace_ids: Vec<String> = seen
+        .iter()
+        .map(|request| {
+            let (_, value) = request
+                .headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("traceparent"))
+                .expect("traceparent header was sent");
+            let parts: Vec<&str> = value.split('-').collect();
+            assert_eq!((parts[0], parts[1].len(), parts[2].len()), ("00", 32, 16));
+            parts[1].to_owned()
+        })
+        .collect();
+    assert_eq!(trace_ids.len(), 2);
+    assert_ne!(trace_ids[0], trace_ids[1]);
+}

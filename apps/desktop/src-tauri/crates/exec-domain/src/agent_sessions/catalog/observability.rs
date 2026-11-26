@@ -30,14 +30,15 @@ pub fn record_refresh(reports: &[ProviderReport], snapshot: &Snapshot, elapsed_m
             )
         })
         .collect();
-    eprintln!(
-        "[agent-sessions] refresh repository={} generation={} status={:?} rows={} elapsed={} providers=[{}]",
-        snapshot.key.repository_id,
-        snapshot.generation,
-        snapshot.status,
-        snapshot.rows.len(),
-        bucket,
-        providers.join(" ")
+    tracing::info!(
+        target: "agent-sessions",
+        repository_id = %snapshot.key.repository_id,
+        generation = snapshot.generation,
+        status = ?snapshot.status,
+        rows = snapshot.rows.len(),
+        elapsed = bucket,
+        providers = %providers.join(" "),
+        "agent session catalog refreshed"
     );
 }
 

@@ -18,11 +18,20 @@
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
-import { processDiagnostics, redactDiagnosticText, StderrTail } from '../../diagnostics/recorder.js';
+import { processDiagnostics, StderrTail } from '../../diagnostics/recorder.js';
 import { ChildExitOwner } from './childExitOwner.js';
 import { readLfDelimited } from './lfLineReader.js';
 import { augmentedCliPath } from './loginShellEnv.js';
 import type { JsonRpcChannel } from './jsonRpc.js';
+import { processLogger, type LogFields } from '../../logging/index.js';
+import { classifiedChannelFields } from './channelLogFields.js';
+
+/** The default sink for a channel's diagnostics when its owner supplies none. */
+export type ChannelLogSink = (message: string, fields?: LogFields) => void;
+export const channelLog = (component: string): ChannelLogSink => {
+  const logger = processLogger().child({ component });
+  return (message, fields) => logger.info(message, classifiedChannelFields(fields));
+};
 
 /** Injected in tests so no test spawns a real process. */
 export type SpawnFn = (
@@ -106,7 +115,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
   private exited = false;
   private readonly logTag: string;
   private readonly privateDiagnostics: boolean;
-  private readonly logSink: (message: string) => void;
+  private readonly logSink: ChannelLogSink;
   private readonly stderrTail: StderrTail;
   private readonly diagnostics = processDiagnostics();
   private readonly exitOwner: ChildExitOwner | undefined;
@@ -114,7 +123,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
   constructor(options: ChildProcessChannelOptions) {
     this.logTag = options.logTag;
     this.privateDiagnostics = options.privateDiagnostics === true;
-    this.logSink = options.log ?? ((message) => process.stderr.write(`${message}\n`));
+    this.logSink = options.log ? (message) => options.log!(message) : channelLog(options.logTag);
     this.stderrTail = new StderrTail(options.cwd);
 
     const spawnFn = options.spawnFn ?? spawn;
@@ -150,7 +159,11 @@ export class ChildProcessChannel implements JsonRpcChannel {
         (line) => {
           const diagnostic = options.privateDiagnostics ? 'Connected tools wrote diagnostic output.' : line;
           this.stderrTail.push(diagnostic);
-          this.log(`stderr: ${redactDiagnosticText(diagnostic, options.cwd)}`);
+          this.log('child process wrote stderr', {
+            lines: 1,
+            bytes: Buffer.byteLength(line),
+            code: 'child_stderr',
+          });
         },
         () => this.failEventIngestion(),
       );
@@ -196,9 +209,9 @@ export class ChildProcessChannel implements JsonRpcChannel {
     if (this.exited) handler('the agent process has exited');
   }
 
-  log(message: string): void {
+  log(message: string, fields?: LogFields): void {
     const diagnostic = this.privateDiagnostics ? 'Connected tools wrote diagnostic output.' : message;
-    this.logSink(`[${this.logTag}] ${diagnostic}`);
+    this.logSink(diagnostic, this.privateDiagnostics ? undefined : fields);
   }
 
   /**

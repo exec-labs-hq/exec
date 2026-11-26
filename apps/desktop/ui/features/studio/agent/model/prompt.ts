@@ -1,7 +1,7 @@
 import type { CanvasAgentStart } from './contracts.js';
 
 export const oneLine = (value: string, limit: number): string =>
-  value.replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, limit);
+  value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').replace(/"/g, "'").trim().slice(0, limit);
 
 const RULES = [
   'Rules:',

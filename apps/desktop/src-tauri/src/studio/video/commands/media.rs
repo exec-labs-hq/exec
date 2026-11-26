@@ -24,7 +24,9 @@ use crate::studio::{
     },
 };
 use media_derive::register_and_enqueue;
-pub(in crate::studio) use media_derive::remember_and_derive_audio;
+pub(in crate::studio) use media_derive::{
+    enqueue_audio_peaks_for_manifest, ensure_project_audio_peaks_derived, remember_and_derive_audio,
+};
 pub const UNSUPPORTED_VIDEO_MESSAGE: &str =
     "Exec can't read this video format. Convert it to MP4 or MOV and add it again.";
 

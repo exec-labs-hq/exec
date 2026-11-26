@@ -67,7 +67,7 @@ fn accept_until_shutdown(
             Ok((stream, _)) => admit(stream, hub, shutdown, &connections, relay),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_IDLE),
             Err(error) => {
-                eprintln!("[execd] agent tools: accept failed: {error}");
+                tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools accept failed");
                 thread::sleep(POLL);
             }
         }
@@ -82,7 +82,7 @@ fn admit(
     relay: Option<&std::path::Path>,
 ) {
     if !super::peer::is_same_user(&stream) {
-        eprintln!("[execd] agent tools: refused a connection from another user");
+        tracing::warn!(target: "execd", "agent tools: refused a connection from another user");
         return;
     }
     let admitted = connections
@@ -101,11 +101,11 @@ fn admit(
         .spawn(move || {
             let _permit = permit;
             if let Err(error) = serve(stream, &hub, &shutdown, relay.as_deref()) {
-                eprintln!("[execd] agent tools: session ended: {error}");
+                tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools session ended");
             }
         });
     if let Err(error) = spawned {
-        eprintln!("[execd] agent tools: could not start a session: {error}");
+        tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools could not start session");
     }
 }
 

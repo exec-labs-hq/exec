@@ -59,7 +59,7 @@ pub(super) fn dispatch(
                 .backup_settings
                 .update(enabled, interval_days)
                 .map_err(|error| {
-                    eprintln!("[backup] could not save preference: {error}");
+                    tracing::warn!(target: "backup", kind = ?error.kind(), "could not save preference");
                     ServiceError::new(
                         "backup_preference_unavailable",
                         "Exec could not save the backup preference. Try again.",
@@ -71,8 +71,8 @@ pub(super) fn dispatch(
         "storage_usage" => usage(services).and_then(|usage| to_json(&usage)),
         "storage_reclaim" => {
             exec_domain::store::backup::retire_stale_backups(&services.private_roots.backups)
-                .map_err(|error| {
-                    eprintln!("[backup] could not remove dated backups: {error}");
+                .map_err(|_error| {
+                    tracing::warn!(target: "backup", code = "storage_reclaim_failed", "could not remove dated backups");
                     ServiceError::new(
                         "storage_reclaim_failed",
                         "Exec could not remove older automatic backups. Try again.",

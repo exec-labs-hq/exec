@@ -7,11 +7,15 @@ function rewriteStringLiteralContent(
   idMap: ReadonlyMap<string, string>,
 ): string {
   if (/\bgetElementById\s*\(\s*$/.test(beforeCode)) {
+    const mapped = idMap.get(content);
+    if (mapped) return mapped;
     if (content === 'root') return compId;
-    return idMap.get(content) ?? content;
+    return content;
   }
 
-  let next = content.replace(/#root(?![A-Za-z0-9_-])/g, `#${compId}`);
+  let next = idMap.has('root')
+    ? content
+    : content.replace(/#root(?![A-Za-z0-9_-])/g, `#${compId}`);
   const isValueContext = /:\s*$|ExecKit\s*\.\s*param\s*\([^)]*,\s*$/.test(beforeCode);
   for (const [origId, mappedId] of idMap) {
     if (next === `#${origId}` && HEX_COLOR_ID_RE.test(origId) && isValueContext) {

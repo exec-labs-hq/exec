@@ -2343,6 +2343,18 @@
       "area": "studio"
     },
     {
+      "name": "studio_motion_import",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_motion_import_inspect",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_popout_open",
       "scope": "shell",
       "lane": "shell",
@@ -2551,6 +2563,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
+    },
+    {
+      "name": "ui_log",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "unbind_voice_conversation",

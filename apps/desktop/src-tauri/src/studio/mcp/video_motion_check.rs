@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::authority_call::Recheck;
 use super::host_call::{open_video, Failure};
-use super::video_call::resolve_project_media;
+use super::video_call::resolve_project_asset;
 use crate::studio::{
     commands::call_checked,
     deadline::Deadline,
@@ -205,7 +205,7 @@ pub(super) async fn run_motion_check(
 
     let mut staged_assets = Vec::new();
     for src in &compiled.assets {
-        let (_, path) = resolve_project_media(state, &opened, &src.hash, deadline).await?;
+        let path = resolve_project_asset(state, &opened, &src.hash, &src.ext, deadline).await?;
         staged_assets.push(StagedAsset {
             key: format!("assets/{}.{}", src.hash, src.ext),
             path: path.clone(),
@@ -216,7 +216,7 @@ pub(super) async fn run_motion_check(
         });
     }
     for (asset_key, src) in &compiled.asset_keys {
-        let (_, path) = resolve_project_media(state, &opened, &src.hash, deadline).await?;
+        let path = resolve_project_asset(state, &opened, &src.hash, &src.ext, deadline).await?;
         staged_assets.push(StagedAsset {
             key: asset_key.clone(),
             path,

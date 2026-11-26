@@ -110,7 +110,7 @@ mod apple {
     pub(super) fn load(wav: &[u8]) -> Option<Retained<NSSound>> {
         let sound = NSSound::initWithData(NSSound::alloc(), &NSData::with_bytes(wav));
         if sound.is_none() {
-            eprintln!("[voice-cues] sound could not be decoded");
+            tracing::warn!(target: "voice-cues", "sound could not be decoded");
         }
         sound
     }

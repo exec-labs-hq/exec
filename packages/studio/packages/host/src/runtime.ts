@@ -6,7 +6,8 @@ import { configureFonts, installFonts } from "./fonts";
 import type { FontSetArgs } from "./font-schema";
 import { HostError } from "./errors";
 import type { HostEvent } from "./session";
-import { createProject, editProject, listProjects } from "./ops/project";
+import { editProject } from "./ops/project";
+import { dispatchIsolatedProjectOp, dispatchProjectAdmission, drainIsolatedProjectOps } from "./ops/project-admission";
 import { pushSync } from "./ops/sync";
 import { beginRun, endRun } from "./ops/run";
 import { undoRun } from "./ops/generation";
@@ -52,6 +53,8 @@ export class HostRuntime {
     }
     this.queued++;
     const deadline = Date.now() + deadlineMs;
+    const isolated = dispatchIsolatedProjectOp(op, args, deadline, () => this.stopping);
+    if (isolated) return isolated.finally(() => { this.queued--; });
     if (op === "preview.render" || op === "project.unload") {
       const admitted = this.tail.then(async () => {
         if (Date.now() > deadline)
@@ -67,15 +70,8 @@ export class HostRuntime {
           args.projectDir as string | undefined, args.requireEmpty === true,
         );
       });
-      this.tail = admitted.then(
-        () => undefined,
-        () => undefined,
-      );
-      return admitted
-        .then(({ future }) => future.then(() => ({})))
-        .finally(() => {
-          this.queued--;
-        });
+      this.tail = admitted.then(() => undefined, () => undefined);
+      return admitted.then(({ future }) => future.then(() => ({}))).finally(() => { this.queued--; });
     }
     const next = this.tail.then(async () => {
       try {
@@ -123,7 +119,7 @@ export class HostRuntime {
   }
   async shutdown() {
     this.stopping = true;
-    await this.tail;
+    await Promise.all([this.tail, drainIsolatedProjectOps()]);
     try {
       await this.projects.shutdown();
     } finally {
@@ -135,6 +131,8 @@ export class HostRuntime {
     args: Record<string, unknown>,
     deadline: number,
   ): Promise<unknown> {
+    const projectAdmission = dispatchProjectAdmission(op, args, deadline);
+    if (projectAdmission) return projectAdmission;
     if (op === "fonts.set") {
       await installFonts(args as FontSetArgs, () => {
         if (Date.now() > deadline)
@@ -142,10 +140,6 @@ export class HostRuntime {
       });
       return {};
     }
-    if (op === "project.create")
-      return createProject(args.projectDir as string, args.title as string,
-        args.imageModel as string | undefined);
-    if (op === "project.list") return listProjects(args.dirs as string[]);
     if (op === "host.evict") return { idle: await this.projects.evictAllClean() };
     if (op === "tool.discover")
       return executeDiscovery(args.tool as "tool_catalog" | "tool_schema", args.args as Record<string, unknown>,

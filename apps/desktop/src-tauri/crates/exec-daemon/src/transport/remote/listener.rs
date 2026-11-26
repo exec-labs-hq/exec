@@ -78,7 +78,7 @@ pub(super) fn serve_listener(
                     if let Err(error) =
                         handle_connection(stream, services, tls, authority, shutdown)
                     {
-                        eprintln!("[execd] remote test connection ended: {error}");
+                        tracing::warn!(target: "execd", kind = ?error.kind(), "remote test connection ended");
                     }
                 });
             }
@@ -86,7 +86,7 @@ pub(super) fn serve_listener(
                 thread::sleep(Duration::from_millis(20));
             }
             Err(error) => {
-                eprintln!("[execd] remote test accept failed: {error}");
+                tracing::warn!(target: "execd", kind = ?error.kind(), "remote test accept failed");
                 thread::sleep(Duration::from_millis(100));
             }
         }
