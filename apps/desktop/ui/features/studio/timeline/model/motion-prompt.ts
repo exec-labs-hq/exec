@@ -66,27 +66,20 @@ export function buildAskAgentMotionPrompt(
   }
 
   const extras: string[] = [];
-  const controlKeys = clip.paramDefs.map((def) => cleanText(def.key)).filter(Boolean);
+  const more = (total: number, shown: number) => (total > shown ? ` (+${total - shown} more)` : '');
+  const controlKeys = (clip.paramDefs ?? []).map((def) => cleanText(def.key)).filter(Boolean);
   if (controlKeys.length > 0) {
-    const shown = controlKeys.slice(0, 12).join(', ');
-    const more = controlKeys.length > 12 ? ` (+${controlKeys.length - 12} more)` : '';
-    extras.push(`Editable controls: ${shown}${more}. Prefer typed video_timeline_edit set params when a matching control exists.`);
+    extras.push(`Editable controls: ${controlKeys.slice(0, 12).join(', ')}${more(controlKeys.length, 12)}. Prefer typed video_timeline_edit set params when a matching control exists.`);
   }
 
-  const peerIds = (sharedPeers ?? [])
-    .filter((peer) => peer.id !== clip.id)
-    .map((peer) => cleanText(peer.id))
-    .filter(Boolean);
+  const peerIds = (sharedPeers ?? []).filter((peer) => peer.id !== clip.id).map((peer) => cleanText(peer.id)).filter(Boolean);
   if (peerIds.length > 0) {
-    extras.push(
-      `Shared source with ${peerIds.join(', ')}: choose shared_scope ("single" for this placement or "all" for all placements) when editing source.`,
-    );
+    extras.push(`Shared source with ${peerIds.join(', ')}: choose shared_scope ("single" for this placement or "all" for all placements) when editing source.`);
   }
 
   if (clip.beats && clip.beats.length > 0) {
     const beatNames = clip.beats.slice(0, 8).map((beat) => cleanText(beat.label) || beat.id);
-    const more = clip.beats.length > 8 ? ` (+${clip.beats.length - 8} more)` : '';
-    extras.push(`Visual beats (${clip.beats.length}): ${beatNames.join(', ')}${more}.`);
+    extras.push(`Visual beats (${clip.beats.length}): ${beatNames.join(', ')}${more(clip.beats.length, 8)}.`);
   }
 
   const detail = extras.length > 0 ? `${extras.join(' ')} ` : '';

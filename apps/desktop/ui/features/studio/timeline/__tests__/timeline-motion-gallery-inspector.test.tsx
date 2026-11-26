@@ -235,7 +235,7 @@ describe('SL13 TransportBar Motion button, BlockGallery, and MotionInspector', (
       { id: 'b3', label: 'Closing CTA', startMs: 8000, durationMs: 4000 },
     ];
     const baseClip = {
-      type: 'motion' as const, track: 'm1', blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length },
+      type: 'motion' as const, track: 'm1', blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length }, sourceGroupId: 'grp_shared',
       revision: 3, paramDefs: inst.paramDefs, assets: {}, scope: 'full' as const, beats,
     };
     const clipA: MotionClip = { ...baseClip, id: 'mot_a', start: 0, dur: 117, inMs: 0, name: 'Scene Part A', params: { ...inst.params, text: 'Part A' } };

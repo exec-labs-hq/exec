@@ -49,12 +49,12 @@ describe('Motion shared-source scope fan-out, beat navigator, and Ask agent prom
     ];
     const clipA: MotionClip = {
       id: 'mot_a', type: 'motion', track: 'm1', start: 0, dur: 117, inMs: 0, name: 'Scene Part A',
-      blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length }, revision: 3,
+      blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length }, sourceGroupId: 'grp_shared', revision: 3,
       params: { ...inst.params, text: 'Part A' }, paramDefs: inst.paramDefs, assets: {}, scope: 'full', beats,
     };
     const clipB: MotionClip = {
       id: 'mot_b', type: 'motion', track: 'm1', start: 117, dur: 150, inMs: 3000, name: 'Scene Part B',
-      blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length }, revision: 3,
+      blockId: null, source: { hash: HASH_MOT, ext: 'html', bytes: inst.html.length }, sourceGroupId: 'grp_shared', revision: 3,
       params: { ...inst.params, text: 'Part B' }, paramDefs: inst.paramDefs, assets: {}, scope: 'full', beats,
     };
     const baseTimeline: Timeline = { settings: { width: 1920, height: 1080, fps: 30 }, tracks: [motionTrack], clips: [clipA, clipB] };

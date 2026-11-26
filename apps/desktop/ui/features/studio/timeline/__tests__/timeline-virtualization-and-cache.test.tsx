@@ -283,9 +283,9 @@ describe('Virtualization (P11), zero <video>, 16 MiB ImageBitmap LRU, and idle c
       resolveA({ bitmap: fakeBitmap(160, 90).bitmap, meta: { count: 1, tileW: 160, tileH: 90, stepMs: 1000 } });
     });
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    // Clip B has no ready sprite, so it stays on shimmer and never mounts A's <canvas>
+    // Clip B settled with no sprite, so it paints nothing and never mounts A's <canvas>
     expect(container.querySelector('canvas')).toBeNull();
-    expect(container.querySelector('[data-testid="clip-derive-shimmer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="clip-derive-shimmer"]')).toBeNull();
     scheduler.dispose();
   });
 });

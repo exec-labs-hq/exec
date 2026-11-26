@@ -1,5 +1,5 @@
 import type { ProjectDoc } from '@exec-studio/sync';
-import { isCssColor, type Clip, type Fps, type Timeline, type TimelineSettings, type Track } from 'exec-video/model';
+import type { Clip, Fps, Timeline, TimelineSettings, Track } from 'exec-video/model';
 import { readClipFromYMap, type YMapLike } from './clip-reader.js';
 
 const DEFAULT_SETTINGS: TimelineSettings = { width: 1920, height: 1080, fps: 30 };
@@ -28,7 +28,7 @@ export function selectTimelineSnapshot(project: ProjectDoc | null, prev: Timelin
   const background = sMap?.get('background');
   const rawSettings: TimelineSettings = {
     width: Number(sMap?.get('width') ?? 1920), height: Number(sMap?.get('height') ?? 1080), fps: Number(sMap?.get('fps') ?? 30) as Fps,
-    ...(isCssColor(background) && { background }),
+    ...(typeof background === 'string' && background.length > 0 && { background }),
   };
   const prior = prev?.settings;
   const settings = prior && prior.width === rawSettings.width && prior.height === rawSettings.height && prior.fps === rawSettings.fps
