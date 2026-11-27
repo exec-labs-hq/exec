@@ -31,13 +31,13 @@ export const LIVE_TOOLS: readonly LiveToolSpec[] = [
   {
     name: START_TASK,
     description: [
-      'Hand any request or question to the coding agent, which runs in the background: anything about the person\'s files, code,',
-      'projects, commands, or checking and changing something, and also facts, current information, and how things work.',
+      'Hand a request to the coding agent, which runs in the background: anything about the person\'s files, code,',
+      'projects, commands, or checking and changing something, and also questions that need current information, such as latest versions, news, or prices.',
       'Returns at once; the result is spoken to the person when it is ready.',
       'Also use it for anything about what is on their screen, a window, an image, or the UI, including explaining it or guiding them',
       'through an action there: the agent can look at the screen, you cannot.',
       'Pass the request in the person\'s own words with the needed detail, and never add a request for a lesson, a longer answer, or more depth than they asked for.',
-      'Never answer such questions from memory.',
+      'Do not use it for conversation or general knowledge you are sure of, which you answer yourself; never answer project-specific or current-information questions from memory.',
       'Do not use it to ask how work already handed over is going (that is task_status), to create a Loop (that is create_loop),',
       'to stop that work (that is stop_task), to add an idea or correction to work that is still running (that is steer_task),',
       'or to show one of Exec\'s own screens (that is open).',

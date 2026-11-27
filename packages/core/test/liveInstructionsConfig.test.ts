@@ -60,12 +60,12 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   assert.ok(!tools.includes('explain'), 'lessons are the coding agent\'s, not a tool of the voice');
   const listOptions = delegation.responses.tools.find(tool => tool.name === 'list_options');
   assert.match(listOptions?.description ?? '', /\bbots\b/i, 'list_options schema must advertise bots alongside projects');
-  assert.match(instructions, /every request and every question/i);
+  assert.match(instructions, /every request, and every question that needs their computer or current information/i);
   assert.match(instructions, /with their exact words/i);
-  assert.match(instructions, /Never answer any of it yourself, from memory, or by guessing/i);
+  assert.match(instructions, /Never answer anything that needs their computer or current information yourself, from memory, or by guessing/i);
   assert.match(instructions, /call task_status/i);
   assert.match(instructions, /Never start a new task for that/i);
-  assert.match(instructions, /facts, current information[^.]*and how something works/i, 'explanations are handed over as ordinary questions');
+  assert.match(instructions, /current information such as the latest version of something[^.]*and how something works in their own project/i, 'current and project-specific questions are handed over');
   assert.doesNotMatch(instructions, /teaches or explains anything with a lesson/i, 'the voice must not promise a lesson for every explanation');
   assert.match(instructions, /when they ask to be taught a topic step by step, it teaches it with a lesson/i);
   assert.match(instructions, /While a lesson plays, its lines reach you one at a time as commentary\. Say each line exactly as written/i);

@@ -8,8 +8,8 @@ import test from 'node:test';
 import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS, VOICE_IDENTITY } from '../src/voice/characters.js';
 import { liveInstructions } from '../src/voice/live/instructions.js';
 
-/** Half the relay's 16 KiB limit (`maxInstructionBytes`), so the list can grow. */
-const MAX_BYTES = 8 << 10;
+/** Under two thirds of the relay's 16 KiB limit (`maxInstructionBytes`), so the list can grow. Was 8 KiB until the general-knowledge tier was added. */
+const MAX_BYTES = 10 << 10;
 
 test('every voice speaks as Exec and never as its preset name, while using its chosen vocal character', () => {
   for (const [voice, { trait }] of Object.entries(VOICE_CHARACTERS)) {
@@ -52,7 +52,32 @@ test('conversation is answered by the voice and never handed over, while work st
   for (const topic of [/greetings/, /how are you/, /thanks/, /what you can do/]) assert.match(text, topic);
   assert.match(text, /Never say you will check, ask, or look into something for a greeting/);
   assert.doesNotMatch(text, /and small talk\. Never answer/, 'small talk must not be on the hand-over list');
-  assert.match(text, /every request and every question that is not conversation/);
+  assert.match(text, /every request, and every question that needs their computer or current information/);
+});
+
+test('general knowledge is answered by the voice, while project-specific and current questions are handed over', () => {
+  const text = liveInstructions(DEFAULT_VOICE);
+  assert.match(text, /General knowledge is yours too, and you answer it at once in your own voice[^.]*no hand-off and no waiting phrase/);
+  assert.match(text, /what a word, holiday, or idea means/);
+  assert.match(text, /If you are not sure of an answer, or it could have changed recently, hand it over instead of guessing/);
+  assert.match(text, /says "my", "our", or "this" about their work, is never general knowledge: hand it over/);
+  assert.match(text, /Never answer anything that needs their computer or current information yourself/);
+  assert.doesNotMatch(text, /\bfacts, current information/, 'plain facts are no longer on the hand-over list');
+});
+
+test('the voice speaks English by default and changes language only when explicitly asked', () => {
+  const text = liveInstructions(DEFAULT_VOICE);
+  assert.match(text, /Listen and speak in English by default, from the very first word of every call/);
+  assert.match(text, /Treat unclear audio, an accent, background sound, echo, or words that merely sound foreign as English/);
+  assert.match(text, /Change language only when the person explicitly asks you to[^.]*keep that language until they ask for another one or for English/);
+  assert.match(text, /Speaking to you in another language is not by itself a request to change/);
+  assert.doesNotMatch(text, /unless the person clearly speaks a full sentence in another language/, 'speech alone no longer switches the language');
+});
+
+test('a hand-over is never only a waiting phrase', () => {
+  const text = liveInstructions(DEFAULT_VOICE);
+  assert.match(text, /always call the function, and say at most one short natural sentence with it that carries real content/);
+  assert.match(text, /Never say only a waiting phrase such as "let me check"/);
 });
 
 test('the voice is not given another assistant\'s catchphrase', () => {
