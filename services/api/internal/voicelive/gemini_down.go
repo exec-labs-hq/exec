@@ -120,6 +120,7 @@ func (s *geminiSession) handleUpstream(ctx context.Context, data []byte) string 
 	case m.ServerContent != nil:
 		frames = s.content(ctx, m.ServerContent)
 	case m.ToolCall != nil:
+		s.clearAnswerDueForTurn()
 		s.modelAnswered() // a tool call is the model answering
 		events, refused := s.tools.accept(m.ToolCall.FunctionCalls, marshal)
 		if s.tools.invalid {
@@ -158,6 +159,7 @@ func (s *geminiSession) handleUpstream(ctx context.Context, data []byte) string 
 func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte {
 	var frames [][]byte
 	if c.Interrupted {
+		s.clearAnswerDueForTurn()
 		s.responseOver()
 		s.generating = false
 		s.interrupted = true
@@ -185,6 +187,7 @@ func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte 
 					s.fatal("invalid_audio_output")
 					continue
 				}
+				s.recordAnswerLatency()
 				s.modelAnswered()
 				s.generating = true
 				s.outputStarted()
@@ -204,6 +207,7 @@ func (s *geminiSession) content(ctx context.Context, c *geminiContent) [][]byte 
 	}
 	if c.TurnComplete {
 		s.finishResult()
+		s.clearAnswerDueForTurn()
 		s.responseOver()
 		s.generating = false
 		s.interrupted = false

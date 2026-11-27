@@ -36,7 +36,8 @@ import { VoiceCaptureGate } from './captureGate.js';
 import { TalkKeys } from './talkKeys.js';
 import { WakeListening } from './wakeListening.js';
 import { ensureWakeModels, wakeSupported } from '../audio/wakeModels.js';
-import { classifyDictationFailure, VoiceFailureLatch } from './failureState.js';
+import { classifyDictationFailure, VOICE_DEFAULT_UNAVAILABLE, VOICE_MIC_UNAVAILABLE, VoiceFailureLatch } from './failureState.js';
+import { flushVoiceMetrics, recordVoiceFailure } from './voiceMetrics.js';
 import type { Runtime, VoiceBinding, VoiceHostState } from './hostTypes.js';
 
 let runtime: Runtime | null = null;
@@ -50,7 +51,7 @@ const diagnostics = DiagnosticRecorder.fromEnvironment('exec.voice-input', 'core
 configureProcessDiagnostics(diagnostics);
 const log = createProcessLogger('voice-input');
 log.info('voice input host starting', { pid: process.pid });
-const closeAll = (): Promise<unknown> => Promise.all([diagnostics.close(), closeProcessLogger()]);
+const closeAll = (): Promise<unknown> => { flushVoiceMetrics(); return Promise.all([diagnostics.close(), closeProcessLogger()]); };
 
 function send(message: VoiceInputToHost, onFlushed?: () => void): void {
   process.stdout.write(encodeVoiceInputMessage(message), onFlushed);
@@ -115,6 +116,7 @@ function dispatch(active: Runtime, message: HostToVoiceInput): void {
 }
 
 function failVoice(message: string): void {
+  recordVoiceFailure(message);
   failure.trip(message, state, runtime, {
     resetTalkKeys: () => talkKeys.reset(),
     applyCaptureGate: (active, publish) => applyCaptureGate(active, publish),
@@ -162,10 +164,8 @@ async function bindConversation(
   state.voiceSession = null;
   await oldSession?.stop();
   await stopLive();
-  if (state.shuttingDown || generation !== state.voiceSessionGeneration || !active.engineOk) {
-    publishSnapshot(active.engineOk ? null : 'Microphone input is unavailable.');
-    return;
-  }
+  if (state.shuttingDown || generation !== state.voiceSessionGeneration) { publishSnapshot(); return; }
+  if (!active.engineOk) { recordVoiceFailure(VOICE_MIC_UNAVAILABLE); publishSnapshot(VOICE_MIC_UNAVAILABLE); return; }
   // Spoken replies need every frame, not only detected speech; dictation keeps the speech gate.
   active.engine.config({ ship_all: binding.spokenReplies });
   if (binding.spokenReplies) {
@@ -206,7 +206,7 @@ function startLive(active: Runtime, binding: VoiceBinding): void {
     onSpeaking: (speaking) => { state.liveSpeaking = speaking; publishSnapshot(failure.active); },
     onThinking: (thinking) => { state.liveThinking = thinking; publishSnapshot(failure.active); },
     onCall: (up) => { state.liveCallUp = up; if (up) failure.clear(); else state.liveThinking = false; publishSnapshot(failure.active); },
-    onUnavailable: (reason) => failVoice(reason ?? VOICE_UNAVAILABLE),
+    onUnavailable: (reason) => failVoice(reason ?? VOICE_DEFAULT_UNAVAILABLE),
   });
   state.liveInput = live;
   activateLiveInput(live, captureGate.open, state.pttHeld);
@@ -245,7 +245,7 @@ function publishSnapshot(error: string | null = failure.active): void {
 async function boot(): Promise<Runtime> {
   return createHostRuntime({
     accessToken, send, diag, applyCaptureGate, publishSnapshot,
-    onEngineUnavailable: () => { wake.failed('the audio engine stopped'); failVoice('Microphone input is unavailable.'); },
+    onEngineUnavailable: () => { wake.failed('the audio engine stopped'); failVoice(VOICE_MIC_UNAVAILABLE); },
     checkCaptureLimit: () => captureGate.check(), onSpeechStart: () => talkKeys.heardSpeech(),
     onWake: (score) => wake.heard(score), onWakeFailed: () => wake.failed('the models could not run'),
     running: () => runtime !== null, isShuttingDown: () => state.shuttingDown,
@@ -275,9 +275,6 @@ async function shutdown(active: Runtime): Promise<void> {
   clearTimeout(hardExit);
   process.exit(0);
 }
-
-/** Shown with a "Try again" action; the desktop recognises this exact sentence. */
-const VOICE_UNAVAILABLE = "Voice isn't available right now. You can keep using text.";
 
 void boot().then(
   (active) => {

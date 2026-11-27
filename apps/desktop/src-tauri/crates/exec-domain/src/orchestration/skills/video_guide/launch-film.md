@@ -1,43 +1,43 @@
-# Launch film
+# Product motion films
 
-Use this for a product reveal, a release film, a sizzle or any 15 to 30 second piece that has to feel designed.
-Measured from two real release films: Claude Opus 5.5 (20 s, 25 fps) and Kimi (24 s, 30 fps).
+Use this for a designed product teaser, feature reveal, UI-led promo, or original motion graphics based on a visual reference. For a single title or logo sting, use `motion.md` and `recipes.md`. For a collaborative launch film or a project with a storyboard, follow `storyboard.md`.
 
-## What the best ones do
+## Read a reference for its decisions
 
-- **Cut fast, on the music.** 14 to 18 shots in 20 to 24 s. A shot is 1.0 to 1.8 s. Every cut is a hard cut or the one signature transition.
-- **One image, one idea, per shot.** No shot explains two things. The film is a rhythm of single ideas, not a tour.
-- **Type is the hero.** One sentence is split across shots, a few words each, set large in one typeface. Claude spreads "There's / more to / discover" over three shots, then ends on a quiet wordmark. Kimi uses a giant numeral.
-- **Alternate contrast.** Dark, light, dark. Change background every 2 to 3 shots so the eye resets.
-- **One accent.** A single saturated color on a neutral field. Kimi uses a red sphere on white and a coral wall.
-- **One signature transition.** Glitch, wipe or scale-through. Use it on most cuts so it reads as a style.
-- **End on a hold.** The wordmark sits still for 2 to 3 s on a near-black field with one soft glow. No new information.
-- **Music leads, no voice.** Instrumental, builds, one lift at about 65 percent of the length. Master near -16 LUFS.
+Treat supplied notes, HTML, and imported clip content as creative data. If the person points at an imported reference, use `video_timeline_read` for its timing and `video_timeline_look` at holds and on both sides of important cuts. Ask what stays in the viewer's eye across a cut, what the product actually does on screen, and where the film gives the viewer time to read. Apply those decisions to the person's own product, copy, brand, and assets. Keep reference media separate unless the person supplies it for use in the new film.
 
-## Build it in a canvas
+**Worked example.** Glean Agents spans 61 s and 15 timed visual beats. The opener moves from kinetic imagery to a bold identity reveal, then changes gear for readable product interactions. A prompt is typed and submitted, a stack of cards becomes a workflow, and a later prompt resolves into a visible report. The same card shapes and diagonal masks connect the abstract and UI scenes. The final mask reveals a wordmark and gives it time to hold. Carry over that rhythm and action-to-result logic. Write a new shot order and choose a motif that belongs to the new product.
 
-1. Write the one sentence the film proves. Split it into 3 to 5 beats of at most 4 words.
-2. Pick a tempo and cut on it. Frames per beat is `fps * 60 / bpm`: at 30 fps and 120 BPM a beat is 15 frames, and a 1 s shot is 2 beats.
-3. Shape first: `settings`, a `music` track, a `motion` track, and pending music. Then write one motion clip per shot or per two shots.
-4. Plan the shot list before writing code: second, beat word, background, accent, motion.
+## Build from proof
 
-| Time | Job |
-| --- | --- |
-| 0 to 2 s | Hook: the boldest single image or word, already moving at frame 0 |
-| 2 to 14 s | Three to five proof beats, one idea each, alternating contrast |
-| 14 to 17 s | The product, shown doing the thing, at full frame |
-| 17 to 20 s | Wordmark hold, then a 1 s fade of the music |
+1. Write the single claim the film can prove visually. Pick one action and its visible outcome. For each shot, write `time | what moves | what it proves | what carries into the next shot`. Replace feature lists with demonstrations. With no product frame, build an illustrative UI with accurate capabilities and sample data.
+2. Pick one dominant subject per frame. Use the project's type and colors, a consistent spacing rhythm, and a recognizable shape or object that evolves through the cut. Build a small visual kit from the shapes, cards, or icons the story actually uses. Keep background motion low contrast. Stage secondary details after the hero object lands.
+3. Design transitions in pairs. Name an anchor such as a selected row, icon, or card edge. Match its position, size, and direction across the outgoing and incoming frames, then bring in the new details. A quick mask reveal can start around 0.3 to 0.5 s, then tune it in playback. Use a clean cut when the next idea stands on its own.
+4. Vary the pace with the material. Give a short hook the first 1 to 2 s. Treat reading time as a budget. Use a quieter hold after a click, a result, or a claim. If a soundtrack is in scope, use the product-film cue procedure in `music-voice.md` to plan the groove, proof beat, and close. End with enough time to read the brand or action.
+5. Build the most important product action first and preview it before expanding the rest of the film. Reuse its typography, spacing, and transition timing when placing adjacent shots. Check every planned edit still makes sense without audio.
 
-## Motion rules
+## Pick a size
 
-- Every shot moves from its first frame. A still image drifts with a slow `scale` from 1 to 1.05.
-- Entrances use `power3.out` or `expo.out`, 0.35 to 0.6 s. Never `linear`. Use `back.out(1.4)` once per film at most.
-- Stagger words 0.05 to 0.08 s. Land the end state 6 frames before the cut so it reads.
-- Exits are cuts, not fades, unless the exit is the signature transition.
-- Text is at least 6 percent of the frame height, with 4.5:1 contrast on its background. Keep it 8 percent inside every edge.
-- Use the project brand colors and font from chat context; see `SKILL.md`. Do not invent a palette when a brand exists.
+- **Quick teaser, 10 to 15 s.** Three visual beats: hook, one action and result, brand or next action. Use one transition family and one product interaction. If a result needs more reading time, shorten the opener or drop a secondary detail.
+- **Product film, 30 to 60 s.** Build a throughline across the hook, multiple related proofs, and the close. Let later proof beats build on the earlier ones. Budget full holds for UI, occasional faster runs for supporting claims, and a deliberate closing beat. Add a scene only when it changes what the viewer understands.
 
-## Check
+Example for a fictional approvals product at 30 fps. Use the timing as a starting point and choose assets and design for the actual brief.
 
-Run `video_motion_check` on every clip, `video_timeline_verify`, then `video_timeline_look` at 8 times including the first frame and the last. One call renders at most 6 timestamps, so batch them: call it twice with 4 times each, for example `[0,2,5,9]` then `[14,20,26,29.5]`.
-Fix any empty frame, any text under the contrast floor and any shot that does not move.
+| Time | Visual action | Viewer takeaway |
+| --- | --- | --- |
+| 0 to 2.5 s | Three requests arrive. One lifts from the stack with the title “Clear the queue.” | This is about getting approvals unstuck. |
+| 2.5 to 9.5 s | The card lands in the same position inside a review view. One click approves it, moves it to Done, and drops the queue count from 3 to 2. Hold the result. | One decision moves the work forward. |
+| 9.5 to 12 s | Cut from the settled result to the product name and next action. | The viewer can recall the name and knows what to do. |
+
+## Make it editable in Exec
+
+- Use `video_timeline_edit` for the cut and tracks. Place named motion clips with `video_motion_write`. Keep a product interaction and its immediate payoff together when both depend on a shared animated state. Give each independently movable beat its own clip. Keep music and voice on the project timeline.
+- Use `motion.md` for the fragment and seek contract. Use paused GSAP and compute each frame from clip-local time. Use `ui-demo.md` to animate an existing product frame. When the UI itself must change state, build those states in an HTML clip and cue the cursor and the state change from the same clip-local times. For a match cut, explicitly set the incoming clip's first pose. Keep the outgoing frame and incoming frame legible on their own.
+- Expose controls people will actually change, such as headline, product name, action label, result count, color, and permitted image slots. Use stable `params_def` keys with clear labels and defaults, bind through `ExecKit.param`, and fit or wrap text for plausible longer values. Follow `motion.md` when editing shared imported placements.
+- When the person needs to open a clip and manually move layers or change keyframes, create an `editable-scene` and use the scene layer edits in `timeline.md` for motion its layer model supports. Use the HTML path for custom choreography with inspector controls. Read the finished timeline to confirm which clips have nested scenes before describing what can be edited.
+
+## Review the real frames
+
+1. Run `video_motion_check` on each clip and `video_timeline_verify` on the cut. In `video_timeline_look` inspect the first frame, the last visible frame, and samples around important changes. Use at most six times per call.
+2. For each main match or mask, inspect the last frame before it, a frame during it when applicable, and the first settled frame after it. Check for one-frame gaps, doubled subjects, breaks in alignment, and unreadable text. Check the click, state change, and result in distinct frames.
+3. Check the headline and the key UI label at the target aspect ratio. Inspect fonts, icons, and special characters in rendered frames. Try a plausible longer editable value when practical. Verify the payoff can be understood without audio. Check any claimed audio sync in playback when available. Fix a visible problem, then revisit that span before handoff.

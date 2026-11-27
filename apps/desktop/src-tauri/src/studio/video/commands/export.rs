@@ -6,19 +6,21 @@ use std::sync::Arc;
 use tauri::ipc::Request;
 use tauri::State;
 
+use super::export_deps::build_export_deps;
 use super::export_types::{
     check_export_surface, decode_estimate_args, decode_job_id_args, decode_start_args,
     ensure_export_folder_granted, has_active_project_run, parse_host_start_plan,
     validate_estimate_response, AGENT_BUSY_EXPORT_MESSAGE, CANCEL_DEADLINE, ESTIMATE_DEADLINE,
     REVEAL_DEADLINE, START_DEADLINE, STATUS_DEADLINE,
 };
-use crate::studio::video::helper::{resolve_helper_binary, HelperConfig};
+use crate::studio::video::helper::resolve_helper_binary;
 use crate::studio::video::job::{
-    precheck::OsSystemProbe,
+    metrics as job_metrics,
     registry::RegistryError,
     run::run_export_job,
-    run_types::{ExportRunDeps, RevealMetaInput},
+    run_types::RevealMetaInput,
     save::reveal_in_finder,
+    state::{JobErrorCode, BUSY_EXPORT_MESSAGE},
 };
 use crate::studio::{
     authority,
@@ -28,6 +30,7 @@ use crate::studio::{
     popout,
     state::StudioState,
 };
+
 fn current_studio_epoch(state: &StudioState) -> Result<u64, ServiceError> {
     let epoch = state.auth.transition_epoch();
     state.require_epoch(epoch)?;
@@ -71,13 +74,15 @@ pub(crate) async fn studio_export_start(
     request: Request<'_>,
 ) -> Result<Value, ServiceError> {
     let args = decode_start_args(request.body())?;
-    let requested_folder = ensure_export_folder_granted(args.folder.as_deref())?;
+    let requested_folder = ensure_export_folder_granted(args.folder.as_deref())
+        .inspect_err(job_metrics::record_start_service_error)?;
     let (deadline, _admission) = admission_with_deadline(&webview, &state, START_DEADLINE).await?;
     let (project, grant) =
         authority::project_readable(&state, &args.project_id, Some(&args.client_id), deadline)
             .await?;
-    check_export_surface(&project)?;
-    if has_active_project_run(&project)? {
+    check_export_surface(&project).inspect_err(job_metrics::record_start_service_error)?;
+    if has_active_project_run(&project).inspect_err(job_metrics::record_start_service_error)? {
+        job_metrics::record_start_failure(JobErrorCode::AgentBusy);
         return Err(ServiceError::new(
             "agent_busy",
             AGENT_BUSY_EXPORT_MESSAGE,
@@ -95,12 +100,15 @@ pub(crate) async fn studio_export_start(
             None,
         )
         .map_err(|err| match err {
-            RegistryError::Busy => ServiceError::new(
-                "busy",
-                crate::studio::video::job::state::BUSY_EXPORT_MESSAGE,
-                true,
-            ),
-            other => other.to_service_error(),
+            RegistryError::Busy => {
+                job_metrics::record_start_failure(JobErrorCode::Busy);
+                ServiceError::new("busy", BUSY_EXPORT_MESSAGE, true)
+            }
+            other => {
+                let err = other.to_service_error();
+                job_metrics::record_start_service_error(&err);
+                err
+            }
         })?;
 
     let host_plan = match call(
@@ -121,6 +129,7 @@ pub(crate) async fn studio_export_start(
         Ok(plan) => plan,
         Err(err) => {
             guard.abort_unstarted();
+            job_metrics::record_start_service_error(&err);
             return Err(err);
         }
     };
@@ -130,6 +139,7 @@ pub(crate) async fn studio_export_start(
         Ok(bin) => bin,
         Err(_) => {
             guard.abort_unstarted();
+            job_metrics::record_start_failure(JobErrorCode::Internal);
             return Err(errors::unavailable());
         }
     };
@@ -149,54 +159,19 @@ pub(crate) async fn studio_export_start(
         Ok(req) => req,
         Err(err) => {
             guard.abort_unstarted();
+            job_metrics::record_start_service_error(&err);
             return Err(err);
         }
     };
 
-    let media_for_src = state.media.clone();
-    let proj_for_src = project.clone();
-    let state_for_done = state.inner().clone();
-    let state_for_ev = state.inner().clone();
-    let pid_for_ev = args.project_id.clone();
-    let pid_for_done = args.project_id;
-    let local_epoch = grant.local_epoch;
-    let account_epoch = grant.account_epoch;
-
-    let deps = ExportRunDeps {
-        config: HelperConfig::new(exe, state.app_data_dir.clone()),
-        derive: Some(state.derive.clone()),
-        probe: Arc::new(OsSystemProbe),
-        resolve_source: Arc::new(move |hash, ext| {
-            if ext.eq_ignore_ascii_case("woff2") {
-                media_for_src.resolve_font_path(&proj_for_src, hash)
-            } else {
-                media_for_src.resolve_media_path(&proj_for_src, hash, ext)
-            }
-        }),
-        on_complete: Arc::new(move |final_path| {
-            let st = state_for_done.clone();
-            let pid = pid_for_done.clone();
-            Box::pin(async move {
-                // Brief host/registry lease at completion to register the viewer handle.
-                let _host_lease = st.host.owned_lease();
-                st.require_epoch(local_epoch)?;
-                let reg = st.media.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    reg.register_export_handle(&pid, local_epoch, account_epoch, &final_path)
-                })
-                .await
-                .map_err(|_| errors::unavailable())?
-            })
-        }),
-        on_event: Arc::new(move |mut payload| {
-            if payload.project_id.is_none() {
-                payload.project_id = Some(pid_for_ev.clone());
-            }
-            if state_for_ev.require_epoch(local_epoch).is_ok() {
-                popout::emit_studio(&state_for_ev.app, "studio://export", payload);
-            }
-        }),
-    };
+    let deps = build_export_deps(
+        state.inner(),
+        project,
+        exe,
+        args.project_id,
+        grant.local_epoch,
+        grant.account_epoch,
+    );
 
     tauri::async_runtime::spawn(async move {
         let _ = run_export_job(guard, job_req, deps).await;

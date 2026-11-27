@@ -72,6 +72,7 @@ func (s *geminiSession) resume(ctx context.Context, force bool) bool {
 	}
 	s.status = ""
 	s.outputStarted()
+	s.clearAnswerDue()
 	s.userTurnOver()
 	// Provider transcript offsets are only known relative to the first connection (see roleClock).
 	s.in.afterResume()

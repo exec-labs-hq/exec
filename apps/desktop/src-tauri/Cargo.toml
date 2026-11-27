@@ -82,6 +82,7 @@ prettyplease = "0.2"
 [dependencies]
 tracing = "0.1"
 exec-runtime-logging = { path = "../../../packages/runtime-logging" }
+exec-runtime-metrics = { path = "../../../packages/runtime-metrics" }
 # `unstable` unlocks the multi-webview API (Window::add_child) the built-in
 # browser tab uses to host a child WebKit webview over the tab body.
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "unstable", "devtools"] }
@@ -147,6 +148,7 @@ harness = false
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }
 tauri = { version = "2", features = ["test"] }
+tempfile = "3"
 
 # Tests hand an in-memory CGImage to the capture encoder (src/computer/capture.rs).
 # Already in the build through core-graphics.

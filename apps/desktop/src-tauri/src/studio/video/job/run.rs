@@ -1,5 +1,5 @@
 //! Supervised export job driver (`Preparing -> Capturing -> Encoding -> Verifying -> Saving -> Done`).
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use exec_domain::reliability::ServiceError;
 use serde_json::Value;
@@ -63,6 +63,7 @@ pub async fn run_export_job(
     req: ExportJobRequest,
     deps: ExportRunDeps,
 ) -> JobSnapshot {
+    let started = Instant::now();
     let job_id = req.job_id.clone();
     let emitter = Arc::new(ThrottledExportEmitter::new(
         job_id.clone(),
@@ -70,7 +71,7 @@ pub async fn run_export_job(
     ));
     let fut = run_export_inner(Arc::new(guard), req, deps, emitter.clone());
 
-    match CatchUnwindFuture(Box::pin(fut)).await {
+    let snapshot = match CatchUnwindFuture(Box::pin(fut)).await {
         Ok(snap) => snap,
         Err(_) => {
             let err = ExportJobError {
@@ -89,7 +90,9 @@ pub async fn run_export_job(
             emitter.emit_snapshot(snap.to_event_payload());
             snap
         }
-    }
+    };
+    super::metrics::record_finished(&snapshot, started);
+    snapshot
 }
 
 fn finish_abort(

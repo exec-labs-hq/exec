@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/exec/api/internal/metrics"
 )
 
 const (
@@ -44,6 +45,8 @@ type Config struct {
 	// MaxPerUser caps simultaneous sessions for one person.
 	MaxPerUser int
 	Logger     *slog.Logger
+	// Metrics records session counts and durations. Nil records nothing.
+	Metrics *metrics.Registry
 }
 
 // ErrBusy means the person already has the maximum number of live sessions.
@@ -100,6 +103,7 @@ func (r *Relay) Acquire(userID string) (release func(), err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.slots[userID] >= r.cfg.MaxPerUser {
+		r.recordRefusal("busy")
 		return nil, ErrBusy
 	}
 	r.slots[userID]++
@@ -125,6 +129,8 @@ func (r *Relay) Serve(w http.ResponseWriter, req *http.Request, userID string) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(req.Context(), r.cfg.MaxSession)
 	defer cancel()
+	r.cfg.Metrics.Add(metrics.APIVoiceSessionsActive, 1, nil)
+	defer r.cfg.Metrics.Add(metrics.APIVoiceSessionsActive, -1, nil)
 
 	r.adapter.ServeSession(ctx, r, client, userID, started)
 }

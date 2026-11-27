@@ -52,6 +52,11 @@ Work the way a senior staff engineer at a place like Anthropic, OpenAI, or Googl
   - Every new failure path, external call, retry, and lifecycle transition logs through the language adapter: Go `slog` via `internal/logging`, Rust `tracing` via `exec-runtime-logging`, Node `packages/core/src/logging`, renderer `platform/logging`.
   - Never use `console.*`, `eprintln!`, `println!`, `fmt.Print*`, or a hand-built logger for diagnostics, and never log prompts, content, tokens, bodies, or free-form error text.
   - Load [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md) whenever you add or change code that can fail or cross a process boundary.
+- **Metrics By Construction (Every Feature):**
+  - Every new user-facing surface, external call, refusal, retry, and place where data can be lost records a metric through the catalog adapters: Go `internal/metrics`, Rust `exec-runtime-metrics`, Node `packages/core/src/metrics`, renderer `platform/metrics`.
+  - A metric is added to `packages/core/src/metrics/catalog.json` first, with closed label values, then recorded through the generated name. Never build a Prometheus collector by hand, never put an id, path, prompt, or error text in a label, and never add a metric that drives no decision.
+  - Usage data is on by default with a switch in Settings, and `DO_NOT_TRACK=1` always wins.
+  - Load [`.agents/skills/metrics/SKILL.md`](.agents/skills/metrics/SKILL.md) whenever you add or change code that can fail, refuse, or cross a process boundary.
 - **Naming Authority:**
   - Product name is **Exec**, surface is **Exec Console**, audio engine is **exec-audiod**.
   - See [`docs/architecture/naming.md`](docs/architecture/naming.md).
@@ -110,6 +115,7 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | **Auth, Keychain, & Secrets** | [`docs/architecture/security.md`](docs/architecture/security.md) |
 | **Desktop React UI & Astryx** | [`docs/architecture/design-system.md`](docs/architecture/design-system.md) |
 | **Logs, tracing, and observability** | [`docs/architecture/logging.md`](docs/architecture/logging.md) and [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md) |
+| **Metrics, usage data, and dashboards** | [`docs/architecture/metrics.md`](docs/architecture/metrics.md) and [`.agents/skills/metrics/SKILL.md`](.agents/skills/metrics/SKILL.md) |
 | **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) and [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md) |
 | **Verification gates & test suites** | [`docs/architecture/testing.md`](docs/architecture/testing.md) |
 | **External research & benchmarks** | [`docs/research/README.md`](docs/research/README.md) |
@@ -132,6 +138,7 @@ Operational skills follow the open Agent Skills specification (catalog: [`.agent
 - **Visual UI Preview QA:** [`.agents/skills/workspace-ui-preview/SKILL.md`](.agents/skills/workspace-ui-preview/SKILL.md)
 - **Toast-Only Error Handling & Voice Recovery:** [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md)
 - **Structured Logging & Request Tracing (every feature, every language):** [`.agents/skills/logs/SKILL.md`](.agents/skills/logs/SKILL.md)
+- **Metrics (every feature, every language):** [`.agents/skills/metrics/SKILL.md`](.agents/skills/metrics/SKILL.md)
 
 ## Specialist Subagents & Review Roles (`.claude/agents/`)
 
@@ -161,7 +168,7 @@ bash scripts/agents/agent-verify --only desktop-ui,core-test   # iterate on one 
 bash scripts/agents/agent-verify --with-build              # also the desktop release bundle check
 ```
 
-Gates: logging-rust, line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, video-typecheck, video-lint, video-vendor, video-test, media-swift-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
+Gates: logging-rust, metrics-rust, metrics-contract, line-budget, line-budget-test, agent-context, diff-check, core-typecheck, core-lint, core-protocol, core-test, desktop-lint, desktop-typecheck, desktop-ui, studio-lint, studio-typecheck, studio-test, video-typecheck, video-lint, video-vendor, video-test, media-swift-test, reliability-faults, go, tauri-fmt, tauri-test, tauri-clippy.
 Do not hand-run the underlying commands in sequence. Add any new gate to `scripts/agents/agent-verify`.
 
 Never label a task `Done` until `agent-verify` passes cleanly.

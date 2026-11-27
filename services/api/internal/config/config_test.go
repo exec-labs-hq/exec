@@ -70,3 +70,16 @@ func TestInferenceLimitsConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestMetricsAddressMustBeHostAndPort(t *testing.T) {
+	for _, addr := range []string{"", "127.0.0.1:9464", ":9464", "[::1]:9464"} {
+		if err := (Config{Env: "development", MetricsAddr: addr}).Validate(); err != nil {
+			t.Errorf("%q refused: %v", addr, err)
+		}
+	}
+	for _, addr := range []string{"9464", "localhost", "127.0.0.1:", "http://127.0.0.1:9464"} {
+		if err := (Config{Env: "development", MetricsAddr: addr}).Validate(); err == nil {
+			t.Errorf("%q accepted", addr)
+		}
+	}
+}

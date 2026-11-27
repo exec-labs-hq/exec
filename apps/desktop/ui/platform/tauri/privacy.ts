@@ -50,3 +50,29 @@ export async function updateBackupPreferences(patch: Partial<BackupPreferences>)
     if (pendingBackupUpdate === request) pendingBackupUpdate = undefined;
   }
 }
+
+export interface UsageDataStatus {
+  enabled: boolean;
+  lockedByEnvironment: boolean;
+}
+
+let pendingUsageDataUpdate: Promise<UsageDataStatus> | undefined;
+
+/** Whether anonymous usage data is being shared right now, and whether the environment locks it off. */
+export async function getUsageDataStatus(): Promise<UsageDataStatus> {
+  if (isBrowserPreview) return { enabled: false, lockedByEnvironment: false };
+  await pendingUsageDataUpdate?.catch(() => undefined);
+  return invokeFinite<UsageDataStatus>('metrics_enabled');
+}
+
+/** Turn usage data sharing on or off. Resolves to the resulting status. */
+export async function setUsageDataEnabled(enabled: boolean): Promise<UsageDataStatus> {
+  if (isBrowserPreview) return { enabled, lockedByEnvironment: false };
+  const request = invokeFinite<UsageDataStatus>('set_metrics_enabled', { enabled });
+  pendingUsageDataUpdate = request;
+  try {
+    return await request;
+  } finally {
+    if (pendingUsageDataUpdate === request) pendingUsageDataUpdate = undefined;
+  }
+}

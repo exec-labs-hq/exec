@@ -241,6 +241,7 @@ impl DaemonSupervisor {
         {
             return;
         }
+        crate::metrics::child_restarted(crate::metrics::Child::Engine);
         self.publish_health(ServiceHealth::reconnecting());
         let supervisor = self.clone();
         tauri::async_runtime::spawn_blocking(move || {

@@ -1,6 +1,6 @@
 ---
 name: exec-video-guide
-description: How an agent works in the Exec video editor: scope the request, plan the film as an action script, cut a timeline, write motion graphics, generate music and voice, check real frames, and hand over. Uses the video_* tools only.
+description: Create and edit videos in Exec, including editable motion graphics, product films, music, and voice. Plan the cut, verify real frames, and export with the video_* tools.
 ---
 
 # Video guide
@@ -17,10 +17,11 @@ If you have no `video_timeline_read` or `video_timeline_edit` tools, say so and 
 | The person wants | Do |
 | --- | --- |
 | A plan or a script | Write the action script (`workflow.md`). Do not build. |
-| A new video | If a template fits (`templates.md`), start from it with one batch. Otherwise the full ladder below. |
 | A local change (text, colour, a clip's time, a swap) | The edit protocol in `workflow.md`. Touch only what was asked. |
 | Only the sound | Keep the picture. Redesign music, voice and ducking. |
-| A launch film or any film the person wants to approve first | Plan scenes, draft them visually, and wait for approval before polishing (`storyboard.md`). |
+| A collaborative launch film or any film the person wants to approve first | Plan scenes, draft them visually, and wait for approval before polishing (`storyboard.md`). |
+| A product teaser, UI-led promo, feature reveal, or motion inspired by a reference | Read `launch-film.md` for creative direction and choose the quick or full-length approach. Use the ladder below. |
+| A new video | If a template fits (`templates.md`), start from it with one batch. Otherwise the full ladder below. |
 | A review | Look at real frames (`review.md`). Do not edit. |
 
 Ask only what changes the result or costs money. Assume the rest and say what you assumed.
@@ -97,4 +98,4 @@ video_timeline_look {"canvas":"<canvas>","times":[0,4,8,12,14.5]}
 ```
 
 Read `workflow.md` for scope, the action script and the edit protocol, and `review.md` before you judge or hand over a cut.
-Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, `music-voice.md` before generating music, voice, or sound effects, `motion.md` and `motion-blocks.md` before writing or parameterizing motion graphics, `ui-demo.md` for interactive product demos, `export.md` before reviewing frames or starting an export, `recipes.md` for a teaser, explainer, UI demo, montage or logo sting, `storyboard.md` before a collaborative launch film and whenever the project has a storyboard, `launch-film.md` for a product reveal or release film that has to feel designed, and `troubleshooting.md` when a tool returns an error or a finding.
+Read `timeline.md` before building or editing any timeline, `broll.md` when cutting imported clips, moving stills, or transitions, `music-voice.md` before generating music, voice, or sound effects, `motion.md` and `motion-blocks.md` before writing or parameterizing motion graphics, `ui-demo.md` for interactive product demos, `export.md` before reviewing frames or starting an export, `recipes.md` for a teaser, explainer, UI demo, montage or logo sting, `storyboard.md` before a collaborative launch film and whenever the project has a storyboard, `launch-film.md` for product motion, including short teasers and motion based on visual references, and `troubleshooting.md` when a tool returns an error or a finding.

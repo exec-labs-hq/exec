@@ -7,6 +7,7 @@ import {
   type ToastOptions,
 } from '@astryxdesign/core/Toast';
 import { ExecToastCard, type ExecToastCardAction } from './ExecToastCard.js';
+import { metrics } from '../platform/metrics/index.js';
 
 export const DEFAULT_ERROR_TOAST_MS = 6_000;
 export const DEFAULT_INFO_TOAST_MS = 4_500;
@@ -218,6 +219,7 @@ export function showErrorToast(
 ): ToastDismissFn {
   const { title, description, id, options } = toToastOptions(message, uniqueIDOrOptions);
   notifyObservers('error', title, id, description);
+  metrics.inc('exec_ui_error_toasts_total', {});
   if (disabledWindowCount > 0 || !activeWindowToast) return NOOP_DISMISS;
   return activeWindowToast(options);
 }
@@ -264,6 +266,7 @@ export function useExecToast(): ExecToast {
   ): ToastDismissFn => {
     const { title, description, id, options } = toToastOptions(message, uniqueIDOrOptions);
     notifyObservers('error', title, id, description);
+    metrics.inc('exec_ui_error_toasts_total', {});
     return raw(options);
   }, [raw]);
 

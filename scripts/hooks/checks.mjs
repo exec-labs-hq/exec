@@ -10,6 +10,7 @@
 
 const TS = String.raw`\.(?:ts|tsx|js|mjs|cjs|json)$`;
 const RS = String.raw`(?:\.rs|Cargo\.toml|Cargo\.lock|rustfmt\.toml|clippy\.toml)$`;
+const METRICS = String.raw`^(?:scripts/metrics/|packages/runtime-metrics/|packages/core/src/metrics/|services/api/internal/metrics/|apps/desktop/(?:ui/platform|src-tauri/src)/metrics/|.*(?:[Mm]etrics[^/]*|catalog_gen|catalog\.generated)\.(?:go|rs|ts|tsx|mjs|json)$)`;
 
 // Same override as `without_packaging_inputs` in scripts/agents/agent-verify: lints never need
 // the staged release sidecars, and sharing one Tauri configuration reuses one Cargo build.
@@ -42,6 +43,18 @@ export const CHECKS = [
   {
     id: 'ci-workflows', match: String.raw`^(?:\.github/workflows/|scripts/agents/ci-workflows)`, cwd: 'apps/desktop',
     command: 'node', args: ['--test', '../../scripts/agents/ci-workflows.test.mjs'], ci: 'desktop-ui',
+  },
+  {
+    id: 'metrics-catalog', match: METRICS, cwd: '.',
+    command: 'node', args: ['scripts/metrics/generate.mjs', '--check'], ci: 'core',
+  },
+  {
+    id: 'metrics-adapters', match: METRICS, cwd: '.',
+    command: 'node', args: ['scripts/metrics/check-adapters.mjs'], ci: 'core',
+  },
+  {
+    id: 'metrics-contract-test', match: METRICS, cwd: '.',
+    command: 'node', args: ['--test', 'scripts/metrics/metrics.test.mjs'], ci: 'core',
   },
 
   npm('core-lint', 'packages/core', 'lint', 'core'),
@@ -77,4 +90,14 @@ export const CHECKS = [
     ['--workspace', '--all-targets', '--locked', ...DESKTOP_FEATURES], TAURI_LINT_ENV),
   ...rust('packages/engine', 'packages/engine', 'voice-audio',
     ['--workspace', '--all-targets', '--locked']),
+  {
+    id: 'metrics-rust-fmt', match: `^packages/runtime-metrics/.*${RS}`, cwd: 'apps/desktop/src-tauri',
+    command: 'cargo', args: ['fmt', '--manifest-path', '../../../packages/runtime-metrics/Cargo.toml', '--all', '--', '--check'],
+    ci: 'desktop-rust',
+  },
+  {
+    id: 'metrics-rust-clippy', match: `^packages/runtime-metrics/.*${RS}`, cwd: 'apps/desktop/src-tauri',
+    command: 'cargo', args: ['clippy', '--manifest-path', '../../../packages/runtime-metrics/Cargo.toml', '--all-targets', '--locked', '--', '-D', 'warnings'],
+    ci: 'desktop-rust',
+  },
 ];

@@ -4,7 +4,7 @@ import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
 import { planFileReadResponse, planReviewListResponse, WORKSPACE_SCHEMAS } from './workspace-schemas.js';
-import { array, object, record, type Validator } from './schema.js';
+import { array, boolean, object, record, type Validator } from './schema.js';
 import {
   validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
 } from './studio-validators.js';
@@ -182,6 +182,10 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'studio_viewport_report':
     case 'studio_selection_report':
       object({})(result, command);
+      return;
+    case 'metrics_enabled':
+    case 'set_metrics_enabled':
+      object({ enabled: boolean, lockedByEnvironment: boolean })(result, command);
       return;
     default:
       return;

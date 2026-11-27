@@ -43,6 +43,7 @@ func (s *geminiSession) userSpoke() {
 		defer s.mu.Unlock()
 		if s.userTurn == turn && s.userHeld() {
 			s.userPending, s.userSpeaking = false, false
+			s.clearAnswerDue()
 			s.tryFlush(s.base)
 		}
 	})
@@ -55,6 +56,7 @@ func (s *geminiSession) userSpeechStarted() {
 		return
 	}
 	s.userSpeaking = true
+	s.clearAnswerDue()
 	s.clientSpoke()
 	s.speechTurn = s.userTurn
 }
@@ -71,6 +73,7 @@ func (s *geminiSession) userSpeechStopped() {
 			return
 		}
 		s.clientSpoke()
+		s.armAnswerDue()
 	}
 }
 

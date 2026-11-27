@@ -173,6 +173,8 @@ gate engine-fmt         in_dir packages/engine 'cargo fmt --all --check'
 gate engine-test        heavy isolated_cargo engine in_dir packages/engine 'cargo test --workspace --locked'
 gate engine-clippy      heavy isolated_cargo engine in_dir packages/engine 'cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all'
 gate logging-rust        in_dir packages/runtime-logging 'cargo fmt --all --check && cargo test --locked && cargo clippy --all-targets --locked -- -D warnings'
+gate metrics-rust        in_dir packages/runtime-metrics 'cargo fmt --all --check && cargo test --locked && cargo clippy --all-targets --locked -- -D warnings'
+gate metrics-contract    in_dir . 'node scripts/metrics/generate.mjs --check && node scripts/metrics/check-adapters.mjs && node --test scripts/metrics/metrics.test.mjs'
 gate voice-integration  heavy isolated_cargo engine npm --prefix packages/core run test:voice-integration
 gate voice-recording    heavy without_packaging_inputs in_dir apps/desktop/src-tauri 'cargo test --locked -p app-native --bin app-native voice_input::call_record'
 gate voice-tools        node --test scripts/qa/voice-physical.test.mjs

@@ -33,9 +33,10 @@ export interface BlockGalleryProps {
 
 const MOTION_AUTHORING_PROMPT = [
   'Create an editable multi-scene motion graphic in this Editor project.',
-  'Plan named beats and transitions, then build locally stored deterministic motion compositions with typed controls for copy, color, and assets, and assemble them on the timeline.',
-  'Treat any selected scene or attached guide reference strictly as creative guidance for pacing and choreography. Check cuts and boundary frames with video_timeline_verify and video_timeline_look before handing over the editable timeline.',
-  'Include a short motion.md production note with the scene timings, transitions, and editable controls if workspace file writing is available (distinct from an importable motion.md guide package, which requires manifest.json and timeline.json).',
+  'Read exec-video-guide first. For a product film or reference-led brief, follow launch-film.md. Treat any selected scene or attached guide as creative reference material.',
+  'Plan named beats and transitions, then build seekable scenes with editable controls for copy, color, and assets. If the brief calls for music, plan it around the main reveal and closing hold.',
+  'Run video_motion_check on each motion clip, then video_timeline_verify and video_timeline_look on the cut. Fix errors and inspect frames on both sides of key transitions.',
+  'Summarize the scene timings, transitions, and editable controls in your handoff.',
   '',
   'Creative brief: ',
 ].join('\n');

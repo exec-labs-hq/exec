@@ -21,6 +21,7 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Auth** | `auth_*` | `src-tauri/src/auth/` | `ui/platform/tauri/auth.ts` |
 | **Voice** | `voice_*` | `src-tauri/src/voice_input/` | `ui/platform/tauri/voice.ts` |
 | **Companion** | `companion_*` | `src-tauri/src/companion/` | `ui/platform/tauri/companion.ts` |
+| **Metrics** | `metric_record`, `metrics_enabled`, `set_metrics_enabled` | `src-tauri/src/metrics/` | `ui/platform/metrics/`, `ui/platform/tauri/privacy.ts` |
 
 The project sidebar's local Git and hosted pull request commands follow the
 [source control contract](source-control.md).
@@ -52,6 +53,18 @@ and active or ambiguous worktrees, and records an archive before Git removes a c
 The existing Archive view restores saved worktrees. The packaged macOS daemon stays
 alive after Exec quits to run this maintenance. Development and isolated QA daemons
 stop with their parent app and cannot run maintenance after it exits.
+
+### Usage data and renderer metrics
+
+`metric_record`, `metrics_enabled`, and `set_metrics_enabled` are registered in `shell` scope (`lane: "shell"`, `area: "shell"`).
+Settings > Privacy & Data reads the current consent state with `metrics_enabled` and updates it with `set_metrics_enabled {enabled}` via `invokeFinite`.
+Both commands accept only the Console window and return `{enabled: boolean, lockedByEnvironment: boolean}` (or a `ServiceError` when metrics state is unavailable or the consent marker cannot be persisted).
+`DO_NOT_TRACK=1` and `EXEC_METRICS=0` lock collection off (`enabled: false, lockedByEnvironment: true`) for the whole process regardless of the saved marker.
+Turning usage data off writes the `disabled` marker in the metrics directory and discards unsent in-memory deltas, child spool files, and `pending.json`.
+
+`metric_record {event: {name, labels?, value?}}` (strict fields, `value` defaults to `1`) is fire-and-forget from `ui/platform/metrics/` and deliberately bypasses `invokeFinite` so instrumentation never times out or reports on its own failure.
+Native admission accepts only primary webview callers (the Console and detached workspace windows, refusing embedded browser or untrusted webviews) and restricts `name` to renderer-origin catalog metrics (`exec_ui_*` and `exec_app_ipc_timeouts_total`).
+Any unknown, non-renderer, or invalid sample is counted as a refusal and dropped without returning an error to the caller.
 
 ### Spoken replies
 

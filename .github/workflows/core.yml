@@ -47,5 +47,13 @@ jobs:
           npm run protocol:check
           npm run exec-protocol:check
 
+      - name: Verify metrics catalog and adapter boundaries
+        working-directory: .
+        run: |
+          set -euo pipefail
+          node scripts/metrics/generate.mjs --check
+          node scripts/metrics/check-adapters.mjs
+          node --test scripts/metrics/metrics.test.mjs
+
       - name: Run unit and integration tests
         run: npm test

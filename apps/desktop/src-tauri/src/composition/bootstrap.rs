@@ -126,6 +126,7 @@ pub(super) fn run() {
                         bridge.shutdown();
                     }
                 }
+                crate::metrics::persist_pending();
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
                     run_sentinel.mark_graceful();
@@ -197,6 +198,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(supervisor.clone());
     supervisor.start_in_background();
     crate::usage_sync::install(app.handle().clone());
+    crate::metrics::install(app.handle().clone());
 
     let artifacts_state = artifacts::state::ArtifactState::new(
         app.handle().clone(),

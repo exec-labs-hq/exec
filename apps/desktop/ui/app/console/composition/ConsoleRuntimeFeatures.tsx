@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useConsoleDocumentTitle } from '../shell/useConsoleDocumentTitle.js';
 import { useConsoleGridChrome } from '../shell/useConsoleGridChrome.js';
+import { useFeatureUsageMetric } from '../lifecycle/useFeatureUsageMetric.js';
 import { useTitleBarInteractions } from '../shell/useTitleBarInteractions.js';
 import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
@@ -72,6 +73,7 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
   const review = useConsoleReviewLauncher({ composer, root, terminal, workspace });
   const library = useConsoleLibrary({ root, shell, workspace, commands: workspaceCommands, conversation });
   useConsoleDocumentTitle(composer.topBarFileName);
+  useFeatureUsageMetric(root.route, workspace.workspaceTabs, workspace.splitWorkspaceTab);
   const document = useConsoleDocumentRuntime({
     composer,
     conversation,

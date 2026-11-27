@@ -240,4 +240,11 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   host.registerHandler('keep_awake_supported', async () => false);
   host.registerHandler('set_keep_awake', async () => false);
   host.registerHandler('ui_log', async () => undefined);
+  host.registerHandler('metric_record', async () => undefined);
+  let usageDataEnabled = false;
+  host.registerHandler('metrics_enabled', async () => ({ enabled: usageDataEnabled, lockedByEnvironment: false }));
+  host.registerHandler('set_metrics_enabled', async (args) => {
+    if (typeof args.enabled === 'boolean') usageDataEnabled = args.enabled;
+    return { enabled: usageDataEnabled, lockedByEnvironment: false };
+  });
 }

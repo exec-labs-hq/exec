@@ -5,6 +5,8 @@ Every recipe ends with the same check loop: `video_motion_check` per motion clip
 
 ## Product teaser (15 s, 9:16)
 
+For a custom teaser that demonstrates a product action, use the quick approach in `launch-film.md`. The block-based approach below fits a title-led teaser.
+
 1. Shape: settings, motion and music tracks, and a backdrop block in one batch (about 1 s).
 ```call
 video_timeline_edit {"canvas":"<canvas>","ops":[{"op":"settings","width":1080,"height":1920,"fps":30},{"op":"track_add","id":"t_bg","kind":"motion","name":"Backdrop"},{"op":"track_add","id":"m_bed","kind":"music","name":"Music"},{"op":"place","track":"t_bg","start":0,"clip":{"type":"motion","blockId":"bg-night","name":"Backdrop","dur":450,"params":{}}}]}

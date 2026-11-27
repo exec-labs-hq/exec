@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/exec/api/internal/metrics"
 )
 
 // GatewayConfig wires a Gateway. Registry, Policy, and Ledger are required.
@@ -20,8 +22,9 @@ type GatewayConfig struct {
 	MediaBlobs         MediaBlobStore
 	ReadOnlyMediaBlobs bool
 	// Limits bound each user's calls; the zero value is unlimited.
-	Limits Limits
-	Logger *slog.Logger
+	Limits  Limits
+	Logger  *slog.Logger
+	Metrics *metrics.Registry // nil records nothing
 }
 
 // Gateway is the single concurrent-safe entry point for inference across HTTP and in-process callers.
@@ -34,6 +37,7 @@ type Gateway struct {
 	readOnlyBlobs bool
 	limits        Limits
 	logger        *slog.Logger
+	metrics       *metrics.Registry
 	now           func() time.Time
 	// stopping is canceled by Stop; every call's context follows it.
 	stopping context.Context
@@ -59,7 +63,7 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 	return &Gateway{
 		registry: config.Registry, policy: config.Policy, ledger: config.Ledger, idem: config.Idempotency,
 		blobs: config.MediaBlobs, readOnlyBlobs: config.ReadOnlyMediaBlobs, limits: config.Limits,
-		logger: logger, now: time.Now, stopping: stopping, stop: stop,
+		logger: logger, metrics: config.Metrics, now: time.Now, stopping: stopping, stop: stop,
 	}, nil
 }
 
@@ -146,6 +150,7 @@ func (g *Gateway) DecideOnce(ctx context.Context, owner Owner, key string, reque
 		g.logger.ErrorContext(ctx, "keyed decision refused: idempotency store unavailable", "error", err)
 		return DecisionResponse{}, false, &Error{Kind: KindMeteringUnavailable, Err: err}
 	}
+	g.recordClaim(claim.State)
 	switch claim.State {
 	case ClaimAcquired:
 	case ClaimReplay:
@@ -153,12 +158,8 @@ func (g *Gateway) DecideOnce(ctx context.Context, owner Owner, key string, reque
 			return DecisionResponse{}, false, &Error{Kind: KindInternal, Err: err}
 		}
 		return response, true, nil
-	case ClaimInProgress:
-		return DecisionResponse{}, false, &Error{Kind: KindIdempotencyInProgress, RetryAfter: inProgressRetryAfter}
-	case ClaimMismatch:
-		return DecisionResponse{}, false, &Error{Kind: KindIdempotencyMismatch}
-	case ClaimOutcomeUnknown:
-		return DecisionResponse{}, false, &Error{Kind: KindIdempotencyOutcomeUnknown}
+	case ClaimInProgress, ClaimMismatch, ClaimOutcomeUnknown:
+		return DecisionResponse{}, false, claimRefusal(claim.State)
 	default:
 		return DecisionResponse{}, false, &Error{Kind: KindInternal, Err: errors.New("unknown idempotency claim state")}
 	}

@@ -114,8 +114,8 @@ test('desktop-rust tests every workspace package once with locked dependencies a
   let daemonHarnessTested = false;
   const forbiddenTargetFilters = ['--lib', '--bins', '--bin', '--tests', '--test', '--examples', '--example', '--benches', '--bench', '--doc'];
   for (const command of testCommands) {
-    // The standalone runtime-logging crate lives outside the desktop workspace.
-    if (command.includes('packages/runtime-logging/Cargo.toml')) {
+    // Standalone runtime crates live outside the desktop workspace.
+    if (/packages\/runtime-(?:logging|metrics)\/Cargo\.toml/u.test(command)) {
       assert.ok(command.includes('--locked'), `--locked is required: ${command}`);
       continue;
     }
@@ -248,5 +248,27 @@ test('desktop-ui CI installs packages/editor dependencies and runs Editor lint, 
       jobSteps.some((step) => step['working-directory'] === 'packages/editor' && step.run === expected),
       `desktop-ui must run "${expected}" in packages/editor`,
     );
+  }
+});
+
+test('desktop-rust and core CI enforce runtime-metrics and metrics-contract checks', () => {
+  const rustLintRuns = workflows['desktop-rust'].jobs['rust-lint'].steps.map((step) => String(step.run ?? '')).join('\n');
+  for (const expected of [
+    'cargo fmt --manifest-path ../../../packages/runtime-metrics/Cargo.toml --all -- --check',
+    'cargo clippy --manifest-path ../../../packages/runtime-metrics/Cargo.toml --all-targets --locked -- -D warnings',
+    'cargo test --manifest-path ../../../packages/runtime-metrics/Cargo.toml --locked',
+  ]) {
+    assert.ok(rustLintRuns.includes(expected), `desktop-rust.rust-lint must run "${expected}"`);
+  }
+
+  const coreMetricsStep = workflows.core.jobs.core.steps.find((step) =>
+    step['working-directory'] === '.' && String(step.run ?? '').includes('scripts/metrics/generate.mjs --check'));
+  assert.ok(coreMetricsStep, 'core CI must run metrics-contract checks from the repository root');
+  for (const expected of [
+    'node scripts/metrics/generate.mjs --check',
+    'node scripts/metrics/check-adapters.mjs',
+    'node --test scripts/metrics/metrics.test.mjs',
+  ]) {
+    assert.ok(coreMetricsStep.run.includes(expected), `core CI metrics step must run "${expected}"`);
   }
 });

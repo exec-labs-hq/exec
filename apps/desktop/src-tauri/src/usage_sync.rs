@@ -36,6 +36,14 @@ fn is_terminal(code: &str) -> bool {
     TERMINAL_CODES.contains(&code)
 }
 
+/// Counts one batch by how it settled. `retired` is local usage destroyed, so it is the one to alert on.
+fn record_batch(outcome: &str) {
+    exec_runtime_metrics::inc(
+        exec_runtime_metrics::APP_USAGE_SYNC_BATCHES_TOTAL,
+        &[("outcome", outcome)],
+    );
+}
+
 /// Start once after native auth is registered. Returning to an account drains its retained rows.
 pub(crate) fn install(app: AppHandle) {
     let Some(auth) = app.try_state::<Arc<crate::auth::AuthService>>() else {
@@ -146,12 +154,15 @@ async fn drain_with(outbox: &impl Outbox, cloud: &impl Cloud) -> Result<(), Stri
                 // code so the drain can make progress, rather than retrying
                 // forever or re-attributing it to another organization.
                 outbox.unsendable(request_ids, &code).await?;
+                record_batch("retired");
                 continue;
             }
+            record_batch("retry");
             return Err(code);
         }
 
         outbox.synced(request_ids).await?;
+        record_batch("synced");
         if count < BATCH_SIZE as usize {
             return Ok(());
         }
