@@ -70,6 +70,7 @@ func (s *geminiSession) tryFlush(ctx context.Context) {
 	}
 	s.status = ""
 	s.background = nil
+	s.clearAnswerDue()
 	s.responseTurn = s.userTurn
 	s.generating = true
 }

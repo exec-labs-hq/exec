@@ -13,6 +13,7 @@ vi.mock('../../../components/toast.js', async (importOriginal) => ({
   showErrorToast: mocks.showErrorToast,
 }));
 vi.mock('../components/AutomaticBackupsRow.js', () => ({ AutomaticBackupsRow: () => <div>Automatic backups</div> }));
+vi.mock('../components/UsageDataRow.js', () => ({ UsageDataRow: () => <div>Usage data</div> }));
 vi.mock('../components/usePrivacyDataSettings.js', () => ({
   usePrivacyDataSettings: () => ({ loading: false, storageBytes: 0, pending: null, repositories: [] }),
 }));

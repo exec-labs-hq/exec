@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"net"
 	"os"
 	"regexp"
 	"strconv"
@@ -71,8 +72,11 @@ const (
 
 type Config struct {
 	Addr, DatabaseURL, Env, DiagnosticsDirectory, DiagnosticsLevel, LogLevel string
-	Auth                                                                     Auth
-	Inference                                                                Inference
+	// MetricsAddr is the internal address serving /metrics for Prometheus. Empty
+	// serves none. The endpoint is unauthenticated: bind a private interface.
+	MetricsAddr string
+	Auth        Auth
+	Inference   Inference
 }
 
 func Load() Config {
@@ -92,6 +96,7 @@ func Load() Config {
 		DiagnosticsDirectory: os.Getenv("EXEC_DIAGNOSTICS_DIR"),
 		DiagnosticsLevel:     stringValue("EXEC_DIAGNOSTIC_LEVEL", "info"),
 		LogLevel:             stringValue("EXEC_LOG_LEVEL", "info"),
+		MetricsAddr:          os.Getenv("EXEC_METRICS_ADDR"),
 		Inference: Inference{
 			GeminiAPIKey:      stringValue("GOOGLE_GEMINI_API_KEY", stringValue("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))),
 			LiveModel:         os.Getenv("EXEC_LIVE_MODEL"),
@@ -184,6 +189,11 @@ func csvValue(key, fallback string) []string {
 func (c Config) AuthConfigured() bool { return c.Auth.ClerkSecretKey != "" }
 
 func (c Config) Validate() error {
+	if c.MetricsAddr != "" {
+		if _, port, err := net.SplitHostPort(c.MetricsAddr); err != nil || port == "" {
+			return errors.New("EXEC_METRICS_ADDR must be host:port, for example 127.0.0.1:9464")
+		}
+	}
 	if len(c.Inference.Gateway.aliasErrors) > 0 {
 		return errors.New("EXEC_INFERENCE_ALIASES has malformed entries; use name=provider:model")
 	}

@@ -35,7 +35,7 @@ export const WAKE_SHARED_MODELS: readonly WakeModelFile[] = [
 export const WAKE_PHRASE_FILENAME = 'hey_exec.onnx';
 
 /** SHA-256 of `packages/engine/wake-up-model/hey_exec.onnx` (verified against `manifest.json`). */
-export const HEY_EXEC_SHA256 = '3ab174bb71dac50dbdad4f1039371aeeb76e372a02c0c27914ea43bbc5a90386';
+export const HEY_EXEC_SHA256 = '56ca0cf4ff7670c62cb227b0c65e6cd00cd63f769e4b4b04984f013ccdf3096e';
 
 const RETRY_NOTE =
   'The wake word model is missing or damaged; it will be downloaded again the next time it is turned on.';

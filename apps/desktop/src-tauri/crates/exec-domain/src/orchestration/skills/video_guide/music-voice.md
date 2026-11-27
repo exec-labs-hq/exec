@@ -37,6 +37,15 @@ video_generate_audio {"canvas":"<canvas>","kind":"music","prompt":"Warm minimal 
 video_generation_status {"canvas":"<canvas>","generation":"<generation>","wait_s":25}
 ```
 
+### Select and cut a product-film cue
+
+**Worked example.** Glean Agents uses one continuous stereo bed. A recurring pulse persists through the title, UI, and report. The bed drops away around 59 to 60 s as the final wordmark holds. Use that shape as a reference for a fresh cue.
+
+1. Name the cue points in the action script: first visual hook, main product result, and close. Choose a track with a clear pulse, enough room for the UI to read, and a musical ending that fits the final hold. For a 10 to 15 s teaser, favor a track that establishes its rhythm immediately.
+2. Prefer an appropriate track the person supplied or already has in the project for use in this film. Treat audio in a style reference as analysis material unless the person supplies it for reuse. If generating a track, describe the feel, instrumentation and how the arrangement changes at your cue points. Example: "Original buoyant minimal electronic instrumental, tight dry percussion and warm bass, immediate pulse under the hook, lighter texture under the product action, one clean lift on the result, short resolving tail under the wordmark."
+3. Trim the chosen cue to an actual phrase, then listen with picture in Exec when playback is available. Align the reveal or result to a clear accent and let other edits follow reading time. Use the chosen track's actual accent times. Round each cue's absolute timeline time to the nearest frame so rounding does not build up across the cut.
+4. Keep UI sounds sparse so the main interaction is easy to follow. Preview the tail against the final hold and check the rendered mix leaves headroom. If all you can inspect is waveform or timeline placement, report that limit and leave audible sync for playback review.
+
 ## 3. Voiceover Scripts (`kind: "voice"`)
 
 Pass spoken copy in `text` (never `prompt`). Write for the ear:

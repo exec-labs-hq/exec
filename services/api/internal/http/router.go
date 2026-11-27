@@ -7,6 +7,7 @@ import (
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/media"
+	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/organizations"
 	"github.com/exec/api/internal/voicepreview"
@@ -28,6 +29,9 @@ type Dependencies struct {
 	// inside an organization they belong to but may not have active.
 	OrganizationMemberships authmw.OrganizationMembership
 	Diagnostics             *observability.Recorder
+	// Metrics records request metrics; MetricsIngest accepts desktop metric batches.
+	Metrics       *metrics.Registry
+	MetricsIngest *handlers.MetricsIngest
 }
 
 func NewRouter(o ...Dependencies) nethttp.Handler {
@@ -41,6 +45,10 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		r.Use(diagnostics.HTTP)
 	}
 	r.Use(recoverPanics(diagnostics))
+	if len(o) > 0 {
+		// Inside the recovery middleware, so a panic reaches the metrics first.
+		r.Use(o[0].Metrics.HTTP)
+	}
 	r.Get("/health", handlers.Health)
 	mountBrowserCompletion(r)
 	if len(o) == 0 {
@@ -56,6 +64,9 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	r.Group(func(p chi.Router) {
 		p.Use(d.Authenticate)
 		p.Use(finiteRequest)
+		if d.MetricsIngest != nil {
+			p.Post("/v1/telemetry/metrics", d.MetricsIngest.Handle)
+		}
 		if d.Usage != nil {
 			p.Get("/v1/usage", d.Usage.Get)
 			p.Post("/v1/usage/events", d.Usage.Record)

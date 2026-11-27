@@ -8,6 +8,8 @@
 import { classifyVoiceFailure, VOICE_DEFAULT_UNAVAILABLE } from '../voice/live/voiceErrorCopy.js';
 import type { Runtime, VoiceHostState } from './hostTypes.js';
 
+export { VOICE_DEFAULT_UNAVAILABLE };
+export const VOICE_MIC_UNAVAILABLE = 'Microphone input is unavailable.';
 export const DICTATION_MIC_UNAVAILABLE = 'Microphone input is temporarily unavailable.';
 
 export class VoiceFailureLatch {

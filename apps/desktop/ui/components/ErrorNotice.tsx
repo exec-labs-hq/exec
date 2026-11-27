@@ -10,6 +10,7 @@ import {
   ExecToastModeContext,
   safeToastText,
 } from './toast.js';
+import { metrics } from '../platform/metrics/index.js';
 
 export interface ErrorNoticeAction {
   label: string;
@@ -126,6 +127,12 @@ function ErrorNoticeToast({
 
   const effectiveTone = actionError ? 'error' : status;
   const toastType = effectiveTone === 'info' ? 'info' : 'error';
+  const countedGeneration = useRef<number | null>(null);
+  useEffect(() => {
+    if (mode === 'disabled' || autoHidden || toastType !== 'error' || countedGeneration.current === generation) return;
+    countedGeneration.current = generation;
+    metrics.inc('exec_ui_error_toasts_total', {});
+  }, [autoHidden, generation, mode, toastType]);
   const unrecoverable = persistent ?? (
     !onDismiss && (action?.label === 'Restart Exec' || action?.label === 'Quit Exec')
   );

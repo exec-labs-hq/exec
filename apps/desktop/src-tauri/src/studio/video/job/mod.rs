@@ -2,6 +2,7 @@
 
 pub mod cancel;
 pub mod keep_awake;
+pub(in crate::studio::video) mod metrics;
 pub mod precheck;
 pub mod reaper;
 pub mod registry;

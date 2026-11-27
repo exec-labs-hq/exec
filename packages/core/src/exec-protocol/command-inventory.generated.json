@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 448,
+  "command_count": 451,
   "core_command_count": 261,
-  "shell_command_count": 187,
+  "shell_command_count": 190,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -1427,6 +1427,18 @@
       "area": "memory"
     },
     {
+      "name": "metric_record",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "metrics_enabled",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "open_document",
       "scope": "shell",
       "lane": "shell",
@@ -2028,6 +2040,12 @@
     },
     {
       "name": "set_keep_awake",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "set_metrics_enabled",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

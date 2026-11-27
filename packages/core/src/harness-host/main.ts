@@ -40,11 +40,13 @@ import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace
 import { HARNESS_TURN_WATCHDOG_TICK_MS } from './deadlines.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
 import { closeProcessLogger, createProcessLogger } from '../logging/index.js';
+import { createProcessMetrics } from '../metrics/index.js';
 
 /** Build identity reported in `ready`, for support and compatibility pinning. */
 const HOST_VERSION = 'harness-host/0.1.0';
 
 const log = createProcessLogger('harness-host');
+const metrics = createProcessMetrics('harness-host');
 if (!isProtocolPipe(process.stdout)) {
   log.error('harness host requires pipe stdout', { code: 'stdout_not_pipe' });
   await closeProcessLogger();
@@ -201,6 +203,7 @@ void consumeInput().catch((error: unknown) => {
 }).finally(async () => {
   clearInterval(turnWatchdog);
   await host.shutdown();
+  metrics.flush();
   outbound.close('host_closing');
   await content.close();
   rateTrace?.close();
@@ -234,6 +237,7 @@ async function consumeInput(): Promise<void> {
 // A broken stdout means the host is gone; there is nothing left to report to.
 process.stdout.on('error', () => {
   log.warn('protocol stdout closed; host is exiting');
+  metrics.flush();
   outbound.close('transport_closed');
   void content.close().finally(() => void closeProcessLogger().finally(() => process.exit(1)));
 });

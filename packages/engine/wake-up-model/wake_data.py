@@ -85,7 +85,17 @@ def _say(job: tuple[str, str, int, Path]) -> None:
             timeout=20,
         )
     except subprocess.TimeoutExpired:
-        path.unlink(missing_ok=True)
+        # A wedged speech service can write the whole file and then never exit; keep a complete WAV.
+        if not _complete_wav(path):
+            path.unlink(missing_ok=True)
+
+
+def _complete_wav(path: Path) -> bool:
+    if not path.exists():
+        return False
+    raw = path.read_bytes()
+    idx = raw.find(b"data")
+    return idx >= 0 and 1000 < int.from_bytes(raw[idx + 4:idx + 8], "little") <= len(raw) - idx - 8
 
 
 def clip_cache_name(voice: str, rate: int, text: str) -> str:
@@ -131,6 +141,11 @@ def _read(path: Path) -> np.ndarray:
     return np.frombuffer(payload[: len(payload) // 2 * 2], dtype="<i2").astype(np.float32)
 
 
+def read_dir(folder: Path) -> list[np.ndarray]:
+    """Every 16 kHz mono 16-bit WAV in `folder` (personal recordings from `record.sh`)."""
+    return [a for p in sorted(folder.glob("*.wav")) if len(a := _read(p)) > 0] if folder.is_dir() else []
+
+
 def _noise(n: int, rng: np.random.Generator) -> np.ndarray:
     white = rng.standard_normal(n)
     spec = np.fft.rfft(white)
@@ -166,6 +181,29 @@ def stream(
     return np.clip(audio, -32768, 32767).astype(np.float32), lead + len(scaled)
 
 
+def decode_flacs(files: list[Path]) -> np.ndarray:
+    """Decode FLAC files back to back into one 16 kHz float32 (int16-scale) array via ffmpeg."""
+    quote = "'\\''"  # ffmpeg concat lists escape a single quote as '\''
+    listing = "".join("file '" + str(p.resolve()).replace("'", quote) + "'\n" for p in files)
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
+        tf.write(listing)
+        list_path = Path(tf.name)
+    try:
+        proc = subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", str(list_path),
+                "-f", "s16le", "-acodec", "pcm_s16le", "-ar", str(RATE), "-ac", "1", "-",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+        return np.frombuffer(proc.stdout, dtype="<i2").astype(np.float32)
+    finally:
+        list_path.unlink(missing_ok=True)
+
+
 def load_corpus_blocks(root: Path, block_seconds: float = 45.0) -> list[np.ndarray]:
     """Read real human speech `.wav` or `.flac` tree into ~45 s 16 kHz int16-scale blocks."""
     if not root.exists():
@@ -197,28 +235,8 @@ def load_corpus_blocks(root: Path, block_seconds: float = 45.0) -> list[np.ndarr
         for f in flacs:
             by_dir.setdefault(f.parent, []).append(f)
 
-        def decode_chapter(files: list[Path]) -> np.ndarray:
-            listing = "".join(f"file '{str(p.resolve()).replace(chr(39), ''''\\''''')}'\n" for p in files)
-            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as tf:
-                tf.write(listing)
-                list_path = Path(tf.name)
-            try:
-                proc = subprocess.run(
-                    [
-                        "ffmpeg", "-nostdin", "-loglevel", "error",
-                        "-f", "concat", "-safe", "0", "-i", str(list_path),
-                        "-f", "s16le", "-acodec", "pcm_s16le", "-ar", str(RATE), "-ac", "1", "-",
-                    ],
-                    capture_output=True,
-                    check=True,
-                    timeout=60,
-                )
-                return np.frombuffer(proc.stdout, dtype="<i2").astype(np.float32)
-            finally:
-                list_path.unlink(missing_ok=True)
-
         with ThreadPoolExecutor(8) as pool:
-            for chapter_pcm in pool.map(decode_chapter, by_dir.values()):
+            for chapter_pcm in pool.map(decode_flacs, by_dir.values()):
                 for start in range(0, len(chapter_pcm), target_len):
                     push(chapter_pcm[start:start + target_len])
 

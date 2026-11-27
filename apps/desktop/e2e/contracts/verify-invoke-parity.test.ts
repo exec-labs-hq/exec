@@ -191,6 +191,12 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
 
       const browserCap = await host.invoke('console', 'browser_agent_capacity', {});
       expect(parseAgentToolCapacity(browserCap)).toEqual({ active: 0, limit: 4 });
+      const initialMetrics = await host.invoke('console', 'metrics_enabled', {});
+      validateCommandResponse('metrics_enabled', initialMetrics);
+      expect(initialMetrics).toEqual({ enabled: false, lockedByEnvironment: false });
+      const toggledMetrics = await host.invoke('console', 'set_metrics_enabled', { enabled: true });
+      validateCommandResponse('set_metrics_enabled', toggledMetrics);
+      expect(await host.invoke('console', 'metrics_enabled', {})).toEqual({ enabled: true, lockedByEnvironment: false });
     } finally {
       await host.dispose();
     }

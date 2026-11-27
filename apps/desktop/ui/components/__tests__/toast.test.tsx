@@ -1,13 +1,16 @@
-import { act } from 'react';
+import { StrictMode, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../AppTheme.js';
+import { ErrorNotice } from '../ErrorNotice.js';
+import { setMetricTransportForTests } from '../../platform/metrics/index.js';
 import {
   onToastDispatchedForTest,
   safeToastText,
   showErrorToast,
   showInfoToast,
   useExecToast,
+  type ExecToast,
 } from '../toast.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,7 +33,7 @@ describe('Exec Toast infrastructure', () => {
   });
 
   it('sanitizes control characters, em-dashes, and raw object strings', () => {
-    expect(safeToastText('Could not save — try\nagain')).toBe('Could not save - try again');
+    expect(safeToastText('Could not save \u2014 try\nagain')).toBe('Could not save - try again');
     expect(safeToastText('[object Object]', 'Custom fallback')).toBe('Custom fallback');
     expect(safeToastText('   ', 'Custom fallback')).toBe('Custom fallback');
     expect(safeToastText('a'.repeat(250)).length).toBeLessThanOrEqual(220);
@@ -84,6 +87,91 @@ describe('Exec Toast infrastructure', () => {
       expect(retry).toHaveBeenCalledOnce();
     } finally {
       off();
+    }
+  });
+
+  it('counts showErrorToast, useExecToast().error, and distinct ErrorNotice occurrences without double-counting', async () => {
+    const sent: unknown[] = [];
+    const restore = setMetricTransportForTests((event) => sent.push(event));
+    let hookApi: ExecToast | null = null;
+
+    function HookProbe(): null {
+      hookApi = useExecToast();
+      return null;
+    }
+
+    try {
+      showErrorToast('Could not open /private/path');
+      showInfoToast('Saved');
+      expect(sent).toHaveLength(1);
+
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <ThemeProvider>
+              <HookProbe />
+              <ErrorNotice title="First failure" description="Could not load." />
+              <ErrorNotice status="info" title="Informational notice" />
+            </ThemeProvider>
+          </StrictMode>,
+        );
+      });
+      expect(sent).toHaveLength(2);
+
+      await act(async () => {
+        hookApi?.error('Hook error toast', 'test:hook-err');
+        hookApi?.info('Hook info toast', 'test:hook-info');
+      });
+      expect(sent).toHaveLength(3);
+
+      // Re-rendering ErrorNotice with identical props does not increment again.
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <ThemeProvider>
+              <HookProbe />
+              <ErrorNotice title="First failure" description="Could not load." />
+              <ErrorNotice status="info" title="Informational notice" />
+            </ThemeProvider>
+          </StrictMode>,
+        );
+      });
+      expect(sent).toHaveLength(3);
+
+      // Advancing ErrorNotice to a new error increments once more; info action failure flips to error and counts once.
+      const failingInfoAction = vi.fn().mockRejectedValue(new Error('nope'));
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <ThemeProvider>
+              <HookProbe />
+              <ErrorNotice title="Second failure" description="Still offline." />
+              <ErrorNotice
+                status="info"
+                title="Informational notice"
+                action={{ label: 'Run check', onClick: failingInfoAction }}
+              />
+            </ThemeProvider>
+          </StrictMode>,
+        );
+      });
+      expect(sent).toHaveLength(4);
+
+      const runCheckBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Run check');
+      expect(runCheckBtn).toBeDefined();
+      await act(async () => {
+        runCheckBtn?.click();
+      });
+      expect(sent).toHaveLength(5);
+      expect(sent).toEqual([
+        { name: 'exec_ui_error_toasts_total', labels: {}, value: 1 },
+        { name: 'exec_ui_error_toasts_total', labels: {}, value: 1 },
+        { name: 'exec_ui_error_toasts_total', labels: {}, value: 1 },
+        { name: 'exec_ui_error_toasts_total', labels: {}, value: 1 },
+        { name: 'exec_ui_error_toasts_total', labels: {}, value: 1 },
+      ]);
+    } finally {
+      restore();
     }
   });
 

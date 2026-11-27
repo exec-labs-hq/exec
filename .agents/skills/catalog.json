@@ -80,6 +80,11 @@
       "description": "Add structured logs and request tracing with the shared Go, Rust, Node, and renderer logging adapters"
     },
     {
+      "name": "metrics",
+      "path": ".agents/skills/metrics/SKILL.md",
+      "description": "Add product, business, and technical metrics through the shared catalog and the Go, Rust, Node, and renderer metrics adapters"
+    },
+    {
       "name": "error-toast",
       "path": ".agents/skills/error-toast/SKILL.md",
       "description": "Implement Toast-only error handling, recovery actions, copy sanitization, and Voice Pill error cues across Exec"

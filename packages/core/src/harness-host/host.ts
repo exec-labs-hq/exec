@@ -50,6 +50,7 @@ import type {
   HarnessSessionOperationInput,
   HarnessSessionOperationRecorder,
 } from '../diagnostics/recorder.js';
+import { recordAdapterTurnSettled, recordSessionOperationMetrics, recordTurnSettled } from './sessionMetrics.js';
 import { deliveryClassForEvent, type HarnessRateTraceSink } from './rateTrace.js';
 import { BoundedBindingGenerations } from './bindingGenerations.js';
 import { PendingStartup, PendingStartups } from './pendingStartups.js';
@@ -415,6 +416,7 @@ export class HarnessHost {
     }
 
     const operation = sessionOperationFor(request);
+    const harnessId = request.op === 'session.create' || request.op === 'session.resume' ? request.harnessId : '';
     const startedAt = operation ? this.now() : 0;
     let operationRecorded = false;
     let newlyBoundReady: Extract<HarnessResponse, { op: 'session.ready' }> | null = null;
@@ -430,7 +432,7 @@ export class HarnessHost {
           request.op === 'session.resume' && payload.op === 'session.ready' && payload.reused
             ? 'reused'
             : 'ready',
-          startedAt,
+          startedAt, harnessId,
         );
         operationRecorded = true;
       }
@@ -462,7 +464,7 @@ export class HarnessHost {
           id,
           operation,
           error instanceof SessionAdmissionError ? error.sessionOperationOutcome : failure.code,
-          startedAt,
+          startedAt, harnessId,
         );
       }
       await this.fail(id, failure);
@@ -934,13 +936,11 @@ export class HarnessHost {
     operation: 'session.create' | 'session.resume',
     outcomeCode: HarnessSessionOperationInput['outcomeCode'],
     startedAt: number,
+    harnessId: string,
   ): void {
-    this.options.sessionOperationRecorder?.sessionOperation({
-      operation,
-      outcomeCode,
-      requestId,
-      durationMs: Math.max(0, this.now() - startedAt),
-    });
+    const durationMs = Math.max(0, this.now() - startedAt);
+    this.options.sessionOperationRecorder?.sessionOperation({ operation, outcomeCode, requestId, durationMs });
+    recordSessionOperationMetrics(harnessId, operation, outcomeCode, durationMs);
   }
 
   /**
@@ -982,7 +982,7 @@ export class HarnessHost {
           createLine,
         );
       void delivery.then((accepted) => {
-        this.completeDeliveredAdapterTerminal(bound, terminalTurn);
+        this.completeDeliveredAdapterTerminal(bound, terminalTurn, adapterEvent.event);
         if (!accepted && deliveryClass === 'transient') {
           this.diagnose(`dropped transient hint for session ${sessionId ?? 'host'}`);
         }
@@ -1003,7 +1003,7 @@ export class HarnessHost {
       const frame = createFrame(sequence);
       if (bound) this.recordRate(bound, deliveryClass, adapterEvent.event, frame);
       void Promise.resolve(this.options.transport.send(frame)).then(() => {
-        this.completeDeliveredAdapterTerminal(bound, terminalTurn);
+        this.completeDeliveredAdapterTerminal(bound, terminalTurn, adapterEvent.event);
       }).catch((error: unknown) => {
         this.diagnose(`event delivery stopped for session ${sessionId ?? 'host'}: ${describeError(error)}`);
         if (bound && terminalTurn) {
@@ -1080,7 +1080,7 @@ export class HarnessHost {
     const active = bound.activeTurn;
     if (!active) return null;
     bound.activeTurn = null;
-    bound.settlingTurn = active;
+    bound.settlingTurn = recordTurnSettled(bound.requestedIdentity.harnessId, active, terminal, this.now());
     const settlement = reason === 'session_closed' && terminal === 'interrupted'
       ? abandonedTurnSettlement(active)
       : synthesizedTurnSettlement(active, terminal, reason);
@@ -1324,7 +1324,7 @@ export class HarnessHost {
       const terminalTurn = this.claimAdapterTerminal(prepared.bound, adapterEvent);
       try {
         await this.enqueueDurable(sessionId, prepared.createLine, isTerminalTurnEvent(adapterEvent.event));
-        this.completeDeliveredAdapterTerminal(prepared.bound, terminalTurn);
+        this.completeDeliveredAdapterTerminal(prepared.bound, terminalTurn, adapterEvent.event);
       } catch (error) {
         if (prepared.bound && terminalTurn) {
           await this.recoverRefusedAdapterTerminal(sessionId, prepared.bound, terminalTurn, error);
@@ -1489,10 +1489,7 @@ export class HarnessHost {
    * pending, and gives a refusal a stable turn identity for one host-owned
    * failed settlement.
    */
-  private claimAdapterTerminal(
-    bound: BoundSession | undefined,
-    adapterEvent: EventInput,
-  ): ActiveTurnState | null {
+  private claimAdapterTerminal(bound: BoundSession | undefined, adapterEvent: EventInput): ActiveTurnState | null {
     if (!bound || !isTerminalTurnEvent(adapterEvent.event)) return null;
     const active = bound.activeTurn;
     if (!active) return null;
@@ -1504,8 +1501,10 @@ export class HarnessHost {
   private completeDeliveredAdapterTerminal(
     bound: BoundSession | undefined,
     active: ActiveTurnState | null,
+    event: HarnessEvent,
   ): void {
     if (!bound || !active || bound.settlingTurn !== active) return;
+    recordAdapterTurnSettled(bound.requestedIdentity.harnessId, active, event, this.now());
     bound.settlingTurn = null;
     if (bound.phase === 'working') bound.phase = 'idle';
   }
@@ -1522,9 +1521,10 @@ export class HarnessHost {
     const settlement = synthesizedTurnSettlement(active, 'failed', 'binding_quarantined');
     try {
       await this.emitHostSettlement(bound, settlement.eventId, settlement.event, active);
-      this.completeDeliveredAdapterTerminal(bound, active);
+      this.completeDeliveredAdapterTerminal(bound, active, settlement.event);
     } catch (error) {
       this.diagnose(`fallback terminal delivery stopped for session ${sessionId}: ${describeError(error)}`);
+      recordTurnSettled(bound.requestedIdentity.harnessId, active, 'failed', this.now());
       await this.quarantineBinding(sessionId, bound);
     }
   }

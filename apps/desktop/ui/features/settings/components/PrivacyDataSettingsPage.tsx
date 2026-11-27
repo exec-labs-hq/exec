@@ -6,6 +6,7 @@ import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsRow, SettingsStatus } from '../primitives/public.js';
 import { formatStorageBytes, sharingDescription, sharingLabel } from '../model/privacy-data.js';
 import { AutomaticBackupsRow } from './AutomaticBackupsRow.js';
+import { UsageDataRow } from './UsageDataRow.js';
 import { WorktreeCleanupRow } from './WorktreeCleanupRow.js';
 import { usePrivacyDataSettings } from './usePrivacyDataSettings.js';
 
@@ -33,6 +34,7 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
         <WorktreeCleanupRow />
       </SettingsGroup>
       <SettingsGroup title="Improve Exec" labelledBy="improve-exec-heading">
+        <UsageDataRow />
         <SettingsRow title="New Projects start local only" description="When you enable sharing for a repository, eligible future task messages and coding-agent responses may be collected to improve Exec. Existing conversations stay local." />
       </SettingsGroup>
       <SettingsGroup title="Projects" labelledBy="repositories-heading" note={state.loading ? 'Sharing applies only to future activity.' : `${state.repositories.length} total, future activity only`}>

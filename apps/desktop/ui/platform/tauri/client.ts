@@ -6,6 +6,7 @@ import {
 } from '../../../../../packages/core/src/harness-host/deadlines.js';
 import { EVENTS, type ServiceHealthPayload } from './event-contract.js';
 import { createLogger } from '../logging/index.js';
+import { metrics } from '../metrics/index.js';
 import { GENERIC_FAILURE_MESSAGE, type ServiceError } from './operations.js';
 
 const log = createLogger('ipc');
@@ -105,6 +106,7 @@ export function callFinite<T>(
 /** Publish missed finite-call deadlines to the existing health/recovery path. */
 const reportHostUnresponsive = (command: string): void => {
   log.error('finite command exceeded its deadline', { command, timeoutMs: FINITE_COMMAND_TIMEOUT_MS });
+  metrics.inc('exec_app_ipc_timeouts_total', {});
   const payload: ServiceHealthPayload = {
     service: 'core',
     state: 'unavailable',

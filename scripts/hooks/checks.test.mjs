@@ -29,11 +29,11 @@ test('every check that mirrors CI still matches its workflow verbatim', () => {
 test('every CI lint step has a pre-commit check', () => {
   const required = {
     api: ['gofmt -s -l .', 'go vet ./...', 'golangci-lint'],
-    core: ['npm run lint', 'npm run typecheck'],
+    core: ['npm run lint', 'npm run typecheck', 'scripts/metrics/generate.mjs --check', 'scripts/metrics/check-adapters.mjs'],
     'desktop-ui': ['npm run lint', 'npm run typecheck', 'npm run vendor:check'],
     'desktop-e2e': ['npm run lint:e2e', 'npm run typecheck:e2e'],
     studio: ['npm run lint', 'npm run typecheck'],
-    'desktop-rust': ['cargo fmt', 'cargo clippy'],
+    'desktop-rust': ['cargo fmt', 'cargo clippy', 'packages/runtime-metrics/Cargo.toml'],
     'voice-audio': ['cargo fmt', 'cargo clippy'],
   };
   for (const [workflow, steps] of Object.entries(required)) {
@@ -65,6 +65,12 @@ test('staged files select only the services they belong to', () => {
   assert.ok(ids(['packages/editor/src/index.ts']).includes('studio-typecheck'));
   assert.ok(ids(['packages/editor/src/index.ts']).includes('desktop-typecheck'));
   assert.ok(ids(['packages/editor/vendor.lock.json']).includes('video-vendor'));
+  assert.ok(ids(['packages/core/src/metrics/catalog.json']).includes('metrics-catalog'));
+  assert.ok(ids(['packages/core/src/metrics/catalog.json']).includes('metrics-adapters'));
+  assert.ok(ids(['scripts/metrics/check-adapters.mjs']).includes('metrics-contract-test'));
+  assert.ok(ids(['packages/runtime-metrics/src/lib.rs']).includes('metrics-rust-fmt'));
+  assert.ok(ids(['packages/runtime-metrics/src/lib.rs']).includes('metrics-rust-clippy'));
+  assert.ok(ids(['packages/runtime-metrics/src/lib.rs']).includes('metrics-catalog'));
 });
 
 test('a deleted Rust file still triggers its checks', () => {

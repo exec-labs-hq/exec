@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
+	"github.com/exec/api/internal/appactivity"
 	"github.com/exec/api/internal/clerkorg"
 	"github.com/exec/api/internal/clerkwebhooks"
 	"github.com/exec/api/internal/config"
@@ -22,6 +23,7 @@ import (
 	"github.com/exec/api/internal/inference/providers/openrouter"
 	"github.com/exec/api/internal/logging"
 	"github.com/exec/api/internal/media"
+	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/organizations"
@@ -65,6 +67,8 @@ func main() {
 		},
 	})
 	defer diagnostics.Close()
+	registry := metrics.New(logger)
+	metricsServer := serveMetrics(cfg.MetricsAddr, registry, logger)
 
 	dbCtx, cancelDB := context.WithTimeout(ctx, 10*time.Second)
 	dbHandles, err := db.Open(dbCtx, cfg.DatabaseURL)
@@ -78,6 +82,10 @@ func main() {
 		logger.Warn("database is not configured; persistence is disabled")
 	} else {
 		logger.Info("database ready")
+		registry.WatchPool(func() metrics.PoolStats {
+			stat := dbHandles.Pool.Stat()
+			return metrics.PoolStats{Idle: stat.IdleConns(), InUse: stat.AcquiredConns(), Max: stat.MaxConns()}
+		})
 	}
 
 	transport := &http.Transport{
@@ -89,7 +97,7 @@ func main() {
 	if !cfg.AuthConfigured() {
 		logger.Warn("auth is not configured; only unauthenticated routes are served", "env", cfg.Env)
 	}
-	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics}
+	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics, Metrics: registry}
 	var inferenceGateway *inference.Gateway
 	if cfg.AuthConfigured() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
@@ -108,6 +116,9 @@ func main() {
 		organizationService := organizations.NewService(organizationRepo, gateway, userRepo, logger)
 		httpDeps.Organizations = &handlers.Organizations{Service: organizationService}
 		httpDeps.OrganizationMemberships = organizationService
+		httpDeps.MetricsIngest = &handlers.MetricsIngest{
+			Metrics: registry, Activity: appactivity.NewRepository(dbHandles.Pool),
+		}
 		usageRepo := usage.NewRepository(dbHandles.Pool)
 		httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
 		httpDeps.OrganizationUsage = &handlers.OrganizationUsage{
@@ -120,7 +131,7 @@ func main() {
 		}
 		if cfg.Inference.Gateway.Enabled() {
 			var err error
-			inferenceGateway, err = newInference(cfg.Inference.Gateway, transport, usageRepo, logger)
+			inferenceGateway, err = newInference(cfg.Inference.Gateway, transport, usageRepo, logger, registry)
 			if err != nil {
 				logger.Error("inference gateway configuration failed", "error", err)
 				os.Exit(1)
@@ -149,6 +160,7 @@ func main() {
 				Model:         liveModel,
 				AllowedVoices: liveVoices,
 				Logger:        logger,
+				Metrics:       registry,
 			})
 			if err != nil {
 				logger.Error("voicelive init failed", "error", err)
@@ -203,12 +215,13 @@ func main() {
 		logger.Error("http shutdown failed", "error", err)
 		os.Exit(1)
 	}
+	shutdownMetrics(metricsServer, time.Second, logger)
 	logger.Info("exec api stopped")
 }
 
 // newInference wires the provider-neutral gateway. Each configured provider is
 // registered here explicitly; adding one is a new adapter plus a few lines.
-func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Repository, logger *slog.Logger) (*inference.Gateway, error) {
+func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Repository, logger *slog.Logger, recorder *metrics.Registry) (*inference.Gateway, error) {
 	// Models can take far longer than the shared pool's 10s response-header
 	// limit to send a first byte, so inference gets its own pool. Deadlines
 	// come from each request's context instead.
@@ -244,7 +257,7 @@ func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Reposi
 		// Readers always wire the blob store so rollbacks and rolling deploys replay manifests;
 		// writers turn on only when EXEC_MEDIA_BLOB_STORE=1.
 		Ledger: repo, Idempotency: repo, MediaBlobs: repo, ReadOnlyMediaBlobs: !cfg.MediaBlobStore,
-		Logger: logger,
+		Logger: logger, Metrics: recorder,
 	})
 	if err != nil {
 		return nil, err

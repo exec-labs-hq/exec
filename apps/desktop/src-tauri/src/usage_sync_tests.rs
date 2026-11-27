@@ -178,3 +178,45 @@ fn an_account_change_during_cloud_dispatch_preserves_the_original_usage() {
     assert!(outbox.synced.borrow().is_empty());
     assert!(outbox.retired.borrow().is_empty());
 }
+
+/// How many batches settled with each outcome, from the process-wide registry.
+fn settled_counts() -> std::collections::BTreeMap<String, f64> {
+    exec_runtime_metrics::drain()
+        .map(|batch| batch.samples)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|sample| sample.name == exec_runtime_metrics::APP_USAGE_SYNC_BATCHES_TOTAL)
+        .map(|sample| (sample.labels["outcome"].clone(), sample.value))
+        .collect()
+}
+
+#[test]
+fn every_way_a_batch_can_settle_is_counted_so_destroyed_usage_is_visible() {
+    let _turn = crate::metrics::global_test_lock();
+    exec_runtime_metrics::set_enabled(true);
+    let _ = settled_counts();
+
+    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["a"])]);
+    run(drain_with(&outbox, &FakeCloud::answering(vec![]))).unwrap();
+    let outbox = FakeOutbox::with(vec![batch(Some("gone"), &["b"])]);
+    run(drain_with(
+        &outbox,
+        &FakeCloud::answering(vec![Err("invalid_request".into())]),
+    ))
+    .unwrap();
+    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["c"])]);
+    let _ = run(drain_with(
+        &outbox,
+        &FakeCloud::answering(vec![Err("cloud_unavailable".into())]),
+    ));
+
+    let counts = settled_counts();
+    exec_runtime_metrics::set_enabled(false);
+    // At least: the other drain tests run in this process and are counted too while recording is on.
+    for outcome in ["synced", "retired", "retry"] {
+        assert!(
+            counts.get(outcome).is_some_and(|count| *count >= 1.0),
+            "{outcome}: {counts:?}"
+        );
+    }
+}

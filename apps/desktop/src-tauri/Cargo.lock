@@ -94,6 +94,7 @@ dependencies = [
  "exec-mcp-protocol",
  "exec-protocol",
  "exec-runtime-logging",
+ "exec-runtime-metrics",
  "foreign-types",
  "gethostname",
  "keyring",
@@ -124,6 +125,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "tracing",
  "ttf-parser",
@@ -1293,6 +1295,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "exec-mcp-protocol",
+ "exec-runtime-metrics",
  "getrandom 0.2.17",
  "http-body",
  "libc",
@@ -1408,6 +1411,14 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "exec-runtime-metrics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

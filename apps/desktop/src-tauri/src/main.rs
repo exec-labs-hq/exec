@@ -61,27 +61,27 @@ mod operation;
 mod keep_awake;
 mod ui_log;
 use exec_domain::lifecycle_switch;
+mod metrics;
 mod permissions;
 mod qa;
 pub mod reliability;
-mod system;
-mod ui_webview;
-#[cfg(target_os = "windows")]
-mod windows_shell;
-mod workspace_paths;
-// Host↔Voice Input Host seam: NDJSON protocol + the bridge process manager.
 mod screen;
 mod screen_grant;
 mod state;
 #[cfg(test)]
 mod store;
+mod system;
 mod tauri_capabilities;
 mod tray;
+mod ui_webview;
 mod usage_sync;
 mod voice_cues;
 mod voice_input;
 mod voice_keys;
 mod voice_settings;
+#[cfg(target_os = "windows")]
+mod windows_shell;
+mod workspace_paths;
 
 #[cfg(test)]
 mod integration_tests;
@@ -343,13 +343,13 @@ fn spawn_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
     });
 }
 
-/// A bridge reader reports this internal event when a ready child dies.
-/// Claiming the slot makes concurrent fatal/EOF/watchdog notifications collapse
-/// into one recovery cycle.
+/// One recovery cycle when a ready child dies; claiming the slot collapses concurrent
+/// fatal/EOF/watchdog notifications.
 fn recover_voice_input_service(app: AppHandle, slot: Arc<BridgeSlot>) {
     if !slot.begin_restart() {
         return;
     }
+    metrics::child_restarted(metrics::Child::VoiceInput);
     emit_service_health(
         &app,
         ServiceHealth {

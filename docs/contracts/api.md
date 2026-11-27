@@ -8,12 +8,34 @@ Interface contracts governing HTTP & WebSocket endpoints exposed by `services/ap
 - `GET /api/v1/organizations`: List organizations and user role memberships.
 - `GET /api/v1/usage/summary`: Aggregate token and compute usage metrics.
 - `POST /api/v1/harness/relay`: Cloud fallback harness event relay.
+- `POST /v1/telemetry/metrics`: Desktop metric deltas (see below).
 
 ## Browser sign-in completion presentation
 
 Public exact GET/HEAD `/auth/continue`, `/auth/exec.css`, `/auth/exec-icon.png`, and `/auth/exec-wordmark.png` serve fixed embedded assets before API authentication and configuration-dependent route groups. They exchange no credentials and have no authentication authority. The page uses the Exec app icon in the header and browser tab and offers the fixed `exec://auth/continue` Open Exec link. Native Clerk callbacks remain unchanged.
 
 Queries (including an explicit empty query), bodies and other methods are refused. Each asset is at most 64 KiB; responses declare exact type and length, no-store, no-referrer, nosniff and a CSP allowing only same-origin styles/images. Writes and the final flush share a five-second deadline; unsupported deadline control fails closed. This local write bound does not change streaming endpoint deadlines. Deployment of these routes is required before a packaged client presents this hosted page.
+
+## Desktop metrics
+
+Served by `internal/metrics` through `internal/http/handlers/metrics_ingest.go`.
+The contract for what may be recorded is [`docs/architecture/metrics.md`](../architecture/metrics.md).
+
+| Route | Body | Budget |
+|---|---|---|
+| `POST /v1/telemetry/metrics` | `{v, install_id, app_version, os, samples}` | 64 KiB, 256 samples, 1 batch per person per 10s |
+
+- Requires a valid Clerk bearer token.
+  The person and active organization come from the verified session, never from the body.
+- `v` is `1`.
+  `install_id` is a lower-case UUID, `app_version` is 1 to 32 characters, and `os` is `macos`, `windows`, `linux`, or `other`.
+  Unknown fields and trailing content are refused with `400 invalid_request`.
+- A sample is `{n, l?, v?, b?, s?}`: name, labels, a counter delta, or a histogram's per-bucket counts (with a final overflow count, not cumulative) and sum.
+  Every sample is checked against the catalog.
+  An invalid sample is dropped and counted in `exec_metrics_rejected_total`, and the rest of the batch is kept.
+- A merged batch answers `204`, whatever happens to the activity record, so a client that gets `204` discards its deltas and any other answer means it keeps them.
+- `429 rate_limited` carries `Retry-After`.
+- Metrics are served for Prometheus on `EXEC_METRICS_ADDR` (a private `host:port`, unset by default), never on the public router.
 
 ## Voice Live relay
 

@@ -80,10 +80,16 @@ func (s *geminiSession) handleClient(ctx context.Context, f clientFrame) []byte 
 	case "session.input_audio.mute":
 		if !s.muted {
 			s.muted = true
-			spoke := s.audioSince || s.userSpeaking
+			wasSpeaking := s.userSpeaking
+			spoke := s.audioSince || wasSpeaking
 			s.audioSince, s.userSpeaking = false, false
 			if spoke {
 				s.clientSpoke() // the person ended their input: an answer is due
+			}
+			if wasSpeaking && (!s.generating || s.responseTurn < s.speechTurn) {
+				s.armAnswerDue()
+			} else if spoke && !s.answerDueAt.IsZero() {
+				s.answerDueTurn = s.userTurn
 			}
 			if !s.ready {
 				if n := len(s.pending); n == 0 || !s.pending[n-1].end {

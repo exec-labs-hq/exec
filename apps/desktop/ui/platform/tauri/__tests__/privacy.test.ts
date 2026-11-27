@@ -30,6 +30,8 @@ test('browser preview preserves the repository-sharing fallback values', async (
   await expect(api.updateBackupPreferences({ interval_days: 90 })).resolves.toEqual({ enabled: true, interval_days: 90 });
   await expect(api.updateBackupPreferences({ enabled: false })).resolves.toEqual({ enabled: false, interval_days: 90 });
   await expect(api.getBackupPreferences()).resolves.toEqual({ enabled: false, interval_days: 90 });
+  await expect(api.getUsageDataStatus()).resolves.toEqual({ enabled: false, lockedByEnvironment: false });
+  await expect(api.setUsageDataEnabled(true)).resolves.toEqual({ enabled: true, lockedByEnvironment: false });
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
 });
 
@@ -76,4 +78,22 @@ test('reading backup settings after reopening waits for the pending save', async
   await expect(save).resolves.toEqual(preferences);
   await expect(reopen).resolves.toEqual(preferences);
   expect(mocks.invokeFinite).toHaveBeenLastCalledWith('storage_backup_preferences');
+});
+
+test('reading usage data status after reopening waits for the pending save', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  const updated = { enabled: false, lockedByEnvironment: false };
+  const pending = Promise.withResolvers<typeof updated>();
+  mocks.invokeFinite.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(updated);
+  // Dynamic import re-evaluates module-scoped `isBrowserPreview` after setting `__TAURI_INTERNALS__`.
+  const api = await import('../privacy.js');
+
+  const save = api.setUsageDataEnabled(false);
+  const reopen = api.getUsageDataStatus();
+  expect(mocks.invokeFinite).toHaveBeenCalledTimes(1);
+  pending.resolve(updated);
+
+  await expect(save).resolves.toEqual(updated);
+  await expect(reopen).resolves.toEqual(updated);
+  expect(mocks.invokeFinite).toHaveBeenLastCalledWith('metrics_enabled');
 });

@@ -1,4 +1,11 @@
-"""Train, calibrate, select on validation, and test once for Hey Exec."""
+"""Train, calibrate, select on validation, and test once: the "Hey Exec" phrase classifier.
+
+Usage: ./run.sh [--extra recordings]   (see README.md)
+
+Data comes from `wake_sources.py` (about 1,000 speaker-disjoint voices, real human speech as
+negatives). Candidates differ only in hidden width; the winner and its gate are chosen on `val`
+under a false-wake budget, and `test` is touched once, for the record.
+"""
 
 from __future__ import annotations
 
@@ -6,105 +13,125 @@ import argparse
 import hashlib
 import json
 import multiprocessing as mp
+import pickle
 from pathlib import Path
 
 import numpy as np
 from sklearn.neural_network import MLPClassifier
 
+import wake_corpus as wc
 import wake_data as wd
 import wake_eval as we
 import wake_events as ev
+import wake_sources as ws
+import wake_tts as tts
+import wake_windows as ww
 from wake_export import export
 from wake_gate import DEFAULT_COOLDOWN_CHUNKS
 from wake_manifest import write_manifest
 
-RATES = [135, 175, 215]
-SEED = 20261124
-CANDIDATES = {
-    "v3": {"hidden": 24, "min_db": -14.0, "augment": False, "calibrate": False},
-    "v5": {"hidden": 64, "min_db": -14.0, "augment": True, "calibrate": False},
-    "v6": {"hidden": 32, "min_db": -44.0, "augment": True, "calibrate": True},
-}
-
-_WORKER_EMB: wd.Embedder | None = None
-_WORKER_CLIPS: dict[str, list[np.ndarray]] = {}
-
-
-def _init_worker(models_dir: Path, clips: dict[str, list[np.ndarray]]) -> None:
-    global _WORKER_EMB, _WORKER_CLIPS
-    _WORKER_CLIPS = clips
-    _WORKER_EMB = wd.Embedder(models_dir)
-
-
-def _stream_windows(task: tuple[str, int, int, float, float, bool]) -> tuple[np.ndarray, np.ndarray]:
-    assert _WORKER_EMB is not None
-    kind, idx, seed, keep, min_db, augment = task
-    rng = np.random.default_rng(seed)
-    end = None
-    if kind.startswith("pos"):
-        audio, end = wd.stream(_WORKER_CLIPS[kind][idx], rng, loud=0.25, min_db=min_db, augment=augment)
-    elif kind.startswith("neg"):
-        audio, _ = wd.stream(_WORKER_CLIPS[kind][idx], rng, loud=0.4, min_db=min_db, augment=augment)
-    elif kind == "event":
-        audio, _ = wd.stream(ev.event(rng), rng, loud=0.3, min_db=-36.0, augment=augment)
-    else:
-        level = 10.0 ** (float(rng.uniform(-60.0, -8.0)) / 20.0) * 32767.0
-        audio = (wd._noise(wd.RATE * 5, rng) * level).astype(np.float32)
-    x, y = wd.windows(_WORKER_EMB.embeddings(audio), end)
-    if keep < 1.0 and len(y) > 0:
-        mask = (y == 1) | (rng.random(len(y)) < keep)
-        x, y = x[mask], y[mask]
-    return x.astype(np.float16), y
+SEED = 20261127
+# The phrase model stays resident whenever wake listening is on, so it is size-budgeted like any
+# always-on cache: at most 200 KB on disk and in memory (16 * 96 inputs * hidden * 4 bytes).
+HIDDEN = (16, 32)
+MAX_ONNX_BYTES = 200 * 1024
+POS_COPIES = 4  # augmented streams per training positive
+MIN_DB = -44.0  # quietest training phrase level (dBFS peak)
+# Gate grid searched on validation: (threshold, confirm_chunks, confirm_window).
+GATES = [(t, n, w) for t in (0.5, 0.7, 0.8, 0.9, 0.95, 0.98) for n, w in ((1, 1), (2, 2), (2, 3), (3, 4), (4, 5))]
+EXTRA_KEEP = 0.04  # share of the 100 h corpus windows trained on directly (~180k)
+MINE_ROUNDS = 2  # fit, mine every window that still scores high, refit; twice
+MINE_LIMIT = 60_000  # most hard negatives added per round (the highest-scoring ones)
+# Most false wakes allowed per hour of dense real human speech on validation. Real desks are mostly
+# quiet, so this is a strict worst case: 0.2/h is at most one wake in the 5.4 h of dev-clean.
+REAL_FA_BUDGET = 0.2
+VAL_CONDITIONS = ["clean", "very quiet (-40 dB)", "desk mic + saturation", "shoebox room reverb", "cafe babble (10 dB SNR)"]
 
 
-def _embed_raw(audio: np.ndarray) -> np.ndarray:
-    assert _WORKER_EMB is not None
-    return _WORKER_EMB.embeddings(audio).astype(np.float16)
+def _i16(a: np.ndarray) -> np.ndarray:
+    return np.clip(a, -32768, 32767).astype(np.int16)
 
 
-def wav_items(folder: Path | None, trim: bool) -> list[np.ndarray]:
-    items: list[np.ndarray] = []
-    for p in sorted(folder.glob("*.wav")) if folder and folder.is_dir() else []:
-        a = wd._read(p)
-        if trim and len(a) > 0:
-            loud = np.where(np.abs(a) > 0.04 * max(float(np.abs(a).max()), 1.0))[0]
-            a = a[max(int(loud[0]) - 1600, 0): int(loud[-1]) + 3200] if len(loud) else a
-        if len(a) > 0:
-            items.append(a)
-    return items
+def build(pool, cache: Path, name: str, fn, tasks: list, describe: list) -> tuple[np.ndarray, np.ndarray]:
+    """Run `fn` over `tasks` in the pool, cached on disk by the task description."""
+    cache.mkdir(parents=True, exist_ok=True)
+    f = cache / f"{name}_{hashlib.sha256(json.dumps(describe).encode()).hexdigest()[:12]}.npz"
+    if f.exists():
+        z = np.load(f)
+        return z["x"], z["y"]
+    out = [o for o in pool.imap(fn, tasks, chunksize=8) if len(o[1]) > 0]
+    x, y = np.concatenate([o[0] for o in out]), np.concatenate([o[1] for o in out]).astype(np.int8)
+    np.savez(f, x=x, y=y)
+    print(f"  built {name}: {len(y)} windows ({int((y == 1).sum())} positive)", flush=True)
+    return x, y
 
 
-def fit_weighted(x: np.ndarray, y: np.ndarray, mean: np.ndarray, scale: np.ndarray, hidden: int) -> MLPClassifier:
-    clf = MLPClassifier((hidden,), alpha=1e-2, batch_size=512, max_iter=120, early_stopping=False, random_state=7)
-    pos_w = max(1.0, min(int((y == 0).sum()) / max(int((y == 1).sum()), 1) / 3.5, 20.0))
-    clf.fit((x.astype(np.float32) - mean) / scale, y, sample_weight=np.where(y == 1, pos_w, 1.0).astype(np.float32))
+def cached(cache: Path, name: str, describe, fn):
+    """Pickle-cache an expensive, deterministic result (evaluation embeddings) by its inputs."""
+    f = cache / f"{name}_{hashlib.sha256(json.dumps(describe).encode()).hexdigest()[:12]}.pkl"
+    if f.exists():
+        return pickle.loads(f.read_bytes())
+    out = fn()
+    f.write_bytes(pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL))
+    return out
+
+
+def train_tasks(data: dict, split: str, base: int, pos_copies: int, keep: float) -> tuple[list, list]:
+    """Tasks for one feature set: positives `pos_copies` times, every negative once, plus noises."""
+    d = data[split]
+    # Positive streams keep 12% of their own negative windows: "hey" alone, room tone before it.
+    pos = [("pos", _i16(a), base + j, 0.12, MIN_DB) for j, (_, _, a) in enumerate(d["pos"] * pos_copies)]
+    neg = [("neg", _i16(a), base + 300_000 + i, keep, MIN_DB) for i, a in enumerate(d["neg"])]
+    noise = [("event", None, base + 600_000 + i, keep, -36.0) for i in range(1500)]
+    noise += [("noise", None, base + 700_000 + i, keep, -60.0) for i in range(150)]
+    tasks = pos + neg + noise
+    describe = [(split, t[0], t[2], t[3], len(t[1]) if t[1] is not None else 0) for t in tasks]
+    return tasks, describe
+
+
+def moments(x: np.ndarray, step: int = 65_536) -> tuple[np.ndarray, np.ndarray]:
+    """Per-feature mean and std in float64 chunks, without a full float32 copy of `x`."""
+    s, sq = np.zeros(x.shape[1]), np.zeros(x.shape[1])
+    for i in range(0, len(x), step):
+        c = x[i:i + step].astype(np.float64)
+        s += c.sum(axis=0)
+        sq += (c * c).sum(axis=0)
+    mean = s / len(x)
+    return mean.astype(np.float32), (np.sqrt(np.maximum(sq / len(x) - mean * mean, 0.0)) + 1e-3).astype(np.float32)
+
+
+def fit(x: np.ndarray, y: np.ndarray, mean: np.ndarray, scale: np.ndarray, hidden: int) -> MLPClassifier:
+    clf = MLPClassifier((hidden,), alpha=1e-3, batch_size=1024, learning_rate_init=1e-3,
+                        max_iter=30, early_stopping=False, random_state=7)
+    # Positives are rare windows; weight them up, capped so a few mislabeled ones cannot dominate.
+    pos_w = max(1.0, min(int((y == 0).sum()) / max(int((y == 1).sum()), 1) / 4.0, 20.0))
+    xn = x.astype(np.float32)
+    xn -= mean
+    xn /= scale
+    clf.fit(xn, y, sample_weight=np.where(y == 1, pos_w, 1.0).astype(np.float32))
     return clf
 
 
-def build_split_clips(splits: dict, voices_by_split: dict[str, list[str]], cache: Path) -> dict[str, list]:
-    clips: dict[str, list] = {}
-    rng = np.random.default_rng(SEED)
-    for sp in ("train", "val", "test"):
-        vs = voices_by_split[sp]
-        pos_tuples = wd.synth(splits["positives"], vs, RATES, cache)
-        clips[f"pos_{sp}"], clips[f"pos_{sp}_meta"] = [a for *_, a in pos_tuples], pos_tuples
-        short_neg = wd.synth(splits["negatives"][sp]["short"], vs, [135, 215] if sp == "train" else [175], cache)
-        docs = splits["negatives"][sp]["docs"]
-        copies = 4 if sp == "train" else 1
-        by_voice: dict[str, list[str]] = {}
-        for i, t in enumerate(docs):
-            for k in range(copies):
-                by_voice.setdefault(vs[(i + k) % len(vs)], []).append(t)
-        doc_neg = [item for v, ts in by_voice.items() for item in wd.synth(ts, [v], [160], cache)]
-        neg_all = [a for *_, a in short_neg + doc_neg]
-        rng.shuffle(neg_all)
-        clips[f"neg_{sp}"] = neg_all
-    return clips
+def eval_embeddings(pool, data: dict, split: str, conditions: list[str], seed: int) -> tuple[dict, dict]:
+    """Embeddings for recall (each condition over every held-out positive) and false wakes."""
+    rng = np.random.default_rng(seed)
+    pos = data[split]["pos"]
+    cond = {c: pool.map(ww.embed, [we.pad_utterance(we.INDEPENDENT_CONDITIONS[c](a, rng), rng) for _, _, a in pos], chunksize=8)
+            for c in conditions}
+    neg_streams = [wd.stream(a, np.random.default_rng(seed + 1000 + i), loud=0.35, min_db=-38.0)[0] for i, a in enumerate(data[split]["neg"])]
+    ev_streams = [wd.stream(ev.event(np.random.default_rng(seed + 5000 + i)), np.random.default_rng(seed + 6000 + i), loud=0.3)[0] for i in range(400)]
+    neg = {
+        "near_miss_speech": pool.map(ww.embed, neg_streams, chunksize=8),
+        "non_speech_events": pool.map(ww.embed, ev_streams, chunksize=8),
+        "real_human_speech": pool.map(ww.embed, data[split]["real"], chunksize=2),
+    }
+    return cond, neg
 
 
-def eval_candidate(model, mean, scale, cal, cond_embs, neg_embs, gates) -> dict[str, dict]:
-    cs = {k: [we.score_embeddings_mlp(model, mean, scale, cal, e) for e in embs] for k, embs in cond_embs.items()}
-    ns = {k: [we.score_embeddings_mlp(model, mean, scale, cal, e) for e in embs] for k, embs in neg_embs.items()}
+def report(model, mean, scale, cal, cond: dict, neg: dict, gates: list) -> dict[str, dict]:
+    score = lambda e: we.score_embeddings_mlp(model, mean, scale, cal, e.astype(np.float32))
+    cs = {k: [score(e) for e in v] for k, v in cond.items()}
+    ns = {k: [score(e) for e in v] for k, v in neg.items()}
     return {
         f"{g[0]}:{g[1]}/{g[2]}": {
             "gate": {"threshold": g[0], "confirm_chunks": g[1], "confirm_window": g[2], "cooldown_chunks": DEFAULT_COOLDOWN_CHUNKS},
@@ -115,107 +142,135 @@ def eval_candidate(model, mean, scale, cal, cond_embs, neg_embs, gates) -> dict[
     }
 
 
+def breakdown(scores: list[np.ndarray], pos: list[tuple[str, str, np.ndarray]], gate: tuple) -> dict:
+    """Clean recall per voice family and per pronunciation, so a weak accent cannot hide in a mean."""
+    groups: dict[str, list[np.ndarray]] = {}
+    for s, (speaker, text, _) in zip(scores, pos):
+        groups.setdefault(f"voice:{speaker.split('#')[0]}", []).append(s)
+        groups.setdefault(f"text:{text}", []).append(s)
+    return {k: we.summarize_recall(v, gate) for k, v in sorted(groups.items())}
+
+
+def mine(model, mean: np.ndarray, scale: np.ndarray, chunks) -> np.ndarray:
+    """Every negative window the current model still scores above 0.05, highest first."""
+    found, scores = [], []
+    for c in chunks:
+        p = we.predict_calibrated(model, c, mean, scale)
+        found.append(c[p > 0.05])
+        scores.append(p[p > 0.05])
+    hard, s = np.concatenate(found), np.concatenate(scores)
+    return hard[np.argsort(-s)[:MINE_LIMIT]]
+
+
+def print_frontier(name: str, rep: dict[str, dict]) -> None:
+    """One line per gate: mean val recall and false wakes, so a failed selection is explainable."""
+    for key, m in rep.items():
+        rec = np.mean([v["recall"] for v in m["recall"].values()])
+        fa = m["false_wakes"]
+        print(f"  [{name}] {key:>10s} recall {rec:6.1%} clean {m['recall']['clean']['recall']:6.1%}  "
+              f"real {fa['real_human_speech']['events']:3d} ({fa['real_human_speech']['per_hour']:.2f}/h)  "
+              f"near-miss {fa['near_miss_speech']['events']:3d}  events {fa['non_speech_events']['events']:3d}", flush=True)
+
+
+def select(val_reports: dict[str, dict]) -> tuple[str, str, float]:
+    """Highest mean validation recall among (candidate, gate) pairs inside the false-wake budget."""
+    best: tuple[float, str, str] | None = None
+    for cname, rep in val_reports.items():
+        for key, m in rep.items():
+            fa = m["false_wakes"]
+            if fa["real_human_speech"]["per_hour"] > REAL_FA_BUDGET or fa["non_speech_events"]["events"] > 0:
+                continue
+            rec = float(np.mean([v["recall"] for v in m["recall"].values()]))
+            # Ties go to the stricter gate: same recall, fewer chances to fire on near-misses.
+            score = rec - 1e-3 * fa["near_miss_speech"]["per_hour"]
+            if best is None or score > best[0]:
+                best = (score, cname, key)
+    if best is None:
+        raise SystemExit("no candidate meets the validation false-wake budget; do not ship")
+    return best[1], best[2], best[0]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--extra", type=Path)
+    ap.add_argument("--extra", type=Path, help="personal recordings: <dir>/pos/*.wav and <dir>/neg/*.wav")
+    ap.add_argument("--voices", type=Path, default=Path(".cache/voices"))
     ap.add_argument("--cache", type=Path, default=Path(".cache/audio"))
     ap.add_argument("--features", type=Path, default=Path(".cache/features"))
     ap.add_argument("--corpus", type=Path, default=Path(".cache/corpus"))
     args = ap.parse_args()
 
     splits = wd.load_splits()
-    voices_by_split = wd.split_voices(splits)
-    clips = build_split_clips(splits, voices_by_split, args.cache)
+    mac = wd.split_voices(splits)
+    tts.fetch_voices(args.voices)
+    wc.fetch(args.corpus)
+    data = ws.load(splits, mac, args.voices, args.cache, args.corpus)
     if args.extra:
-        clips["pos_train"] += wav_items(args.extra / "pos", True) * 8
-        clips["neg_train"] += wav_items(args.extra / "neg", False) * 4
+        data["train"]["pos"] += [("mine", "", ws.trim(a)) for a in wd.read_dir(args.extra / "pos")] * 8
+        data["train"]["neg"] += wd.read_dir(args.extra / "neg") * 4
+    for sp in ws.SPLITS:
+        d = data[sp]
+        print(f"{sp}: {len(d['pos'])} positives, {len(d['neg'])} spoken negatives, "
+              f"{sum(len(b) for b in d['real']) / wd.RATE / 3600:.2f} h real speech", flush=True)
+    babble = _i16(np.concatenate(data["train"]["real"])[: wd.RATE * 60 * 20])
 
-    val_real = wd.load_corpus_blocks(args.corpus / "LibriSpeech" / "dev-clean")
-    test_real = wd.load_corpus_blocks(args.corpus / "LibriSpeech" / "test-clean") + wd.load_corpus_blocks(args.corpus / "speech_commands_test")
-    print(f"Real speech corpora: val={sum(len(b) for b in val_real) / wd.RATE / 3600:.2f}h, test={sum(len(b) for b in test_real) / wd.RATE / 3600:.2f}h")
+    with mp.get_context("spawn").Pool(8, initializer=ww.init, initargs=(args.models, babble)) as pool:
+        tasks, describe = train_tasks(data, "train", 10_000, POS_COPIES, 0.5)
+        x, y = build(pool, args.features, "train", ww.windows_for, tasks, describe)
+        real = [(_i16(b), 2_000_000 + i, 0.3) for i, b in enumerate(data["train"]["real"])]
+        rx, ry = build(pool, args.features, "train_real", ww.real_windows, real, [(r[1], len(r[0])) for r in real])
+        mine_tasks, mine_desc = train_tasks(data, "train", 5_000_000, 0, 0.35)
+        hx, _ = build(pool, args.features, "mine", ww.windows_for, mine_tasks, mine_desc)
+        real_m = [(_i16(b), 6_000_000 + i, 0.3) for i, b in enumerate(data["train"]["real"])]
+        hrx, _ = build(pool, args.features, "mine_real", ww.real_windows, real_m, [(r[1], len(r[0])) for r in real_m])
+        cal_tasks, cal_desc = train_tasks(data, "val", 9_000_000, 2, 0.3)
+        vx, vy = build(pool, args.features, "val_cal", ww.windows_for, cal_tasks, cal_desc)
+        ext_tasks = wc.tasks(args.corpus / "LibriSpeech" / "train-clean-100", 3_000_000)
+        extra = cached(args.features, "extra_emb", [len(ext_tasks), ext_tasks[0][0]],
+                       lambda: [e for r in pool.imap(wc.chapter_embeddings, ext_tasks) for e in r])
+        print(f"  extra speech: {sum(len(e) for e in extra) * 0.08 / 3600:.1f} h embedded", flush=True)
+        sizes = {sp: [len(data[sp][k]) for k in ("pos", "neg", "real")] for sp in ("val", "test")}
+        val_cond, val_neg = cached(args.features, "val_eval", [sizes["val"], VAL_CONDITIONS],
+                                   lambda: eval_embeddings(pool, data, "val", VAL_CONDITIONS, 700_000))
+        test_conds = list(we.INDEPENDENT_CONDITIONS)
+        test_cond, test_neg = cached(args.features, "test_eval", [sizes["test"], test_conds],
+                                     lambda: eval_embeddings(pool, data, "test", test_conds, 800_000))
 
-    worker_clips = {k: v for k, v in clips.items() if not k.endswith("_meta")}
-    with mp.get_context("spawn").Pool(8, initializer=_init_worker, initargs=(args.models, worker_clips)) as pool:
-        def build_cached(name: str, tasks: list):
-            args.features.mkdir(parents=True, exist_ok=True)
-            f = args.features / f"{name}_{hashlib.sha256(json.dumps(tasks).encode()).hexdigest()[:12]}.npz"
-            if f.exists():
-                z = np.load(f)
-                return z["x"], z["y"]
-            out = pool.map(_stream_windows, tasks, chunksize=16)
-            x = np.concatenate([o[0] for o in out if len(o[0]) > 0]).astype(np.float16)
-            y = np.concatenate([o[1] for o in out if len(o[1]) > 0]).astype(np.int8)
-            np.savez(f, x=x, y=y)
-            return x, y
+    ex = wc.sample_windows(extra, EXTRA_KEEP, SEED)
+    x, y = np.concatenate([x, rx, ex]), np.concatenate([y, ry, np.zeros(len(ex), np.int8)])
+    hard_pool = np.concatenate([hx, hrx])
+    del rx, ex, hx, hrx
+    mean, scale = moments(x)
+    trained, val_reports = {}, {}
+    for hidden in HIDDEN:
+        name = f"h{hidden}"
+        model = fit(x, y, mean, scale, hidden)
+        hard = np.zeros((0, x.shape[1]), np.float16)
+        for r in range(MINE_ROUNDS):
+            chunks = [*np.array_split(hard_pool, max(len(hard_pool) // 50_000, 1)), *wc.window_chunks(extra)]
+            new = mine(model, mean, scale, chunks)
+            hard = np.concatenate([hard, new.astype(np.float16)])
+            print(f"[{name}] round {r + 1}: mined {len(new)} hard negatives", flush=True)
+            model = fit(np.concatenate([x, hard]), np.concatenate([y, np.zeros(len(hard), np.int8)]), mean, scale, hidden)
+        cal = we.fit_platt(we.mlp_logits(model, vx, mean, scale), vy)
+        trained[name] = (model, mean, scale, cal)
+        val_reports[name] = report(model, mean, scale, cal, val_cond, val_neg, GATES)
+        print_frontier(name, val_reports[name])
 
-        def make_eval_embs(sp: str, seed_base: int, real_blocks: list[np.ndarray]):
-            rng = np.random.default_rng(seed_base)
-            cnames = list(we.INDEPENDENT_CONDITIONS) if sp == "test" else ["clean", "very quiet (-40 dB)", "desk mic + saturation", "shoebox room reverb", "cafe babble (10 dB SNR)"]
-            cond = {
-                cn: [e.astype(np.float32) for e in pool.map(_embed_raw, [we.pad_utterance(we.INDEPENDENT_CONDITIONS[cn](c, rng), rng) for c in clips[f"pos_{sp}"]], chunksize=8)]
-                for cn in cnames
-            }
-            neg_w = [wd.stream(c, np.random.default_rng(seed_base + 1000 + i), loud=0.35, min_db=-38.0, augment=True)[0] for i, c in enumerate(clips[f"neg_{sp}"])]
-            ev_w = [wd.stream(ev.event(np.random.default_rng(seed_base + 5000 + i)), np.random.default_rng(seed_base + 6000 + i), loud=0.3)[0] for i in range(400)]
-            neg = {
-                "synthetic_speech": [e.astype(np.float32) for e in pool.map(_embed_raw, neg_w, chunksize=8)],
-                "non_speech_events": [e.astype(np.float32) for e in pool.map(_embed_raw, ev_w, chunksize=8)],
-            }
-            if real_blocks:
-                neg["real_human_speech"] = [e.astype(np.float32) for e in pool.map(_embed_raw, real_blocks, chunksize=2)]
-            return cond, neg
-
-        vx_cal, vy_cal = build_cached("val_cal", [("pos_val", i % len(clips["pos_val"]), 900_000 + i, 1.0, -42.0, True) for i in range(len(clips["pos_val"]) * 4)] + [("neg_val", i, 910_000 + i, 0.5, -42.0, True) for i in range(len(clips["neg_val"]))])
-        val_cond, val_neg = make_eval_embs("val", 700_000, val_real)
-
-        trained, val_reports = {}, {}
-        pos_n, neg_n = len(clips["pos_train"]), len(clips["neg_train"])
-        for cname, cfg in CANDIDATES.items():
-            mdb, aug, hid = cfg["min_db"], cfg["augment"], cfg["hidden"]
-            px, py = build_cached(f"{cname}_pos", [("pos_train", i % pos_n, 10_000 + i, 1.0, mdb, aug) for i in range(pos_n * 12)])
-            nx, ny = build_cached(f"{cname}_neg", [("neg_train", i, 50_000 + i, 0.7, mdb, aug) for i in range(neg_n)] + [("event", 0, 90_000 + i, 0.7, -36.0, aug) for i in range(1200)] + [("noise", 0, 95_000 + i, 0.7, -60.0, aug) for i in range(120)])
-            x, y = np.concatenate([px, nx]).astype(np.float32), np.concatenate([py, ny]).astype(np.int8)
-            mean, scale = x.mean(axis=0), x.std(axis=0) + 1e-3
-            model = fit_weighted(x, y, mean, scale, hid)
-            for rnd in (1, 2):
-                b = rnd * 200_000
-                hx, _ = build_cached(f"{cname}_pool{rnd}", [("neg_train", i % neg_n, b + i, 0.35, mdb, aug) for i in range(neg_n)] + [("event", 0, b + 50_000 + i, 0.35, -36.0, aug) for i in range(1500)] + [("noise", 0, b + 70_000 + i, 0.35, -60.0, aug) for i in range(120)])
-                hard = hx[we.predict_calibrated(model, hx.astype(np.float32), mean, scale) > 0.05].astype(np.float32)
-                print(f"[{cname}] round {rnd}: mined {len(hard)}/{len(hx)} hard negatives")
-                if len(hard) > 0:
-                    x, y = np.concatenate([x, hard]), np.concatenate([y, np.zeros(len(hard), dtype=np.int8)])
-                    model = fit_weighted(x, y, mean, scale, hid)
-            cal = we.fit_platt(we.mlp_logits(model, vx_cal, mean, scale), vy_cal) if cfg["calibrate"] else (1.0, 0.0)
-            trained[cname] = (model, mean, scale, cal)
-            val_reports[cname] = eval_candidate(model, mean, scale, cal, val_cond, val_neg, we.GATES)
-
-        gate_key, winner_gate = "0.9:3/4", (0.9, 3, 4)
-        print("\n=== VALIDATION @ 0.9:3/4 ===")
-        best = None
-        for cname, rep in val_reports.items():
-            m = rep[gate_key]
-            mean_rec = float(np.mean([v["recall"] for v in m["recall"].values()]))
-            real_fa = m["false_wakes"].get("real_human_speech", {"per_hour": 0.0})["per_hour"]
-            syn_fa = m["false_wakes"]["synthetic_speech"]["per_hour"]
-            ev_fa = m["false_wakes"]["non_speech_events"]["per_hour"]
-            utility = mean_rec - 0.025 * real_fa - 0.008 * syn_fa - 0.05 * ev_fa
-            print(f"  {cname:4s} | mean_rec={mean_rec:5.1%} clean={m['recall']['clean']['recall']:4.0%} reverb={m['recall']['shoebox room reverb']['recall']:4.0%} -40dB={m['recall']['very quiet (-40 dB)']['recall']:4.0%} | FA/h real={real_fa:4.2f} near={syn_fa:5.2f} ev={ev_fa:4.2f}")
-            if best is None or utility > best[0]:
-                best = (utility, cname)
-        assert best is not None
-        winner_name = best[1]
-        print(f"Selected on validation: {winner_name}")
-        test_cond, test_neg = make_eval_embs("test", 800_000, test_real)
-
-    w_model, w_mean, w_scale, w_cal = trained[winner_name]
-    export(w_model, w_mean, w_scale, args.out, calibration=w_cal)
-    test_by_model = {c: eval_candidate(*trained[c], test_cond, test_neg, [winner_gate])[gate_key] for c in trained}
-    non_alb = [we.score_embeddings_mlp(w_model, w_mean, w_scale, w_cal, test_cond["clean"][i]) for i, (v, *_) in enumerate(clips["pos_test_meta"]) if v != "Albert"]
-    non_albert_clean = we.summarize_recall(non_alb, winner_gate)
-    mp_out = write_manifest(args.out, args.models, wd.SPLITS_PATH, SEED, winner_name, CANDIDATES[winner_name]["hidden"], w_cal, voices_by_split, clips, val_reports, test_by_model, gate_key, non_albert_clean)
-    print(f"wrote {args.out} ({args.out.stat().st_size / 1024:.1f} KB) and {mp_out}")
+    winner, gate_key, utility = select(val_reports)
+    print(f"Selected on validation: {winner} @ {gate_key} (utility {utility:.3f})")
+    g = val_reports[winner][gate_key]["gate"]
+    gate = (g["threshold"], g["confirm_chunks"], g["confirm_window"])
+    export(*trained[winner][:3], args.out, calibration=trained[winner][3])
+    if args.out.stat().st_size > MAX_ONNX_BYTES:
+        raise SystemExit(f"{args.out} is {args.out.stat().st_size} bytes, over the {MAX_ONNX_BYTES} budget")
+    test = report(*trained[winner], test_cond, test_neg, [gate])[gate_key]
+    clean = [we.score_embeddings_mlp(*trained[winner], e.astype(np.float32)) for e in test_cond["clean"]]
+    test["clean_by_group"] = breakdown(clean, data["test"]["pos"], gate)
+    path = write_manifest(args.out, args.models, wd.SPLITS_PATH, SEED, winner, trained[winner][3],
+                          {sp: len(data[sp]["pos"]) for sp in ws.SPLITS}, val_reports, gate_key, test)
+    print(f"wrote {args.out} ({args.out.stat().st_size / 1024:.1f} KB) and {path}")
 
 
 if __name__ == "__main__":

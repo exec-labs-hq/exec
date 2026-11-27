@@ -1,5 +1,6 @@
 use super::*;
 use crate::detect::test_models::load_fixture;
+use crate::detect::wake::THRESHOLD;
 use crate::detect::{CaptureFrame, DetectConfig, DetectOut, Detector};
 use crate::protocol::EventKind;
 use std::path::{Path, PathBuf};
@@ -133,11 +134,21 @@ fn shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys() {
 
     let wake_fixtures_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wake");
     if wake_fixtures_dir.is_dir() {
-        for pos in ["pos_samantha.wav", "pos_daniel.wav", "pos_rishi.wav"] {
+        // Speakers the model never trained on (wake-up-model test split); the v6 model missed every
+        // one of them, which was the "works only sometimes" bug.
+        for pos in [
+            "pos_heldout_libritts_30.wav",
+            "pos_heldout_libritts_80.wav",
+            "pos_heldout_vctk_50.wav",
+        ] {
             let (wakes, shipped) = replay_muted(&dir, &load_fixture(&format!("wake/{pos}")));
             assert_eq!(shipped, 0, "muted detector must never ship audio");
             assert_eq!(wakes.len(), 1, "{pos} expected 1 wake, got {wakes:?}");
-            assert!(wakes[0] >= 0.9, "{pos} confidence {}", wakes[0]);
+            assert!(
+                wakes[0] >= f64::from(THRESHOLD),
+                "{pos} confidence {}",
+                wakes[0]
+            );
         }
         for neg in [
             "wake/neg_hey_jarvis.wav",

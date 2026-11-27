@@ -35,6 +35,7 @@ func (g *Gateway) begin(ctx context.Context, owner Owner, operation Operation, r
 
 func (g *Gateway) beginEstimated(ctx context.Context, owner Owner, operation Operation, ref ModelRef, requested, estimate string) (*meter, error) {
 	if g.stopping.Err() != nil {
+		g.recordRefusal(refusalReason(KindCanceled))
 		return nil, &Error{Kind: KindCanceled, Provider: ref.Provider, Err: errStopping}
 	}
 	entry := LedgerEntry{
@@ -47,8 +48,10 @@ func (g *Gateway) beginEstimated(ctx context.Context, owner Owner, operation Ope
 	if err != nil {
 		var refused *Error
 		if errors.As(err, &refused) && (refused.Kind == KindRateLimited || refused.Kind == KindQuotaExceeded) {
+			g.recordRefusal(refusalReason(refused.Kind))
 			return nil, refused
 		}
+		g.recordRefusal(refusalReason(KindMeteringUnavailable))
 		g.logger.ErrorContext(ctx, "inference call refused: usage ledger unavailable",
 			"provider", ref.Provider, "operation", string(operation), "error", err)
 		return nil, &Error{Kind: KindMeteringUnavailable, Provider: ref.Provider, Err: err}
@@ -109,6 +112,7 @@ func refusedBeforeRunning(status int) bool {
 func (m *meter) finish(outcome Outcome) {
 	m.once.Do(func() {
 		outcome.Duration = m.gateway.now().Sub(m.entry.StartedAt)
+		m.gateway.recordSettled(m.entry, outcome)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), ledgerTimeout)
 		defer cancel()
 		if err := m.gateway.ledger.Finish(ctx, m.entry.ID, outcome); err != nil {
