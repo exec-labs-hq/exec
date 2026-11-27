@@ -3,7 +3,9 @@
   "positives": [
     "hey exec",
     "Hey, Exec.",
-    "hey exec!"
+    "hey exec!",
+    "hey eksek",
+    "hey egzek"
   ],
   "voices": {
     "train": [
@@ -122,7 +124,36 @@
         "the microphone was muted the whole time",
         "make sure all tests pass before merging",
         "hey check out the new release notes",
-        "next item on the agenda is budget"
+        "next item on the agenda is budget",
+        "hey Excel",
+        "hey exe",
+        "hey Exxon",
+        "hey Essex",
+        "hey Exeter",
+        "hey Ezekiel",
+        "hey eggs",
+        "hey axe",
+        "hey sex",
+        "hey X",
+        "hey ex",
+        "hey Becks",
+        "hey Jex",
+        "hey Lexi",
+        "hey Gregg",
+        "hey Exodus",
+        "hey exactly",
+        "hey expert",
+        "hey excellent",
+        "hey extra",
+        "a check",
+        "hey a check",
+        "say exec",
+        "the exec",
+        "hey yes exec",
+        "hey exam",
+        "hey Isaac",
+        "hey Zeke",
+        "hey decks"
       ],
       "docs": [
         "- Do not create several artifacts for one answer.",

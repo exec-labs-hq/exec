@@ -1,5 +1,9 @@
 numpy==2.5.5
 onnx==1.23.2
 onnxruntime==1.32.0
+# Training only, never shipped in the app: Piper renders "Hey Exec" in ~1,000 real speakers'
+# voices (LibriTTS-R, VCTK; CC BY 4.0). Without that variety the model learns a handful of
+# voices instead of the phrase and misses unseen speakers. See wake_tts.py.
+piper-tts==1.8.0
 scikit-learn==1.9.1
 scipy==1.18.1

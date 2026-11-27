@@ -27,18 +27,17 @@ def write_manifest(
     splits_path: Path,
     seed: int,
     winner_name: str,
-    hidden: int,
     calibration: tuple[float, float],
-    voices_by_split: dict[str, list[str]],
-    clips: dict[str, list],
+    positives_per_split: dict[str, int],
     val_reports: dict[str, dict],
-    test_summary_by_model: dict[str, dict],
-    winner_gate_key: str,
-    non_albert_clean: dict,
+    gate_key: str,
+    test: dict,
 ) -> Path:
-    winner_test = test_summary_by_model[winner_name]
+    """Record what shipped, what it was chosen on (val), and how it did once on held-out test."""
+    import wake_tts
+
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_sha": git_sha(),
         "seed": seed,
@@ -50,38 +49,13 @@ def write_manifest(
             "melspectrogram.onnx": sha256_file(models_dir / "melspectrogram.onnx"),
             "embedding_model.onnx": sha256_file(models_dir / "embedding_model.onnx"),
         },
+        "tts_voices": {name: {"sha256": v[1], "speakers": v[2]} for name, v in wake_tts.VOICES.items()},
         "splits_sha256": sha256_file(splits_path),
-        "splits_summary": {
-            sp: {
-                "voices": len(voices_by_split[sp]),
-                "positive_clips": len(clips[f"pos_{sp}"]),
-                "negative_clips": len(clips[f"neg_{sp}"]),
-            }
-            for sp in ("train", "val", "test")
-        },
-        "architecture": {
-            "window": 16,
-            "embed_dim": 96,
-            "hidden": hidden,
-            "platt_calibration": [round(calibration[0], 5), round(calibration[1], 5)],
-        },
-        "gate": winner_test["gate"],
-        "validation_at_selected_gate": {c: val_reports[c][winner_gate_key] for c in val_reports},
-        "test_at_selected_gate": {
-            **winner_test,
-            "clean_excluding_albert": non_albert_clean,
-            "candidate_comparison": {
-                c: {
-                    "clean_recall": test_summary_by_model[c]["recall"]["clean"],
-                    "reverb_recall": test_summary_by_model[c]["recall"]["shoebox room reverb"],
-                    "very_quiet_recall": test_summary_by_model[c]["recall"]["very quiet (-40 dB)"],
-                    "loud_saturated_recall": test_summary_by_model[c]["recall"]["desk mic + saturation"],
-                    "synthetic_speech_fa": test_summary_by_model[c]["false_wakes"]["synthetic_speech"],
-                    "real_human_speech_fa": test_summary_by_model[c]["false_wakes"].get("real_human_speech"),
-                }
-                for c in test_summary_by_model
-            },
-        },
+        "positives_per_split": positives_per_split,
+        "platt_calibration": [round(calibration[0], 5), round(calibration[1], 5)],
+        "gate": test["gate"],
+        "validation_at_selected_gate": {c: val_reports[c][gate_key] for c in val_reports},
+        "test_at_selected_gate": test,
     }
     manifest_path = onnx_path.with_name("manifest.json")
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")

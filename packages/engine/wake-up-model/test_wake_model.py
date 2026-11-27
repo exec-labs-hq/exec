@@ -24,6 +24,7 @@ try:
     import wake_augment as tr_aug
     import wake_data as wd
     import wake_eval_augment as ev_aug
+    import wake_sources as ws
     from wake_export import export
 
     HAS_ML_DEPS = True
@@ -57,6 +58,17 @@ class WakeModelUnitTests(unittest.TestCase):
             self.assertGreater(len(pool), 50, split)
             for s in pool:
                 self.assertNotIn("hey exec", s)
+
+    def test_tts_speakers_never_cross_splits(self) -> None:
+        import wake_tts as tts
+
+        for voice, (_, _, count) in tts.VOICES.items():
+            parts = {sp: set(tts.speakers(voice, sp)) for sp in ("train", "val", "test")}
+            self.assertFalse(parts["train"] & parts["val"], voice)
+            self.assertFalse(parts["train"] & parts["test"], voice)
+            self.assertFalse(parts["val"] & parts["test"], voice)
+            self.assertEqual(set().union(*parts.values()), set(range(count)), voice)
+            self.assertTrue(parts["val"] and parts["test"], voice)
 
     def test_gate_matches_shared_test_vectors(self) -> None:
         spec = load_gate_vectors(HERE / "gate_vectors.json")
@@ -101,6 +113,10 @@ class WakeModelUnitTests(unittest.TestCase):
         self.assertEqual(manifest["onnx_sha256"], digest)
         self.assertEqual(manifest["onnx_bytes"], onnx_path.stat().st_size)
 
+    def test_shipped_phrase_model_stays_within_its_memory_budget(self) -> None:
+        # Resident whenever wake listening is on; must match MAX_ONNX_BYTES in train_hey_exec.py.
+        self.assertLessEqual((HERE / "hey_exec.onnx").stat().st_size, 200 * 1024)
+
     @unittest.skipUnless(HAS_ML_DEPS, "training ML dependencies not installed in active interpreter")
     def test_poisson_ci_and_independent_augmentations(self) -> None:
         plo0, phi0 = poisson_rate_ci(0, 5.0)
@@ -131,6 +147,39 @@ class WakeModelUnitTests(unittest.TestCase):
         self.assertEqual(len(mic), len(clean))
         self.assertEqual(len(babble), wd.RATE * 2)
         self.assertTrue(np.isfinite(mic).all() and np.isfinite(babble).all())
+
+    @unittest.skipUnless(HAS_ML_DEPS, "training ML dependencies not installed in active interpreter")
+    def test_piper_items_use_only_their_split_speakers_and_every_pronunciation(self) -> None:
+        import wake_tts as tts
+
+        splits = wd.load_splits()
+        for i, split in enumerate(ws.SPLITS):
+            pos, neg = ws.piper_items(splits, split, 1000 + i)
+            for voice, speaker, _, _ in pos + neg:
+                self.assertEqual(tts.split_of(speaker), split)
+            self.assertEqual({t for _, _, t, _ in pos}, set(splits["positives"]))
+            self.assertFalse({t for _, _, t, _ in neg} & set(splits["positives"]))
+
+    @unittest.skipUnless(HAS_ML_DEPS, "training ML dependencies not installed in active interpreter")
+    def test_trim_cuts_silence_so_the_label_lands_on_the_phrase_end(self) -> None:
+        t = np.arange(wd.RATE // 2, dtype=np.float32) / wd.RATE
+        tone = (np.sin(2.0 * np.pi * 300.0 * t) * 8000.0).astype(np.float32)
+        silence = np.full(wd.RATE // 2, 3.0, dtype=np.float32)
+        trimmed = ws.trim(np.concatenate([silence, tone, silence]))
+        self.assertLess(abs(len(trimmed) - len(tone)), int(0.08 * wd.RATE))
+        self.assertEqual(len(ws.trim(np.zeros(0, dtype=np.float32))), 0)
+
+    @unittest.skipUnless(HAS_ML_DEPS, "training ML dependencies not installed in active interpreter")
+    def test_say_keeps_only_complete_wavs_after_a_hang(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            full, cut = Path(tmp) / "full.wav", Path(tmp) / "cut.wav"
+            payload = b"\x01\x00" * 4000
+            header = b"RIFF\x00\x00\x00\x00WAVEdata" + len(payload).to_bytes(4, "little")
+            full.write_bytes(header + payload)
+            cut.write_bytes(header + payload[:2000])
+            self.assertTrue(wd._complete_wav(full))
+            self.assertFalse(wd._complete_wav(cut))
+            self.assertFalse(wd._complete_wav(Path(tmp) / "missing.wav"))
 
     @unittest.skipUnless(HAS_ML_DEPS, "training ML dependencies not installed in active interpreter")
     def test_onnx_export_folds_scaling_and_platt_calibration_with_exact_parity(self) -> None:

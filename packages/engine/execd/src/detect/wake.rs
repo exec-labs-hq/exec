@@ -18,14 +18,14 @@ use crate::protocol::EventKind;
 
 /// Samples per scored piece: 80 ms at 16 kHz, the size the model was trained on.
 pub(super) const CHUNK_SAMPLES: usize = 1280;
-/// Score at or above which a piece counts as the phrase. High on purpose: a cough or a loud
-/// voice must never wake it, and the model's scores are close to 0 or 1, so a high bar costs little
-/// recall (measured in wake-up-model/README.md).
-pub(super) const THRESHOLD: f32 = 0.9;
+/// Score at or above which a piece counts as the phrase. Chosen with `CONFIRM_*` on held-out
+/// speakers in wake-up-model (manifest.json): a moderate bar plus 4 confident pieces of 5 keeps
+/// recall high across voices while a single loud or similar-sounding piece never wakes.
+pub(super) const THRESHOLD: f32 = 0.7;
 /// Confident pieces needed to wake, within the last `CONFIRM_WINDOW` pieces. One wobble in a real
 /// voice (a dip mid-phrase) must not cancel the wake, so they need not be consecutive.
-pub(super) const CONFIRM_CHUNKS: u32 = 3;
-pub(super) const CONFIRM_WINDOW: u32 = 4;
+pub(super) const CONFIRM_CHUNKS: u32 = 4;
+pub(super) const CONFIRM_WINDOW: u32 = 5;
 /// Pieces ignored after a wake (2 s). Counted in audio, so it is the same in tests and live.
 pub(super) const COOLDOWN_CHUNKS: u32 = 25;
 

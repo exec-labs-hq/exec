@@ -1,79 +1,228 @@
 {
   "schema_version": 1,
   "config": {
-    "threshold": 0.9,
-    "confirm_chunks": 3,
-    "confirm_window": 4,
+    "threshold": 0.7,
+    "confirm_chunks": 4,
+    "confirm_window": 5,
     "cooldown_chunks": 25
   },
   "cases": [
     {
-      "name": "two_confident_chunks_do_not_wake",
-      "scores": [0.95, 0.95, 0.1, 0.1],
+      "name": "three_confident_chunks_do_not_wake",
+      "scores": [
+        0.95,
+        0.95,
+        0.95,
+        0.1,
+        0.1
+      ],
       "expected_indices": []
     },
     {
-      "name": "alternating_two_of_four_never_wakes",
-      "scores": [0.95, 0.1, 0.95, 0.1, 0.95, 0.1],
+      "name": "alternating_three_of_five_never_wakes",
+      "scores": [
+        0.95,
+        0.1,
+        0.95,
+        0.1,
+        0.95,
+        0.1,
+        0.95,
+        0.1
+      ],
       "expected_indices": []
     },
     {
-      "name": "three_consecutive_at_exact_threshold_wakes_on_third",
-      "scores": [0.9, 0.9, 0.9, 0.99],
-      "expected_indices": [2]
+      "name": "four_consecutive_at_exact_threshold_wakes_on_fourth",
+      "scores": [
+        0.7,
+        0.7,
+        0.7,
+        0.7,
+        0.99
+      ],
+      "expected_indices": [
+        3
+      ]
     },
     {
       "name": "just_below_threshold_never_wakes",
-      "scores": [0.8999, 0.8999, 0.8999, 0.8999, 0.8999],
+      "scores": [
+        0.6999,
+        0.6999,
+        0.6999,
+        0.6999,
+        0.6999,
+        0.6999
+      ],
       "expected_indices": []
     },
     {
-      "name": "one_dip_inside_four_chunk_window_still_wakes",
-      "scores": [0.95, 0.95, 0.2, 0.92],
-      "expected_indices": [3]
+      "name": "one_dip_inside_five_chunk_window_still_wakes",
+      "scores": [
+        0.95,
+        0.95,
+        0.2,
+        0.92,
+        0.9
+      ],
+      "expected_indices": [
+        4
+      ]
     },
     {
       "name": "warmup_none_resets_partial_streak",
-      "scores": [0.95, 0.95, null, 0.95, 0.95],
+      "scores": [
+        0.95,
+        0.95,
+        0.95,
+        null,
+        0.95,
+        0.95,
+        0.95
+      ],
       "expected_indices": []
     },
     {
       "name": "warmup_none_followed_by_full_phrase_wakes",
-      "scores": [null, null, 0.94, 0.1, 0.96, 0.91],
-      "expected_indices": [5]
+      "scores": [
+        null,
+        null,
+        0.94,
+        0.1,
+        0.96,
+        0.91,
+        0.8
+      ],
+      "expected_indices": [
+        6
+      ]
     },
     {
       "name": "cooldown_blocks_25_chunks_then_allows_second_wake",
       "scores": [
-        0.95, 0.95, 0.95,
-        0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99,
-        0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99,
-        0.99, 0.99, 0.99, 0.99, 0.99,
-        0.93, 0.94, 0.96
+        0.95,
+        0.95,
+        0.95,
+        0.95,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.99,
+        0.93,
+        0.94,
+        0.96,
+        0.8
       ],
-      "expected_indices": [2, 30]
+      "expected_indices": [
+        3,
+        32
+      ]
     },
     {
       "name": "none_during_cooldown_still_decrements_cooldown",
       "scores": [
-        0.95, 0.95, 0.95,
-        null, null, null, null, null, null, null, null, null, null,
-        null, null, null, null, null, null, null, null, null, null,
-        null, null, null, null, null,
-        0.95, 0.2, 0.95, 0.95
+        0.95,
+        0.95,
+        0.95,
+        0.95,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        0.95,
+        0.2,
+        0.95,
+        0.95,
+        0.95
       ],
-      "expected_indices": [2, 31]
+      "expected_indices": [
+        3,
+        33
+      ]
     },
     {
       "name": "wake_clears_recent_mask_so_post_cooldown_needs_fresh_hits",
       "scores": [
-        0.95, 0.95, 0.95,
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.0, 0.0,
-        0.95, 0.0, 0.0, 0.0
+        0.95,
+        0.95,
+        0.95,
+        0.95,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.95,
+        0.95,
+        0.95,
+        0.0
       ],
-      "expected_indices": [2]
+      "expected_indices": [
+        3
+      ]
     }
   ]
 }
