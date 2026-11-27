@@ -35,12 +35,19 @@ async function hear(phrase: string): Promise<{ spoken: string; delegateRuns: num
   return result;
 }
 
-for (const phrase of ["Hey, what's up, how are you doing?", 'Thanks, that was really helpful!', 'What can you do?']) {
+for (const phrase of [
+  "Hey, what's up, how are you doing?",
+  'Thanks, that was really helpful!',
+  'What can you do?',
+  'What does Thanksgiving Day mean?',
+  'Can you explain what an API is?',
+]) {
   test(`"${phrase}" is answered by the voice with no delegate run`, { skip, timeout: 120_000 }, async () => {
     for (let run = 0; run < RUNS; run += 1) {
       const heard = await hear(phrase);
       assert.equal(heard.delegateRuns, 0, `run ${run}: handed to the delegate: ${heard.spoken}`);
       assert.ok(heard.spoken.trim() !== '', `run ${run}: the voice said nothing`);
+      assert.doesNotMatch(heard.spoken, /[^\u0020-\u024F\u2000-\u206F\n]/, `run ${run}: not English: ${heard.spoken}`);
     }
   });
 }
@@ -51,3 +58,13 @@ test('a request for work is still handed over with the person\'s words', { skip,
     assert.deepEqual(heard.tools, ['start_task'], `run ${run}`);
   }
 });
+
+for (const phrase of ["What's the latest version of Node.js?", 'Why is my build failing?']) {
+  test(`"${phrase}" is handed over with a function call, not answered from memory`, { skip, timeout: 120_000 }, async () => {
+    for (let run = 0; run < RUNS; run += 1) {
+      const heard = await hear(phrase);
+      assert.deepEqual(heard.tools, ['start_task'], `run ${run}: ${heard.spoken}`);
+      assert.doesNotMatch(heard.spoken.trim(), /^(let me check|one moment|hold on)[.!]?$/i, `run ${run}: only a waiting phrase`);
+    }
+  });
+}

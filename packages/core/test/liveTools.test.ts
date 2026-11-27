@@ -59,14 +59,15 @@ test('on-screen requests go to the coding agent through start_task', () => {
   assert.doesNotMatch(LIVE_INSTRUCTIONS, /When asked to explain, show, or teach something, hand it over to be taught on the board\./);
 });
 
-test('every question goes to the coding agent: the voice is never told it may answer from its own knowledge', () => {
-  // Fail-before-fix: the instructions said "Small talk and simple general questions you may answer directly",
-  // which let the voice model answer facts (such as the latest model) from stale memory.
-  assert.doesNotMatch(LIVE_INSTRUCTIONS, /answer[^.]*directly/i);
-  assert.match(LIVE_INSTRUCTIONS, /every request and every question/i);
-  assert.match(LIVE_INSTRUCTIONS, /current information/i);
+test('current and project questions go to the coding agent, while sure general knowledge stays with the voice', () => {
+  // Stale memory must never answer "the latest model", and a trivia question must never wait on a worker.
+  assert.doesNotMatch(LIVE_INSTRUCTIONS, /Small talk and simple general questions you may answer directly/i);
+  assert.match(LIVE_INSTRUCTIONS, /every question that needs their computer or current information/i);
+  assert.match(LIVE_INSTRUCTIONS, /General knowledge is yours too/);
   const start = LIVE_TOOLS.find((tool) => tool.name === START_TASK)!;
-  assert.match(start.description, /question/i);
+  assert.match(start.description, /questions that need current information/i);
+  assert.match(start.description, /general knowledge you are sure of, which you answer yourself/i);
+  assert.doesNotMatch(start.description, /facts, current information, and how things work/i);
 });
 
 test('"how is it going" is answered from the desktop\'s record of the task, never by starting another task', () => {
