@@ -138,8 +138,7 @@ export default function PlayerSurface({
     let justLoaded = false;
     if (lastLoadedHtmlRef.current !== html && shouldWake) {
       const origin = hostRef.current?.ownerDocument?.defaultView?.location?.origin ?? '';
-      renderIdRef.current = `preview-${++renderSequence}`;
-      setFailedScenes(0);
+      if (htmlChanged || !renderIdRef.current) { renderIdRef.current = `preview-${++renderSequence}`; setFailedScenes(0); }
       el.setAttribute('srcdoc', buildPlayerSrcdoc(html, origin, renderIdRef.current));
       lastLoadedHtmlRef.current = html; releasedRef.current = false; justLoaded = true; setHasLiveDecoder(true);
     }

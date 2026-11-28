@@ -42,7 +42,7 @@ it("video_motion_blocks returns metadata-only rows (<= 50), filters by family an
     args: {},
   })) as { blocks: Array<Record<string, unknown>> };
 
-  expect(all.blocks.length).toBe(21);
+  expect(all.blocks.length).toBe(24);
   expect(all.blocks.length).toBeLessThanOrEqual(50);
   for (const row of all.blocks) {
     expect(row).not.toHaveProperty("html");

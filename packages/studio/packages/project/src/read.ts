@@ -79,7 +79,7 @@ function initialize(manifest: Manifest): ProjectDoc {
       applyTimelineState(project.doc, decoded);
     }
     if (hasMotion3dClips && manifest.schema === 2) throw new Error('Sketch projects cannot contain 3D scenes');
-    project.meta.set('schema', hasMotion3dClips ? 3 : manifest.schema);
+    if (hasMotion3dClips) project.meta.set('schema', 3);
   });
   return project;
 }

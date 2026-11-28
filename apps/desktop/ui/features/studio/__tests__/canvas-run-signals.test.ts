@@ -120,7 +120,7 @@ describe('canvas run signals', () => {
     );
     const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
     const rustTools = [...block.matchAll(/"((?:canvas|video)_[a-z_]+)"/gu)].map((m) => m[1]);
-    expect(rustTools).toHaveLength(43);
+    expect(rustTools).toHaveLength(44);
     expect(rustTools).toContain('video_open');
     expect(rustTools).toContain('video_generate_audio');
     expect(rustTools).toContain('video_media_transcribe');
@@ -140,6 +140,7 @@ describe('canvas run signals', () => {
       canvas_apply: 'write',
       video_media_probe: 'read',
       video_media_frame: 'write',
+      video_media_import: 'write',
       video_timeline_read: 'read',
       video_timeline_edit: 'write',
       video_motion_write: 'write',

@@ -28,7 +28,7 @@ function channelLabel(scene: Scene3D, ch: Scene3DChannel): string {
     : ch.targetKind === 'node' ? (scene.nodes.find((n) => n.id === ch.targetId)?.name ?? ch.targetId)
       : ch.targetKind === 'light' ? (scene.lights.find((l) => l.id === ch.targetId)?.name ?? ch.targetId)
         : (scene.materials.find((m) => m.id === ch.targetId)?.name ?? ch.targetId);
-  return `${owner} · ${ch.property}`;
+  return `${owner} - ${ch.property}`;
 }
 
 function nextCueMeta(scene: Scene3D): { id: string; name: string } {

@@ -22,19 +22,12 @@ type ApplyScope = 'single' | 'all';
 type AssetPatchMap = Record<string, { hash: string; ext: string; bytes?: number }>;
 
 export interface Scene3DInspectorProps {
-  readonly projectId: string;
-  readonly clientId?: string | undefined;
-  readonly clip: MotionClip;
-  readonly scene?: Scene3D | null | undefined;
-  readonly sharedPeers?: readonly MotionClip[] | undefined;
-  readonly lockedPeerCount?: number | undefined;
-  readonly timeline: Timeline;
-  readonly assets?: readonly TimelineAssetItem[] | undefined;
-  readonly project?: ProjectDoc | null | undefined;
-  readonly editor?: Editor | null | undefined;
-  readonly onDispatchOps?: ((ops: readonly TimelineEditOp[]) => void) | undefined;
-  readonly onOpenScene?: ((clip: MotionClip) => void) | undefined;
-  readonly onCompose?: ((prompt: string) => void) | undefined;
+  readonly projectId: string; readonly clientId?: string | undefined; readonly clip: MotionClip;
+  readonly scene?: Scene3D | null | undefined; readonly sharedPeers?: readonly MotionClip[] | undefined;
+  readonly lockedPeerCount?: number | undefined; readonly timeline: Timeline;
+  readonly assets?: readonly TimelineAssetItem[] | undefined; readonly project?: ProjectDoc | null | undefined;
+  readonly editor?: Editor | null | undefined; readonly onDispatchOps?: ((ops: readonly TimelineEditOp[]) => void) | undefined;
+  readonly onOpenScene?: ((clip: MotionClip) => void) | undefined; readonly onCompose?: ((prompt: string) => void) | undefined;
   readonly onPatch?: ((ops: readonly Scene3DPatchOp[], scope?: ApplyScope, assets?: AssetPatchMap) => Promise<void> | void) | undefined;
 }
 

@@ -22,19 +22,20 @@ async function sketchManifest(dir: string, extra: Record<string, unknown> = {}) 
   return path;
 }
 
-test('schema: 2 sketch projects keep schema and presentation across read then write', async () => {
+test('legacy schema: 2 sketch manifests load with legacyManifest: true and schema: 1 in memory until checkpoint', async () => {
   const f = await fixture();
   try {
     await writeProject(f.dir, f.project);
     const path = await sketchManifest(f.dir);
     const opened = await readProject(f.dir);
     try {
-      expect(opened.project.meta.get('schema')).toBe(2);
+      expect(opened.legacyManifest).toBe(true);
+      expect(opened.project.meta.get('schema')).toBe(1);
       await writeProject(f.dir, opened.project);
     } finally { opened.project.doc.destroy(); }
     const saved = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
-    expect(saved.schema).toBe(2);
-    expect(saved.presentation).toBe('sketch');
+    expect(saved.schema).toBe(1);
+    expect(saved).not.toHaveProperty('presentation');
   } finally { await f.cleanup(); }
 });
 
