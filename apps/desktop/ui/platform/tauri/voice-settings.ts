@@ -5,6 +5,9 @@ import { isBrowserPreview } from './runtime.js';
 /** The Option key held to talk. Mirrors `hotkey::TalkKeys` in the native shell. */
 export type TalkKeys = 'left_option' | 'right_option';
 
+/** The Control key held to dictate. Mirrors `hotkey::DictateKey` in the native shell. */
+export type DictateKey = 'left_control' | 'right_control';
+
 /** Mirrors the native `VoicePreferences`, which is the only validator. */
 export interface VoicePreferences {
   enabled: boolean;
@@ -15,6 +18,13 @@ export interface VoicePreferences {
   spokenReplies: boolean;
   /** Saying "Hey Exec" starts a hands-free call. Off until chosen. */
   wakeWord: boolean;
+  /** Hold the dictation key to type what you say into any app. */
+  dictation: boolean;
+  dictateKey: DictateKey;
+  /** A language tag such as `hi`, or `null` to detect it from speech. */
+  dictationLanguage: string | null;
+  /** Play the start and stop sounds around a dictation take. */
+  dictationSounds: boolean;
 }
 
 /** What Settings renders: the saved choices, whether voice is running now, and the voices on offer. */
@@ -29,7 +39,10 @@ export interface VoiceSettingsView {
 
 const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
-  preferences: { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false },
+  preferences: {
+    enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false,
+    dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true,
+  },
   active: true,
   voices: PREVIEW_VOICES,
   wakeStatus: 'off',

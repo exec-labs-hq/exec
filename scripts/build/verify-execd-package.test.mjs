@@ -200,6 +200,13 @@ test('Hardened Runtime signed Node executes WASM and Studio CanvasKit export in 
   try {
     await copyFile(process.execPath, nodeCopy);
     await chmod(nodeCopy, 0o755);
+    // A shared-library Node (Homebrew) loads @rpath/libnode.*.dylib, which must travel with the copy.
+    const { stdout: links } = await execFile('/usr/bin/otool', ['-L', process.execPath]);
+    for (const [, name] of links.matchAll(/@rpath\/(libnode\.[^\s]+\.dylib)/g)) {
+      const library = path.join(root, name);
+      await copyFile(path.join(path.dirname(process.execPath), '..', 'lib', name), library);
+      await execFile('/usr/bin/codesign', ['--force', '--sign', '-', library]);
+    }
     await execFile('/usr/bin/codesign', [
       '--force',
       '--options', 'runtime',

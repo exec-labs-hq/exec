@@ -109,7 +109,11 @@ impl DaemonSupervisor {
         match outcome {
             Ok(value) => Ok(value),
             Err(exec_daemon::client::DaemonClientError::Operation(error)) => {
-                super::terminal_error(error)
+                let result = super::terminal_error(error);
+                if let Err(failure) = &result {
+                    tracing::warn!(target: "daemon-supervisor", operation, code = %failure.code, "engine operation failed");
+                }
+                result
             }
             Err(exec_daemon::client::DaemonClientError::Transport(_)) => {
                 self.clear_client();
@@ -155,12 +159,8 @@ pub(super) fn call_client_with_session_replay(
     }
     outcome
 }
-fn identity(principal: &WirePrincipal) -> (&str, Option<&str>, Option<&str>) {
-    (
-        &principal.user_id,
-        principal.organization_id.as_deref(),
-        principal.organization_role.as_deref(),
-    )
+fn identity(principal: &WirePrincipal) -> &str {
+    &principal.user_id
 }
 
 #[cfg(test)]

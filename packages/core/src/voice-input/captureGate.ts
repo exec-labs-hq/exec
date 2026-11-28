@@ -8,6 +8,8 @@ export interface CaptureState {
   handsfreeLocked: boolean;
   captureWasOpen: boolean;
   shuttingDown: boolean;
+  /** Dictation holds the microphone open and needs every frame, whatever the call is doing. */
+  dictating?: boolean;
   voiceBinding: { spokenReplies: boolean } | null;
   liveInput: Pick<LiveVoiceInput, 'micOpened' | 'micClosed'> | null;
 }
@@ -19,6 +21,7 @@ export class VoiceCaptureGate {
   private deadline: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
+  private wasDictating = false;
 
   constructor(
     private readonly state: CaptureState,
@@ -36,8 +39,14 @@ export class VoiceCaptureGate {
       this.schedule();
     } else if (this.check()) return;
     const open = this.open;
-    if (open) void active.ensureEngineStarted?.();
-    active.engine.config({ muted: !open });
+    const dictating = this.state.dictating === true && !this.state.shuttingDown;
+    if (open || dictating) void active.ensureEngineStarted?.();
+    active.engine.config({ muted: !open && !dictating });
+    if (dictating !== this.wasDictating) {
+      this.wasDictating = dictating;
+      // Without a spoken call the engine ships only detected speech; a take needs every frame.
+      active.engine.config({ ship_all: dictating || this.state.voiceBinding?.spokenReplies === true });
+    }
     if (open !== this.state.captureWasOpen) {
       this.state.captureWasOpen = open;
       if (open) this.state.liveInput?.micOpened(this.state.pttHeld);

@@ -75,14 +75,10 @@ mod tests {
     async fn a_delayed_boot_result_cannot_publish_account_a_credentials_as_account_b() {
         let service = AuthService::new();
         let expiry = Utc::now().timestamp() + 600;
-        service
-            .synchronize("a".into(), expiry, user("a"), ActiveOrganization::default())
-            .unwrap();
+        service.synchronize("a".into(), expiry, user("a")).unwrap();
         let boot_result = service.ensure(0).await.unwrap();
         service.clear().unwrap();
-        service
-            .synchronize("b".into(), expiry, user("b"), ActiveOrganization::default())
-            .unwrap();
+        service.synchronize("b".into(), expiry, user("b")).unwrap();
         let bridge = BootBridge::default();
         assert_eq!(
             service.publish_boot_voice_session(&boot_result, &bridge),
@@ -101,22 +97,12 @@ mod tests {
         let service = AuthService::new();
         let expiry = Utc::now().timestamp() + 600;
         service
-            .synchronize(
-                "account-a".into(),
-                expiry,
-                user("a"),
-                ActiveOrganization::default(),
-            )
+            .synchronize("account-a".into(), expiry, user("a"))
             .unwrap();
         let delayed = service.ensure(0).await.unwrap();
         service.clear().unwrap();
         service
-            .synchronize(
-                "account-b".into(),
-                expiry,
-                user("b"),
-                ActiveOrganization::default(),
-            )
+            .synchronize("account-b".into(), expiry, user("b"))
             .unwrap();
         let forwarded = Cell::new(false);
         assert_eq!(

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::alias_cache::{self, AliasCache};
+use super::judge_pace::Pacer;
 use exec_domain::cloud_api::{send, CloudGateway, Request};
 use exec_domain::reliability::ServiceError;
 use exec_memory_protocol::{Answer, JudgeAnswers, JudgeError, JudgeRequest, QuestionSpec};
@@ -19,15 +20,16 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-const DECISION_TIMEOUT: Duration = Duration::from_secs(12);
+pub(super) const DECISION_TIMEOUT: Duration = Duration::from_secs(12);
 const DECIDE_ALIAS: &str = "decide";
 const IDEMPOTENCY_HEADER: &str = "Idempotency-Key";
 const IDEMPOTENCY_PREFIX: &str = "exec-decide-v1-";
 
 pub struct JudgeExecutor {
-    gateway: Arc<dyn CloudGateway>,
-    deadline: Duration,
-    alias: AliasCache,
+    pub(super) gateway: Arc<dyn CloudGateway>,
+    pub(super) deadline: Duration,
+    pub(super) alias: AliasCache,
+    pub(super) pacer: Pacer,
 }
 
 impl JudgeExecutor {
@@ -51,6 +53,7 @@ impl JudgeExecutor {
             gateway,
             deadline,
             alias: AliasCache::new(alias_ttl),
+            pacer: Pacer::new(Duration::ZERO, Duration::ZERO),
         })
     }
 
@@ -83,6 +86,7 @@ impl JudgeExecutor {
             "questions": questions_wire(&request.questions)?,
         });
         let headers = [(IDEMPOTENCY_HEADER, idempotency_key(&body)?)];
+        self.pacer.wait_turn().await?;
         let request = Request::post(&["v1", "inference", "decisions"], body)
             .map_err(|_| JudgeError::Invalid("encode".into()))?
             .with_headers(&headers);

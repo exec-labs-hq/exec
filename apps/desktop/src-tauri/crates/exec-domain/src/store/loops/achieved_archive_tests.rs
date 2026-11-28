@@ -197,7 +197,7 @@ fn archived_thread_repairs_missing_operation_receipt_and_does_not_rearchive_on_r
 #[test]
 fn due_rows_are_bounded_and_recently_claimed_work_does_not_starve_next_row() {
     let store = fixture(&["archive-achieved:true"]);
-    store.lock_connection().unwrap().execute_batch("INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,verdict,ended_at_ms,start_spec_json) SELECT 'run-2',loop_id,loop_version,user_id,organization_id,repository_id,2,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,'pursuit-2',verdict,ended_at_ms,start_spec_json FROM runs WHERE id='run-1';").unwrap();
+    store.lock_connection().unwrap().execute_batch("INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,verdict,ended_at_ms,start_spec_json) SELECT 'run-2',loop_id,loop_version,user_id,repository_id,2,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,'pursuit-2',verdict,ended_at_ms,start_spec_json FROM runs WHERE id='run-1';").unwrap();
     let first = store
         .achieved_archive_candidates("user-1", NOW + 1, 1)
         .unwrap();

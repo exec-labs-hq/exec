@@ -7,7 +7,7 @@ const wave = envelope.map((height, index) => `M${2 + index * 4} ${12 - height / 
 const REST_HEIGHT = 0.15;
 
 /** The silhouette follows mic energy; the text beside it carries the accessible call state. */
-export function VoiceWaveform({ listening }: { listening: boolean }): React.JSX.Element {
+export function VoiceWaveform({ listening, className = 'h-6 w-11' }: { listening: boolean; className?: string }): React.JSX.Element {
   const bars = useRef<SVGGElement>(null);
   useEffect(() => {
     const element = bars.current;
@@ -36,7 +36,7 @@ export function VoiceWaveform({ listening }: { listening: boolean }): React.JSX.
 
   return (
     <svg aria-hidden="true" viewBox="0 0 44 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-      className={`h-6 w-11 shrink-0 ${listening ? 'text-success' : 'text-muted-foreground/50'}`}>
+      className={`${className} shrink-0 ${listening ? 'text-success' : 'text-muted-foreground/50'}`}>
       {listening ? (
         <g ref={bars} className="origin-center transition-transform ease-standard motion-reduce:transition-none"
           style={{ transform: `scaleY(${REST_HEIGHT})` }}>

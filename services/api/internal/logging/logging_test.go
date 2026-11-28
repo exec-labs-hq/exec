@@ -49,12 +49,12 @@ func TestNewAddsRequestCorrelationFromContext(t *testing.T) {
 	var out bytes.Buffer
 	logger := New(Config{Env: "staging", Level: "info", Output: &out}).With("component", "test")
 	ctx := requestctx.WithTraceID(requestctx.WithID(context.Background(), "req-1"), "0123456789abcdef0123456789abcdef")
-	ctx = observability.WithScope(ctx, "user_1", "org_1")
+	ctx = observability.WithScope(ctx, "user_1")
 	logger.InfoContext(ctx, "scoped")
 	line := decode(t, &out)
 	for key, want := range map[string]string{
 		"request_id": "req-1", "trace_id": "0123456789abcdef0123456789abcdef",
-		"user_id": "user_1", "organization_id": "org_1", "component": "test",
+		"user_id": "user_1", "component": "test",
 	} {
 		if line[key] != want {
 			t.Errorf("%s = %v, want %s", key, line[key], want)
@@ -108,7 +108,7 @@ func TestComponentOverrideAndReservedKeyProtection(t *testing.T) {
 		"user_id", "spoofed-user",
 	)
 	ctx := requestctx.WithTraceID(requestctx.WithID(context.Background(), "req-real"), "0123456789abcdef0123456789abcdef")
-	ctx = observability.WithScope(ctx, "user-real", "org-real")
+	ctx = observability.WithScope(ctx, "user-real")
 	logger.InfoContext(ctx, "checked",
 		"time", "1999-01-01T00:00:00.000Z",
 		"level", "DEBUG",
@@ -116,7 +116,6 @@ func TestComponentOverrideAndReservedKeyProtection(t *testing.T) {
 		"request_id", "spoofed-req",
 		"trace_id", "spoofed-trace",
 		"user_id", "spoofed-user-2",
-		"organization_id", "spoofed-org",
 	)
 	raw := out.String()
 	if strings.Count(raw, `"component":`) != 1 {
@@ -124,17 +123,16 @@ func TestComponentOverrideAndReservedKeyProtection(t *testing.T) {
 	}
 	line := decode(t, &out)
 	for key, want := range map[string]string{
-		"service":         "exec-api",
-		"env":             "staging",
-		"version":         "1.2.3",
-		"commit":          "abc",
-		"component":       "auth",
-		"msg":             "checked",
-		"level":           "INFO",
-		"request_id":      "req-real",
-		"trace_id":        "0123456789abcdef0123456789abcdef",
-		"user_id":         "user-real",
-		"organization_id": "org-real",
+		"service":    "exec-api",
+		"env":        "staging",
+		"version":    "1.2.3",
+		"commit":     "abc",
+		"component":  "auth",
+		"msg":        "checked",
+		"level":      "INFO",
+		"request_id": "req-real",
+		"trace_id":   "0123456789abcdef0123456789abcdef",
+		"user_id":    "user-real",
 	} {
 		if line[key] != want {
 			t.Errorf("%s = %v, want %s", key, line[key], want)
@@ -153,16 +151,15 @@ func TestWithGroupKeepsCorrelationAndComponentAtTopLevel(t *testing.T) {
 		Service: "exec-api", Env: "staging", Version: "1.0.0", Commit: "abc", Level: "info", Output: &out,
 	}).WithGroup("http").With("component", "router", "method", "GET")
 	ctx := requestctx.WithTraceID(requestctx.WithID(context.Background(), "req-g"), "0123456789abcdef0123456789abcdef")
-	ctx = observability.WithScope(ctx, "user-g", "org-g")
+	ctx = observability.WithScope(ctx, "user-g")
 	logger.InfoContext(ctx, "grouped log", "status", 200)
 
 	line := decode(t, &out)
 	for key, want := range map[string]string{
-		"component":       "router",
-		"request_id":      "req-g",
-		"trace_id":        "0123456789abcdef0123456789abcdef",
-		"user_id":         "user-g",
-		"organization_id": "org-g",
+		"component":  "router",
+		"request_id": "req-g",
+		"trace_id":   "0123456789abcdef0123456789abcdef",
+		"user_id":    "user-g",
 	} {
 		if line[key] != want {
 			t.Errorf("top-level %s = %v, want %s (full line: %s)", key, line[key], want, out.String())

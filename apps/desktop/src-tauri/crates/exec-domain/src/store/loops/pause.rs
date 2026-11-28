@@ -178,7 +178,7 @@ pub(in crate::store) fn pause_run(
         issue: &copy.issue,
         occurred_at_ms: now_ms,
     });
-    upsert_within(transaction, user_id, "", &write, now_ms)?;
+    upsert_within(transaction, user_id, &write, now_ms)?;
     Ok(outcome(true))
 }
 

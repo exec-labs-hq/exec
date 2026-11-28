@@ -62,10 +62,10 @@ pub(super) fn ensure_control_in(
     }
     let run_id = format!("run_{}", uuid::Uuid::new_v4());
     let worker_id = format!("control_{}", uuid::Uuid::new_v4());
-    connection.execute("INSERT INTO runs(id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+    connection.execute("INSERT INTO runs(id,user_id,repository_id,attempt_no,trigger,thread_id,
             phase,brief_snapshot,max_run_seconds,report_timestamp_ms,started_at_ms,created_at_ms,updated_at_ms,deadline_at_ms,external_session_id)
-            VALUES(?1,?2,?3,?4,1,'external_mcp',?5,'running',?6,43200,?7,?7,?7,?7,?8,?9)",
-            params![run_id,session.user_id,session.organization_id,session.project_id,session.thread_id,objective,now_ms,session.expires_at_ms,session.session_id]).map_err(db_error)?;
+            VALUES(?1,?2,?3,1,'external_mcp',?4,'running',?5,43200,?6,?6,?6,?6,?7,?8)",
+            params![run_id,session.user_id,session.project_id,session.thread_id,objective,now_ms,session.expires_at_ms,session.session_id]).map_err(db_error)?;
     connection.execute("INSERT INTO orchestration_workers(id,run_id,parent_worker_id,role,role_id,role_name,planner,
             mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms,name,path)
             VALUES(?1,?2,NULL,'orchestrator','orchestrator','External client',0,?3,'External client',?4,'active',1,?5,?5,'root','/root')",

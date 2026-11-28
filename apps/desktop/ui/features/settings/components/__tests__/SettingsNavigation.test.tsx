@@ -92,7 +92,7 @@ test('places Privacy & Data directly after Voice', async () => {
   const names = tabs.map((tab) => tab.textContent);
   const privacyIndex = names.indexOf('Privacy & Data');
 
-  expect(privacyIndex).toBe(names.indexOf('Voice') + 1);
+  expect(privacyIndex).toBe(names.indexOf('Voice and dictation') + 1);
   expect(tabs[privacyIndex]?.id).toBe('settings-tab-privacy');
   expect(tabs[privacyIndex]?.getAttribute('aria-selected')).toBe('true');
 });

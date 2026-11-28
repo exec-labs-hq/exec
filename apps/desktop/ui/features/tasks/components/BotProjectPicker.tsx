@@ -72,7 +72,7 @@ export function BotProjectPicker(props: Props): React.JSX.Element {
           <p className="px-2 pb-0.5 pt-1 type-hint normal-case tracking-normal text-muted-foreground">Bots</p>
           {bots.map(item => <button key={item.conversationId} type="button" title={item.title} aria-current={props.selectedBotId === item.conversationId ? 'true' : undefined}
             className={optionClass} onClick={() => { props.onChooseBot(item.conversationId); close(); }}>
-            <BotAvatar preset={appearanceOf(item)} size="xs" /><span className="min-w-0 flex-1 truncate">{item.title}</span>
+            <BotAvatar preset={appearanceOf(item)} size="xs" seed={item.conversationId} /><span className="min-w-0 flex-1 truncate">{item.title}</span>
             {props.selectedBotId === item.conversationId && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
           </button>)}
           {!bots.length && <p className="px-2 py-2 type-caption text-muted-foreground">No matching bots.</p>}

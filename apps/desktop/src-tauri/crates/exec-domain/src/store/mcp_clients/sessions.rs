@@ -48,7 +48,6 @@ pub(in crate::store) fn session(
         actor_id: format!("external:{id}"),
         connection_id,
         user_id: client.user_id,
-        organization_id: client.organization_id,
         account_epoch: client.account_epoch,
         project_id: client.project_id,
         thread_id: client.thread_id,
@@ -87,7 +86,6 @@ impl Store {
                 == 0;
         if !proof_valid
             || client.user_id != request.user_id
-            || client.organization_id != request.organization_id
             || client.account_epoch != request.account_epoch
             || client.revoked_at_ms.is_some()
             || client.expires_at_ms <= request.now_ms
@@ -150,7 +148,6 @@ impl Store {
         &self,
         session_id: &str,
         user_id: &str,
-        organization_id: &str,
         account_epoch: u64,
         grant_revision: u64,
         now_ms: i64,
@@ -158,7 +155,6 @@ impl Store {
         let guard = self.lock_connection()?;
         Ok(session(&guard, session_id, now_ms)?.filter(|session| {
             session.user_id == user_id
-                && session.organization_id == organization_id
                 && session.account_epoch == account_epoch
                 && session.grant_revision == grant_revision
         }))

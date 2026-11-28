@@ -10,6 +10,7 @@ export { useVoiceTools } from './runtime/useVoiceTools.js';
 export { useVoiceTranscriptDelivery } from './runtime/useVoiceTranscriptDelivery.js';
 export { isLiveVoiceState, useVoiceRuntime } from './hooks/useVoiceRuntime.js';
 export { VoiceCallPillContainer } from './components/VoiceCallPillContainer.js';
+export { DictationSidebarDock } from './components/DictationSidebarDock.js';
 export { VoiceErrorGate } from './components/VoiceErrorGate.js';
 export type {
   VoiceRuntime,

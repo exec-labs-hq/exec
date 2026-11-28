@@ -47,7 +47,7 @@ test('pending logout stops periodic and requested refresh until cleanup finishes
 
 test('temporary publication failures still retry and recover', async () => {
   mocks.publish.mockRejectedValueOnce({ code: 'auth_storage_save' }).mockResolvedValue({
-    token: 'session-token', expiresAt: Math.floor(Date.now() / 1_000) + 600, organizationId: null,
+    token: 'session-token', expiresAt: Math.floor(Date.now() / 1_000) + 600,
   });
   await act(async () => root.render(<ClerkSessionBridge continuous />));
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
@@ -67,7 +67,7 @@ test('pending logout observed by native FAPI still pauses when Clerk wraps its e
 
 test('an aborted signout restarts refresh even when its scheduled timer elapsed while pending', async () => {
   mocks.publish.mockResolvedValue({
-    token: 'session-token', expiresAt: Math.floor(Date.now() / 1_000) + 600, organizationId: null,
+    token: 'session-token', expiresAt: Math.floor(Date.now() / 1_000) + 600,
   });
   await act(async () => root.render(<ClerkSessionBridge continuous />));
   let finish: () => void = () => undefined;

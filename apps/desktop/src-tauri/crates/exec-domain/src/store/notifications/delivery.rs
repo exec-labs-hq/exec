@@ -8,10 +8,8 @@ use super::NotificationRecord;
 impl Store {
     /// Rows that may contribute to the one banner a delivery pass is allowed.
     ///
-    /// Crosses organizations on purpose: a banner is about this computer, and
-    /// whichever workspace is selected right now is not what decides whether
-    /// something is worth saying. Marking them delivered happens in the same
-    /// transaction, so a crash cannot produce the same banner twice.
+    /// Marking them delivered happens in the same transaction, so a crash
+    /// cannot produce the same banner twice.
     ///
     /// The window is what keeps a return from holiday quiet: anything Exec
     /// learned longer ago than this is history, and history belongs in the list

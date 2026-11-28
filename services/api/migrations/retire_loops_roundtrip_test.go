@@ -12,7 +12,6 @@ func TestLoopReadModelRetirementRoundTrip(t *testing.T) {
 	migrateUpTo(t, db, 26)
 	t.Cleanup(func() {
 		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM organizations WHERE id='org_loopretire'`)
 		exec(t, db, `DELETE FROM users WHERE id='user_loopretire'`)
 	})
 

@@ -12,7 +12,8 @@ import (
 // written at 000021, carried through 000022, and restored by its rollback.
 func TestInferenceMeteringMigrationsPreserveEveryMeasurement(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
+	// 000034 cannot be rolled back, so start from the version before it.
+	migrateUpTo(t, db, 33)
 	migrateDownTo(t, db, 18)
 	t.Cleanup(func() {
 		migrate(t, db, "up")

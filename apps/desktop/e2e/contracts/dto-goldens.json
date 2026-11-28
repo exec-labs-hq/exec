@@ -77,7 +77,6 @@
         "id": "run-1",
         "loopId": "loop-1",
         "maxRunSeconds": 60,
-        "organizationId": "",
         "outcome": "failed",
         "parentConversationId": "conv-main",
         "phase": "settled",
@@ -279,57 +278,6 @@
       }
     ]
   },
-  "OrganizationBootstrapPayload": {
-    "active_organization": {
-      "archived": false,
-      "capabilities": [
-        "organization.read",
-        "organization.update",
-        "organization.archive",
-        "members.read",
-        "members.invite",
-        "members.manage",
-        "invitations.read",
-        "invitations.manage",
-        "domains.manage",
-        "usage.read_self",
-        "usage.read_all"
-      ],
-      "current_role": "org:admin",
-      "id": "org_acme123",
-      "image_url": "",
-      "name": "Acme Engineering",
-      "slug": "acme-engineering",
-      "verification_status": "domain_verified"
-    },
-    "memberships": [
-      {
-        "archived": false,
-        "capabilities": [
-          "organization.read",
-          "organization.update",
-          "organization.archive",
-          "members.read",
-          "members.invite",
-          "members.manage",
-          "invitations.read",
-          "invitations.manage",
-          "domains.manage",
-          "usage.read_self",
-          "usage.read_all"
-        ],
-        "current_role": "org:admin",
-        "id": "org_acme123",
-        "image_url": "",
-        "name": "Acme Engineering",
-        "slug": "acme-engineering",
-        "verification_status": "domain_verified"
-      }
-    ],
-    "pending_invitations": [],
-    "state": "ready",
-    "suggested_name": null
-  },
   "PlanBoardSnapshot": {
     "items": [
       {
@@ -502,8 +450,6 @@
     ]
   },
   "WirePrincipal": {
-    "organization_id": "org_acme123",
-    "organization_role": "org:admin",
     "user": {
       "avatar_url": "https://example.com/ada.png",
       "display_name": "Ada Lovelace",

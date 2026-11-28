@@ -15,6 +15,8 @@ import {
   SettingsHeader,
   SettingsRow,
 } from '../primitives/public.js';
+import { KeysAccessRow } from './components/KeysAccessRow.js';
+import { DictationGroup } from './components/DictationGroup.js';
 import { VoicePicker } from './components/VoicePicker.js';
 import { VoiceShortcutsGroup } from './components/VoiceShortcutsGroup.js';
 import { VoiceStatusChip } from './components/VoiceStatusChip.js';
@@ -35,7 +37,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
     <>
       <SettingsHeader
         id="settings-section-heading"
-        title="Voice"
+        title="Voice and dictation"
         description="Talk, dictate, and hear replies across bots and projects."
         icon={MicGlyph}
         actions={view ? <VoiceStatusChip view={view} /> : undefined}
@@ -66,6 +68,7 @@ export function VoiceSettingsPage(): React.JSX.Element {
                 />
               )}
             />
+            {view.preferences.enabled && <KeysAccessRow />}
             {needsRestart(view) && (
               <SettingsRow
                 title={view.preferences.enabled ? 'Restart to turn voice on' : 'Restart to turn voice off'}
@@ -122,10 +125,9 @@ export function VoiceSettingsPage(): React.JSX.Element {
             </SettingsRow>
           </SettingsGroup>
 
-          <VoiceShortcutsGroup
-            talkKeys={view.preferences.talkKeys}
-            onChange={(talkKeys) => update({ talkKeys })}
-          />
+          <DictationGroup preferences={view.preferences} onChange={update} />
+
+          <VoiceShortcutsGroup preferences={view.preferences} onChange={update} />
         </>
       )}
     </>

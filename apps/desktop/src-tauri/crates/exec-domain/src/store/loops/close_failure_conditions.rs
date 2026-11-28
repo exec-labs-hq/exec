@@ -7,7 +7,7 @@ use rusqlite::{params, Connection};
 
 pub(super) fn pending(db: &Connection, user: &str) -> Result<Vec<OpenRunCondition>, String> {
     let mut statement = db.prepare(
-        "SELECT run.organization_id,run.id,lp.id,run.repository_id,lp.name,run.pursuit_id,MIN(event.at_ms),run.phase,run.outcome
+        "SELECT run.id,lp.id,run.repository_id,lp.name,run.pursuit_id,MIN(event.at_ms),run.phase,run.outcome
          FROM loop_run_events event JOIN runs run ON run.id=event.run_id
          JOIN loops lp ON lp.id=run.loop_id AND lp.user_id=run.user_id AND lp.repository_id=run.repository_id
          JOIN repositories repo ON repo.id=lp.repository_id AND repo.user_id=lp.user_id
@@ -34,16 +34,15 @@ pub(super) fn pending(db: &Connection, user: &str) -> Result<Vec<OpenRunConditio
                     )
                 };
                 Ok(OpenRunCondition {
-                    organization_id: row.get(0)?,
-                    run_id: row.get(1)?,
-                    loop_id: row.get(2)?,
-                    repository_id: row.get(3)?,
-                    loop_title: row.get(4)?,
-                    phase: RunPhase::parse(&row.get::<_, String>(7)?).map_err(invalid)?,
-                    outcome: super::super::runs::parse_outcome(row.get(8)?).map_err(invalid)?,
-                    occurred_at_ms: row.get(6)?,
+                    run_id: row.get(0)?,
+                    loop_id: row.get(1)?,
+                    repository_id: row.get(2)?,
+                    loop_title: row.get(3)?,
+                    phase: RunPhase::parse(&row.get::<_, String>(6)?).map_err(invalid)?,
+                    outcome: super::super::runs::parse_outcome(row.get(7)?).map_err(invalid)?,
+                    occurred_at_ms: row.get(5)?,
                     pause: Some(PausedCondition {
-                        pursuit_id: row.get(5)?,
+                        pursuit_id: row.get(4)?,
                         code: PauseCode::CloseFailed,
                         issue: PauseCode::CloseFailed
                             .copy(&PauseFacts::default(), None)

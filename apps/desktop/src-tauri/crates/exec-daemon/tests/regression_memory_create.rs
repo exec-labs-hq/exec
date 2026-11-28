@@ -79,8 +79,6 @@ fn memory_create_enforces_ownership_idempotence_and_validation() {
     let context = RequestContext {
         principal: VerifiedPrincipal {
             user_id: "scope-owner".into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "create-test".into(),
         control: None,
@@ -121,7 +119,6 @@ fn memory_create_enforces_ownership_idempotence_and_validation() {
     let other = RequestContext {
         principal: VerifiedPrincipal {
             user_id: "other-owner".into(),
-            ..context.principal.clone()
         },
         ..context.clone()
     };

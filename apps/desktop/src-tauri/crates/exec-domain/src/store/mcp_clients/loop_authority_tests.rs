@@ -17,8 +17,14 @@ fn managed_loop_parent_keeps_its_control_authority_after_external_schema_migrati
             now_ms: now,
         })
         .unwrap();
-    store.lock_connection().unwrap().execute_batch("INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-        VALUES('loop-one','user-1','','repository-1','loop-one','Loop','Do work',1,1);").unwrap();
+    store
+        .lock_connection()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+        VALUES('loop-one','user-1','repository-1','loop-one','Loop','Do work',1,1);",
+        )
+        .unwrap();
     store
         .lock_connection()
         .unwrap()

@@ -35,7 +35,6 @@ apps/desktop/
 ui/
 ├── app/                # Root Application Orchestration & Console Shell
 ├── auth/               # Dedicated Standalone Authentication Window
-├── organization/       # Tenancy Context, Organization Gating & Roles
 ├── platform/           # Host Platform Abstraction Layer (Tauri IPC & Clerk)
 ├── entities/           # Cross-Feature Shared Domain Entities & State Models
 ├── features/           # 20 Domain-Scoped Feature Modules
@@ -55,10 +54,9 @@ ui/
 | `ui/app/console/lifecycle/` | Window state and boot lifecycle hooks. | `useFullscreenState.ts`, `useConsoleReadySignal.ts`. |
 | `ui/app/console/navigation/` | Navigation stack, history, and route guards. | `useConsoleNavigation.ts`, `NavigationGuardProvider.tsx`, `history.ts`. |
 | `ui/app/console/model/` | Route definitions, page mapping, and workspace state. | `route.ts`, `pages.tsx`, `workspace.ts`. |
-| `ui/app/console/providers/` | Console-level React providers. | `ConsoleAuthRoot.tsx`, `OrganizationCadenceProvider.tsx`, `ReloadOnAuthSessionChange.tsx`. |
+| `ui/app/console/providers/` | Console-level React providers. | `ConsoleAuthRoot.tsx`, `ReloadOnAuthSessionChange.tsx`. |
 | `ui/app/providers/` | Universal application providers. | `TauriClerkProvider.tsx`, `ClerkSessionBridge.tsx`. |
 | `ui/auth/` | Standalone sign-in window entrypoint (`auth.html`). | `main.tsx`, `index.html`, `ProviderButton.tsx`. |
-| `ui/organization/` | Workspace organization context and role access gating. | `OrganizationProvider.tsx`, `OrganizationGate.tsx`, `types.ts`, `index.ts`. |
 | `ui/platform/tauri/` | Typed domain clients wrapping Tauri IPC via `invokeFinite`. | Submodules: `projects/`, `terminal/`, `harness/`, `files/`, `git/`, `studio/` (Canvas projects, drafts, sync, media, generations and runs), and root domain clients (`auth.ts`, `voice.ts`, `window.ts`, `client.ts`). |
 | `ui/platform/clerk/` | Desktop Clerk authentication bridges and session transport. | `clerk-desktop-bridge.ts`, `clerk-native-session.ts`, `clerk-oauth.ts`, `clerk-fapi-transport.ts`. |
 | `ui/entities/` | Cross-cutting domain entity models shared across multiple features. | `workspace-tab/` (tab models & serialization), `workspace/` (state, documents, files), `agent-session/` (contracts), `harness/` (ledger, inventory). |
@@ -97,17 +95,16 @@ ui/features/<feature-name>/
 7. **`navigation/`**: Left navigation sidebar, command palette (`⌘K`), and quick switcher.
 8. **`notifications/`**: System notification panel, alert feed, and status indicators.
 9. **`orchestration/`**: Multi-agent delegation, team assignment, and runtime progress trackers.
-10. **`organizations/`**: Org switcher, team membership, invitations, and role management.
-11. **`plans/`**: Plan board, plan drawer, plan files, reviews tab. Reads `.exec/plans`. Never touches loops.
-12. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
-13. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
-14. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).
-15. **`studio/`**: Exec Canvas. The canvas tab (`CanvasView`, Layers, Design Inspector and Inspector export), the replica session and bounded media hydration runtime, the Canvas agent and composer context. The design engine lives in `packages/studio` (forked OpenPencil, headless host); privileged project, media and MCP work lives in `src-tauri/src/studio`. See [Exec Canvas feature](../../planning/features/2026-10-06-exec-canvas.md).
-16. **`tasks/`**: Harness tasks breakdown, task execution status, and completion summaries.
-17. **`terminal/`**: Integrated PTY terminal pane, xterm.js instance, terminal tabs, shell manager.
-18. **`usage/`**: Token usage breakdown, cost estimator, and usage summary modal.
-19. **`voice/`**: Push-to-talk voice button, waveform visualizer, audio feedback sounds, voice states.
-20. **`workspace/`**: Core workspace layout, file tree, file search, tab manager, document viewers (markdown, code, diff, pdf), changes rail, and split viewports.
+10. **`plans/`**: Plan board, plan drawer, plan files, reviews tab. Reads `.exec/plans`. Never touches loops.
+11. **`projects/`**: Project folder picker, workspace initializer, and project deletion safeguards.
+12. **`reviews/`**: Code review workspace, findings list, Monaco diff decorations, and reviewer picker.
+13. **`settings/`**: Application settings (general, terminal, agents, skills, appearance, orchestration).
+14. **`studio/`**: Exec Canvas. The canvas tab (`CanvasView`, Layers, Design Inspector and Inspector export), the replica session and bounded media hydration runtime, the Canvas agent and composer context. The design engine lives in `packages/studio` (forked OpenPencil, headless host); privileged project, media and MCP work lives in `src-tauri/src/studio`. See [Exec Canvas feature](../../planning/features/2026-10-06-exec-canvas.md).
+15. **`tasks/`**: Harness tasks breakdown, task execution status, and completion summaries.
+16. **`terminal/`**: Integrated PTY terminal pane, xterm.js instance, terminal tabs, shell manager.
+17. **`usage/`**: Token usage breakdown, cost estimator, and usage summary modal.
+18. **`voice/`**: Push-to-talk voice button, waveform visualizer, audio feedback sounds, voice states.
+19. **`workspace/`**: Core workspace layout, file tree, file search, tab manager, document viewers (markdown, code, diff, pdf), changes rail, and split viewports.
 
 Canvas tabs open in the right split beside chat. The approved chrome revision removed Pages, Code mode, Send code to chat and the separate Open canvas menu; Layers and the Design Inspector follow Astryx tokens in both themes. A person-created canvas stays in `<exec>/drafts/<repository>/<thread>/canvases/<slug>/` outside the checkout until Save closes/unloads it and publishes it to `canvases/<slug>/`. Exec's wiring for a canvas sits apart in `.exec/design/<slug>/` of the same root: committed `generations/` image history, one file per finished request, and an ignored machine-only `local/` folder. Agents create saved projects directly. Native derives both roots and validates project identity; the UI never supplies a filesystem path. See [Canvas contracts, draft and chrome revisions](../../planning/technical-prds/2026-10-06-exec-canvas/contracts.md#1111-unsaved-canvases-and-save-2026-10-11).
 

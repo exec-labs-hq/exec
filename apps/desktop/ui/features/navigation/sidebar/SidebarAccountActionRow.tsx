@@ -3,10 +3,8 @@ import type { IconType } from '@astryxdesign/core/Icon';
 import {
   DarkModeGlyph,
   KeepAwakeGlyph,
-  ProfileGlyph,
   SettingsGlyph,
   UsageGlyph,
-  VoiceModeGlyph,
 } from '../../../components/icons/index.js';
 import { PopoverMenuRow } from '../../../components/menu/PopoverMenu.js';
 import type { AccountAction, AccountActionId } from './model/account-actions.js';
@@ -14,10 +12,8 @@ import type { AccountAction, AccountActionId } from './model/account-actions.js'
 const ACTION_ICONS: Readonly<Record<AccountActionId, IconType>> = {
   settings: SettingsGlyph,
   usage: UsageGlyph,
-  voice: VoiceModeGlyph,
   theme: DarkModeGlyph,
   'keep-awake': KeepAwakeGlyph,
-  'account-settings': ProfileGlyph,
 };
 
 /** The look of a switch. The row around it is the control, so this carries no semantics of its own. */

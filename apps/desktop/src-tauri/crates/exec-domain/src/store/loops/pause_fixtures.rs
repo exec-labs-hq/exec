@@ -24,9 +24,9 @@ pub(super) fn fixture(schedule_state: Option<&str>, pause_source: Option<&str>) 
             .unwrap();
         connection
             .execute(
-                "INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,schedule_json,
+                "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,schedule_json,
                                    schedule_state,time_limit_seconds,next_due_at_ms,pause_source,created_at_ms,updated_at_ms)
-                 VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',
+                 VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',
                         ?1,?2,3600,?3,?4,1,1)",
                 params![
                     schedule_state.map(|_| r#"{"times":["07:00"],"weekdays":127,"timezone":"UTC"}"#),
@@ -38,10 +38,10 @@ pub(super) fn fixture(schedule_state: Option<&str>, pause_source: Option<&str>) 
             .unwrap();
         connection
             .execute_batch(
-                "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+                "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                                   thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                                   report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-                   VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'schedule','thread-1','conv-1','running','b',60,1,1,1,'pursuit-1');
+                   VALUES('run-1','loop-1',1,'user-1','repo-1',1,'schedule','thread-1','conv-1','running','b',60,1,1,1,'pursuit-1');
                  INSERT INTO run_jobs(run_id,state,created_at_ms,updated_at_ms) VALUES('run-1','queued',1,1);",
             )
             .unwrap();

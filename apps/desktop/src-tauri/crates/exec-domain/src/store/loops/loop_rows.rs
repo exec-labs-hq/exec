@@ -8,7 +8,7 @@ use super::LoopRecord;
 use crate::loops::LoopSlug;
 
 pub(super) const LOOP_COLUMNS: &str = "
-  lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.slug,
+  lp.id,lp.user_id,lp.repository_id,lp.slug,
   lp.name,lp.goal,lp.version,lp.created_at_ms,
   lp.updated_at_ms,lp.archived_at_ms";
 
@@ -17,21 +17,20 @@ fn invalid_value(index: usize, error: String) -> rusqlite::Error {
 }
 
 pub(super) fn row_to_loop(row: &Row<'_>, offset: usize) -> rusqlite::Result<LoopRecord> {
-    let slug_text: String = row.get(offset + 4)?;
+    let slug_text: String = row.get(offset + 3)?;
     let slug = LoopSlug::parse(&slug_text)
-        .map_err(|error| invalid_value(offset + 4, error.to_string()))?;
+        .map_err(|error| invalid_value(offset + 3, error.to_string()))?;
     Ok(LoopRecord {
         id: row.get(offset)?,
         user_id: row.get(offset + 1)?,
-        organization_id: row.get(offset + 2)?,
-        repository_id: row.get(offset + 3)?,
+        repository_id: row.get(offset + 2)?,
         slug,
-        name: row.get(offset + 5)?,
-        goal: row.get(offset + 6)?,
-        version: row.get(offset + 7)?,
-        created_at_ms: row.get(offset + 8)?,
-        updated_at_ms: row.get(offset + 9)?,
-        archived_at_ms: row.get(offset + 10)?,
+        name: row.get(offset + 4)?,
+        goal: row.get(offset + 5)?,
+        version: row.get(offset + 6)?,
+        created_at_ms: row.get(offset + 7)?,
+        updated_at_ms: row.get(offset + 8)?,
+        archived_at_ms: row.get(offset + 9)?,
     })
 }
 

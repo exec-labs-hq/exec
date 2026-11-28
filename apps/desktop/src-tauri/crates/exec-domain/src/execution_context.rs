@@ -8,8 +8,6 @@ use crate::EventSink;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedPrincipal {
     pub user_id: String,
-    pub organization_id: Option<String>,
-    pub organization_role: Option<String>,
 }
 
 pub trait PrincipalProvider: Send + Sync {
@@ -93,8 +91,6 @@ mod tests {
         let context = AppContext::new(
             Arc::new(StaticPrincipal(Some(VerifiedPrincipal {
                 user_id: "user-1".to_owned(),
-                organization_id: Some("org-1".to_owned()),
-                organization_role: Some("admin".to_owned()),
             }))),
             Arc::new(NullEventSink),
             Arc::new(FixedClock(42)),
@@ -105,8 +101,6 @@ mod tests {
             context.principal().current_principal(),
             Some(VerifiedPrincipal {
                 user_id: "user-1".to_owned(),
-                organization_id: Some("org-1".to_owned()),
-                organization_role: Some("admin".to_owned()),
             })
         );
     }

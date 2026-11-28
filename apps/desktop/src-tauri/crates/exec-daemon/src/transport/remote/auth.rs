@@ -46,8 +46,6 @@ impl RemoteTestAuthority {
         let identity = RemoteIdentity {
             principal: VerifiedPrincipal {
                 user_id: user_id.to_owned(),
-                organization_id: None,
-                organization_role: None,
             },
             // This server-only value is the owner scope that survives a
             // reconnect for the same bearer. It is neither caller-supplied

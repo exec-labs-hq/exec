@@ -23,8 +23,6 @@ fn a_real_codex_loop_launches_reports_and_settles() {
     let context = RequestContext {
         principal: VerifiedPrincipal {
             user_id: USER.into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "real-agent-test".into(),
         control: None,
@@ -169,7 +167,6 @@ fn a_real_codex_loop_launches_reports_and_settles() {
         .store
         .list_notifications(
             USER,
-            "",
             exec_domain::store::notifications::InboxFilter::All,
             None,
             None,

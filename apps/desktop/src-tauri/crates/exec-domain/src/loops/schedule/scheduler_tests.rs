@@ -14,10 +14,10 @@ fn store_with_one_unreadable_due_loop() -> Arc<Store> {
             "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','p@example.test',1,1);
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
                VALUES('repository-1','user-1','Exec','local','/tmp/exec','main',1,1);
-             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,
+             INSERT INTO loops(id,user_id,repository_id,slug,name,goal,
                                schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
                                created_at_ms,updated_at_ms)
-               VALUES('broken','user-1','','repository-1','broken','Broken','Broken',
+               VALUES('broken','user-1','repository-1','broken','Broken','Broken',
                       '{\"times\":[]}','enabled',3600,1,1,1);",
         )
         .unwrap();

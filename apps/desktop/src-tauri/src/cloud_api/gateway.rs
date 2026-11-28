@@ -10,7 +10,7 @@ const MIN_TOKEN_LIFETIME_SECONDS: i64 = 30;
 
 /// Obtain the current session's bearer token for one request.
 ///
-/// This retains the existing organization-switch and token-refresh semantics;
+/// This retains the existing token-refresh semantics;
 /// the scoped sender fences the resolved credential before dispatch.
 pub(crate) async fn resolve_bearer(app: &AppHandle) -> Result<String, ServiceError> {
     let auth = app

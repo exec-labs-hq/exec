@@ -19,15 +19,15 @@ fn active_registration_stays_visible_after_many_revocations() {
     let now = chrono::Utc::now().timestamp_millis();
     let guard = store.lock_connection().unwrap();
     for index in 0..130 {
-        guard.execute("INSERT INTO mcp_clients(connection_id,credential_hash,user_id,organization_id,account_epoch,label,client_kind,
+        guard.execute("INSERT INTO mcp_clients(connection_id,credential_hash,user_id,account_epoch,label,client_kind,
             project_id,thread_id,workspace_path,policy_json,expires_at_ms,revoked_at_ms,created_at_ms)
-            SELECT ?1,credential_hash,user_id,organization_id,account_epoch,label,client_kind,
+            SELECT ?1,credential_hash,user_id,account_epoch,label,client_kind,
             project_id,thread_id,workspace_path,policy_json,expires_at_ms,?2,?2 FROM mcp_clients WHERE connection_id='connection-test'",
             rusqlite::params![format!("revoked-{index}"),now+index+1]).unwrap();
     }
     drop(guard);
     assert!(store
-        .mcp_client_list("user-1", "org-1")
+        .mcp_client_list("user-1")
         .unwrap()
         .iter()
         .any(|client| client.connection_id == "connection-test"));

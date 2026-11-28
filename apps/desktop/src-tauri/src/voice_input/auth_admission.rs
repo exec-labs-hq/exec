@@ -1,7 +1,8 @@
 //! Native admission ids never reuse the AuthService's per-login generation.
 use super::*;
 
-pub(super) type AuthScope = (String, Option<String>, Option<String>);
+/// The verified user a voice session is published for.
+pub(super) type AuthScope = String;
 
 pub(super) fn clear_auth(writer: &VoiceInputWriter) {
     writer.replace_pending_with_priority([frame(&host::auth_cleared())]);
@@ -29,7 +30,7 @@ impl Shared {
         let Some(service) = self.app.try_state::<Arc<crate::auth::AuthService>>() else {
             return;
         };
-        let Some(scope) = service.verified_principal_parts() else {
+        let Some(scope) = service.verified_user_id() else {
             return;
         };
         let admission = self.auth_admission.fetch_add(1, Ordering::Relaxed);
@@ -102,7 +103,7 @@ mod tests {
         )));
         writer.normal(frame(&host::set_voice_muted(false)));
         writer.coalesced(CoalescedKey::Capture, frame(&host::ptt_start()));
-        let mut previous = Some(scope("account-a", "org-one"));
+        let mut previous = Some(scope("account-a"));
         if let Some(next) = next {
             publish_scoped(
                 &writer,
@@ -128,14 +129,14 @@ mod tests {
             .collect()
     }
 
-    fn scope(user: &str, org: &str) -> AuthScope {
-        (user.into(), Some(org.into()), None)
+    fn scope(user: &str) -> AuthScope {
+        user.into()
     }
 
     #[test]
     fn account_switch_discards_stale_bind_unmute_and_ptt_before_new_auth_is_written() {
         assert_eq!(
-            queued_intents_after_publication(Some(scope("account-b", "org-one"))),
+            queued_intents_after_publication(Some(scope("account-b"))),
             ["already_writing", "auth_cleared", "auth_session"]
         );
     }
@@ -143,7 +144,7 @@ mod tests {
     #[test]
     fn same_scope_refresh_preserves_queued_voice_intents() {
         assert_eq!(
-            queued_intents_after_publication(Some(scope("account-a", "org-one"))),
+            queued_intents_after_publication(Some(scope("account-a"))),
             [
                 "already_writing",
                 "auth_session",
@@ -151,14 +152,6 @@ mod tests {
                 "set_voice_muted",
                 "ptt_start"
             ]
-        );
-    }
-
-    #[test]
-    fn workspace_switch_also_discards_stale_voice_intents() {
-        assert_eq!(
-            queued_intents_after_publication(Some(scope("account-a", "org-two"))),
-            ["already_writing", "auth_cleared", "auth_session"]
         );
     }
 

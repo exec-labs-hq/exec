@@ -36,7 +36,6 @@ fn settled_run(root: &Path) -> (Store, String) {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &LoopSlug::parse("terminal-report").unwrap(),
             name: "Write final report",

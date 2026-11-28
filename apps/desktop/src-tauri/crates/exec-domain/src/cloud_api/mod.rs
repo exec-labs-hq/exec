@@ -4,7 +4,6 @@
 //! admission, finite deadlines, response-size bounds, and safe error mapping.
 
 pub mod orchestration;
-pub mod organizations;
 
 mod client;
 mod errors;

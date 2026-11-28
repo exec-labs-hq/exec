@@ -27,8 +27,6 @@ impl SessionControl for NoEffects {
 fn principal() -> VerifiedPrincipal {
     VerifiedPrincipal {
         user_id: "user-1".into(),
-        organization_id: None,
-        organization_role: None,
     }
 }
 

@@ -12,7 +12,7 @@ import (
 // Finish is total: a malformed optional field is dropped and the request still
 // settles. Only a database that cannot be reached leaves a request pending.
 func TestLedgerFinishSettlesDespiteMalformedFields(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	id := uuid.NewString()
 	// Text Postgres rejects outright: a NUL byte, and a multibyte string whose

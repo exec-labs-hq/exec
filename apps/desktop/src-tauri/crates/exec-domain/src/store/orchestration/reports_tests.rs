@@ -155,10 +155,10 @@ fn a_report_is_readable_only_inside_its_own_run_and_every_miss_looks_the_same() 
         [],
     );
     swarm.exec(
-        "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+        "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                           thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                           report_timestamp_ms,created_at_ms,updated_at_ms)
-         SELECT 'other-run',loop_id,loop_version,user_id,organization_id,repository_id,2,trigger,
+         SELECT 'other-run',loop_id,loop_version,user_id,repository_id,2,trigger,
                 thread_id,'conv-elsewhere',phase,brief_snapshot,max_run_seconds,
                 report_timestamp_ms,created_at_ms,updated_at_ms FROM runs WHERE id = ?1",
         params![swarm.run_id],

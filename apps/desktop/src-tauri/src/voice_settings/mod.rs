@@ -49,6 +49,7 @@ impl VoiceSettingsState {
         let path = data_root.join(FILE_NAME);
         let current = file::load(&path);
         let hotkey = Arc::new(HotkeyConfig::new(current.talk_keys));
+        hotkey.set_dictate(current.dictation.then_some(current.dictate_key));
         Self {
             path,
             current: Mutex::new(current),
@@ -80,6 +81,8 @@ impl VoiceSettingsState {
             )
         })?;
         self.hotkey.set(next.talk_keys);
+        self.hotkey
+            .set_dictate(next.dictation.then_some(next.dictate_key));
         *current = next.clone();
         Ok(next)
     }

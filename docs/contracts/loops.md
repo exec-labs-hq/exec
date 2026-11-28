@@ -2,8 +2,7 @@
 
 All renderer calls use `invokeFinite` with the 45-second watchdog. Account
 identity comes from the native session and daemon account authority, never the
-payload. Local Loop rows use the empty organization partition. Every project,
-Run, workspace, Plan, notification, and continuation is owner-scoped.
+payload. Every project, Run, workspace, Plan, notification, and continuation is owner-scoped.
 
 ## Definition save
 

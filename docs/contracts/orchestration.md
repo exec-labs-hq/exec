@@ -49,7 +49,7 @@ The catalog provides eight roles for work with software, documents, research, an
 | Verifier | `builtin_verifier` | Check results with tests, calculations, and source evidence. |
 
 Builder and Researcher retain the original Implementer and Investigator IDs and slugs.
-Stored role snapshots keep their historical names; saved organization routes still override product defaults.
+Stored role snapshots keep their historical names; saved routes still override product defaults.
 OpenCode is the default for new chats without a selected or remembered agent, and for file-changing roles.
 Researcher, Reviewer, and Analyst retain read-only access and use agents that can enforce it; OpenCode currently cannot.
 The catalog is a set of reusable jobs, not a limit on simultaneous workers.

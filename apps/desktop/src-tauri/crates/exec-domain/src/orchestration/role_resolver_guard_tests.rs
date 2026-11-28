@@ -208,6 +208,6 @@ fn a_snapshot_too_large_to_launch_is_refused_at_delegate_time() {
     role.id = "big".into();
     role.slug = "big".into();
     role.instructions = "x".repeat(50_000);
-    big.directory.organization.push(role);
+    big.directory.custom.push(role);
     assert_eq!(big.code(), "prompt_too_large");
 }

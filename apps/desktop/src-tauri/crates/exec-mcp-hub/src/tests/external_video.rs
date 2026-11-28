@@ -35,7 +35,6 @@ impl CapabilityAuthority for Authority {
         Some(ExternalScope {
             connection_id: "approved".into(),
             user_id: "user".into(),
-            organization_id: "org".into(),
             account_epoch: 1,
             grant_revision: 1,
             session_id: "session".into(),

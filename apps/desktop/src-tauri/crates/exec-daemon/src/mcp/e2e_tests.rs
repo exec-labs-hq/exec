@@ -171,8 +171,6 @@ fn an_agent_calls_a_tool_the_native_shell_offers() {
             principal: Some(WirePrincipal {
                 user_id: "user-1".into(),
                 user: None,
-                organization_id: None,
-                organization_role: None,
             }),
             session_epoch: 0,
             credential_responder: None,

@@ -39,11 +39,11 @@ pub(super) fn wake_on_sign_in(app: AppHandle) {
         return;
     };
     let auth = auth.inner().clone();
-    let mut was_signed_in = auth.verified_principal_parts().is_some();
+    let mut was_signed_in = auth.verified_user_id().is_some();
     let mut changes = auth.subscribe_session_changes();
     tauri::async_runtime::spawn(async move {
         while changes.changed().await.is_ok() {
-            let now_signed_in = auth.verified_principal_parts().is_some();
+            let now_signed_in = auth.verified_user_id().is_some();
             if should_wake_on_session_change(
                 &mut was_signed_in,
                 now_signed_in,

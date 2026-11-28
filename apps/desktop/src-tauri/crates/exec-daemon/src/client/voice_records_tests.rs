@@ -5,11 +5,9 @@ use serde_json::json;
 use std::thread;
 use std::time::{Duration, Instant};
 
-fn actor(user: &str, org: &str) -> WirePrincipal {
+fn actor(user: &str) -> WirePrincipal {
     WirePrincipal {
         user_id: user.into(),
-        organization_id: Some(org.into()),
-        organization_role: None,
         user: None,
     }
 }
@@ -26,7 +24,7 @@ fn native_history_keeps_its_original_owner_across_a_real_channel_account_switch(
     let server_shutdown = shutdown.clone();
     let server =
         thread::spawn(move || crate::transport::local::serve(daemon, server_shutdown).unwrap());
-    let owner = actor("a", "original");
+    let owner = actor("a");
     let deadline = Instant::now() + Duration::from_secs(3);
     let client = loop {
         match connect(&socket, &token, owner.clone()) {
@@ -35,9 +33,7 @@ fn native_history_keeps_its_original_owner_across_a_real_channel_account_switch(
             Err(error) => panic!("connect: {error:?}"),
         }
     };
-    client
-        .update_session(1, Some(actor("b", "replacement")))
-        .unwrap();
+    client.update_session(1, Some(actor("b"))).unwrap();
     client.record_voice(owner.clone(), json!({"kind":"session_started","id":"s","provider":"openai","model":"m","voice":"v","surface":"console","started_at":1})).unwrap();
     client
         .record_voice(
@@ -46,33 +42,28 @@ fn native_history_keeps_its_original_owner_across_a_real_channel_account_switch(
         )
         .unwrap();
     client.record_voice(owner, json!({"kind":"usage","request_id":"bill","realtime_session_id":"s","provider":"openai","model":"m","input_tokens":0,"output_tokens":0,"cached_read_tokens":0,"audio_input_tokens":0,"audio_output_tokens":0,"total_tokens":0,"audio_input_ms":1000,"created_at":2})).unwrap();
-    let result: (String, String) = services
+    let result: String = services
         .store
         .lock_connection()
         .unwrap()
         .query_row(
-            "SELECT user_id,organization_id FROM usage_events WHERE request_id='bill'",
+            "SELECT user_id FROM usage_events WHERE request_id='bill'",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(result, ("a".into(), "original".into()));
+    assert_eq!(result, "a");
     client.update_session(2, None).unwrap();
-    client.record_voice(actor("a", "original"), json!({"kind":"usage","request_id":"late","realtime_session_id":"s","provider":"openai","model":"m","input_tokens":0,"output_tokens":0,"cached_read_tokens":0,"audio_input_tokens":0,"audio_output_tokens":0,"total_tokens":0,"created_at":3})).unwrap();
-    client
-        .update_session(3, Some(actor("b", "replacement")))
-        .unwrap();
+    client.record_voice(actor("a"), json!({"kind":"usage","request_id":"late","realtime_session_id":"s","provider":"openai","model":"m","input_tokens":0,"output_tokens":0,"cached_read_tokens":0,"audio_input_tokens":0,"audio_output_tokens":0,"total_tokens":0,"created_at":3})).unwrap();
+    client.update_session(3, Some(actor("b"))).unwrap();
     assert!(client
         .call("usage_outbox_next", json!({"limit":100}), "b-outbox", 5000)
         .unwrap()
         .is_null());
-    client
-        .update_session(4, Some(actor("a", "some-other-org")))
-        .unwrap();
+    client.update_session(4, Some(actor("a"))).unwrap();
     let batch = client
         .call("usage_outbox_next", json!({"limit":100}), "a-outbox", 5000)
         .unwrap();
-    assert_eq!(batch["organization_id"], "original");
     assert_eq!(batch["events"][0]["requestId"], "bill");
     assert_eq!(batch["events"][1]["requestId"], "late");
     drop(client);

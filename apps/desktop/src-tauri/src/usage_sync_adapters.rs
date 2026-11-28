@@ -35,7 +35,6 @@ impl Outbox for DaemonOutbox {
             return Ok(None);
         }
         Ok(Some(Batch {
-            organization_id: value["organization_id"].as_str().map(str::to_string),
             events: value["events"].as_array().cloned().unwrap_or_default(),
         }))
     }
@@ -62,16 +61,9 @@ struct AppCloud<'a> {
     user_id: String,
 }
 impl Cloud for AppCloud<'_> {
-    async fn post(
-        &self,
-        organization_id: Option<&str>,
-        body: serde_json::Value,
-    ) -> Result<(), String> {
-        let segments = match organization_id {
-            Some(org) => vec!["v1", "organizations", org, "usage", "events"],
-            None => vec!["v1", "usage", "events"],
-        };
-        let request = Request::post(&segments, body).map_err(|error| error.code)?;
+    async fn post(&self, body: serde_json::Value) -> Result<(), String> {
+        let request =
+            Request::post(&["v1", "usage", "events"], body).map_err(|error| error.code)?;
         let auth = self
             .app
             .try_state::<Arc<AuthService>>()
@@ -86,8 +78,8 @@ impl Cloud for AppCloud<'_> {
             move || {
                 // The actor check also covers native session publication's commit boundary.
                 if auth
-                    .verified_principal_parts()
-                    .is_some_and(|(user, _, _)| user == expected_user)
+                    .verified_user_id()
+                    .is_some_and(|user| user == expected_user)
                 {
                     Ok(())
                 } else {
@@ -110,7 +102,7 @@ pub(super) async fn drain(app: &AppHandle) -> Result<(), String> {
         .try_state::<Arc<AuthService>>()
         .ok_or("auth_unavailable")?;
     let epoch = auth.transition_epoch();
-    let (user_id, _, _) = auth.verified_principal_parts().ok_or("signed_out")?;
+    let user_id = auth.verified_user_id().ok_or("signed_out")?;
     if auth.transition_epoch() != epoch {
         return Err("account_changed".into());
     }

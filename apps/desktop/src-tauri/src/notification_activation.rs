@@ -78,5 +78,5 @@ pub(crate) fn take_notification_activation(
     }
     activation
         .pending
-        .take(webview.label(), auth.verified_principal_parts().is_some())
+        .take(webview.label(), auth.verified_user_id().is_some())
 }

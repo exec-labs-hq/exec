@@ -113,8 +113,6 @@ fn native_ui_project_aliases_reach_the_same_notes_and_project_option() {
     let context = RequestContext {
         principal: VerifiedPrincipal {
             user_id: "scope-owner".into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "scope-test".into(),
         control: None,
@@ -201,7 +199,6 @@ fn native_ui_project_aliases_reach_the_same_notes_and_project_option() {
     let other = RequestContext {
         principal: VerifiedPrincipal {
             user_id: "other-owner".into(),
-            ..context.principal.clone()
         },
         ..context.clone()
     };

@@ -29,6 +29,26 @@ test('checks a source file nested in an untracked directory', () => {
   }
 });
 
+test('does not budget generator output but still budgets hand-written neighbours', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-generated-'));
+  try {
+    const copiedChecker = join(root, 'scripts/agents/check-line-counts.mjs');
+    mkdirSync(dirname(copiedChecker), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    copyFileSync(checker, copiedChecker);
+    writeFileSync(join(root, 'src/protocol.generated.ts'), 'export const a = 1;\n'.repeat(301));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+    const run = () => spawnSync(process.execPath, [copiedChecker], { cwd: root, encoding: 'utf8' });
+    assert.equal(run().status, 0);
+    writeFileSync(join(root, 'src/protocol.ts'), 'export const b = 2;\n'.repeat(301));
+    const denied = run();
+    assert.equal(denied.status, 1, denied.stdout + denied.stderr);
+    assert.match(denied.stderr, /src\/protocol\.ts has 301 lines/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('exempts only enumerated pinned upstream files, still checks new Studio code', () => {
   const root = mkdtempSync(join(tmpdir(), 'exec-line-budget-fork-'));
   try {

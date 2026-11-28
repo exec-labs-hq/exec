@@ -60,14 +60,14 @@ pub(crate) async fn begin_and_spawn(
         recheck,
         deadline,
     } = input;
-    let (user, organization, _) = state
+    let user = state
         .auth
-        .verified_principal_parts()
+        .verified_user_id()
         .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))?;
     if grant.actor != format!("person:{user}") {
         return Err(errors::unavailable());
     }
-    let claim = request_claim(&user, organization.as_deref(), &project.id, &start)?;
+    let claim = request_claim(&user, &project.id, &start)?;
     if let Some(claim) = &claim {
         check_generation_target(JobKind::Image, project.root, false, true)?;
         if let Some(replay) =

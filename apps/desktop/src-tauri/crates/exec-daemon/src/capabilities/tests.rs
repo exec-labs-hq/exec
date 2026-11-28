@@ -46,8 +46,6 @@ impl SessionControl for Controls {
 fn principal() -> VerifiedPrincipal {
     VerifiedPrincipal {
         user_id: "user-1".to_owned(),
-        organization_id: None,
-        organization_role: None,
     }
 }
 
@@ -166,14 +164,10 @@ fn refreshing_the_same_session_preserves_its_pending_credential_request() {
 }
 
 #[test]
-fn account_workspace_role_and_new_epoch_changes_cancel_refresh_waits() {
+fn account_and_new_epoch_changes_cancel_refresh_waits() {
     let mut account = principal();
     account.user_id = "user-2".into();
-    let mut workspace = principal();
-    workspace.organization_id = Some("org-2".into());
-    let mut role = principal();
-    role.organization_role = Some("org:admin".into());
-    for replacement in [account, workspace, role, principal()] {
+    for replacement in [account, principal()] {
         let authority = SessionAuthority::new();
         let (sent_tx, sent_rx) = mpsc::sync_channel(1);
         authority.bind(

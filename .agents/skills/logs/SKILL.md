@@ -76,7 +76,7 @@ if err := repo.Save(ctx, item); err != nil {
 }
 ```
 
-- Always use the `...Context` variants so `request_id`, `trace_id`, `user_id`, and `organization_id` are added for you.
+- Always use the `...Context` variants so `request_id`, `trace_id`, and `user_id` are added for you.
 - Never pass those four by hand.
 - Packages receive a `*slog.Logger` or use `slog.Default()`. They never call `logging.New`.
 - Keys named like a secret are redacted, but do not rely on it.

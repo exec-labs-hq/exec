@@ -12,8 +12,6 @@ fn the_call_record_parser_refuses_native_admission_metadata() {
     let context = RequestContext {
         principal: VerifiedPrincipal {
             user_id: "u".into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "t".into(),
         control: None,

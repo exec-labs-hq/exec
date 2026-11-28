@@ -4,7 +4,7 @@ import { filterRuns, formatElapsed, groupRunsByDay, runNeedsYou } from '../run-h
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime();
 const run = (id: string, patch: Partial<LoopRun> = {}): LoopRun => ({
-  id, loopId: 'loop-1', pursuitId: id, verdict: null, summary: null, userId: 'u', organizationId: '', repositoryId: 'r',
+  id, loopId: 'loop-1', pursuitId: id, verdict: null, summary: null, userId: 'u', repositoryId: 'r',
   attemptNo: 1, reseatCount: 0, trigger: 'schedule', threadId: null, parentConversationId: null, phase: 'settled',
   outcome: 'succeeded', briefSnapshot: '', maxRunSeconds: 3600, reportTimestampMs: 0, scheduledForMs: null,
   deadlineAtMs: null, startedAtMs: at(2026, 5, 10), endedAtMs: at(2026, 5, 10), version: 1,

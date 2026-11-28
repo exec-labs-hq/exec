@@ -1,43 +1,14 @@
-//! Voice keys - a listen-only global watcher for the chosen pair of right-hand modifiers and
-//! Escape.
+//! Listen-only modifier, Escape, and shortcut watcher.
 //!
-//! Why: the requested summon keys are physical modifier keys. Modifier-only hotkeys
-//! are not registrable through normal accelerator plugins, so the only reliable
-//! way to see a modifier going down/up is a low-level event tap. Which key counts, and what
-//! a press means, is decided by the safe state machine in `chord.rs`.
-//! How it fits: OS modifier-flag stream → this CGEventTap → a bounded queue →
-//! the voice-key worker thread → the press/release closures main.rs hands us →
-//! `VoiceInputBridge`.
-//!
-//! Plain English: this file starts two background threads. One quietly watches
-//! for the chosen keys being pressed/released, and Escape. It does nothing else. The other does the actual work of reacting.
-//! It never blocks or eats keys (listen-only). A listen-only tap needs the macOS Input
-//! Monitoring permission; without it, macOS refuses to create the tap and we log one line.
-//!
-//! # Two rules this file exists to enforce
-//!
-//! 1. **The tap callback runs on the OS input path.** macOS gives it roughly one
-//!    second before declaring the tap unresponsive and disabling it. So the
-//!    callback only reads key state and hands a small value to a queue. Every
-//!    slow thing — window calls, IPC, async spawns — happens on the worker.
-//! 2. **The callback is `extern "C"`, so a panic there aborts the process.**
-//!    Rust cannot unwind into C. The callback therefore touches no lock that can
-//!    be poisoned, allocates nothing, and never dereferences a pointer macOS may
-//!    hand us as null.
-//!
-//! Both rules were learned the hard way: blocking main-thread calls in the
-//! callback let macOS time the tap out, and the tap-disabled notification
-//! arrives with a null event pointer that the safe wrapper asserted on, turning
-//! a recoverable hiccup into `SIGABRT`.
-
-// --- macOS implementation ------------------------------------------------------
+//! The callback only reads state and sends to a bounded queue: it never blocks, allocates,
+//! takes a mutex, or lets a panic cross the FFI boundary. Worker threads own slow work.
+//! Tap-disabled notifications carry a null event and are handled before dereferencing it.
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::cell::RefCell;
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+    use std::sync::mpsc::{sync_channel, SyncSender};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -50,7 +21,8 @@ mod imp {
     };
     use core_graphics::sys::CGEventRef;
 
-    use super::super::chord::{Chord, Gesture, HotkeyConfig};
+    use super::super::chord::{Gesture, HotkeyConfig};
+    use super::super::tap_state::{TapState, DROPPED_GESTURES, OTHER_INPUT_EVENTS};
 
     /// How long each runloop slice runs before we loop back and re-enable the
     /// tap. macOS disables a tap whose callback is ever too slow; re-enabling
@@ -76,7 +48,6 @@ mod imp {
     /// OS input path, which is the exact hazard this file exists to avoid. The
     /// tap thread reports these between runloop slices instead.
     static TAP_DISABLES: AtomicU64 = AtomicU64::new(0);
-    static DROPPED_GESTURES: AtomicU64 = AtomicU64::new(0);
 
     /// Depth of the hand-off queue between the tap and the worker.
     ///
@@ -109,42 +80,6 @@ mod imp {
         user_info: *mut c_void,
     ) -> CGEventRef;
 
-    /// Everything the callback is allowed to touch.
-    ///
-    /// `RefCell` is sound here because the tap callback only ever runs on the tap thread's
-    /// runloop and nothing else holds a reference. The config is two atomics, so reading it
-    /// can neither block nor poison.
-    struct TapState {
-        gestures: SyncSender<Gesture>,
-        config: Arc<HotkeyConfig>,
-        chord: RefCell<Chord>,
-    }
-
-    impl TapState {
-        fn new(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) -> Self {
-            Self {
-                gestures,
-                config,
-                chord: RefCell::new(Chord::default()),
-            }
-        }
-
-        /// Hand one gesture to the worker, never blocking the input path.
-        ///
-        /// A full queue means the worker is wedged. Dropping the gesture keeps
-        /// the tap responsive, which is strictly better than being disabled by
-        /// macOS for being slow.
-        fn emit(&self, gesture: Gesture) {
-            match self.gestures.try_send(gesture) {
-                Ok(()) => {}
-                Err(TrySendError::Full(_)) => {
-                    DROPPED_GESTURES.fetch_add(1, Ordering::Relaxed);
-                }
-                Err(TrySendError::Disconnected(_)) => {}
-            }
-        }
-    }
-
     /// The event tap callback. Runs on the OS input path; see the module notes.
     ///
     /// # Safety
@@ -170,10 +105,16 @@ mod imp {
         }
         let state = &*(user_info as *const TapState);
 
+        if OTHER_INPUT_EVENTS.contains(&etype) {
+            state.other_input();
+            return event;
+        }
         let keycode = CGEventGetIntegerValueField(event, EventField::KEYBOARD_EVENT_KEYCODE);
         if etype == EVENT_KEY_DOWN {
             if keycode == ESCAPE_KEYCODE {
                 state.emit(Gesture::Escape);
+            } else {
+                state.other_input();
             }
             return event;
         }
@@ -192,23 +133,33 @@ mod imp {
                 state.emit(gesture);
             }
         }
+        if let Ok(mut dictate) = state.dictate.try_borrow_mut() {
+            if let Some(gesture) = dictate.reconfigure(state.config.dictate()) {
+                state.emit(gesture);
+            }
+            if let Some(gesture) = dictate.on_flags(keycode, CGEventGetFlags(event)) {
+                state.emit(gesture);
+            }
+        }
         // Listen-only: never swallow or rewrite the event.
         event
     }
 
     /// Start the voice-key watcher and its worker. `config` is read on every key event, so a
     /// change to the chosen keys applies at once without restarting the tap.
-    pub fn spawn_fn_key_listener<PD, PU, HT, ES>(
+    pub fn spawn_fn_key_listener<PD, PU, HT, ES, DK>(
         config: Arc<HotkeyConfig>,
         on_ptt_down: PD,
         on_ptt_up: PU,
         on_hands_free_toggle: HT,
         on_escape: ES,
+        on_dictate: DK,
     ) where
         PD: Fn() + Send + 'static,
         PU: Fn() + Send + 'static,
         HT: Fn() + Send + 'static,
         ES: Fn() + Send + 'static,
+        DK: Fn(Gesture) + Send + 'static,
     {
         let (tx, rx) = sync_channel::<Gesture>(GESTURE_QUEUE_DEPTH);
 
@@ -224,6 +175,9 @@ mod imp {
                         Gesture::PushToTalkUp => on_ptt_up(),
                         Gesture::HandsFreeToggle => on_hands_free_toggle(),
                         Gesture::Escape => on_escape(),
+                        Gesture::DictateDown | Gesture::DictateUp | Gesture::DictateAbort => {
+                            on_dictate(gesture)
+                        }
                     }
                 }
             });
@@ -247,7 +201,10 @@ mod imp {
         let starting_keys = config.keys().label();
         let state = Box::into_raw(Box::new(TapState::new(gestures, config)));
 
-        let event_mask: CGEventMask = (1 << EVENT_FLAGS_CHANGED) | (1 << EVENT_KEY_DOWN);
+        let event_mask: CGEventMask = OTHER_INPUT_EVENTS.iter().fold(
+            (1 << EVENT_FLAGS_CHANGED) | (1 << EVENT_KEY_DOWN),
+            |mask, event| mask | (1 << event),
+        );
 
         // SAFETY: the callback matches the signature CoreGraphics expects, and
         // `state` stays alive for as long as the tap can call back into it.
@@ -321,7 +278,6 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::spawn_fn_key_listener;
 
-// --- non-macOS stub ------------------------------------------------------------
 // The raw modifier watcher is macOS-only today. The signature matches so
 // main.rs wires it unconditionally.
 
@@ -333,5 +289,10 @@ pub fn spawn_fn_key_listener(
     _on_ptt_up: impl Fn() + Send + 'static,
     _on_hands_free_toggle: impl Fn() + Send + 'static,
     _on_escape: impl Fn() + Send + 'static,
+    _on_dictate: impl Fn(super::chord::Gesture) + Send + 'static,
 ) {
+    #[cfg(test)]
+    mod tests {
+        include!("fn_key_tests.rs");
+    }
 }

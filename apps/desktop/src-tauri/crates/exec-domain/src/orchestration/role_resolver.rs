@@ -45,7 +45,7 @@ pub struct RolePolicy {
 #[derive(Debug, Clone, Default)]
 pub struct RoleDirectory {
     pub builtin: Vec<Role>,
-    pub organization: Vec<Role>,
+    pub custom: Vec<Role>,
     /// Skill bodies by skill id, for the Settings roles that carry a skill.
     pub skill_bodies: BTreeMap<String, String>,
 }
@@ -170,11 +170,11 @@ pub fn resolve_worker_spec(input: &ResolveInput<'_>) -> Result<Resolved, RoleErr
     })
 }
 
-/// A built-in role, then an organization role, by id, slug, or display name.
+/// A built-in role, then one of the person's own roles, by id, slug, or display name.
 fn find_role(name: &str, directory: &RoleDirectory) -> Result<Draft, RoleError> {
     let lists = [
         (&directory.builtin, RoleSource::Builtin),
-        (&directory.organization, RoleSource::Settings),
+        (&directory.custom, RoleSource::Settings),
     ];
     // The catalog shows a role by its display name, so a lead naturally passes that. An exact
     // id or slug always wins; the name is the fallback so it can never shadow one.
@@ -198,7 +198,7 @@ fn find_role(name: &str, directory: &RoleDirectory) -> Result<Draft, RoleError> 
         let valid = directory
             .builtin
             .iter()
-            .chain(&directory.organization)
+            .chain(&directory.custom)
             .map(|role| role.slug.clone())
             .take(VALID_SLUGS_SHOWN)
             .collect();

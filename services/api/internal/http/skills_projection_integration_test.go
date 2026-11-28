@@ -4,15 +4,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/exec/api/internal/organizations"
 )
 
 // REV-030: list and poll paths can omit skill bodies while the default response, which every
 // installed client reads, keeps them.
 func TestSkillsProjectionAndDetail(t *testing.T) {
 	h := orchestrationHarness(t)
-	base := "/v1/organizations/" + h.organizationID + "/orchestration/skills"
+	base := "/v1/orchestration/skills"
 	longBody := "# Review\n" + "Check every changed file before approving."
 
 	rec, saved := h.do(t, http.MethodPost, base, map[string]any{"name": "Reviewer", "body": longBody})
@@ -62,7 +60,7 @@ func TestSkillsProjectionAndDetail(t *testing.T) {
 
 func TestSkillSummaryPreviewIsBoundedAndSkipsLeadingBlankSpace(t *testing.T) {
 	h := orchestrationHarness(t)
-	base := "/v1/organizations/" + h.organizationID + "/orchestration/skills"
+	base := "/v1/orchestration/skills"
 	body := "\n  \t\n" + "First real line\n" + strings.Repeat("x", 4000)
 	if rec, saved := h.do(t, http.MethodPost, base, map[string]any{"name": "Long", "body": body}); rec.Code != http.StatusOK {
 		t.Fatalf("save = %d %v", rec.Code, saved)
@@ -74,23 +72,28 @@ func TestSkillSummaryPreviewIsBoundedAndSkipsLeadingBlankSpace(t *testing.T) {
 	}
 }
 
-func TestSkillDetailIsOrganizationScoped(t *testing.T) {
+func TestSkillDetailIsOwnedByItsUser(t *testing.T) {
 	h := orchestrationHarness(t)
-	base := "/v1/organizations/" + h.organizationID + "/orchestration/skills"
+	base := "/v1/orchestration/skills"
 	_, saved := h.do(t, http.MethodPost, base, map[string]any{"name": "Private", "body": "secret steps"})
 	id, _ := saved["id"].(string)
 
-	// Another organization's path is refused before the handler runs.
-	other := "/v1/organizations/org_x" + suffix() + "/orchestration/skills/" + id
-	if rec, _ := h.do(t, http.MethodGet, other, nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("cross-organization detail = %d, want 404", rec.Code)
-	}
-
-	// A plain member may read, because skills are shared team state.
-	h.activate(organizations.RoleMember)
 	rec, detail := h.do(t, http.MethodGet, base+"/"+id, nil)
 	if rec.Code != http.StatusOK || detail["body"] != "secret steps" {
-		t.Fatalf("member detail = %d %v", rec.Code, detail)
+		t.Fatalf("owner detail = %d %v", rec.Code, detail)
+	}
+
+	// Another person can neither read, list, nor delete it.
+	h.switchUser(t)
+	if rec, _ := h.do(t, http.MethodGet, base+"/"+id, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("another user's detail = %d, want 404", rec.Code)
+	}
+	if rec, _ := h.do(t, http.MethodDelete, base+"/"+id, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("another user's delete = %d, want 404", rec.Code)
+	}
+	_, list := h.do(t, http.MethodGet, base, nil)
+	if skills, _ := list["skills"].([]any); len(skills) != 0 {
+		t.Fatalf("another user listed %d skills, want 0", len(skills))
 	}
 }
 
@@ -98,7 +101,7 @@ func TestSkillDetailIsOrganizationScoped(t *testing.T) {
 // save the edit, and see the list and the detail agree on the new text. Then delete it.
 func TestSkillSummaryOpenEditSaveDeleteRoundTrip(t *testing.T) {
 	h := orchestrationHarness(t)
-	base := "/v1/organizations/" + h.organizationID + "/orchestration/skills"
+	base := "/v1/orchestration/skills"
 	_, saved := h.do(t, http.MethodPost, base, map[string]any{"name": "Triage", "body": "first draft"})
 	id, _ := saved["id"].(string)
 

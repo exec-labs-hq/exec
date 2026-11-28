@@ -60,15 +60,10 @@ pub(crate) fn route_core_invoke(invoke: Invoke<Wry>) -> bool {
 }
 
 pub(super) fn current_principal(auth: &AuthService) -> Option<WirePrincipal> {
-    auth.verified_principal_parts()
-        .map(
-            |(user_id, organization_id, organization_role)| WirePrincipal {
-                user_id,
-                user: auth.public_user(),
-                organization_id,
-                organization_role,
-            },
-        )
+    auth.verified_user_id().map(|user_id| WirePrincipal {
+        user_id,
+        user: auth.public_user(),
+    })
 }
 
 pub(super) fn request_key(payload: &serde_json::Value) -> String {

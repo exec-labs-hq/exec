@@ -41,7 +41,7 @@ Existing path-only terminal registrations are no longer authorization for extern
 
 ## Policy
 
-Effective permissions are the intersection of the approved grant, requested toolsets, effects and current account/domain policies. Existing organization delegation and isolated-swarm rules remain authoritative. No generic cloud per-domain permission API is introduced.
+Effective permissions are the intersection of the approved grant, requested toolsets, effects and current account/domain policies. Existing delegation and isolated-swarm rules remain authoritative. No generic cloud per-domain permission API is introduced.
 
 Curated toolsets are `browser`, `computer`, `canvas`, `video`, `artifacts`, `memory` and `swarm`.
 `video` lists 20 first-class video tools: `video_open`, `video_models`, `video_generation_status`, `video_timeline_verify`, `video_generate_audio`, `video_generate`, `video_timeline_read`, `video_timeline_edit`, `video_motion_write`, `video_motion_blocks`, `video_motion_check`, `video_timeline_look`, `video_render_start`, `video_render_status`, `video_render_cancel`, `video_media_probe`, `video_media_transcribe`, `video_media_frame`, `video_media_import` and `video_project_package`.

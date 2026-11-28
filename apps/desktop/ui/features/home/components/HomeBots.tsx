@@ -46,7 +46,7 @@ export function HomeBots({ tasks, loaded, onOpen, onCreate }: HomeBotsProps): Re
                 className="group flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-compact-control px-2 py-1.5 text-left outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring/70"
               >
                 <span className="flex shrink-0 transition-transform duration-(--duration-medium) ease-standard group-hover:scale-110">
-                  <BotAvatar preset={appearanceOf(bot)} size="md" />
+                  <BotAvatar preset={appearanceOf(bot)} size="md" seed={bot.conversationId} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium leading-[18px] text-foreground/90 group-hover:text-foreground">{bot.title}</span>

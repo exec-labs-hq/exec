@@ -25,7 +25,7 @@ const maxTokenLength = 512
 // returned, plus its id to break ties deterministically.
 //
 // The encoding is not a security boundary. Every query is independently scoped
-// to the verified caller and organization, so a forged cursor can only
+// to the verified caller, so a forged cursor can only
 // reposition within rows that caller could already read.
 type Cursor struct {
 	// At is the value of whichever timestamp column the query sorts by. It is

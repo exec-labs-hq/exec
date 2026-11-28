@@ -6,7 +6,7 @@ use exec_domain::reliability::ServiceError;
 use exec_domain::store::orchestration::{StopOperation, STOP_OPERATION_STALE};
 use serde::{Deserialize, Serialize};
 
-use super::support::{active_org, limits_from, resolve_role, store_error};
+use super::support::{limits_from, resolve_role, store_error};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
@@ -33,7 +33,6 @@ fn retry_worker(
     args: RetryArgs,
 ) -> Result<serde_json::Value, ServiceError> {
     let user_id = context.principal.user_id.clone();
-    let organization_id = active_org(&context.principal)?;
     let scope = services
         .store
         .worker_scope(&user_id, &args.worker_id)
@@ -45,14 +44,11 @@ fn retry_worker(
         .map_err(store_error)?
     {
         Some(role) => role,
-        None => {
-            resolve_role(services, organization_id, &scope.role_id)?.ok_or_else(role_unavailable)?
-        }
+        None => resolve_role(services, &scope.role_id)?.ok_or_else(role_unavailable)?,
     };
-    let settings = services.runtime.block_on(cloud::get_settings(
-        services.cloud.as_ref(),
-        organization_id,
-    ))?;
+    let settings = services
+        .runtime
+        .block_on(cloud::get_settings(services.cloud.as_ref()))?;
     to_json(&services.runtime.block_on(orchestration::retry_worker(
         services.events.as_ref(),
         &services.swarm,

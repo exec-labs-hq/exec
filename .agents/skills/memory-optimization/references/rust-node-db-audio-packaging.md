@@ -53,7 +53,7 @@ Whenever scaling a supervised child process (`studio-host` after `60s` idle, `ha
 - Collection list endpoints (`/v1/orchestration/skills?view=summary`) must omit large markdown/script columns in SQL `SELECT` lists rather than loading megabytes from Postgres and stripping them in Go JSON marshaling. Keep omitting `view` backward-compatible with older desktop clients.
 
 ### Paid Media Durability & Binary Framing (`inference/media_blobs.go`, `media/binary.go`)
-- **Tenant Isolation:** Every `media_blobs` read/write must filter by authenticated tenant (`org_id` / `user_id`) in SQL.
+- **User Isolation:** Every `media_blobs` read/write must filter by the authenticated `user_id` in SQL.
 - **Never Lose Paid Output:** Write generated media bytes to `media_blobs` (keyed + verified by `SHA-256`) *before* committing the idempotency record. If blob storage fails, fall back cleanly to inline JSON storage in the idempotency payload rather than failing a completed paid provider call.
 - **Content Negotiation & Framing Bounds:** Serve binary framing only when `Accept` explicitly requests the binary media type (never on `Accept: */*`). Cap item counts and per-blob byte lengths (`uint32` overflow and max payload checks) on both Go encoder and Rust `outputs_binary.rs` `BytesMut::split_off` decoder before allocating.
 

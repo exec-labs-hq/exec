@@ -65,8 +65,6 @@ impl LiveQaDaemon {
         let mut opts = ConnectionOptions::signed_in(WirePrincipal {
             user_id: "user-1".into(),
             user: None,
-            organization_id: None,
-            organization_role: None,
         });
         opts.session_epoch = 1;
         let client = connect_with(&socket_path, &token, opts).expect("connect DaemonClient");

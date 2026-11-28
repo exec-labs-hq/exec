@@ -11,10 +11,10 @@ import (
 const skillPreviewRunes = 512
 
 // ListSkillSummaries reads only a bounded prefix of each body, never the whole column.
-func (r *Repository) ListSkillSummaries(ctx context.Context, orgID string) ([]SkillSummary, error) {
+func (r *Repository) ListSkillSummaries(ctx context.Context, userID string) ([]SkillSummary, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, name, slug, left(ltrim(body, E' \t\r\n'), $2), created_at, updated_at
-		   FROM orchestration_skills WHERE organization_id = $1 ORDER BY name`, orgID, skillPreviewRunes)
+		   FROM orchestration_skills WHERE user_id = $1 ORDER BY name`, userID, skillPreviewRunes)
 	if err != nil {
 		return nil, err
 	}
@@ -30,9 +30,9 @@ func (r *Repository) ListSkillSummaries(ctx context.Context, orgID string) ([]Sk
 	return skills, rows.Err()
 }
 
-// GetSkill reads one skill of the organization, body included.
-func (r *Repository) GetSkill(ctx context.Context, orgID, id string) (Skill, error) {
-	skill, err := r.readSkill(ctx, orgID, id)
+// GetSkill reads one skill of the user, body included.
+func (r *Repository) GetSkill(ctx context.Context, userID, id string) (Skill, error) {
+	skill, err := r.readSkill(ctx, userID, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Skill{}, errSkillNotFound
 	}

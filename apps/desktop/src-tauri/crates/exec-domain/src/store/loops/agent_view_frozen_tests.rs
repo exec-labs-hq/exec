@@ -57,10 +57,10 @@ fn fixture(policy: &str, attached: bool) -> (Store, tempfile::TempDir, String) {
 fn continuation(store: &Store) {
     store.lock_connection().unwrap().execute_batch(
         "UPDATE runs SET phase='settled',outcome='succeeded',verdict='continue' WHERE id='run-1';
-         INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+         INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
            thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,
            created_at_ms,updated_at_ms,pursuit_id,pursuit_deadline_at_ms,previous_run_id,start_spec_json)
-         SELECT 'run-2',loop_id,loop_version,user_id,organization_id,repository_id,2,trigger,
+         SELECT 'run-2',loop_id,loop_version,user_id,repository_id,2,trigger,
            thread_id,parent_conversation_id,'running','Continuation brief',300,report_timestamp_ms,
            created_at_ms+300000,updated_at_ms,pursuit_id,pursuit_deadline_at_ms,'run-1',start_spec_json FROM runs WHERE id='run-1';"
     ).unwrap();
@@ -109,7 +109,7 @@ fn attached_plan_progress_uses_frozen_folder_without_a_plan_session() {
     );
     continuation(&store);
     store.lock_connection().unwrap().execute_batch("UPDATE runs SET phase='settled',outcome='succeeded',verdict='achieved' WHERE id='run-2';
-     INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id) VALUES('new-run','loop-1',1,'user-1','','repo-1',3,'manual','thread-1','running','new',60,1,1,1,'new-run');").unwrap();
+     INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id) VALUES('new-run','loop-1',1,'user-1','repo-1',3,'manual','thread-1','running','new',60,1,1,1,'new-run');").unwrap();
     let history = store.loop_history("user-1", "new-run", 3).unwrap().unwrap();
     assert_eq!(history[0].plan_folder.as_deref(), Some(FOLDER));
 }

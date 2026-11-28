@@ -11,12 +11,11 @@ use crate::runs::RunPhase;
 /// that resolves what it does not mention.
 const CONDITION_PAGE: i64 = 200;
 const CONDITION_CAP: usize = 5_000;
-const ORGANIZATION_CAP: usize = 100;
 
 fn paused_condition(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<PausedCondition>> {
-    let pursuit_id: Option<String> = row.get(8)?;
-    let code: Option<String> = row.get(9)?;
-    let issue: Option<String> = row.get(10)?;
+    let pursuit_id: Option<String> = row.get(7)?;
+    let code: Option<String> = row.get(8)?;
+    let issue: Option<String> = row.get(9)?;
     let (Some(pursuit_id), Some(code), Some(issue)) = (pursuit_id, code, issue) else {
         return Ok(None);
     };
@@ -33,17 +32,16 @@ fn condition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OpenRunCondit
     let parse_error = |error: String| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, error.into())
     };
-    let phase: String = row.get(5)?;
-    let outcome: Option<String> = row.get(6)?;
+    let phase: String = row.get(4)?;
+    let outcome: Option<String> = row.get(5)?;
     Ok(OpenRunCondition {
-        organization_id: row.get(0)?,
-        run_id: row.get(1)?,
-        loop_id: row.get(2)?,
-        repository_id: row.get(3)?,
-        loop_title: row.get(4)?,
+        run_id: row.get(0)?,
+        loop_id: row.get(1)?,
+        repository_id: row.get(2)?,
+        loop_title: row.get(3)?,
         phase: RunPhase::parse(&phase).map_err(parse_error)?,
         outcome: parse_outcome(outcome).map_err(parse_error)?,
-        occurred_at_ms: row.get(7)?,
+        occurred_at_ms: row.get(6)?,
         pause: paused_condition(row)?,
     })
 }
@@ -54,7 +52,7 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT run.organization_id,run.id,run.loop_id,run.repository_id,lp.name,
+                "SELECT run.id,run.loop_id,run.repository_id,lp.name,
                         run.phase,run.outcome,COALESCE(run.ended_at_ms,run.updated_at_ms),
                         run.pursuit_id,run.pause_code,run.pause_summary
                  FROM runs AS run
@@ -88,30 +86,5 @@ impl Store {
                 return Ok(all);
             }
         }
-    }
-
-    /// List every organization partition that holds this user's Loop Runs,
-    /// including the local partition `""`, so an empty answer for each closes
-    /// its last row. Fails past the cap instead of returning a partial list.
-    pub fn run_organizations(&self, user_id: &str) -> Result<Vec<String>, String> {
-        let connection = self.lock_connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT DISTINCT organization_id FROM runs
-                 WHERE user_id=?1 AND loop_id IS NOT NULL ORDER BY organization_id LIMIT ?2",
-            )
-            .map_err(db_error)?;
-        let rows = statement
-            .query_map(params![user_id, ORGANIZATION_CAP as i64 + 1], |row| {
-                row.get(0)
-            })
-            .map_err(db_error)?;
-        let found = rows
-            .collect::<rusqlite::Result<Vec<String>>>()
-            .map_err(db_error)?;
-        if found.len() > ORGANIZATION_CAP {
-            return Err("Too many organizations to reconcile.".to_string());
-        }
-        Ok(found)
     }
 }

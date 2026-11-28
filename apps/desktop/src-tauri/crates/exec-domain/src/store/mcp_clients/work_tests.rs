@@ -10,7 +10,7 @@ fn actual_native_work_prevents_early_external_run_settlement() {
         .retain_external_mcp_work(&session.session_id, "native-original", "user-1", 1, now)
         .unwrap();
     store
-        .mcp_client_revoke("user-1", "org-1", &session.connection_id, now + 1)
+        .mcp_client_revoke("user-1", &session.connection_id, now + 1)
         .unwrap();
     assert_eq!(
         store.settle_closed_external_runs(now + 2).unwrap(),

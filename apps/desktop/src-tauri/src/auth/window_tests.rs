@@ -4,7 +4,7 @@ use super::{
     Retirement,
 };
 use crate::auth::client_file::has_record;
-use crate::auth::{ActiveOrganization, AuthService, PublicUser};
+use crate::auth::{AuthService, PublicUser};
 use std::cell::Cell;
 
 #[test]
@@ -153,13 +153,9 @@ fn stale_signin_retire_after_concurrent_signout_is_rejected_and_preserves_signed
     let expires_at = chrono::Utc::now().timestamp() + 3600;
     service
         .synchronize(
-            "header.eyJvcmdfaWQiOiJvcmdfMSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.sig".into(),
+            "header.payload.sig".into(),
             expires_at,
             sample_user("user_1"),
-            ActiveOrganization {
-                id: Some("org_1".into()),
-                role: Some("org:admin".into()),
-            },
         )
         .unwrap();
     let signin_epoch = service.transition_epoch();
@@ -175,13 +171,9 @@ fn stale_signin_retire_after_concurrent_signout_is_rejected_and_preserves_signed
     // Even if another sign-in happens later, the old sign-in epoch stays stale.
     service
         .synchronize(
-            "header.eyJvcmdfaWQiOiJvcmdfMSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.sig".into(),
+            "header.payload.sig".into(),
             expires_at,
             sample_user("user_1"),
-            ActiveOrganization {
-                id: Some("org_1".into()),
-                role: Some("org:admin".into()),
-            },
         )
         .unwrap();
     let next_signin_epoch = service.transition_epoch();
@@ -202,13 +194,9 @@ fn stale_signout_reveal_after_concurrent_signin_is_rejected() {
     let expires_at = chrono::Utc::now().timestamp() + 3600;
     service
         .synchronize(
-            "header.eyJvcmdfaWQiOiJvcmdfMSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.sig".into(),
+            "header.payload.sig".into(),
             expires_at,
             sample_user("user_2"),
-            ActiveOrganization {
-                id: Some("org_1".into()),
-                role: Some("org:admin".into()),
-            },
         )
         .unwrap();
     assert!(!service_may_reveal_signed_out(

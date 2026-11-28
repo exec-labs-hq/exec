@@ -28,7 +28,6 @@ func TestOrchestrationConcurrencyColumnsAreRetiredAndRestored(t *testing.T) {
 	migrateUpTo(t, db, 28)
 	t.Cleanup(func() {
 		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM organizations WHERE id='org_orchsettings'`)
 		exec(t, db, `DELETE FROM users WHERE id='user_orchsettings'`)
 	})
 	exec(t, db, `INSERT INTO users(id,email,email_verified,display_name,given_name)

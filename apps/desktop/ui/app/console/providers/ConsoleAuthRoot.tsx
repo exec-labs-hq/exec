@@ -1,12 +1,12 @@
 import { ClerkFailed, Show } from '@clerk/react';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { OrchestrationProvider } from '../../../features/orchestration/public.js';
 import { NotificationProvider } from '../../../features/notifications/public.js';
 import { AccountLoopsBoundary } from './AccountLoopsBoundary.js';
-import { OrganizationGate, OrganizationProvider } from '../../../organization/index.js';
 import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
+import { NativeSessionGate } from './NativeSessionGate.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
 import { ConsoleSignOutBoundary } from './ConsoleSignOutBoundary.js';
 import { RevealAuthWindow } from './RevealAuthWindow.js';
@@ -24,6 +24,7 @@ function SignedOutConsoleNotice(): React.JSX.Element {
 
 /** Gates the Console application composition behind the native Clerk session. */
 export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JSX.Element {
+  const [publishedUserId, setPublishedUserId] = useState<string | null>(null);
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!publishableKey) {
     log.error('VITE_CLERK_PUBLISHABLE_KEY is not configured');
@@ -34,17 +35,12 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
     <>
       <ReloadOnAuthSessionChange />
       <TauriClerkProvider publishableKey={publishableKey} signInFallbackRedirectUrl="/auth/">
-        <ClerkSessionBridge continuous />
+        <ClerkSessionBridge continuous onPublished={setPublishedUserId} />
         <ConsoleSignOutBoundary>
           {/* Keep the signed-in boundary boxless. #root owns the Console grid, so
               a DOM wrapper would place the entire shell in the sidebar column. */}
-          {/* Every authenticated person needs one active Workspace before the
-              Console is usable. The gate holds the window on a calm surface until
-              the cloud snapshot resolves, so local projects never flash before
-              the team boundary is known. */}
           <Show when="signed-in">
-            <OrganizationProvider>
-              <OrganizationGate>
+            <NativeSessionGate publishedUserId={publishedUserId}>
                 {/* Loops are local, so this provider sits inside the signed-in
                     gate but needs nothing from the cloud: the attention count in
                     Home and the sidebar comes from this Mac. */}
@@ -60,8 +56,7 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
                     </NotificationProvider>
                   </OrchestrationProvider>
                 </AccountLoopsBoundary>
-              </OrganizationGate>
-            </OrganizationProvider>
+            </NativeSessionGate>
           </Show>
           <Show when="signed-out">
             <RevealAuthWindow />

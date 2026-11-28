@@ -39,7 +39,7 @@ func ingestRequest(t *testing.T, body string, authenticated bool) *http.Request 
 	request := httptest.NewRequest(http.MethodPost, "/v1/telemetry/metrics", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	if authenticated {
-		request = request.WithContext(authmw.WithAuth(request.Context(), authmw.AuthContext{UserID: "user_abc", ActiveOrganizationID: "org_123"}))
+		request = request.WithContext(authmw.WithAuth(request.Context(), authmw.AuthContext{UserID: "user_abc"}))
 	}
 	return request
 }
@@ -73,7 +73,7 @@ func TestIngestMergesAndRecordsActivity(t *testing.T) {
 		t.Fatalf("activity records = %d", len(activity.got))
 	}
 	got := activity.got[0]
-	if got.UserID != "user_abc" || got.OrganizationID != "org_123" || got.InstallID != installID {
+	if got.UserID != "user_abc" || got.InstallID != installID {
 		t.Fatalf("identity must come from the verified session: %+v", got)
 	}
 	if len(got.Features) != 2 || got.Features[0] != "canvas" || got.Features[1] != "terminal" {

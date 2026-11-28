@@ -88,7 +88,7 @@ The Swift ancestor regression also failed before component-level `lstat` validat
 No valid signing identities were available on the implementation machine.
 Compilation, pure tests, an ad hoc bundle, and package verification are not native delivery or activation proof.
 Before enabling native Loop notices, a signed packaged build must prove delivery with Console gone, a warm click, and a cold click opening the authenticated Run page.
-Repeat with signed out, a changed account, a missing Run, and the active cloud organization changed; the durable inbox remains the recovery path.
+Repeat with signed out, a changed account, a missing Run, and a changed account; the durable inbox remains the recovery path.
 If packaged activation fails, keep native Loop offers disabled and fix that failure with a failing regression or a reproducible packaged QA record.
 
 Apple references: [notification delegate](https://developer.apple.com/documentation/usernotifications/unusernotificationcenterdelegate), [live guest code](https://developer.apple.com/documentation/security/seccodecopyguestwithattributes(_:_:_:_:)).

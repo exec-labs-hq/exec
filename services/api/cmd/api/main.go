@@ -12,10 +12,10 @@ import (
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/exec/api/internal/appactivity"
-	"github.com/exec/api/internal/clerkorg"
 	"github.com/exec/api/internal/clerkwebhooks"
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/db"
+	"github.com/exec/api/internal/dictation"
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
@@ -26,7 +26,6 @@ import (
 	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
-	"github.com/exec/api/internal/organizations"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
 	"github.com/exec/api/internal/voicelive"
@@ -103,29 +102,19 @@ func main() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
 		httpDeps.Authenticate = authmw.RequireClerkFor(cfg.Auth.ClerkAuthorizedParties, userRepo)
-		organizationRepo := organizations.NewRepository(dbHandles.Pool)
 		if cfg.Auth.ClerkWebhookSigningSecret != "" {
 			httpDeps.Webhook = &handlers.ClerkWebhook{
-				Events:        clerkwebhooks.NewProcessor(organizationRepo),
+				Events:        clerkwebhooks.NewProcessor(clerkwebhooks.NewPoolStore(dbHandles.Pool)),
 				SigningSecret: cfg.Auth.ClerkWebhookSigningSecret,
 			}
 		}
-		// The gateway reuses the shared pooled transport so provider calls do not
-		// create their own connection pool.
-		gateway := clerkorg.NewSDKGateway(cfg.Auth.ClerkSecretKey, &http.Client{Transport: transport})
-		organizationService := organizations.NewService(organizationRepo, gateway, userRepo, logger)
-		httpDeps.Organizations = &handlers.Organizations{Service: organizationService}
-		httpDeps.OrganizationMemberships = organizationService
 		httpDeps.MetricsIngest = &handlers.MetricsIngest{
 			Metrics: registry, Activity: appactivity.NewRepository(dbHandles.Pool),
 		}
 		usageRepo := usage.NewRepository(dbHandles.Pool)
 		httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
-		httpDeps.OrganizationUsage = &handlers.OrganizationUsage{
-			Repository: usageRepo, Organizations: organizationService,
-		}
-		// Orchestration configuration is authoritative organization state, read and
-		// written directly, with member-level capabilities and no per-item owner.
+		// Orchestration configuration is authoritative account state, read and
+		// written directly by its owner.
 		httpDeps.Orchestration = &handlers.Orchestration{
 			Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool)),
 		}
@@ -167,6 +156,17 @@ func main() {
 				os.Exit(1)
 			}
 			httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
+			dictationRelay, err := dictation.New(dictation.Config{
+				APIKey:   cfg.Inference.GeminiAPIKey,
+				Recorder: usageRepo,
+				Logger:   logger,
+				Metrics:  registry,
+			})
+			if err != nil {
+				logger.Error("dictation init failed", "error", err)
+				os.Exit(1)
+			}
+			httpDeps.Dictation = &handlers.Dictation{Relay: dictationRelay}
 		}
 	}
 

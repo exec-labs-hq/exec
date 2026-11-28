@@ -79,8 +79,7 @@ async fn authorize_as(
     .await?;
     let user = state
         .auth
-        .verified_principal_parts()
-        .map(|parts| parts.0)
+        .verified_user_id()
         .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))?;
     state.require_epoch(epoch)?;
     observation.native_session_finished();

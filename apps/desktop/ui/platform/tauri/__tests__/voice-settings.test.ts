@@ -10,6 +10,10 @@ const preferences: VoicePreferences = {
   voice: 'cedar',
   spokenReplies: false,
   wakeWord: false,
+  dictation: true,
+  dictateKey: 'right_control',
+  dictationLanguage: 'hi',
+  dictationSounds: false,
 };
 
 afterEach(() => {

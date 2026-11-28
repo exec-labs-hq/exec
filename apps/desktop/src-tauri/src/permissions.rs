@@ -425,7 +425,7 @@ fn request_accessibility() {
 
 /// Read Accessibility trust without prompting.
 #[cfg(target_os = "macos")]
-fn is_accessibility_trusted() -> bool {
+pub(crate) fn is_accessibility_trusted() -> bool {
     // SAFETY: `AXIsProcessTrusted` is a pure current-process trust read with no
     // options dictionary. Passing a non-null empty CFDictionary to
     // `AXIsProcessTrustedWithOptions` causes HIServices to look up

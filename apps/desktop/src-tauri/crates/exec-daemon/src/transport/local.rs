@@ -231,14 +231,6 @@ fn valid_principal(principal: &WirePrincipal) -> bool {
             .user
             .as_ref()
             .is_none_or(|user| user.id == principal.user_id)
-        && principal
-            .organization_id
-            .as_ref()
-            .is_none_or(|value| !value.trim().is_empty() && value.len() <= 256)
-        && principal
-            .organization_role
-            .as_ref()
-            .is_none_or(|value| !value.trim().is_empty() && value.len() <= 256)
 }
 
 fn lock_socket_to_user(path: &std::path::Path) -> std::io::Result<()> {

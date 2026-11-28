@@ -3,7 +3,7 @@
 //! The registry is only drained once someone is signed in, so nothing is lost
 //! before sign-in. Drained samples are split into bounded chunks; each chunk is
 //! settled independently so delivered chunks are never re-sent and failed chunks
-//! are re-absorbed only while collection stays enabled.
+//! are re-absorbed only within the same consent interval.
 
 use std::future::Future;
 use std::path::Path;
@@ -39,7 +39,7 @@ pub(super) async fn flush(app: &AppHandle, spool: &Path, install_id: &str) -> Fl
         return Flush::SignedOut;
     };
     let epoch = auth.transition_epoch();
-    let signed_in = auth.verified_principal_parts().is_some();
+    let signed_in = auth.verified_user_id().is_some();
     flush_with(spool, install_id, signed_in, |payload| async move {
         let request = Request::post(&["v1", "telemetry", "metrics"], payload)?;
         send_scoped::<serde_json::Value>(app, epoch, request)
@@ -59,19 +59,16 @@ where
     F: FnMut(serde_json::Value) -> Fut,
     Fut: Future<Output = Result<(), ServiceError>>,
 {
-    if !exec_runtime_metrics::is_enabled() {
+    let Some(consent_epoch) = exec_runtime_metrics::consent_epoch() else {
         return Flush::Idle;
-    }
+    };
     for batch in exec_runtime_metrics::drain_spool(spool) {
-        exec_runtime_metrics::absorb(&batch);
+        exec_runtime_metrics::absorb_for_epoch(&batch, consent_epoch);
     }
     if !signed_in {
         return Flush::SignedOut;
     }
-    if !exec_runtime_metrics::is_enabled() {
-        return Flush::Idle;
-    }
-    let Some(batch) = exec_runtime_metrics::drain() else {
+    let Some(batch) = exec_runtime_metrics::drain_for_epoch(consent_epoch) else {
         return Flush::Idle;
     };
     let chunks = chunk_samples(&batch.samples);
@@ -80,14 +77,14 @@ where
     }
     let mut any_retry = false;
     for chunk in &chunks {
-        if !exec_runtime_metrics::is_enabled() {
+        if !exec_runtime_metrics::is_current_epoch(consent_epoch) {
             return Flush::Idle;
         }
         let payload = body(install_id, env!("CARGO_PKG_VERSION"), chunk);
         let result = send(payload).await;
-        match settle(result, chunk) {
+        match settle(result, chunk, consent_epoch) {
             Flush::Retry => any_retry = true,
-            Flush::Idle if !exec_runtime_metrics::is_enabled() => return Flush::Idle,
+            Flush::Idle => return Flush::Idle,
             _ => {}
         }
     }
@@ -99,7 +96,11 @@ where
 }
 
 /// Decides what a send result means for the chunk that produced it.
-fn settle(result: Result<(), ServiceError>, chunk: &Batch) -> Flush {
+fn settle(result: Result<(), ServiceError>, chunk: &Batch, consent_epoch: u64) -> Flush {
+    if !exec_runtime_metrics::is_current_epoch(consent_epoch) {
+        tracing::debug!(target: "metrics", "metric batch discarded after consent changed");
+        return Flush::Idle;
+    }
     match result {
         Ok(()) => Flush::Settled,
         Err(error) if error.code == TERMINAL_CODE => {
@@ -107,11 +108,10 @@ fn settle(result: Result<(), ServiceError>, chunk: &Batch) -> Flush {
             Flush::Settled
         }
         Err(error) => {
-            if !exec_runtime_metrics::is_enabled() {
+            if !exec_runtime_metrics::absorb_for_epoch(chunk, consent_epoch) {
                 return Flush::Idle;
             }
             tracing::debug!(target: "metrics", code = %error.code, "metric upload deferred");
-            exec_runtime_metrics::absorb(chunk);
             Flush::Retry
         }
     }

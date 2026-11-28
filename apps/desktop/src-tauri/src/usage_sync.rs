@@ -1,9 +1,6 @@
 //! Bounded, idempotent drain from the local realtime usage outbox to Postgres.
 //!
-//! Ownership rule: every batch is posted to the organization that was active
-//! when the usage happened, taken from the outbox row itself. It is never
-//! posted to whichever organization happens to be active at synchronization
-//! time, so switching Workspaces cannot re-attribute history.
+//! Every batch is posted to the signed-in user's usage route.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -22,14 +19,10 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 ///
 /// This list is deliberately tiny. Retiring an event destroys it, so a code may
 /// appear here only when the server has proven the batch can never be accepted:
-/// the person is no longer part of that workspace, or the payload itself is
-/// malformed. Anything else, including an unavailable or unknown answer, is
-/// retried, because a transient failure must never look like a permanent one.
-///
-/// `organization_not_found` is specifically NOT terminal. It is what the
-/// active-workspace gate returns, and usage legitimately belongs to a workspace
-/// that is no longer active.
-const TERMINAL_CODES: &[&str] = &["organization_membership_required", "invalid_request"];
+/// the payload itself is malformed. Anything else, including an unavailable or
+/// unknown answer, is retried, because a transient failure must never look like
+/// a permanent one.
+const TERMINAL_CODES: &[&str] = &["invalid_request"];
 
 /// Whether a server outcome permanently retires the batch that produced it.
 fn is_terminal(code: &str) -> bool {
@@ -51,12 +44,12 @@ pub(crate) fn install(app: AppHandle) {
     };
     let auth = auth.inner().clone();
     let mut changes = auth.subscribe_session_changes();
-    if auth.verified_principal_parts().is_some() {
+    if auth.verified_user_id().is_some() {
         schedule(app.clone());
     }
     tauri::async_runtime::spawn(async move {
         while changes.changed().await.is_ok() {
-            if auth.verified_principal_parts().is_some() {
+            if auth.verified_user_id().is_some() {
                 schedule(app.clone());
             }
         }
@@ -99,9 +92,8 @@ async fn run(app: AppHandle) {
     }
 }
 
-/// One batch from the outbox: who owned the usage, and the events (already in the cloud's shape).
+/// One batch from the outbox: the events, already in the cloud's shape.
 struct Batch {
-    organization_id: Option<String>,
     events: Vec<serde_json::Value>,
 }
 
@@ -123,18 +115,14 @@ trait Outbox {
 
 /// Where a batch goes. A failure carries the server's short code.
 trait Cloud {
-    async fn post(
-        &self,
-        organization_id: Option<&str>,
-        body: serde_json::Value,
-    ) -> Result<(), String>;
+    async fn post(&self, body: serde_json::Value) -> Result<(), String>;
 }
 
 async fn drain(app: &AppHandle) -> Result<(), String> {
     adapters::drain(app).await
 }
 
-/// Sends up to `MAX_BATCHES_PER_DRAIN` batches, oldest owner first, and settles each by what the
+/// Sends up to `MAX_BATCHES_PER_DRAIN` batches, oldest first, and settles each by what the
 /// cloud answered. Anything that is not a proven permanent refusal is left in the outbox.
 async fn drain_with(outbox: &impl Outbox, cloud: &impl Cloud) -> Result<(), String> {
     for _ in 0..MAX_BATCHES_PER_DRAIN {
@@ -148,11 +136,11 @@ async fn drain_with(outbox: &impl Outbox, cloud: &impl Cloud) -> Result<(), Stri
         let request_ids = batch.request_ids();
         let body = serde_json::json!({ "events": batch.events });
 
-        if let Err(code) = cloud.post(batch.organization_id.as_deref(), body).await {
+        if let Err(code) = cloud.post(body).await {
             if is_terminal(&code) {
                 // The server will never accept this batch. Retire it with a safe
                 // code so the drain can make progress, rather than retrying
-                // forever or re-attributing it to another organization.
+                // forever.
                 outbox.unsendable(request_ids, &code).await?;
                 record_batch("retired");
                 continue;

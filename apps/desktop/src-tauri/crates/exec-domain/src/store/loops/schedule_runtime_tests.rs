@@ -31,7 +31,6 @@ fn admitted_run(store: &Store) -> RunRecord {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "org-1",
             repository_id: "repository-1",
             slug: &slug,
             name: "Run checks",
@@ -82,7 +81,6 @@ fn admission_records_missed_occurrences_with_its_current_decision() {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-missed",
             user_id: "user-1",
-            organization_id: "org-1",
             repository_id: "repository-1",
             slug: &slug,
             name: "Record missed occurrences",

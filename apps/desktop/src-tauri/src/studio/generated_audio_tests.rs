@@ -59,7 +59,7 @@ fn generated_audio_library_survives_removing_the_source_project_and_restores_own
     let source = original.join("generated.mp3");
     fs::write(&source, AUDIO).unwrap();
     let root = home.0.join("exec");
-    let scope = scope_path(&root, "alice", Some("editor-org"));
+    let scope = scope_path(&root, "alice");
     let record = media(AUDIO);
     for kind in [AudioKind::Music, AudioKind::Voice, AudioKind::Sfx] {
         save(&scope, kind, &source, &record, || Ok(())).unwrap();
@@ -99,22 +99,17 @@ fn generated_audio_library_survives_removing_the_source_project_and_restores_own
         fs::read(media_path(&target, &record).unwrap()).unwrap(),
         AUDIO
     );
-    for other in [
-        scope_path(&root, "bob", Some("editor-org")),
-        scope_path(&root, "alice", Some("other-org")),
-        scope_path(&root, "alice", None),
-    ] {
-        assert!(list(&other, None).unwrap().items.is_empty());
-        assert!(
-            super::super::media_scheme::generated_audio_serve::read_response(
-                &other,
-                &entries[0].id,
-                None,
-            )
-            .is_err()
-        );
-        assert!(import(&other, &entries[0].id, &target, || Ok(())).is_err());
-    }
+    let other = scope_path(&root, "bob");
+    assert!(list(&other, None).unwrap().items.is_empty());
+    assert!(
+        super::super::media_scheme::generated_audio_serve::read_response(
+            &other,
+            &entries[0].id,
+            None
+        )
+        .is_err()
+    );
+    assert!(import(&other, &entries[0].id, &target, || Ok(())).is_err());
 
     fs::remove_dir_all(scope).unwrap();
     assert_eq!(
@@ -127,7 +122,7 @@ fn generated_audio_library_survives_removing_the_source_project_and_restores_own
 fn generated_audio_library_paginates_newest_first_and_rejects_path_ids() {
     let home = Temp::new();
     let root = home.0.join("exec");
-    let scope = scope_path(&root, "alice", None);
+    let scope = scope_path(&root, "alice");
     let source = home.0.join("source.mp3");
     fs::write(&source, AUDIO).unwrap();
     let record = media(AUDIO);
@@ -150,7 +145,7 @@ fn generated_audio_library_rejects_corrupt_blobs_before_publishing_or_following_
     let source = home.0.join("source.mp3");
     fs::write(&source, AUDIO).unwrap();
     let root = home.0.join("exec");
-    let scope = scope_path(&root, "alice", Some("org"));
+    let scope = scope_path(&root, "alice");
     let record = media(AUDIO);
     save(&scope, AudioKind::Voice, &source, &record, || Ok(())).unwrap();
     let id = list(&scope, None).unwrap().items.remove(0).id;
@@ -165,7 +160,7 @@ fn generated_audio_library_rejects_corrupt_blobs_before_publishing_or_following_
     assert!(list(&scope, None).unwrap().items.is_empty());
     assert!(import(&scope, &id, &target, || Ok(())).is_err());
 
-    let foreign = scope_path(&root, "bob", None);
+    let foreign = scope_path(&root, "bob");
     symlink(&scope, &foreign).unwrap();
     assert!(import(&foreign, &id, &target, || Ok(())).is_err());
     assert!(save(&foreign, AudioKind::Voice, &source, &record, || Ok(())).is_err());

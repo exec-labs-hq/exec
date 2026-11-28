@@ -62,7 +62,7 @@ Never log at `INFO` per frame, per keystroke, or per poll.
 ## Correlation
 
 The API assigns `request_id` to every request and reads the W3C `traceparent` header into `trace_id`.
-The logging adapter adds `request_id`, `trace_id`, `user_id`, and `organization_id` to every line logged with a request context.
+The logging adapter adds `request_id`, `trace_id`, and `user_id` to every line logged with a request context.
 The desktop sends a fresh `traceparent` on every cloud call (`crates/exec-domain/src/cloud_api/telemetry.rs`) and logs the same `trace_id` and the API `x-request-id`.
 To follow one failing action, find its `trace_id` in the desktop log and search the API logs for it.
 

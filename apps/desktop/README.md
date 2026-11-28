@@ -26,7 +26,6 @@ The Rust host validates every inbound frame, owns child process trees, and appen
 ui/
   app/              application bootstrap, console layout, shell chrome, and providers
   auth/             standalone sign-in window (auth.html)
-  organization/     tenancy context, roles, and gating
   platform/         host abstraction layer (tauri/ IPC modules and clerk/ auth bridges)
   entities/         cross-feature shared domain entities (workspace-tab, workspace, harness)
   features/         19 domain-scoped feature modules (plans, reviews, conversations, etc.)

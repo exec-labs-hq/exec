@@ -1,11 +1,7 @@
 //! Inbox operations.
 //!
-//! These mirror `src/notifications/commands.rs`. Every one is workspace scoped:
-//! the workspace is the principal's organization. A person's own Loop notices
-//! live in the local partition and show in every workspace, including none,
-//! so reads and the person's own marks and dismissals always cover it. A
-//! producer's reconcile still needs a workspace, because it resolves what it
-//! does not mention. A mutation broadcasts the same
+//! These mirror `src/notifications/commands.rs`. Every one is scoped to the
+//! principal's own notices. A mutation broadcasts the same
 //! `exec://notifications-changed` refresh to every window.
 
 use exec_domain::event_sink::EventScope;
@@ -37,15 +33,7 @@ pub(super) fn dispatch(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
-    let principal = &context.principal;
-    // The workspace a notification belongs to. None is an ordinary state.
-    let scope = principal
-        .organization_id
-        .clone()
-        .map(|organization_id| (principal.user_id.clone(), organization_id));
-
-    let user = principal.user_id.clone();
-    let org = principal.organization_id.clone().unwrap_or_default();
+    let user = context.principal.user_id.clone();
 
     match name {
         "exec_resolve_notification_target" => {
@@ -69,14 +57,14 @@ pub(super) fn dispatch(
             };
             let rows = services
                 .store
-                .list_notifications(&user, &org, filter, source.as_deref(), after)
+                .list_notifications(&user, filter, source.as_deref(), after)
                 .map_err(refused)?;
             to_json(&rows)
         }
         "exec_notification_summary" => {
             let summary = services
                 .store
-                .notification_summary(&user, &org)
+                .notification_summary(&user)
                 .map_err(refused)?;
             to_json(&summary)
         }
@@ -84,7 +72,7 @@ pub(super) fn dispatch(
             let args: MarkReadArgs = decode(payload)?;
             services
                 .store
-                .mark_notifications_read(&user, &org, &args.ids, services.now_ms())
+                .mark_notifications_read(&user, &args.ids, services.now_ms())
                 .map_err(refused)?;
             broadcast_changed(services);
             to_json(&())
@@ -93,15 +81,12 @@ pub(super) fn dispatch(
             let args: DismissArgs = decode(payload)?;
             services
                 .store
-                .dismiss_notification(&user, &org, &args.id, services.now_ms())
+                .dismiss_notification(&user, &args.id, services.now_ms())
                 .map_err(refused)?;
             broadcast_changed(services);
             to_json(&())
         }
         "exec_reconcile_notifications" => {
-            let Some((user, org)) = scope else {
-                return to_json(&());
-            };
             let args: ReconcileArgs = decode(payload)?;
             // Personal task notices come from native durable state only. The
             // renderer is not a producer for them.
@@ -116,7 +101,7 @@ pub(super) fn dispatch(
                 .collect();
             services
                 .store
-                .reconcile_notifications(&user, &org, &args.source, &writes, now)
+                .reconcile_notifications(&user, &args.source, &writes, now)
                 .map_err(refused)?;
             broadcast_changed(services);
             to_json(&())

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{organization_id, send, CloudGateway, Request, Skill, SkillsEnvelope};
+use super::{send, CloudGateway, Request, Skill, SkillsEnvelope};
 use crate::reliability::ServiceError;
 
 /// Longest preview kept, matching the gateway's bound.
@@ -88,11 +88,9 @@ impl From<SkillRow> for SkillSummary {
 
 pub async fn list_skill_summaries(
     gateway: &dyn CloudGateway,
-    organization_id_value: &str,
     reads: SkillReads,
 ) -> Result<Vec<SkillSummary>, ServiceError> {
-    let org = organization_id(organization_id_value)?;
-    let segments = ["v1", "organizations", org, "orchestration", "skills"];
+    let segments = ["v1", "orchestration", "skills"];
     let query = [("projection", "summary".to_string())];
     let request = match reads {
         SkillReads::Summary => Request::get(&segments).with_query(&query),
@@ -111,18 +109,16 @@ fn unavailable() -> ServiceError {
     ServiceError::new("skill_unavailable", "That skill is unavailable.", false)
 }
 
-/// One skill with its body. A skill that is gone, or belongs to another organization, is
+/// One skill with its body. A skill that is gone, or belongs to another user, is
 /// `skill_unavailable`.
 pub async fn get_skill(
     gateway: &dyn CloudGateway,
-    organization_id_value: &str,
     skill_id: &str,
     reads: SkillReads,
 ) -> Result<Skill, ServiceError> {
-    let org = organization_id(organization_id_value)?;
     let id = super::identifier(skill_id)?;
     if reads == SkillReads::Summary {
-        let segments = ["v1", "organizations", org, "orchestration", "skills", id];
+        let segments = ["v1", "orchestration", "skills", id];
         match send::<Skill>(gateway, Request::get(&segments)).await {
             Ok(skill) => return Ok(skill),
             Err(error) if error.code == "not_found" => return Err(unavailable()),
@@ -131,11 +127,8 @@ pub async fn get_skill(
             Err(error) => return Err(error),
         }
     }
-    let envelope: SkillsEnvelope = send(
-        gateway,
-        Request::get(&["v1", "organizations", org, "orchestration", "skills"]),
-    )
-    .await?;
+    let envelope: SkillsEnvelope =
+        send(gateway, Request::get(&["v1", "orchestration", "skills"])).await?;
     envelope
         .skills
         .into_iter()
@@ -147,7 +140,6 @@ pub async fn get_skill(
 /// left out, so its role simply has no body. `Full` keeps the single list the earlier build made.
 pub async fn skill_bodies(
     gateway: &dyn CloudGateway,
-    organization_id_value: &str,
     skill_ids: &std::collections::BTreeSet<&str>,
     reads: SkillReads,
 ) -> Result<std::collections::BTreeMap<String, String>, ServiceError> {
@@ -156,12 +148,8 @@ pub async fn skill_bodies(
         return Ok(bodies);
     }
     if reads == SkillReads::Full {
-        let org = organization_id(organization_id_value)?;
-        let envelope: SkillsEnvelope = send(
-            gateway,
-            Request::get(&["v1", "organizations", org, "orchestration", "skills"]),
-        )
-        .await?;
+        let envelope: SkillsEnvelope =
+            send(gateway, Request::get(&["v1", "orchestration", "skills"])).await?;
         bodies.extend(
             envelope
                 .skills
@@ -171,7 +159,7 @@ pub async fn skill_bodies(
         return Ok(bodies);
     }
     for id in skill_ids {
-        match get_skill(gateway, organization_id_value, id, reads).await {
+        match get_skill(gateway, id, reads).await {
             Ok(skill) => {
                 bodies.insert(skill.id, skill.body);
             }

@@ -69,20 +69,22 @@ pub(crate) struct AudioPage {
 
 pub(super) fn scope(state: &StudioState, grant: &Grant) -> Result<PathBuf, ServiceError> {
     state.require_epoch(grant.local_epoch)?;
-    let (user, organization, _) = state
+    let user = state
         .auth
-        .verified_principal_parts()
+        .verified_user_id()
         .ok_or_else(errors::unavailable)?;
     if grant.actor.strip_prefix("person:") != Some(user.as_str()) {
         return Err(errors::unavailable());
     }
     let root = crate::workspace_paths::visible_roots(&state.app)?.root;
     state.require_epoch(grant.local_epoch)?;
-    Ok(scope_path(&root, &user, organization.as_deref()))
+    Ok(scope_path(&root, &user))
 }
 
-fn scope_path(root: &Path, user: &str, organization: Option<&str>) -> PathBuf {
-    let principal = serde_json::json!([user, organization]).to_string();
+fn scope_path(root: &Path, user: &str) -> PathBuf {
+    // The null keeps the folder name the same as before organizations were removed, so
+    // existing generated audio stays reachable.
+    let principal = serde_json::json!([user, serde_json::Value::Null]).to_string();
     let key: String = digest(&SHA256, principal.as_bytes())
         .as_ref()
         .iter()

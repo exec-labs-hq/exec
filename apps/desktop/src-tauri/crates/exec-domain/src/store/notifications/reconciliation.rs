@@ -19,19 +19,18 @@ impl Store {
     pub fn upsert_notification(
         &self,
         user_id: &str,
-        organization_id: &str,
         write: &NotificationWrite,
         now_ms: i64,
     ) -> Result<(), String> {
         let connection = self.lock_connection()?;
-        upsert_within(&connection, user_id, organization_id, write, now_ms)
+        upsert_within(&connection, user_id, write, now_ms)
     }
 
     /// State every condition currently open for one source, and close the rest.
     ///
     /// The caller must only reach here having actually read its source. Calling
     /// this with an empty list means "nothing is open", which is a fact; calling
-    /// it because a read failed would clear a workspace's alerts on a network
+    /// it because a read failed would clear alerts on a network
     /// blip. Unknown is not resolved.
     ///
     /// Only alerts of this source are touched, so producers cannot resolve each
@@ -39,7 +38,6 @@ impl Store {
     pub fn reconcile_notifications(
         &self,
         user_id: &str,
-        organization_id: &str,
         source: &str,
         open: &[NotificationWrite],
         now_ms: i64,
@@ -48,7 +46,7 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        reconcile_within(&transaction, user_id, organization_id, source, open, now_ms)?;
+        reconcile_within(&transaction, user_id, source, open, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(())
     }
@@ -59,7 +57,6 @@ impl Store {
 pub(in crate::store) fn reconcile_within(
     connection: &rusqlite::Connection,
     user_id: &str,
-    organization_id: &str,
     source: &str,
     open: &[NotificationWrite],
     now_ms: i64,
@@ -71,7 +68,7 @@ pub(in crate::store) fn reconcile_within(
             Some(spec) if spec.source == source => {}
             _ => return Err("That notification kind is not available.".to_string()),
         }
-        upsert_within(connection, user_id, organization_id, write, now_ms)?;
+        upsert_within(connection, user_id, write, now_ms)?;
     }
     let keys: Vec<&str> = open.iter().map(|write| write.dedupe_key.as_str()).collect();
     let placeholders = if keys.is_empty() {
@@ -81,12 +78,11 @@ pub(in crate::store) fn reconcile_within(
     };
     let sql = format!(
         "UPDATE notifications SET resolved_at_ms = ?1 \
-         WHERE user_id = ?2 AND organization_id = ?3 AND source = ?4 \
+         WHERE user_id = ?2 AND source = ?3 \
            AND shape = 'alert' AND resolved_at_ms IS NULL \
            AND dedupe_key NOT IN ({placeholders})"
     );
-    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&now_ms, &user_id, &organization_id];
-    values.push(&source);
+    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&now_ms, &user_id, &source];
     for key in &keys {
         values.push(key);
     }
@@ -101,7 +97,6 @@ pub(in crate::store) fn reconcile_within(
 pub(in crate::store) fn upsert_within(
     connection: &rusqlite::Connection,
     user_id: &str,
-    organization_id: &str,
     write: &NotificationWrite,
     now_ms: i64,
 ) -> Result<(), String> {
@@ -118,8 +113,8 @@ pub(in crate::store) fn upsert_within(
         .query_row(
             "SELECT id, item_count, resolved_at_ms, reason_code IS NULL \
              FROM notifications \
-             WHERE user_id = ?1 AND organization_id = ?2 AND dedupe_key = ?3",
-            params![user_id, organization_id, write.dedupe_key],
+             WHERE user_id = ?1 AND dedupe_key = ?2",
+            params![user_id, write.dedupe_key],
             |row| {
                 Ok((
                     row.get(0)?,
@@ -165,15 +160,14 @@ pub(in crate::store) fn upsert_within(
 
     connection
         .execute(
-            "INSERT INTO notifications(id, user_id, organization_id, shape, source, kind, \
+            "INSERT INTO notifications(id, user_id, shape, source, kind, \
                severity, dedupe_key, subject_kind, subject_id, group_key, project_id, \
                reason_code, params, item_count, version, occurred_at_ms, observed_at_ms) \
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 1, \
-                    ?16, ?17)",
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, \
+                    ?15, ?16)",
             params![
                 uuid::Uuid::new_v4().to_string(),
                 user_id,
-                organization_id,
                 spec.shape.as_str(),
                 spec.source,
                 spec.kind,

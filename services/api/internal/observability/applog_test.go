@@ -30,7 +30,7 @@ func TestHTTPCompletionCarriesScopeSetByInnerAuthentication(t *testing.T) {
 	router.Use(func(next http.Handler) http.Handler {
 		// Mirrors authentication: it derives a new request context inside HTTP.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(WithScope(r.Context(), "user_123", "org_123")))
+			next.ServeHTTP(w, r.WithContext(WithScope(r.Context(), "user_123")))
 		})
 	})
 	router.Get("/v1/usage", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -46,7 +46,7 @@ func TestHTTPCompletionCarriesScopeSetByInnerAuthentication(t *testing.T) {
 			completed = line
 		}
 	}
-	if !strings.Contains(completed, `"user_id":"user_123"`) || !strings.Contains(completed, `"organization_id":"org_123"`) {
+	if !strings.Contains(completed, `"user_id":"user_123"`) {
 		t.Fatalf("completion event lost the authenticated scope: %s", completed)
 	}
 	appLog := output.String()
@@ -55,7 +55,6 @@ func TestHTTPCompletionCarriesScopeSetByInnerAuthentication(t *testing.T) {
 		`"request_id":"req_123"`,
 		`"trace_id":"0123456789abcdef0123456789abcdef"`,
 		`"user_id":"user_123"`,
-		`"organization_id":"org_123"`,
 	} {
 		if !strings.Contains(appLog, want) {
 			t.Fatalf("http completion log missing %s: %s", want, appLog)

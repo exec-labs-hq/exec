@@ -22,12 +22,12 @@ fn fixture() -> Store {
                    VALUES('thread-1','repo-1','user-1','One',1,1,1,'main','/tmp/exec-1');
                  INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at)
                    VALUES('conv-1','thread-1','user-1','One','codex',1,1);
-                 INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-                   VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',1,1);
-                 INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+                 INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+                   VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',1,1);
+                 INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                                   thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                                   report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-                   VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'schedule','thread-1','conv-1','running','b',60,1,1,1,'p1');",
+                   VALUES('run-1','loop-1',1,'user-1','repo-1',1,'schedule','thread-1','conv-1','running','b',60,1,1,1,'p1');",
             )
             .unwrap();
     }

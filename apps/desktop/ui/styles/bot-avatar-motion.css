@@ -1,0 +1,123 @@
+/* Lively bots. Each bot has one of four idle personalities (data-mood, picked from its id) and its
+   own offset into the loop, so a list never moves in unison. A loop is mostly rest with two or
+   three distinct gestures: squash-and-stretch hops, leans and peeks, nods, wiggles, a happy squint
+   and, for one mood, a turn. Hovering the bot or the control holding it gives a jelly wobble and a squint. The eyes also
+   follow the pointer (vars set by useBotGaze) and blink. Transform only; nothing moves under
+   reduced motion. */
+@layer components {
+  .bot-avatar[data-lively] :is(.bot-avatar-perk, .bot-avatar-head, .bot-avatar-gaze, .bot-avatar-glance, .bot-avatar-blink) {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  /* Squash and stretch reads as weight only when it pivots on the bot's base. */
+  .bot-avatar[data-lively] :is(.bot-avatar-perk, .bot-avatar-head) { transform-origin: 50% 100%; }
+  /* A full turn has to pivot on the middle, or the bot swings out of its row. */
+  .bot-avatar[data-mood='spinner'] .bot-avatar-head { transform-origin: center; }
+  .bot-avatar-gaze {
+    transform: translate(var(--gaze-x, 0px), var(--gaze-y, 0px));
+    transition: transform var(--duration-medium) var(--motion-ease-standard);
+  }
+}
+
+/* Bouncy: a squash, a hop with stretch, a landing squash, later a little double hop. */
+@keyframes bot-bouncy {
+  0%, 10%, 26%, 60%, 76%, 100% { transform: translateY(0) scale(1, 1); }
+  13% { transform: translateY(0) scale(1.12, 0.86); }
+  17% { transform: translateY(-3px) scale(0.92, 1.1); }
+  21% { transform: translateY(0) scale(1.1, 0.9); }
+  24% { transform: translateY(0) scale(0.98, 1.02); }
+  63% { transform: translateY(-1.6px) scale(0.96, 1.05); }
+  66% { transform: translateY(0) scale(1.06, 0.94); }
+  69% { transform: translateY(-1.6px) scale(0.96, 1.05); }
+  72% { transform: translateY(0) scale(1.06, 0.94); }
+}
+/* Curious: leans out to one side and peeks, comes back, then a quick double take. */
+@keyframes bot-curious {
+  0%, 8%, 34%, 66%, 78%, 100% { transform: translateX(0) rotate(0deg); }
+  14%, 24% { transform: translateX(-2px) rotate(-10deg); }
+  29% { transform: translateX(0.6px) rotate(3deg); }
+  68% { transform: translateX(0) rotate(8deg); }
+  70% { transform: translateX(0) rotate(-6deg); }
+  72% { transform: translateX(0) rotate(5deg); }
+  74% { transform: translateX(0) rotate(-2deg); }
+}
+/* Nodder: two quick nods, a pause, then a happy wiggle. */
+@keyframes bot-nodder {
+  0%, 12%, 26%, 58%, 74%, 100% { transform: translateY(0) rotate(0deg) scaleY(1); }
+  15%, 21% { transform: translateY(1.2px) rotate(0deg) scaleY(0.93); }
+  18%, 24% { transform: translateY(0) rotate(0deg) scaleY(1.02); }
+  61% { transform: rotate(-7deg); }
+  64% { transform: rotate(7deg); }
+  67% { transform: rotate(-5deg); }
+  70% { transform: rotate(4deg); }
+}
+/* Spinner: a sway, then a crouch, a hop and one full turn. */
+@keyframes bot-spinner {
+  0%, 8%, 30%, 74%, 97%, 100% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+  16% { transform: rotate(-7deg); }
+  23% { transform: rotate(5deg); }
+  80% { transform: translateY(0) rotate(0deg) scale(1.1, 0.88); }
+  88% { transform: translateY(-3px) rotate(240deg) scale(0.94, 1.06); }
+  94% { transform: translateY(0) rotate(360deg) scale(1.06, 0.94); }
+}
+/* Eyes per mood: glances in between, and a happy squint after a hop or a wiggle. */
+@keyframes bot-eyes-bouncy {
+  0%, 22%, 32%, 40%, 50%, 100% { transform: translate(0, 0) scaleY(1); }
+  24%, 30% { transform: translate(0, 0) scaleY(0.5); }
+  42%, 48% { transform: translate(1.6px, -0.4px) scaleY(1); }
+}
+@keyframes bot-eyes-curious {
+  0%, 8%, 34%, 100% { transform: translate(0, 0) scaleY(1); }
+  14%, 24% { transform: translate(-1.8px, 0) scaleY(1.1); }
+  68%, 74% { transform: translate(1.6px, -0.4px) scaleY(1); }
+}
+@keyframes bot-eyes-nodder {
+  0%, 30%, 40%, 70%, 80%, 100% { transform: translate(0, 0) scaleY(1); }
+  32%, 38% { transform: translate(-1.4px, 0) scaleY(1); }
+  72%, 78% { transform: translate(0, 0) scaleY(0.5); }
+}
+@keyframes bot-eyes-spinner {
+  0%, 36%, 46%, 94%, 100% { transform: translate(0, 0) scaleY(1); }
+  38%, 44% { transform: translate(1.6px, 0.3px) scaleY(1); }
+  96%, 99% { transform: translate(0, 0) scaleY(0.5); }
+}
+@keyframes bot-blink {
+  0%, 46%, 50%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.1); }
+}
+@keyframes bot-jelly {
+  0%, 100% { transform: scale(1, 1); }
+  25% { transform: scale(1.12, 0.88); }
+  45% { transform: scale(0.92, 1.08); }
+  65% { transform: scale(1.04, 0.96); }
+  82% { transform: scale(0.99, 1.01); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-avatar[data-lively] .bot-avatar-head { animation: 14000ms var(--motion-ease-standard) var(--bot-rhythm, 0ms) infinite; }
+  .bot-avatar[data-lively] .bot-avatar-glance { animation: 14000ms var(--motion-ease-standard) var(--bot-rhythm, 0ms) infinite; }
+  .bot-avatar[data-mood='bouncy'] .bot-avatar-head { animation-name: bot-bouncy; }
+  .bot-avatar[data-mood='curious'] .bot-avatar-head { animation-name: bot-curious; }
+  .bot-avatar[data-mood='nodder'] .bot-avatar-head { animation-name: bot-nodder; }
+  .bot-avatar[data-mood='spinner'] .bot-avatar-head { animation-name: bot-spinner; }
+  .bot-avatar[data-mood='bouncy'] .bot-avatar-glance { animation-name: bot-eyes-bouncy; }
+  .bot-avatar[data-mood='curious'] .bot-avatar-glance { animation-name: bot-eyes-curious; }
+  .bot-avatar[data-mood='nodder'] .bot-avatar-glance { animation-name: bot-eyes-nodder; }
+  .bot-avatar[data-mood='spinner'] .bot-avatar-glance { animation-name: bot-eyes-spinner; }
+  .bot-avatar[data-lively] .bot-avatar-blink { animation: bot-blink 4200ms ease-in-out var(--bot-rhythm, 0ms) infinite; }
+  .bot-avatar[data-lively]:hover .bot-avatar-perk,
+  :is(button, a, [role='button'], [role='option']):hover .bot-avatar[data-lively] .bot-avatar-perk,
+  .group\/task:hover .bot-avatar[data-lively] .bot-avatar-perk {
+    animation: bot-jelly 600ms var(--motion-ease-standard) 1;
+  }
+  .bot-avatar[data-lively]:hover .bot-avatar-blink,
+  :is(button, a, [role='button'], [role='option']):hover .bot-avatar[data-lively] .bot-avatar-blink,
+  .group\/task:hover .bot-avatar[data-lively] .bot-avatar-blink {
+    animation: none;
+    transform: scaleY(0.45);
+    transition: transform var(--duration-fast) var(--motion-ease-standard);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-avatar-gaze { transition: none; transform: none; }
+}

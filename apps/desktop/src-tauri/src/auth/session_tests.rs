@@ -13,43 +13,12 @@ fn user() -> PublicUser {
     }
 }
 
-#[test]
-fn active_workspace_is_derived_from_the_bearer_claim() {
-    // {"org_id":"org_acme","org_role":"org:admin"}, base64url encoded.
-    let token = "header.eyJvcmdfaWQiOiJvcmdfYWNtZSIsIm9yZ19yb2xlIjoib3JnOmFkbWluIn0.signature";
-    assert_eq!(
-        ActiveOrganization::from_session_token(token),
-        Ok(ActiveOrganization {
-            id: Some("org_acme".into()),
-            role: Some("org:admin".into()),
-        })
-    );
-}
-
-#[test]
-fn active_workspace_is_derived_from_the_v2_bearer_claim() {
-    // {"v":2,"o":{"id":"org_acme","rol":"admin","slg":"acme"}}, base64url encoded.
-    let token = "header.eyJ2IjoyLCJvIjp7ImlkIjoib3JnX2FjbWUiLCJyb2wiOiJhZG1pbiIsInNsZyI6ImFjbWUifX0.signature";
-    assert_eq!(
-        ActiveOrganization::from_session_token(token),
-        Ok(ActiveOrganization {
-            id: Some("org_acme".into()),
-            role: Some("org:admin".into()),
-        })
-    );
-}
-
 #[tokio::test]
 async fn synchronized_clerk_session_is_available_to_native_services() {
     let service = AuthService::new();
     let expires_at = chrono::Utc::now().timestamp() + 600;
     assert_eq!(
-        service.synchronize(
-            "token".into(),
-            expires_at,
-            user(),
-            ActiveOrganization::default()
-        ),
+        service.synchronize("token".into(), expires_at, user()),
         Ok((1, true))
     );
     assert_eq!(service.current_user_id().as_deref(), Some("user_test123"));
@@ -69,17 +38,12 @@ async fn expired_or_cleared_sessions_are_not_usable() {
     let service = AuthService::new();
     let expired = chrono::Utc::now().timestamp() - 1;
     assert_eq!(
-        service.synchronize(
-            "token".into(),
-            expired,
-            user(),
-            ActiveOrganization::default()
-        ),
+        service.synchronize("token".into(), expired, user()),
         Err("expired_session".into())
     );
     let valid = chrono::Utc::now().timestamp() + 600;
     service
-        .synchronize("token".into(), valid, user(), ActiveOrganization::default())
+        .synchronize("token".into(), valid, user())
         .expect("valid session");
     assert!(service.clear().expect("clear session"));
     assert_eq!(service.ensure(0).await, Err("signed_out".into()));
@@ -90,21 +54,11 @@ fn repeated_sync_and_clear_do_not_repeat_window_routing_transitions() {
     let service = AuthService::new();
     let expires_at = chrono::Utc::now().timestamp() + 600;
     assert_eq!(
-        service.synchronize(
-            "token-1".into(),
-            expires_at,
-            user(),
-            ActiveOrganization::default()
-        ),
+        service.synchronize("token-1".into(), expires_at, user()),
         Ok((1, true))
     );
     assert_eq!(
-        service.synchronize(
-            "token-2".into(),
-            expires_at,
-            user(),
-            ActiveOrganization::default()
-        ),
+        service.synchronize("token-2".into(), expires_at, user()),
         Ok((2, false))
     );
     assert!(service.clear().expect("first clear is a transition"));
@@ -129,12 +83,7 @@ async fn expiring_session_waits_through_stale_sync_until_fresh_session_arrives()
     let service = AuthService::new();
     let expires_at = chrono::Utc::now().timestamp() + 5;
     service
-        .synchronize(
-            "token".into(),
-            expires_at,
-            user(),
-            ActiveOrganization::default(),
-        )
+        .synchronize("token".into(), expires_at, user())
         .expect("unexpired session");
     let mut emitted_event = None;
     let refresh_service = service.clone();
@@ -148,17 +97,11 @@ async fn expiring_session_waits_through_stale_sync_until_fresh_session_arrives()
                     "still-stale".into(),
                     chrono::Utc::now().timestamp() + 5,
                     user(),
-                    ActiveOrganization::default(),
                 )
                 .expect("stale synchronization is still an unexpired session");
             tokio::task::yield_now().await;
             refresh_service
-                .synchronize(
-                    "fresh".into(),
-                    chrono::Utc::now().timestamp() + 600,
-                    user(),
-                    ActiveOrganization::default(),
-                )
+                .synchronize("fresh".into(), chrono::Utc::now().timestamp() + 600, user())
                 .expect("fresh synchronization");
         });
         Ok(())
@@ -178,12 +121,7 @@ async fn expiring_session_waits_through_stale_sync_until_fresh_session_arrives()
 async fn expiring_session_refresh_wait_remains_bounded() {
     let service = AuthService::new();
     service
-        .synchronize(
-            "token".into(),
-            chrono::Utc::now().timestamp() + 5,
-            user(),
-            ActiveOrganization::default(),
-        )
+        .synchronize("token".into(), chrono::Utc::now().timestamp() + 5, user())
         .expect("unexpired session");
 
     let session = tokio::time::timeout(

@@ -148,6 +148,131 @@
       ],
       "type": "object"
     },
+    "DictationCancelMessage": {
+      "additionalProperties": false,
+      "description": "Drop the take being captured, with no result.",
+      "properties": {
+        "t": {
+          "const": "dictation_cancel",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "type": "object"
+    },
+    "DictationFailedMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "$ref": "#/definitions/DictationFailure"
+        },
+        "t": {
+          "const": "dictation_failed",
+          "type": "string"
+        },
+        "take_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "take_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "DictationFailure": {
+      "description": "Why a take produced no text: a closed set, never provider wording.",
+      "enum": [
+        "mic",
+        "auth",
+        "offline",
+        "timeout",
+        "upstream"
+      ],
+      "type": "string"
+    },
+    "DictationResultMessage": {
+      "additionalProperties": false,
+      "description": "The final text of a take. `text` is empty when nothing was heard.",
+      "properties": {
+        "t": {
+          "const": "dictation_result",
+          "type": "string"
+        },
+        "take_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "take_id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "DictationRetryMessage": {
+      "additionalProperties": false,
+      "description": "Send the audio of a take that failed once more. Only the latest failed take is kept.",
+      "properties": {
+        "t": {
+          "const": "dictation_retry",
+          "type": "string"
+        },
+        "take_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "take_id"
+      ],
+      "type": "object"
+    },
+    "DictationStartMessage": {
+      "additionalProperties": false,
+      "description": "Keep the microphone open and stream this take's speech. `language` is a BCP-47 tag; absent detects it.",
+      "properties": {
+        "language": {
+          "type": "string"
+        },
+        "t": {
+          "const": "dictation_start",
+          "type": "string"
+        },
+        "take_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "take_id"
+      ],
+      "type": "object"
+    },
+    "DictationStopMessage": {
+      "additionalProperties": false,
+      "description": "The key was released, or the time cap was reached: finish the take and report its text.",
+      "properties": {
+        "t": {
+          "const": "dictation_stop",
+          "type": "string"
+        },
+        "take_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "take_id"
+      ],
+      "type": "object"
+    },
     "EndCallMessage": {
       "additionalProperties": false,
       "description": "Hang up the spoken call. The next time the person talks, a new call starts.",
@@ -303,6 +428,18 @@
         },
         {
           "$ref": "#/definitions/ScreenImageMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationStartMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationStopMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationCancelMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationRetryMessage"
         },
         {
           "$ref": "#/definitions/ToolResultMessage"
@@ -922,6 +1059,12 @@
         },
         {
           "$ref": "#/definitions/WakeStatusMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationResultMessage"
+        },
+        {
+          "$ref": "#/definitions/DictationFailedMessage"
         }
       ]
     },
@@ -1014,6 +1157,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "7d621fcf3762a873aaa7710660bdd4cd7cfa09fc91cce3662d873b02d02b9d1a",
-  "x-protocol-version": 2103582671
+  "x-protocol-hash": "4186fe8d2d2d2d7595a4579227cfb9129d5bdd490ee2e8ca2f964506dea1200f",
+  "x-protocol-version": 1099366029
 }

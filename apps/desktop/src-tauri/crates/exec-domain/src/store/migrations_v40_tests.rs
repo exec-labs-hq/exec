@@ -20,8 +20,8 @@ fn fixture() -> Connection {
                id,repository_id,user_id,title,last_active,created_at,updated_at,branch,worktree_path
              ) VALUES('thread-1','repository-1','user-1','Thread',1,1,1,'main','/tmp/exec-thread');
              INSERT INTO loops(
-               id,user_id,organization_id,repository_id,slug,name,created_at_ms,updated_at_ms
-             ) VALUES('loop-1','user-1','organization-1','repository-1','loop-1','Loop',1,1);",
+               id,user_id,repository_id,slug,name,created_at_ms,updated_at_ms
+             ) VALUES('loop-1','user-1','repository-1','loop-1','Loop',1,1);",
         )
         .unwrap();
     connection
@@ -32,10 +32,10 @@ fn insert_live_run(connection: &Connection, id: &str, attempt_no: i64) {
         .execute(
             "\
              INSERT INTO runs(
-               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+               id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,
                phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
              ) VALUES(
-               ?1,'loop-1',1,'user-1','organization-1','repository-1',?2,'chat','thread-1',
+               ?1,'loop-1',1,'user-1','repository-1',?2,'chat','thread-1',
                'running','Objective',60,1,1,1
              )",
             rusqlite::params![id, attempt_no],
@@ -51,10 +51,10 @@ fn one_live_run_per_loop_is_enforced() {
     let error = connection.execute(
         "\
          INSERT INTO runs(
-           id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+           id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,
            phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms
          ) VALUES(
-           'run-2','loop-1',1,'user-1','organization-1','repository-1',2,'chat','thread-1',
+           'run-2','loop-1',1,'user-1','repository-1',2,'chat','thread-1',
            'running','Objective',60,1,1,1
          )",
         [],

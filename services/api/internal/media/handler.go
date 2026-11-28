@@ -82,7 +82,7 @@ func (h *Handler) Images(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = setReadDeadline(controller, time.Time{})
-	response, replayed, err := h.Service.Generate(r.Context(), inference.Owner{UserID: auth.UserID, OrganizationID: auth.ActiveOrganizationID}, r.Header.Get("Idempotency-Key"), request)
+	response, replayed, err := h.Service.Generate(r.Context(), inference.Owner{UserID: auth.UserID}, r.Header.Get("Idempotency-Key"), request)
 	if err != nil {
 		fail(w, r, err)
 		return

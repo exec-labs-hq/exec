@@ -144,7 +144,6 @@ pub(super) fn admit_next_run(
             loop_id: settled.loop_id,
             loop_version: startable.version,
             user_id: settled.user_id,
-            organization_id: &startable.organization_id,
             repository_id: &startable.repository_id,
             trigger: settled.trigger,
             activation_key: &activation_key,

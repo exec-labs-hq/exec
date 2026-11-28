@@ -53,7 +53,7 @@ Exec is an AI-first native desktop execution environment designed for developers
 
 ### 4. API Gateway: `services/api`
 - **Technology:** Go 1.22+, PostgreSQL with `pgvector`, Clerk authentication.
-- **Role:** Cloud sync, multi-tenant organization workspaces, shared plan execution, and subscription metering.
+- **Role:** Cloud sync, per-user plans and orchestration, and subscription metering.
 
 
 ### 5. Studio & Video Editor (`packages/studio`, `packages/editor`, `apps/desktop/native/exec-media`)

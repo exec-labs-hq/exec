@@ -8,6 +8,7 @@ pub mod golden_metrics;
 pub mod hints;
 mod intake_driver;
 pub mod judge_exec;
+mod judge_pace;
 pub mod outbox;
 pub mod process;
 mod process_binary;

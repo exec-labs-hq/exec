@@ -15,7 +15,6 @@ pub use schedule_types::{
 pub struct CreateUnscheduledLoop<'a> {
     pub id: &'a str,
     pub user_id: &'a str,
-    pub organization_id: &'a str,
     pub repository_id: &'a str,
     pub slug: &'a LoopSlug,
     pub name: &'a str,
@@ -28,7 +27,6 @@ pub struct CreateUnscheduledLoop<'a> {
 pub struct LoopRecord {
     pub id: String,
     pub user_id: String,
-    pub organization_id: String,
     pub repository_id: String,
     pub slug: LoopSlug,
     pub name: String,

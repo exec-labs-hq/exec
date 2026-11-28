@@ -6,11 +6,11 @@ import (
 	"github.com/exec/api/internal/db"
 )
 
-// ListBuiltinRoleRoutes reads the small, organization-owned set of route overrides.
-func (r *Repository) ListBuiltinRoleRoutes(ctx context.Context, orgID string) ([]BuiltinRoleRoute, error) {
+// ListBuiltinRoleRoutes reads the small, user-owned set of route overrides.
+func (r *Repository) ListBuiltinRoleRoutes(ctx context.Context, userID string) ([]BuiltinRoleRoute, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT role_id, position, interface_mode, harness_id, model_id, model_effort
-		   FROM orchestration_builtin_role_candidates WHERE organization_id = $1 ORDER BY role_id, position`, orgID)
+		   FROM orchestration_builtin_role_candidates WHERE user_id = $1 ORDER BY role_id, position`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -42,17 +42,17 @@ func (r *Repository) ListBuiltinRoleRoutes(ctx context.Context, orgID string) ([
 }
 
 // SaveBuiltinRoleRoute atomically replaces the candidate route for one shipped role.
-func (r *Repository) SaveBuiltinRoleRoute(ctx context.Context, orgID, roleID string, candidates []RoleCandidateInput) error {
+func (r *Repository) SaveBuiltinRoleRoute(ctx context.Context, userID, roleID string, candidates []RoleCandidateInput) error {
 	return r.inTx(ctx, func(q db.Querier) error {
 		if _, err := q.Exec(ctx,
-			`DELETE FROM orchestration_builtin_role_candidates WHERE organization_id = $1 AND role_id = $2`, orgID, roleID); err != nil {
+			`DELETE FROM orchestration_builtin_role_candidates WHERE user_id = $1 AND role_id = $2`, userID, roleID); err != nil {
 			return err
 		}
 		for position, candidate := range candidates {
 			if _, err := q.Exec(ctx,
-				`INSERT INTO orchestration_builtin_role_candidates(organization_id, role_id, position, interface_mode, harness_id, model_id, model_effort)
+				`INSERT INTO orchestration_builtin_role_candidates(user_id, role_id, position, interface_mode, harness_id, model_id, model_effort)
 				 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-				orgID, roleID, position, candidate.InterfaceMode, candidate.HarnessID, candidate.ModelID, candidate.ModelEffort); err != nil {
+				userID, roleID, position, candidate.InterfaceMode, candidate.HarnessID, candidate.ModelID, candidate.ModelEffort); err != nil {
 				return err
 			}
 		}
@@ -60,8 +60,8 @@ func (r *Repository) SaveBuiltinRoleRoute(ctx context.Context, orgID, roleID str
 	})
 }
 
-func (r *Repository) BuiltinRoleRoute(ctx context.Context, orgID, roleID string) (BuiltinRoleRoute, error) {
-	routes, err := r.ListBuiltinRoleRoutes(ctx, orgID)
+func (r *Repository) BuiltinRoleRoute(ctx context.Context, userID, roleID string) (BuiltinRoleRoute, error) {
+	routes, err := r.ListBuiltinRoleRoutes(ctx, userID)
 	if err != nil {
 		return BuiltinRoleRoute{}, err
 	}

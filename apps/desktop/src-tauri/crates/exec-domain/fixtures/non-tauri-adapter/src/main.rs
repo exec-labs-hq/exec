@@ -14,8 +14,6 @@ impl PrincipalProvider for FixturePrincipal {
     fn current_principal(&self) -> Option<VerifiedPrincipal> {
         Some(VerifiedPrincipal {
             user_id: "fixture-user".to_owned(),
-            organization_id: Some("fixture-org".to_owned()),
-            organization_role: None,
         })
     }
 }

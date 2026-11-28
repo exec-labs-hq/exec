@@ -18,10 +18,7 @@ vi.mock('../../../../platform/tauri/companion.js', () => ({ companionSync: state
 vi.mock('../../../../features/orchestration/public.js', () => ({ OrchestrationProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('../../../../features/notifications/public.js', () => ({ NotificationProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('../AccountLoopsBoundary.js', () => ({ AccountLoopsBoundary: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock('../../../../organization/index.js', () => ({
-  OrganizationProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  OrganizationGate: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
+vi.mock('../NativeSessionGate.js', () => ({ NativeSessionGate: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('../../../providers/ClerkSessionBridge.js', () => ({ ClerkSessionBridge: () => null }));
 vi.mock('../../../providers/TauriClerkProvider.js', () => ({ TauriClerkProvider: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock('../ReloadOnAuthSessionChange.js', () => ({ ReloadOnAuthSessionChange: () => null }));

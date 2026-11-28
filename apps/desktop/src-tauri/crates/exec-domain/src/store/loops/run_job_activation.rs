@@ -27,7 +27,7 @@ fn read_run(
 ) -> Result<Option<RunRecord>, String> {
     transaction
         .query_row(
-            "SELECT id,loop_id,user_id,organization_id,repository_id,attempt_no,
+            "SELECT id,loop_id,user_id,repository_id,attempt_no,
                     trigger,thread_id,parent_conversation_id,phase,outcome,
                     brief_snapshot,max_run_seconds,report_timestamp_ms,
                     created_at_ms,updated_at_ms,version,

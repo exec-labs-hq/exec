@@ -105,9 +105,9 @@ fn the_hundredth_run_cannot_continue_and_pauses_instead() {
         for number in 2..=100 {
             connection
                 .execute(
-                    "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+                    "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                        thread_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-                     VALUES(?1,'loop-1',1,'user-1','','repo-1',?2,'manual','thread-1','settled','succeeded','b',60,1,1,1,'pursuit-1')",
+                     VALUES(?1,'loop-1',1,'user-1','repo-1',?2,'manual','thread-1','settled','succeeded','b',60,1,1,1,'pursuit-1')",
                     rusqlite::params![format!("old-{number}"), number],
                 )
                 .unwrap();

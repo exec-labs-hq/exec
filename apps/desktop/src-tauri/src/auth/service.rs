@@ -80,26 +80,13 @@ impl AuthService {
             token: session.token.clone(),
             expires_at: session.expires_at,
             generation: session.generation,
-            active_organization_id: session.active_organization_id.clone(),
-            active_organization_role: session.active_organization_role.clone(),
         })
     }
 
-    /// Read the verified principal from one session snapshot.
-    ///
-    /// Consumers that need the user and organization together must use this
-    /// method rather than independent accessors: a token refresh may replace
-    /// the session between separate lock acquisitions.
-    pub(crate) fn verified_principal_parts(
-        &self,
-    ) -> Option<(String, Option<String>, Option<String>)> {
+    /// The verified user id of the current session, read from one snapshot.
+    pub(crate) fn verified_user_id(&self) -> Option<String> {
         let session = self.session.read().ok()?;
-        let session = session.as_ref()?;
-        Some((
-            session.user.id.clone(),
-            session.active_organization_id.clone(),
-            session.active_organization_role.clone(),
-        ))
+        Some(session.as_ref()?.user.id.clone())
     }
 
     /// Public account data that execd stores alongside the verified id during

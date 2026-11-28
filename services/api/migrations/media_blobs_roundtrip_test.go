@@ -6,7 +6,8 @@ import "testing"
 // their 24 hour replay window, and rolling forward again starts empty.
 func TestMediaBlobsMigrationRoundTrips(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
+	// 000034 cannot be rolled back, so start from the version before it.
+	migrateUpTo(t, db, 33)
 	migrateDownTo(t, db, 30)
 	t.Cleanup(func() {
 		migrate(t, db, "up")

@@ -13,7 +13,7 @@ let host: HTMLDivElement;
 let root: Root;
 const run = (number: number): LoopRun => ({
   id: `run-${number}`, loopId: 'loop-1', pursuitId: `pursuit-${number}`, verdict: 'achieved', summary: `Completed fixture ${number}`,
-  userId: 'test-user', organizationId: '', repositoryId: 'repo-1', attemptNo: number, reseatCount: 0,
+  userId: 'test-user', repositoryId: 'repo-1', attemptNo: number, reseatCount: 0,
   trigger: 'manual', threadId: `thread-${number}`, parentConversationId: `conversation-${number}`,
   phase: 'settled', outcome: 'succeeded', briefSnapshot: 'Verify the fixture.', maxRunSeconds: 3600,
   reportTimestampMs: 1000, scheduledForMs: null, deadlineAtMs: null, startedAtMs: 1000, endedAtMs: 2000,

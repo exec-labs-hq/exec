@@ -23,6 +23,8 @@ const GENERATED = /(catalog_gen\.(go|rs)|catalog\.generated\.ts)$/u;
 /** Forbidden outside the listed prefixes. */
 export const BOUNDARIES = [
   { pattern: /github\.com\/prometheus\//u, ext: /\.go$/u, allowed: ['services/api/internal/metrics/'], what: 'a Prometheus import' },
+  { pattern: /(?<![\w:])(?:::\s*)?(?:prometheus|prometheus_client)\s*::|\bextern\s+crate\s+(?:prometheus|prometheus_client)\b/u, ext: /\.rs$/u, allowed: ['packages/runtime-metrics/'], what: 'a Prometheus collector' },
+  { pattern: /(?<![\w:])(?:::\s*)?metrics\s*::\s*(?:counter|gauge|histogram|describe_counter|describe_gauge|describe_histogram)\s*!|\buse\s+(?:::\s*)?metrics\s*::|\bextern\s+crate\s+metrics\b/u, ext: /\.rs$/u, allowed: ['packages/runtime-metrics/'], what: 'the metrics facade' },
   { pattern: /['"`]metric_record['"`]/u, ext: /\.(ts|tsx)$/u, allowed: ['apps/desktop/ui/platform/metrics/'], what: 'the metric_record command' },
   { pattern: /catalog\.generated(\.js)?['"`]/u, ext: /\.(ts|tsx)$/u, allowed: ['apps/desktop/ui/platform/metrics/', 'packages/core/src/metrics/', 'packages/core/src/harness-host/sessionMetrics.ts', 'packages/core/src/voice-input/voiceMetrics.ts'], what: 'the generated catalog' },
 ];

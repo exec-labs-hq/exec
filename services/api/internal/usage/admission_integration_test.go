@@ -12,7 +12,7 @@ import (
 )
 
 func TestAdmissionEnforcesLimitsAtomically(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	now := time.Now()
 	entry := func(limits inference.Limits, at time.Time) inference.LedgerEntry {
@@ -102,7 +102,7 @@ func TestAdmissionEnforcesLimitsAtomically(t *testing.T) {
 }
 
 func TestSettlementSerializesWithUserAdmission(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	id := uuid.NewString()
 	if err := repo.Begin(ctx, inference.LedgerEntry{ID: id, Owner: inference.Owner{UserID: userID},

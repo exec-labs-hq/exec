@@ -29,6 +29,8 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::voice_settings::voice_settings_get,
             crate::voice_settings::voice_settings_set,
             crate::voice_settings::preview::voice_preview,
+            crate::voice_input::dictation::dictation_view,
+            crate::voice_input::dictation::dictation_action,
             crate::companion::commands::companion_sync,
             crate::companion::commands::companion_state,
             crate::companion::commands::companion_corner,

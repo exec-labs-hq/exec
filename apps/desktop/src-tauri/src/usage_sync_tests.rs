@@ -39,7 +39,7 @@ impl Outbox for FakeOutbox {
 
 struct FakeCloud {
     answers: RefCell<Vec<Result<(), String>>>,
-    sent_to: RefCell<Vec<Option<String>>>,
+    posts: RefCell<usize>,
 }
 
 impl FakeCloud {
@@ -47,27 +47,20 @@ impl FakeCloud {
         answers.reverse();
         Self {
             answers: RefCell::new(answers),
-            sent_to: RefCell::default(),
+            posts: RefCell::default(),
         }
     }
 }
 
 impl Cloud for FakeCloud {
-    async fn post(
-        &self,
-        organization_id: Option<&str>,
-        _body: serde_json::Value,
-    ) -> Result<(), String> {
-        self.sent_to
-            .borrow_mut()
-            .push(organization_id.map(str::to_string));
+    async fn post(&self, _body: serde_json::Value) -> Result<(), String> {
+        *self.posts.borrow_mut() += 1;
         self.answers.borrow_mut().pop().unwrap_or(Ok(()))
     }
 }
 
-fn batch(organization: Option<&str>, ids: &[&str]) -> Batch {
+fn batch(ids: &[&str]) -> Batch {
     Batch {
-        organization_id: organization.map(str::to_string),
         events: ids
             .iter()
             .map(|id| serde_json::json!({ "requestId": id }))
@@ -80,25 +73,21 @@ fn run<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 #[test]
-fn each_batch_goes_to_the_organization_that_owned_it_and_is_settled_once_accepted() {
-    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["a", "b"]), batch(None, &["c"])]);
+fn each_batch_is_posted_once_and_settled_once_accepted() {
+    let outbox = FakeOutbox::with(vec![batch(&["a", "b"]), batch(&["c"])]);
     let cloud = FakeCloud::answering(vec![]);
     // A short batch ends the drain, so the second batch waits for the next run.
     run(drain_with(&outbox, &cloud)).unwrap();
-    assert_eq!(*cloud.sent_to.borrow(), [Some("org-1".to_string())]);
+    assert_eq!(*cloud.posts.borrow(), 1);
     assert_eq!(*outbox.synced.borrow(), ["a", "b"]);
     run(drain_with(&outbox, &cloud)).unwrap();
-    assert_eq!(
-        cloud.sent_to.borrow()[1],
-        None,
-        "old history uses the user route"
-    );
+    assert_eq!(*cloud.posts.borrow(), 2);
     assert_eq!(*outbox.synced.borrow(), ["a", "b", "c"]);
 }
 
 #[test]
 fn a_transient_failure_keeps_the_usage_and_reports_the_code() {
-    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["a"])]);
+    let outbox = FakeOutbox::with(vec![batch(&["a"])]);
     let cloud = FakeCloud::answering(vec![Err("cloud_unavailable".into())]);
     assert_eq!(
         run(drain_with(&outbox, &cloud)),
@@ -109,23 +98,17 @@ fn a_transient_failure_keeps_the_usage_and_reports_the_code() {
 
 #[test]
 fn a_proven_permanent_refusal_retires_the_batch_and_the_drain_goes_on() {
-    let outbox = FakeOutbox::with(vec![
-        batch(Some("gone"), &["a"]),
-        batch(Some("org-1"), &["b"]),
-    ]);
-    let cloud = FakeCloud::answering(vec![Err("organization_membership_required".into())]);
+    let outbox = FakeOutbox::with(vec![batch(&["a"]), batch(&["b"])]);
+    let cloud = FakeCloud::answering(vec![Err("invalid_request".into())]);
     run(drain_with(&outbox, &cloud)).unwrap();
     assert_eq!(
         *outbox.retired.borrow(),
-        [(
-            "a".to_string(),
-            "organization_membership_required".to_string()
-        )]
+        [("a".to_string(), "invalid_request".to_string())]
     );
     assert_eq!(
         *outbox.synced.borrow(),
         ["b"],
-        "the next owner is not stuck behind it"
+        "the next batch is not stuck behind it"
     );
 }
 
@@ -134,26 +117,24 @@ fn an_empty_outbox_posts_nothing() {
     let outbox = FakeOutbox::with(vec![]);
     let cloud = FakeCloud::answering(vec![]);
     run(drain_with(&outbox, &cloud)).unwrap();
-    assert!(cloud.sent_to.borrow().is_empty());
+    assert_eq!(*cloud.posts.borrow(), 0);
 }
 
 #[test]
 fn only_a_proven_permanent_refusal_retires_local_usage() {
     // Retiring an event destroys it, so only outcomes the server has proven
     // can never be accepted may retire a batch.
-    assert!(is_terminal("organization_membership_required"));
     assert!(is_terminal("invalid_request"));
 }
 
 #[test]
-fn a_workspace_switch_can_never_destroy_queued_usage() {
-    // Usage belongs to the workspace that was active when the work
-    // happened, so a batch for a workspace that is not active now is
-    // normal. Treating these as terminal is what silently discarded usage.
+fn only_invalid_requests_can_destroy_queued_usage() {
+    // Every other answer, including an unknown one, is retried. Treating one
+    // as terminal would silently discard usage.
     for recoverable in [
-        "organization_not_found",
-        "organization_forbidden",
-        "organization_required",
+        "unauthorized",
+        "forbidden",
+        "not_found",
         "cloud_unavailable",
         "usage_unavailable",
         "signed_out",
@@ -169,7 +150,7 @@ fn a_workspace_switch_can_never_destroy_queued_usage() {
 
 #[test]
 fn an_account_change_during_cloud_dispatch_preserves_the_original_usage() {
-    let outbox = FakeOutbox::with(vec![batch(Some("original-org"), &["bill"])]);
+    let outbox = FakeOutbox::with(vec![batch(&["bill"])]);
     let cloud = FakeCloud::answering(vec![Err("account_changed".into())]);
     assert_eq!(
         run(drain_with(&outbox, &cloud)),
@@ -196,15 +177,15 @@ fn every_way_a_batch_can_settle_is_counted_so_destroyed_usage_is_visible() {
     exec_runtime_metrics::set_enabled(true);
     let _ = settled_counts();
 
-    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["a"])]);
+    let outbox = FakeOutbox::with(vec![batch(&["a"])]);
     run(drain_with(&outbox, &FakeCloud::answering(vec![]))).unwrap();
-    let outbox = FakeOutbox::with(vec![batch(Some("gone"), &["b"])]);
+    let outbox = FakeOutbox::with(vec![batch(&["b"])]);
     run(drain_with(
         &outbox,
         &FakeCloud::answering(vec![Err("invalid_request".into())]),
     ))
     .unwrap();
-    let outbox = FakeOutbox::with(vec![batch(Some("org-1"), &["c"])]);
+    let outbox = FakeOutbox::with(vec![batch(&["c"])]);
     let _ = run(drain_with(
         &outbox,
         &FakeCloud::answering(vec![Err("cloud_unavailable".into())]),

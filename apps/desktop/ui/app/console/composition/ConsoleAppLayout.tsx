@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 
+import { useBotGaze } from '../../../components/useBotGaze.js';
 import type { ConsoleTitleBar } from '../shell/ConsoleTitleBar.js';
 import { ConsoleMainRegion } from './ConsoleMainRegion.js';
 import { ConsoleRightPanelRegion } from './ConsoleRightPanelRegion.js';
@@ -14,6 +15,8 @@ interface ConsoleAppLayoutProps {
 
 /** Final Console layout composition. State stays in the supplied feature ports. */
 export function ConsoleAppLayout({ onTitleBarDoubleClick, onTitleBarMouseDown, ports }: ConsoleAppLayoutProps): React.JSX.Element {
+  // One pointer listener for the whole Console, so every bot on screen looks toward the cursor.
+  useBotGaze();
   return <>
     <ConsoleShellRegion
       ports={ports}
