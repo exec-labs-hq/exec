@@ -20,7 +20,7 @@ use crate::studio::{
             precheck::OsSystemProbe,
             registry::JobRegistry,
             run::{acquire_export_slot, run_export_job},
-            run_types::{ExportRunDeps, RevealMetaInput},
+            run_types::{ExportRunDeps, RevealMetaInput, SourcePathResolver},
             state::JobState,
         },
     },
@@ -143,6 +143,17 @@ impl Rig<'_> {
 
     /// Exports the project from the host-generated start plan with the real exporter and returns the MP4.
     pub(super) async fn export_from_plan(&self, downloads: &Path) -> std::path::PathBuf {
+        let no_media: SourcePathResolver =
+            Arc::new(|_, _| Err(ServiceError::new("not_found", "no file media", false)));
+        self.export_with_sources(downloads, no_media).await
+    }
+
+    /// Same export, resolving file media (for example a music lane) through `resolve_source`.
+    pub(super) async fn export_with_sources(
+        &self,
+        downloads: &Path,
+        resolve_source: SourcePathResolver,
+    ) -> std::path::PathBuf {
         let plan = self
             .fx
             .host_call(
@@ -175,9 +186,7 @@ impl Rig<'_> {
                 config: self.cfg.clone(),
                 derive: None,
                 probe: Arc::new(OsSystemProbe),
-                resolve_source: Arc::new(|_, _| {
-                    Err(ServiceError::new("not_found", "no file media", false))
-                }),
+                resolve_source,
                 on_complete: Arc::new(move |path| {
                     let (m, id) = (hook.clone(), id.clone());
                     Box::pin(async move { m.register_export_handle(&id, 1, 1, &path) })

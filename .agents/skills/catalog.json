@@ -313,6 +313,11 @@
       "name": "ui-workspace-shell",
       "path": ".agents/skills/ui-workspace-shell/SKILL.md",
       "description": "Workspace chrome in Exec desktop - title bar, left rail, tab strip, panes, right panel, detached windows, native pages"
+    },
+    {
+      "name": "threejs-3d-video",
+      "path": ".agents/skills/threejs-3d-video/SKILL.md",
+      "description": "Author cinematic Three.js Scene3D (.motion3d) animations, binary .glb assets, multi-song cut and stretched soundtracks, and human-editable .exec-motion v2 projects"
     }
   ]
 }

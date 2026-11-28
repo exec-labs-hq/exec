@@ -12,6 +12,7 @@ function toolPhase(event: StudioRunActivityEvent): CanvasAgentPhase {
   if (
     event.tool === 'canvas_generate_image'
     || event.tool === 'video_generate_audio'
+    || event.tool === 'video_generate'
     || event.tool === 'video_media_transcribe'
     || event.tool === 'canvas_generation_status'
   ) return 'generating';

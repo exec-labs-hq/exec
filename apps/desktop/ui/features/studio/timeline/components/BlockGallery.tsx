@@ -32,11 +32,11 @@ export interface BlockGalleryProps {
 }
 
 const MOTION_AUTHORING_PROMPT = [
-  'Create an editable multi-scene motion graphic in this Editor project.',
-  'Read exec-video-guide first. For a product film or reference-led brief, follow launch-film.md. Treat any selected scene or attached guide as creative reference material.',
-  'Plan named beats and transitions, then build seekable scenes with editable controls for copy, color, and assets. If the brief calls for music, plan it around the main reveal and closing hold.',
+  'Create an original, editable multi-scene motion graphic from the brief below.',
+  'Read exec-video-guide and original-motion.md. For a product film or reference-led brief, follow launch-film.md. Treat selected scenes or attached files as creative references.',
+  'Plan one cue sheet for picture and sound. Build seekable scenes with editable controls. Use video_generate for the artwork, score, effects, and voice the brief calls for.',
   'Run video_motion_check on each motion clip, then video_timeline_verify and video_timeline_look on the cut. Fix errors and inspect frames on both sides of key transitions.',
-  'Summarize the scene timings, transitions, and editable controls in your handoff.',
+  'If I ask for project files, save the reviewed cut with video_project_package and give me the folder name. Render an MP4 if requested.',
   '',
   'Creative brief: ',
 ].join('\n');

@@ -123,7 +123,7 @@ function userCopyViolations(entry: SourceEntry): boolean {
     .replace(/^\s*import\s+['"][^'"]+['"]/gm, '')
     .replace(/(?:status|acceptance)\s*[!=]==\s*['"]rejected['"]/g, '')
     .replace(/\|\s*['"]rejected['"]/g, '')
-    .replace(/['"]player-bridge\.js['"]/g, '');
+    .replace(/['"]player-bridge\.js['"]|motion3d-host-bridge\.js/g, '');
   const pattern = entry.rel.endsWith('.tsx')
     ? /(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|>[^<{}]+<)/g
     : /(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)/g;

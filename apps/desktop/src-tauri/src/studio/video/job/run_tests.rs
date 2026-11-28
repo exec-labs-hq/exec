@@ -187,6 +187,7 @@ async fn happy_motion_and_collision_suffix_throttle_events_pause_derive_and_hide
         assets: Vec::new(),
         asset_keys: BTreeMap::new(),
         vendor_dir_override: None,
+        needs_motion3d: false,
     });
 
     let guard1 = acquire_export_slot(&h.registry, "job-happy-1").unwrap();

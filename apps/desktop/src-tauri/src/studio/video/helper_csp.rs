@@ -18,6 +18,24 @@ const STRICT_EXECMEDIA_CSP_META: &str = concat!(
     r#"">"#,
 );
 
+const MOTION3D_EXECMEDIA_CSP_META: &str = concat!(
+    r#"<meta http-equiv="Content-Security-Policy" content=""#,
+    "default-src 'none'; ",
+    "script-src 'unsafe-inline' 'self' execmedia:; ",
+    "style-src 'unsafe-inline' 'self' execmedia:; ",
+    "img-src 'self' data: blob: execmedia:; ",
+    "media-src 'self' blob: execmedia:; ",
+    "font-src 'self' data: execmedia:; ",
+    "connect-src 'self' execmedia:; ",
+    "worker-src 'none'; ",
+    "frame-src 'self' execmedia:; ",
+    "child-src 'none'; ",
+    "object-src 'none'; ",
+    "base-uri 'none'; ",
+    "form-action 'none'",
+    r#"">"#,
+);
+
 fn find_tag_end(bytes: &[u8], start: usize) -> usize {
     let mut idx = start;
     let mut quote: Option<u8> = None;
@@ -138,21 +156,22 @@ fn find_opening_tag_close(html: &str, tag_name: &str) -> Option<usize> {
     None
 }
 
-pub(in crate::studio::video) fn inject_execmedia_csp(html: &str) -> String {
+pub(in crate::studio::video) fn inject_execmedia_csp(html: &str, needs_motion3d: bool) -> String {
     let cleaned = strip_existing_csp_meta_tags(html);
+    let meta = if needs_motion3d {
+        MOTION3D_EXECMEDIA_CSP_META
+    } else {
+        STRICT_EXECMEDIA_CSP_META
+    };
     if let Some(split) = find_opening_tag_close(&cleaned, "head") {
-        format!(
-            "{}{STRICT_EXECMEDIA_CSP_META}{}",
-            &cleaned[..split],
-            &cleaned[split..]
-        )
+        format!("{}{meta}{}", &cleaned[..split], &cleaned[split..])
     } else if let Some(split) = find_opening_tag_close(&cleaned, "html") {
         format!(
-            "{}<head>{STRICT_EXECMEDIA_CSP_META}</head>{}",
+            "{}<head>{meta}</head>{}",
             &cleaned[..split],
             &cleaned[split..]
         )
     } else {
-        format!("{STRICT_EXECMEDIA_CSP_META}{cleaned}")
+        format!("{meta}{cleaned}")
     }
 }

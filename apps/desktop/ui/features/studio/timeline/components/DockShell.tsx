@@ -27,11 +27,13 @@ import { useTrackPaneResize } from '../runtime/useTrackPaneResize.js';
 import { useTimelineKeys } from '../runtime/useTimelineKeys.js';
 import { useTimelineSelection } from '../runtime/useTimelineSelection.js';
 import { useVideoProbeForQa } from '../runtime/useVideoProbeForQa.js';
+import { useMotion3DTelemetry } from '../runtime/useMotion3DTelemetry.js';
 import { DockClipMenu } from './DockClipMenu.js';
 import { supportsClipRange } from '../model/clip-range.js';
 import type { ClipMenuTarget } from './ClipView.js';
 import type { DockShellProps } from './dock-shell-props.js';
-import { SceneEditor } from './SceneEditor.js';
+import { DockSceneHost } from './DockSceneHost.js';
+import { LazyScene3DPresetModal } from './Scene3DLazy.js';
 import { TimelineBody } from './TimelineBody.js';
 import { TrackList } from './TrackList.js';
 import type { TrackCreation } from './TrackPicker.js';
@@ -51,7 +53,7 @@ export default function DockShell(props: DockShellProps) {
   const { saved, effectiveMode, setMode, pxPerFrame, setPxPerFrame, scrollX, setScrollX, snap, setSnap, ripple, setRipple, sceneLocation, setSceneLocation } =
     useDockViewState({ projectId, controlledMode, modeLocked, onModeChange });
   const [muted, setMuted] = useState(false), [playerReady, setPlayerReady] = useState(true);
-  const [clipMenu, setClipMenu] = useState<(ClipMenuTarget & { clipId: string }) | null>(null);
+  const [clipMenu, setClipMenu] = useState<(ClipMenuTarget & { clipId: string }) | null>(null), [presetOpen, setPresetOpen] = useState(false);
   const compact = useBelowWidth(dockRef, COMPACT_DOCK_WIDTH);
   const zoomOnBar = !useBelowWidth(dockRef, ZOOM_BAR_DOCK_WIDTH);
   const panels = useDockPanels(compact, editorMediaAccess !== undefined);
@@ -60,12 +62,12 @@ export default function DockShell(props: DockShellProps) {
 
   const drawScheduler = useMemo(() => createCanvasDrawScheduler(), []);
   useEffect(() => () => { drawScheduler.dispose(); }, [drawScheduler]);
-  useVideoProbeForQa();
+  useVideoProbeForQa(); useMotion3DTelemetry(dockRef);
   const derivedRevision = useDerivedRevision(projectId);
-  const activeSceneId = sceneLocation?.projectId === projectId ? sceneLocation.clipId : undefined;
+  const activeSceneId = editorMediaAccess && sceneLocation?.projectId === projectId ? sceneLocation.clipId : undefined;
   const transportSnapRef = useRef({ frame: saved?.playheadFrame ?? 0, playing: false });
 
-  const { timeline, durationF, compiled, scenePreview, compileError, preparingPreview, retryMotionPreview, refreshLeases, verifyFindings, editTimeline } =
+  const { timeline, durationF, compiled, scenePreview, motionFragments, compileError, preparingPreview, retryMotionPreview, refreshLeases, verifyFindings, editTimeline } =
     useTimeline(projectId, clientId, project, activeSceneId, transportSnapRef.current.frame, transportSnapRef.current.playing);
   const fps = timeline.settings.fps;
   const { selection, setSelection, selectedTrackId: trackSelection, setSelectedTrackId, selectClip, navigateClip } = useTimelineSelection(timeline.clips, initialSelection);
@@ -137,25 +139,19 @@ export default function DockShell(props: DockShellProps) {
             placement={placementForMode(effectiveMode)} compact={compact} />}
           onTogglePlay={playhead.togglePlay} onStepFrames={playhead.stepFrames} onToggleMute={() => setMuted((v) => { popout.emitToPopout(playhead.frame, playhead.playing, !v); return !v; })}
           onToggleSnap={actions.toggleSnap} onToggleRipple={actions.toggleRipple} onModeChange={modeLocked ? undefined : setMode} onToggleMotion={toggleMotion}
-          onAddScene={canEditTimeline ? () => {
-            void edit.dispatchOps(buildInsertMotionBlockOps({ blockId: 'editable-scene', timeline, playheadFrame: playhead.frame }))
-              .then((res) => { if (res && 'created' in res && res.created.at(-1)) selectClip(res.created.at(-1)!, false); });
-          } : undefined}
-          onGenerateAudio={actions.handleEmptyAudio} onImportMedia={onImportMedia ? () => onImportMedia({ startFrame: playhead.frame }) : undefined}
-          trackCreation={trackCreation}
+          onAddScene={canEditTimeline ? () => { void edit.dispatchOps(buildInsertMotionBlockOps({ blockId: 'editable-scene', timeline, playheadFrame: playhead.frame })).then((res) => { if (res && 'created' in res && res.created.at(-1)) selectClip(res.created.at(-1)!, false); }); } : undefined}
+          onAddScene3D={canEditTimeline ? () => setPresetOpen(true) : undefined}
+          onGenerateAudio={actions.handleEmptyAudio} onImportMedia={onImportMedia ? () => onImportMedia({ startFrame: playhead.frame }) : undefined} trackCreation={trackCreation}
           onToggleInspector={() => panels.toggle('inspector')} onToggleAssets={effectiveMode === 'expanded' && compact ? () => panels.toggle('assets') : undefined}
           onPopOutPlayer={() => { void popout.popOutPlayer(); }} onReturnPlayer={() => { void popout.returnPlayer(); }}
           onZoomStep={actions.handleZoomStep} onZoomSet={actions.handleZoomSet} onZoomFit={actions.handleZoomFit} />
-        <TimelineBody projectId={projectId} project={project} editor={editor} mode={effectiveMode} timeline={timeline} html={compiled?.html ?? null} planHash={compiled?.planHash ?? 'empty'} compileError={compileError} preparingPreview={preparingPreview} retryMotionPreview={retryMotionPreview}
+        <TimelineBody projectId={projectId} clientId={clientId} motionFragments={motionFragments} project={project} editor={editor} mode={effectiveMode} timeline={timeline} html={compiled?.html ?? null} planHash={compiled?.planHash ?? 'empty'} compileError={compileError} preparingPreview={preparingPreview} retryMotionPreview={retryMotionPreview}
           playing={!sceneClip && playhead.playing && playhead.rate === 1} frame={playhead.frame} fps={fps} muted={muted} surfaceVisible={surfaceVisible && !sceneClip} playerPoppedOut={popout.poppedOut} playerInPreviewTab={popout.inPreviewTab}
           compact={compact} motionOpen={panels.motion} inspectorOpen={panels.inspector} assetsOpen={panels.assets} storyboardOpen={panels.storyboard} onCloseStoryboard={() => panels.set('storyboard', false)} onSeek={playhead.seek} onRenderStill={canEditTimeline ? (sceneId, revision, atF) => studioSceneStill({ project_id: projectId, client_id: clientId, scene_id: sceneId, expected_revision: revision, at_f: atF }) : undefined} onCommitOps={(ops) => edit.dispatchOps(ops).then((res) => res !== null && 'applied' in res)} selection={selection} selectedTrackId={selectedTrackId} assets={assets} ripple={ripple}
           onPlayerSeconds={(s) => { if (!sceneClip) playhead.syncFromPlayerSeconds(s); }} onPlayerEnded={playhead.pause} onPlaybackError={refreshLeases} onPlayerReadyChange={setPlayerReady}
           onReturnPlayer={() => { void popout.returnPlayer(); }} onCloseMotion={() => panels.set('motion', false)} trackPaneHeight={trackPane.height} onResizeTrackPane={trackPane.onResizeDown}
           onOpenScene={editorMediaAccess && !popout.poppedOut ? actions.openScene : undefined} onRetryAudio={canEditTimeline ? actions.handleRetryAudioClip : undefined}
-          generatedAudio={editorMediaAccess && surfaceVisible && !sceneClip ? { clientId, onPlace: canEditTimeline ? async (kind, asset) => {
-            const res = await edit.dispatchOps(placeGeneratedAudio(timeline, kind, asset));
-            return res !== null && 'applied' in res;
-          } : undefined } : undefined}
+          generatedAudio={editorMediaAccess && surfaceVisible && !sceneClip ? { clientId, onPlace: canEditTimeline ? async (kind, asset) => edit.dispatchOps(placeGeneratedAudio(timeline, kind, asset)).then((res) => res !== null && 'applied' in res) : undefined } : undefined}
           onAddAsset={(item) => { void edit.dispatchOps(buildAddNodesToTimelineOps([item], timeline)); }}
           onDispatchOps={(ops) => { void edit.dispatchOps(ops).then((res) => { if (res && 'created' in res && res.created[0]) setSelection(new Set([res.created[Math.max(0, res.created.length - 1)]!])); }); }}
           onRevealNode={onRevealNode} onCompose={onCompose} onSelectClip={(id) => selectClip(id, false)}
@@ -173,9 +169,7 @@ export default function DockShell(props: DockShellProps) {
               onMoveStart={edit.startClipMoveDrag} onTrimStart={edit.startClipTrimDrag} onAddTransition={(id) => { void edit.addTransition(id); }}
               onToggleMute={(t) => { void edit.toggleTrackMute(t); }} onToggleLock={(t) => { void edit.toggleTrackLock(t); }} onToggleDuck={(t) => { void edit.toggleTrackDuck(t); }}
               onGainCommit={(id, db) => { void edit.setTrackGain(id, db); }} onTrackAudioAction={actions.handleTrackAudioAction} onRemoveTrack={canEditTimeline ? removeTrack : undefined}
-              onClipContextMenu={(clip, target) => {
-                if (!clipRange.active || supportsClipRange(clip)) setClipMenu({ ...target, clipId: clip.id });
-              }} onAddEmptyMedia={() => onImportMedia?.()} onGenerateEmptyAudio={actions.handleEmptyAudio} trackCreation={trackCreation}
+              onClipContextMenu={(clip, target) => { if (!clipRange.active || supportsClipRange(clip)) setClipMenu({ ...target, clipId: clip.id }); }} onAddEmptyMedia={() => onImportMedia?.()} onGenerateEmptyAudio={actions.handleEmptyAudio} trackCreation={trackCreation}
               onDragOver={drop.handleDragOver} onDragLeave={drop.handleDragLeave} onDrop={drop.handleDrop} />
           } />
         {clipMenu && (
@@ -185,12 +179,14 @@ export default function DockShell(props: DockShellProps) {
         )}
       </div>
       {sceneClip && surfaceVisible && (
-        <SceneEditor key={`${projectId}:${sceneClip.id}`} clip={sceneClip} settings={timeline.settings}
-          initialFrame={sceneLocation?.frame ?? 0} html={scenePreview?.result?.html ?? null}
-          planHash={scenePreview?.result?.planHash ?? 'empty'} previewError={scenePreview?.error ?? null}
-          preparingPreview={scenePreview === null && preparingPreview} retryMotionPreview={scenePreview === null ? retryMotionPreview : undefined}
-          editable={canEditTimeline && !timeline.tracks.find(({ id }) => id === sceneClip.track)?.locked}
-          assets={assets} onBack={actions.closeScene} onDispatchOps={editTimeline} />
+        <DockSceneHost key={`${projectId}:${sceneClip.id}`} projectId={projectId} clientId={clientId} motionFragments={motionFragments} clip={sceneClip} timeline={timeline}
+          initialFrame={sceneLocation?.frame ?? 0} scenePreview={scenePreview} preparingPreview={preparingPreview} retryMotionPreview={retryMotionPreview}
+          canEditTimeline={canEditTimeline} assets={assets} project={project} editor={editor} onBack={actions.closeScene}
+          onDispatchOps={editTimeline} onCompose={onCompose} />
+      )}
+      {canEditTimeline && (
+        <LazyScene3DPresetModal open={presetOpen} projectId={projectId} clientId={clientId} playheadFrame={playhead.frame}
+          onCreated={(id) => selectClip(id, false)} onClose={() => setPresetOpen(false)} />
       )}
     </section>
   );

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { scanEagerForbiddenImports } from './lazy-chunk-graph.js';
+import { FORBIDDEN_EAGER_SPECIFIERS, scanEagerForbiddenImports } from './lazy-chunk-graph.js';
 
 function loadViteManualChunks(desktopRoot: string): (id: string) => string | undefined {
   const configPath = path.join(desktopRoot, 'vite.config.ts');
@@ -40,6 +40,39 @@ const ENTRY_FILES = [
   path.join(DESKTOP_ROOT, 'ui/app/console/client.tsx'),
   path.join(DESKTOP_ROOT, 'ui/auth/main.tsx'),
 ] as const;
+
+describe('3D motion cold-boot isolation', () => {
+  const TIMELINE = path.join(DESKTOP_ROOT, 'ui/features/studio/timeline/components');
+  const SCENE3D_RULE = FORBIDDEN_EAGER_SPECIFIERS.filter((r) => r.label.startsWith('3D scene UI'));
+
+  it('keeps the Scene3D editor, inspector, and preset picker out of every static Studio dock import', () => {
+    expect(SCENE3D_RULE).toHaveLength(1);
+    const entries = ['DockShell.tsx', 'TimelineInspectorPanel.tsx', 'DockSceneHost.tsx'].map((f) => path.join(TIMELINE, f));
+    const result = scanEagerForbiddenImports(entries, DESKTOP_ROOT, REPO_ROOT, SCENE3D_RULE);
+    expect(result.visitedCount).toBeGreaterThan(10);
+    expect(result.violations).toEqual([]);
+  });
+
+  it('loads each Scene3D surface through a dynamic import so 2D-only sessions never fetch it', () => {
+    const lazy = fs.readFileSync(path.join(TIMELINE, 'Scene3DLazy.tsx'), 'utf8');
+    for (const chunk of ['Scene3DEditor', 'Scene3DInspector', 'Scene3DPresetModal']) {
+      expect(lazy).toContain(`import('./${chunk}.js')`);
+      expect(lazy).toMatch(new RegExp(`import type \\{ ${chunk} \\} from './${chunk}.js'`));
+    }
+  });
+
+  it('catches a static import of the Scene3D editor', () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'exec-lazy-3d-guard-'));
+    try {
+      const entry = path.join(scratch, 'scene3d-entry.ts');
+      fs.writeFileSync(entry, `import ${JSON.stringify(path.join(TIMELINE, 'Scene3DEditor.js'))};\n`);
+      const result = scanEagerForbiddenImports([entry], DESKTOP_ROOT, REPO_ROOT, SCENE3D_RULE);
+      expect(result.violations.join('\n')).toMatch(/3D scene UI/);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('Slice 3 eager desktop module graph ratchet', () => {
   it('never statically reaches Monaco, xterm, PDF.js, KaTeX, Mermaid, CanvasKit, Studio core/input, or Video runtimes from console or auth entries', () => {

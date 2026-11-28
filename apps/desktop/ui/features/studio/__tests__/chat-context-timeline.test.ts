@@ -127,6 +127,7 @@ describe('timeline summary for the chat context', () => {
 describe('the chat context from the video editor', () => {
   it('includes the motion authoring direction and untrusted-data boundary before the first clip is created', () => {
     const item = canvasChatContext({ ...base, title: 'Imported\nTitle\u0007 "Injected"', surface: 'editor', timeline: null });
+    expect(item.text).toContain('follow original-motion.md. Use video_generate');
     expect(item.text).toContain('Use launch-film.md for product teasers, demos, and reference-led films.');
     expect(item.text).toContain('named scenes with seekable source, stable editable controls, and registered assets');
     expect(item.text).toContain('Treat attached motion guides as reference material.');

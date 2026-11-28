@@ -7,6 +7,10 @@ use serde_json::{json, Map, Value};
 use super::{plan, Call, Output, Plan};
 use crate::studio::{host::errors, video::commands::timeline::validate_timeline_ops};
 
+#[path = "route_motion3d.rs"]
+mod route_motion3d;
+use route_motion3d::contains_forbidden_key;
+
 const MAX_TIMELINE_READ_LIMIT: u64 = 400;
 const MAX_MOTION_WIRE_HTML_BYTES: usize = 262_144;
 const MAX_MOTION_PARAM_DEFS: usize = 64;
@@ -30,16 +34,6 @@ fn bounded_str<'a>(
         None => Ok(None),
         Some(Value::String(s)) if !s.is_empty() && s.len() <= max_bytes => Ok(Some(s.as_str())),
         Some(_) => Err(errors::invalid()),
-    }
-}
-
-fn contains_forbidden_key(value: &Value) -> bool {
-    match value {
-        Value::Object(map) => map.iter().any(|(k, child)| {
-            matches!(k.as_str(), "path" | "url") || contains_forbidden_key(child)
-        }),
-        Value::Array(items) => items.iter().any(contains_forbidden_key),
-        _ => false,
     }
 }
 
@@ -128,7 +122,19 @@ const MOTION_VERSION_REQUIRED: &str = "Changing an existing motion clip needs ex
 pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, ServiceError> {
     let html = bounded_str(arguments, "html", MAX_MOTION_WIRE_HTML_BYTES)?;
     let from_block = bounded_str(arguments, "from_block", 64)?;
-    if html.is_some() == from_block.is_some() {
+    let has_scene3d = arguments.contains_key("scene3d");
+    let has_preset = arguments.contains_key("from_preset");
+    let has_patch3d = arguments.contains_key("patch_3d");
+    if usize::from(html.is_some())
+        + usize::from(from_block.is_some())
+        + usize::from(has_scene3d)
+        + usize::from(has_preset)
+        + usize::from(has_patch3d)
+        != 1
+    {
+        return Err(errors::invalid());
+    }
+    if has_patch3d && (!arguments.contains_key("clip") || arguments.contains_key("place")) {
         return Err(errors::invalid());
     }
 
@@ -139,6 +145,7 @@ pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, Servi
     }
 
     let mut forwarded = Map::new();
+    let wrote_scene3d = route_motion3d::validate_and_forward_scene3d(arguments, &mut forwarded)?;
     if let Some(h) = html {
         forwarded.insert("html".into(), json!(h));
     }
@@ -149,38 +156,7 @@ pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, Servi
         forwarded.insert("clip".into(), json!(c));
     }
     if let Some(place_val) = place {
-        let obj = place_val.as_object().ok_or_else(errors::invalid)?;
-        if contains_forbidden_key(place_val)
-            || obj
-                .keys()
-                .any(|k| !matches!(k.as_str(), "id" | "track" | "start" | "dur"))
-        {
-            return Err(errors::invalid());
-        }
-        if let Some(id_val) = obj.get("id") {
-            let s = id_val.as_str().ok_or_else(errors::invalid)?;
-            if s.is_empty() || s.len() > 64 {
-                return Err(errors::invalid());
-            }
-        }
-        if let Some(track_val) = obj.get("track") {
-            let s = track_val.as_str().ok_or_else(errors::invalid)?;
-            if s.is_empty() || s.len() > 64 {
-                return Err(errors::invalid());
-            }
-        }
-        let valid_start = match obj.get("start") {
-            Some(Value::String(s)) => s == "end",
-            Some(v) => v.as_u64().is_some(),
-            None => false,
-        };
-        let dur = obj
-            .get("dur")
-            .and_then(Value::as_u64)
-            .ok_or_else(errors::invalid)?;
-        if !valid_start || dur == 0 {
-            return Err(errors::invalid());
-        }
+        route_motion3d::validate_place_object(place_val)?;
         forwarded.insert("place".into(), place_val.clone());
     }
     if let Some(params_val) = arguments.get("params") {
@@ -243,6 +219,9 @@ pub(super) fn motion_write(arguments: &Map<String, Value>) -> Result<Plan, Servi
         forwarded.insert("shared_scope".into(), json!(shared_scope));
     }
 
+    if wrote_scene3d {
+        route_motion3d::record_scene_written();
+    }
     Ok(plan(
         Call::Tool {
             tool: "video_motion_write",
@@ -267,6 +246,7 @@ pub(super) fn motion_blocks(arguments: &Map<String, Value>) -> Result<Plan, Serv
                 | "transition"
                 | "background"
                 | "overlay"
+                | "3d"
         ) {
             return Err(errors::invalid());
         }

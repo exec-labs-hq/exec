@@ -10,7 +10,9 @@ import {
   type TimelineVerifyFinding,
 } from 'exec-video/model';
 import { compile, type CompileResult } from 'exec-video/compile';
+import { studioMediaDerivedSource } from '../../../../platform/tauri/studio/media.js';
 import { studioTimelineEdit, type StudioTimelineEditResult, type TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
+import { canOpenComposition, sourceDurationFrames } from '../model/imported-composition.js';
 import { extractProjectBrand } from '../model/motion-prompt.js';
 import { readProjectMediaEntries } from '../model/timeline-media-entries.js';
 import { selectTimelineSnapshot } from '../model/timeline-selectors.js';
@@ -27,6 +29,7 @@ export interface UseTimelineResult {
   readonly durationF: number;
   readonly compiled: CompileResult | null;
   readonly scenePreview: { result: CompileResult | null; error: string | null } | null;
+  readonly motionFragments: Readonly<Record<string, string>>;
   readonly compileError: string | null;
   readonly preparingPreview: boolean;
   readonly retryMotionPreview: (() => void) | undefined;
@@ -105,7 +108,8 @@ export function useTimeline(
         motionFragments,
         resolveMedia: (source, requestedUse) =>
           resolveTimelineMedia({ projectId, source, requestedUse, mode: 'preview', mediaEntry: plan.media[source.hash], leaseTokens: leases }),
-        resolveVendor: (name) => resolvePreviewVendor(origin, name),
+        resolveVendor: (name) => resolvePreviewVendor(origin, name, projectId),
+        resolvePeaks: (src) => studioMediaDerivedSource(projectId, src.hash, 'peaks-v1.bin') ?? '',
       });
       return { result, error: null, motionPending };
     } catch (err) {
@@ -113,15 +117,17 @@ export function useTimeline(
     }
   }, [plan, projectId, leases, peaksRev, motionPending, motionFragments]);
 
-  const sceneClip = timeline.clips.find((clip): clip is MotionClip => clip.id === sceneClipId && clip.type === 'motion' && Boolean(clip.scene));
+  const sceneClip = timeline.clips.find((clip): clip is MotionClip => clip.id === sceneClipId && canOpenComposition(clip));
   const scenePreview = useMemo(() => {
     if (!sceneClip || !motionFragments[sceneClip.source.hash]) return null;
     const track = timeline.tracks.find(({ id }) => id === sceneClip.track);
     if (!track) return null;
+    const focusedClip = sceneClip.scene ? { ...sceneClip, start: 0 }
+      : { ...sceneClip, start: 0, inMs: 0, dur: sourceDurationFrames(sceneClip, timeline.settings.fps) };
     const scenePlan = buildTimelinePlan({
       settings: timeline.settings,
       tracks: [{ ...track, muted: false }],
-      clips: [{ ...sceneClip, start: 0 }],
+      clips: [focusedClip],
     }, { media: plan.media, brand: plan.brand });
     return runCompile(scenePlan);
   }, [sceneClip, motionFragments, timeline.tracks, timeline.settings, plan.media, plan.brand, runCompile]);
@@ -145,7 +151,7 @@ export function useTimeline(
   );
 
   return {
-    timeline, plan, durationF, scenePreview, compiled: compileState.result, compileError: compileState.error,
+    timeline, plan, durationF, motionFragments, scenePreview, compiled: compileState.result, compileError: compileState.error,
     preparingPreview: motionPending || compileState.motionPending,
     retryMotionPreview: motionFailed && !compileState.motionPending ? retryMotion : undefined,
     refreshLeases, verifyFindings, editTimeline,

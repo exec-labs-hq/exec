@@ -8,7 +8,8 @@ import {
   failGeneration,
 } from "./generation";
 import { completeTranscribeGeneration } from "./generation-transcribe";
-import type { TranscribeCompletePayload } from "../generation-schema";
+import type { AssetClaim, GenerationRequest, TranscribeCompletePayload } from "../generation-schema";
+import { beginAssetGeneration, lookupAssetGeneration } from "./generation-assets";
 import { beginRetry, retrySource } from "./generation-retry";
 import {
   generationSettings,
@@ -26,6 +27,9 @@ export function dispatchGeneration(
   op: string,
   args: Record<string, unknown>,
 ): unknown {
+  if (op === "generation.asset_replay") {
+    return lookupAssetGeneration(session, args.assetClaim as AssetClaim) ?? {};
+  }
   if (op === "generation.begin") {
     const actor = args.actor as string,
       runId = args.runId as string | undefined;
@@ -56,6 +60,14 @@ export function dispatchGeneration(
         "invalid_arguments",
         "Send either a new image request or an image to retry.",
       );
+    const request = args.request as GenerationRequest | undefined;
+    const claim = args.assetClaim as AssetClaim | undefined;
+    if (Boolean(claim) !== Boolean(request?.assetOnly)) {
+      throw new HostError("invalid_arguments", "Generated video assets require a request ID.");
+    }
+    if (request?.assetOnly && claim) {
+      return beginAssetGeneration(session, args.generationId as string, request, origin, claim);
+    }
     if (retryOf)
       return beginRetry(session, args.generationId as string, retryOf, origin);
     return beginGeneration(

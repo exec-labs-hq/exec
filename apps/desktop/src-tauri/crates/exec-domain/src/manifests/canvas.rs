@@ -134,7 +134,7 @@ impl Media {
 pub fn manifest_is_valid(manifest: &Manifest) -> bool {
     if !matches!(
         (manifest.schema, manifest.presentation),
-        (1, None) | (2, Some(Presentation::Sketch))
+        (1, None) | (2, Some(Presentation::Sketch)) | (3, None)
     ) || manifest.engine != "exec-studio@1"
         || !project_id(&manifest.id)
         || manifest.title.trim().is_empty()

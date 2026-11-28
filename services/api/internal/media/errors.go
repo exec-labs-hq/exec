@@ -28,6 +28,9 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		code, message, status = "concurrency_limited", "Too many media requests are running.", http.StatusTooManyRequests
 	case inference.KindForbidden:
 		code, message = "provider_rejected", "The media model declined this request."
+	case inference.KindOutOfCredits:
+		// Final and generic on the wire; the specific cause stays in the internal log.
+		code, message, retryable = "media_generation_unavailable", "Media generation is unavailable right now. Try again later.", false
 	case inference.KindTimeout:
 		code, message, status = "timeout", "The media model took too long to respond.", http.StatusGatewayTimeout
 	case inference.KindCanceled:

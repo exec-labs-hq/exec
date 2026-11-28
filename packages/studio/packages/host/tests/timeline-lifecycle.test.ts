@@ -195,7 +195,7 @@ it("timeline.verify reports gaps, past-end, silent, missing src/media, loud musi
           type: "motion",
           dur: 30,
           blockId: null,
-          source: { hash: img.hash, ext: "png" },
+          source: { hash: img.hash, ext: "html" },
           params: { count: 999 },
           paramDefs: [{ key: "count", type: "number", label: "Count", default: 5, min: 0, max: 10 }],
         },

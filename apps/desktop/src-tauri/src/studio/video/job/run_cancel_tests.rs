@@ -55,6 +55,7 @@ async fn cancel_in_every_state_completes_under_2s_leaving_zero_part_or_files() {
             assets: Vec::new(),
             asset_keys: BTreeMap::new(),
             vendor_dir_override: None,
+            needs_motion3d: false,
         });
 
         let reg_for_cancel = h.registry.clone();

@@ -47,6 +47,8 @@ struct Look {
     assets: Vec<AssetRef>,
     #[serde(default)]
     asset_keys: BTreeMap<String, AssetRef>,
+    #[serde(default)]
+    needs_motion3d: bool,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +122,7 @@ where
         fps: look.fps,
         assets: stage(&look, &resolve)?,
         vendor_dir_override: None,
+        needs_motion3d: look.needs_motion3d,
     };
     let mut config = req.config.clone();
     config.deadline_override = Some(req.deadline.remaining(Duration::from_secs(60))?);

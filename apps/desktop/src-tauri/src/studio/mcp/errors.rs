@@ -154,6 +154,10 @@ pub(super) fn tool(error: &ServiceError) -> ToolError {
         }
         "too_large" => ToolError::new(ErrorCode::ToolFailed, "That canvas result is too large.")
             .with_details(json!({"reason": "too_large"})),
+        "generation_request_conflict" => ToolError::new(
+            ErrorCode::Conflict,
+            "This request ID already belongs to a different generation. Use a new ID for a different take.",
+        ),
         "stale_revision" => ToolError::new(
             ErrorCode::Conflict,
             "This Canvas changed. Read it again with canvas_call and read_drawing.",

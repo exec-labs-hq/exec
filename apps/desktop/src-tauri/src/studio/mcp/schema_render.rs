@@ -69,5 +69,16 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             max_in_flight: Some(8),
             class: ToolClass::Call,
         },
+        ToolDescriptor {
+            name: "video_project_package".to_owned(),
+            description: "Save a verified video as an offline, editable project folder in Downloads. Returns its folder name and snapshot hash.".to_owned(),
+            input_schema: object(json!({"canvas": id(), "run_id": id()}), &["canvas"]),
+            effect: Effect::External,
+            title: None,
+            scope: None,
+            timeout_ms: Some(60_000),
+            max_in_flight: Some(1),
+            class: ToolClass::Parked,
+        },
     ]
 }

@@ -23,9 +23,10 @@ const PROVIDER_ID: &str = "app";
 /// A catalog larger than this is refused as malformed.
 const MAX_TOOLS: usize = 128;
 /// Tools that start work outliving their own call (contracts 13.9, background job authority).
-const BACKGROUND_TOOLS: [&str; 4] = [
+const BACKGROUND_TOOLS: [&str; 5] = [
     "canvas_generate_image",
     "video_generate_audio",
+    "video_generate",
     "video_media_transcribe",
     "video_render_start",
 ];

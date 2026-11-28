@@ -36,6 +36,14 @@ pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
         contents: include_str!("video_guide/motion.md"),
     },
     SkillFile {
+        path: "motion-3d.md",
+        contents: include_str!("video_guide/motion-3d.md"),
+    },
+    SkillFile {
+        path: "programmatic-3d-directory.md",
+        contents: include_str!("video_guide/programmatic-3d-directory.md"),
+    },
+    SkillFile {
         path: "motion-blocks.md",
         contents: include_str!("video_guide/motion-blocks.md"),
     },
@@ -50,6 +58,10 @@ pub(super) const VIDEO_GUIDE_FILES: &[SkillFile] = &[
     SkillFile {
         path: "recipes.md",
         contents: include_str!("video_guide/recipes.md"),
+    },
+    SkillFile {
+        path: "original-motion.md",
+        contents: include_str!("video_guide/original-motion.md"),
     },
     SkillFile {
         path: "launch-film.md",

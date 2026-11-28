@@ -12,6 +12,10 @@ use crate::studio::{host::errors, validation};
 mod request_host;
 pub(in crate::studio) use request_host::{begin_args, host_request};
 
+#[path = "request_claim.rs"]
+mod claim;
+pub(super) use claim::{find_asset_replay, replay_output, request_claim};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::studio) struct Point {
@@ -55,6 +59,10 @@ pub(in crate::studio) struct Wire {
     pub(in crate::studio) clip: Option<String>,
     pub(in crate::studio) language: Option<String>,
     pub(in crate::studio) to_captions: Option<bool>,
+    #[serde(rename = "assetOnly", default)]
+    pub(super) asset_only: bool,
+    #[serde(rename = "requestId")]
+    pub(super) request_id: Option<String>,
 }
 
 impl Wire {
@@ -111,6 +119,9 @@ pub(in crate::studio) fn parse(request: &Value) -> Result<(Wire, u8), ServiceErr
     let mut wire: Wire = serde_json::from_value(request.clone()).map_err(|_| errors::invalid())?;
     let kind = wire.media_kind().to_owned();
     let count = wire.count.unwrap_or(1);
+    if !claim::valid_asset_request(&wire, count) {
+        return Err(errors::invalid());
+    }
     let exact = wire.at.as_ref().is_some_and(|at| {
         [&at.x, &at.y]
             .iter()

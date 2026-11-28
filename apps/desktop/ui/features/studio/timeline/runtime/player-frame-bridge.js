@@ -4,6 +4,9 @@
   if (!doc) return;
   var MAX_LIVE_VIDEOS = 3;
   var specApplied = false;
+  // The parent mints one render id per srcdoc and stamps it on this helper tag only.
+  var renderTag = doc.currentScript;
+  var renderId = renderTag && renderTag.getAttribute ? String(renderTag.getAttribute('data-exec-render-id') || '') : '';
   win.__cspViolations = [];
 
   doc.addEventListener('securitypolicyviolation', function (e) {
@@ -83,6 +86,14 @@
     }
   }
 
+  // Only a count leaves the frame; the parent never receives error text.
+  function reportFailedScenes(count) {
+    if (!renderId || count === 0) return;
+    if (win.parent && typeof win.parent.postMessage === 'function') {
+      win.parent.postMessage({ source: 'exec-motion-status', protocolVersion: 1, renderId: renderId, failedScenes: count }, '*');
+    }
+  }
+
   function applyTimelineSpec() {
     if (specApplied) return;
     win.__timelines = win.__timelines || {};
@@ -109,6 +120,7 @@
           }
           win.__motionErrors = win.__motionErrors || [];
           var mIds = Object.keys((spec && spec.motionScripts) || {});
+          var failures = 0;
           for (var k = 0; k < mIds.length; k += 1) {
             var mid = mIds[k];
             win.__execActiveComp = mid;
@@ -128,6 +140,7 @@
                 win.ExecKit._flush(mid);
               }
             } catch (err) {
+              failures += 1;
               win.__motionErrors.push({
                 compId: mid,
                 message: err && err.message ? String(err.message) : String(err),
@@ -137,6 +150,7 @@
             }
           }
           specApplied = true;
+          reportFailedScenes(failures);
         }
       } catch { /* malformed spec JSON */ }
     }

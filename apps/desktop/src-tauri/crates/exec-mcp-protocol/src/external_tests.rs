@@ -103,7 +103,7 @@ fn video_policy(allow_write: bool, allow_external: bool) -> ExternalPolicy {
 #[test]
 fn video_toolset_is_curated_to_exactly_seventeen_first_class_tools() {
     assert!(TOOLSETS.contains(&"video"));
-    assert_eq!(VIDEO_TOOLS.len(), 17);
+    assert_eq!(VIDEO_TOOLS.len(), 20);
     for name in VIDEO_TOOLS {
         assert!(CANVAS_TOOLS.contains(&name), "{name} must be a canvas tool");
     }
@@ -147,8 +147,11 @@ fn video_read_only_mode_excludes_external_and_write_tools() {
         ("video_timeline_edit", Effect::Write),
         ("video_motion_write", Effect::Write),
         ("video_media_frame", Effect::Write),
+        ("video_media_import", Effect::Write),
         ("video_render_cancel", Effect::Write),
         ("video_generate_audio", Effect::External),
+        ("video_generate", Effect::External),
+        ("video_project_package", Effect::External),
         ("video_media_transcribe", Effect::External),
         ("video_render_start", Effect::External),
     ] {
@@ -158,6 +161,22 @@ fn video_read_only_mode_excludes_external_and_write_tools() {
     let write_only = video_policy(true, false);
     assert!(write_only.allows_tool(&tool("video_timeline_edit", Effect::Write)));
     assert!(!write_only.allows_tool(&tool("video_render_start", Effect::External)));
+}
+
+#[test]
+fn original_video_tools_are_discoverable_and_require_external_permission() {
+    let video = video_policy(true, true);
+    let write_only = video_policy(true, false);
+    for name in ["video_generate", "video_project_package"] {
+        let descriptor = tool(name, Effect::External);
+        assert!(VIDEO_TOOLS.contains(&name), "{name} must be discoverable");
+        assert!(
+            CANVAS_TOOLS.contains(&name),
+            "{name} requires project authority"
+        );
+        assert!(video.allows_tool(&descriptor));
+        assert!(!write_only.allows_tool(&descriptor));
+    }
 }
 
 #[test]

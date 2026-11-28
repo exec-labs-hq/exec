@@ -21,7 +21,7 @@ fn obj(v: Value) -> Map<String, Value> {
 
 #[test]
 fn video_generate_audio_is_registered_with_15s_timeout_external_effect_and_activity_label() {
-    assert_eq!(CANVAS_TOOLS.len(), 41);
+    assert_eq!(CANVAS_TOOLS.len(), 44);
     assert!(CANVAS_TOOLS.contains(&"video_generate_audio"));
     let all = descriptors();
     let audio = all
@@ -174,7 +174,7 @@ fn audio_request_from_strips_identity_and_validates_kind_specific_fields() {
 }
 
 #[test]
-fn video_models_defaults_to_music_and_forbids_image_while_canvas_models_defaults_to_image() {
+fn video_models_defaults_to_music_and_both_surfaces_accept_explicit_image() {
     assert_eq!(
         models_kind_from(&obj(json!({"canvas": "cp_1"})), true).unwrap(),
         "music"
@@ -183,7 +183,10 @@ fn video_models_defaults_to_music_and_forbids_image_while_canvas_models_defaults
         models_kind_from(&obj(json!({"canvas": "cp_1", "kind": "voice"})), true).unwrap(),
         "voice"
     );
-    assert!(models_kind_from(&obj(json!({"canvas": "cp_1", "kind": "image"})), true).is_err());
+    assert_eq!(
+        models_kind_from(&obj(json!({"canvas": "cp_1", "kind": "image"})), true).unwrap(),
+        "image"
+    );
     assert_eq!(
         models_kind_from(&obj(json!({"canvas": "cp_1"})), false).unwrap(),
         "image"

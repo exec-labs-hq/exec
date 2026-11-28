@@ -26,11 +26,26 @@ pub const APP_UNCLEAN_EXITS_TOTAL: &str = "exec_app_unclean_exits_total";
 /// Recoveries of a supervised local process after it was lost.
 pub const APP_CHILD_RESTARTS_TOTAL: &str = "exec_app_child_restarts_total";
 
+/// Editable video project folder saves by outcome.
+pub const VIDEO_PROJECT_PACKAGES_TOTAL: &str = "exec_video_project_packages_total";
+
+/// Time taken to save an editable video project folder.
+pub const VIDEO_PROJECT_PACKAGE_DURATION_SECONDS: &str = "exec_video_project_package_duration_seconds";
+
 /// Video exports by how they ended.
 pub const VIDEO_EXPORTS_TOTAL: &str = "exec_video_exports_total";
 
 /// How long exports that finished took.
 pub const VIDEO_EXPORT_DURATION_SECONDS: &str = "exec_video_export_duration_seconds";
+
+/// 3D motion scene authoring, staging, and WebGL runtime lifecycle events by closed class.
+pub const VIDEO_MOTION3D_EVENTS_TOTAL: &str = "exec_video_motion3d_events_total";
+
+/// Warm 3D preview scrub frame settlement latency.
+pub const VIDEO_MOTION3D_SCRUB_DURATION_SECONDS: &str = "exec_video_motion3d_scrub_duration_seconds";
+
+/// Time to verify or stage the optional 3D runtime component and capture assets.
+pub const VIDEO_MOTION3D_STAGE_DURATION_SECONDS: &str = "exec_video_motion3d_stage_duration_seconds";
 
 /// Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.
 pub const VOICE_FAILURES_TOTAL: &str = "exec_voice_failures_total";
@@ -65,8 +80,13 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_IPC_TIMEOUTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_UNCLEAN_EXITS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input"] }], buckets: &[] },
+    Definition { name: VIDEO_PROJECT_PACKAGES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["done", "timeout", "refused", "failed"] }], buckets: &[] },
+    Definition { name: VIDEO_PROJECT_PACKAGE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 60.0] },
     Definition { name: VIDEO_EXPORTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["done", "cancelled", "disk_full", "out_of_memory", "timeout", "bad_media", "refused", "failed"] }], buckets: &[] },
     Definition { name: VIDEO_EXPORT_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },
+    Definition { name: VIDEO_MOTION3D_EVENTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "event", values: &["scene_written", "component_staged", "gpu_unavailable", "resource_limit", "context_loss", "frame_timeout", "refused"] }], buckets: &[] },
+    Definition { name: VIDEO_MOTION3D_SCRUB_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.008, 0.016, 0.033, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0] },
+    Definition { name: VIDEO_MOTION3D_STAGE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "stage", values: &["component_verify", "capture_stage"] }], buckets: &[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0] },
     Definition { name: VOICE_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"] }], buckets: &[] },
     Definition { name: AGENT_TURNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "outcome", values: &["completed", "failed", "interrupted"] }], buckets: &[] },
     Definition { name: AGENT_TURN_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },

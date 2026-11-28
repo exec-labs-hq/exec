@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use exec_domain::reliability::ServiceError;
 use exec_mcp_protocol::tool::{ToolImage, ToolOutput};
 use serde_json::{json, Map, Value};
@@ -6,6 +8,7 @@ use crate::studio::host::errors as host_errors;
 use crate::studio::mcp::identity::Authority;
 use crate::studio::mcp::route::{Call, Output, Plan};
 
+use crate::studio::state::Project;
 const TEXT_CAP: usize = 256 * 1024;
 
 /// Pure host envelope. Host strict schemas (host/src/protocol.ts): `tool.call`/`tool.batch` carry
@@ -133,4 +136,38 @@ pub(in crate::studio::mcp) fn bind_run_authority(
         }
     }
     (operation, args)
+}
+
+pub(in crate::studio::mcp) fn verify_run(
+    project: &Arc<Project>,
+    run: &str,
+    authority: &Authority,
+) -> Result<(), ServiceError> {
+    let runs = project
+        .runs
+        .lock()
+        .map_err(|_| host_errors::unavailable())?;
+    let binding = runs.get(run).ok_or_else(host_errors::invalid)?;
+    if binding.project_id != project.id
+        || binding.thread_id != project.grant.thread_id
+        || binding.actor != authority.actor
+        || binding.local_epoch != project.grant.local_epoch
+        || binding.account_epoch != authority.account_epoch
+        || binding.phase != "running"
+    {
+        return Err(host_errors::invalid());
+    }
+    Ok(())
+}
+
+pub(super) fn text(args: &Map<String, Value>, key: &str) -> Result<Option<String>, ServiceError> {
+    match args.get(key) {
+        None => Ok(None),
+        Some(Value::String(value))
+            if !value.is_empty() && value.len() <= crate::studio::mcp::route::HOST_ID_MAX =>
+        {
+            Ok(Some(value.clone()))
+        }
+        Some(_) => Err(host_errors::invalid()),
+    }
 }

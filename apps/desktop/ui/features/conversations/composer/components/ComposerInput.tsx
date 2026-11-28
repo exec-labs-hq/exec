@@ -70,6 +70,8 @@ export function ComposerInput({
   voice,
 }: ComposerInputProps) {
   const crowded = Boolean(voice || isWorking);
+  // Compact is only the 430px Editor chat panel: the text spans the full width and the actions sit in their own row below it.
+  // Full-size layouts overlay the actions on the textarea's right edge and reserve their width.
   const actionPadding = tools ? (crowded ? 'pr-40' : 'pr-24') : (crowded ? 'pr-32' : 'pr-12');
   return (
     <>
@@ -90,13 +92,13 @@ export function ComposerInput({
         aria-label="Task for coding agent"
         className={
           'block w-full resize-none bg-transparent pt-1.5 text-foreground outline-none placeholder:text-muted-foreground transition-[height] duration-(--duration-medium) ease-emphasized ' +
-          (compact ? 'type-caption pl-3 ' : 'text-[14.5px] leading-6 ') +
-          (compact ? actionPadding : layout === 'home'
+          (compact ? 'type-caption px-3 ' : 'text-[14.5px] leading-6 ') +
+          (compact ? '' : layout === 'home'
             ? (controlsExpanded ? `pl-0 ${actionPadding}` : 'px-0')
             : (controlsExpanded ? `pl-4 ${actionPadding}` : 'px-4'))
         }
       />
-      <div data-composer-actions className={(compact ? 'absolute bottom-2 right-2 ' : 'absolute bottom-3 right-4 ') + 'z-10 grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+      <div data-composer-actions className={(compact ? 'relative px-2 pb-2 pt-1 ' : 'absolute bottom-3 right-4 z-10 ') + 'grid overflow-hidden transition-[grid-template-rows,opacity] duration-(--duration-medium) ease-emphasized ' + (controlsExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
         <div className="min-h-0 overflow-hidden">
           <div className="flex items-center gap-1">
             <div className="ml-auto flex items-center gap-1">

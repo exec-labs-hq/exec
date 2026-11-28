@@ -104,7 +104,8 @@ export async function executeMotionParamsTool(
 
   clip.paramDefs = nextDefs;
   clip.params = check.params;
-  clip.assets = resolveMotionImageAssets(session, nextDefs, check.params, clip.assets);
+  const extraKeys = clip.source.ext === "motion3d" ? new Set(Object.keys(clip.assets)) : undefined;
+  clip.assets = resolveMotionImageAssets(session, nextDefs, check.params, clip.assets, undefined, extraKeys);
 
   const violations = validate(working, { blobBytes: mediaByteSizes(session.project) });
   if (violations.length > 0) {

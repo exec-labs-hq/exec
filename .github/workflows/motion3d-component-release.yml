@@ -1,0 +1,58 @@
+name: motion3d-component-release
+
+# Signs the optional 3D runtime component with the release key.
+# The seed lives only in the `Release` environment secret MOTION3D_SIGNING_SEED_HEX.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "motion3d-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Build and sign motion3d-v1
+    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    timeout-minutes: 20
+    environment: Release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install editor dependencies
+        run: npm --prefix packages/editor ci
+
+      - name: Build and sign component
+        working-directory: packages/editor
+        env:
+          EXEC_RELEASE_SIGNING: "1"
+          MOTION3D_SIGNING_SEED_HEX: ${{ secrets.MOTION3D_SIGNING_SEED_HEX }}
+        run: |
+          set -euo pipefail
+          test -n "$MOTION3D_SIGNING_SEED_HEX"
+          node scripts/build-motion3d-component.mjs --out-dir "$RUNNER_TEMP/motion3d-v1"
+
+      - name: Upload signed component
+        uses: actions/upload-artifact@v4
+        with:
+          name: motion3d-v1
+          path: ${{ runner.temp }}/motion3d-v1
+          if-no-files-found: error
+          retention-days: 90

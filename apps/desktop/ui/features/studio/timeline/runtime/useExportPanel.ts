@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Timeline } from 'exec-video/model';
-import { showErrorToast } from '../../../../components/toast.js';
+import { showErrorToast, showInfoToast } from '../../../../components/toast.js';
+import { studioVideoPackage } from '../../../../platform/tauri/studio/project-package.js';
 import { pickFolder } from '../../../../platform/tauri/projects/picker.js';
 import {
   studioExportEstimate,
@@ -51,6 +52,8 @@ export function useExportPanel({
   const [exportWithoutPending, setExportWithoutPending] = useState(false);
   const [copiedDetails, setCopiedDetails] = useState(false);
   const reqSeqRef = useRef(0);
+  const packageInFlight = useRef(false);
+  const [savingProjectFolder, setSavingProjectFolder] = useState(false);
 
   const { activity, agentBusy: trackedAgentBusy, cancel, reveal, reset } = useExportActivity(projectId);
   const fps = timeline.settings.fps;
@@ -93,6 +96,7 @@ export function useExportPanel({
   const agentBusy = controlledAgentBusy ?? trackedAgentBusy;
   const canSubmit =
     !submitting
+    && !savingProjectFolder
     && timeline.clips.length > 0
     && !agentBusy
     && (!pendingClips || exportWithoutPending);
@@ -123,6 +127,34 @@ export function useExportPanel({
     }
   }, [canSubmit, clientId, customName, folder, fps, planHash, projectId, quality, size]);
 
+  const canSaveProjectFolder = !submitting && !savingProjectFolder && !agentBusy && !pendingClips
+    && timeline.clips.some((clip) => clip.type === 'motion' || (clip.type === 'media' && clip.mediaKind !== 'audio'));
+
+  const saveProjectFolder = useCallback(async () => {
+    if (!canSaveProjectFolder || packageInFlight.current) return;
+    packageInFlight.current = true;
+    setSavingProjectFolder(true);
+    try {
+      const { folderName } = await studioVideoPackage({
+        project_id: projectId,
+        client_id: clientId,
+        ...(folder ? { folder } : {}),
+      });
+      showInfoToast(`Saved ${folderName}`, 'export:project-folder-saved');
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      const message = code === 'busy' || code === 'agent_busy'
+        ? 'Wait for media generation or the other edit to finish, then try again.'
+        : code === 'corrupt_media'
+          ? 'Replace the missing or changed media before saving the project folder.'
+          : "Couldn't save the project folder. Check the timeline and try again.";
+      showErrorToast(message, 'export:project-folder');
+    } finally {
+      packageInFlight.current = false;
+      setSavingProjectFolder(false);
+    }
+  }, [canSaveProjectFolder, clientId, folder, projectId]);
+
   const tryAgain = useCallback(() => {
     setSubmitError(null);
     setCopiedDetails(false);
@@ -151,6 +183,7 @@ export function useExportPanel({
     estimate, estimating, agentBusy, pendingClips,
     exportWithoutPending, setExportWithoutPending,
     canSubmit, submitting, submitError, activity,
+    canSaveProjectFolder, savingProjectFolder, saveProjectFolder,
     startExport, cancelExport: cancel, revealExport: reveal,
     resetToForm: reset, tryAgain, copyDetails, copiedDetails, openViewer,
   };

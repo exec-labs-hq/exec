@@ -97,8 +97,9 @@ function bounded(value: unknown, depth = 0): void {
 }
 export function validateDocument(project: ProjectDoc) {
   if ([...project.doc.share.keys()].some((key) => !sections.has(key))) bad();
+  const schema = project.meta.get("schema");
   if (
-    project.meta.get("schema") !== 1 || project.meta.has("presentation") ||
+    (schema !== 1 && schema !== 3) || project.meta.has("presentation") ||
     (project.meta.has("clock") &&
       (!Number.isSafeInteger(project.meta.get("clock")) ||
         Number(project.meta.get("clock")) < 0)) ||

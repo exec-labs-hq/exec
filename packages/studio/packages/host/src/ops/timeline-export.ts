@@ -22,6 +22,7 @@ import {
   type Fps,
   type SourceRef,
 } from "exec-video/model";
+import { hasConflictingAgentRunLease } from "../admission";
 import { HostError } from "../errors";
 import type { ProjectSession } from "../session";
 import { compileOverlayCaptureSpec, type CompiledOverlayPage } from "./motion-capture";
@@ -58,19 +59,6 @@ export interface PlanTimelineExportArgs {
   quality?: ExportQuality;
 }
 
-function hasConflictingAgentRunLease(
-  session: ProjectSession,
-  callerActor?: string,
-): boolean {
-  for (const run of session.runs.values()) {
-    if (run.phase === "running" && run.actor !== callerActor) return true;
-  }
-  for (const lease of session.leases.list()) {
-    if (lease.actor.startsWith("agent:") && lease.actor !== callerActor) return true;
-  }
-  return false;
-}
-
 function clipDisplayName(session: ProjectSession, clip: Clip): string {
   const explicit = clip.name?.trim();
   if (explicit) return explicit;
@@ -81,8 +69,7 @@ function clipDisplayName(session: ProjectSession, clip: Clip): string {
   return clip.id;
 }
 
-function summarizeClip(session: ProjectSession, clip: Clip): ExportClipSummary {
-  const name = clipDisplayName(session, clip);
+function summarizeClip(clip: Clip, name: string): ExportClipSummary {
   if (clip.type === "media") {
     return {
       id: clip.id,
@@ -137,9 +124,12 @@ export async function planTimelineExportOp(
   const quality: ExportQuality = args.quality ?? "standard";
   const size: ExportSizeOption = args.size ?? "project";
 
-  const basePlan = await planTimelineOp(session);
-  const rawTimeline = readTimeline(session.project.doc);
-  const working = structuredClone(rawTimeline);
+  // Pin the editable cut and its metadata before proxy or waveform reads yield.
+  const working = readTimeline(session.project.doc);
+  const rawTitle = String(session.project.meta.get("title") ?? "").trim();
+  const sizes = mediaByteSizes(session.project);
+  const clipNames = new Map(working.clips.map((clip) => [clip.id, clipDisplayName(session, clip)]));
+  const basePlan = await planTimelineOp(session, working);
   const targetFps: Fps = args.fps ?? working.settings.fps;
   if (targetFps !== working.settings.fps) {
     rescaleFps(working, working.settings.fps, targetFps);
@@ -191,7 +181,7 @@ export async function planTimelineExportOp(
       quality,
       size,
       audioMix: mix.audio,
-      blobBytes: mediaByteSizes(session.project),
+      blobBytes: sizes,
     });
   } catch (err) {
     if (err instanceof ExportPlanError) {
@@ -203,7 +193,7 @@ export async function planTimelineExportOp(
     throw err;
   }
 
-  const clips = plan.clips.map((clip) => summarizeClip(session, clip));
+  const clips = plan.clips.map((clip) => summarizeClip(clip, clipNames.get(clip.id) ?? clip.id));
   const capturePage =
     planned.motionSpans.length > 0
       ? await compileOverlayCaptureSpec(
@@ -214,12 +204,22 @@ export async function planTimelineExportOp(
         )
       : undefined;
 
-  const rawTitle = String(session.project.meta.get("title") ?? "").trim();
+  const media = [...planned.media];
+  if (capturePage) {
+    const seen = new Set(media.map((m) => `${m.hash}.${m.ext}`));
+    for (const asset of capturePage.assets) {
+      const key = `${asset.hash}.${asset.ext}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        media.push(asset);
+      }
+    }
+  }
   return {
     projectTitle: rawTitle || "video",
     spec: planned.spec,
     motionSpans: planned.motionSpans,
-    media: planned.media,
+    media,
     clips,
     planHash: planned.planHash,
     estimate: planned.estimate,

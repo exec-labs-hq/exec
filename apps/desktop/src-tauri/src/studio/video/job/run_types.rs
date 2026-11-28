@@ -49,6 +49,8 @@ pub struct CapturePageInput {
     pub asset_keys: BTreeMap<String, SourceRefInput>,
     #[serde(skip)]
     pub vendor_dir_override: Option<PathBuf>,
+    #[serde(default)]
+    pub needs_motion3d: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

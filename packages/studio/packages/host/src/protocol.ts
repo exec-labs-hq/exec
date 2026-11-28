@@ -15,6 +15,7 @@ import { fontSet } from "./font-schema";
 import { generationOps } from "./generation-schema";
 import { mediaRegisterArgs } from "./media-schema";
 import { timelineProtocolArgs } from "./ops/timeline";
+import { motion3dProtocolArgs } from "./ops/motion3d-ops";
 import { figBase64, syncBase64 } from "./protocol-base64";
 import { CLIPBOARD_BYTES } from "./ops/clipboard-limits";
 import { screenshotArgs } from "./protocol-screenshot";
@@ -40,6 +41,13 @@ const args = {
     expectedSnapshotHash: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   }),
   "editor.prepareRenderedMotionImport": v.strictObject({ stageDirectory: path, title: text, media: object }),
+  "project.packageVideo": v.strictObject({
+    projectId,
+    clientId: v.optional(clientId),
+    callerActor: v.optional(actor),
+    stageDirectory: path,
+    stageLease: v.strictObject({ token: v.pipe(v.string(), v.uuid()) }),
+  }),
   "project.duplicate": v.strictObject({
     projectId,
     clientId,
@@ -210,6 +218,7 @@ const args = {
   "import.fig": v.strictObject({ ...base, fig: figBase64 }),
   "fonts.set": fontSet,
   ...timelineProtocolArgs,
+  ...motion3dProtocolArgs,
 } as const;
 export type Op = keyof typeof args;
 export function parseArgs(op: string, value: unknown): Record<string, unknown> {

@@ -9,6 +9,9 @@ export function studioNodeBundle(root) {
     platform: 'node',
     format: 'esm',
     target: 'node20',
+    minifyWhitespace: true,
+    minifySyntax: true,
+    minifyIdentifiers: false,
     tsconfig: join(root, 'tsconfig.base.json'),
     external: ['canvaskit-wasm', 'canvaskit-wasm/*', 'esbuild'],
     banner: {

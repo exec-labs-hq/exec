@@ -111,7 +111,9 @@ pub(super) fn call_deadline_for_tool(
     now_ms: i64,
 ) -> Result<Instant, ServiceError> {
     let cap = match tool {
-        "video_motion_check" | "video_timeline_look" => Duration::from_secs(60),
+        "video_motion_check" | "video_timeline_look" | "video_project_package" => {
+            Duration::from_secs(60)
+        }
         _ => Duration::from_secs(42),
     };
     call_deadline_with_cap(timeout, cap, expires_at_ms, now_ms)

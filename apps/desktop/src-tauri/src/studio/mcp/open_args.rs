@@ -18,6 +18,7 @@ pub(super) enum OpenRequest {
         title: String,
         worktree: Option<String>,
         draft: bool,
+        import_motion: Option<String>,
     },
 }
 
@@ -46,10 +47,12 @@ pub(super) fn parse_open(
     match (canvas, create) {
         (Some(canvas), None) if bounded(&canvas, 512) => Ok(OpenRequest::Existing { canvas }),
         (None, Some(create)) => {
-            if create
-                .keys()
-                .any(|key| key != "title" && key != "worktree" && key != "draft")
-            {
+            if create.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "title" | "worktree" | "draft" | "import_motion"
+                )
+            }) {
                 return Err(bad_open("create"));
             }
             let title = create
@@ -78,10 +81,17 @@ pub(super) fn parse_open(
                 Some(Value::String(path)) if bounded(path, 4096) => Some(path.clone()),
                 Some(_) => return Err(bad_open("create.worktree")),
             };
+            let import_motion = match create.get("import_motion") {
+                None => None,
+                Some(_) if draft => return Err(bad_open("create.import_motion")),
+                Some(Value::String(rel)) if bounded(rel, 1024) => Some(rel.clone()),
+                Some(_) => return Err(bad_open("create.import_motion")),
+            };
             Ok(OpenRequest::Create {
                 title: title.to_owned(),
                 worktree,
                 draft,
+                import_motion,
             })
         }
         _ => Err(bad_open("canvas")),

@@ -52,6 +52,15 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
         });
     }
     if let Some(rest) = tail.strip_prefix("motion/") {
+        if let Some(hash) = rest.strip_suffix(".motion3d") {
+            if !manifest::sha1_hex(hash) {
+                return None;
+            }
+            return Some(SchemeTarget::Motion3d {
+                project: project.to_owned(),
+                hash: hash.to_owned(),
+            });
+        }
         if let Some(hash) = rest.strip_suffix(".html") {
             if !manifest::sha1_hex(hash) {
                 return None;
@@ -71,6 +80,25 @@ pub(super) fn parse_target(request: &Request<Vec<u8>>) -> Option<SchemeTarget> {
             });
         }
         return None;
+    }
+    if let Some(rest) = tail.strip_prefix("model/") {
+        let hash = rest.strip_suffix(".glb")?;
+        if !manifest::sha1_hex(hash) {
+            return None;
+        }
+        return Some(SchemeTarget::Model {
+            project: project.to_owned(),
+            hash: hash.to_owned(),
+        });
+    }
+    if let Some(file) = tail.strip_prefix("runtime/motion3d-v1/") {
+        if !super::motion3d::is_scheme_runtime_file(file) {
+            return None;
+        }
+        return Some(SchemeTarget::RuntimeMotion3d {
+            project: project.to_owned(),
+            file: file.to_owned(),
+        });
     }
     if let Some(rest) = tail.strip_prefix("derived/") {
         let (hash, file) = rest.split_once('/')?;

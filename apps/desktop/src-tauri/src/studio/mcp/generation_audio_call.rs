@@ -17,7 +17,7 @@ pub(super) fn models_kind_from(
     match args.get("kind") {
         None => Ok(if is_video { "music" } else { "image" }),
         Some(Value::String(k)) => match k.as_str() {
-            "image" if !is_video => Ok("image"),
+            "image" => Ok("image"),
             "music" => Ok("music"),
             "voice" => Ok("voice"),
             "sfx" => Ok("sfx"),
@@ -29,6 +29,13 @@ pub(super) fn models_kind_from(
 }
 
 pub(super) fn audio_request_from(args: &Map<String, Value>) -> Result<Value, ServiceError> {
+    audio_request(args, true)
+}
+
+pub(super) fn audio_request(
+    args: &Map<String, Value>,
+    place_on_timeline: bool,
+) -> Result<Value, ServiceError> {
     let Some(kind) = args.get("kind").and_then(Value::as_str) else {
         return Err(errors::invalid());
     };
@@ -63,7 +70,9 @@ pub(super) fn audio_request_from(args: &Map<String, Value>) -> Result<Value, Ser
                 .map(|value| ((*key).to_owned(), value.clone()))
         })
         .collect();
-    out.entry("place").or_insert_with(|| json!({ "start": 0 }));
+    if place_on_timeline {
+        out.entry("place").or_insert_with(|| json!({ "start": 0 }));
+    }
     if let Some(reference) = args.get("reference") {
         let Some(ref_id) = reference
             .as_str()
@@ -124,6 +133,7 @@ pub(in crate::studio::mcp) fn public_status(status: Value) -> Value {
     let mut out = Map::new();
     for key in [
         "kind", "state", "done", "total", "error", "partial", "items", "words", "language", "clip",
+        "assets",
     ] {
         if let Some(value) = status.get(key) {
             out.insert(key.to_owned(), value.clone());

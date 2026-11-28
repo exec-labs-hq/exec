@@ -10,9 +10,19 @@ use serde_json::{Map, Value};
 
 use super::helper_call::CapturePageSpec;
 use super::helper_fs::JobDirGuard;
-use crate::studio::{host::errors, manifest, media_scheme::motion::read_verified_font};
+use crate::studio::{
+    host::errors,
+    manifest,
+    media_scheme::{motion::read_verified_font, motion3d::read_verified_glb},
+};
 
 const MAX_CAPTURE_FONT_BYTES: usize = 64 * 1024 * 1024;
+const MAX_CAPTURE_GLB_BYTES: usize = 128 * 1024 * 1024;
+const MOTION3D_VENDORS: [&str; 3] = [
+    "motion3d-host-bridge.js",
+    "motion3d-runtime.iife.js",
+    "motion3d-realm.html",
+];
 
 const VENDOR_HF_RUNTIME: &[u8] =
     include_bytes!("../../../../../../packages/editor/vendor/hf-runtime.iife.js");
@@ -88,6 +98,38 @@ fn read_regular_vendor_override(dir: &Path, name: &str) -> Option<Vec<u8>> {
     fs::read(candidate).ok()
 }
 
+fn stage_verified_blob(
+    page_dir: &Path,
+    item_path: &Path,
+    ext: &str,
+    staged: &mut BTreeMap<String, PathBuf>,
+    total_bytes: &mut usize,
+    cap: usize,
+) -> Result<PathBuf, ServiceError> {
+    let name = item_path.file_name().ok_or_else(errors::invalid)?;
+    let hash = item_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|h| manifest::sha1_hex(h))
+        .ok_or_else(errors::invalid)?;
+    if let Entry::Occupied(existing) = staged.entry(hash.to_owned()) {
+        return Ok(existing.get().clone());
+    }
+    let parent = item_path.parent().ok_or_else(errors::invalid)?;
+    let bytes = if ext == "glb" {
+        read_verified_glb(parent, Path::new(name), hash)?
+    } else {
+        read_verified_font(parent, Path::new(name), hash)?
+    };
+    *total_bytes += bytes.len();
+    if *total_bytes > cap {
+        return Err(errors::too_large());
+    }
+    let dest = page_dir.join(format!("{hash}.{ext}"));
+    write_private_file(&dest, &bytes)?;
+    Ok(staged.entry(hash.to_owned()).or_insert(dest).clone())
+}
+
 pub(super) fn stage_capture_page(
     job_dir: &JobDirGuard,
     spec: &CapturePageSpec,
@@ -101,7 +143,7 @@ pub(super) fn stage_capture_page(
     create_private_subdir(&page_dir)?;
     create_private_subdir(&vendor_dir)?;
 
-    let html_with_csp = inject_execmedia_csp(&spec.html);
+    let html_with_csp = inject_execmedia_csp(&spec.html, spec.needs_motion3d);
     write_private_file(&page_dir.join("index.html"), html_with_csp.as_bytes())?;
 
     let mut roots = BTreeSet::new();
@@ -123,9 +165,39 @@ pub(super) fn stage_capture_page(
             Value::String(dest.to_string_lossy().into_owned()),
         );
     }
+    if spec.needs_motion3d {
+        let stage_started = std::time::Instant::now();
+        super::motion3d_component::check_enabled()?;
+        let app_data_dir = job_dir
+            .path()
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| {
+                ServiceError::new("unavailable", "Could not resolve app data.", false)
+            })?;
+        for name in MOTION3D_VENDORS {
+            let bytes = match spec.vendor_dir_override.as_deref() {
+                Some(dir) => super::motion3d_component::read_verified_from_dir(dir, name)?.1,
+                None => {
+                    super::motion3d_component::read_verified_runtime_file(app_data_dir, name)?.1
+                }
+            };
+            let dest = vendor_dir.join(name);
+            write_private_file(&dest, &bytes)?;
+            assets.insert(
+                format!("vendor/{name}"),
+                Value::String(dest.to_string_lossy().into_owned()),
+            );
+        }
+        exec_runtime_metrics::observe(
+            exec_runtime_metrics::VIDEO_MOTION3D_STAGE_DURATION_SECONDS,
+            stage_started.elapsed().as_secs_f64(),
+            &[("stage", "capture_stage")],
+        );
+    }
 
-    let mut staged_fonts = BTreeMap::new();
-    let mut font_bytes = 0;
+    let (mut staged_fonts, mut font_bytes) = (BTreeMap::new(), 0);
+    let (mut staged_glbs, mut glb_bytes) = (BTreeMap::new(), 0);
     for item in &spec.assets {
         if item.key.is_empty() || item.key.contains("..") || item.key.starts_with('/') {
             return Err(ServiceError::new(
@@ -147,28 +219,30 @@ pub(super) fn stage_capture_page(
         if item
             .path
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("woff2"))
+            .is_some_and(|e| e.eq_ignore_ascii_case("woff2") || e.eq_ignore_ascii_case("glb"))
         {
-            let name = item.path.file_name().ok_or_else(errors::invalid)?;
-            let hash = item
+            let is_glb = item
                 .path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .filter(|hash| manifest::sha1_hex(hash))
-                .ok_or_else(errors::invalid)?;
-            let path: &PathBuf = match staged_fonts.entry(hash.to_owned()) {
-                Entry::Occupied(existing) => existing.into_mut(),
-                Entry::Vacant(entry) => {
-                    let parent = item.path.parent().ok_or_else(errors::invalid)?;
-                    let bytes = read_verified_font(parent, Path::new(name), hash)?;
-                    font_bytes += bytes.len();
-                    if font_bytes > MAX_CAPTURE_FONT_BYTES {
-                        return Err(errors::too_large());
-                    }
-                    let dest = page_dir.join(format!("{hash}.woff2"));
-                    write_private_file(&dest, &bytes)?;
-                    entry.insert(dest)
-                }
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("glb"));
+            let path = if is_glb {
+                stage_verified_blob(
+                    &page_dir,
+                    &item.path,
+                    "glb",
+                    &mut staged_glbs,
+                    &mut glb_bytes,
+                    MAX_CAPTURE_GLB_BYTES,
+                )?
+            } else {
+                stage_verified_blob(
+                    &page_dir,
+                    &item.path,
+                    "woff2",
+                    &mut staged_fonts,
+                    &mut font_bytes,
+                    MAX_CAPTURE_FONT_BYTES,
+                )?
             };
             assets.insert(
                 item.key.clone(),
@@ -198,41 +272,5 @@ pub(super) fn stage_capture_page(
 }
 
 #[cfg(test)]
-#[test]
-fn capture_keeps_verified_font_bytes_and_refuses_a_replacement() {
-    use super::helper_call::StagedAsset;
-    use super::helper_call_tests::fixture::TempDir;
-    use ring::digest::{digest, SHA1_FOR_LEGACY_USE_ONLY};
-
-    let tmp = TempDir::create("font-integrity");
-    let mut font = [0_u8; 48];
-    font[..4].copy_from_slice(b"wOF2");
-    let hash: String = digest(&SHA1_FOR_LEGACY_USE_ONLY, &font)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let source = tmp.0.join(format!("{hash}.woff2"));
-    fs::write(&source, font).unwrap();
-    let spec = CapturePageSpec {
-        html: "<html></html>".into(),
-        width: 640,
-        height: 360,
-        fps: 30,
-        assets: vec![StagedAsset {
-            key: "assets/font.woff2".into(),
-            path: source.clone(),
-        }],
-        vendor_dir_override: None,
-    };
-    let first = JobDirGuard::create(&tmp.0, "font-first").unwrap();
-    let staged = stage_capture_page(&first, &spec).unwrap();
-    let copy = Path::new(staged.assets["assets/font.woff2"].as_str().unwrap());
-    assert!(copy.starts_with(&staged.canon_job_dir));
-    let mut unexpected = font;
-    unexpected[47] = 1;
-    fs::write(&source, unexpected).unwrap();
-    assert_eq!(fs::read(copy).unwrap(), font);
-    let second = JobDirGuard::create(&tmp.0, "font-replacement").unwrap();
-    assert!(stage_capture_page(&second, &spec).is_err());
-}
+#[path = "helper_stage_tests.rs"]
+mod tests;

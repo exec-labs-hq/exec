@@ -10,6 +10,9 @@ pub mod helper_io;
 mod helper_stage;
 pub mod helper_types;
 pub mod job;
+pub(crate) mod motion3d_component;
+mod motion3d_store;
+pub(in crate::studio) mod project_package;
 pub(crate) mod scene_still;
 
 #[cfg(test)]

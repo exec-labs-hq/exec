@@ -2,25 +2,18 @@ import { randomBytes } from "node:crypto";
 import { readTimeline } from "@exec-studio/project";
 import { writeOnce } from "@exec-studio/project/files";
 import { computeImageHash } from "@exec-studio/scene-graph";
-import {
-  formatTimelineId, framesToSec, isValidTimelineId, timelineDurationFrames, validate,
-  type MotionClip, type ParamDef, type ParamValue, type Track,
-} from "exec-video/model";
+import { framesToSec, timelineDurationFrames, validate, type MotionClip, type ParamDef, type ParamValue, type Track } from "exec-video/model";
 import * as v from "valibot";
 import { HostError } from "../errors";
 import { finite } from "../schema";
 import type { ProjectSession } from "../session";
-import {
-  commitTimelineOrigin, getMotionBlockMeta, inferParamDefs, instantiateMotionBlock,
-  lintMotionFragment, MAX_MOTION_WIRE_HTML_BYTES, sanitizeMotionHtml, validateMotionParams,
-} from "./motion-contract";
+import { commitTimelineOrigin, getMotionBlockMeta, inferParamDefs, instantiateMotionBlock, lintMotionFragment, MAX_MOTION_WIRE_HTML_BYTES, sanitizeMotionHtml, validateMotionParams } from "./motion-contract";
 import { collectProjectBrand, prepareUiDemoWrite, resolveMotionImageAssets, type PreparedUiDemo } from "./motion-uidemo";
 import { resolveMotionPlaceTrack } from "./motion-place-track";
 import { rebaseMotionWrite } from "./motion-commit";
-import {
-  clearMotionSourceMetadata, discardMotionResult, motionDiscard, motionGroupKey, motionVersion, propagateSharedMotionPeers,
-  staleMotionResult, type SharedPeerOpts,
-} from "./motion-version";
+import { clearMotionSourceMetadata, discardMotionResult, motionDiscard, motionGroupKey, motionVersion, propagateSharedMotionPeers, staleMotionResult, type SharedPeerOpts } from "./motion-version";
+import { executeMotion3DPatchTool } from "./motion-patch3d-bridge";
+import { allocMotionId, executeMotion3DWrite } from "./motion-write-3d";
 import { mediaByteSizes } from "./timeline-validate";
 
 const paramScalar = v.union([v.string(), finite, v.boolean()]);
@@ -46,6 +39,9 @@ const placeSchema = v.strictObject({
 const motionWriteSchema = v.strictObject({
   html: v.optional(v.pipe(v.string(), v.minLength(1))),
   from_block: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
+  scene3d: v.optional(v.record(v.string(), v.unknown())),
+  patch_3d: v.optional(v.pipe(v.array(v.record(v.string(), v.unknown())), v.minLength(1), v.maxLength(64))),
+  assets: v.optional(v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(64)), v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)))),
   params: v.optional(v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(64)), paramScalar)),
   params_def: v.optional(v.pipe(v.array(hostParamDefSchema), v.maxLength(64))),
   clip: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
@@ -56,24 +52,6 @@ const motionWriteSchema = v.strictObject({
   allow_discard: v.optional(v.boolean()),
   shared_scope: v.optional(v.picklist(["single", "all"])),
 });
-
-function allocMotionId(used: Set<string>, requested?: string): string {
-  if (requested !== undefined) {
-    if (!isValidTimelineId(requested) || used.has(requested)) {
-      throw new HostError("invalid_arguments", `Timeline id "${requested}" is invalid or already in use.`);
-    }
-    used.add(requested);
-    return requested;
-  }
-  for (let i = 0; i < 16; i++) {
-    const candidate = formatTimelineId(randomBytes(12), 12);
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
-  }
-  throw new HostError("invalid_arguments", "Could not allocate a unique timeline id.");
-}
 
 export async function executeMotionWriteTool(
   session: ProjectSession,
@@ -88,16 +66,28 @@ export async function executeMotionWriteTool(
   const input = parsed.output;
   const hasHtml = input.html !== undefined;
   const hasBlock = input.from_block !== undefined;
+  const hasScene3d = input.scene3d !== undefined;
+  const hasPatch3d = input.patch_3d !== undefined;
   const hasClip = input.clip !== undefined;
   const hasPlace = input.place !== undefined;
-  if (hasHtml === hasBlock || hasClip === hasPlace) {
-    throw new HostError("invalid_arguments", "Pass exactly one of html or from_block, and exactly one of clip or place.");
+  if ((Number(hasHtml) + Number(hasBlock) + Number(hasScene3d) + Number(hasPatch3d)) !== 1) {
+    throw new HostError("invalid_arguments", "Pass exactly one of html, from_block, scene3d, or patch_3d.");
   }
+  if (hasPatch3d && (!hasClip || hasPlace)) {
+    throw new HostError("invalid_arguments", "patch_3d applies only to an existing clip.");
+  }
+  if (hasClip === hasPlace) {
+    throw new HostError("invalid_arguments", "Pass exactly one of clip or place.");
+  }
+  if (input.assets !== undefined && !hasScene3d && !hasPatch3d) throw new HostError("invalid_arguments", "assets applies only to scene3d or patch_3d writes.");
   if (hasClip && input.expected_version === undefined) {
     throw new HostError("invalid_arguments", "Changing an existing motion clip needs expected_version. Call video_timeline_read with clip and source set to true, then retry with the returned version.");
   }
   if ((input.expected_version !== undefined || input.allow_discard !== undefined || input.shared_scope !== undefined) && !hasClip) {
     throw new HostError("invalid_arguments", "expected_version, allow_discard, and shared_scope apply to an existing clip.");
+  }
+  if (hasPatch3d) {
+    return executeMotion3DPatchTool(session, { clipId: input.clip!, expectedVersion: input.expected_version!, sharedScope: input.shared_scope, rawAssets: input.assets, ops: input.patch_3d!, actor, runId });
   }
   if (input.html !== undefined && Buffer.byteLength(input.html, "utf8") > MAX_MOTION_WIRE_HTML_BYTES) {
     throw new HostError("invalid_arguments", "Motion HTML exceeds the 256 KiB wire limit.");
@@ -115,9 +105,7 @@ export async function executeMotionWriteTool(
   if (input.clip !== undefined) {
     const found = working.clips.find((c) => c.id === input.clip);
     if (!found) throw new HostError("not_found", `Clip "${input.clip}" was not found.`);
-    if (found.type !== "motion") {
-      throw new HostError("invalid_arguments", `Clip "${input.clip}" is not a motion clip.`);
-    }
+    if (found.type !== "motion") throw new HostError("invalid_arguments", `Clip "${input.clip}" is not a motion clip.`);
     const track = working.tracks.find((t) => t.id === found.track);
     if (!track) throw new HostError("not_found", `Track "${found.track}" was not found.`);
     if (track.locked) throw new HostError("invalid_arguments", `Track "${track.id}" is locked.`);
@@ -133,6 +121,13 @@ export async function executeMotionWriteTool(
     targetTrack = placed.targetTrack;
     startF = placed.startF;
     durF = placed.durF;
+  }
+  if (input.scene3d !== undefined) {
+    return executeMotion3DWrite(
+      session,
+      { ...input, scene3d: input.scene3d, params_def: input.params_def as ParamDef[] | undefined, params: input.params as Record<string, ParamValue> | undefined },
+      { working, initialDurationF, usedIds, targetClip, targetTrack, startF, durF, actor, runId },
+    );
   }
 
   const durSec = framesToSec(durF, working.settings.fps);
@@ -151,9 +146,7 @@ export async function executeMotionWriteTool(
     }
     const existing = targetClip?.scene && targetClip.blockId === input.from_block ? targetClip : undefined;
     const inst = instantiateMotionBlock(input.from_block, { ...existing?.params, ...initialParams }, {
-      width: working.settings.width,
-      height: working.settings.height,
-      brand,
+      width: working.settings.width, height: working.settings.height, brand,
       ...(uiDemo?.frameHtml !== undefined ? { frameHtml: uiDemo.frameHtml } : {}),
     });
     rawHtml = inst.html;
@@ -165,28 +158,18 @@ export async function executeMotionWriteTool(
   }
 
   const sanitized = sanitizeMotionHtml(rawHtml);
-  if (!sanitized.ok) {
-    return { findings: sanitized.findings, duration_f: initialDurationF };
-  }
+  if (!sanitized.ok) return { findings: sanitized.findings, duration_f: initialDurationF };
 
   const paramDefs = inferParamDefs(sanitized.html, explicitDefs);
   const declaredKeys = new Set(paramDefs.map((d) => d.key));
   const baseExistingParams: Record<string, unknown> = {};
   if (targetClip) {
-    for (const [k, val] of Object.entries(targetClip.params)) {
-      if (declaredKeys.has(k)) baseExistingParams[k] = val;
-    }
+    for (const [k, val] of Object.entries(targetClip.params)) if (declaredKeys.has(k)) baseExistingParams[k] = val;
   }
   const paramCheck = validateMotionParams(paramDefs, { ...baseExistingParams, ...initialParams });
-  const lintFindings = lintMotionFragment(sanitized.html, {
-    paramDefs,
-    durationSec: durSec,
-    fps: working.settings.fps,
-  });
+  const lintFindings = lintMotionFragment(sanitized.html, { paramDefs, durationSec: durSec, fps: working.settings.fps });
   const findings = [...(uiDemo?.findings ?? []), ...sanitized.findings, ...paramCheck.findings, ...lintFindings];
-  if (findings.some((f) => f.level === "error")) {
-    return { findings, duration_f: initialDurationF };
-  }
+  if (findings.some((f) => f.level === "error")) return { findings, duration_f: initialDurationF };
 
   const utf8Bytes = Buffer.from(sanitized.html, "utf8");
   const sourceHash = computeImageHash(utf8Bytes);

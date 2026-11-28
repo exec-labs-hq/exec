@@ -10,6 +10,7 @@
  */
 
 export const LAZY_DICTATION = 'EXEC_OPT_LAZY_DICTATION';
+export const MOTION_3D = 'EXEC_OPT_MOTION_3D';
 
 import { processLogger } from './logging/index.js';
 

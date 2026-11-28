@@ -1,5 +1,5 @@
 //! Project-scoped Editor media, timeline clip, and scene-graph node media hash resolution.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use exec_domain::reliability::ServiceError;
@@ -9,10 +9,12 @@ use super::super::host_call::{Failure, Opened};
 use super::super::route::HOST_ID_MAX;
 use super::args::{extract_node_media_hash, map_get_node_failure, parse_hash_token};
 use crate::studio::{
-    commands::call_checked, deadline::Deadline, host::errors as host_errors, state::StudioState,
+    commands::{call_checked, resolve_motion3d_asset_path},
+    deadline::Deadline,
+    host::errors as host_errors,
+    state::StudioState,
     video::job::cancel::CancelToken,
 };
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::studio::mcp) enum SelectorKind {
     Node,
@@ -206,4 +208,40 @@ pub(in crate::studio::mcp) async fn resolve_media_selector_hash(
     extract_node_media_hash(&described, &selector.value).ok_or_else(|| {
         ServiceError::new("not_found", "That media item was not found.", false).into()
     })
+}
+
+pub(in crate::studio) fn resolve_auxiliary_capture_asset_path(
+    project_directory: &Path,
+    hash: &str,
+    ext: &str,
+) -> Result<Option<PathBuf>, ServiceError> {
+    resolve_motion3d_asset_path(project_directory, hash, ext)
+}
+
+pub(in crate::studio::mcp) async fn resolve_project_asset(
+    state: &Arc<StudioState>,
+    opened: &Opened,
+    hash: &str,
+    ext: &str,
+    deadline: Deadline,
+) -> Result<PathBuf, Failure> {
+    if matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "woff2" | "glb" | "peaks-v1.bin" | "peaks-v1"
+    ) {
+        let (reg, proj, h, e) = (
+            state.media.clone(),
+            opened.project.clone(),
+            hash.to_owned(),
+            ext.to_owned(),
+        );
+        return Ok(state
+            .blocking(deadline, std::time::Duration::from_secs(5), move || {
+                reg.resolve_media_path(&proj, &h, &e)
+            })
+            .await?);
+    }
+    Ok(super::resolve_project_media(state, opened, hash, deadline)
+        .await?
+        .1)
 }

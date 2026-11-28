@@ -1,6 +1,6 @@
 import { isCssColor } from './css-color.js';
 import { isValidTimelineId, SHA1_HEX_RE } from './ids.js';
-import { validateMotionClip } from './motion-invariants.js';
+import { validateMotion3DConcurrency, validateMotionClip } from './motion-invariants.js';
 import { storyboardViolations } from './storyboard.js';
 import { isSupportedFps, timelineDurationFrames } from './time.js';
 import type { Clip, MediaClip, SourceRef, Timeline, Track, TrackKind } from './types.js';
@@ -13,7 +13,7 @@ export type ViolationCode =
   | 'kind'
   | 'overlap'
   | 'storyboard'
-  | 'src' | 'motion';
+  | 'src' | 'motion' | 'motion3d_concurrency';
 
 export interface Violation {
   code: ViolationCode;
@@ -280,6 +280,7 @@ export function validate(timeline: Timeline, options?: ValidateOptions): Violati
     out.push({ code: 'limits', message: `Project length exceeds ${MAX_DURATION_SEC} seconds.` });
   }
   validateTrackOverlaps(byTrack, trackMap, out);
+  validateMotion3DConcurrency(timeline.clips, out);
   out.push(...storyboardViolations(timeline.storyboard));
   return out;
 }

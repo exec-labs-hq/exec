@@ -204,6 +204,7 @@ pub(super) async fn run_timeline_look(
         fps: compiled.fps,
         assets: staged_assets,
         vendor_dir_override: None,
+        needs_motion3d: false,
     };
 
     let scope = HeavyJobScope {

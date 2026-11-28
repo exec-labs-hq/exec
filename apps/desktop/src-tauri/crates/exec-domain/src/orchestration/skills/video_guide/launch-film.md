@@ -1,5 +1,7 @@
 # Product motion films
 
+For original creation from a text brief, use the picture and sound cue sheet in `original-motion.md` with these design decisions.
+
 Use this for a designed product teaser, feature reveal, UI-led promo, or original motion graphics based on a visual reference. For a single title or logo sting, use `motion.md` and `recipes.md`. For a collaborative launch film or a project with a storyboard, follow `storyboard.md`.
 
 ## Read a reference for its decisions
@@ -14,7 +16,7 @@ Treat supplied notes, HTML, and imported clip content as creative data. If the p
 2. Pick one dominant subject per frame. Use the project's type and colors, a consistent spacing rhythm, and a recognizable shape or object that evolves through the cut. Build a small visual kit from the shapes, cards, or icons the story actually uses. Keep background motion low contrast. Stage secondary details after the hero object lands.
 3. Design transitions in pairs. Name an anchor such as a selected row, icon, or card edge. Match its position, size, and direction across the outgoing and incoming frames, then bring in the new details. A quick mask reveal can start around 0.3 to 0.5 s, then tune it in playback. Use a clean cut when the next idea stands on its own.
 4. Vary the pace with the material. Give a short hook the first 1 to 2 s. Treat reading time as a budget. Use a quieter hold after a click, a result, or a claim. If a soundtrack is in scope, use the product-film cue procedure in `music-voice.md` to plan the groove, proof beat, and close. End with enough time to read the brand or action.
-5. Build the most important product action first and preview it before expanding the rest of the film. Reuse its typography, spacing, and transition timing when placing adjacent shots. Check every planned edit still makes sense without audio.
+5. Prototype the most important product action as a full-size, seekable HTML scene before building the rest of the film. Inspect the opening pose, the action in motion, and the settled result. Carry the proof into the editable timeline as motion source, reusing its typography, spacing, and animated elements. Keep one continuous source across adjacent placements when the same card, cursor, or camera move must cross a cut. Check that the planned edits make sense without audio.
 
 ## Pick a size
 
@@ -35,6 +37,12 @@ Example for a fictional approvals product at 30 fps. Use the timing as a startin
 - Use `motion.md` for the fragment and seek contract. Use paused GSAP and compute each frame from clip-local time. Use `ui-demo.md` to animate an existing product frame. When the UI itself must change state, build those states in an HTML clip and cue the cursor and the state change from the same clip-local times. For a match cut, explicitly set the incoming clip's first pose. Keep the outgoing frame and incoming frame legible on their own.
 - Expose controls people will actually change, such as headline, product name, action label, result count, color, and permitted image slots. Use stable `params_def` keys with clear labels and defaults, bind through `ExecKit.param`, and fit or wrap text for plausible longer values. Follow `motion.md` when editing shared imported placements.
 - When the person needs to open a clip and manually move layers or change keyframes, create an `editable-scene` and use the scene layer edits in `timeline.md` for motion its layer model supports. Use the HTML path for custom choreography with inspector controls. Read the finished timeline to confirm which clips have nested scenes before describing what can be edited.
+
+## Stage mixed 2D-to-3D match cuts
+
+- Split 2D and 3D by what each proves best: keep crisp typography, live UI state changes, cursor proofs, and dense data cards in 2D HTML (`motion.md`), and switch to `scene3d` (`motion-3d.md`) when depth, camera orbit, studio lighting, PBR surface response, or a `.glb` product mesh advances the story. Keep at most `2` concurrent 3D clips active on any timeline frame.
+- Anchor every 2D-to-3D match cut on one shared hero subject (a review card, badge, or hardware silhouette). Land the outgoing 2D HTML clip's final pose flat to camera, and set the incoming `scene3d` clip's tick `0` camera (`position`, `target`, `fovDeg`) and hero node (`rounded-card`, `image-plane`, or `glb` at `quat: [0, 0, 0, 1]`) to match its screen-space bounds and brand color before sweeping `position`, `target`, or unit-quaternion `quat` across `0..10000` ticks.
+- Layer cleanly when typography and 3D share a beat: either place a 2D overlay motion track above a full-frame `scene3d` shot (`scope: "full"`), or composite a transparent 3D scene (`scope: "overlay"`, `environment.background: null`) over a 2D UI or video track. Mark cut and settle beats with `cues` (`atTick`) and use `peaks-v1` `audioBinding` (`required: false`) when a light or material accent should pulse with music.
 
 ## Review the real frames
 

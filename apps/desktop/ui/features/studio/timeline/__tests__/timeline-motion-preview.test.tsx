@@ -61,7 +61,18 @@ describe('SL12 motion preview hydration, bounded byte cache, and CSP sandbox exe
       '/studio/video/hyperframe.runtime.iife.js', '/studio/video/gsap.min.js', '/studio/video/exec-kit.iife.js',
       '/studio/video/player-motion-vm.js', '/studio/video/player-bridge.js',
     ]);
-    expect(urls.map(url => url.search)).toEqual(Array(5).fill('?preview=3'));
+    expect(urls.map(url => url.search)).toEqual(Array(5).fill('?preview=4'));
+  });
+
+  it('preserves literal replacement tokens in imported motion code and parameters', () => {
+    const motion = 'const escaped = text.replace(/[.*+?^]/g, "\\$&");';
+    const variables = { m_intro: { headline: "$& $$ $` $'" } };
+    const compiled = '<body><script>window.__hfVariablesByComp = Object.assign({}, window.__hfVariablesByComp || {}, '
+      + JSON.stringify(variables) + ');/*__exec_motion:m_intro__*/' + motion + '/*__exec_motion_end__*/</script></body>';
+    const frame = new DOMParser().parseFromString(buildPlayerSrcdoc(compiled, 'tauri://localhost'), 'text/html');
+    const spec = JSON.parse(frame.querySelector('#exec-timeline-spec')!.textContent!);
+    expect(spec.motionScripts.m_intro).toBe(motion);
+    expect(spec.variablesByComp).toEqual(variables);
   });
 
   it('enforces <= 128 KiB on motion .html fetch and tracks exact bytes in BoundedMotionHtmlCache', async () => {

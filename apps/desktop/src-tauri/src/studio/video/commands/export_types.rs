@@ -232,6 +232,8 @@ struct HostCapturePage {
     assets: Vec<SourceRefInput>,
     #[serde(default)]
     asset_keys: BTreeMap<String, SourceRefInput>,
+    #[serde(default)]
+    needs_motion3d: bool,
 }
 
 pub(crate) fn parse_host_start_plan(
@@ -254,6 +256,7 @@ pub(crate) fn parse_host_start_plan(
         assets: cp.assets,
         asset_keys: cp.asset_keys,
         vendor_dir_override: None,
+        needs_motion3d: cp.needs_motion3d,
     });
     Ok(ExportJobRequest {
         job_id,

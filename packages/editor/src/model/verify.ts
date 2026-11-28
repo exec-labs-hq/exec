@@ -144,7 +144,8 @@ export function evaluateTimelineFindings(
       // The host checks it on disk (timeline-verify.ts). Only image assets are registered media.
       if (known) {
         for (const asset of motionAssetSources(clip)) {
-          if (!known.has(asset.hash)) {
+          const ext = asset.ext.toLowerCase();
+          if (ext !== 'glb' && ext !== 'woff2' && !known.has(asset.hash)) {
             findings.push({ level: 'error', code: 'missing_media', clip: clip.id, message: `Motion asset "${asset.hash}" is missing.` });
           }
         }

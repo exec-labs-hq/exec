@@ -155,7 +155,7 @@ export function generationStatus(session: ProjectSession, id: string) {
   const elapsedS = Number.isFinite(started)
     ? Math.max(0, Math.floor((Date.now() - started) / 1000))
     : 0;
-  const { placeholders, clip } = placementOf(record);
+  const { placeholders, clip, mode } = placementOf(record);
   const partial = record.get("partial") === true;
   const error = record.get("error");
   const items = placeholders.map((node, index) => {
@@ -180,6 +180,14 @@ export function generationStatus(session: ProjectSession, id: string) {
     items,
     ...(clip ? { clip } : {}),
   };
+  if (state === "done" && mode === "asset") {
+    const asset = record.get("asset") as { hash?: unknown; ext?: unknown } | undefined;
+    const media = typeof asset?.hash === "string" ? session.project.media.get(asset.hash) : undefined;
+    if (!media || media.get("ext") !== asset?.ext) {
+      throw new HostError("unavailable", "The generated media is missing from the project.");
+    }
+    status.assets = [{ ...asset, mime: media.get("mime") }];
+  }
   if (state === "done" && placeholders.length > 0) status.nodeIds = [...placeholders];
   if (partial) {
     status.partial = true;

@@ -126,6 +126,41 @@ describe('track rail', () => {
     expect(layer(overlay)).toBeGreaterThan(layer(ruler.parentElement));
   });
 
+  it('lifts the playhead pin above the rail only while the origin is on screen', async () => {
+    const playheadRef = createRef<HTMLDivElement>();
+    const el = await render(<Playhead playheadRef={playheadRef} viewportHeightPx={144} atOrigin />);
+    const overlay = playheadRef.current!.parentElement!;
+    expect(overlay.className).toContain('z-50');
+    expect(overlay.className).toContain('pointer-events-none');
+    expect(el.querySelector('[data-testid="timeline-playhead"]')).toBe(playheadRef.current);
+  });
+
+  it('scrubs the ruler for a real duration and ignores presses when the timeline is empty', async () => {
+    const onSeek = vi.fn();
+    const onScrubChange = vi.fn();
+    const props = { fps: 30 as const, pxPerFrame: 4, contentWidthPx: 1200, onSeek, onScrubChange };
+    const empty = await render(<Ruler {...props} durationF={0} />);
+    const emptyStrip = empty.querySelector<HTMLElement>('[aria-label="Timeline ruler"]')!;
+    emptyStrip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 40 }));
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, clientX: 120 }));
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    expect(onSeek).not.toHaveBeenCalled();
+    expect(onScrubChange).not.toHaveBeenCalled();
+    expect(emptyStrip.className).toContain('cursor-default');
+    expect(emptyStrip.getAttribute('aria-disabled')).toBe('true');
+
+    const real = await render(<Ruler {...props} durationF={90} />);
+    const strip = real.querySelector<HTMLElement>('[aria-label="Timeline ruler"]')!;
+    expect(strip.className).toContain('cursor-ew-resize');
+    strip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 0 }));
+    expect(onScrubChange).toHaveBeenCalledWith(true);
+    expect(onSeek).toHaveBeenCalledWith(0);
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, buttons: 1, clientX: 120 }));
+    expect(onSeek).toHaveBeenLastCalledWith(30);
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    expect(onScrubChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('names muted and locked state on the tile and opens every control in a panel', async () => {
     const handlers = { onToggleMute: vi.fn(), onToggleLock: vi.fn(), onToggleDuck: vi.fn(), onGainCommit: vi.fn(), onTrackAudioAction: vi.fn(), onSelectTrack: vi.fn() };
     const el = await render(<TrackHeader track={{ ...music, muted: true, locked: true }} {...handlers} />);

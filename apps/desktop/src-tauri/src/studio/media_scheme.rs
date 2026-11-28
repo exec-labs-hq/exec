@@ -4,7 +4,14 @@ mod derived;
 mod export_serve;
 pub(crate) mod fast_path;
 pub(super) mod generated_audio_serve;
+mod glb_buffers;
+mod glb_graph;
+mod glb_mesh;
+pub(in crate::studio) mod glb_validate;
+#[cfg(test)]
+mod glb_validate_tests;
 pub(in crate::studio) mod motion;
+pub(in crate::studio) mod motion3d;
 #[cfg(test)]
 mod playback_mix_228;
 mod ranges;
@@ -20,68 +27,15 @@ use exec_domain::reliability::ServiceError;
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{Manager, UriSchemeContext, UriSchemeResponder, Wry};
 
+use super::{authority, deadline::Deadline, state::StudioState};
 #[cfg(test)]
-use super::state::Project;
-use super::{authority, deadline::Deadline, manifest, state::StudioState};
+use super::{manifest, state::Project};
 
 pub(crate) const SCHEME: &str = "exec-studio";
 pub(super) const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 type Responder = Arc<Mutex<Option<UriSchemeResponder>>>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum SchemeTarget {
-    Original {
-        project: String,
-        hash: String,
-        ext: String,
-        kind: manifest::MediaKind,
-    },
-    Derived {
-        project: String,
-        hash: String,
-        file: String,
-    },
-    Motion {
-        project: String,
-        hash: String,
-    },
-    Font {
-        project: String,
-        hash: String,
-    },
-    Export {
-        project: String,
-        handle: String,
-    },
-    GeneratedAudio {
-        project: String,
-        id: String,
-    },
-}
-
-impl SchemeTarget {
-    fn project_id(&self) -> &str {
-        match self {
-            Self::Original { project, .. }
-            | Self::Derived { project, .. }
-            | Self::Motion { project, .. }
-            | Self::Font { project, .. }
-            | Self::Export { project, .. }
-            | Self::GeneratedAudio { project, .. } => project,
-        }
-    }
-
-    fn hash(&self) -> &str {
-        match self {
-            Self::Original { hash, .. }
-            | Self::Derived { hash, .. }
-            | Self::Motion { hash, .. }
-            | Self::Font { hash, .. } => hash,
-            Self::Export { handle, .. } => handle,
-            Self::GeneratedAudio { id, .. } => id,
-        }
-    }
-}
+pub(in crate::studio::media_scheme) use motion3d::SchemeTarget;
 
 pub(crate) fn handle(
     context: UriSchemeContext<'_, Wry>,
@@ -192,21 +146,26 @@ async fn serve(
         .generation
         .load(std::sync::atomic::Ordering::Acquire);
     let registry = state.media.clone();
-    let outcome = state
-        .blocking(deadline, Duration::from_secs(42), move || {
+    let response = match target {
+        SchemeTarget::RuntimeMotion3d { file, .. } => {
             let _permit = permit;
-            Ok(match (target, audio_scope) {
-                (SchemeTarget::GeneratedAudio { id, .. }, Some(scope)) => {
-                    generated_audio_serve::read_response(&scope, &id, range.as_deref())
-                }
-                (target, _) => {
-                    motion::serve_target_blocking(&registry, &project, target, range.as_deref())
-                }
+            motion3d::serve_runtime_response(&state.app_data_dir, &file).await?
+        }
+        target => state
+            .blocking(deadline, Duration::from_secs(42), move || {
+                let _permit = permit;
+                Ok(match (target, audio_scope) {
+                    (SchemeTarget::GeneratedAudio { id, .. }, Some(scope)) => {
+                        generated_audio_serve::read_response(&scope, &id, range.as_deref())
+                    }
+                    (target, _) => {
+                        motion::serve_target_blocking(&registry, &project, target, range.as_deref())
+                    }
+                })
             })
-        })
-        .await
-        .map_err(|_| StatusCode::FORBIDDEN)?;
-    let response = outcome?;
+            .await
+            .map_err(|_| StatusCode::FORBIDDEN)??,
+    };
     let latest = if allow_read_only {
         authority::authorize_readable_observed(
             &state,
@@ -295,3 +254,7 @@ mod replay_harness_test;
 #[cfg(test)]
 #[path = "media_scheme/lease_replay_tests.rs"]
 mod lease_replay_tests;
+
+#[cfg(test)]
+#[path = "media_scheme/motion3d_preview_e2e_tests.rs"]
+mod motion3d_preview_e2e_tests;

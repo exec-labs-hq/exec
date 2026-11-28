@@ -8,6 +8,7 @@ const BY_CODE: Readonly<Record<string, string>> = {
   model_not_allowed: "This image model is not available.",
   budget_exceeded: "The image budget is used up.",
   concurrency_limited: "Too many images are generating. Try again soon.",
+  media_generation_unavailable: "Media generation is unavailable right now. Try again later.",
   provider_unavailable: "Image generation is unavailable right now.",
   provider_rejected: "The image provider declined this request.",
 };

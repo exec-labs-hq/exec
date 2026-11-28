@@ -23,6 +23,7 @@ import { studioAliases, studioAssets } from './config/vite/studio.js';
 // The UI fetches only the icons it actually renders (see ui/features/workspace/files/model/material-icons).
 function materialIcons(outputRoot: string): Plugin {
   const iconsDir = fileURLToPath(new URL('node_modules/material-icon-theme/icons', import.meta.url));
+  const manifestFile = fileURLToPath(new URL('node_modules/material-icon-theme/dist/material-icons.json', import.meta.url));
   const prefix = '/material-icons/';
   let resolvedRoot = outputRoot;
   return {
@@ -44,8 +45,20 @@ function materialIcons(outputRoot: string): Plugin {
       });
     },
     closeBundle() {
+      const raw = JSON.parse(fs.readFileSync(manifestFile, 'utf8')) as Record<string, unknown>;
+      const vals = (key: string) => Object.values((raw[key] ?? {}) as Record<string, string>);
+      const names = new Set<string>([
+        ...[raw.file, raw.folder, raw.folderExpanded].filter((v): v is string => typeof v === 'string'),
+        ...vals('fileNames'), ...vals('fileExtensions'), ...vals('folderNames'), ...vals('folderNamesExpanded'),
+      ]);
       const out = path.join(resolvedRoot, 'material-icons');
-      fs.cpSync(iconsDir, out, { recursive: true });
+      fs.rmSync(out, { recursive: true, force: true });
+      fs.mkdirSync(out, { recursive: true });
+      for (const name of [...names].sort()) {
+        if (!/^[a-zA-Z0-9._-]+$/.test(name)) continue;
+        const src = path.join(iconsDir, `${name}.svg`);
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(out, `${name}.svg`));
+      }
     },
   };
 }

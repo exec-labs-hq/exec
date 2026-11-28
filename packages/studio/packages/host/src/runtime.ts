@@ -13,6 +13,7 @@ import { beginRun, endRun } from "./ops/run";
 import { undoRun } from "./ops/generation";
 import { dispatchGeneration } from "./ops/generation-dispatch";
 import { dispatchTimeline } from "./ops/timeline";
+import { dispatchMotion3D } from "./ops/motion3d-ops";
 import { registerMedia, placeMedia, missingMedia, loadMedia } from "./ops/media";
 import { changed, resolveConflict } from "./ops/files";
 import { executeDiscovery, executeTool, executeTools } from "./tool-execution";
@@ -24,6 +25,7 @@ import { importFig } from "./ops/import-fig";
 import { replaceMedia } from "./ops/media-replace";
 import { fillMedia } from "./ops/media-fill";
 import { duplicateProject } from "./ops/duplicate";
+import { VideoPackageJobs } from "./ops/package-video";
 import { copyClipboard, prepareClipboard, commitClipboard } from "./ops/clipboard";
 import { readSelection } from "./ops/selection";
 import { requireSessionAccess } from "./read-only";
@@ -35,6 +37,7 @@ export class HostRuntime {
   readonly projects: Projects;
   private tail: Promise<unknown> = Promise.resolve();
   private queued = 0;
+  private readonly videoPackages = new VideoPackageJobs();
   private stopping = false;
   constructor(options: { emit: (event: HostEvent) => void }) {
     configureFonts();
@@ -55,7 +58,7 @@ export class HostRuntime {
     const deadline = Date.now() + deadlineMs;
     const isolated = dispatchIsolatedProjectOp(op, args, deadline, () => this.stopping);
     if (isolated) return isolated.finally(() => { this.queued--; });
-    if (op === "preview.render" || op === "project.unload") {
+    if (op === "preview.render" || op === "project.unload" || op === "project.packageVideo") {
       const admitted = this.tail.then(async () => {
         if (Date.now() > deadline)
           throw new HostError("timeout", "Canvas operation timed out.");
@@ -64,6 +67,11 @@ export class HostRuntime {
           requireSessionAccess(target, op);
           return { future: target.preview.flush() };
         }
+        if (op === "project.packageVideo") {
+          const session = this.projects.get(args.projectId as string);
+          requireSessionAccess(session, op);
+          return this.videoPackages.begin(session, args as unknown as Parameters<VideoPackageJobs["begin"]>[1], deadline, () => this.stopping);
+        }
         return this.projects.beginUnload(
           args.projectId as string,
           args.discard === true,
@@ -71,7 +79,7 @@ export class HostRuntime {
         );
       });
       this.tail = admitted.then(() => undefined, () => undefined);
-      return admitted.then(({ future }) => future.then(() => ({}))).finally(() => { this.queued--; });
+      return admitted.then(({ future }) => future.then((value) => op === "project.packageVideo" ? value : {})).finally(() => { this.queued--; });
     }
     const next = this.tail.then(async () => {
       try {
@@ -109,17 +117,12 @@ export class HostRuntime {
       if (this.stopping) return [] as Promise<void>[];
       return this.projects.beginUnloadIdle(now);
     });
-    this.tail = admitted.then(
-      () => undefined,
-      () => undefined,
-    );
-    return admitted.then(async (settling) => {
-      await Promise.allSettled(settling);
-    });
+    this.tail = admitted.then(() => undefined, () => undefined);
+    return admitted.then(async (settling) => { await Promise.allSettled(settling); });
   }
   async shutdown() {
     this.stopping = true;
-    await Promise.all([this.tail, drainIsolatedProjectOps()]);
+    await Promise.all([this.tail.then(() => this.videoPackages.drain()), drainIsolatedProjectOps()]);
     try {
       await this.projects.shutdown();
     } finally {
@@ -178,7 +181,6 @@ export class HostRuntime {
     }
     const session = this.projects.get(args.projectId as string);
     requireSessionAccess(session, op, args.tool === "read_drawing");
-
     if (op === "project.duplicate")
       return duplicateProject(session, args as unknown as Parameters<typeof duplicateProject>[1]);
     if (op === "project.close") {
@@ -191,19 +193,9 @@ export class HostRuntime {
       return {};
     }
     if (op === "project.edit")
-      return editProject(
-        session,
-        args.clientId as string,
-        args.edit as Record<string, unknown>,
-        args.stateVector as string | undefined,
-      );
+      return editProject(session, args.clientId as string, args.edit as Record<string, unknown>, args.stateVector as string | undefined);
     if (op === "sync.push")
-      return pushSync(
-        session,
-        args.clientId as string,
-        args.update as string,
-        args.origin as { actor: string; runId?: string; label: string },
-      );
+      return pushSync(session, args.clientId as string, args.update as string, args.origin as { actor: string; runId?: string; label: string });
     if (op === "sync.stateVector")
       return { stateVector: Buffer.from(Y.encodeStateVector(session.project.doc)).toString("base64") };
     if (op === "viewport.report") {
@@ -237,25 +229,14 @@ export class HostRuntime {
     if (op === "run.end") return endRun(session, args.runId as string, args.outcome as string);
     if (op === "run.undo") return undoRun(session, args.runId as string);
     if (op === "undo.person" || op === "redo.person")
-      return personUndo(
-        session,
-        args.clientId as string,
-        op === "redo.person",
-        args.stateVector as string | undefined,
-      );
+      return personUndo(session, args.clientId as string, op === "redo.person", args.stateVector as string | undefined);
     if (op === "tool.call") {
       const name = args.tool as string;
       if (isDrawingTool(name)) return dispatchDrawing(session, name, args.args, args.actor as string,
         args.pageId as string | undefined, args.runId as string | undefined, args.expect as "read" | "write" | undefined);
       if (args.tool === "export_image") await loadMedia(session);
-      return executeTool(
-        session,
-        args.tool as string,
-        args.args as Record<string, unknown>,
-        args.actor as string,
-        args.runId as string | undefined,
-        args.expect as "read" | "write" | undefined, args.pageId as string | undefined,
-      );
+      return executeTool(session, name, args.args as Record<string, unknown>, args.actor as string,
+        args.runId as string | undefined, args.expect as "read" | "write" | undefined, args.pageId as string | undefined);
     }
     if (op === "tool.batch") {
       const calls = args.calls as { tool: string; args: Record<string, unknown> }[];
@@ -278,6 +259,7 @@ export class HostRuntime {
       return fillMedia(session, args as unknown as Parameters<typeof fillMedia>[1]);
     if (op.startsWith("generation.")) return dispatchGeneration(session, op, args);
     if (op.startsWith("timeline.")) return dispatchTimeline(session, op, args);
+    if (op.startsWith("motion3d.")) return dispatchMotion3D(session, op, args);
     if (op === "files.changed") return changed(session, args.paths as string[]);
     if (op === "files.resolve") return resolveConflict(session, args.choice as string);
     if (op === "screenshot" || op === "export.png")

@@ -120,10 +120,17 @@ async fn execute(
     let _timeline_write =
         super::host_timeline::acquire_timeline_write_if_needed(tool, project, deadline).await?;
     let (operation, envelope) = envelope(&plan, &project.id, authority);
-    let (operation, envelope) = bind_run_authority(&plan, (operation, envelope), authority);
+    let (operation, mut envelope) = bind_run_authority(&plan, (operation, envelope), authority);
     if let Some(run) = envelope.get("runId").and_then(Value::as_str) {
         verify_run(project, run, authority)?;
     }
+    super::host_timeline::hydrate_motion3d_preset_if_needed(
+        state,
+        project,
+        &mut envelope,
+        deadline,
+    )
+    .await?;
     let value = call_checked(state, project, operation, envelope, deadline, |deadline| {
         recheck(deadline)
     })
@@ -251,44 +258,10 @@ pub(super) async fn open_for_surface(
     })
 }
 
-pub(super) fn verify_run(
-    project: &Arc<Project>,
-    run: &str,
-    authority: &Authority,
-) -> Result<(), ServiceError> {
-    let runs = project
-        .runs
-        .lock()
-        .map_err(|_| host_errors::unavailable())?;
-    let binding = runs.get(run).ok_or_else(host_errors::invalid)?;
-    if binding.project_id != project.id
-        || binding.thread_id != project.grant.thread_id
-        || binding.actor != authority.actor
-        || binding.local_epoch != project.grant.local_epoch
-        || binding.account_epoch != authority.account_epoch
-        || binding.phase != "running"
-    {
-        return Err(host_errors::invalid());
-    }
-    Ok(())
-}
-
-fn text(args: &Map<String, Value>, key: &str) -> Result<Option<String>, ServiceError> {
-    match args.get(key) {
-        None => Ok(None),
-        Some(Value::String(value))
-            if !value.is_empty() && value.len() <= super::route::HOST_ID_MAX =>
-        {
-            Ok(Some(value.clone()))
-        }
-        Some(_) => Err(host_errors::invalid()),
-    }
-}
-
 #[path = "host_shape.rs"]
 mod host_shape;
-use host_shape::bind_run_authority;
-pub(super) use host_shape::{envelope, shape};
+use host_shape::{bind_run_authority, text};
+pub(super) use host_shape::{envelope, shape, verify_run};
 #[cfg(test)]
 #[path = "host_call_tests.rs"]
 mod tests;

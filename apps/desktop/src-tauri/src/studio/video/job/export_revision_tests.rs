@@ -75,6 +75,7 @@ async fn export_cut(root: &Path, cfg: &HelperConfig, name: &str, colors: [&str; 
             assets: Vec::new(),
             asset_keys: BTreeMap::new(),
             vendor_dir_override: None,
+            needs_motion3d: false,
         }),
         clips: Vec::new(),
         media: Vec::new(),

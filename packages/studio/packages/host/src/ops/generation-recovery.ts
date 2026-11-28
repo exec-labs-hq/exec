@@ -1,6 +1,6 @@
 import { createOrigin } from "@exec-studio/sync";
 import type { ProjectSession } from "../session";
-import { isOpen, placeholdersOf, plugin } from "./generation-state";
+import { isOpen, placeholdersOf, placementOf, plugin } from "./generation-state";
 import { failPendingTimelineClips } from "./timeline-pending";
 
 /**
@@ -33,7 +33,9 @@ export function recoverInterrupted(session: ProjectSession): number {
         record.set("state", "failed");
         record.set("error", {
           code: "interrupted",
-          message: interruptedMessageForKind(kind),
+          message: placementOf(record).mode === "asset"
+            ? "Generation was interrupted. An earlier attempt may have reached the service. Check before starting a new take."
+            : interruptedMessageForKind(kind),
         });
         failPendingTimelineClips(session, id);
         for (const nodeId of placeholdersOf(record)) {

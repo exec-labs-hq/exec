@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
 use super::receipts::{self, Reservation, Reserved};
-use super::source::{picked_source, PickedSource};
+use super::source::{picked_source, worktree_source, PickedSource};
 use super::stage::{make_stage, publish, sweep_orphaned_stages, SettledStage};
 use super::{bounded_field, errors_helper, recheck, rendered, sanitize};
 use super::{COOPERATIVE_DEADLINE_MARGIN, MAX_GUIDE_BYTES};
@@ -50,13 +50,18 @@ fn binding(
         .collect()
 }
 
+pub(super) struct ImportOpts<'a> {
+    pub request_id: Option<&'a str>,
+    pub expected_snapshot_hash: Option<&'a str>,
+    pub rendered_clip: Option<&'a str>,
+    pub mcp_worktree_authorized: bool,
+}
+
 pub(super) async fn import_flow(
     state: &Arc<StudioState>,
     thread_id: &str,
     source_folder: &str,
-    request_id: Option<&str>,
-    expected_snapshot_hash: Option<&str>,
-    rendered_clip: Option<&str>,
+    opts: ImportOpts<'_>,
     deadline: Deadline,
 ) -> Result<Value, ServiceError> {
     let grant = authority::authorize(state, thread_id, deadline).await?;
@@ -66,11 +71,16 @@ pub(super) async fn import_flow(
         .blocking(deadline, Duration::from_secs(42), {
             let (grant, io) = (grant.clone(), state.io.clone());
             let requested = PathBuf::from(source_folder);
-            let request_id = request_id.map(str::to_owned);
-            let snapshot = expected_snapshot_hash.map(str::to_owned);
-            let clip = rendered_clip.map(str::to_owned);
+            let request_id = opts.request_id.map(str::to_owned);
+            let snapshot = opts.expected_snapshot_hash.map(str::to_owned);
+            let clip = opts.rendered_clip.map(str::to_owned);
+            let mcp_worktree_authorized = opts.mcp_worktree_authorized;
             move || {
-                let source = picked_source(&requested, Some(epoch))?;
+                let source = if mcp_worktree_authorized {
+                    worktree_source(&grant.worktree, &requested)?
+                } else {
+                    picked_source(&requested, Some(epoch))?
+                };
                 // The reservation is claimed before any staging and travels with the work.
                 let claim = request_id.map(|request| {
                     let key = receipts::Key {
@@ -114,14 +124,14 @@ pub(super) async fn import_flow(
         Prep::Staged(staged) => *staged,
     };
     recheck(state, &grant, deadline).await?;
-    let (operation, args) = match rendered_clip {
+    let (operation, args) = match opts.rendered_clip {
         Some(relative) => (
             "editor.prepareRenderedMotionImport",
             rendered::stage(state, &grant, deadline, &source, stage.clone(), relative).await?,
         ),
         None => {
             let mut args = json!({"sourceDirectory": source.path, "stageDirectory": stage.path()});
-            if let Some(hash) = expected_snapshot_hash {
+            if let Some(hash) = opts.expected_snapshot_hash {
                 args["expectedSnapshotHash"] = Value::String(hash.to_owned());
             }
             if let Some(identity) = source.wire_identity() {

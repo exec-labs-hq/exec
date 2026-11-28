@@ -54,3 +54,25 @@ pub(super) fn picked_source(
     verify(&path, identity)?;
     Ok(PickedSource { path, identity })
 }
+
+pub(super) fn worktree_source(
+    worktree: &Path,
+    requested: &Path,
+) -> Result<PickedSource, ServiceError> {
+    if !requested.is_absolute() {
+        return Err(refused_source());
+    }
+    let meta = requested.symlink_metadata().map_err(|_| refused_source())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(refused_source());
+    }
+    let canon_wt = worktree.canonicalize().map_err(|_| refused_source())?;
+    let real = requested.canonicalize().map_err(|_| refused_source())?;
+    if !real.starts_with(&canon_wt) {
+        return Err(refused_source());
+    }
+    let path = file_io::directory(&real, false).map_err(|_| refused_source())?;
+    let identity = DirIdentity::of(&path);
+    verify(&path, identity)?;
+    Ok(PickedSource { path, identity })
+}

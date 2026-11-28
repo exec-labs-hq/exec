@@ -1,6 +1,6 @@
-# Music, Voice, and Sound Effects on Exec Canvas
+# Music, voice, and sound effects in Exec
 
-Use `video_models`, `video_generate_audio`, and `video_generation_status` to create music tracks, spoken voiceovers, and experimental sound effects.
+For new films, use the asset-generation workflow in `original-motion.md`. The examples below use `video_generate_audio` when you want to put a pending clip directly on the timeline. Use `video_models` before paying for a generation and `video_generation_status` to check its result.
 
 ## 1. Discover Models and Person-Set Chips First
 

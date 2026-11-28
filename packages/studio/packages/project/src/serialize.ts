@@ -3,7 +3,7 @@ import { type ProjectDoc } from '@exec-studio/sync';
 import { LayerTree } from '@exec-studio/sync/layer-tree';
 import { readOrderKey, readRoot, readParentEntries, readPage } from '@exec-studio/sync/tree/fields';
 import { canonicalJSON, nonDefaultFields, preservedManifestFields } from './canonical';
-import { parseManifest, type Manifest } from './schema';
+import { parseManifest, timelineRecordUsesMotion3D, type Manifest } from './schema';
 import { pageFilename } from './page-files';
 import { MANIFEST_FILE } from './files';
 import { hasTimeline, readTimeline, TIMELINE_ROOT_KEY } from './timeline';
@@ -56,9 +56,14 @@ export function serializeProject(project: ProjectDoc, old: Manifest | undefined,
     : !project.doc.share.has(TIMELINE_ROOT_KEY) && old?.timeline !== undefined
       ? old.timeline
       : undefined;
+  const metaSchema = project.meta.get('schema');
+  const schema = metaSchema === 1 || metaSchema === 3
+    ? (timelineRecordUsesMotion3D(timelineValue) ? 3 : 1)
+    : metaSchema;
   const manifest = {
     ...preservedManifestFields(old as Record<string, unknown> | undefined, KNOWN_MANIFEST_KEYS),
-    schema: project.meta.get('schema'),
+    schema,
+    ...(schema === 2 ? { presentation: 'sketch' } : {}),
     id: project.meta.get('id'), title: project.meta.get('title'),
     createdAt: project.meta.get('createdAt'), engine: 'exec-studio@1', root, pages,
     variables: { collections: sortedRecords(project.collections), variables: sortedRecords(project.variables) },

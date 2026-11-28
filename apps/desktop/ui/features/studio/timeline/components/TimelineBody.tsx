@@ -26,6 +26,8 @@ import { ToolRail, type ToolRailActions } from './ToolRail.js';
 
 export interface TimelineBodyProps {
   readonly projectId: string;
+  readonly clientId?: string | undefined;
+  readonly motionFragments?: Readonly<Record<string, string>> | undefined;
   readonly project?: ProjectDoc | null | undefined;
   readonly editor?: Editor | null | undefined;
   readonly mode: TimelineUiMode;
@@ -79,7 +81,7 @@ export interface TimelineBodyProps {
 }
 
 export function TimelineBody({
-  projectId, project = null, editor = null, mode, timeline, html, planHash, compileError, preparingPreview, retryMotionPreview, playing, frame, fps, muted,
+  projectId, clientId, motionFragments, project = null, editor = null, mode, timeline, html, planHash, compileError, preparingPreview, retryMotionPreview, playing, frame, fps, muted,
   surfaceVisible, playerPoppedOut, playerInPreviewTab = false, compact, motionOpen = false, inspectorOpen, assetsOpen = false, storyboardOpen = false, onCloseStoryboard, onSeek, onRenderStill, onCommitOps, selection, selectedTrackId, assets, generatedAudio, ripple,
   onPlayerSeconds, onPlayerEnded, onPlaybackError, onPlayerReadyChange, onReturnPlayer, onCloseMotion, trackPaneHeight = DEFAULT_TRACK_PANE_HEIGHT, onResizeTrackPane, onOpenScene, onRetryAudio, onAddAsset, onDispatchOps, onRevealNode, onCompose, onSelectClip, editTools, toolRail, trackListNode,
 }: TimelineBodyProps) {
@@ -118,7 +120,7 @@ export function TimelineBody({
   );
   const inspector = (
     <TimelineInspectorPanel
-      projectId={projectId} project={project} editor={editor} timeline={timeline} selection={selection}
+      projectId={projectId} clientId={clientId} motionFragments={motionFragments} project={project} editor={editor} timeline={timeline} selection={selection}
       selectedTrackId={selectedTrackId} assets={assets} ripple={ripple} currentFrame={frame}
       onDispatchOps={onDispatchOps} onRevealNode={onRevealNode} onCompose={onCompose}
       onSelectClip={onSelectClip} onOpenScene={onOpenScene} onRetryAudio={onRetryAudio} onSeek={onSeek}

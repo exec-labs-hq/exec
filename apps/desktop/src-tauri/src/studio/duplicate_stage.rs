@@ -23,7 +23,7 @@ pub(crate) struct DuplicateStage {
     parent_chain: DirectoryChain,
     identity: Identity,
     lease: CheckedFile,
-    wiring: WiringStage,
+    wiring: Option<WiringStage>,
     pub(crate) token: String,
 }
 
@@ -35,6 +35,19 @@ impl DuplicateStage {
 
     pub(crate) fn create_in(grant: &Grant, saved_root: files::Root) -> Result<Self, ServiceError> {
         let parent = files::root(grant, saved_root, true)?;
+        Self::create_under(parent, |token| {
+            WiringStage::create(grant, saved_root, token).map(Some)
+        })
+    }
+
+    pub(crate) fn create_for_package(parent: PathBuf) -> Result<Self, ServiceError> {
+        Self::create_under(parent, |_| Ok(None))
+    }
+
+    fn create_under(
+        parent: PathBuf,
+        wiring: impl FnOnce(&str) -> Result<Option<WiringStage>, ServiceError>,
+    ) -> Result<Self, ServiceError> {
         let parent_chain = DirectoryChain::capture(&parent)?;
         let token = uuid::Uuid::new_v4().to_string();
         let directory = parent.join(format!(".studio-duplicate-{token}"));
@@ -64,7 +77,7 @@ impl DuplicateStage {
             if lease.read(36)? != token.as_bytes() {
                 return Err(errors::invalid());
             }
-            Ok((lease, WiringStage::create(grant, saved_root, &token)?))
+            Ok((lease, wiring(&token)?))
         })();
         match result {
             Ok((lease, wiring)) => Ok(Self {
@@ -90,7 +103,11 @@ impl DuplicateStage {
     }
 
     pub(crate) fn wiring_directory(&self) -> &Path {
-        &self.wiring.directory
+        &self
+            .wiring
+            .as_ref()
+            .expect("only duplicate operations need wiring")
+            .directory
     }
 
     pub(crate) fn verify(&self) -> Result<(), ServiceError> {
@@ -114,11 +131,30 @@ impl DuplicateStage {
     /// Caller has confirmed completion/exit and repeated account/client/token/deadline checks.
     pub(crate) fn publish(&self, slug: &str) -> Result<PathBuf, ServiceError> {
         files::slug(slug)?;
+        let destination = self.publish_content(slug)?;
+        if let Some(wiring) = &self.wiring {
+            wiring.publish(slug);
+        }
+        Ok(destination)
+    }
+
+    pub(crate) fn publish_package(&self, name: &str) -> Result<PathBuf, ServiceError> {
+        let Some(stem) = name.strip_suffix(".exec-motion") else {
+            return Err(errors::invalid());
+        };
+        files::slug(stem)?;
+        if self.wiring.is_some() {
+            return Err(errors::invalid());
+        }
+        self.publish_content(name)
+    }
+
+    fn publish_content(&self, name: &str) -> Result<PathBuf, ServiceError> {
         self.verify()?;
         if self.lease.read(36)? != self.token.as_bytes() {
             return Err(errors::invalid());
         }
-        let destination = self.parent.join(slug);
+        let destination = self.parent.join(name);
         self.lease.remove_owned()?;
         self.verify()?;
         no_replace::publish(&self.directory, &destination)?;
@@ -127,7 +163,6 @@ impl DuplicateStage {
             return Err(errors::invalid());
         }
         exec_domain::fs::sync_parent_directory(&self.parent);
-        self.wiring.publish(slug);
         Ok(destination)
     }
 
@@ -137,7 +172,7 @@ impl DuplicateStage {
             std::fs::remove_dir_all(&self.directory).map_err(|_| errors::unavailable())
         });
         // Content and wiring have independent ownership; a changed content path grants no exemption.
-        let wiring = self.wiring.cleanup();
+        let wiring = self.wiring.as_ref().map_or(Ok(()), WiringStage::cleanup);
         content.and(wiring)
     }
 }

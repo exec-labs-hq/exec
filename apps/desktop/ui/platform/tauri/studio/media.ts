@@ -73,6 +73,8 @@ export {
   DEFAULT_MOTION_CACHE_MAX_BYTES,
   MAX_MOTION_BLOB_BYTES,
   fetchMotionBlobHtml,
+  studioMotion3dBridgeSource,
+  studioMotion3dModelSource,
   studioMotionBlobSource,
   studioMotionFontSource,
   type FetchMotionBlobArgs,

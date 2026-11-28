@@ -24,6 +24,9 @@ const nonNegInt = v.pipe(
   v.minValue(0),
   v.maxValue(Number.MAX_SAFE_INTEGER),
 );
+const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
+const assetClaim = v.strictObject({ key: digest, fingerprint: digest });
+export type AssetClaim = v.InferOutput<typeof assetClaim>;
 const costUsd = v.pipe(v.string(), v.regex(/^\d+(?:\.\d+)?$/));
 
 export const mediaSettingsKind = v.picklist([
@@ -88,6 +91,7 @@ export const generationRequest = v.pipe(
     prompt: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4000))),
     text: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(5000))),
     count: v.optional(count, 1),
+    assetOnly: v.optional(v.literal(true)),
     model: v.optional(text),
     params: v.optional(generationParams),
     refs: v.optional(v.pipe(v.array(id), v.maxLength(4))),
@@ -114,6 +118,11 @@ export const generationRequest = v.pipe(
   v.check((value) => {
     const kind = value.kind ?? "image";
     const hadReference = "_hasReference" in value;
+    if (value.assetOnly && (value.kind === undefined || kind === "transcribe"
+      || value.count !== 1 || value.mode !== "create"
+      || value.target !== undefined || value.near !== undefined || value.group !== undefined
+      || value.at !== undefined || value.place !== undefined
+      || (kind === "image" && value.refs.length > 0))) return false;
     if (kind === "transcribe") {
       return (
         !hadReference &&
@@ -211,6 +220,7 @@ export const generationOps = {
     generationId: id,
     request: v.optional(generationRequest),
     retryOf: v.optional(id),
+    assetClaim: v.optional(assetClaim),
     actor,
     clientId: v.optional(id),
     runId: v.optional(id),
@@ -243,6 +253,7 @@ export const generationOps = {
     generationId: id,
     done: v.pipe(finite, v.integer(), v.minValue(0), v.maxValue(4)),
   }),
+  "generation.asset_replay": v.strictObject({ projectId: id, assetClaim }),
   "generation.status": v.strictObject({ projectId: id, generationId: id }),
   "generation.settings": v.strictObject({
     projectId: id,

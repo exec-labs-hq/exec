@@ -6,6 +6,7 @@ import type { GenerationOutput } from "../schema";
 import type { ProjectSession } from "../session";
 import { refreshSessionConnectors } from "./drawing/connectors";
 import { completeAudioPlaceholder } from "./generation-audio";
+import { completeAssetGeneration } from "./generation-assets";
 import {
   generationChanged,
   getRememberedGeneration,
@@ -62,6 +63,9 @@ export function completeGeneration(
         initialDur: ghost!.initialDur,
         createdTrack: ghost!.createdTrack,
       };
+  if (placement.mode === "asset") {
+    return completeAssetGeneration(session, record, id, audioReq, outputs, costUsd, partial);
+  }
   const { placeholders, clip } = placement;
   const expectedCount = clip ? 1 : placeholders.length;
   const validCount = partial

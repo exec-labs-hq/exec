@@ -25,7 +25,7 @@ pub(super) const HOST_ID_MAX: usize = 128;
 pub(super) enum Kind {
     /// Native owns it: discovery, create/open (authorize_studio_worktrees first).
     Native,
-    /// The three generation tools: `generation_call`, over the one shared runner.
+    /// Generation discovery, admission and status over the shared runner.
     Generation,
     /// Native media/video tools: `video_call` (`video_media_probe`, `video_media_frame`).
     Video,
@@ -40,15 +40,18 @@ pub(super) fn kind(tool: &str) -> Option<Kind> {
         | "video_generation_status"
         | "canvas_generate_image"
         | "video_generate_audio"
+        | "video_generate"
         | "canvas_generation_status" => Kind::Generation,
         "video_media_probe"
         | "video_media_frame"
+        | "video_media_import"
         | "video_media_transcribe"
         | "video_motion_check"
         | "video_timeline_look"
         | "video_render_start"
         | "video_render_status"
-        | "video_render_cancel" => Kind::Video,
+        | "video_render_cancel"
+        | "video_project_package" => Kind::Video,
         _ if TOOLS.contains(&tool) => Kind::Host,
         _ => return None,
     })

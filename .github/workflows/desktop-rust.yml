@@ -143,6 +143,10 @@ jobs:
       - name: Prepare Studio runtime before native readiness tests
         run: npm --prefix ../../../packages/studio run bundle:host
 
+      - name: Build dev-signed motion3d-v1 component before host tests
+        working-directory: .
+        run: node packages/editor/scripts/build-motion3d-component.mjs --dev-sign
+
       - name: Stage exec-media helper before host tests
         working-directory: .
         run: node scripts/build/stage-exec-media.mjs

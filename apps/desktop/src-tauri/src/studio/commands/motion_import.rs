@@ -75,9 +75,12 @@ pub(crate) async fn studio_motion_import(
             &state,
             &thread_id,
             &source_folder,
-            request_id.as_deref(),
-            expected_snapshot_hash.as_deref(),
-            rendered_clip.as_deref(),
+            flow::ImportOpts {
+                request_id: request_id.as_deref(),
+                expected_snapshot_hash: expected_snapshot_hash.as_deref(),
+                rendered_clip: rendered_clip.as_deref(),
+                mcp_worktree_authorized: false,
+            },
             deadline,
         )
         .await
@@ -92,6 +95,27 @@ pub(crate) async fn studio_motion_import(
     })
     .await
     .map_err(|_| errors::unavailable())?
+}
+
+pub(in crate::studio) async fn import_flow_for_mcp(
+    state: &Arc<StudioState>,
+    thread_id: &str,
+    source_folder: &str,
+    deadline: Deadline,
+) -> Result<Value, ServiceError> {
+    flow::import_flow(
+        state,
+        thread_id,
+        source_folder,
+        flow::ImportOpts {
+            request_id: None,
+            expected_snapshot_hash: None,
+            rendered_clip: None,
+            mcp_worktree_authorized: true,
+        },
+        deadline,
+    )
+    .await
 }
 
 async fn inspect_flow(

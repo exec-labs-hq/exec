@@ -45,6 +45,8 @@ pub struct CapturePageSpec {
     pub fps: u32,
     pub assets: Vec<StagedAsset>,
     pub vendor_dir_override: Option<PathBuf>,
+    /// Set by the compiler when the page carries a 3D scene; never inferred from page text.
+    pub needs_motion3d: bool,
 }
 
 #[derive(Clone, Debug)]

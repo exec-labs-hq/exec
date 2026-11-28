@@ -30,15 +30,19 @@ pub const MEDIA_STREAM: &str = "EXEC_OPT_MEDIA_STREAM";
 /// Host `exec-memoryd` on a thread of the daemon instead of a child process (RFC-B4, REV-020).
 pub const MEMORYD_INPROC: &str = "EXEC_OPT_MEMORYD_INPROC";
 
+/// Enable verified optional 3D motion scenes (`Scene3D` / `.motion3d`) on the video timeline.
+pub const MOTION_3D: &str = "EXEC_OPT_MOTION_3D";
+
 /// Switches qualified by live QA or, for the skills summary, by an end-to-end test of every hop
 /// (gateway, desktop reads, older-gateway fallbacks, UI), so they ship on. The two audio switches stay off until an attended
 /// run can prove no first-syllable loss after a microphone wake and a held-key dictation.
-const DEFAULT_ON: [&str; 5] = [
+const DEFAULT_ON: [&str; 6] = [
     LAZY_AUTH,
     STUDIO_IDLE,
     HARNESS_IDLE,
     COMPANION_EVICT,
     SKILLS_SUMMARY,
+    MOTION_3D,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

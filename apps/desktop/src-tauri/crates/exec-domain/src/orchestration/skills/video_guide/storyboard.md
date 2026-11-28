@@ -56,6 +56,6 @@ video_timeline_edit {"canvas":"<canvas>","ops":[{"op":"storyboard","edit":{"kind
 
 1. Read the clip and, for video, probe it with `video_media_probe`. Look at the frame the note names.
 2. For framing, speed, fit or still motion, use one `set` op on that clip: `fit`, `stillMotion`, `speed`, `muteSource`.
-3. To swap the picture, use `replace_source` with `"keepTrim": true` and media already in the project. You cannot generate or fetch pictures. If the right picture is missing, ask the person to add it with the media picker, then link it.
+3. To swap the picture, use `replace_source` with `"keepTrim": true` and media already in the project. If the right picture is missing, generate it with `video_generate` when the brief calls for original artwork, or ask the person to add their own picture.
 4. Keep the clip's start and duration. A `replace_source` must not move neighbours.
 5. For sound on a media or music clip, change gain and fades with `set`, and use `music-voice.md` for anything new.

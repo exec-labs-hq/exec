@@ -77,11 +77,26 @@ const AppUncleanExitsTotal Name = "exec_app_unclean_exits_total"
 // Recoveries of a supervised local process after it was lost.
 const AppChildRestartsTotal Name = "exec_app_child_restarts_total"
 
+// Editable video project folder saves by outcome.
+const VideoProjectPackagesTotal Name = "exec_video_project_packages_total"
+
+// Time taken to save an editable video project folder.
+const VideoProjectPackageDurationSeconds Name = "exec_video_project_package_duration_seconds"
+
 // Video exports by how they ended.
 const VideoExportsTotal Name = "exec_video_exports_total"
 
 // How long exports that finished took.
 const VideoExportDurationSeconds Name = "exec_video_export_duration_seconds"
+
+// 3D motion scene authoring, staging, and WebGL runtime lifecycle events by closed class.
+const VideoMotion3dEventsTotal Name = "exec_video_motion3d_events_total"
+
+// Warm 3D preview scrub frame settlement latency.
+const VideoMotion3dScrubDurationSeconds Name = "exec_video_motion3d_scrub_duration_seconds"
+
+// Time to verify or stage the optional 3D runtime component and capture assets.
+const VideoMotion3dStageDurationSeconds Name = "exec_video_motion3d_stage_duration_seconds"
 
 // Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.
 const VoiceFailuresTotal Name = "exec_voice_failures_total"
@@ -133,8 +148,13 @@ var definitions = []Definition{
 	{Name: AppIPCTimeoutsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Finite desktop commands that hit the 45 second watchdog.", Labels: []Label{}},
 	{Name: AppUncleanExitsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.", Labels: []Label{}},
 	{Name: AppChildRestartsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Recoveries of a supervised local process after it was lost.", Labels: []Label{{Name: "child", Values: []string{"engine", "voice_input"}}}},
+	{Name: VideoProjectPackagesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Editable video project folder saves by outcome.", Labels: []Label{{Name: "outcome", Values: []string{"done", "timeout", "refused", "failed"}}}},
+	{Name: VideoProjectPackageDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time taken to save an editable video project folder.", Labels: []Label{}, Buckets: []float64{0.25, 0.5, 1, 2, 5, 10, 20, 40, 60}},
 	{Name: VideoExportsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Video exports by how they ended.", Labels: []Label{{Name: "outcome", Values: []string{"done", "cancelled", "disk_full", "out_of_memory", "timeout", "bad_media", "refused", "failed"}}}},
 	{Name: VideoExportDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long exports that finished took.", Labels: []Label{}, Buckets: []float64{5, 15, 30, 60, 120, 300, 600, 1800, 3600}},
+	{Name: VideoMotion3dEventsTotal, Kind: Counter, Origin: OriginDesktop, Help: "3D motion scene authoring, staging, and WebGL runtime lifecycle events by closed class.", Labels: []Label{{Name: "event", Values: []string{"scene_written", "component_staged", "gpu_unavailable", "resource_limit", "context_loss", "frame_timeout", "refused"}}}},
+	{Name: VideoMotion3dScrubDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Warm 3D preview scrub frame settlement latency.", Labels: []Label{}, Buckets: []float64{0.008, 0.016, 0.033, 0.05, 0.1, 0.2, 0.5, 1, 2}},
+	{Name: VideoMotion3dStageDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time to verify or stage the optional 3D runtime component and capture assets.", Labels: []Label{{Name: "stage", Values: []string{"component_verify", "capture_stage"}}}, Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5}},
 	{Name: VoiceFailuresTotal, Kind: Counter, Origin: OriginDesktop, Help: "Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.", Labels: []Label{{Name: "reason", Values: []string{"offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"}}}},
 	{Name: AgentTurnsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent turns by how they ended. interrupted covers a stop by the person or a retired session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "outcome", Values: []string{"completed", "failed", "interrupted"}}}},
 	{Name: AgentTurnDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long agent turns ran, from admission to settlement.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}},

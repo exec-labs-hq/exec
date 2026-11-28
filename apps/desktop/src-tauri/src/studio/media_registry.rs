@@ -174,6 +174,11 @@ impl MediaRegistry {
         if ext.eq_ignore_ascii_case("woff2") {
             return self.resolve_font_path(project, hash);
         }
+        if let Some(path) =
+            super::commands::resolve_motion3d_asset_path(&project.directory, hash, ext)?
+        {
+            return Ok(path);
+        }
         let kind = manifest::media_reference(hash, ext).ok_or_else(errors::invalid)?;
         let key = Key::admit(project, hash, ext)?;
         let limit = usize::try_from(manifest::max_bytes_for_kind(kind)).unwrap_or(usize::MAX);

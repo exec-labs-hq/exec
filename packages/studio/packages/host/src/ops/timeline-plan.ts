@@ -4,6 +4,7 @@ import {
   buildTimelinePlan,
   type PlanMediaEntry,
   type TimelinePlan,
+  type Timeline,
 } from "exec-video/model";
 import type { ProjectSession } from "../session";
 
@@ -34,8 +35,11 @@ function collectBrandColors(session: ProjectSession): Record<string, string> {
   return colors;
 }
 
-export async function planTimelineOp(session: ProjectSession): Promise<TimelinePlan> {
-  const timeline = readTimeline(session.project.doc);
+export async function planTimelineOp(
+  session: ProjectSession,
+  timeline: Timeline = readTimeline(session.project.doc),
+): Promise<TimelinePlan> {
+  const brand = { colors: collectBrandColors(session), fonts: [] };
   const referenced = timelineReferencedHashes(timeline);
   const media: Record<string, PlanMediaEntry> = {};
 
@@ -58,21 +62,23 @@ export async function planTimelineOp(session: ProjectSession): Promise<TimelineP
       typeof record.get("hasAudio") === "boolean"
         ? (record.get("hasAudio") as boolean)
         : undefined;
-    const proxyStat =
-      (await statFile(session.dir, `media/derived/${hash}/proxy-v1.mp4`, true).catch(() => undefined)) ??
-      (await statFile(session.blobDir, `derived/${hash}/proxy-v1.mp4`, true).catch(() => undefined));
     media[hash] = {
       ext,
       ...(durationMs !== undefined ? { durationMs } : {}),
       ...(w !== undefined ? { w } : {}),
       ...(h !== undefined ? { h } : {}),
       ...(hasAudio !== undefined ? { hasAudio } : {}),
-      proxyReady: Boolean(proxyStat && proxyStat.size > 0),
+      proxyReady: false,
     };
   }
 
-  return buildTimelinePlan(timeline, {
-    brand: { colors: collectBrandColors(session), fonts: [] },
-    media,
-  });
+  // Capture document metadata before yielding to filesystem checks for derived files.
+  for (const [hash, entry] of Object.entries(media)) {
+    const proxyStat =
+      (await statFile(session.dir, `media/derived/${hash}/proxy-v1.mp4`, true).catch(() => undefined)) ??
+      (await statFile(session.blobDir, `derived/${hash}/proxy-v1.mp4`, true).catch(() => undefined));
+    entry.proxyReady = Boolean(proxyStat && proxyStat.size > 0);
+  }
+
+  return buildTimelinePlan(timeline, { brand, media });
 }

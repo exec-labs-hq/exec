@@ -43,7 +43,7 @@ const mediaSchema = v.pipe(
   }, 'Invalid project media record'),
 );
 const manifestSchema = v.looseObject({
-  schema: v.picklist([1, 2]),
+  schema: v.picklist([1, 2, 3]),
   presentation: v.optional(v.literal('sketch')),
   id: v.pipe(v.string(), v.regex(/^cp_[a-f0-9-]+$/)),
   title: name,
@@ -88,4 +88,17 @@ export function requiredString(value: unknown): string {
 
 export function requiredOrderKey(value: unknown): string {
   return v.parse(orderKey, value);
+}
+
+export function timelineRecordUsesMotion3D(timeline: unknown): boolean {
+  if (!timeline || typeof timeline !== 'object' || !('clips' in timeline)) return false;
+  const { clips } = timeline;
+  if (!Array.isArray(clips)) return false;
+  return clips.some((clip) => {
+    if (!clip || typeof clip !== 'object' || !('type' in clip) || clip.type !== 'motion' || !('source' in clip)) {
+      return false;
+    }
+    const { source } = clip;
+    return Boolean(source) && typeof source === 'object' && 'ext' in source && source.ext === 'motion3d';
+  });
 }

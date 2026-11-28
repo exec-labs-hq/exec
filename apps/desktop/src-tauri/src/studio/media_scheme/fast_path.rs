@@ -75,6 +75,9 @@ pub(super) fn is_av_target(target: &SchemeTarget) -> bool {
             ..
         }
         | SchemeTarget::Motion { .. }
+        | SchemeTarget::Motion3d { .. }
+        | SchemeTarget::Model { .. }
+        | SchemeTarget::RuntimeMotion3d { .. }
         | SchemeTarget::Font { .. }
         | SchemeTarget::Export { .. }
         | SchemeTarget::GeneratedAudio { .. } => false,
@@ -277,6 +280,9 @@ fn read_av_target(
             )
         }
         SchemeTarget::Motion { .. }
+        | SchemeTarget::Motion3d { .. }
+        | SchemeTarget::Model { .. }
+        | SchemeTarget::RuntimeMotion3d { .. }
         | SchemeTarget::Font { .. }
         | SchemeTarget::Export { .. }
         | SchemeTarget::GeneratedAudio { .. } => Err(StatusCode::FORBIDDEN),

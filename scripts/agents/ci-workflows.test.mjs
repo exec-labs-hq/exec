@@ -224,13 +224,15 @@ test('protected branches ruleset matches every core CI job context', () => {
 });
 
 
-test('native CI prepares the real Studio host, stages exec-media, and runs Swift media tests before host tests', () => {
+test('native CI prepares the real Studio host, motion3d-v1 component, and exec-media before host tests', () => {
   const jobSteps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
   const prepare = jobSteps.findIndex((step) => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
+  const motion3d = jobSteps.findIndex((step) => step.run === 'node packages/editor/scripts/build-motion3d-component.mjs --dev-sign' && step['working-directory'] === '.');
   const stageMedia = jobSteps.findIndex((step) => step.run === 'node scripts/build/stage-exec-media.mjs' && step['working-directory'] === '.');
   const swiftMediaTests = jobSteps.findIndex((step) => step.run === 'node scripts/build/test-exec-media.mjs' && step['working-directory'] === '.');
   const tests = jobSteps.findIndex((step) => String(step.run).startsWith('cargo test '));
   assert.ok(prepare >= 0 && prepare < tests, 'compile Studio assets before the four-second readiness window');
+  assert.ok(motion3d >= 0 && motion3d < tests, 'build dev-signed motion3d-v1 component before app-native cargo test');
   assert.ok(stageMedia >= 0 && stageMedia < tests, 'stage exec-media.app before app-native cargo test on clean checkouts');
   assert.ok(swiftMediaTests >= 0, 'run Swift exec-media unit tests in desktop-rust CI');
   const config = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));

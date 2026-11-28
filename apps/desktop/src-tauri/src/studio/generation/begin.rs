@@ -12,11 +12,13 @@ use serde_json::{json, Value};
 
 use super::effects::{Effects, LiveEffects};
 use super::fences::Fences;
-use super::job::{Capability, GenerationJob, Recheck};
+use super::job::{Capability, GenerationJob, JobKind, Recheck};
 use super::memory::reservation_units_for_kind;
 use super::reads::{self, LiveReads};
 use super::registry::WorkHold;
-use super::request::{begin_args, host_request, retry_error_for_kind};
+use super::request::{
+    begin_args, find_asset_replay, host_request, replay_output, request_claim, retry_error_for_kind,
+};
 use super::runner;
 use super::runner_transcribe::spawn_job_for_kind;
 use crate::studio::{
@@ -29,7 +31,7 @@ use crate::studio::{
 #[path = "begin_confirm.rs"]
 mod confirm;
 pub(crate) use super::request::Start;
-use confirm::{check_generation_target, confirm_filled};
+use confirm::{check_generation_target, confirm_asset, confirm_filled};
 #[cfg(test)]
 pub(super) use confirm::{
     confirm_for_kind, confirm_for_tests, parse_for_tests, requested_length_s,
@@ -58,13 +60,21 @@ pub(crate) async fn begin_and_spawn(
         recheck,
         deadline,
     } = input;
-    let user = state
+    let (user, organization, _) = state
         .auth
         .verified_principal_parts()
-        .map(|parts| parts.0)
         .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))?;
     if grant.actor != format!("person:{user}") {
         return Err(errors::unavailable());
+    }
+    let claim = request_claim(&user, organization.as_deref(), &project.id, &start)?;
+    if let Some(claim) = &claim {
+        check_generation_target(JobKind::Image, project.root, false, true)?;
+        if let Some(replay) =
+            find_asset_replay(state, &project, claim, recheck.as_ref(), deadline).await?
+        {
+            return Ok(replay);
+        }
     }
     let slot = state.generations.admit(&user, &project)?;
     let host_lease = state.host.owned_lease();
@@ -76,7 +86,13 @@ pub(crate) async fn begin_and_spawn(
     // A fresh start validates its request; a retry reads and validates the failed record.
     let parsed = reads::source(&live, &start, deadline).await?;
     let job_kind = parsed.wire.job_kind();
-    check_generation_target(job_kind, project.root, parsed.wire.place.is_some())?;
+    let asset_only = parsed.wire.asset_only;
+    check_generation_target(
+        job_kind,
+        project.root,
+        parsed.wire.place.is_some(),
+        asset_only,
+    )?;
     let job_deadline = Deadline(Instant::now() + job_kind.deadline());
     let count = parsed.count;
     let refs = parsed.wire.refs.clone().unwrap_or_default();
@@ -113,6 +129,10 @@ pub(crate) async fn begin_and_spawn(
         capability,
         hold,
         id: id.clone(),
+        provider_key: claim
+            .as_ref()
+            .and_then(|claim| claim["key"].as_str())
+            .map(|key| format!("video_asset_{key}")),
         kind: job_kind,
         deadline: job_deadline,
         cancel,
@@ -126,13 +146,16 @@ pub(crate) async fn begin_and_spawn(
         Start::Fresh(request) => Some(host_request(request, &parsed, &resolved)),
         Start::Retry(_) => None,
     };
-    let begin = begin_args(
+    let mut begin = begin_args(
         &id,
         parsed.retry_of.as_deref(),
         host_request,
         job.actor(),
         &job.identity(),
     );
+    if let Some(claim) = claim {
+        begin["assetClaim"] = claim;
+    }
     let reply = match send_begin(
         |args, deadline| {
             let effects = LiveEffects { job: job.clone() };
@@ -161,18 +184,27 @@ pub(crate) async fn begin_and_spawn(
             return Err(error);
         }
     };
-    let (placeholders, held) =
-        match confirm_for_kind(job_kind, &reply, usize::from(count), refs.len()) {
-            Ok(confirmed) => confirmed,
-            Err(error) => {
-                let fut = runner::settle_unknown(job.clone(), error.clone());
-                tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
-                    crate::studio::mcp::work::current(),
-                    fut,
-                ));
-                return Err(error);
-            }
-        };
+    if asset_only {
+        if let Some(replay) = replay_output(&reply)? {
+            return Ok(replay);
+        }
+    }
+    let confirmed = if asset_only {
+        confirm_asset(job_kind, &reply, refs.len())
+    } else {
+        confirm_for_kind(job_kind, &reply, usize::from(count), refs.len())
+    };
+    let (placeholders, held) = match confirmed {
+        Ok(confirmed) => confirmed,
+        Err(error) => {
+            let fut = runner::settle_unknown(job.clone(), error.clone());
+            tauri::async_runtime::spawn(crate::studio::mcp::work::scope(
+                crate::studio::mcp::work::current(),
+                fut,
+            ));
+            return Err(error);
+        }
+    };
     let filled = confirm_filled(&reply).unwrap_or_default();
     let req_len = requested_length_s(&parsed, &resolved);
     spawn_job_for_kind(

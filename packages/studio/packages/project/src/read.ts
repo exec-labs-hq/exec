@@ -5,7 +5,7 @@ import { claimRoot, markTreeFormat, writeOrderKey, writePage, writeParentEntry, 
 import * as Y from 'yjs';
 import { decodeCanonical } from './canonical';
 import { hashBytes, hasConflict, MANIFEST_FILE, MAX_LOG_BYTES, MAX_MANIFEST_BYTES, readText } from './files';
-import { jsonRecord, parseManifest, requiredOrderKey, requiredString, type Manifest } from './schema';
+import { jsonRecord, parseManifest, requiredOrderKey, requiredString, timelineRecordUsesMotion3D, type Manifest } from './schema';
 import { applyTimelineState } from './timeline';
 import { validate, type Timeline } from 'exec-video/model';
 
@@ -64,6 +64,7 @@ function initialize(manifest: Manifest): ProjectDoc {
         new Y.Map(Object.entries(media).filter(([, value]) => value !== undefined)),
       );
     }
+    let hasMotion3dClips = false;
     if (manifest.timeline !== undefined) {
       const decoded = decodeCanonical(manifest.timeline) as Timeline;
       if (
@@ -74,21 +75,34 @@ function initialize(manifest: Manifest): ProjectDoc {
       ) {
         throw new Error('Invalid project timeline');
       }
+      hasMotion3dClips = timelineRecordUsesMotion3D(decoded);
       applyTimelineState(project.doc, decoded);
     }
+    if (hasMotion3dClips && manifest.schema === 2) throw new Error('Sketch projects cannot contain 3D scenes');
+    if (hasMotion3dClips) project.meta.set('schema', 3);
   });
   return project;
 }
 
-export async function readProject(dir: string): Promise<ProjectRead> {
-  const manifestText = await readText(dir, MANIFEST_FILE, MAX_MANIFEST_BYTES);
+export async function readProject(dir: string, options?: {
+  beforeRead?: () => Promise<void>;
+  maxTextBytes?: number;
+}): Promise<ProjectRead> {
+  let remaining = options?.maxTextBytes ?? Infinity;
+  const read = async (file: string, limit: number) => {
+    await options?.beforeRead?.();
+    const text = (await readText(dir, file, Math.min(limit, remaining)))!;
+    remaining -= Buffer.byteLength(text);
+    return text;
+  };
+  const manifestText = await read(MANIFEST_FILE, MAX_MANIFEST_BYTES);
   const manifest = parseManifest(manifestText!);
   const project = initialize(manifest);
   const conflicts: ProjectRead['conflicts'] = [];
   const fileHashes: Record<string, string> = { [MANIFEST_FILE]: hashBytes(manifestText!) };
   try {
     for (const [index, page] of manifest.pages.entries()) {
-      const text = (await readText(dir, page.file, MAX_LOG_BYTES))!;
+      const text = await read(page.file, MAX_LOG_BYTES);
       fileHashes[page.file] = hashBytes(text);
       const lines = text.split('\n').filter((line) => line.trim());
       if (hasConflict(text)) {

@@ -13,7 +13,7 @@ export function isGeneratedAudio(request: GenerationRequest): boolean {
   return request.kind === "music" || request.kind === "voice" || request.kind === "sfx";
 }
 
-function resolveAudioRefs(session: ProjectSession, ids: readonly string[]) {
+export function resolveAudioRefs(session: ProjectSession, ids: readonly string[]) {
   if (ids.length === 0) return [];
   const { clips } = readTimeline(session.project.doc);
   return ids.map((id) => {

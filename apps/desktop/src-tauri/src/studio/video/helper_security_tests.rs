@@ -23,7 +23,7 @@ use super::job::state::JobState;
 fn inject_execmedia_csp_strips_existing_csp_and_never_short_circuits_on_execmedia_text() {
     let smuggled =
         "<!DOCTYPE html><html><head><title>x</title></head><body><!-- execmedia: --></body></html>";
-    let out_smuggled = inject_execmedia_csp(smuggled);
+    let out_smuggled = inject_execmedia_csp(smuggled, false);
     for dir in [
         "worker-src 'none'",
         "frame-src 'none'",
@@ -41,7 +41,7 @@ fn inject_execmedia_csp_strips_existing_csp_and_never_short_circuits_on_execmedi
         "<meta http-equiv = \"Content-Security-Policy\" content=\"connect-src *\">",
         "</HEAD><body>ok</body></html>",
     );
-    let out_replaced = inject_execmedia_csp(preexisting);
+    let out_replaced = inject_execmedia_csp(preexisting, false);
     assert!(!out_replaced.contains("exec-studio:"));
     assert!(!out_replaced.contains("evil.test"));
     assert!(!out_replaced.contains("connect-src *"));
@@ -185,6 +185,7 @@ async fn ephemeral_check_and_look_never_evict_exports_and_cancel_by_run_or_proje
         fps: 30,
         assets: vec![],
         vendor_dir_override: None,
+        needs_motion3d: false,
     };
     let scope = HeavyJobScope {
         local_epoch: Some(3),

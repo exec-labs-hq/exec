@@ -27,6 +27,7 @@ const CATALOG: &[(&str, Effect, u64, &str)] = &[
         15_000,
         "generation",
     ),
+    ("video_generate", Effect::External, 15_000, "generation"),
     ("video_timeline_read", Effect::Read, 15_000, "host"),
     ("video_timeline_edit", Effect::Write, 15_000, "host"),
     ("video_motion_write", Effect::Write, 15_000, "host"),
@@ -39,6 +40,8 @@ const CATALOG: &[(&str, Effect, u64, &str)] = &[
     ("video_media_probe", Effect::Read, 15_000, "video"),
     ("video_media_transcribe", Effect::External, 15_000, "video"),
     ("video_media_frame", Effect::Write, 20_000, "video"),
+    ("video_media_import", Effect::Write, 30_000, "video"),
+    ("video_project_package", Effect::External, 60_000, "video"),
 ];
 
 fn route_name(tool: &str) -> &'static str {
@@ -52,7 +55,7 @@ fn route_name(tool: &str) -> &'static str {
 
 #[test]
 fn catalog_table_matches_descriptors_routes_and_the_external_video_toolset() {
-    assert_eq!(CANVAS_TOOLS.len(), 41);
+    assert_eq!(CANVAS_TOOLS.len(), 44);
     assert_eq!(VIDEO_TOOLS.len(), CATALOG.len());
     let all = descriptors();
     for (name, effect, deadline, route) in CATALOG {
@@ -114,7 +117,12 @@ fn every_capability_in_the_feature_spec_maps_to_a_tool_or_door_call() {
         ("probe imported media", "video_media_probe"),
         ("extract a still", "video_media_frame"),
         ("transcribe to captions", "video_media_transcribe"),
-        ("generate music voice sfx", "video_generate_audio"),
+        ("place generated audio early", "video_generate_audio"),
+        ("generate original project media", "video_generate"),
+        (
+            "collect an editable project folder",
+            "video_project_package",
+        ),
         ("choose models and chips", "video_models"),
         ("wait for generation", "video_generation_status"),
         ("export a video", "video_render_start"),
@@ -210,6 +218,8 @@ fn instruction_text_covers_the_video_loop_and_stays_plain() {
     let text = super::INSTRUCTIONS;
     for needle in [
         "video_generate_audio",
+        "video_generate",
+        "video_project_package",
         "video_generation_status",
         "video_timeline_read",
         "video_timeline_edit",
