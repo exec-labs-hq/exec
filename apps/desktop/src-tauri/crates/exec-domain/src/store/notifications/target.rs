@@ -69,7 +69,7 @@ impl Store {
         let notice: Option<(String, String, String, String)> = connection
             .query_row(
                 "SELECT kind,subject_kind,subject_id,params FROM notifications
-                 WHERE id=?1 AND user_id=?2 AND organization_id=''",
+                 WHERE id=?1 AND user_id=?2",
                 params![notification_id, user_id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )

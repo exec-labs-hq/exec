@@ -508,9 +508,6 @@
       "additionalProperties": false,
       "description": "W3C-shaped IDs. Adapters validate their exact hexadecimal lengths.",
       "properties": {
-        "organization_id": {
-          "type": "string"
-        },
         "parent_span_id": {
           "type": "string"
         },
@@ -1152,6 +1149,6 @@
       "type": "object"
     }
   },
-  "x-protocol-hash": "246300819e95787677feb45fb7dc8a5cdd5c7240279aab43c569bc6146524a7f",
-  "x-protocol-version": 610467969
+  "x-protocol-hash": "cb6a0875c59795c37de387f37b5420835a0d71995d5a927417f3d9d49d0465d5",
+  "x-protocol-version": 3412723829
 }

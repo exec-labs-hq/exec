@@ -34,7 +34,7 @@ mod tests {
         assert!(serde_json::from_value::<LoopScheduleListArgs>(serde_json::json!({})).is_ok());
         assert!(
             serde_json::from_value::<LoopScheduleListArgs>(serde_json::json!({
-                "organization_id": "must-not-filter-local-work"
+                "filter": "must-not-filter-local-work"
             }))
             .is_err()
         );

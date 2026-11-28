@@ -44,9 +44,10 @@ impl CallOwners {
         };
         if let Some((_, owner)) = self.calls.iter().find(|(key, _)| key == id) {
             // End does not evict this pin: terminal usage can arrive later, including after logout.
-            if admission.as_ref().is_some_and(|actor| {
-                actor.user_id != owner.user_id || actor.organization_id != owner.organization_id
-            }) {
+            if admission
+                .as_ref()
+                .is_some_and(|actor| actor.user_id != owner.user_id)
+            {
                 return None;
             }
             return Some(owner.clone());
@@ -54,9 +55,7 @@ impl CallOwners {
         let owner = admission?;
         if let Some(predecessor) = record["predecessor_id"].as_str() {
             let previous = &self.calls.iter().find(|(key, _)| key == predecessor)?.1;
-            if previous.user_id != owner.user_id
-                || previous.organization_id != owner.organization_id
-            {
+            if previous.user_id != owner.user_id {
                 return None;
             }
         }
@@ -72,18 +71,16 @@ impl CallOwners {
 mod tests {
     use super::*;
     use serde_json::json;
-    fn actor(user: &str, org: &str) -> WirePrincipal {
+    fn actor(user: &str) -> WirePrincipal {
         WirePrincipal {
             user_id: user.into(),
-            organization_id: Some(org.into()),
-            organization_role: None,
             user: None,
         }
     }
     fn pins() -> CallOwners {
         let mut pins = CallOwners::default();
-        assert!(pins.retain_auth(41, actor("a", "original")));
-        assert!(pins.retain_auth(42, actor("b", "replacement")));
+        assert!(pins.retain_auth(41, actor("a")));
+        assert!(pins.retain_auth(42, actor("b")));
         pins
     }
     #[test]
@@ -93,14 +90,13 @@ mod tests {
             .owner(&json!({"kind":"session_started","id":"late-start","auth_generation":41}))
             .unwrap();
         assert_eq!(owner.user_id, "a");
-        assert_eq!(owner.organization_id.as_deref(), Some("original"));
         assert!(
-            !pins.retain_auth(41, actor("b", "replacement")),
+            !pins.retain_auth(41, actor("b")),
             "admissions can never be rebound"
         );
     }
     #[test]
-    fn end_and_late_usage_keep_the_start_owner_after_account_or_workspace_switch() {
+    fn end_and_late_usage_keep_the_start_owner_after_an_account_switch() {
         let mut pins = pins();
         pins.owner(&json!({"kind":"session_started","id":"s","auth_generation":41}))
             .unwrap();
@@ -110,7 +106,6 @@ mod tests {
         ] {
             let owner = pins.owner(&record).unwrap();
             assert_eq!(owner.user_id, "a");
-            assert_eq!(owner.organization_id.as_deref(), Some("original"));
         }
         assert!(pins
             .owner(&json!({"kind":"session_started","id":"s","auth_generation":42}))

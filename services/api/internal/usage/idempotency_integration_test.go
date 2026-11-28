@@ -17,7 +17,7 @@ const storeKey = "exec-decide-v1-0123456789abcdef"
 var digestA, digestB = strings.Repeat("a", 64), strings.Repeat("b", 64)
 
 func TestIdempotencyStoreLifecycleAndUserScope(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	other := userID + "other"
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,email_verified) VALUES($1,$2,true)`, other, other+"@example.com"); err != nil {
@@ -53,7 +53,7 @@ func TestIdempotencyStoreLifecycleAndUserScope(t *testing.T) {
 }
 
 func TestIdempotencyStoreReleaseAllowsRetryAfterARefusal(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 
@@ -68,7 +68,7 @@ func TestIdempotencyStoreReleaseAllowsRetryAfterARefusal(t *testing.T) {
 
 // A call that may have been bought is kept, not released, and never acquired again.
 func TestIdempotencyStoreKeepsAnOutcomeUnknownClaim(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 
@@ -105,7 +105,7 @@ func TestIdempotencyStoreKeepsAnOutcomeUnknownClaim(t *testing.T) {
 // A pending claim whose server died is not free after the lease: the provider
 // may have charged it. Only the retention expiry frees the key.
 func TestIdempotencyStorePendingPastTheLeaseIsUnknownNotFree(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 
@@ -132,7 +132,7 @@ func TestIdempotencyStorePendingPastTheLeaseIsUnknownNotFree(t *testing.T) {
 }
 
 func TestIdempotencyStoreExpiredRecordsAreReplacedAndPruned(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 	claim, _ := repo.Claim(ctx, owner, storeKey, digestA)
@@ -161,7 +161,7 @@ func TestIdempotencyStoreExpiredRecordsAreReplacedAndPruned(t *testing.T) {
 
 // Many concurrent claimants on the real database: exactly one wins.
 func TestIdempotencyStoreConcurrentClaimsHaveOneWinner(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 	var winners, waiting atomic.Int32
@@ -192,7 +192,7 @@ func TestIdempotencyStoreConcurrentClaimsHaveOneWinner(t *testing.T) {
 // End to end over the real ledger and store: a restarted gateway, a lost
 // response, and concurrent retries all make one purchase and one ledger row.
 func TestKeyedDecisionsBuyOnceOverTheRealLedgerAndStore(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	var purchases atomic.Int32
 	provider := &inferencetest.Provider{DecideFunc: func(context.Context, inference.DecisionRequest) (inference.DecisionResponse, error) {

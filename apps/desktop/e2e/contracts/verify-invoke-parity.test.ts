@@ -17,7 +17,6 @@ import { scanSource } from '../../ui/features/studio/__tests__/support/forbidden
 import { parseAgentToolCapacity } from '../../ui/platform/tauri/agent-tool-capacity.js';
 import { mintClerkSessionJwt } from '../fixtures/clerk-fapi.js';
 import { createSeedState } from '../fixtures/seed-state.js';
-import { extractActiveOrganization } from '../host/auth-org-handlers.js';
 import { PlaywrightTauriHost } from '../host/tauri-host.js';
 import {
   COMMAND_INVENTORY,
@@ -110,9 +109,6 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
   test('seed state and host responses satisfy DTO golden validators and renderer decoders', async () => {
     const host = new PlaywrightTauriHost();
     try {
-      const bootstrap = await host.invoke('console', 'organization_bootstrap', {});
-      validateCommandResponse('organization_bootstrap', bootstrap);
-
       const library = await host.invoke('console', 'library_list_files', {
         repository_id: 'repo-1', thread_id: 'wt-main',
       });
@@ -222,13 +218,13 @@ describe('Desktop E2E Scope-Aware Contract & DTO Parity Gate', () => {
     expect(() => validateStudioHistory({ ...validHistory, extra: 1 })).toThrow();
   });
 
-  test('Clerk JWT minting and ActiveOrganization extraction preserve org id and role', () => {
-    const seed = createSeedState({ signedIn: true, organizationRole: 'org:admin' });
+  test('Clerk JWT minting carries the session and no organization claim', () => {
+    const seed = createSeedState({ signedIn: true });
     const token = mintClerkSessionJwt(seed.fapi);
-    expect(extractActiveOrganization(token)).toEqual({ id: 'org_acme123', role: 'org:admin' });
-    seed.fapi.activeOrganizationRole = 'org:member';
-    const memberToken = mintClerkSessionJwt(seed.fapi);
-    expect(extractActiveOrganization(memberToken)).toEqual({ id: 'org_acme123', role: 'org:member' });
+    const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString('utf8')) as Record<string, unknown>;
+    expect(claims.sub).toBe(seed.fapi.userId);
+    expect(claims).not.toHaveProperty('org_id');
+    expect(claims).not.toHaveProperty('o');
   });
 
   test('no E2E file imports Studio host source or contains forbidden identifiers', () => {

@@ -7,7 +7,7 @@ import { SettingsButton, SettingsError, SettingsGroup } from '../../primitives/p
 import { RoleRow } from './RoleRow.js';
 import { DRAFT_ROLE_ID, availableWorkerAgents, roleErrorMessage, sortRoles, type AvailableAgent } from './model.js';
 
-/** Agent Settings group for product-default and organization-authored worker roles. */
+/** Agent Settings group for product-default and your own worker roles. */
 export function WorkerRolesSettingsGroup(): React.JSX.Element {
   const [roles, setRoles] = useState<Role[]>([]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
@@ -27,7 +27,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
       setRoles((builtins) => [...builtins.filter((role) => role.builtIn), ...userRoles].sort(sortRoles));
       setSkills(nextSkills);
     } catch {
-      // The built-ins above are still useful when the organization is offline.
+      // The built-ins above are still useful when offline.
       setSkills([]);
     }
   };

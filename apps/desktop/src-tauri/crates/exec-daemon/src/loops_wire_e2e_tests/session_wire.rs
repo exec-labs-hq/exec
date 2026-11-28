@@ -18,12 +18,10 @@ impl CredentialResponder for NoCredential {
     }
 }
 
-fn principal(organization: Option<&str>) -> WirePrincipal {
+fn principal(user_id: &str) -> WirePrincipal {
     WirePrincipal {
-        user_id: "user-1".into(),
+        user_id: user_id.into(),
         user: None,
-        organization_id: organization.map(str::to_owned),
-        organization_role: None,
     }
 }
 
@@ -44,7 +42,7 @@ fn only_a_client_with_responders_declares_itself_the_native_shell() {
         env.token(),
         ConnectionOptions {
             // Same account as `env.connect`, so neither client strips the other.
-            principal: Some(principal(None)),
+            principal: Some(principal("user-1")),
             session_epoch: 1,
             credential_responder: Some(Arc::new(NoCredential)),
             shell_effect_responder: None,
@@ -66,20 +64,14 @@ fn only_a_client_with_responders_declares_itself_the_native_shell() {
 fn a_stale_epoch_update_cannot_replace_a_newer_account_over_a_live_socket() {
     let env = LiveDaemon::boot();
     let client = env.connect("user-1");
-    client
-        .update_session(1, Some(principal(Some("org-a"))))
-        .unwrap();
-    client
-        .update_session(2, Some(principal(Some("org-b"))))
-        .unwrap();
+    client.update_session(1, Some(principal("user-a"))).unwrap();
+    client.update_session(2, Some(principal("user-b"))).unwrap();
     // The race from the review: a replay built from an older snapshot arrives late.
-    client
-        .update_session(1, Some(principal(Some("org-a"))))
-        .unwrap();
+    client.update_session(1, Some(principal("user-a"))).unwrap();
     barrier(&client, "stale-barrier");
 
     let active = env.services.session.principal().expect("signed in");
-    assert_eq!(active.organization_id.as_deref(), Some("org-b"));
+    assert_eq!(active.user_id, "user-b");
 }
 
 #[test]

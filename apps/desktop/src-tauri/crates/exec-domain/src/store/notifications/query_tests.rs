@@ -21,7 +21,7 @@ fn write_at(kind: &str, subject: &str, occurred_at_ms: i64) -> NotificationWrite
 
 fn page(store: &crate::store::Store, after: Option<InboxCursor>) -> Vec<NotificationRecord> {
     store
-        .list_notifications("user-1", "org-1", InboxFilter::All, None, after)
+        .list_notifications("user-1", InboxFilter::All, None, after)
         .unwrap()
 }
 
@@ -34,7 +34,6 @@ fn the_inbox_reads_newest_first_regardless_of_kind() {
     store
         .reconcile_notifications(
             "user-1",
-            "org-1",
             "loops",
             &[write_at("loops.run.blocked", "old-alert", NOW)],
             NOW,
@@ -43,7 +42,6 @@ fn the_inbox_reads_newest_first_regardless_of_kind() {
     store
         .upsert_notification(
             "user-1",
-            "org-1",
             &write_at("loops.run.ready", "new-event", NOW + 5_000),
             NOW,
         )
@@ -69,7 +67,6 @@ fn paging_visits_every_row_exactly_once() {
         store
             .upsert_notification(
                 "user-1",
-                "org-1",
                 &write_at(kind, &format!("run-{index:02}"), NOW + index),
                 NOW,
             )
@@ -106,23 +103,17 @@ fn a_source_filter_includes_the_sources_beneath_it() {
     store
         .reconcile_notifications(
             "user-1",
-            "org-1",
             "loops.engine",
             &[write_at("loops.engine.unhealthy", "engine", NOW)],
             NOW,
         )
         .unwrap();
     store
-        .upsert_notification(
-            "user-1",
-            "org-1",
-            &write_at("loops.run.ready", "run-1", NOW),
-            NOW,
-        )
+        .upsert_notification("user-1", &write_at("loops.run.ready", "run-1", NOW), NOW)
         .unwrap();
     let kinds = |source: &str| {
         let mut kinds: Vec<_> = store
-            .list_notifications("user-1", "org-1", InboxFilter::Source, Some(source), None)
+            .list_notifications("user-1", InboxFilter::Source, Some(source), None)
             .unwrap()
             .into_iter()
             .map(|row| row.kind)
@@ -147,14 +138,12 @@ fn a_dismissed_alert_reappears_when_its_condition_returns() {
     let open = [write_at("loops.run.blocked", "run-1", NOW)];
     let reconcile = |open: &[NotificationWrite], at: i64| {
         store
-            .reconcile_notifications("user-1", "org-1", "loops", open, at)
+            .reconcile_notifications("user-1", "loops", open, at)
             .unwrap();
     };
     reconcile(&open, NOW);
     let id = page(&store, None)[0].id.clone();
-    store
-        .dismiss_notification("user-1", "org-1", &id, NOW)
-        .unwrap();
+    store.dismiss_notification("user-1", &id, NOW).unwrap();
 
     reconcile(&open, NOW + 1_000);
     assert!(

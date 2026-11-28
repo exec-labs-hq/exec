@@ -9,11 +9,11 @@ fn store() -> Store {
                 "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@example.test',1,1),('user-2','b@example.test',1,1);
                  INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
                    VALUES('repo-1','user-1','Exec','local','/tmp/exec','main',1,1);
-                 INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-                   VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',1,1);
-                 INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,phase,
+                 INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+                   VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',1,1);
+                 INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,phase,
                                   brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-                   VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'manual','running','b',60,1,1,1,'run-1');",
+                   VALUES('run-1','loop-1',1,'user-1','repo-1',1,'manual','running','b',60,1,1,1,'run-1');",
             )
             .unwrap();
     store
@@ -29,15 +29,15 @@ fn notice(
     params: &str,
 ) {
     store
-            .lock_connection()
-            .unwrap()
-            .execute(
-                "INSERT INTO notifications(id,user_id,organization_id,shape,source,kind,severity,dedupe_key,
+        .lock_connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO notifications(id,user_id,shape,source,kind,severity,dedupe_key,
                    subject_kind,subject_id,params,item_count,version,occurred_at_ms,observed_at_ms)
-                 VALUES(?1,?2,'','alert','loops',?3,'action',?1,?4,?5,?6,1,1,1,1)",
-                rusqlite::params![id, user, kind, subject_kind, subject, params],
-            )
-            .unwrap();
+                 VALUES(?1,?2,'alert','loops',?3,'action',?1,?4,?5,?6,1,1,1,1)",
+            rusqlite::params![id, user, kind, subject_kind, subject, params],
+        )
+        .unwrap();
 }
 
 fn resolve(store: &Store, user: &str, id: &str) -> NotificationTarget {
@@ -192,9 +192,8 @@ fn the_target_serializes_in_the_shape_the_console_reads() {
 }
 
 #[test]
-fn a_run_notice_checks_the_local_partition_and_live_owned_project() {
+fn a_run_notice_checks_the_live_owned_project() {
     for mutation in [
-        "UPDATE notifications SET organization_id='org-a'",
         "UPDATE repositories SET deleted_at=1",
         "UPDATE repositories SET user_id='user-2'",
     ] {

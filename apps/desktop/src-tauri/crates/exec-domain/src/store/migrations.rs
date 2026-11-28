@@ -3389,6 +3389,9 @@ mod v75_tests;
 #[cfg(test)]
 #[path = "migrations_v76_tests.rs"]
 mod v76_tests;
+#[cfg(test)]
+#[path = "migrations_v81_tests.rs"]
+mod v81_tests;
 
 /// Compute the reset set from the live V38 schema. The named plan bindings and
 /// in-flight lease are part of the rule; only the orchestration prefix matches
@@ -4163,6 +4166,7 @@ mod tests {
         (78, "560306bf1c2531c9"),
         (79, "7d48e21866b448bf"),
         (80, "e0e86dc672951100"),
+        (81, "31c6d3be5b8afb74"),
     ];
 
     fn fresh() -> Connection {
@@ -4809,56 +4813,7 @@ mod tests {
     }
 
     #[test]
-    fn organization_ownership_is_additive_and_preserves_existing_usage() {
-        // A person upgrading Exec must keep every queued usage event. The new
-        // ownership columns are added, existing rows survive untouched, and
-        // their pre-organization ownership is left explicitly unknown rather
-        // than being guessed at.
-        let connection = fresh();
-        connection.execute_batch(LEDGER_TABLE).unwrap();
-        for migration in &MIGRATIONS[..5] {
-            let transaction = connection.unchecked_transaction().unwrap();
-            transaction.execute_batch(migration.sql).unwrap();
-            transaction
-                .execute(
-                    "INSERT INTO schema_migrations(version, applied_at) VALUES(?1, 0)",
-                    [migration.version],
-                )
-                .unwrap();
-            transaction.commit().unwrap();
-        }
-        connection
-            .execute_batch(
-                "INSERT INTO users(id,email,display_name,updated_at,last_seen_at) \
-                   VALUES('user-1','person@example.com','Person',1,1); \
-                 INSERT INTO usage_events( \
-                   id,request_id,user_id,capability,path,provider,status,total_cost_usd,created_at,updated_at \
-                 ) VALUES('usage-1','request-1','user-1','realtime','direct','openai','ok','0.25',1,1);",
-            )
-            .unwrap();
-
-        assert_eq!(
-            run(&connection).unwrap(),
-            (6..=latest_version()).collect::<Vec<_>>()
-        );
-
-        let (owner, unsendable, cost): (Option<String>, Option<String>, String) = connection
-            .query_row(
-                "SELECT organization_id,unsendable_reason,total_cost_usd \
-                 FROM usage_events WHERE request_id='request-1'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(owner, None, "legacy usage ownership must not be invented");
-        assert_eq!(unsendable, None, "legacy usage must still be sendable");
-        assert_eq!(cost, "0.25", "existing usage data must survive untouched");
-    }
-
-    #[test]
     fn local_storage_holds_no_durable_organization_business_tables() {
-        // Organizations are cloud account state. SQLite may only carry
-        // organization ownership on outbox rows.
         let connection = fresh();
         run(&connection).unwrap();
         for table in table_names(&connection) {

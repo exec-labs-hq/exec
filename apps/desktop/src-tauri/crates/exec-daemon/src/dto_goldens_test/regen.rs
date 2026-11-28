@@ -10,11 +10,7 @@ use serde_json::Value;
 pub const REGEN_FLAGS: [&str; 2] = ["EXEC_WRITE_DTO_GOLDENS", "UPDATE_DTO_GOLDENS"];
 
 /// The shell test asserts its canonical serializer output has this exact key set.
-pub const SHELL_KEYS: [&str; 3] = [
-    "ClerkFapiResponse",
-    "ClerkSessionReceipt",
-    "OrganizationBootstrapPayload",
-];
+pub const SHELL_KEYS: [&str; 2] = ["ClerkFapiResponse", "ClerkSessionReceipt"];
 
 /// Pure so tests can cover both flags without touching the process env.
 pub fn regen_requested(get: impl Fn(&str) -> Option<String>) -> bool {

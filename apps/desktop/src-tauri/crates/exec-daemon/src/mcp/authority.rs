@@ -78,11 +78,9 @@ impl StoreAuthority {
                     .is_some_and(|account| {
                         account.user_id == lineage.user_id
                             && account.epoch == lineage.account_epoch
-                            && principal.as_ref().is_some_and(|principal| {
-                                principal.user_id == lineage.user_id
-                                    && principal.organization_id.as_deref().unwrap_or("")
-                                        == lineage.organization_id
-                            })
+                            && principal
+                                .as_ref()
+                                .is_some_and(|principal| principal.user_id == lineage.user_id)
                     })
             }
             Ok(None) => true, // capability validity separately denies revoked external lineage

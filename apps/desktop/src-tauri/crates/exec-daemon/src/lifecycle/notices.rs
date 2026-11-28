@@ -122,7 +122,7 @@ fn persist(
     } else {
         Vec::new()
     };
-    store.reconcile_notifications(user_id, "", HEALTH_SOURCE, &open, now_ms)
+    store.reconcile_notifications(user_id, HEALTH_SOURCE, &open, now_ms)
 }
 
 #[cfg(test)]

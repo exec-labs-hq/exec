@@ -4,7 +4,6 @@ import { useEffect, type ReactNode } from 'react';
 import { OrchestrationProvider } from '../../../features/orchestration/public.js';
 import { NotificationProvider } from '../../../features/notifications/public.js';
 import { AccountLoopsBoundary } from './AccountLoopsBoundary.js';
-import { OrganizationGate, OrganizationProvider } from '../../../organization/index.js';
 import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
@@ -38,13 +37,7 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
         <ConsoleSignOutBoundary>
           {/* Keep the signed-in boundary boxless. #root owns the Console grid, so
               a DOM wrapper would place the entire shell in the sidebar column. */}
-          {/* Every authenticated person needs one active Workspace before the
-              Console is usable. The gate holds the window on a calm surface until
-              the cloud snapshot resolves, so local projects never flash before
-              the team boundary is known. */}
           <Show when="signed-in">
-            <OrganizationProvider>
-              <OrganizationGate>
                 {/* Loops are local, so this provider sits inside the signed-in
                     gate but needs nothing from the cloud: the attention count in
                     Home and the sidebar comes from this Mac. */}
@@ -60,8 +53,6 @@ export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JS
                     </NotificationProvider>
                   </OrchestrationProvider>
                 </AccountLoopsBoundary>
-              </OrganizationGate>
-            </OrganizationProvider>
           </Show>
           <Show when="signed-out">
             <RevealAuthWindow />

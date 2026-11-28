@@ -129,12 +129,6 @@ fn studio_rejects_remote_file_and_stale_connections_even_with_the_same_principal
 #[test]
 fn studio_rechecks_the_full_native_principal_and_persisted_account() {
     let fixture = native();
-    let mut ctx = context("user-1");
-    ctx.principal.organization_id = Some("foreign-org".into());
-    assert_eq!(
-        authorize(&fixture, &ctx, json!({"thread_id": "thread-1"})),
-        Err("signed_out".into())
-    );
     assert_eq!(
         authorize(
             &fixture,

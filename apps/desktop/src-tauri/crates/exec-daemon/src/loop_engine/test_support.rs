@@ -69,13 +69,13 @@ pub(super) fn add_queued_run(store: &Store, number: usize) -> (String, String) {
         .lock_connection()
         .unwrap()
         .execute_batch(&format!(
-            "INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,time_limit_seconds,
+            "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,time_limit_seconds,
                                harness_id,plan_policy,created_at_ms,updated_at_ms)
-               VALUES('{loop_id}','user-1','','repo-1','slug-{number}','Nightly {number}','Keep CI green',7200,'codex','none',1,1);
-             INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+               VALUES('{loop_id}','user-1','repo-1','slug-{number}','Nightly {number}','Keep CI green',7200,'codex','none',1,1);
+             INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                               phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,
                               pursuit_id,pursuit_deadline_at_ms,start_spec_json,start_spec_sha256,start_attempt)
-               VALUES('{run_id}','{loop_id}',1,'user-1','','repo-1',1,'manual','queued','b',60,1,{number},1,
+               VALUES('{run_id}','{loop_id}',1,'user-1','repo-1',1,'manual','queued','b',60,1,{number},1,
                       '{run_id}',{},'{}','{}',0);
              INSERT INTO run_jobs(run_id,state,created_at_ms,updated_at_ms,not_before_ms) VALUES('{run_id}','queued',1,1,0);",
             NOW + 7_200_000,

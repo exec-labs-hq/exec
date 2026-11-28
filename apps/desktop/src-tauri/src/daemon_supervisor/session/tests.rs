@@ -1,18 +1,16 @@
 use super::*;
 
-fn principal(user: &str, organization: &str) -> Option<WirePrincipal> {
+fn principal(user: &str) -> Option<WirePrincipal> {
     Some(WirePrincipal {
         user_id: user.into(),
         user: None,
-        organization_id: Some(organization.into()),
-        organization_role: Some("org:member".into()),
     })
 }
 
 #[test]
 fn restored_account_publication_succeeds_before_the_daemon_is_connected() {
     let mut session = PublishedSession::new(None);
-    let result = session.publish_with(principal("user-1", "org-1"), |_| Ok(()), |_, _| None);
+    let result = session.publish_with(principal("user-1"), |_| Ok(()), |_, _| None);
     assert!(
         result.is_ok(),
         "durable login must not depend on daemon readiness"
@@ -23,29 +21,29 @@ fn restored_account_publication_succeeds_before_the_daemon_is_connected() {
 #[test]
 fn repeated_token_sync_preserves_the_account_identity_epoch() {
     let mut session = PublishedSession::new(None);
-    let publish = |session: &mut PublishedSession, user: &str, org: &str| {
+    let publish = |session: &mut PublishedSession, user: &str| {
         session
-            .publish_with(principal(user, org), |_| Ok(()), |_, _| Some(Ok(())))
+            .publish_with(principal(user), |_| Ok(()), |_, _| Some(Ok(())))
             .unwrap();
     };
-    publish(&mut session, "user-1", "org-1");
+    publish(&mut session, "user-1");
     let original = session.epoch;
-    publish(&mut session, "user-1", "org-1");
+    publish(&mut session, "user-1");
     assert_eq!(
         session.epoch, original,
         "token replacement preserves request authority"
     );
-    publish(&mut session, "user-1", "org-2");
+    publish(&mut session, "user-2");
     assert!(
         session.epoch > original,
-        "workspace changes invalidate old requests"
+        "account changes invalidate old requests"
     );
 }
 
 #[test]
 fn logout_replaces_the_principal_that_will_be_replayed_on_connection() {
     let mut session = PublishedSession::new(None);
-    let _ = session.publish_with(principal("user-1", "org-1"), |_| Ok(()), |_, _| None);
+    let _ = session.publish_with(principal("user-1"), |_| Ok(()), |_, _| None);
     let signed_in_epoch = session.epoch;
     let _ = session.publish_with(None, |_| Ok(()), |_, _| None);
     assert!(session.principal.is_none());
@@ -57,14 +55,14 @@ fn disconnected_delivery_keeps_the_latest_successfully_persisted_principal() {
     let mut session = PublishedSession::new(None);
     session
         .publish_with(
-            principal("user-1", "org-1"),
+            principal("user-1"),
             |_| Ok(()),
             |_, _| Some(Err(engine_unavailable())),
         )
         .expect("local restoration succeeds despite a lost daemon connection");
     assert_eq!(session.principal.as_ref().unwrap().user_id, "user-1");
     session
-        .publish_with(principal("user-2", "org-2"), |_| Ok(()), |_, _| None)
+        .publish_with(principal("user-2"), |_| Ok(()), |_, _| None)
         .unwrap();
     assert_eq!(session.principal.as_ref().unwrap().user_id, "user-2");
     assert_eq!(session.epoch, 2);
@@ -72,9 +70,9 @@ fn disconnected_delivery_keeps_the_latest_successfully_persisted_principal() {
 
 #[test]
 fn failed_durable_publication_preserves_the_prior_replay_state() {
-    let mut session = PublishedSession::new(principal("user-1", "org-1"));
+    let mut session = PublishedSession::new(principal("user-1"));
     let result = session.publish_with(
-        principal("user-2", "org-2"),
+        principal("user-2"),
         |_| Err(engine_unavailable()),
         |_, _| panic!("failed durable publication cannot reach the daemon"),
     );
@@ -85,7 +83,7 @@ fn failed_durable_publication_preserves_the_prior_replay_state() {
 
 #[test]
 fn failed_logout_storage_still_fences_cached_and_connected_authority() {
-    let mut session = PublishedSession::new(principal("user-1", "org-1"));
+    let mut session = PublishedSession::new(principal("user-1"));
     let mut delivered = None;
     let result = session.publish_with(
         None,
@@ -175,7 +173,7 @@ fn unauthorized_channel_replays_published_session_over_real_unix_socket_and_reco
     // With a signed-in PublishedSession, the call replays update_session over the socket and succeeds.
     let mut signed_in_session = PublishedSession::new(None);
     let _ = signed_in_session.publish_with(
-        principal("user-1", "org-1"),
+        principal("user-1"),
         |user_id| {
             exec_daemon::accounts::publish_native_account(&dir, user_id)
                 .map_err(|_| engine_unavailable())
@@ -207,11 +205,11 @@ fn unauthorized_channel_replays_published_session_over_real_unix_socket_and_reco
 
 #[test]
 fn account_switch_advances_the_restored_epoch_so_a_stale_replay_is_rejected() {
-    let mut session = PublishedSession::new(principal("user-a", "org-1"));
+    let mut session = PublishedSession::new(principal("user-a"));
     assert_eq!(session.epoch, 1, "a restored identity starts at epoch 1");
     let stale = (session.epoch, session.principal.clone());
     session
-        .publish_with(principal("user-b", "org-1"), |_| Ok(()), |_, _| None)
+        .publish_with(principal("user-b"), |_| Ok(()), |_, _| None)
         .unwrap();
     assert_eq!(session.epoch, 2);
     // The daemon accepts an update only when `epoch >= bound epoch`.

@@ -46,7 +46,7 @@ func (h *Handler) Transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = setReadDeadline(controller, time.Time{})
-	owner := inference.Owner{UserID: auth.UserID, OrganizationID: auth.ActiveOrganizationID}
+	owner := inference.Owner{UserID: auth.UserID}
 	response, replayed, err := h.Service.Transcribe(r.Context(), owner, r.Header.Get("Idempotency-Key"), req)
 	if err != nil {
 		fail(w, r, err)

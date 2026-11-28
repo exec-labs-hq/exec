@@ -1,15 +1,15 @@
 import { expect, test } from '../fixtures/test.js';
 import { openSettings } from './support/account-menu.js';
 
-test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out Proof', () => {
-  test('cold-starts signed-in Console over native Clerk FAPI transport and renders active workspace', async ({
+test.describe('Phase 0: Clerk Boot, OAuth Sign-In & Sign-Out Proof', () => {
+  test('cold-starts signed-in Console over native Clerk FAPI transport and renders the account', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
 
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Acme Engineering/i })).toBeVisible();
+    await expect(page.getByTestId('account-menu-trigger')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Investigate flaky CI timeout', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /^Projects/i }).click();
     await page.getByRole('button', { name: 'Expand exec-monorepo' }).click();
@@ -19,9 +19,7 @@ test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out 
     expect(tauriHost.getInvocations('get_clerk_client_token').length).toBeGreaterThan(0);
     expect(tauriHost.getInvocations('clerk_fapi_request').length).toBeGreaterThan(0);
     expect(tauriHost.getInvocations('sync_clerk_session').length).toBeGreaterThan(0);
-    expect(tauriHost.getInvocations('organization_bootstrap').length).toBeGreaterThan(0);
-    expect(tauriHost.state.auth.session?.activeOrganizationId).toBe('org_acme123');
-    expect(tauriHost.state.auth.session?.activeOrganizationRole).toBe('org:admin');
+    expect(tauriHost.state.auth.session?.user.id).toBe(tauriHost.state.fapi.userId);
   });
 
   test('completes signed-out OAuth sign-in on /auth/ and persists native client token across reload', async ({
@@ -68,53 +66,12 @@ test.describe('Phase 0: Clerk Boot, OAuth Sign-In, Organization Gate & Sign-Out 
     expect(tauriHost.state.auth.clientTokens.size).toBe(0);
   });
 
-  test('gates Console on organization_required and creates first workspace', async ({
-    page,
-    tauriHost,
-  }) => {
-    tauriHost.state.organizations.state = 'organization_required';
-    tauriHost.state.organizations.activeOrganization = null;
-    tauriHost.state.organizations.memberships = [];
-    tauriHost.state.fapi.activeOrganizationId = null;
-
-    await page.goto('/console.html');
-    await expect(page.getByRole('heading', { name: 'Create your workspace' })).toBeVisible();
-
-    const nameInput = page.getByLabel('Workspace name');
-    await expect(nameInput).toHaveValue('Acme Engineering');
-    await nameInput.fill('Frontier Systems');
-    await page.getByRole('button', { name: 'Continue' }).click();
-
-    await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-    expect(tauriHost.getInvocations('organization_create')[0]?.args).toMatchObject({
-      name: 'Frontier Systems',
-    });
-    expect(tauriHost.state.auth.session?.activeOrganizationId).toBe('org_frontiersystems99');
-  });
-
-  test('gates Console on organization_choice_required and activates chosen workspace', async ({
-    page,
-    tauriHost,
-  }) => {
-    tauriHost.state.organizations.state = 'organization_choice_required';
-    tauriHost.state.organizations.activeOrganization = null;
-    tauriHost.state.fapi.activeOrganizationId = null;
-
-    await page.goto('/console.html');
-    await expect(page.getByRole('heading', { name: 'Choose a workspace' })).toBeVisible();
-
-    await page.getByRole('button', { name: /Beta Labs/i }).click();
-
-    await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
-    expect(tauriHost.state.auth.session?.activeOrganizationId).toBe('org_beta456');
-  });
-
   test('opens offline Clerk UserProfile modal and completes two-phase sign-out persisting across reload', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
-    await expect(page.getByRole('button', { name: /Acme Engineering/i })).toBeVisible();
+    await expect(page.getByTestId('account-menu-trigger')).toBeVisible();
     await openSettings(page);
 
     const manageBtn = page.getByRole('button', { name: 'Manage account' });

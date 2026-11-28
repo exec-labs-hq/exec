@@ -19,7 +19,7 @@ export async function installAuthEventProbe(page: Page, label: string): Promise<
   await page.evaluate(async (windowLabel) => {
     const runtime = window as unknown as ProbeWindow;
     runtime.__execAuthProbe = { bootId: crypto.randomUUID(), any: [], scoped: [] };
-    for (const event of ['auth:session-changed', 'auth:workspace-changed', 'auth:refresh-required']) {
+    for (const event of ['auth:session-changed', 'auth:refresh-required']) {
       for (const scope of ['any', 'scoped'] as const) {
         const handler = runtime.__TAURI_INTERNALS__.transformCallback((delivered) => {
           runtime.__execAuthProbe[scope].push(delivered.event);

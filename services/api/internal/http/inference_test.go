@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/exec/api/internal/http/handlers"
-	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/inference"
 	"github.com/exec/api/internal/inference/inferencetest"
 	"github.com/exec/api/internal/observability"
@@ -126,14 +125,8 @@ func TestInferenceRoutesRequireAuthentication(t *testing.T) {
 	}
 }
 
-func TestDecisionsHappyPathLabelsUsageWithSessionOrganization(t *testing.T) {
-	withOrganization := func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := authmw.WithAuth(r.Context(), authmw.AuthContext{UserID: testClerkUserID, ActiveOrganizationID: "org_signed"})
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
-	fixture := newInferenceFixture(t, withOrganization)
+func TestDecisionsHappyPathAttributesUsageToTheSessionUser(t *testing.T) {
+	fixture := newInferenceFixture(t, testAuthentication)
 	noul := 0.97
 	fixture.provider.DecideFunc = func(context.Context, inference.DecisionRequest) (inference.DecisionResponse, error) {
 		return inference.DecisionResponse{ID: "gen-dec-1", Model: "typesafe/jev-1.13-20260917",
@@ -148,7 +141,7 @@ func TestDecisionsHappyPathLabelsUsageWithSessionOrganization(t *testing.T) {
 		t.Fatalf("body = %s (%v)", response.Body.String(), err)
 	}
 	entries := fixture.ledger.Entries()
-	if len(entries) != 1 || entries[0].Owner.UserID != testClerkUserID || entries[0].Owner.OrganizationID != "org_signed" {
+	if len(entries) != 1 || entries[0].Owner.UserID != testClerkUserID {
 		t.Fatalf("ledger owner = %+v", entries)
 	}
 }

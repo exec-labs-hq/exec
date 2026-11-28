@@ -36,7 +36,6 @@ pub(crate) fn register(
     terminal_agents: Arc<TerminalAgentService>,
     runtime: Handle,
     clock: Arc<SystemClock>,
-    session: Arc<crate::capabilities::SessionAuthority>,
 ) -> Result<Wiring, String> {
     let daemon_runtime = DaemonRuntime::new();
     let service = OrchestrationService::new(
@@ -47,7 +46,6 @@ pub(crate) fn register(
                 cloud,
                 terminal_agents,
                 runtime.clone(),
-                session,
                 daemon_runtime.clone(),
             ),
             runtime: daemon_runtime.clone(),

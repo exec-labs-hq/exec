@@ -121,7 +121,7 @@ impl InterfaceMode {
     }
 }
 
-/// The policy values admission needs, resolved from the organization's cloud
+/// The policy values admission needs, resolved from the person's cloud
 /// configuration by the caller and passed in. The store clamps them defensively
 /// so a bad value can never widen a limit past what this build can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,7 +344,7 @@ pub struct RunView {
 }
 
 /// Everything the caller must supply to admit one worker. The role facts are a
-/// snapshot resolved from the organization's cloud configuration; nothing here
+/// snapshot resolved from the person's cloud configuration; nothing here
 /// is read back out of a local roles table because there is none.
 #[derive(Debug, Clone)]
 pub struct AdmitWorker<'a> {

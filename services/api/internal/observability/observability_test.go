@@ -26,25 +26,25 @@ func TestCompletionLogContainsOnlyAllowlistedMetadata(t *testing.T) {
 	recorder.RecordCompletion(
 		"request_123",
 		"00-0123456789abcdef0123456789abcdef-0011223344556677-01",
-		"/v1/organizations/{organization_id}/usage",
+		"/v1/usage/events",
 		http.MethodPost,
 		http.StatusCreated,
 		42_000_000,
-		WithScope(requestctx.WithID(context.Background(), "request_123"), "user_123", "org_123"),
+		WithScope(requestctx.WithID(context.Background(), "request_123"), "user_123"),
 	)
 	recorder.Close()
 
 	line := output.String()
 	for _, expected := range []string{
 		`level=INFO`, `msg="http request completed"`, `method=POST`,
-		`route=/v1/organizations/{organization_id}/usage`, `status=201`, `duration_ms=42`,
+		`route=/v1/usage/events`, `status=201`, `duration_ms=42`,
 	} {
 		if !strings.Contains(line, expected) {
 			t.Fatalf("completion log missing %q: %s", expected, line)
 		}
 	}
 	for _, forbidden := range []string{
-		"request_123", "user_123", "org_123", "0123456789abcdef", "Bearer", "Authorization",
+		"request_123", "user_123", "0123456789abcdef", "Bearer", "Authorization",
 	} {
 		if strings.Contains(line, forbidden) {
 			t.Fatalf("completion log leaked %q: %s", forbidden, line)
@@ -71,7 +71,7 @@ func TestRequestCompletedMatchesCanonicalGoldenAndSchema(t *testing.T) {
 			Sequence: 7, DroppedSinceLast: 3,
 			Build:       Build{AppVersion: "0.1.0", CommitSHA: "abc123", Channel: "service", OS: "linux", OSVersion: "6.12", Arch: "amd64"},
 			Resource:    Resource{ServiceName: serviceName, Runtime: "api", ProcessEpoch: "11111111-1111-4111-8111-111111111111", PID: 4242, ParentPID: 1, ProcessStartedAt: "2026-08-17T12:00:00Z"},
-			Correlation: &Correlation{RequestID: "request_123", TraceID: "0123456789abcdef0123456789abcdef", SpanID: "fedcba9876543210", ParentSpanID: "0011223344556677", UserID: "user_123", OrganizationID: "org_123"},
+			Correlation: &Correlation{RequestID: "request_123", TraceID: "0123456789abcdef0123456789abcdef", SpanID: "fedcba9876543210", ParentSpanID: "0011223344556677", UserID: "user_123"},
 		},
 		Kind:       "request.completed",
 		Attributes: requestCompletedAttributes{Route: "/v1/usage", Method: "GET", StatusCode: http.StatusOK, DurationMS: 42, Outcome: "ok"},
@@ -96,7 +96,7 @@ func TestHTTPRecordsSafeScopedAdmissionAndCompletion(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/usage", nil)
 	request.Header.Set("traceparent", "00-0123456789abcdef0123456789abcdef-0011223344556677-01")
 	ctx := requestctx.WithID(request.Context(), "request_123")
-	request = request.WithContext(WithScope(ctx, "user_123", "org_123"))
+	request = request.WithContext(WithScope(ctx, "user_123"))
 	router := chi.NewRouter()
 	router.Use(recorder.HTTP)
 	router.Get("/v1/usage", func(writer http.ResponseWriter, _ *http.Request) {
@@ -122,11 +122,10 @@ func TestHTTPRecordsSafeScopedAdmissionAndCompletion(t *testing.T) {
 	var completed struct {
 		Kind        string `json:"kind"`
 		Correlation struct {
-			RequestID      string `json:"request_id"`
-			TraceID        string `json:"trace_id"`
-			ParentSpanID   string `json:"parent_span_id"`
-			UserID         string `json:"user_id"`
-			OrganizationID string `json:"organization_id"`
+			RequestID    string `json:"request_id"`
+			TraceID      string `json:"trace_id"`
+			ParentSpanID string `json:"parent_span_id"`
+			UserID       string `json:"user_id"`
 		} `json:"correlation"`
 		Attributes struct {
 			Route  string `json:"route"`
@@ -149,7 +148,7 @@ func TestHTTPRecordsSafeScopedAdmissionAndCompletion(t *testing.T) {
 	if completed.Kind != "request.completed" || completed.Attributes.Status != http.StatusNoContent || completed.Attributes.Route != "/v1/usage" {
 		t.Fatalf("completion = %#v", completed)
 	}
-	if completed.Correlation.RequestID != "request_123" || completed.Correlation.TraceID == "" || completed.Correlation.ParentSpanID == "" || completed.Correlation.UserID != "user_123" || completed.Correlation.OrganizationID != "org_123" {
+	if completed.Correlation.RequestID != "request_123" || completed.Correlation.TraceID == "" || completed.Correlation.ParentSpanID == "" || completed.Correlation.UserID != "user_123" {
 		t.Fatalf("correlation = %#v", completed.Correlation)
 	}
 	directoryInfo, err := os.Stat(directory)

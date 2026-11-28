@@ -15,10 +15,8 @@ const UNREADABLE_RETRY_MS: i64 = 60 * 60 * 1000;
 
 /// Decide what is due, admit it, and settle what has expired.
 ///
-/// Deliberately crosses every organization this person belongs to. A Loop keeps
-/// its own time whatever workspace is on screen, and a schedule that only ran
-/// while its organization happened to be selected would be a clock that stops
-/// when nobody is looking at it.
+/// A Loop keeps its own time whatever is on screen, so a schedule is evaluated
+/// whether or not anybody is looking at it.
 pub async fn scheduler_pass(
     runtime: &LoopScheduleRuntime,
     events: &dyn EventSink,

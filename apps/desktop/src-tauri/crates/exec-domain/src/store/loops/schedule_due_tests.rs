@@ -17,10 +17,10 @@ fn store_with_corrupt_rows_ahead_of_a_healthy_loop() -> (Store, String) {
             let id = format!("corrupt-{index:02}");
             db.execute(
                 "INSERT INTO loops(
-                   id,user_id,organization_id,repository_id,slug,name,goal,
+                   id,user_id,repository_id,slug,name,goal,
                    schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
                    created_at_ms,updated_at_ms
-                 ) VALUES(?1,'user-1','','repository-1',?1,'Broken','Broken','{\"times\":[]}','enabled',3600,1,1,1)",
+                 ) VALUES(?1,'user-1','repository-1',?1,'Broken','Broken','{\"times\":[]}','enabled',3600,1,1,1)",
                 params![id],
             )
             .unwrap();

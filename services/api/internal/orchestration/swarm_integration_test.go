@@ -37,23 +37,16 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func seedOrganization(t *testing.T, pool *pgxpool.Pool, suffix string) string {
+func seedUser(t *testing.T, pool *pgxpool.Pool, suffix string) string {
 	t.Helper()
 	ctx := context.Background()
-	user, org := "user_swarm"+suffix, "org_swarm"+suffix
+	user := "user_swarm" + suffix
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,email_verified,display_name,given_name)
 		VALUES($1,$2,true,'Swarm','Test')`, user, suffix+"@swarm.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO organizations(id,name,slug,created_by_user_id)
-		VALUES($1,'Swarm',$2,$3)`, org, "swarm-"+suffix, user); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(ctx, `DELETE FROM organizations WHERE id=$1`, org)
-		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, user)
-	})
-	return org
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, user) })
+	return user
 }
 
 func TestMigration000029SwarmSettingsRoundtrip(t *testing.T) {
@@ -81,15 +74,15 @@ func TestMigration000029SwarmSettingsRoundtrip(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	repository := NewRepository(pool)
-	org := seedOrganization(t, pool, "settings")
-	if err := repository.UpsertSettings(ctx, org, DefaultSettings()); err != nil {
+	user := seedUser(t, pool, "settings")
+	if err := repository.UpsertSettings(ctx, user, DefaultSettings()); err != nil {
 		t.Fatalf("the defaults must save once the pinned columns are gone: %v", err)
 	}
 	want := Settings{OpenTabsInBackground: false, DelegationEnabled: true, RsiSwarmEnabled: true}
-	if err := repository.UpsertSettings(ctx, org, want); err != nil {
+	if err := repository.UpsertSettings(ctx, user, want); err != nil {
 		t.Fatal(err)
 	}
-	got, found, err := repository.GetSettings(ctx, org)
+	got, found, err := repository.GetSettings(ctx, user)
 	if err != nil || !found || got != want {
 		t.Fatalf("settings did not round trip: %+v found=%v err=%v", got, found, err)
 	}
@@ -120,7 +113,7 @@ func TestSaveRoleIdempotentByClientRequestID(t *testing.T) {
 
 	pool := testPool(t)
 	repository := NewRepository(pool)
-	org := seedOrganization(t, pool, "dedupe")
+	user := seedUser(t, pool, "dedupe")
 	input.ClientRequestID = id("save-retry-0002")
 	roles := make([]Role, 2)
 	errs := make([]error, 2)
@@ -129,7 +122,7 @@ func TestSaveRoleIdempotentByClientRequestID(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			roles[i], errs[i] = repository.SaveRole(context.Background(), org, input)
+			roles[i], errs[i] = repository.SaveRole(context.Background(), user, input)
 		}()
 	}
 	wg.Wait()
@@ -143,7 +136,7 @@ func TestSaveRoleIdempotentByClientRequestID(t *testing.T) {
 	}
 	var count int
 	if err := pool.QueryRow(context.Background(),
-		`SELECT count(*) FROM orchestration_roles WHERE organization_id=$1 AND built_in=false`, org).Scan(&count); err != nil || count != 1 {
+		`SELECT count(*) FROM orchestration_roles WHERE user_id=$1 AND built_in=false`, user).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("exactly one role row is expected, got %d (%v)", count, err)
 	}
 }

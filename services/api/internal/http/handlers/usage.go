@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/usage"
@@ -118,4 +121,33 @@ func (h *Usage) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"usage": summary})
+}
+
+// usageRange parses the shared bounded time window and optional thread filter.
+func usageRange(w http.ResponseWriter, r *http.Request) (time.Time, time.Time, *uuid.UUID, bool) {
+	to := time.Now().UTC()
+	from := to.Add(-30 * 24 * time.Hour)
+	var err error
+	if raw := r.URL.Query().Get("to"); raw != "" {
+		if to, err = time.Parse(time.RFC3339, raw); err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage time range is invalid.")
+			return time.Time{}, time.Time{}, nil, false
+		}
+	}
+	if raw := r.URL.Query().Get("from"); raw != "" {
+		if from, err = time.Parse(time.RFC3339, raw); err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage time range is invalid.")
+			return time.Time{}, time.Time{}, nil, false
+		}
+	}
+	var threadID *uuid.UUID
+	if raw := r.URL.Query().Get("thread_id"); raw != "" {
+		parsed, parseErr := uuid.Parse(raw)
+		if parseErr != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Usage thread identifier is invalid.")
+			return time.Time{}, time.Time{}, nil, false
+		}
+		threadID = &parsed
+	}
+	return from, to, threadID, true
 }

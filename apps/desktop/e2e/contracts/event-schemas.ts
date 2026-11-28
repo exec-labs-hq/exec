@@ -43,7 +43,6 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   }),
   'auth:oauth-callback': s,
   'auth:session-changed': empty,
-  'auth:workspace-changed': empty,
   'auth:refresh-required': empty,
   'console:ready': empty,
   'console:navigate': object({ page: s }),

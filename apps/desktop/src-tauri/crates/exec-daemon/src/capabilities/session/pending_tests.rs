@@ -18,8 +18,6 @@ fn authority() -> Arc<SessionAuthority> {
         "connection".into(),
         Some(VerifiedPrincipal {
             user_id: "user".into(),
-            organization_id: None,
-            organization_role: None,
         }),
         1,
         Arc::new(Controls),

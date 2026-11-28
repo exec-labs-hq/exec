@@ -14,7 +14,6 @@ use crate::store::runs::RunRecord;
 pub struct CreateLoop<'a> {
     pub id: &'a str,
     pub user_id: &'a str,
-    pub organization_id: &'a str,
     pub repository_id: &'a str,
     pub name: &'a str,
     pub goal: &'a str,
@@ -31,7 +30,6 @@ pub struct CreateLoop<'a> {
 pub struct LoopSchedule {
     pub loop_id: String,
     pub user_id: String,
-    pub organization_id: String,
     pub repository_id: String,
     pub slug: LoopSlug,
     pub name: String,

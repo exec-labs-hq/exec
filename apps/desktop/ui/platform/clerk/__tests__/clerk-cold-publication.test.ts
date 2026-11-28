@@ -5,7 +5,6 @@ import {
   type ClerkSessionUser,
   type NativeSessionPayload,
 } from '../clerk-native-session.js';
-import { clerkTokenOrganizationId } from '../clerk-session.js';
 
 type Receipt = { authEpoch: number; becameSignedIn: boolean };
 
@@ -15,20 +14,20 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function token(organizationId = 'org_test'): string {
+function token(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${encode({ alg: 'none' })}.${encode({ exp: 4_000_000_000, org_id: organizationId })}.synthetic`;
+  return `${encode({ alg: 'none' })}.${encode({ exp: 4_000_000_000 })}.synthetic`;
 }
 
 function user(id = 'user_test'): ClerkSessionUser {
   return {
     id, firstName: null, lastName: null, fullName: null, username: null,
-    imageUrl: '', primaryEmailAddress: null, organizationMemberships: [],
+    imageUrl: '', primaryEmailAddress: null,
   };
 }
 
 /** Models the existing native epoch check and accepted principal transition. */
-function nativeSink(initial: { userId: string; organizationId: string } | null = null) {
+function nativeSink(initial: { userId: string } | null = null) {
   let principal = initial;
   let epoch = 1;
   const attempts: NativeSessionPayload[] = [];
@@ -41,8 +40,8 @@ function nativeSink(initial: { userId: string; organizationId: string } | null =
       attempts.push(payload);
       if (payload.authEpoch !== epoch) throw { code: 'auth_stale' };
       const becameSignedIn = principal === null;
-      const next = { userId: payload.user.id, organizationId: clerkTokenOrganizationId(payload.token)! };
-      if (principal?.userId !== next.userId || principal?.organizationId !== next.organizationId) epoch += 1;
+      const next = { userId: payload.user.id };
+      if (principal?.userId !== next.userId) epoch += 1;
       principal = next;
       accepted.push(payload);
       return { authEpoch: epoch, becameSignedIn };
@@ -178,14 +177,6 @@ test('identity changing during the forced token request cannot use acknowledged 
   assert.deepEqual(sink.attempts.map((payload) => payload.authEpoch), [1, 1]);
   assert.equal(sink.attempts[1]?.user.id, 'other_user');
   assert.equal(sink.accepted.length, 1);
-});
-
-test('an organization transition cannot rebase queued authority', async () => {
-  const sink = nativeSink({ userId: 'user_test', organizationId: 'previous_org' });
-  const pair = await queuedPair(sink);
-  pair.release();
-  assert.deepEqual((await pair.settled).map((result) => result.status), ['fulfilled', 'rejected']);
-  assert.deepEqual(sink.attempts.map((payload) => payload.authEpoch), [1, 1]);
 });
 
 test('an already different queued epoch stays intact', async () => {

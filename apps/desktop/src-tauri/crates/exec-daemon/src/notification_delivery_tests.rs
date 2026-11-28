@@ -104,7 +104,6 @@ fn save_notice(store: &Store, key: &str) {
     store
         .upsert_notification(
             "notice-user",
-            "",
             &NotificationWrite {
                 kind: "loops.run.blocked".into(),
                 dedupe_key: key.into(),

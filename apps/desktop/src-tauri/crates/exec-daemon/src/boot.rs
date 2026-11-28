@@ -219,7 +219,6 @@ fn boot_configured(
         terminal_agents.clone(),
         background.handle().clone(),
         clock.clone(),
-        session.clone(),
     )
     .map_err(boxed)?;
     crate::mcp::register_builtin(

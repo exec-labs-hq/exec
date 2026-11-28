@@ -1,13 +1,6 @@
 import type { ClerkFapiRequest, ClerkFapiResponse } from '../../ui/platform/tauri/auth.js';
 import { hasClerkClientCredential } from './clerk-credentials.js';
 
-export interface ClerkMembershipSeed {
-  organizationId: string;
-  name: string;
-  slug: string;
-  role: 'org:admin' | 'org:member';
-}
-
 export interface ClerkFapiState {
   signedIn: boolean;
   userId: string;
@@ -18,9 +11,6 @@ export interface ClerkFapiState {
   avatarUrl: string;
   sessionId: string;
   clientToken: string;
-  activeOrganizationId: string | null;
-  activeOrganizationRole: 'org:admin' | 'org:member' | null;
-  memberships: ClerkMembershipSeed[];
   expectedNonce: string;
   offlineRevocationFailure: boolean;
   oauthStartFailure: boolean;
@@ -36,8 +26,6 @@ const b64Url = (json: unknown): string =>
     .replace(/=+$/g, '');
 
 export function mintClerkSessionJwt(state: ClerkFapiState, nowSec = Math.floor(Date.now() / 1000)): string {
-  const orgId = state.activeOrganizationId;
-  const orgRole = orgId ? (state.activeOrganizationRole ?? 'org:admin') : null;
   const claims: Record<string, unknown> = {
     sub: state.userId,
     sid: state.sessionId,
@@ -46,41 +34,25 @@ export function mintClerkSessionJwt(state: ClerkFapiState, nowSec = Math.floor(D
     nbf: nowSec - 10,
     iss: 'https://clerk.exec.test',
     jti: `tok_${++state.tokenCounter}`,
-    ...(orgId ? { org_id: orgId, org_role: orgRole, o: { id: orgId, rol: orgRole } } : {}),
   };
   return `${b64Url({ alg: 'RS256', typ: 'JWT' })}.${b64Url(claims)}.e2e_sig_${state.tokenCounter}`;
 }
 
 function buildUserPayload(s: ClerkFapiState) {
   const now = s.updatedAtMs;
-  const pubUser = {
-    user_id: s.userId, first_name: s.firstName, last_name: s.lastName,
-    image_url: s.avatarUrl, has_image: false, identifier: s.email,
-  };
   return {
     object: 'user', id: s.userId, external_id: null, username: 'ada',
     first_name: s.firstName, last_name: s.lastName, full_name: s.fullName,
     image_url: s.avatarUrl, has_image: false,
     primary_email_address_id: 'idn_email_1', primary_phone_number_id: null, primary_web3_wallet_id: null,
     password_enabled: true, two_factor_enabled: false, totp_enabled: false, backup_code_enabled: false,
-    create_organization_enabled: true, create_organizations_limit: 10, delete_self_enabled: true,
+    delete_self_enabled: true,
     public_metadata: {}, unsafe_metadata: {},
     email_addresses: [{
       object: 'email_address', id: 'idn_email_1', email_address: s.email, linked_to: [],
       verification: { status: 'verified', strategy: 'oauth_github', attempts: 1, expire_at: now + 86_400_000 },
     }],
     phone_numbers: [], web3_wallets: [], external_accounts: [], passkeys: [], enterprise_accounts: [],
-    organization_memberships: s.memberships.map((m, idx) => ({
-      object: 'organization_membership', id: `orgmem_${idx + 1}`, role: m.role,
-      role_name: m.role === 'org:admin' ? 'Admin' : 'Member', permissions: [], public_metadata: {},
-      created_at: now - 60_000, updated_at: now, public_user_data: pubUser,
-      organization: {
-        object: 'organization', id: m.organizationId, name: m.name, slug: m.slug,
-        image_url: '', has_image: false, members_count: 2, pending_invitations_count: 0,
-        max_allowed_memberships: 100, admin_delete_enabled: true, public_metadata: {},
-        created_at: now - 60_000, updated_at: now,
-      },
-    })),
     last_sign_in_at: now, created_at: now - 86_400_000, updated_at: now,
   };
 }
@@ -90,7 +62,7 @@ function buildSessionPayload(s: ClerkFapiState) {
   return {
     object: 'session', id: s.sessionId, status: 'active',
     expire_at: now + 86_400_000, abandon_at: now + 604_800_000, last_active_at: now,
-    last_active_organization_id: s.activeOrganizationId, actor: null,
+    actor: null,
     user: buildUserPayload(s),
     public_user_data: {
       first_name: s.firstName, last_name: s.lastName, image_url: s.avatarUrl,
@@ -136,12 +108,7 @@ const ENVIRONMENT_PAYLOAD = {
       oauth_github: { enabled: true, required: false, authenticatable: true, strategy: 'oauth_github', not_selectable: false },
       oauth_google: { enabled: true, required: false, authenticatable: true, strategy: 'oauth_google', not_selectable: false },
     },
-    actions: { delete_self: true, create_organization: true },
-  },
-  organization_settings: {
-    enabled: true, max_allowed_memberships: 20, force_organization_selection: false,
-    actions: { admin_delete: true },
-    domains: { enabled: true, enrollment_modes: ['manual_invitation'], default_role: 'org:member' },
+    actions: { delete_self: true },
   },
   maintenance_mode: false,
 };
@@ -236,13 +203,6 @@ export function handleClerkFapiRequest(state: ClerkFapiState, request: ClerkFapi
   }
 
   if (/^\/v1\/client\/sessions\/[^/]+\/touch$/.test(path) && method === 'POST') {
-    const params = parseBodyParams(request.body);
-    if ('active_organization_id' in params) {
-      const nextOrgId = params.active_organization_id || null;
-      state.activeOrganizationId = nextOrgId;
-      const membership = state.memberships.find((m) => m.organizationId === nextOrgId);
-      state.activeOrganizationRole = membership?.role ?? (nextOrgId ? 'org:admin' : null);
-    }
     return jsonResponse({ response: buildSessionPayload(state), client: buildClientPayload(state, authenticated) });
   }
 

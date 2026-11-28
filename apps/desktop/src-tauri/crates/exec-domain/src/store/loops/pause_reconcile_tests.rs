@@ -43,16 +43,11 @@ fn the_reconcile_keeps_the_very_row_the_pause_wrote() {
             "SELECT id||'|'||params||'|'||version FROM notifications",
         )
     };
-    assert_eq!(
-        store.run_organizations("user-1").unwrap(),
-        [""],
-        "the local partition is reconciled"
-    );
     let open = store.open_run_conditions("user-1").unwrap();
     assert_eq!(open.len(), 1);
     let write = super::paused_condition_notification(&open[0]).expect("paused rows rebuild");
     store
-        .reconcile_notifications("user-1", "", "loops", &[write], NOW + 60_000)
+        .reconcile_notifications("user-1", "loops", &[write], NOW + 60_000)
         .unwrap();
     let connection = store.lock_connection().unwrap();
     assert_eq!(
@@ -83,7 +78,7 @@ fn an_acknowledged_pause_closes_its_alert_and_keeps_it_readable() {
         .unwrap();
     assert!(store.open_run_conditions("user-1").unwrap().is_empty());
     store
-        .reconcile_notifications("user-1", "", "loops", &[], NOW + 2)
+        .reconcile_notifications("user-1", "loops", &[], NOW + 2)
         .unwrap();
     let connection = store.lock_connection().unwrap();
     assert_eq!(
@@ -100,10 +95,10 @@ fn more_than_one_page_of_paused_runs_is_read_in_full() {
         let connection = store.lock_connection().unwrap();
         let mut statement = connection
             .prepare(
-                "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+                "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                                   thread_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,
                                   created_at_ms,updated_at_ms,pursuit_id,pause_code,pause_summary,ended_at_ms)
-                 VALUES(?1,'loop-1',1,'user-1','','repo-1',?2,'schedule','thread-1','settled','failed','b',60,1,1,1,
+                 VALUES(?1,'loop-1',1,'user-1','repo-1',?2,'schedule','thread-1','settled','failed','b',60,1,1,1,
                         ?1,'agent_crashed','crashed',1)",
             )
             .unwrap();

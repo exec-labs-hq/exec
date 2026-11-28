@@ -134,9 +134,8 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(settingsRegion).toBeHidden();
   });
 
-  test('opens Clerk UserProfile modal from Account settings and manages Organization members & invitations', async ({
+  test('opens Clerk UserProfile modal from Account settings', async ({
     page,
-    tauriHost,
   }) => {
     await page.goto('/console.html');
     await openSettings(page);
@@ -150,32 +149,11 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(clerkModal).toBeVisible();
     await page.getByTestId('close-clerk-modal').click();
     await expect(clerkModal).toBeHidden();
-
-    // Invite team member
-    const inviteInput = settingsRegion.getByRole('textbox', { name: 'Email addresses to invite' });
-    await inviteInput.fill('dijkstra@exec.test');
-    await settingsRegion.getByRole('button', { name: 'Invite', exact: true }).click();
-    await expect.poll(() => tauriHost.getInvocations('organization_invite').length).toBe(1);
-
-    // Revoke pending invitation
-    const revokeBtn = settingsRegion.getByRole('button', { name: 'Revoke' }).first();
-    await revokeBtn.click();
-    await expect.poll(() => tauriHost.getInvocations('organization_invitation_revoke').length).toBe(1);
   });
 
-  test('mutates General, Delegation and Memory settings and reads them after reopening', async ({ page, tauriHost }) => {
+  test('mutates Delegation and Memory settings and reads them after reopening', async ({ page, tauriHost }) => {
     await page.goto('/console.html');
     const settings = await openRecoverySettings(page);
-    const workspace = settings.getByRole('region', { name: 'Workspace', exact: true });
-    await workspace.getByRole('button', { name: 'Edit', exact: true }).click();
-    await settings.getByRole('textbox', { name: 'Workspace name' }).fill('Recovery Engineering');
-    await workspace.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(() => tauriHost.getInvocations('organization_update').length).toBe(1);
-    expect(tauriHost.getInvocations('organization_update')[0]?.args).toMatchObject({
-      organization_id: 'org_acme123', name: 'Recovery Engineering',
-    });
-    await expect(workspace.getByText('Recovery Engineering', { exact: true })).toBeVisible();
-
     await page.getByRole('tab', { name: 'Orchestration', exact: true }).click();
     const delegation = settings.getByRole('radiogroup', { name: 'Delegation enabled' });
     await expect(delegation.getByRole('radio', { name: 'On', exact: true })).toBeChecked();

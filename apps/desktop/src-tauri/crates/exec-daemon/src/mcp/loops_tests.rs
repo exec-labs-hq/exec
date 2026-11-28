@@ -47,13 +47,13 @@ fn fixture() -> Fixture {
                VALUES('conv-1','thread-1','user-1','One','codex',1,1);
              INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at)
                VALUES('conv-chat','thread-1','user-1','Chat','codex',1,1);
-             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,time_limit_seconds,
+             INSERT INTO loops(id,user_id,repository_id,slug,name,goal,time_limit_seconds,
                                plan_policy,created_at_ms,updated_at_ms)
-               VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',3600,'none',1,1);
-             INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+               VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',3600,'none',1,1);
+             INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                               thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                               report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,pursuit_deadline_at_ms)
-               VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'manual','thread-1','conv-1','running','b',60,1,1,1,'run-1',{});",
+               VALUES('run-1','loop-1',1,'user-1','repo-1',1,'manual','thread-1','conv-1','running','b',60,1,1,1,'run-1',{});",
             now + 3_600_000
         ))
         .unwrap();

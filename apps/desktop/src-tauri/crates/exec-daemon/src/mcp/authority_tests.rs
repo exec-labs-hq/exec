@@ -118,8 +118,6 @@ fn signing_out_revokes_loop_conversation_capabilities_through_the_socket() {
         WirePrincipal {
             user_id: "user-1".into(),
             user: None,
-            organization_id: None,
-            organization_role: None,
         },
     )
     .unwrap();

@@ -274,7 +274,7 @@ npm --prefix apps/desktop run test:e2e
 ```
 
 When Rust wire DTOs in `exec-daemon`, `exec-domain`, `exec-memory-protocol`, or the desktop shell change, regenerate the golden DTO snapshot and re-run the contract parity gate.
-The daemon test owns 14 keys and the shell test owns 3 (`ClerkFapiResponse`, `ClerkSessionReceipt`, `OrganizationBootstrapPayload`).
+The daemon test owns 14 keys and the shell test owns 2 (`ClerkFapiResponse`, `ClerkSessionReceipt`).
 The daemon test asserts that the two sets together equal the 17 keys in `dto-goldens.json`.
 Each test rewrites only its own keys, so run both commands.
 Either `UPDATE_DTO_GOLDENS=1` or `EXEC_WRITE_DTO_GOLDENS=1` triggers regeneration.

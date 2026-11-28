@@ -155,12 +155,8 @@ pub(super) fn call_client_with_session_replay(
     }
     outcome
 }
-fn identity(principal: &WirePrincipal) -> (&str, Option<&str>, Option<&str>) {
-    (
-        &principal.user_id,
-        principal.organization_id.as_deref(),
-        principal.organization_role.as_deref(),
-    )
+fn identity(principal: &WirePrincipal) -> &str {
+    &principal.user_id
 }
 
 #[cfg(test)]

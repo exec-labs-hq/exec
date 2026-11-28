@@ -46,8 +46,6 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
       { skipCache: forceRefresh },
     ));
     const synchronize = async (forceRefresh: boolean): Promise<void> => {
-      // The payload mapping is shared with Workspace activation so a token and
-      // the organization it was minted for can never drift apart.
       const published = await publish(forceRefresh);
       if (!active || !published) return;
       retryDelayMs = 1_000;

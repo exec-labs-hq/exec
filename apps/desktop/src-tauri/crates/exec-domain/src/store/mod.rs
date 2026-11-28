@@ -31,9 +31,7 @@ pub mod root;
 pub mod tasks;
 
 pub use root::open_error::StoreOpenError;
-pub use root::usage_types::{
-    ModelProfile, NewRealtimeSession, NewUsageEvent, PendingUsageEvent, UsageBatch,
-};
+pub use root::usage_types::{ModelProfile, NewRealtimeSession, NewUsageEvent, PendingUsageEvent};
 pub(crate) use root::workspace_types::{ManagedWorktreePath, RelocatableArtifact};
 pub use root::workspace_types::{
     Repository, StoredTerminalAgent, Thread, ThreadKind, WorkspaceStore,

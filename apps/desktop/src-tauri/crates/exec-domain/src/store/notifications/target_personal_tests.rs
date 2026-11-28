@@ -9,9 +9,9 @@ fn open_notice(s: &Swarm, user: &str, kind: &str, params: &str) -> NotificationT
         .lock_connection()
         .unwrap()
         .execute(
-            "INSERT INTO notifications(id,user_id,organization_id,shape,source,kind,severity,dedupe_key,
+            "INSERT INTO notifications(id,user_id,shape,source,kind,severity,dedupe_key,
                subject_kind,subject_id,params,item_count,version,occurred_at_ms,observed_at_ms)
-             VALUES('n1',?1,'','alert','personal',?2,'action','n1','decision','d',?3,1,1,1,1)",
+             VALUES('n1',?1,'alert','personal',?2,'action','n1','decision','d',?3,1,1,1,1)",
             rusqlite::params![user, kind, params],
         )
         .unwrap();

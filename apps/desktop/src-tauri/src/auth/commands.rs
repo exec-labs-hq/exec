@@ -30,7 +30,7 @@ pub fn take_clerk_oauth_callback(
 /// One synchronization of the webview's current Clerk session to native state.
 ///
 /// Grouped into a struct so the opaque bearer and public user snapshot arrive
-/// atomically. The active Workspace is extracted from the bearer itself.
+/// atomically.
 #[derive(Deserialize)]
 pub struct ClerkSessionSync {
     pub auth_epoch: u64,
@@ -95,11 +95,6 @@ pub async fn sync_clerk_session(
                         // The initiating window also owns state from the previous account.
                         let _ = app.emit(crate::ipc::EV_AUTH_SESSION_CHANGED, ());
                     }
-                    SessionNotification::Workspace => {
-                        // The bearer changed its Workspace claim. Every Console must re-run its
-                        // gate before it can issue a workspace-scoped command.
-                        let _ = app.emit(crate::ipc::EV_AUTH_WORKSPACE_CHANGED, ());
-                    }
                     SessionNotification::None => {}
                 }
                 if notification.opens_console() {
@@ -129,7 +124,6 @@ pub async fn sync_clerk_session(
 enum SessionNotification {
     OtherWindows,
     AllWindows,
-    Workspace,
     None,
 }
 
@@ -144,8 +138,6 @@ fn session_notification(outcome: &session_sync::CommitOutcome) -> SessionNotific
         SessionNotification::OtherWindows
     } else if outcome.previous_user_id.as_deref() != Some(outcome.user_id.as_str()) {
         SessionNotification::AllWindows
-    } else if outcome.previous_organization_id != outcome.active_organization_id {
-        SessionNotification::Workspace
     } else {
         SessionNotification::None
     }
@@ -177,8 +169,6 @@ mod tests {
             expires_at: 0,
             user_id: "user_2".into(),
             previous_user_id: Some("user_1".into()),
-            previous_organization_id: Some("org_1".into()),
-            active_organization_id: Some("org_1".into()),
         };
         assert_eq!(
             session_notification(&outcome),
@@ -188,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn sign_in_workspace_changes_and_refreshes_keep_their_existing_notification_policy() {
+    fn sign_in_and_refreshes_keep_their_notification_policy() {
         let mut outcome = session_sync::CommitOutcome {
             generation: 1,
             became_signed_in: true,
@@ -196,8 +186,6 @@ mod tests {
             expires_at: 0,
             user_id: "user_1".into(),
             previous_user_id: None,
-            previous_organization_id: None,
-            active_organization_id: Some("org_1".into()),
         };
         assert_eq!(
             session_notification(&outcome),
@@ -206,12 +194,6 @@ mod tests {
         assert!(session_notification(&outcome).opens_console());
         outcome.became_signed_in = false;
         outcome.previous_user_id = Some("user_1".into());
-        assert_eq!(
-            session_notification(&outcome),
-            SessionNotification::Workspace
-        );
-        assert!(!session_notification(&outcome).opens_console());
-        outcome.previous_organization_id = Some("org_1".into());
         assert_eq!(session_notification(&outcome), SessionNotification::None);
         assert!(!session_notification(&outcome).opens_console());
     }

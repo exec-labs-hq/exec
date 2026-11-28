@@ -56,7 +56,7 @@ fn console_stop_retires_external_session_before_root_settlement() {
         )
         .unwrap();
     assert!(store
-        .validate_external_session(&session.session_id, "user-1", "org-1", 1, 1, now)
+        .validate_external_session(&session.session_id, "user-1", 1, 1, now)
         .unwrap()
         .is_none());
     assert_eq!(store.settle_closed_external_runs(now).unwrap(), 1);

@@ -24,7 +24,6 @@ pub(super) fn registration(path: &str) -> NewMcpClient {
         connection_id: "connection-test".into(),
         credential_hash: "a".repeat(64),
         user_id: "user-1".into(),
-        organization_id: "org-1".into(),
         account_epoch: 1,
         label: "Cursor".into(),
         client_kind: "cursor".into(),
@@ -41,7 +40,6 @@ pub(super) fn open(path: &str) -> OpenExternalSession {
         connection_id: "connection-test".into(),
         credential_hash: "a".repeat(64),
         user_id: "user-1".into(),
-        organization_id: "org-1".into(),
         account_epoch: 1,
         workspace_path: path.into(),
         requested_policy: policy(),
@@ -111,9 +109,6 @@ fn external_proof_account_checkout_and_policy_never_widen() {
     bad.credential_hash = "b".repeat(64);
     assert!(store.open_external_session(bad).is_err());
     let mut bad = open(&path);
-    bad.organization_id = "other".into();
-    assert!(store.open_external_session(bad).is_err());
-    let mut bad = open(&path);
     bad.account_epoch = 2;
     assert!(store.open_external_session(bad).is_err());
     let other = tempfile::tempdir().unwrap();
@@ -142,13 +137,13 @@ fn external_revocation_closes_actor_and_session_and_fences_revision() {
     let now = chrono::Utc::now().timestamp_millis();
     assert_eq!(
         store
-            .mcp_client_revoke("user-1", "org-1", "connection-test", now)
+            .mcp_client_revoke("user-1", "connection-test", now)
             .unwrap()
             .len(),
         1
     );
     assert!(store
-        .validate_external_session(&session.session_id, "user-1", "org-1", 1, 1, now)
+        .validate_external_session(&session.session_id, "user-1", 1, 1, now)
         .unwrap()
         .is_none());
     store.settle_closed_external_runs(now).unwrap();
@@ -198,7 +193,6 @@ fn external_checkout_replacement_and_duplicate_aliases_fail_closed() {
         .validate_external_session(
             &session.session_id,
             "user-1",
-            "org-1",
             1,
             1,
             chrono::Utc::now().timestamp_millis()

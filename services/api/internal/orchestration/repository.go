@@ -35,10 +35,10 @@ func uniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-func (r *Repository) GetSettings(ctx context.Context, orgID string) (Settings, bool, error) {
+func (r *Repository) GetSettings(ctx context.Context, userID string) (Settings, bool, error) {
 	var s Settings
 	err := r.pool.QueryRow(ctx,
-		`SELECT open_tabs_in_background, delegation_enabled, rsi_swarm_enabled FROM orchestration_settings WHERE organization_id = $1`, orgID).
+		`SELECT open_tabs_in_background, delegation_enabled, rsi_swarm_enabled FROM orchestration_settings WHERE user_id = $1`, userID).
 		Scan(&s.OpenTabsInBackground, &s.DelegationEnabled, &s.RsiSwarmEnabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Settings{}, false, nil
@@ -46,23 +46,23 @@ func (r *Repository) GetSettings(ctx context.Context, orgID string) (Settings, b
 	return s, err == nil, err
 }
 
-func (r *Repository) UpsertSettings(ctx context.Context, orgID string, s Settings) error {
+func (r *Repository) UpsertSettings(ctx context.Context, userID string, s Settings) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO orchestration_settings(organization_id, open_tabs_in_background, delegation_enabled, rsi_swarm_enabled, updated_at)
+		`INSERT INTO orchestration_settings(user_id, open_tabs_in_background, delegation_enabled, rsi_swarm_enabled, updated_at)
 		 VALUES ($1, $2, $3, $4, now())
-		 ON CONFLICT (organization_id) DO UPDATE SET
+		 ON CONFLICT (user_id) DO UPDATE SET
 			open_tabs_in_background = EXCLUDED.open_tabs_in_background,
 			delegation_enabled = EXCLUDED.delegation_enabled,
 			rsi_swarm_enabled = EXCLUDED.rsi_swarm_enabled,
 			updated_at = now()`,
-		orgID, s.OpenTabsInBackground, s.DelegationEnabled, s.RsiSwarmEnabled)
+		userID, s.OpenTabsInBackground, s.DelegationEnabled, s.RsiSwarmEnabled)
 	return err
 }
 
-func (r *Repository) ListRoles(ctx context.Context, orgID string) ([]Role, error) {
+func (r *Repository) ListRoles(ctx context.Context, userID string) ([]Role, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, built_in, slug, name, summary, instructions, mutation_capability, planner_capability, can_delegate, skill_id
-		   FROM orchestration_roles WHERE organization_id = $1 ORDER BY built_in DESC, name`, orgID)
+		   FROM orchestration_roles WHERE user_id = $1 ORDER BY built_in DESC, name`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,17 +107,17 @@ func candidatesFor(ctx context.Context, q db.Querier, roleID string) ([]RoleCand
 	return candidates, rows.Err()
 }
 
-func (r *Repository) roleExists(ctx context.Context, q db.Querier, orgID, roleID string) (bool, bool, error) {
+func (r *Repository) roleExists(ctx context.Context, q db.Querier, userID, roleID string) (bool, bool, error) {
 	var builtIn bool
-	err := q.QueryRow(ctx, `SELECT built_in FROM orchestration_roles WHERE organization_id = $1 AND id = $2`, orgID, roleID).Scan(&builtIn)
+	err := q.QueryRow(ctx, `SELECT built_in FROM orchestration_roles WHERE user_id = $1 AND id = $2`, userID, roleID).Scan(&builtIn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, nil
 	}
 	return err == nil, builtIn, err
 }
 
-func (r *Repository) takenRoleNamesAndSlugs(ctx context.Context, q db.Querier, orgID string) (map[string]bool, map[string]bool, error) {
-	rows, err := q.Query(ctx, `SELECT lower(name), slug FROM orchestration_roles WHERE organization_id = $1`, orgID)
+func (r *Repository) takenRoleNamesAndSlugs(ctx context.Context, q db.Querier, userID string) (map[string]bool, map[string]bool, error) {
+	rows, err := q.Query(ctx, `SELECT lower(name), slug FROM orchestration_roles WHERE user_id = $1`, userID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -133,13 +133,13 @@ func (r *Repository) takenRoleNamesAndSlugs(ctx context.Context, q db.Querier, o
 	return names, slugs, rows.Err()
 }
 
-func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (Role, error) {
+func (r *Repository) SaveRole(ctx context.Context, userID string, in RoleInput) (Role, error) {
 	var saved Role
 	err := r.inTx(ctx, func(q db.Querier) error {
 		var id string
-		skillOrgID := skillOrg(orgID, in.SkillID)
+		skillUserID := skillOwner(userID, in.SkillID)
 		if in.ID != nil {
-			exists, _, err := r.roleExists(ctx, q, orgID, *in.ID)
+			exists, _, err := r.roleExists(ctx, q, userID, *in.ID)
 			if err != nil || !exists {
 				if err == nil {
 					return errRoleNotFound
@@ -150,10 +150,10 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 			if _, err := q.Exec(ctx,
 				`UPDATE orchestration_roles SET name = $3, summary = $4, instructions = $5,
 					mutation_capability = $6, planner_capability = $7, can_delegate = $8,
-					skill_id = $9, skill_org_id = $10, updated_at = now()
-				 WHERE organization_id = $1 AND id = $2`,
-				orgID, id, in.Name, in.Summary, in.Instructions,
-				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillOrgID); err != nil {
+					skill_id = $9, skill_user_id = $10, updated_at = now()
+				 WHERE user_id = $1 AND id = $2`,
+				userID, id, in.Name, in.Summary, in.Instructions,
+				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillUserID); err != nil {
 				return err
 			}
 		} else {
@@ -162,9 +162,9 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 				trimmed := strings.TrimSpace(*in.ClientRequestID)
 				clientReqID = &trimmed
 				var existingID string
-				err := q.QueryRow(ctx, `SELECT id FROM orchestration_roles WHERE organization_id = $1 AND client_request_id = $2`, orgID, trimmed).Scan(&existingID)
+				err := q.QueryRow(ctx, `SELECT id FROM orchestration_roles WHERE user_id = $1 AND client_request_id = $2`, userID, trimmed).Scan(&existingID)
 				if err == nil {
-					saved, err = r.readRoleTx(ctx, q, orgID, existingID)
+					saved, err = r.readRoleTx(ctx, q, userID, existingID)
 					return err
 				}
 				if !errors.Is(err, pgx.ErrNoRows) {
@@ -174,7 +174,7 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 			id = "role_" + uuid.NewString()
 			name, slug := in.Name, slugify(in.Name, id)
 			if clientReqID != nil {
-				names, slugs, err := r.takenRoleNamesAndSlugs(ctx, q, orgID)
+				names, slugs, err := r.takenRoleNamesAndSlugs(ctx, q, userID)
 				if err != nil {
 					return err
 				}
@@ -182,12 +182,12 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 			}
 			if _, err := q.Exec(ctx,
 				`INSERT INTO orchestration_roles(
-					id, organization_id, built_in, slug, name, summary, instructions,
-					mutation_capability, planner_capability, can_delegate, skill_id, skill_org_id,
+					id, user_id, built_in, slug, name, summary, instructions,
+					mutation_capability, planner_capability, can_delegate, skill_id, skill_user_id,
 					client_request_id, created_at, updated_at)
 				 VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now())`,
-				id, orgID, slug, name, in.Summary, in.Instructions,
-				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillOrgID, clientReqID); err != nil {
+				id, userID, slug, name, in.Summary, in.Instructions,
+				in.MutationCapability, in.PlannerCapability, in.CanDelegate, in.SkillID, skillUserID, clientReqID); err != nil {
 				if uniqueViolation(err) {
 					return errSlugTaken
 				}
@@ -200,36 +200,36 @@ func (r *Repository) SaveRole(ctx context.Context, orgID string, in RoleInput) (
 		if err := insertCandidates(ctx, q, id, in.Candidates); err != nil {
 			return err
 		}
-		role, err := r.readRoleTx(ctx, q, orgID, id)
+		role, err := r.readRoleTx(ctx, q, userID, id)
 		saved = role
 		return err
 	})
 	// Two saves with one client request id race to insert. The loser fails on the
 	// unique index after the winner commits, so the retry returns the winner's role.
 	if errors.Is(err, errSlugTaken) && in.ID == nil && in.ClientRequestID != nil {
-		if existing, ok := r.roleForClientRequest(ctx, orgID, strings.TrimSpace(*in.ClientRequestID)); ok {
+		if existing, ok := r.roleForClientRequest(ctx, userID, strings.TrimSpace(*in.ClientRequestID)); ok {
 			return existing, nil
 		}
 	}
 	return saved, err
 }
 
-func (r *Repository) roleForClientRequest(ctx context.Context, orgID, clientRequestID string) (Role, bool) {
+func (r *Repository) roleForClientRequest(ctx context.Context, userID, clientRequestID string) (Role, bool) {
 	var id string
 	if err := r.pool.QueryRow(ctx,
-		`SELECT id FROM orchestration_roles WHERE organization_id = $1 AND client_request_id = $2`,
-		orgID, clientRequestID).Scan(&id); err != nil {
+		`SELECT id FROM orchestration_roles WHERE user_id = $1 AND client_request_id = $2`,
+		userID, clientRequestID).Scan(&id); err != nil {
 		return Role{}, false
 	}
-	role, err := r.readRoleTx(ctx, r.pool, orgID, id)
+	role, err := r.readRoleTx(ctx, r.pool, userID, id)
 	return role, err == nil
 }
 
-func skillOrg(orgID string, skillID *string) *string {
+func skillOwner(userID string, skillID *string) *string {
 	if skillID == nil {
 		return nil
 	}
-	return &orgID
+	return &userID
 }
 
 func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidates []RoleCandidateInput) error {
@@ -246,11 +246,11 @@ func insertCandidates(ctx context.Context, q db.Querier, roleID string, candidat
 	return nil
 }
 
-func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, orgID, id string) (Role, error) {
+func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, userID, id string) (Role, error) {
 	var role Role
 	if err := q.QueryRow(ctx,
 		`SELECT id, built_in, slug, name, summary, instructions, mutation_capability, planner_capability, can_delegate, skill_id
-		   FROM orchestration_roles WHERE organization_id = $1 AND id = $2`, orgID, id).
+		   FROM orchestration_roles WHERE user_id = $1 AND id = $2`, userID, id).
 		Scan(&role.ID, &role.BuiltIn, &role.Slug, &role.Name, &role.Summary,
 			&role.Instructions, &role.MutationCapability, &role.PlannerCapability, &role.CanDelegate, &role.SkillID); err != nil {
 		return Role{}, err
@@ -260,11 +260,11 @@ func (r *Repository) readRoleTx(ctx context.Context, q db.Querier, orgID, id str
 	return role, err
 }
 
-// DeleteRole removes a non-built-in role this organization owns.
-func (r *Repository) DeleteRole(ctx context.Context, orgID, roleID string) error {
+// DeleteRole removes a non-built-in role this user owns.
+func (r *Repository) DeleteRole(ctx context.Context, userID, roleID string) error {
 	tag, err := r.pool.Exec(ctx,
 		`DELETE FROM orchestration_roles
-		   WHERE organization_id = $1 AND id = $2 AND built_in = false`, orgID, roleID)
+		   WHERE user_id = $1 AND id = $2 AND built_in = false`, userID, roleID)
 	if err != nil {
 		return err
 	}
@@ -276,10 +276,10 @@ func (r *Repository) DeleteRole(ctx context.Context, orgID, roleID string) error
 
 // -- skills -------------------------------------------------------------------
 
-func (r *Repository) ListSkills(ctx context.Context, orgID string) ([]Skill, error) {
+func (r *Repository) ListSkills(ctx context.Context, userID string) ([]Skill, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, name, slug, body, created_at, updated_at
-		   FROM orchestration_skills WHERE organization_id = $1 ORDER BY name`, orgID)
+		   FROM orchestration_skills WHERE user_id = $1 ORDER BY name`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -295,27 +295,27 @@ func (r *Repository) ListSkills(ctx context.Context, orgID string) ([]Skill, err
 	return skills, rows.Err()
 }
 
-func (r *Repository) SaveSkill(ctx context.Context, orgID string, in SkillInput) (Skill, error) {
+func (r *Repository) SaveSkill(ctx context.Context, userID string, in SkillInput) (Skill, error) {
 	var saved Skill
 	now := time.Now().UTC()
 	if in.ID != nil {
 		tag, err := r.pool.Exec(ctx,
 			`UPDATE orchestration_skills SET name = $3, body = $4, updated_at = now()
-			   WHERE organization_id = $1 AND id = $2`, orgID, *in.ID, in.Name, in.Body)
+			   WHERE user_id = $1 AND id = $2`, userID, *in.ID, in.Name, in.Body)
 		if err != nil {
 			return Skill{}, err
 		}
 		if tag.RowsAffected() == 0 {
 			return Skill{}, errSkillNotFound
 		}
-		return r.readSkill(ctx, orgID, *in.ID)
+		return r.readSkill(ctx, userID, *in.ID)
 	}
 	id := "skill_" + uuid.NewString()
 	slug := slugify(in.Name, id)
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO orchestration_skills(id, organization_id, name, slug, body, created_at, updated_at)
+		`INSERT INTO orchestration_skills(id, user_id, name, slug, body, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $6)`,
-		id, orgID, in.Name, slug, in.Body, now)
+		id, userID, in.Name, slug, in.Body, now)
 	if err != nil {
 		if uniqueViolation(err) {
 			return Skill{}, errSlugTaken
@@ -326,18 +326,18 @@ func (r *Repository) SaveSkill(ctx context.Context, orgID string, in SkillInput)
 	return saved, nil
 }
 
-func (r *Repository) readSkill(ctx context.Context, orgID, id string) (Skill, error) {
+func (r *Repository) readSkill(ctx context.Context, userID, id string) (Skill, error) {
 	var s Skill
 	err := r.pool.QueryRow(ctx,
 		`SELECT id, name, slug, body, created_at, updated_at
-		   FROM orchestration_skills WHERE organization_id = $1 AND id = $2`, orgID, id).
+		   FROM orchestration_skills WHERE user_id = $1 AND id = $2`, userID, id).
 		Scan(&s.ID, &s.Name, &s.Slug, &s.Body, &s.CreatedAt, &s.UpdatedAt)
 	return s, err
 }
 
-func (r *Repository) DeleteSkill(ctx context.Context, orgID, skillID string) error {
+func (r *Repository) DeleteSkill(ctx context.Context, userID, skillID string) error {
 	tag, err := r.pool.Exec(ctx,
-		`DELETE FROM orchestration_skills WHERE organization_id = $1 AND id = $2`, orgID, skillID)
+		`DELETE FROM orchestration_skills WHERE user_id = $1 AND id = $2`, userID, skillID)
 	if err != nil {
 		return err
 	}

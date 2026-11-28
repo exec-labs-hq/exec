@@ -17,8 +17,6 @@ impl SessionControl for Control {
 fn principal(user: &str) -> VerifiedPrincipal {
     VerifiedPrincipal {
         user_id: user.into(),
-        organization_id: None,
-        organization_role: None,
     }
 }
 struct Fixture {
@@ -65,7 +63,6 @@ fn fixture() -> Fixture {
             connection_id: "connection-original".into(),
             credential_hash: "a".repeat(64),
             user_id: "user-1".into(),
-            organization_id: "".into(),
             account_epoch: epoch,
             label: "IDE".into(),
             client_kind: "other".into(),
@@ -83,7 +80,6 @@ fn fixture() -> Fixture {
             connection_id: "connection-original".into(),
             credential_hash: "a".repeat(64),
             user_id: "user-1".into(),
-            organization_id: "".into(),
             account_epoch: epoch,
             workspace_path: path,
             requested_policy: policy,

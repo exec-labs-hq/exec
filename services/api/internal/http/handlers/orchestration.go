@@ -10,23 +10,23 @@ import (
 )
 
 // Orchestration adapts HTTP to the orchestration service. It holds no policy and
-// no SQL: it resolves the verified organization, validates shapes, and renders
+// no SQL: it resolves the verified user, validates shapes, and renders
 // the JSON contract. React never calls this directly; the desktop's Rust cloud
 // client does.
 //
-// This is organization configuration, authoritative here: the cloud owns
+// This is account configuration, authoritative here: the cloud owns
 // it, not a device. So these are ordinary CRUD routes.
 type Orchestration struct{ Service *orchestration.Service }
 
 const maxOrchestrationRequestBytes = 64 << 10
 
-// GetSettings returns the organization's delegation settings, defaults included.
+// GetSettings returns the user's delegation settings, defaults included.
 func (h *Orchestration) GetSettings(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	settings, err := h.Service.GetSettings(r.Context(), orgID)
+	settings, err := h.Service.GetSettings(r.Context(), userID)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -34,9 +34,9 @@ func (h *Orchestration) GetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, settings)
 }
 
-// UpdateSettings replaces the organization's delegation settings.
+// UpdateSettings replaces the user's delegation settings.
 func (h *Orchestration) UpdateSettings(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
@@ -45,7 +45,7 @@ func (h *Orchestration) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "That settings change could not be read.")
 		return
 	}
-	saved, err := h.Service.SaveSettings(r.Context(), orgID, body)
+	saved, err := h.Service.SaveSettings(r.Context(), userID, body)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -55,11 +55,11 @@ func (h *Orchestration) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 // ListRoles returns every role, built-ins seeded on first read.
 func (h *Orchestration) ListRoles(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	roles, err := h.Service.ListRoles(r.Context(), orgID)
+	roles, err := h.Service.ListRoles(r.Context(), userID)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -72,7 +72,7 @@ func (h *Orchestration) ListRoles(w http.ResponseWriter, r *http.Request) {
 
 // SaveRole creates or replaces one role.
 func (h *Orchestration) SaveRole(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
@@ -81,7 +81,7 @@ func (h *Orchestration) SaveRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "That role could not be read.")
 		return
 	}
-	saved, err := h.Service.SaveRole(r.Context(), orgID, body)
+	saved, err := h.Service.SaveRole(r.Context(), userID, body)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -89,13 +89,13 @@ func (h *Orchestration) SaveRole(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, saved)
 }
 
-// ListBuiltinRoleRoutes returns organization-owned candidate overrides for shipped roles.
+// ListBuiltinRoleRoutes returns user-owned candidate overrides for shipped roles.
 func (h *Orchestration) ListBuiltinRoleRoutes(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	routes, err := h.Service.ListBuiltinRoleRoutes(r.Context(), orgID)
+	routes, err := h.Service.ListBuiltinRoleRoutes(r.Context(), userID)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -108,7 +108,7 @@ func (h *Orchestration) ListBuiltinRoleRoutes(w http.ResponseWriter, r *http.Req
 
 // SaveBuiltinRoleRoute replaces only the ordered route of a shipped role.
 func (h *Orchestration) SaveBuiltinRoleRoute(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
@@ -119,7 +119,7 @@ func (h *Orchestration) SaveBuiltinRoleRoute(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "That coding-agent route could not be read.")
 		return
 	}
-	saved, err := h.Service.SaveBuiltinRoleRoute(r.Context(), orgID, chi.URLParam(r, "role_id"), body.Candidates)
+	saved, err := h.Service.SaveBuiltinRoleRoute(r.Context(), userID, chi.URLParam(r, "role_id"), body.Candidates)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -129,22 +129,22 @@ func (h *Orchestration) SaveBuiltinRoleRoute(w http.ResponseWriter, r *http.Requ
 
 // DeleteRole removes a non-built-in role.
 func (h *Orchestration) DeleteRole(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	if err := h.Service.DeleteRole(r.Context(), orgID, chi.URLParam(r, "role_id")); err != nil {
+	if err := h.Service.DeleteRole(r.Context(), userID, chi.URLParam(r, "role_id")); err != nil {
 		writeOrchestrationError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListSkills returns the organization's authored skills. By default each skill
+// ListSkills returns the user's authored skills. By default each skill
 // carries its body, as every installed client expects. `?projection=summary`
 // omits bodies; a skill's body is then read with GetSkill when it is needed.
 func (h *Orchestration) ListSkills(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
@@ -152,9 +152,9 @@ func (h *Orchestration) ListSkills(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.URL.Query().Get("projection") {
 	case "":
-		skills, err = h.Service.ListSkills(r.Context(), orgID)
+		skills, err = h.Service.ListSkills(r.Context(), userID)
 	case "summary":
-		skills, err = h.Service.ListSkillSummaries(r.Context(), orgID)
+		skills, err = h.Service.ListSkillSummaries(r.Context(), userID)
 	default:
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "That skill view is not available.")
 		return
@@ -168,11 +168,11 @@ func (h *Orchestration) ListSkills(w http.ResponseWriter, r *http.Request) {
 
 // GetSkill returns one authored skill with its body.
 func (h *Orchestration) GetSkill(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	skill, err := h.Service.GetSkill(r.Context(), orgID, chi.URLParam(r, "skill_id"))
+	skill, err := h.Service.GetSkill(r.Context(), userID, chi.URLParam(r, "skill_id"))
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -182,7 +182,7 @@ func (h *Orchestration) GetSkill(w http.ResponseWriter, r *http.Request) {
 
 // SaveSkill creates or replaces one authored skill.
 func (h *Orchestration) SaveSkill(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
@@ -191,7 +191,7 @@ func (h *Orchestration) SaveSkill(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "That skill could not be read.")
 		return
 	}
-	saved, err := h.Service.SaveSkill(r.Context(), orgID, body)
+	saved, err := h.Service.SaveSkill(r.Context(), userID, body)
 	if err != nil {
 		writeOrchestrationError(w, r, err)
 		return
@@ -201,26 +201,25 @@ func (h *Orchestration) SaveSkill(w http.ResponseWriter, r *http.Request) {
 
 // DeleteSkill removes one authored skill.
 func (h *Orchestration) DeleteSkill(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := scopedOrg(w, r)
+	userID, ok := scopedUser(w, r)
 	if !ok {
 		return
 	}
-	if err := h.Service.DeleteSkill(r.Context(), orgID, chi.URLParam(r, "skill_id")); err != nil {
+	if err := h.Service.DeleteSkill(r.Context(), userID, chi.URLParam(r, "skill_id")); err != nil {
 		writeOrchestrationError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// scopedOrg resolves the active organization the route middleware already
-// verified, so a handler never trusts the path segment on its own.
-func scopedOrg(w http.ResponseWriter, r *http.Request) (string, bool) {
+// scopedUser resolves the verified user the authentication middleware attached.
+func scopedUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	auth, ok := authmw.Auth(r)
-	if !ok || auth.ActiveOrganizationID == "" {
+	if !ok {
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
 		return "", false
 	}
-	return auth.ActiveOrganizationID, true
+	return auth.UserID, true
 }
 
 func writeOrchestrationError(w http.ResponseWriter, r *http.Request, err error) {

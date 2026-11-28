@@ -36,14 +36,13 @@ ui/
 │   │   ├── lifecycle/    # Window lifecycle hooks (useFullscreenState, useConsoleReadySignal)
 │   │   ├── model/        # Console route definitions (route.ts) and screen registry (pages.tsx)
 │   │   ├── navigation/   # Navigation stack, history, and route guard providers
-│   │   ├── providers/    # Console-level providers (ConsoleAuthRoot, OrganizationCadenceProvider)
+│   │   ├── providers/    # Console-level providers (ConsoleAuthRoot)
 │   │   ├── shell/        # TitleBar, ExecErrorBoundary, ExecRecovery, QuitConfirmation
 │   │   ├── bootstrap.ts  # Console entry bootstrapping
 │   │   └── client.tsx    # React root composition
 │   └── providers/        # Universal providers (TauriClerkProvider, ClerkSessionBridge)
 │
 ├── auth/                 # Standalone authentication window (auth.html, main.tsx, ProviderButton.tsx)
-├── organization/         # Organization context, roles, and gating (OrganizationProvider, OrganizationGate)
 │
 ├── platform/             # Host platform abstraction layer (isolates UI from raw Tauri APIs)
 │   ├── tauri/            # Domain-specific typed IPC clients using invokeFinite (45s watchdog)
@@ -103,7 +102,7 @@ All 20 feature folders adhere to a strict internal structure:
 - `workspace/`: Embedded workspace panels, rails, or strips (if applicable).
 - `__tests__/`: Collocated Vitest unit tests (`*.test.ts`, `*.test.tsx`).
 
-Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `memory`, `navigation`, `notifications`, `orchestration`, `organizations`, `plans`, `projects`, `reviews`, `settings`, `studio`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
+Feature list: `agent-sessions`, `agents`, `conversations`, `home`, `loops`, `memory`, `navigation`, `notifications`, `orchestration`, `plans`, `projects`, `reviews`, `settings`, `studio`, `tasks`, `terminal`, `usage`, `voice`, `workspace`.
 
 Exec Canvas belongs to `ui/features/studio/`. Canvas tabs open in the right split; its chrome contains Layers, the Design Inspector and Inspector export. Pages, Code mode, Send code to chat and a separate Open canvas menu were removed by the approved chrome revision. A person-created canvas stays in `<exec>/drafts/<repository>/<thread>/canvases/<slug>/` until Save publishes it to `canvases/<slug>/` (wiring in `.exec/design/<slug>/`: committed `generations/`, ignored `local/`); an agent-created canvas is saved from creation. Use native project operations for publish/discard, never renderer paths.
 

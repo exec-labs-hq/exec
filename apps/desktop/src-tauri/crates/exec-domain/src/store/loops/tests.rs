@@ -32,7 +32,6 @@ fn create_unscheduled_loop(store: &Store, id: &str) -> LoopRecord {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id,
             user_id: "user-1",
-            organization_id: "org_1",
             repository_id: "repository-1",
             slug: &slug,
             name: "Improve reliability",

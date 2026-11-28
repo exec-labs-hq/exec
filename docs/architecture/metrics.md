@@ -111,12 +111,12 @@ The switch is a marker file `disabled` in the metrics directory, so the choice i
 Turning it off discards anything not yet sent, including spool files and the saved pending batch.
 
 Desktop series carry no person.
-The API reads the person and organization from the verified session, never from the request body.
+The API reads the person from the verified session, never from the request body.
 They go to Postgres only, in two tables:
 
 | Table | Holds | Used for |
 |---|---|---|
-| `app_activity` | day, user, install, organization, app version, OS, surfaces used that day | DAU, WAU, MAU, retention |
+| `app_activity` | day, user, install, app version, OS, surfaces used that day | DAU, WAU, MAU, retention |
 | `app_feature_first_use` | the first day a person used each surface | activation funnel |
 
 On Clerk `user.deleted`, the webhook transaction soft-deletes the `users` row (`deleted_at`) and deletes the user's `app_activity` and `app_feature_first_use` rows (`Record` is a no-op for soft-deleted users, `organization.deleted` sets `organization_id = NULL` on `app_activity`, and `ON DELETE CASCADE` remains as a schema backstop).

@@ -5,11 +5,9 @@ import (
 	"time"
 )
 
-// Owner is who a paid call is attributed to. Every call has a user; the
-// organization is a billing label taken from the verified session, never a gate.
+// Owner is who a paid call is attributed to: the verified user.
 type Owner struct {
-	UserID         string
-	OrganizationID string
+	UserID string
 }
 
 func (o Owner) validate() error {

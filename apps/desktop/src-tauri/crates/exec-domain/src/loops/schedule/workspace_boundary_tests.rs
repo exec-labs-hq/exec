@@ -40,7 +40,6 @@ fn configured_loop(store: &Store) -> (String, i64) {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
             name: "Keep an existing repository thread",

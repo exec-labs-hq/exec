@@ -5,7 +5,6 @@ Interface contracts governing HTTP & WebSocket endpoints exposed by `services/ap
 ## Endpoints Summary
 
 - `POST /api/v1/auth/session`: Exchange Clerk token for session credentials.
-- `GET /api/v1/organizations`: List organizations and user role memberships.
 - `GET /api/v1/usage/summary`: Aggregate token and compute usage metrics.
 - `POST /api/v1/harness/relay`: Cloud fallback harness event relay.
 - `POST /v1/telemetry/metrics`: Desktop metric deltas (see below).
@@ -26,7 +25,7 @@ The contract for what may be recorded is [`docs/architecture/metrics.md`](../arc
 | `POST /v1/telemetry/metrics` | `{v, install_id, app_version, os, samples}` | 64 KiB, 256 samples, 1 batch per person per 10s |
 
 - Requires a valid Clerk bearer token.
-  The person and active organization come from the verified session, never from the body.
+  The person comes from the verified session, never from the body.
 - `v` is `1`.
   `install_id` is a lower-case UUID, `app_version` is 1 to 32 characters, and `os` is `macos`, `windows`, `linux`, or `other`.
   Unknown fields and trailing content are refused with `400 invalid_request`.
@@ -99,7 +98,6 @@ Configuration: `GOOGLE_GEMINI_API_KEY` (preferred), `GEMINI_API_KEY`, or `GOOGLE
 
 Served by `internal/inference` through `internal/http/handlers/inference*.go`.
 Every route requires a valid Clerk bearer token and nothing else.
-An active organization in the token is recorded on usage as a billing label, never required.
 The provider key stays on the server.
 
 | Route | Body | Budget |
@@ -177,10 +175,9 @@ A provider backoff hint is forwarded as `Retry-After` on retryable failures.
 
 A provider 401 or 403 concerns Exec's server credentials, so it is never returned as 401 or 403, which would sign the user out.
 
-## Organization skills
+## Skills
 
-Skills are shared team state under `/v1/organizations/{organization_id}/orchestration/skills`.
-Reads need `orchestration.read` and writes need `orchestration.write`.
+Skills belong to the signed-in person and live under `/v1/orchestration/skills`.
 
 | Route | Answer |
 |---|---|
@@ -190,7 +187,7 @@ Reads need `orchestration.read` and writes need `orchestration.write`.
 
 - `preview` is the start of the body with leading blank space removed, at most 512 characters.
 - Any other `projection` value is `400 invalid_request`.
-- A skill that does not exist, or belongs to another organization, is `404 not_found`.
+- A skill that does not exist, or belongs to another person, is `404 not_found`.
 - The desktop reads summaries and fetches one body when a skill is opened, edited, published or given to a worker.
 - `EXEC_OPT_SKILLS_SUMMARY` ships on. `=0` restores full lists on the desktop, and a gateway without these routes keeps working through the same fallback.
 

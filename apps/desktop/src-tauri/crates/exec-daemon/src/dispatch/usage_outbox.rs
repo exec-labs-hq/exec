@@ -1,8 +1,8 @@
 //! The usage outbox: usage that happened on this device and still has to reach the cloud.
 //!
 //! Why here: SQLite is owned by this process, so the desktop shell cannot read or settle outbox rows
-//! itself. The shell asks for the next batch, posts it to the organization that owned it when it
-//! happened, and then reports what the cloud said. Nothing here talks to the cloud.
+//! itself. The shell asks for the next batch, posts it to the user-scoped usage route, and then
+//! reports what the cloud said. Nothing here talks to the cloud.
 
 use exec_domain::reliability::ServiceError;
 use serde::{Deserialize, Serialize};
@@ -41,12 +41,10 @@ enum Settle {
     },
 }
 
-/// The next batch and who owned it. `organization_id` is `null` for history from before
-/// organizations, which still goes to the user-scoped route.
+/// The next batch of this user's unsynced usage.
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 struct Batch<'a> {
-    organization_id: &'a Option<String>,
     events: &'a [exec_domain::store::PendingUsageEvent],
 }
 
@@ -61,16 +59,14 @@ pub(super) fn dispatch(
             let args: NextArgs = decode(payload)?;
             check_owner(context, args.expected_user_id.as_deref())?;
             let limit = args.limit.clamp(1, MAX_BATCH);
-            match services
+            let events = services
                 .store
                 .next_unsynced_usage_batch(&context.principal.user_id, limit)
-                .map_err(db_error)?
-            {
-                None => to_json(&Option::<()>::None),
-                Some((organization_id, events)) => to_json(&Batch {
-                    organization_id: &organization_id,
-                    events: &events,
-                }),
+                .map_err(db_error)?;
+            if events.is_empty() {
+                to_json(&Option::<()>::None)
+            } else {
+                to_json(&Batch { events: &events })
             }
         }
         "usage_outbox_settle" => {

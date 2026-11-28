@@ -40,12 +40,6 @@ func MarkDeleted(ctx context.Context, db executor, userID string) error {
 	return err
 }
 
-// EnsureUser guarantees a verified Clerk subject has a local FK target before
-// any organization row can reference it.
-func (r *Repository) EnsureUser(ctx context.Context, userID string) error {
-	return r.UpsertFromClaims(ctx, userID)
-}
-
 func upsert(ctx context.Context, db executor, user User) error {
 	_, err := db.Exec(ctx, `INSERT INTO users
 		(id,email,email_verified,display_name,given_name,family_name,avatar_url,deleted_at)

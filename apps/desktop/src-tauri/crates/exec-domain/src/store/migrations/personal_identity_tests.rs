@@ -23,7 +23,7 @@ fn personal_identity_upgrade_keeps_project_legacy_personal_history_and_bindings(
         .prepare("SELECT id,title,harness_id,selected_model_id,entity_version FROM conversations ORDER BY id").unwrap()
         .query_map([], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)))
         .unwrap().collect::<Result<_,_>>().unwrap();
-    assert_eq!(run(&db).unwrap(), [77, 78, 79, 80]);
+    assert_eq!(run(&db).unwrap(), [77, 78, 79, 80, 81]);
     let after: Vec<(String, String, String, Option<String>, i64)> = db
         .prepare("SELECT id,title,harness_id,selected_model_id,entity_version FROM conversations ORDER BY id").unwrap()
         .query_map([], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)))
@@ -132,7 +132,7 @@ fn retiring_the_shared_scope_preserves_bot_workers_and_projects() {
            VALUES('worker-message','worker-chat','u',1,'user','user_message','human_provided','Investigate this',5);",
     )
     .unwrap();
-    assert_eq!(run(&db).unwrap(), [80]);
+    assert_eq!(run(&db).unwrap(), [80, 81]);
     let live = |table: &str| -> Vec<String> {
         db.prepare(&format!(
             "SELECT id FROM {table} WHERE deleted_at IS NULL ORDER BY id"

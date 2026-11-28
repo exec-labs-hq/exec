@@ -7,10 +7,6 @@ import type { SidebarShortcuts } from '../model.js';
 import { SidebarAccountButton } from '../SidebarAccountButton.js';
 import { SidebarCollapsedAccount } from '../SidebarCollapsedAccount.js';
 
-const mocks = vi.hoisted(() => ({
-  activate: vi.fn(async () => undefined),
-}));
-
 vi.mock('@clerk/react', () => ({
   useClerk: () => ({ openUserProfile: vi.fn() }),
   useUser: () => ({
@@ -23,13 +19,6 @@ vi.mock('@clerk/react', () => ({
   }),
 }));
 
-vi.mock('../../../../organization/OrganizationProvider.js', () => ({
-  useOrganization: () => ({
-    active: { id: 'org_1', name: 'Analytical Engine', current_role: 'org:admin' },
-    memberships: [{ id: 'org_1', name: 'Analytical Engine', current_role: 'org:admin' }],
-    activate: mocks.activate,
-  }),
-}));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -155,7 +144,7 @@ test('keyboard moves through every row with wrap, Escape restores trigger focus,
   await press('End');
   expect(document.activeElement?.textContent).toContain('Agent memory');
   await press('ArrowDown');
-  expect(document.activeElement?.textContent).toContain('Analytical Engine');
+  expect(document.activeElement?.textContent).toContain('Settings');
   await press('ArrowUp');
   expect(document.activeElement?.textContent).toContain('Agent memory');
   await press('ArrowUp');
@@ -196,7 +185,7 @@ test('collapsed 52px avatar opens the Account PopoverMenu in 1 click without exp
   const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="Account and settings"][data-testid="account-menu-trigger"]');
   expect(trigger).not.toBeNull();
   await act(async () => trigger?.click());
-  const menu = document.body.querySelector<HTMLElement>('[role="menu"][aria-label="Account and workspace"]');
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"][aria-label="Account"]');
   expect(menu).not.toBeNull();
   await act(async () => item('menuitem', 'Settings')?.click());
   expect(onOpenSettings).toHaveBeenCalledOnce();

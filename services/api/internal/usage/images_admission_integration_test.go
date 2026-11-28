@@ -10,7 +10,7 @@ import (
 )
 
 func TestCanvasImagesReservationsParticipateInSharedAdmission(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	entry := func(operation inference.Operation, estimate string) inference.LedgerEntry {
 		return inference.LedgerEntry{
@@ -46,7 +46,7 @@ func TestCanvasImagesReservationsParticipateInSharedAdmission(t *testing.T) {
 }
 
 func TestRollingBudgetKeepsUnknownReservationsAndReleasesUnchargedOutcomes(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	newEntry := func(op inference.Operation, estimate string) inference.LedgerEntry {
 		return inference.LedgerEntry{

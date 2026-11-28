@@ -63,10 +63,10 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     await expect(page.locator('.win-nav button').first()).toHaveAccessibleName('Expand sidebar');
     expect(await page.locator('.win-nav').evaluate((el) => getComputedStyle(el).borderBottomWidth)).toBe('1px');
     await collapsedAccount.click();
-    await expect(page.getByRole('menu', { name: 'Account and workspace', exact: true })).toBeVisible();
+    await expect(page.getByRole('menu', { name: 'Account', exact: true })).toBeVisible();
     await expect.poll(railWidth).toBe(52);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu', { name: 'Account and workspace', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menu', { name: 'Account', exact: true })).toHaveCount(0);
     // Earlier tasks only appears while legacy task rows exist; every seeded row is a bot now.
     await expect(rail.getByRole('button', { name: 'Earlier tasks', exact: true })).toHaveCount(0);
 

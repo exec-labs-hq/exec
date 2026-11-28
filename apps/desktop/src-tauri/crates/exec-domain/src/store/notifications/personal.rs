@@ -179,7 +179,7 @@ impl Store {
             )
             .map_err(db_error)?;
         let open = conditions(&transaction, user_id)?;
-        reconcile_within(&transaction, user_id, "", SOURCE, &open, now_ms)?;
+        reconcile_within(&transaction, user_id, SOURCE, &open, now_ms)?;
         transaction.commit().map_err(db_error)?;
         Ok(open.len())
     }

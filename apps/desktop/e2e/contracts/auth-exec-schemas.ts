@@ -1,22 +1,12 @@
 import { decodeLoopRunPage } from '../../ui/features/loops/model/loop-run.js';
 import { decodeLoopRunSnapshot } from '../../ui/features/loops/model/run-page-decode.js';
 import {
-  array, boolean as b, count as n, decoded, dictionary, id, integer, json,
+  array, boolean as b, count as n, decoded, dictionary, id, integer,
   nullable as nil, number, object as obj, oneOf as en, text as s, tuple,
 } from './schema.js';
 
 export const publicUser = obj({
   id, email: s, email_verified: b, display_name: s, given_name: s, family_name: s, avatar_url: s,
-});
-const role = en('org:admin', 'org:member');
-const organization = obj({
-  id, name: s, slug: s, image_url: s, verification_status: en('unverified', 'domain_verified'),
-  archived: b, current_role: role,
-  capabilities: array(en(
-    'organization.read', 'organization.update', 'organization.archive', 'members.read',
-    'members.invite', 'members.manage', 'invitations.read', 'invitations.manage',
-    'domains.manage', 'usage.read_self', 'usage.read_all',
-  )),
 });
 export const serviceError = obj({ code: s, message: s, retryable: b }, {
   requestId: s, operationId: s,
@@ -31,7 +21,7 @@ const runOutcome = en('succeeded', 'failed', 'stopped', 'time_limit_exceeded');
 const loopRunHistory = decoded(obj({
   items: array(obj({
     id, loopId: id, pursuitId: nil(id), verdict: nil(verdict), verdictSummary: nil(s), waitingOnPerson: b,
-    userId: id, organizationId: s, repositoryId: id, attemptNo: n, reseatCount: n,
+    userId: id, repositoryId: id, attemptNo: n, reseatCount: n,
     trigger: en('chat', 'schedule', 'manual'), threadId: nil(id), parentConversationId: nil(id),
     phase: runPhase, outcome: nil(runOutcome), briefSnapshot: s, maxRunSeconds: n,
     reportTimestampMs: integer, scheduledForMs: nil(integer), deadlineAtMs: nil(integer),
@@ -67,14 +57,8 @@ export const AUTH_EXEC_SCHEMAS = {
   ClerkFapiResponse: obj({ status: n, headers: array(tuple(s, s)), body: s }),
   ClerkSessionReceipt: obj({ authEpoch: n, becameSignedIn: b }),
   PublicUser: publicUser,
-  WirePrincipal: obj({ user_id: id }, { user: nil(publicUser), organization_id: nil(s), organization_role: nil(s) }),
+  WirePrincipal: obj({ user_id: id }, { user: nil(publicUser) }),
   ServiceError: serviceError,
-  OrganizationBootstrapPayload: obj({
-    state: en('ready', 'organization_required', 'organization_choice_required'), memberships: array(organization),
-    // BootstrapView deliberately carries provider invitation JSON, not a Rust-owned shadow DTO.
-    pending_invitations: array(json),
-    active_organization: nil(organization), suggested_name: nil(s),
-  }),
   LoopSummary: obj({
     loopId: id, repositoryId: id, repositoryName: s, name: s, goal: s,
     schedule: nil(obj({ times: array(s), weekdays: n, timezone: s })),

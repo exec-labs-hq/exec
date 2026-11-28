@@ -39,7 +39,7 @@ pub(super) async fn flush(app: &AppHandle, spool: &Path, install_id: &str) -> Fl
         return Flush::SignedOut;
     };
     let epoch = auth.transition_epoch();
-    let signed_in = auth.verified_principal_parts().is_some();
+    let signed_in = auth.verified_user_id().is_some();
     flush_with(spool, install_id, signed_in, |payload| async move {
         let request = Request::post(&["v1", "telemetry", "metrics"], payload)?;
         send_scoped::<serde_json::Value>(app, epoch, request)

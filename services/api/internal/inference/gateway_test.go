@@ -10,7 +10,7 @@ import (
 	"github.com/exec/api/internal/inference/inferencetest"
 )
 
-var owner = inference.Owner{UserID: "user_a", OrganizationID: "org_a"}
+var owner = inference.Owner{UserID: "user_a"}
 
 // tokens builds usage with input and output token meters and a total cost.
 func tokens(input, output int64, cost string) inference.Usage {

@@ -141,8 +141,8 @@ fn legacy_task_project_and_loop_turns_keep_their_existing_wake_policy() {
         let sql = match scope {
             "legacy" => "UPDATE conversations SET purpose=NULL WHERE id='personal';",
             "project" => "UPDATE threads SET kind='repository',repository_id='repository-1',branch='main' WHERE id='personal-thread';",
-            _ => "INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-                    VALUES('loop','user-1','','repository-1','loop','Loop','Keep working',1,1);
+            _ => "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+                    VALUES('loop','user-1','repository-1','loop','Loop','Keep working',1,1);
                   UPDATE threads SET kind='repository',repository_id='repository-1',branch='main',loop_id='loop' WHERE id='personal-thread';
                   UPDATE runs SET repository_id='repository-1',loop_id='loop',loop_version=1,trigger='manual';",
         };

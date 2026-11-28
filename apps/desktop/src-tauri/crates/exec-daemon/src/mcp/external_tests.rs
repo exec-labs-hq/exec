@@ -62,8 +62,6 @@ impl Fixture {
             "native".into(),
             Some(VerifiedPrincipal {
                 user_id: "u".into(),
-                organization_id: None,
-                organization_role: None,
             }),
             1,
             Arc::new(Control),
@@ -76,7 +74,6 @@ impl Fixture {
                 connection_id: "mcp_test_client".into(),
                 credential_hash: credential_hash("secret"),
                 user_id: "u".into(),
-                organization_id: "".into(),
                 account_epoch: account.epoch,
                 label: "Editor".into(),
                 client_kind: "generic".into(),
@@ -126,7 +123,7 @@ fn admission_requires_proof_current_native_account_and_the_exact_checkout() {
     assert!(f.authority.verify(&f.request, "secret").is_none());
 }
 #[test]
-fn narrowed_sessions_recheck_revision_expiry_and_native_organization() {
+fn narrowed_sessions_recheck_revision_and_expiry() {
     let f = Fixture::new(&["browser"]);
     let mut request = f.request.clone();
     request.read_only = true;
@@ -141,9 +138,7 @@ fn narrowed_sessions_recheck_revision_expiry_and_native_organization() {
         "native",
         2,
         Some(VerifiedPrincipal {
-            user_id: "u".into(),
-            organization_id: Some("other".into()),
-            organization_role: None,
+            user_id: "other".into(),
         }),
     );
     assert!(!f.authority.valid(&scope));
@@ -152,12 +147,10 @@ fn narrowed_sessions_recheck_revision_expiry_and_native_organization() {
         3,
         Some(VerifiedPrincipal {
             user_id: "u".into(),
-            organization_id: None,
-            organization_role: None,
         }),
     );
     f.store
-        .mcp_client_revoke("u", "", "mcp_test_client", f.now + 1)
+        .mcp_client_revoke("u", "mcp_test_client", f.now + 1)
         .unwrap();
     assert!(!f.authority.valid(&scope));
 }

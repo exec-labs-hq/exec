@@ -6,16 +6,13 @@ impl AuthService {
         token: String,
         expires_at: i64,
         user: PublicUser,
-        organization: ActiveOrganization,
     ) -> Result<session_sync::CandidateSession, String> {
         Self::validate(&token, expires_at, &user)?;
-        let organization = organization.normalized()?;
         let transition_epoch = self.transition_epoch();
         Ok(session_sync::CandidateSession {
             token,
             expires_at,
             user,
-            organization,
             transition_epoch,
         })
     }
@@ -27,8 +24,6 @@ impl AuthService {
         Some(exec_daemon::wire::WirePrincipal {
             user_id: candidate.user.id.clone(),
             user: Some(candidate.user.clone()),
-            organization_id: candidate.organization.id.clone(),
-            organization_role: candidate.organization.role.clone(),
         })
     }
 
@@ -57,30 +52,17 @@ impl AuthService {
             .map_err(|_| "auth_unavailable".to_string())?;
         let became_signed_in = current.is_none();
         let previous_user_id = current.as_ref().map(|s| s.user.id.clone());
-        let previous_organization_id = current
-            .as_ref()
-            .and_then(|s| s.active_organization_id.clone());
-        let previous_role = current
-            .as_ref()
-            .and_then(|s| s.active_organization_role.clone());
-        let next_role = candidate.organization.role.clone();
         let generation = current
             .as_ref()
             .map_or(1, |session| session.generation.saturating_add(1));
-        let active_org_id = candidate.organization.id.clone();
         *current = Some(ClerkSession {
             token: candidate.token.clone(),
             expires_at: candidate.expires_at,
             generation,
             user: candidate.user.clone(),
-            active_organization_id: candidate.organization.id,
-            active_organization_role: candidate.organization.role,
         });
         drop(current);
-        if previous_user_id.as_deref() != Some(candidate.user.id.as_str())
-            || previous_organization_id != active_org_id
-            || previous_role != next_role
-        {
+        if previous_user_id.as_deref() != Some(candidate.user.id.as_str()) {
             self.transition_generation.fetch_add(1, Ordering::AcqRel);
         }
         self.session_changed.send_replace(());
@@ -91,8 +73,6 @@ impl AuthService {
             expires_at: candidate.expires_at,
             user_id: candidate.user.id,
             previous_user_id,
-            previous_organization_id,
-            active_organization_id: active_org_id,
         })
     }
 
@@ -102,9 +82,8 @@ impl AuthService {
         token: String,
         expires_at: i64,
         user: PublicUser,
-        organization: ActiveOrganization,
     ) -> Result<(u64, bool), String> {
-        let candidate = self.prepare_candidate(token, expires_at, user, organization)?;
+        let candidate = self.prepare_candidate(token, expires_at, user)?;
         let outcome = self.commit_candidate(candidate)?;
         Ok((outcome.generation, outcome.became_signed_in))
     }

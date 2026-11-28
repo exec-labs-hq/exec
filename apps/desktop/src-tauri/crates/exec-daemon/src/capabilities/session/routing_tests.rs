@@ -28,8 +28,6 @@ impl SessionControl for Passive {
 fn user() -> Option<VerifiedPrincipal> {
     Some(VerifiedPrincipal {
         user_id: "user-1".into(),
-        organization_id: None,
-        organization_role: None,
     })
 }
 
@@ -111,8 +109,6 @@ fn passive_client_cannot_strip_the_shell_principal() {
     let (authority, _requests) = bound_shell();
     let other = Some(VerifiedPrincipal {
         user_id: "user-2".into(),
-        organization_id: None,
-        organization_role: None,
     });
     authority.bind("cli".into(), other.clone(), 1, Arc::new(Passive));
     assert_eq!(authority.principal_for("shell"), user());

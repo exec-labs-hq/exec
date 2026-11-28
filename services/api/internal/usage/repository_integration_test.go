@@ -118,7 +118,7 @@ func TestRecordRealtimeIsIdempotentAndUserScoped(t *testing.T) {
 }
 
 func TestRealtimeDeduplicationDoesNotCrossUsers(t *testing.T) {
-	ctx, pool, firstUser, _ := ledgerFixture(t)
+	ctx, pool, firstUser := ledgerFixture(t)
 	secondUser := "user_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id) VALUES($1)`, secondUser); err != nil {
 		t.Fatal(err)

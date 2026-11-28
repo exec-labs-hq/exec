@@ -40,8 +40,7 @@ func ParentSpanID(ctx context.Context) string {
 }
 
 type scope struct {
-	UserID         string
-	OrganizationID string
+	UserID string
 }
 
 type scopeKey struct{}
@@ -54,24 +53,24 @@ func WithScopeSlot(ctx context.Context) context.Context {
 	return context.WithValue(ctx, scopeSlotKey{}, &scopeSlot{})
 }
 
-// WithScope attaches verified user and organization identifiers to ctx.
-func WithScope(ctx context.Context, userID, organizationID string) context.Context {
-	value := scope{UserID: userID, OrganizationID: organizationID}
+// WithScope attaches the verified user identifier to ctx.
+func WithScope(ctx context.Context, userID string) context.Context {
+	value := scope{UserID: userID}
 	if slot, ok := ctx.Value(scopeSlotKey{}).(*scopeSlot); ok {
 		slot.value.Store(&value)
 	}
 	return context.WithValue(ctx, scopeKey{}, value)
 }
 
-// ScopeFrom returns the verified user and organization identifiers from ctx.
-func ScopeFrom(ctx context.Context) (userID, organizationID string) {
+// ScopeFrom returns the verified user identifier from ctx.
+func ScopeFrom(ctx context.Context) string {
 	if value, ok := ctx.Value(scopeKey{}).(scope); ok {
-		return value.UserID, value.OrganizationID
+		return value.UserID
 	}
 	if slot, ok := ctx.Value(scopeSlotKey{}).(*scopeSlot); ok {
 		if value := slot.value.Load(); value != nil {
-			return value.UserID, value.OrganizationID
+			return value.UserID
 		}
 	}
-	return "", ""
+	return ""
 }

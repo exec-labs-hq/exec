@@ -9,7 +9,6 @@ export interface LoopRun {
   waitingOnPerson?: boolean;
   summary?: string | null;
   userId: string;
-  organizationId: string;
   repositoryId: string;
   attemptNo: number;
   reseatCount: number;
@@ -50,7 +49,7 @@ function decodeRun(value: unknown): LoopRun {
     ...(run.waitingOnPerson !== undefined && { waitingOnPerson: run.waitingOnPerson }),
     pursuitId: nullableString(run.pursuitId, 'run.pursuitId'), verdict: nullableString(run.verdict, 'run.verdict'), summary: nullableString(run.verdictSummary, 'run.verdictSummary'),
     id: stringValue(run.id, 'run.id'), loopId: stringValue(run.loopId, 'run.loopId'), userId: stringValue(run.userId, 'run.userId'),
-    organizationId: stringValue(run.organizationId, 'run.organizationId'), repositoryId: stringValue(run.repositoryId, 'run.repositoryId'),
+    repositoryId: stringValue(run.repositoryId, 'run.repositoryId'),
     attemptNo: numberValue(run.attemptNo, 'run.attemptNo'), reseatCount: nonNegativeNumberValue(run.reseatCount, 'run.reseatCount'),
     trigger: enumValue(run.trigger, ['chat', 'schedule', 'manual'], 'run.trigger'),
     threadId: nullableString(run.threadId, 'run.threadId'), parentConversationId: nullableString(run.parentConversationId, 'run.parentConversationId'),

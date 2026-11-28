@@ -77,7 +77,7 @@ fn personal_root_recovery_never_preserves_other_scopes_or_closed_unresumable_cha
         "UPDATE threads SET kind='repository',repository_id='repo-1',branch='main'; UPDATE runs SET repository_id='repo-1'",
         "UPDATE conversations SET native_session_id=NULL",
         "UPDATE conversations SET adapter_version=NULL",
-        "INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms) VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Check',1,1); UPDATE threads SET loop_id='loop-1'",
+        "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms) VALUES('loop-1','user-1','repo-1','nightly','Nightly','Check',1,1); UPDATE threads SET loop_id='loop-1'",
         "UPDATE conversations SET archived_at=1",
         "UPDATE conversations SET deleted_at=1",
         "UPDATE threads SET state='archived',archived_at=1",

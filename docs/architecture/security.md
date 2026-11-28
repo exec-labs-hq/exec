@@ -76,36 +76,16 @@ The Postgres and SQLite `users` tables are profile mirrors, not credential store
 They may contain the Clerk user ID, primary email and verification state, names, avatar URL, and audit timestamps.
 They must never contain provider tokens, Clerk session tokens, refresh tokens, password material, or signing secrets.
 
-## 4. Cloud Organizations (Workspaces)
+## 4. Individual Accounts
 
-Clerk is authoritative for organization identity, membership, roles, invitations, and the active organization claim.
-Postgres stores the complete organization read model plus every Exec-specific concern: usage ownership, audit trail, verification presentation, and cross-system mutation state.
+Exec has no organizations, teams, or shared workspaces.
+Every person is an individual, and Clerk is used only as the identity provider for users.
+Authorization uses the verified Clerk session claim only, and a client-supplied user or actor identity is never trusted.
+Every cloud row is owned by exactly one `user_id`, and every query is scoped by it.
+Routes answer `404` rather than `403` when a row exists but belongs to another person, so existence is not leaked.
 
-Authorization uses the verified Clerk session claim only.
-A client-supplied organization, role, or actor identity is never trusted, and a Postgres membership row is a read model and foreign-key target, not an authentication authority.
-Every organization *administration* route requires that the organization in the request path equals the signed `org_id` claim, and answers `404` rather than `403` when it does not, because confirming that another organization exists would leak membership information.
-
-Routes that act on a person's own data inside an organization are authorized by membership instead, and usage ingestion is the only such route today.
-A usage event is stamped with the organization that was active when the work happened and may synchronize long afterwards, including after a Workspace switch or an offline period, so requiring it to match the currently active organization would reject and destroy real usage.
-The signed active-organization claim remains the sufficient fast path; anything else is proven against membership.
-A membership answer that cannot be verified is a retryable failure, never a terminal denial, and only the dedicated `organization_membership_required` code may cause a client to permanently retire queued work.
-Role-to-capability mapping lives in one server policy module.
-An unknown provider role resolves to no capabilities and must never be treated as an administrator.
-Frontend visibility checks improve UX and never replace server authorization.
-
-The initial product roles are exactly `org:admin` and `org:member`.
-The last admin of an organization cannot be removed, demoted, or leave.
-The advisory lock must be held across the invariant check, the provider mutation, and the mirror write as one critical section.
-Releasing it between the check and the mutation lets two concurrent demotions each observe two administrators and then remove both.
-Before any decision that reduces the administrator count, membership state is refreshed from exact provider state, and a provider failure denies the change because refusing a demotion is recoverable while allowing one on unverifiable state is not.
-
-Organization names are not unique and never establish company ownership.
-A verified work email may suggest a Workspace name but claims no domain.
-Only ownership-grade domain verification may mark an organization as the verified company Workspace for a domain.
-
-No durable organization, membership, invitation, role, domain, or organization-setting record may be stored in SQLite.
-Local storage may carry `organization_id` only as ownership metadata on outbox rows that must still reach the cloud.
-Local repositories, threads, and transcripts stay keyed by user and are unaffected by switching Workspaces.
+Local repositories, threads, transcripts, loops, notifications, and the usage outbox are keyed by user.
+No organization, membership, invitation, role, or domain record exists in Postgres or SQLite.
 
 React never calls the Go API directly.
 

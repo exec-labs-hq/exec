@@ -22,7 +22,7 @@ func blobCount(t *testing.T, ctx context.Context, r *Repository, userID string) 
 }
 
 func TestMediaBlobsAreFencedImmutableScopedAndLeaveWithTheirRecord(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 	claim, err := repo.Claim(ctx, owner, blobStoreKey, digestA)
@@ -93,7 +93,7 @@ func TestMediaBlobsAreFencedImmutableScopedAndLeaveWithTheirRecord(t *testing.T)
 }
 
 func TestAReleasedClaimLeavesNoBlobsBehind(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 	claim, err := repo.Claim(ctx, owner, blobStoreKey, digestA)
@@ -112,7 +112,7 @@ func TestAReleasedClaimLeavesNoBlobsBehind(t *testing.T) {
 }
 
 func TestExpiredIdempotencyTakeoverPurgesPriorMediaBlobs(t *testing.T) {
-	ctx, pool, userID, _ := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
 	owner := inference.Owner{UserID: userID}
 	claim, err := repo.Claim(ctx, owner, blobStoreKey, digestA)

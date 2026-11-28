@@ -20,8 +20,6 @@ impl SessionControl for NoopControl {
 pub(super) fn principal(user_id: &str) -> VerifiedPrincipal {
     VerifiedPrincipal {
         user_id: user_id.to_owned(),
-        organization_id: None,
-        organization_role: None,
     }
 }
 

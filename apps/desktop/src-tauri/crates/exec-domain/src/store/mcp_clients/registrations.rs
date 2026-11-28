@@ -2,26 +2,25 @@ use super::{ExternalPolicy, McpClient, NewMcpClient};
 use crate::store::{db_error, Store};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 
-pub(super) const COLUMNS: &str = "connection_id,user_id,organization_id,account_epoch,label,client_kind,project_id,thread_id,workspace_path,policy_json,grant_revision,expires_at_ms,revoked_at_ms,created_at_ms";
+pub(super) const COLUMNS: &str = "connection_id,user_id,account_epoch,label,client_kind,project_id,thread_id,workspace_path,policy_json,grant_revision,expires_at_ms,revoked_at_ms,created_at_ms";
 pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<McpClient> {
-    let policy: String = row.get(9)?;
+    let policy: String = row.get(8)?;
     Ok(McpClient {
         connection_id: row.get(0)?,
         user_id: row.get(1)?,
-        organization_id: row.get(2)?,
-        account_epoch: row.get(3)?,
-        label: row.get(4)?,
-        client_kind: row.get(5)?,
-        project_id: row.get(6)?,
-        thread_id: row.get(7)?,
-        workspace_path: row.get(8)?,
+        account_epoch: row.get(2)?,
+        label: row.get(3)?,
+        client_kind: row.get(4)?,
+        project_id: row.get(5)?,
+        thread_id: row.get(6)?,
+        workspace_path: row.get(7)?,
         policy: serde_json::from_str(&policy).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(e))
+            rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(e))
         })?,
-        grant_revision: row.get(10)?,
-        expires_at_ms: row.get(11)?,
-        revoked_at_ms: row.get(12)?,
-        created_at_ms: row.get(13)?,
+        grant_revision: row.get(9)?,
+        expires_at_ms: row.get(10)?,
+        revoked_at_ms: row.get(11)?,
+        created_at_ms: row.get(12)?,
     })
 }
 pub(super) fn client(connection: &Connection, id: &str) -> Result<Option<McpClient>, String> {
@@ -143,9 +142,7 @@ impl Store {
         if replacing {
             let existing =
                 client(&tx, &request.connection_id)?.ok_or("That connection is unavailable.")?;
-            if existing.user_id != request.user_id
-                || existing.organization_id != request.organization_id
-            {
+            if existing.user_id != request.user_id {
                 return Err("That connection is unavailable.".into());
             }
             super::lifecycle::end_connection(&tx, &request.connection_id, request.now_ms)?;
@@ -165,10 +162,10 @@ impl Store {
             if count >= 64 {
                 return Err("Remove an unused connection before adding another.".into());
             }
-            tx.execute("INSERT INTO mcp_clients(connection_id,credential_hash,user_id,organization_id,account_epoch,
+            tx.execute("INSERT INTO mcp_clients(connection_id,credential_hash,user_id,account_epoch,
                 label,client_kind,project_id,thread_id,workspace_path,policy_json,expires_at_ms,created_at_ms)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-                params![request.connection_id,request.credential_hash,request.user_id,request.organization_id,request.account_epoch,
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                params![request.connection_id,request.credential_hash,request.user_id,request.account_epoch,
                     request.label.trim(),request.client_kind,request.project_id,request.thread_id,path,policy,request.expires_at_ms,request.now_ms]).map_err(db_error)?;
         }
         let result =
@@ -176,20 +173,12 @@ impl Store {
         tx.commit().map_err(db_error)?;
         Ok(result)
     }
-    pub fn mcp_client_list(
-        &self,
-        user_id: &str,
-        organization_id: &str,
-    ) -> Result<Vec<McpClient>, String> {
+    pub fn mcp_client_list(&self, user_id: &str) -> Result<Vec<McpClient>, String> {
         let guard = self.lock_connection()?;
-        let mut query=guard.prepare(&format!("SELECT {COLUMNS} FROM mcp_clients WHERE user_id=?1 AND organization_id=?2 ORDER BY (revoked_at_ms IS NULL AND expires_at_ms>?3) DESC,created_at_ms DESC LIMIT 128")).map_err(db_error)?;
+        let mut query=guard.prepare(&format!("SELECT {COLUMNS} FROM mcp_clients WHERE user_id=?1 ORDER BY (revoked_at_ms IS NULL AND expires_at_ms>?2) DESC,created_at_ms DESC LIMIT 128")).map_err(db_error)?;
         let rows = query
             .query_map(
-                params![
-                    user_id,
-                    organization_id,
-                    chrono::Utc::now().timestamp_millis()
-                ],
+                params![user_id, chrono::Utc::now().timestamp_millis()],
                 read,
             )
             .map_err(db_error)?;

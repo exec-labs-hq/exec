@@ -99,10 +99,10 @@ pub(crate) fn ensure_chat_run(
     transaction
         .execute(
             "INSERT INTO runs(
-               id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+               id,user_id,repository_id,attempt_no,trigger,thread_id,
                parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                report_timestamp_ms,created_at_ms,updated_at_ms,item_budget
-             ) VALUES(?1,?2,'',?3,?4,'chat',?5,?6,'running',?7,?8,?9,?9,?9,?10)",
+             ) VALUES(?1,?2,?3,?4,'chat',?5,?6,'running',?7,?8,?9,?9,?9,?10)",
             params![
                 run_id,
                 user_id,

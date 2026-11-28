@@ -51,7 +51,7 @@ fn duplicate_start_key_returns_one_worker() {
         .lock_connection()
         .unwrap()
         .execute_batch(
-            "INSERT INTO runs(id,loop_id,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1',NULL,'user-1','','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
+            "INSERT INTO runs(id,loop_id,user_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms) VALUES('run-1',NULL,'user-1','repo-1',1,'chat','thread-1','parent-1','running','Do work.',3600,1,1,1);
              INSERT INTO orchestration_workers(id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms) VALUES('worker-a','run-1','r','R',0,'read_only','T','Do work.','active',1,1,1);",
         )
         .unwrap();

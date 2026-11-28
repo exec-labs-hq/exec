@@ -1,43 +1,10 @@
 package http
 
 import (
-	"context"
 	"net/http"
-	"os"
 	"reflect"
 	"testing"
-
-	"github.com/exec/api/internal/http/handlers"
-	authmw "github.com/exec/api/internal/http/middleware"
-	"github.com/exec/api/internal/orchestration"
-	"github.com/exec/api/internal/organizations"
 )
-
-func orchestrationHarness(t *testing.T) *organizationHarness {
-	t.Helper()
-	if os.Getenv("EXEC_TEST_DATABASE_URL") == "" && os.Getenv("CI") != "" {
-		t.Fatal("EXEC_TEST_DATABASE_URL must be set in CI")
-	}
-	h := newOrganizationHarness(t) // skips only when absent outside CI
-	ctx := context.Background()
-	if _, err := h.pool.Exec(ctx, `INSERT INTO users(id) VALUES($1)`, h.actor.UserID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.pool.Exec(ctx, `INSERT INTO organizations(id, name) VALUES($1, 'Roles')`, h.organizationID); err != nil {
-		t.Fatal(err)
-	}
-	h.activate(organizations.RoleAdmin)
-	service := orchestration.NewService(orchestration.NewRepository(h.pool))
-	h.router = NewRouter(Dependencies{
-		Authenticate: func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				next.ServeHTTP(w, r.WithContext(authmw.WithAuth(r.Context(), h.actor)))
-			})
-		},
-		Orchestration: &handlers.Orchestration{Service: service},
-	})
-	return h
-}
 
 func candidate(harness string, model, effort *string) map[string]any {
 	return map[string]any{"interfaceMode": "managed", "harnessId": harness, "modelId": model, "modelEffort": effort}
@@ -47,7 +14,7 @@ func strPtr(s string) *string { return &s }
 
 func TestWorkerRoleRoutes(t *testing.T) {
 	h := orchestrationHarness(t)
-	base := "/v1/organizations/" + h.organizationID + "/orchestration/builtin-role-routes"
+	base := "/v1/orchestration/builtin-role-routes"
 	roles := []string{
 		"builtin_planner", "builtin_implementer", "builtin_reviewer", "builtin_investigator",
 		"builtin_writer", "builtin_analyst", "builtin_designer", "builtin_verifier",
@@ -127,9 +94,10 @@ func TestWorkerRoleRoutes(t *testing.T) {
 		t.Fatalf("unknown role = %d, want 400", rec.Code)
 	}
 
-	other := "/v1/organizations/org_x" + suffix() + "/orchestration/builtin-role-routes/builtin_designer"
-	rec, _ = h.do(t, http.MethodPut, other, map[string]any{"candidates": []any{pi}})
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("cross-org = %d, want 404", rec.Code)
+	// Another person starts with no overrides and cannot change this person's.
+	h.switchUser(t)
+	rec, body = h.do(t, http.MethodGet, base, nil)
+	if others, _ := body["routes"].([]any); rec.Code != http.StatusOK || len(others) != 0 {
+		t.Fatalf("another user's routes = %d %v, want none", rec.Code, body)
 	}
 }

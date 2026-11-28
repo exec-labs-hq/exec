@@ -99,7 +99,7 @@ fn one_durable_engine_notice_survives_run_reconciliation_and_clears_on_recovery(
         super::notices::persist_fixture(&store, "user-1", &snapshot, now).unwrap();
     }
     store
-        .reconcile_notifications("user-1", "", "loops", &[], 10)
+        .reconcile_notifications("user-1", "loops", &[], 10)
         .unwrap();
     let counts: (i64,i64)=store.lock_connection().unwrap().query_row("SELECT count(*),sum(resolved_at_ms IS NULL) FROM notifications WHERE source='loops.engine'",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(counts, (1, 1));

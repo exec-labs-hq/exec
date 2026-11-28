@@ -1,17 +1,14 @@
 /**
  * The single mapping from a loaded Clerk session to native state.
  *
- * Why this is its own module: two callers must publish the same snapshot. The
- * background bridge keeps native services on a fresh token, and Workspace
- * activation must push the *new* token before it calls the cloud through Rust.
- * Duplicating the mapping in both places is how a token and the organization it
- * was minted for drift apart, so there is exactly one implementation here.
+ * Why this is its own module: every caller must publish the same snapshot, so
+ * there is exactly one implementation of the mapping here.
  *
  * The native sink is injected rather than imported, following the same seam as
  * `finite-call.ts`: this module is pure policy that tests drive with a fake
  * sink, and `ipc.ts` stays the only place that touches Tauri.
  */
-import { clerkTokenExpiresAt, clerkTokenOrganizationId } from './clerk-session.js';
+import { clerkTokenExpiresAt } from './clerk-session.js';
 
 /**
  * Exactly the Clerk user fields this module reads.
@@ -31,7 +28,6 @@ export interface ClerkSessionUser {
     emailAddress: string;
     verification?: { status?: string | null } | null;
   } | null;
-  organizationMemberships: ReadonlyArray<{ organization: { id: string }; role: string }>;
 }
 
 /** The exact payload published to native services. */
@@ -70,29 +66,20 @@ export interface ClerkSessionSource {
 export interface PublishedSession {
   token: string;
   expiresAt: number;
-  /** The organization carried by the published token, read from its claims. */
-  organizationId: string | null;
 }
 
 /**
  * One renderer's ordered path into native authentication state.
  *
- * Clerk may resolve a background token request after a Workspace activation.
- * Sending both completions directly to native made completion order decide
- * which Workspace Exec used. This coordinator permits one cached publication
- * at a time and queues one forced publication behind it. A forced activation
- * therefore always settles after the background snapshot it supersedes.
+ * This coordinator permits one cached publication at a time and queues one
+ * forced publication behind it, so a forced refresh always settles after the
+ * background snapshot it supersedes.
  */
 export interface NativeSessionPublisher {
   publish: (
     source: ClerkSessionSource,
     options?: { skipCache?: boolean },
   ) => Promise<PublishedSession | null>;
-  publishActivated: (
-    source: ClerkSessionSource,
-    organizationId: string,
-    wait?: (ms: number) => Promise<void>,
-  ) => Promise<boolean>;
 }
 
 interface InFlightPublication {
@@ -126,7 +113,6 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     if (!token) return null;
 
     const expiresAt = clerkTokenExpiresAt(token);
-    const organizationId = clerkTokenOrganizationId(token);
     const primaryEmail = source.user.primaryEmailAddress;
     const userId = source.user.id;
 
@@ -145,7 +131,7 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
       },
     });
     accepted(receipt, userId);
-    return { token, expiresAt, organizationId };
+    return { token, expiresAt };
   };
 
   const start = (
@@ -209,22 +195,7 @@ export function createNativeSessionPublisher(): NativeSessionPublisher {
     });
   };
 
-  const publishActivated = async (
-    source: ClerkSessionSource,
-    organizationId: string,
-    wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  ): Promise<boolean> => {
-    const authEpoch = await (source.getAuthEpoch?.() ?? Promise.resolve(0));
-    const activationSource = { ...source, getAuthEpoch: async () => authEpoch };
-    for (let attempt = 0; attempt < ACTIVATION_CLAIM_ATTEMPTS; attempt += 1) {
-      const published = await publish(activationSource, { skipCache: true });
-      if (published?.organizationId === organizationId) return true;
-      await wait(ACTIVATION_CLAIM_RETRY_MS);
-    }
-    return false;
-  };
-
-  return { publish, publishActivated };
+  return { publish };
 }
 
 const nativeSessionPublisher = createNativeSessionPublisher();
@@ -232,39 +203,10 @@ const nativeSessionPublisher = createNativeSessionPublisher();
 /**
  * Publish the current Clerk session to native services and resolve once Rust
  * has accepted it.
- *
- * The organization is taken from the token's own claim rather than from the
- * client's view of the active organization. Those can disagree for one refresh
- * after a switch, and the claim is what the API will actually verify.
  */
 export async function publishNativeSession(
   source: ClerkSessionSource,
   options: { skipCache?: boolean } = {},
 ): Promise<PublishedSession | null> {
   return nativeSessionPublisher.publish(source, options);
-}
-
-/** How long activation waits for Clerk to mint a token carrying the new claim. */
-const ACTIVATION_CLAIM_ATTEMPTS = 5;
-const ACTIVATION_CLAIM_RETRY_MS = 250;
-
-/**
- * Publish a session that provably carries `organizationId`, and resolve only
- * once native services hold it.
- *
- * Clerk's `setActive` updates the client, but the signed `org_id` claim only
- * changes when a new token is minted, and native state only changes when that
- * token reaches Rust. Calling the cloud between those two points is a real race
- * that answers under the *previous* Workspace, which surfaces to the person as
- * a Workspace that cannot be found.
- *
- * This asserts the claim instead of assuming it, and gives up rather than
- * reporting success with a token for the wrong Workspace.
- */
-export async function publishActivatedSession(
-  source: ClerkSessionSource,
-  organizationId: string,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-): Promise<boolean> {
-  return nativeSessionPublisher.publishActivated(source, organizationId, wait);
 }

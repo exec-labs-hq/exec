@@ -7,7 +7,7 @@ use super::super::{db_error, Store};
 use crate::runs::RunPhase;
 
 impl Store {
-    /// Add one Run to a Loop using organization and repository ids from that Loop.
+    /// Add one Run to a Loop using the repository id from that Loop.
     pub fn create_run(&self, request: &NewRun<'_>) -> Result<RunRecord, String> {
         if request.id.is_empty()
             || request.loop_id.is_empty()
@@ -23,9 +23,9 @@ impl Store {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        let scope: Option<(String, String, i64)> = transaction
+        let scope: Option<(String, i64)> = transaction
             .query_row(
-                "SELECT lp.organization_id,lp.repository_id,lp.version
+                "SELECT lp.repository_id,lp.version
                  FROM loops AS lp
                  JOIN repositories AS repository
                    ON repository.id=lp.repository_id
@@ -39,11 +39,11 @@ impl Store {
                   AND thread.state='active'
                  WHERE lp.id=?1 AND lp.user_id=?2 AND lp.archived_at_ms IS NULL",
                 params![request.loop_id, request.user_id, request.thread_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(db_error)?;
-        let Some((organization_id, repository_id, loop_version)) = scope else {
+        let Some((repository_id, loop_version)) = scope else {
             return Err("Loop is unavailable.".to_string());
         };
         let attempt_no: i64 = transaction
@@ -56,16 +56,15 @@ impl Store {
         transaction
             .execute(
                 "INSERT INTO runs(
-                   id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+                   id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,
                    parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                    report_timestamp_ms,created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14)",
                 params![
                     request.id,
                     request.loop_id,
                     loop_version,
                     request.user_id,
-                    organization_id,
                     repository_id,
                     attempt_no,
                     request.trigger.as_str(),

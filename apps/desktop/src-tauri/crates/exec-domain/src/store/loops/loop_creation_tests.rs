@@ -26,7 +26,6 @@ fn artifact_failure_rolls_back_an_unstarted_loop_definition() {
         .create_unscheduled_loop_with_artifacts(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repo-1",
             slug: &LoopSlug::parse("durable-goal").unwrap(),
             name: "Durable Loop",

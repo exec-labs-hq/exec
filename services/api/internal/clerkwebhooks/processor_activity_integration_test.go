@@ -16,7 +16,7 @@ func TestUserDeletedPurgesActivityAndBlocksLateRecord(t *testing.T) {
 	ctx := context.Background()
 	userID := "user_w" + uniqueSuffix()
 	createdMsg, deletedMsg := "msg_"+uniqueSuffix(), "msg_"+uniqueSuffix()
-	cleanup(t, pool, []string{createdMsg, deletedMsg}, "", userID)
+	cleanup(t, pool, []string{createdMsg, deletedMsg}, userID)
 
 	userCreated := json.RawMessage(fmt.Sprintf(
 		`{"id":%q,"email_addresses":[{"id":"idn_1","email_address":"%s@example.com","verification":{"status":"verified"}}],"primary_email_address_id":"idn_1"}`,
@@ -74,48 +74,5 @@ func TestUserDeletedPurgesActivityAndBlocksLateRecord(t *testing.T) {
 	}
 	if activityRows != 0 || firstUseRows != 0 {
 		t.Fatalf("after late Record: app_activity=%d app_feature_first_use=%d, want 0 and 0", activityRows, firstUseRows)
-	}
-}
-
-func TestOrganizationDeletedClearsActivityOrganizationID(t *testing.T) {
-	processor, pool := testProcessor(t)
-	repo := appactivity.NewRepository(pool)
-	ctx := context.Background()
-	organizationID := "org_w" + uniqueSuffix()
-	userID := "user_w" + uniqueSuffix()
-	orgCreatedMsg, orgDeletedMsg := "msg_"+uniqueSuffix(), "msg_"+uniqueSuffix()
-	cleanup(t, pool, []string{orgCreatedMsg, orgDeletedMsg}, organizationID, userID)
-
-	orgCreated := json.RawMessage(fmt.Sprintf(
-		`{"id":%q,"name":"Acme","slug":"acme","created_by":%q,"created_at":1700000000000,"updated_at":1700000000000}`,
-		organizationID, userID))
-	if err := processor.Process(ctx, orgCreatedMsg, EventOrganizationCreated, orgCreated); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Record(ctx, appactivity.Activity{
-		UserID:         userID,
-		OrganizationID: organizationID,
-		InstallID:      uuid.NewString(),
-		AppVersion:     "0.4.1",
-		OS:             "macos",
-		Features:       []string{"home"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	orgDeleted := json.RawMessage(fmt.Sprintf(`{"id":%q,"deleted":true}`, organizationID))
-	if err := processor.Process(ctx, orgDeletedMsg, EventOrganizationDeleted, orgDeleted); err != nil {
-		t.Fatal(err)
-	}
-
-	var rows int
-	var cleared bool
-	if err := pool.QueryRow(ctx,
-		`SELECT count(*) OVER (), organization_id IS NULL FROM app_activity WHERE user_id=$1`,
-		userID).Scan(&rows, &cleared); err != nil {
-		t.Fatal(err)
-	}
-	if rows != 1 || !cleared {
-		t.Fatalf("rows=%d organization_id cleared=%v, want 1 and true", rows, cleared)
 	}
 }

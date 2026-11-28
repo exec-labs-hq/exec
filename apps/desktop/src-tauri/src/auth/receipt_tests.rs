@@ -15,8 +15,8 @@ impl SessionAuthBridge for Bridge {
     }
 }
 
-fn payload(epoch: u64, user: &str, organization: &str, role: &str) -> ClerkSessionSync {
-    let claims = json!({ "org_id": organization, "org_role": role });
+fn payload(epoch: u64, user: &str) -> ClerkSessionSync {
+    let claims = json!({ "sub": user });
     ClerkSessionSync {
         auth_epoch: epoch,
         token: format!(
@@ -45,7 +45,7 @@ fn accepted_initial_commit_returns_only_the_exact_locked_epoch_and_signin_flag()
     let receipt = sync_session_with(
         &service,
         &bridge,
-        payload(before, "user_receipt", "org_one", "org:admin"),
+        payload(before, "user_receipt"),
         |_| {
             assert!(service.transition_lock.try_lock().is_err());
             assert_eq!(service.current_user_id(), None);
@@ -71,33 +71,23 @@ fn accepted_initial_commit_returns_only_the_exact_locked_epoch_and_signin_flag()
 }
 
 #[test]
-fn refresh_and_workspace_role_user_transitions_report_noninitial_commits_truthfully() {
+fn refresh_and_user_transitions_report_noninitial_commits_truthfully() {
     let service = AuthService::new();
     let bridge = Bridge::default();
     sync_session_with(
         &service,
         &bridge,
-        payload(
-            service.transition_epoch(),
-            "user_one",
-            "org_one",
-            "org:admin",
-        ),
+        payload(service.transition_epoch(), "user_one"),
         |_| Ok(()),
         |_| {},
     )
     .unwrap();
-    for (user, organization, role, changed) in [
-        ("user_one", "org_one", "org:admin", false),
-        ("user_one", "org_two", "org:admin", true),
-        ("user_one", "org_two", "org:member", true),
-        ("user_two", "org_two", "org:member", true),
-    ] {
+    for (user, changed) in [("user_one", false), ("user_two", true)] {
         let before = service.transition_epoch();
         let receipt = sync_session_with(
             &service,
             &bridge,
-            payload(before, user, organization, role),
+            payload(before, user),
             |_| Ok(()),
             |outcome| assert!(!outcome.became_signed_in),
         )
@@ -124,7 +114,7 @@ fn stale_and_pending_logout_requests_never_publish_forward_or_emit() {
         let result = sync_session_with(
             &service,
             &bridge,
-            payload(before, "user_stale", "org_one", "org:admin"),
+            payload(before, "user_stale"),
             |_| panic!("unaccepted authority must not publish"),
             |_| panic!("unaccepted authority must not emit"),
         );
@@ -148,7 +138,7 @@ fn failed_publication_has_no_receipt_or_effects_and_exact_retry_is_initial() {
         sync_session_with(
             &service,
             &bridge,
-            payload(before, "user_retry", "org_one", "org:admin"),
+            payload(before, "user_retry"),
             |_| Err("auth_storage_save".into()),
             |_| panic!("failed publication must not emit"),
         ),
@@ -160,7 +150,7 @@ fn failed_publication_has_no_receipt_or_effects_and_exact_retry_is_initial() {
     let receipt = sync_session_with(
         &service,
         &bridge,
-        payload(before, "user_retry", "org_one", "org:admin"),
+        payload(before, "user_retry"),
         |_| Ok(()),
         |_| {},
     )
@@ -179,7 +169,7 @@ fn a_later_logout_cannot_change_a_receipt_or_make_its_epoch_current_again() {
     let receipt = sync_session_with(
         &service,
         &bridge,
-        payload(before, "user_receipt", "org_one", "org:admin"),
+        payload(before, "user_receipt"),
         |_| Ok(()),
         |_| {},
     )
@@ -191,7 +181,7 @@ fn a_later_logout_cannot_change_a_receipt_or_make_its_epoch_current_again() {
         sync_session_with(
             &service,
             &bridge,
-            payload(accepted, "user_receipt", "org_one", "org:admin"),
+            payload(accepted, "user_receipt"),
             |_| panic!("receipt must not revive logged-out authority"),
             |_| panic!("receipt must not revive a logged-out event"),
         ),

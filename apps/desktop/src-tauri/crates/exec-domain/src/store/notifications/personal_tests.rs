@@ -71,17 +71,16 @@ fn an_open_question_is_one_alert_that_dedupes_across_passes() {
     let found = rows(&s, ASK);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].1, None);
-    let (partition, params, group): (String, String, String) = s
+    let (params, group): (String, String) = s
         .store
         .lock_connection()
         .unwrap()
         .query_row(
-            "SELECT organization_id,params,group_key FROM notifications WHERE kind=?1",
+            "SELECT params,group_key FROM notifications WHERE kind=?1",
             [ASK],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(partition, "");
     assert_eq!(group, "personal:thread-1");
     assert!(params.contains(&question) && params.contains("worker-a"));
     // The words appear once, in the saved display. The banner never has them.
@@ -196,9 +195,9 @@ fn a_finished_result_is_not_a_notification_and_old_ones_are_removed() {
         .lock_connection()
         .unwrap()
         .execute(
-            "INSERT INTO notifications(id,user_id,organization_id,shape,source,kind,severity,dedupe_key,
+            "INSERT INTO notifications(id,user_id,shape,source,kind,severity,dedupe_key,
                subject_kind,subject_id,params,item_count,version,occurred_at_ms,observed_at_ms)
-             VALUES('old','user-1','','event','personal','personal.work.ready','info','old','result','r','{}',1,1,1,1)",
+             VALUES('old','user-1','event','personal','personal.work.ready','info','old','result','r','{}',1,1,1,1)",
             [],
         )
         .unwrap();

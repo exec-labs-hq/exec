@@ -25,17 +25,12 @@ describe('strict command and event payload contracts', () => {
     validateGoldenShape('TrajectoryDetail', { trajectory: null, events: [], next_cursor: 'next-page' });
     validateGoldenShape('WirePrincipal', { user_id: 'user_1' });
     validateGoldenShape('NotificationSummary', { unread: 0, openBySource: {} });
-    validateGoldenShape('OrganizationBootstrapPayload', {
-      state: 'organization_required', active_organization: null, suggested_name: null,
-      memberships: [], pending_invitations: [{ id: 'inv-1', custom: true }],
-    });
   });
 
   test.each([
     ['MemoryOverview', 'sync_state'], ['MemoryOverview', 'last_successful_sync_at'],
     ['TrajectoryDetail', 'trajectory'], ['TrajectoryDetail', 'next_cursor'],
     ['OrchestrationThreadContext', 'receipts'], ['OrchestrationThreadContext', 'wakesPausedAtMs'],
-    ['OrganizationBootstrapPayload', 'active_organization'], ['OrganizationBootstrapPayload', 'suggested_name'],
   ] as const)('requires serialized nullable field %s.%s', (key, field) => {
     const value = structuredClone(goldens[key]);
     Reflect.deleteProperty(value, field);

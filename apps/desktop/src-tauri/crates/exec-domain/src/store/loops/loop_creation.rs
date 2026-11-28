@@ -43,13 +43,12 @@ impl Store {
         transaction
             .execute(
                 "INSERT INTO loops(
-                   id,user_id,organization_id,repository_id,slug,name,goal,
+                   id,user_id,repository_id,slug,name,goal,
                    created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
                 params![
                     request.id,
                     request.user_id,
-                    request.organization_id,
                     request.repository_id,
                     request.slug.as_str(),
                     request.name,

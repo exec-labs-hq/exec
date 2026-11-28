@@ -15,7 +15,6 @@ use crate::store::loops::OpenRunCondition;
 pub(super) struct Facts {
     pub(super) loop_id: String,
     pub(super) loop_name: String,
-    pub(super) organization_id: String,
     pub(super) repository_id: String,
     pub(super) pursuit_id: String,
     pub(super) thread_id: Option<String>,
@@ -38,7 +37,7 @@ pub(super) fn load(
 ) -> Result<Option<Facts>, String> {
     transaction
         .query_row(
-            &format!("SELECT lp.id,lp.name,run.organization_id,run.repository_id,run.pursuit_id,
+            &format!("SELECT lp.id,lp.name,run.repository_id,run.pursuit_id,
                     COALESCE(run.thread_id,(SELECT s.thread_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),
                     COALESCE(run.parent_conversation_id,(SELECT s.conversation_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),
                     run.phase,run.verdict,run.pursuit_deadline_at_ms,
@@ -53,23 +52,22 @@ pub(super) fn load(
                 let mut facts = Facts {
                     loop_id: row.get(0)?,
                     loop_name: row.get(1)?,
-                    organization_id: row.get(2)?,
-                    repository_id: row.get(3)?,
-                    pursuit_id: row.get(4)?,
-                    thread_id: row.get(5)?,
-                    conversation_id: row.get(6)?,
-                    phase: row.get(7)?,
-                    verdict: row.get(8)?,
-                    deadline_at_ms: row.get(9)?,
-                    trigger: row.get(10)?,
-                    scheduled_for_ms: row.get(11)?,
-                    plan_policy: row.get(12)?,
-                    delete_workspace: row.get::<_, i64>(13)? == 1,
-                    unscheduled: row.get::<_, i64>(14)? == 1,
-                    plan_ref: row.get(15)?,
-                    plan_conversation_id: row.get(17)?,
+                    repository_id: row.get(2)?,
+                    pursuit_id: row.get(3)?,
+                    thread_id: row.get(4)?,
+                    conversation_id: row.get(5)?,
+                    phase: row.get(6)?,
+                    verdict: row.get(7)?,
+                    deadline_at_ms: row.get(8)?,
+                    trigger: row.get(9)?,
+                    scheduled_for_ms: row.get(10)?,
+                    plan_policy: row.get(11)?,
+                    delete_workspace: row.get::<_, i64>(12)? == 1,
+                    unscheduled: row.get::<_, i64>(13)? == 1,
+                    plan_ref: row.get(14)?,
+                    plan_conversation_id: row.get(16)?,
                 };
-                if let Some(spec) = row.get::<_, Option<String>>(16)? {
+                if let Some(spec) = row.get::<_, Option<String>>(15)? {
                     let spec = crate::sessions::spec::AgentStartSpec::from_json(&spec).map_err(|_| rusqlite::Error::InvalidQuery)?;
                     let tag = |prefix: &str| spec.tags.iter().find_map(|tag| tag.strip_prefix(prefix));
                     if let Some(policy) = tag("plan-policy:") {facts.plan_policy = policy.into(); facts.plan_ref = tag("plan:").map(str::to_string);}
@@ -174,7 +172,6 @@ pub(super) fn notify_ready(
     facts: &Facts,
 ) -> Result<(), String> {
     let write = condition_write(&OpenRunCondition {
-        organization_id: facts.organization_id.clone(),
         run_id: request.run_id.to_string(),
         loop_id: facts.loop_id.clone(),
         repository_id: facts.repository_id.clone(),
@@ -184,13 +181,7 @@ pub(super) fn notify_ready(
         occurred_at_ms: request.now_ms,
         pause: None,
     });
-    upsert_within(
-        transaction,
-        request.user_id,
-        &facts.organization_id,
-        &write,
-        request.now_ms,
-    )
+    upsert_within(transaction, request.user_id, &write, request.now_ms)
 }
 
 pub(super) fn next_run_of(

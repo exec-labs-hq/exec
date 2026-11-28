@@ -63,7 +63,7 @@ pub const QUEUE_ROWS_PER_PARENT: i64 = 2_000;
 /// How long an item may wait in the queue before it expires.
 pub const QUEUE_DEADLINE_MS: i64 = 24 * 60 * 60 * 1000;
 /// Workers allowed to run at once inside one Run. A product constant owned by
-/// the orchestrator and the machine, never an organization setting.
+/// the orchestrator and the machine, never a setting.
 pub const MAX_ACTIVE_WORKERS_IN_RUN: i64 = 16;
 /// File-changing workers allowed at once in one shared worktree. This is a
 /// correctness rule: workers in a Run share a worktree and the write lease

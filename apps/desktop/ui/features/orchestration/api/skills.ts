@@ -6,7 +6,7 @@ import { invokeFinite } from '../../../platform/tauri/client.js';
 export const orchestrationListAllSkills = (): Promise<DiscoveredSkill[]> =>
   invokeFinite('orchestration_list_all_skills');
 
-/** The organization-authored skills available to delegated workers, without their bodies. */
+/** Your own skills available to delegated workers, without their bodies. */
 export const orchestrationListSkills = (): Promise<SkillSummary[]> =>
   invokeFinite('orchestration_list_skills');
 

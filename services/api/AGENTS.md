@@ -6,7 +6,6 @@ Local instructions for agents working within `services/api/`.
 
 - `services/api/` contains the Go cloud API:
   - Authentication token verification via Clerk SDK.
-  - Organization read models, membership, and invitations.
   - Usage ingestion, billing synchronization, and telemetry.
   - Inference gateway routing for cloud-hosted models.
 
@@ -20,7 +19,6 @@ services/api/
 ├── internal/                 # Private application packages
 │   ├── http/                 # Chi HTTP server, middleware (auth, cors, rate limits)
 │   ├── db/                   # Postgres pgx connection pool and transaction helpers
-│   ├── clerkorg/             # Clerk organization and member synchronization
 │   ├── clerkwebhooks/        # Clerk webhook signature verification and routing
 │   ├── inference/            # Provider-neutral model gateway (Chatter, Decider, Catalog, Policy)
 │   │   ├── inferencetest/    # In-memory fake provider and usage recorder for tests
@@ -59,9 +57,8 @@ services/api/
 ## Security & Authorization Rules
 
 - **Authentication:** Verified Clerk session claim (`sub`) is the sole identity authority.
-- **Client Input:** Never trust client-supplied user IDs, roles, or organization IDs.
-- **Administration Routes:** Require signed `org_id` in JWT to match path parameter. Return `404` (not `403`) on mismatch to avoid leaking organization existence.
-- **Last Admin Invariant:** The last administrator of an organization cannot be deleted or demoted. The critical section (check, Clerk mutation, Postgres write) must be locked atomically.
+- **Client Input:** Never trust client-supplied user IDs or roles.
+- **Ownership:** Every row is owned by one `user_id`. Return `404` (not `403`) for another person's row to avoid leaking existence.
 - Parameterize all SQL queries (`database/sql` or `pgx`). See [`docs/architecture/security.md`](../../docs/architecture/security.md).
 
 ## Modularity & File Size

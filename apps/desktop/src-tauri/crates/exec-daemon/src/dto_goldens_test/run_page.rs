@@ -12,15 +12,15 @@ INSERT INTO threads(id,repository_id,user_id,title,last_active,created_at,update
   VALUES('wt-main','repo-1','user-1','One',1,1,1,'wt-main','/tmp/exec-1');
 INSERT INTO conversations(id,thread_id,user_id,title,harness_id,created_at,updated_at)
   VALUES('conv-main','wt-main','user-1','One','codex',1,1);
-INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,schedule_json,
+INSERT INTO loops(id,user_id,repository_id,slug,name,goal,schedule_json,
                   schedule_state,time_limit_seconds,next_due_at_ms,pause_source,created_at_ms,updated_at_ms)
-  VALUES('loop-1','user-1','','repo-1','nightly','Nightly','g',
+  VALUES('loop-1','user-1','repo-1','nightly','Nightly','g',
          '{\"times\":[\"07:00\"],\"weekdays\":127,\"timezone\":\"UTC\"}','paused',3600,NULL,'system',1,1);
-INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                  thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,
                  report_timestamp_ms,created_at_ms,updated_at_ms,started_at_ms,ended_at_ms,pursuit_id,
                  pause_code,verdict,verdict_summary)
-  VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'schedule','wt-main','conv-main','settled','failed','b',60,
+  VALUES('run-1','loop-1',1,'user-1','repo-1',1,'schedule','wt-main','conv-main','settled','failed','b',60,
          1,1,1,1760000000000,1760000010000,'pursuit-1','blocked','blocked',
          'Should we keep backward-compatible columns during rollout?');
 INSERT INTO loop_run_events(run_id,seq,at_ms,kind,code,text) VALUES('run-1',1,1,'started',NULL,'x');
