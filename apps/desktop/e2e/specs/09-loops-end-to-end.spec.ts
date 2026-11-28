@@ -2,7 +2,6 @@ import { expect, test } from '../fixtures/test.js';
 import type { PlaywrightTauriHost } from '../host/tauri-host.js';
 import type { LoopRunSnapshot } from '../../ui/features/loops/model/run-page.js';
 import { toasts } from '../fixtures/toasts.js';
-import { chooseAccountItem } from './support/account-menu.js';
 test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resume & Lifecycle', () => {
   test('renders Loops index table, filters by search query, and opens LoopDetailPage', async ({
     page,
@@ -262,7 +261,8 @@ test.describe('Autonomous Loops Index, Creation, Detail, Needs-Human Answer Resu
     await page.getByRole('button', { name: /^Loops/i }).click();
     await expect(page.getByRole('heading', { name: 'Loops', exact: true })).toBeVisible();
     const dock = page.locator('#sidebar-voice-dock');
-    await chooseAccountItem(page, 'Start voice');
+    // A call starts from the corner launcher; its click reaches the Console as this action.
+    await tauriHost.emit('companion://action', 'start_voice');
     await expect(dock.getByRole('button', { name: 'End call', exact: true })).toBeVisible();
 
     await tauriHost.emit('voice:tool_call', {

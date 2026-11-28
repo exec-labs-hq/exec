@@ -26,7 +26,7 @@ test.describe('MCP connections: Tools for Exec', () => {
     await expect(settings.getByText('Enabled - Codex - Managed agent', { exact: true })).toBeVisible();
     await expect(settings).not.toContainText('renderer-test-secret');
 
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    await page.keyboard.press('Escape');
     await openRecoverySettings(page, 'MCP connections');
     await settings.getByRole('button', { name: 'Edit', exact: true }).click();
     await settings.getByText('Credentials and more options', { exact: true }).click();
@@ -85,7 +85,7 @@ test.describe('MCP connections: Tools for Exec', () => {
       type: 'stdio', command: 'npx', args: ['-y', 'server-package', 'a;literal', 'with spaces'],
       env: { API_KEY: 'terminal-test-secret', REGION: 'test' },
     });
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    await page.keyboard.press('Escape');
     await openRecoverySettings(page, 'MCP connections');
     await settings.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(settings.getByRole('combobox', { name: 'Use with', exact: true })).toHaveValue('terminal:curated:copilot');

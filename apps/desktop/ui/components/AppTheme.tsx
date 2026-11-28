@@ -9,6 +9,10 @@ import { LayerProvider } from '@astryxdesign/core/Layer';
 import { Theme, type ThemeMode } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_THEME, isThemeId, MODE_DEFAULT, readStoredTheme, storeTheme, THEME_STORAGE_KEY, themeMode,
+  type AppearanceMode, type ThemeId,
+} from './theme/themes.js';
 import { ExecToastBridge, ExecToastModeContext } from './toast.js';
 
 export interface AppThemeProps {
@@ -41,32 +45,27 @@ export function AppTheme({ children, mode = 'dark', withLayers = true }: AppThem
   );
 }
 
-// --- runtime light/dark toggle ----------------------------------------------
-// The switcher only needs a binary choice; 'system' stays out of the toggle so
-// the button's icon always maps to one concrete, honest state.
+// --- runtime theme ---------------------------------------------------------
+// A theme is a named palette (`theme/themes.ts`, `styles/themes.css`). Light or dark follows from
+// the theme, so the existing light/dark controls keep working and pick each mode's default theme.
 
-/** The two user-toggleable appearances. */
-export type AppearanceMode = 'light' | 'dark';
+export type { AppearanceMode, ThemeId } from './theme/themes.js';
 
 interface ThemeModeValue {
   mode: AppearanceMode;
+  theme: ThemeId;
   toggle: () => void;
   setMode: (mode: AppearanceMode) => void;
+  setTheme: (theme: ThemeId) => void;
 }
 
 const ThemeModeContext = createContext<ThemeModeValue | null>(null);
 
-const STORAGE_KEY = 'exec.appearance';
-
-function readStoredMode(fallback: AppearanceMode): AppearanceMode {
-  if (typeof localStorage === 'undefined') return fallback;
-  const stored = localStorage.getItem(STORAGE_KEY);
-  return stored === 'light' || stored === 'dark' ? stored : fallback;
-}
+const storage = (): Storage | undefined => (typeof localStorage === 'undefined' ? undefined : localStorage);
 
 /**
- * ThemeProvider — owns the appearance state, drives Astryx's `data-theme` on
- * <html> via AppTheme, and exposes a toggle to any descendant control.
+ * ThemeProvider — owns the chosen theme, drives Astryx's `data-theme` on <html> via AppTheme and
+ * the palette through `data-palette`, and follows a choice made in another Exec window.
  */
 export function ThemeProvider({
   children,
@@ -77,31 +76,51 @@ export function ThemeProvider({
   defaultMode?: AppearanceMode;
   withLayers?: boolean;
 }): React.JSX.Element {
-  const [mode, setModeState] = useState<AppearanceMode>(() => readStoredMode(defaultMode));
+  const [theme, setThemeState] = useState<ThemeId>(() => readStoredTheme(storage(), defaultMode));
+  const mode = themeMode(theme);
+
+  useEffect(() => {
+    const root = globalThis.document?.documentElement;
+    if (!root) return;
+    root.dataset.palette = theme;
+    return () => { delete root.dataset.palette; };
+  }, [theme]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStorage = (event: StorageEvent): void => {
-      if (event.key !== STORAGE_KEY) return;
-      if (event.newValue === 'light' || event.newValue === 'dark') setModeState(event.newValue);
+      if (event.key === THEME_STORAGE_KEY && isThemeId(event.newValue)) setThemeState(event.newValue);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const setMode = useCallback((next: AppearanceMode): void => {
-    setModeState(next);
-    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, next);
+
+  const setTheme = useCallback((next: ThemeId): void => {
+    setThemeState(next);
+    storeTheme(storage(), next);
   }, []);
 
-  const toggle = useCallback((): void => {
-    setModeState((current) => {
-      const next = current === 'dark' ? 'light' : 'dark';
-      if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, next);
-      return next;
+  // Asking for the mode already showing keeps the chosen theme; the other mode opens its default.
+  const setMode = useCallback((next: AppearanceMode): void => {
+    setThemeState((current) => {
+      const chosen = themeMode(current) === next ? current : MODE_DEFAULT[next];
+      storeTheme(storage(), chosen);
+      return chosen;
     });
   }, []);
 
-  const value = useMemo<ThemeModeValue>(() => ({ mode, toggle, setMode }), [mode, toggle, setMode]);
+  const toggle = useCallback((): void => {
+    setThemeState((current) => {
+      const chosen = MODE_DEFAULT[themeMode(current) === 'dark' ? 'light' : 'dark'];
+      storeTheme(storage(), chosen);
+      return chosen;
+    });
+  }, []);
+
+  const value = useMemo<ThemeModeValue>(
+    () => ({ mode, theme, toggle, setMode, setTheme }),
+    [mode, theme, toggle, setMode, setTheme],
+  );
 
   return (
     <ThemeModeContext.Provider value={value}>
@@ -110,13 +129,15 @@ export function ThemeProvider({
   );
 }
 
-/** Read the current appearance and its controls. Safe outside a provider. */
+/** Read the current theme and its controls. Safe outside a provider. */
 export function useThemeMode(): ThemeModeValue {
   return (
     useContext(ThemeModeContext) ?? {
       mode: 'dark',
+      theme: DEFAULT_THEME,
       toggle: () => undefined,
       setMode: () => undefined,
+      setTheme: () => undefined,
     }
   );
 }

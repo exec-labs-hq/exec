@@ -129,8 +129,8 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(settingsRegion.getByRole('heading', { name: 'Archive', exact: true })).toBeVisible();
     await expect(settingsRegion.getByText('Old migration draft').first()).toBeVisible();
 
-    // Close SettingsOverlay via titlebar button
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    // Escape closes Settings and returns to the workspace
+    await page.keyboard.press('Escape');
     await expect(settingsRegion).toBeHidden();
   });
 
@@ -172,13 +172,13 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     expect(tauriHost.getInvocations('memory_settings_update')[0]?.args).toMatchObject({
       patch: { writer_route: { candidates: [{ interface_mode: 'managed', harness_id: 'claude_code' }] } },
     });
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    await page.keyboard.press('Escape');
     await openRecoverySettings(page, 'Memory');
     await expect(settings.getByRole('combobox', { name: 'Coding agent 1' })).toHaveValue('claude_code');
     await page.getByRole('tab', { name: 'Orchestration', exact: true }).click();
     await expect(settings.getByRole('radiogroup', { name: 'Delegation enabled' }).getByRole('radio', { name: 'Off', exact: true })).toBeChecked();
     await page.getByRole('tab', { name: 'General', exact: true }).click();
-    await expect(settings.getByRole('region', { name: 'Workspace', exact: true }).getByText('Recovery Engineering', { exact: true })).toBeVisible();
+    await expect(settings.getByRole('radiogroup', { name: 'Theme' })).toBeVisible();
   });
 
   test('opts into backups, saves the schedule, and confirms before removing older backups', async ({ page, tauriHost }) => {
@@ -206,7 +206,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     expect(tauriHost.getInvocations('storage_set_backup_preferences').map(({ args }) => args)).toEqual([
       { enabled: true }, { interval_days: 90 }, { enabled: false }, { enabled: true },
     ]);
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    await page.keyboard.press('Escape');
     await openRecoverySettings(page, 'Privacy & Data');
     await expect(frequency).toHaveValue('90');
 
@@ -254,7 +254,7 @@ test.describe('Settings Overlay: General, Agents, Generation, Orchestration, Ski
     await expect(dialog).toBeHidden();
     expect(tauriHost.getInvocations('collection_enable_repository_sharing')[0]?.args).toEqual({ repository_id: 'repo-1' });
     await expect(settings.getByText('Sharing enabled', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Back to app', exact: true }).click();
+    await page.keyboard.press('Escape');
     await openRecoverySettings(page, 'Privacy & Data');
     await expect(settings.getByText('Sharing enabled', { exact: true })).toBeVisible();
     await settings.getByRole('button', { name: 'Manage', exact: true }).click();
