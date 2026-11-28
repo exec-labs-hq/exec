@@ -645,6 +645,18 @@
       "area": "store"
     },
     {
+      "name": "dictation_action",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
+      "name": "dictation_view",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
       "name": "document_harness_session_close",
       "scope": "core",
       "lane": "stream",

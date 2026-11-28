@@ -1758,6 +1758,25 @@ An open question or current failed attempt stays an alert until its actual condi
 Completed work with an explicit report creates a deduplicated silent information notice with neutral wording; resource readiness still comes from native result resolution.
 Renderer reconciliation cannot publish personal notices.
 
+### Dictation shortcut
+
+Holding the Control key (left by default, or right) dictates into whatever app has focus.
+Dictation is on by default and has its own group in Voice settings.
+A hold under 150 ms is ignored, and pressing any other key, a mouse button or scrolling while it is held cancels, so Control shortcuts keep working.
+Escape cancels a take, and a spoken session starting takes the microphone from it.
+Releasing the key sends `dictation_stop` to the Voice Input Host, which answers with `dictation_result{take_id,text}` or `dictation_failed{take_id,reason}`.
+`dictation_retry` re-sends the audio of a failed take, and `dictation_cancel` drops it.
+The pill uses the shell operations `dictation_view` and `dictation_action`.
+Both require the primary dictation webview as caller; other windows and child pages
+cannot read its state or invoke its recovery actions.
+A take ends at two minutes exactly as if the key were released.
+A paste is attempted only for a known editable Accessibility target with secure input off.
+The target PID and focused element are checked again immediately before posting.
+Unknown or changed targets offer Copy. Posting a paste shortcut does not prove
+insertion, so unconfirmed delivery also keeps Copy available; text may already
+have appeared in the field. No field contents are read to infer success.
+The person's clipboard is saved before a paste and restored after it, unless something else was copied in between.
+
 ### Baymax voice shortcuts
 
 The selected Option key (left by default, or right) works inside Exec and in ordinary desktop apps.

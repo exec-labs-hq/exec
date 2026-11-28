@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, type ComponentProps } from 'react';
-import { showErrorToast } from '../../../components/toast.js';
 import { loopRunRoute } from '../../../features/loops/public.js';
 import type { RepositoryAction, SidebarProps } from '../../../features/navigation/public.js';
 import { ProjectFlowOverlays, RepositoryWorktreePicker } from '../../../features/projects/public.js';
@@ -28,14 +27,8 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
 
   const onBotIdentitySaved = useCallback(() => { void portsRef.current.root.taskRuntimeState.refreshTasks(); }, []);
   const onSettingsTabChange = useCallback((tab: SettingsTab) => { portsRef.current.shell.navigate(routeForSettingsTab(tab)); }, []);
-  const onCloseSettings = useCallback(() => { portsRef.current.shell.closeSettings(); }, []);
   const onOpenInbox = useCallback(() => { portsRef.current.shell.navigate('notifications'); }, []);
   const onOpenUsage = useCallback(() => { portsRef.current.shell.navigate('settings:usage'); }, []);
-  const onToggleVoice = useCallback(() => {
-    void portsRef.current.root.voice.actions.toggle().catch(() => {
-      showErrorToast("Couldn't start voice. Check permissions or network and try again.", 'voice:toggle');
-    });
-  }, []);
   const onExpand = useCallback(() => { portsRef.current.workspace.showSidePanel('left', true); }, []);
   const onResizeWidth = useCallback((width: number) => { portsRef.current.workspace.setLeftRailWidth(width); }, []);
   const onNavigate = useCallback((target: string) => { portsRef.current.shell.navigateExplicitly(target); }, []);
@@ -56,12 +49,8 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
 
   const activeSettingsTab = routeState.isSettingsRoute ? settingsTabForRoute(route) : null;
   const settings = useMemo(
-    () => (activeSettingsTab ? { activeTab: activeSettingsTab, onTabChange: onSettingsTabChange, onClose: onCloseSettings } : undefined),
-    [activeSettingsTab, onCloseSettings, onSettingsTabChange],
-  );
-  const voiceShortcut = useMemo(
-    () => (root.voiceInputEnabled ? { live: root.voice.status.live, onToggle: onToggleVoice } : undefined),
-    [onToggleVoice, root.voice.status.live, root.voiceInputEnabled],
+    () => (activeSettingsTab ? { activeTab: activeSettingsTab, onTabChange: onSettingsTabChange } : undefined),
+    [activeSettingsTab, onSettingsTabChange],
   );
   const keepAwakeShortcut = useMemo(
     () => ({ supported: keepAwake.supported, mode: keepAwake.mode, active: keepAwake.active, onChange: keepAwake.setMode as (mode: KeepAwakeMode) => void }),
@@ -75,10 +64,9 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
       onOpenUsage,
       themeMode,
       onToggleTheme: toggleTheme,
-      voice: voiceShortcut,
       keepAwake: keepAwakeShortcut,
     }),
-    [inboxActive, keepAwakeShortcut, onOpenInbox, onOpenUsage, themeMode, toggleTheme, voiceShortcut],
+    [inboxActive, keepAwakeShortcut, onOpenInbox, onOpenUsage, themeMode, toggleTheme],
   );
 
   const accountId = root.currentUser?.id ?? null;

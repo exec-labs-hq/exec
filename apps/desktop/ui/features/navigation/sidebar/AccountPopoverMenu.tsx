@@ -2,14 +2,12 @@ import { useUser } from '@clerk/react';
 import { useRef } from 'react';
 
 import { MenuDivider, PopoverMenu, type MenuPosition } from '../../../components/menu/PopoverMenu.js';
-import { showErrorToast } from '../../../components/toast.js';
-import { useClerkAccountProfile } from '../../../platform/clerk/clerk-account-ui.js';
 import { ResourceSummary } from '../../resources/public.js';
 import type { SidebarShortcuts } from './model.js';
 import { buildAccountActions, type AccountAction } from './model/account-actions.js';
 import { SidebarAccountActionRow } from './SidebarAccountActionRow.js';
 
-const ACTION_GROUPS: readonly AccountAction['group'][] = ['go', 'preferences', 'account'];
+const ACTION_GROUPS: readonly AccountAction['group'][] = ['go', 'preferences'];
 const ACCOUNT_MENU_WIDTH = 248;
 
 /** Shared portaled Account menu used by expanded and collapsed rail triggers. */
@@ -27,22 +25,11 @@ export function AccountPopoverMenu({
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element | null {
   const { user } = useUser();
-  const { openUserProfile } = useClerkAccountProfile();
   const resourcePanelRef = useRef<HTMLElement | null>(null);
   const name = user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account';
   const email = user?.primaryEmailAddress?.emailAddress ?? null;
 
-  const openProfile = (): void => {
-    const failed = (): void => {
-      showErrorToast("Couldn't open account settings. Try again.", 'account:profile');
-    };
-    try {
-      void Promise.resolve(openUserProfile()).catch(failed);
-    } catch {
-      failed();
-    }
-  };
-  const actions = buildAccountActions({ shortcuts, onOpenSettings, onOpenProfile: openProfile });
+  const actions = buildAccountActions({ shortcuts, onOpenSettings });
 
   return (
     <PopoverMenu

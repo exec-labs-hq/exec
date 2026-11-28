@@ -24,6 +24,7 @@ import { closeProcessLogger, createProcessLogger } from '../logging/index.js';
 import { encodeVoiceInputMessage, type HostToVoiceInput, type VoiceInputToHost } from './protocol.js';
 import { VoxAccessTokenHolder } from './accessToken.js';
 import { createDictationSession } from './dictationSession.js';
+import { createLazyDictation } from './dictationHost.js';
 import { resolveBinding } from './binding.js';
 import { createLiveBinding, movesCallInPlace } from './liveBinding.js';
 import { snapshotState } from './snapshotState.js';
@@ -45,7 +46,7 @@ const failure = new VoiceFailureLatch();
 const state: VoiceHostState = {
   voiceSession: null, liveInput: null, liveSpeaking: false, liveThinking: false, liveCallUp: false,
   captureWasOpen: false, voiceBinding: null, voiceSessionGeneration: 0,
-  pttHeld: false, handsfreeLocked: false, voiceMuted: false, shuttingDown: false,
+  pttHeld: false, handsfreeLocked: false, voiceMuted: false, dictating: false, shuttingDown: false,
 };
 const diagnostics = DiagnosticRecorder.fromEnvironment('exec.voice-input', 'core');
 configureProcessDiagnostics(diagnostics);
@@ -106,12 +107,19 @@ const wake = new WakeListening({
 
 const input = attachHostInput({ accessToken, getRuntime: () => runtime, dispatch, shutdown, fatal, diag,
   onAuthChanged: () => wake.sync(),
-  clearAuthentication: () => { failure.clear(); captureGate.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
+  clearAuthentication: () => { failure.clear(); captureGate.dispose(); dictation.dispose(); return retireAuthentication(state, runtime, publishSnapshot); },
+});
+
+const dictation = createLazyDictation({
+  token: async (minValiditySeconds) => (await accessToken.require(minValiditySeconds)).token,
+  mic: (active, open) => { state.dictating = open; applyCaptureGate(active); return active.engineOk; },
+  send, log: diag,
 });
 
 function dispatch(active: Runtime, message: HostToVoiceInput): void {
   dispatchVoiceCommand(state, active, message, {
     bindConversation, clearBinding, applyCaptureGate, clearFailure: () => failure.clear(), shutdown, send, diag, talkKeys, wake,
+    dictation: dictation.get(active),
   });
 }
 
@@ -258,6 +266,7 @@ async function shutdown(active: Runtime): Promise<void> {
   if (state.shuttingDown) return;
   state.shuttingDown = true;
   captureGate.dispose();
+  dictation.dispose();
   talkKeys.reset();
   const hardExit = setTimeout(() => { void closeAll().finally(() => process.exit(0)); }, 4000);
   hardExit.unref();

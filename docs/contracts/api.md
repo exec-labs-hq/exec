@@ -94,6 +94,32 @@ Configuration: `GOOGLE_GEMINI_API_KEY` (preferred), `GEMINI_API_KEY`, or `GOOGLE
 
 `POST /v1/voice/preview` accepts only a catalog voice and fixed server-owned text. Gemini Live produces a bounded 24 kHz WAV sample, cached per voice; the response remains `{mime, audio}` with base64 audio. Preview and live calls use the same model and voice catalog.
 
+## Dictation relay
+
+Served by `internal/dictation` through `internal/http/handlers/dictation.go`.
+Push-to-talk dictation turns one held key press into text, with no spoken reply.
+
+| Route | Body | Budget |
+|---|---|---|
+| `GET /v1/dictation/live?language=<tag>` | WebSocket upgrade, `Authorization: Bearer` | 30 min per session, 2 min without client frames, 2 sessions per person, 130 s per take |
+
+The API holds the Google key and relays to `gemini-3.5-transcribe-live` with manual activity signals, so the model never guesses where a take ends.
+`language` is an optional BCP-47 tag (2 or 3 letters, up to two subtags); anything else is HTTP 400. Without it the model detects the language from speech.
+A person over the session cap gets HTTP 429 `dictation_busy` before the upgrade.
+
+Client frames are JSON text: `take.start{take}`, `take.audio{data}` (base64 PCM16 mono, 24 kHz), `take.end` and `take.cancel`.
+Server frames are `take.final{take,text}` or `error{take?,code}` where `code` is `upstream`, `timeout`, `too_long`, `protocol` or `accounting_busy`.
+Each wire attempt has its own identifier, including a retry of the same desktop take.
+The relay reserves one of 16 accounting slots before admitting a take and keeps it
+until its ledger write completes. Capacity is shared across that relay's sockets;
+`accounting_busy` refuses a take before audio or provider work for it is accepted.
+Interim transcripts are never forwarded: the desktop inserts text once, on release.
+
+The relay dials Google when the client connects and keeps that connection warm between takes, so a take starts without a handshake.
+Google's connection is replaced after an error or cancel, and retired after 20 takes or 10 minutes.
+Audio is validated and counted in memory, never persisted, and neither audio nor transcripts are logged.
+Usage is recorded per take as `audio_input_ms` on provider `google`; takes are counted by `exec_api_dictation_takes_total` and time to the final text by `exec_api_dictation_finalize_seconds`.
+
 ## Inference Gateway
 
 Served by `internal/inference` through `internal/http/handlers/inference*.go`.

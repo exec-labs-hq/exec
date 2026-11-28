@@ -14,7 +14,7 @@ description: The z-index ladder and overlay placement rules for Exec desktop UI.
 | `z-30` to `z-50` | Local pane overlays and small popups inside a feature. |
 | `z-[70]` | `SettingsOverlay` (`absolute inset-0 bg-background` inside `<main>`). |
 | `z-[80]` | Window chrome (`ConsoleTitleBar`, standalone window frame) and `AnchoredPopover` (`z-[80]` default, or `z-[95]` when nested inside a `z-[90]` menu). |
-| `z-[90]` | `PopoverMenu` (portaled to `ownerDocument.body`), project flow overlays, and toasts (`ToastViewport` at `topEnd`). |
+| `z-[90]` | `PopoverMenu` (portaled to `ownerDocument.body`), project flow overlays, and toasts (`ToastViewport` at `bottomEnd`). |
 | `z-[91]`, `z-[95]` | A submenu or nested `AnchoredPopover` opened from inside a `z-[90]` menu or overlay (for example `ResourceSummary` inside `SidebarAccountButton`). |
 | `z-[100]` | Full-window fallbacks: console fallback, core recovery overlay. |
 

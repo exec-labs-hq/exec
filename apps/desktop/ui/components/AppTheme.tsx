@@ -18,7 +18,7 @@ export interface AppThemeProps {
   withLayers?: boolean;
 }
 
-const TOAST_CONFIG = { position: 'topEnd' as const, maxVisible: 4, inset: { top: 44, end: 12 } };
+const TOAST_CONFIG = { position: 'bottomEnd' as const, maxVisible: 4, inset: { bottom: 12, end: 12 } };
 
 /** Apply the shared Astryx runtime contract without declaring design values. */
 export function AppTheme({ children, mode = 'dark', withLayers = true }: AppThemeProps): React.JSX.Element {

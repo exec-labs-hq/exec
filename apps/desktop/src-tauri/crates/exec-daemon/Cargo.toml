@@ -51,3 +51,4 @@ security-framework = "3"
 exec-mcp = { path = "../exec-mcp" }
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
 rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+tokio = { version = "1", features = ["macros", "test-util"] }

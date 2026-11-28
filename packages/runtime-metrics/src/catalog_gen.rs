@@ -50,6 +50,12 @@ pub const VIDEO_MOTION3D_STAGE_DURATION_SECONDS: &str = "exec_video_motion3d_sta
 /// Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.
 pub const VOICE_FAILURES_TOTAL: &str = "exec_voice_failures_total";
 
+/// Dictation takes by what ended them: key released, the time cap, Escape or another key, or an error.
+pub const DICTATION_ENDED_TOTAL: &str = "exec_dictation_ended_total";
+
+/// Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.
+pub const DICTATION_DELIVERY_TOTAL: &str = "exec_dictation_delivery_total";
+
 /// Agent turns by how they ended. interrupted covers a stop by the person or a retired session.
 pub const AGENT_TURNS_TOTAL: &str = "exec_agent_turns_total";
 
@@ -88,6 +94,8 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: VIDEO_MOTION3D_SCRUB_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.008, 0.016, 0.033, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0] },
     Definition { name: VIDEO_MOTION3D_STAGE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "stage", values: &["component_verify", "capture_stage"] }], buckets: &[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0] },
     Definition { name: VOICE_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"] }], buckets: &[] },
+    Definition { name: DICTATION_ENDED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["released", "cap", "escape", "error"] }], buckets: &[] },
+    Definition { name: DICTATION_DELIVERY_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["inserted", "kept", "failed"] }], buckets: &[] },
     Definition { name: AGENT_TURNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "outcome", values: &["completed", "failed", "interrupted"] }], buckets: &[] },
     Definition { name: AGENT_TURN_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },
     Definition { name: UI_ERROR_TOASTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },

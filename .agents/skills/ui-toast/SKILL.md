@@ -19,7 +19,7 @@ For all error flows, follow [`.agents/skills/error-toast/SKILL.md`](../error-toa
 
 ## Unified Toast Surface (`ExecToastCard`)
 
-- Rendered inside Astryx `LayerProvider` `ToastViewport` in `AppTheme.tsx` with `position="topEnd"`, `maxVisible={4}`, and `inset={{ top: 44, end: 12 }}`, clearing the 36px top chrome row by 8px so bottom-right form Save and Send controls are never occluded.
+- Rendered inside Astryx `LayerProvider` `ToastViewport` in `AppTheme.tsx` with `position="bottomEnd"`, `maxVisible={4}`, and `inset={{ bottom: 12, end: 12 }}`, so toasts sit in the bottom-right corner and never cover the title bar or header controls.
 - `[data-toast-id]:has([data-exec-toast]) { max-width: 356px }` lives in `ui/styles/index.css`.
 - Calm `--floating-panel` card (`border-strong`, `rounded-card`, `shadow-floating`, `356px` width) - never a solid red fill, horizontal divider, or secondary footer band.
 - Compact single-row height when actionless; bottom-right action row (`mt-3`) when actions (`Try again`, `Open Settings`, `Restart Exec`, `Quit Exec`) are supplied.

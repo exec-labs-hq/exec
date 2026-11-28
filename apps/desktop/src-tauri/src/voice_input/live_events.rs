@@ -36,6 +36,20 @@ pub(super) fn event(
     })
 }
 
+/// One microphone level for the waveform. The host sends 0..1; the page draws peaks, so the one
+/// value stands for every bar.
+pub(super) fn emit_level(app: &tauri::AppHandle, level: f64) {
+    let rms = level.clamp(0.0, 1.0) as f32;
+    crate::ipc::emit_all(
+        app,
+        crate::ipc::EV_AUDIO_LEVEL,
+        crate::ipc::AudioLevel {
+            rms,
+            peaks: vec![rms; 8],
+        },
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

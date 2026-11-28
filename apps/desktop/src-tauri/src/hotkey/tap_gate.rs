@@ -34,6 +34,7 @@ impl InputMonitoringGate {
             self.note(true);
             return;
         }
+        tracing::info!(target: "hotkey", "voice keys waiting for Input Monitoring access");
         let mut guard = self.granted.lock().unwrap();
         while !*guard && !preflight() {
             guard = self.ready.wait(guard).unwrap();

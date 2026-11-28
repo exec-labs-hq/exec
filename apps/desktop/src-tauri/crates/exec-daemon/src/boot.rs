@@ -190,7 +190,7 @@ fn boot_configured(
         };
         ptys.set_memory_completion_sink(completion_hints);
     }
-    let judge_executor = crate::memory::judge_exec::JudgeExecutor::new(cloud.clone());
+    let judge_executor = crate::memory::judge_exec::JudgeExecutor::paced(cloud.clone());
     let memory_provider = crate::memory::MemoryProvider::new(
         memory.manager().clone(),
         background.handle().clone(),

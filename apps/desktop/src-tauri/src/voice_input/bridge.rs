@@ -14,7 +14,7 @@ use exec_fatal_record::FatalRecorder;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{oneshot, watch};
 
-use crate::ipc::{emit_all, AudioLevel, ErrorEvent, EV_AUDIO_LEVEL, EV_ERROR, EV_STATE_CHANGED};
+use crate::ipc::{emit_all, ErrorEvent, EV_ERROR, EV_STATE_CHANGED};
 pub use crate::ndjson::WriteAcceptance;
 use crate::ndjson::{NdjsonWriter, OutboundFrame, WriterLimits};
 use crate::state::{AppState, Mode, SessionState};
@@ -24,12 +24,14 @@ use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
 use super::shutdown::{kill_process_tree, wait_or_kill_child};
-use super::{talk_cues, task_status, wake};
+use super::{dictation, talk_cues, task_status, wake};
 
 #[path = "auth_admission.rs"]
 mod auth_admission;
 #[path = "call_end.rs"]
 mod call_end;
+#[path = "bridge_dictation.rs"]
+mod dictation_commands;
 pub(super) use call_end::session_for;
 #[path = "live_events.rs"]
 mod live_events;
@@ -544,15 +546,7 @@ fn reader_main(
                 apply_snapshot(shared, message, &mut state)
             }
             VoiceInputToHost::LevelMessage(message) => {
-                let rms = message.v.clamp(0.0, 1.0) as f32;
-                emit_all(
-                    &shared.app,
-                    EV_AUDIO_LEVEL,
-                    AudioLevel {
-                        rms,
-                        peaks: vec![rms; 8],
-                    },
-                );
+                live_events::emit_level(&shared.app, message.v)
             }
             VoiceInputToHost::RealtimeSessionStartedMessage(message) => {
                 shared
@@ -598,6 +592,10 @@ fn reader_main(
             VoiceInputToHost::WakeDetectedMessage(_) => wake::on_detected(&shared.app),
             VoiceInputToHost::UnheardSpeechMessage(_) => talk_cues::unheard(&shared.app),
             VoiceInputToHost::AwaitingReplyMessage(_) => talk_cues::awaiting_reply(),
+            message @ (VoiceInputToHost::DictationResultMessage(_)
+            | VoiceInputToHost::DictationFailedMessage(_)) => {
+                dictation::on_host_message(&shared.app, message)
+            }
         }
     }
     if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {

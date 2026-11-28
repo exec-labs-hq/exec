@@ -17,6 +17,7 @@ type Dependencies struct {
 	Webhook       *handlers.ClerkWebhook
 	Usage         *handlers.Usage
 	VoiceLive     *handlers.VoiceLive
+	Dictation     *handlers.Dictation
 	VoicePreview  *voicepreview.Handler
 	Orchestration *handlers.Orchestration
 	Inference     *handlers.Inference
@@ -84,6 +85,10 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 		// A voice session is a long-lived socket the relay bounds itself, so it sits outside
 		// finiteRequest like chat does.
 		r.With(d.Authenticate).Get("/v1/voice/live", d.VoiceLive.Connect)
+	}
+	if d.Dictation != nil {
+		// Like a voice session, a dictation socket is long-lived and bounded by its relay.
+		r.With(d.Authenticate).Get("/v1/dictation/live", d.Dictation.Connect)
 	}
 	if d.Media != nil {
 		r.With(d.Authenticate).Get("/v1/media/models", d.Media.Models)

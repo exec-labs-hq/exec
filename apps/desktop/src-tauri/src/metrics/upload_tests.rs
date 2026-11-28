@@ -47,16 +47,17 @@ fn settling_keeps_what_could_be_retried_and_drops_what_never_can_be() {
     exec_runtime_metrics::set_enabled(true);
     let _ = exec_runtime_metrics::drain();
     let batch = launch();
+    let epoch = exec_runtime_metrics::consent_epoch().unwrap();
 
-    assert_eq!(settle(Ok(()), &batch), Flush::Settled);
+    assert_eq!(settle(Ok(()), &batch, epoch), Flush::Settled);
     assert_eq!(drained_launches(), None);
 
     let refused = ServiceError::new("invalid_request", "x", false);
-    assert_eq!(settle(Err(refused), &batch), Flush::Settled);
+    assert_eq!(settle(Err(refused), &batch, epoch), Flush::Settled);
     assert_eq!(drained_launches(), None);
 
     let busy = ServiceError::new("rate_limited", "x", true);
-    assert_eq!(settle(Err(busy), &batch), Flush::Retry);
+    assert_eq!(settle(Err(busy), &batch, epoch), Flush::Retry);
     assert_eq!(drained_launches(), Some(1.0));
     exec_runtime_metrics::set_enabled(false);
 }
@@ -230,4 +231,30 @@ fn opting_out_mid_flush_stops_sending_and_never_reabsorbs_failed_chunks() {
         "opt-out during in-flight failure must not re-populate the registry"
     );
     exec_runtime_metrics::set_enabled(false);
+}
+
+#[test]
+fn failed_upload_after_opt_out_then_in_discards_the_old_batch() {
+    let _turn = crate::metrics::global_test_lock();
+    let spool = tempfile::tempdir().unwrap();
+    exec_runtime_metrics::set_enabled(true);
+    let _ = exec_runtime_metrics::drain();
+    exec_runtime_metrics::inc(exec_runtime_metrics::APP_LAUNCHES_TOTAL, &[]);
+
+    let outcome = tauri::async_runtime::block_on(flush_with(
+        spool.path(),
+        "0b0a3a4e-95c1-4c0a-8d3e-0d5f4f7d1b11",
+        true,
+        |_payload| async {
+            exec_runtime_metrics::set_enabled(false);
+            exec_runtime_metrics::set_enabled(true);
+            exec_runtime_metrics::add(exec_runtime_metrics::APP_LAUNCHES_TOTAL, 2.0, &[]);
+            Err(ServiceError::new("cloud_unavailable", "offline", true))
+        },
+    ));
+
+    let remaining = drained_launches();
+    exec_runtime_metrics::set_enabled(false);
+    assert_eq!(remaining, Some(2.0), "only post-opt-in records may survive");
+    assert_eq!(outcome, Flush::Idle);
 }

@@ -89,6 +89,7 @@ test('VoiceFailureLatch closes capture and prevents trailing ptt_stop from clobb
     diag: () => undefined,
     talkKeys: { pressed: () => undefined, released: () => { released += 1; }, reset: () => undefined },
     wake: { setEnabled: () => undefined },
+    dictation: { start: () => undefined, stop: () => undefined, cancel: () => undefined, retry: () => undefined },
   });
 
   assert.equal(released, 1);

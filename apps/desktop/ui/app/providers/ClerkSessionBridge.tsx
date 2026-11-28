@@ -11,7 +11,11 @@ import { createLogger } from '../../platform/logging/index.js';
 const log = createLogger('auth');
 
 /** Keeps native services on the same short-lived Clerk session as the webview. */
-export function ClerkSessionBridge({ continuous = false }: { continuous?: boolean }): null {
+export function ClerkSessionBridge({ continuous = false, onPublished }: {
+  continuous?: boolean;
+  /** The person the native services now hold, or null once they hold nobody. */
+  onPublished?: (userId: string | null) => void;
+}): null {
   const { isLoaded, isSignedIn, getToken } = useAuth();
   const { session } = useSession();
   const { user } = useUser();
@@ -27,6 +31,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
     if (!isLoaded || logoutPending) return;
     if (!isSignedIn || !session || !user) {
       let current = true;
+      onPublished?.(null);
       void clearClerkSession(observedUser.current, () => current).catch(() => undefined);
       return () => { current = false; };
     }
@@ -48,6 +53,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
     const synchronize = async (forceRefresh: boolean): Promise<void> => {
       const published = await publish(forceRefresh);
       if (!active || !published) return;
+      onPublished?.(user.id);
       retryDelayMs = 1_000;
       schedule(clerkTokenRefreshDelay(published.expiresAt));
     };
@@ -72,7 +78,7 @@ export function ClerkSessionBridge({ continuous = false }: { continuous?: boolea
       window.clearTimeout(timer);
       synchronizeRef.current = () => undefined;
     };
-  }, [continuous, getToken, isLoaded, isSignedIn, logoutPending, session, user]);
+  }, [continuous, getToken, isLoaded, isSignedIn, logoutPending, onPublished, session, user]);
 
   return null;
 }

@@ -12,9 +12,11 @@
 @import './interaction.css';
 @import './effort-meter.css';
 @import './bot-avatar.css';
+@import './bot-avatar-motion.css';
 @import './rows.css';
 @import './pill-loader.css';
 @import './voice-bars.css';
+@import './dictation-tab.css';
 @import './mermaid-canvas.css';
 @import './intelligent-ui.css';
 

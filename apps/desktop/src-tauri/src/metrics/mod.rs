@@ -14,11 +14,12 @@ pub(crate) mod commands;
 mod run;
 mod scheduler;
 mod settings;
+mod spool_wake;
 mod upload;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Manager};
 
@@ -33,6 +34,7 @@ pub(crate) struct State {
     paths: Paths,
     blocked: bool,
     uploader_started: AtomicBool,
+    spool_wake: Mutex<Option<spool_wake::SpoolWake>>,
 }
 
 impl State {
@@ -42,6 +44,7 @@ impl State {
             paths,
             blocked,
             uploader_started: AtomicBool::new(false),
+            spool_wake: Mutex::new(None),
         }
     }
 
@@ -123,6 +126,12 @@ impl State {
             }
         } else {
             exec_runtime_metrics::set_enabled(false);
+            let watcher = self
+                .spool_wake
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            drop(watcher);
             settings::discard_stored(&self.paths);
         }
         Ok(MetricsConsentState {
@@ -146,6 +155,12 @@ impl State {
             exec_runtime_metrics::inc(exec_runtime_metrics::APP_LAUNCHES_TOTAL, &[]);
             if unclean {
                 exec_runtime_metrics::inc(exec_runtime_metrics::APP_UNCLEAN_EXITS_TOTAL, &[]);
+            }
+        }
+        {
+            let mut watcher = self.spool_wake.lock().unwrap_or_else(|e| e.into_inner());
+            if watcher.is_none() {
+                *watcher = spool_wake::SpoolWake::start(&self.paths);
             }
         }
         if self
@@ -235,6 +250,12 @@ pub(crate) fn child_restarted(child: Child) {
 /// Saves unsent deltas for the next launch. Call on the exit path.
 pub(crate) fn persist_pending() {
     let Some(state) = State::get() else { return };
+    let watcher = state
+        .spool_wake
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    drop(watcher);
     run::end(&state.paths);
     if !exec_runtime_metrics::is_enabled() {
         return;

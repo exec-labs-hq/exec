@@ -150,7 +150,7 @@ metrics.inc('exec_ui_error_toasts_total', {});
   A render is not an event.
   Use an effect keyed on the value that changed, as `useFeatureUsageMetric` does.
 - Never call `invoke('metric_record')` yourself; `metric_record` is primary-webview-only and restricted to renderer-origin catalog metrics, while Settings consent uses Console-only `metrics_enabled` and `set_metrics_enabled` (`{ enabled, lockedByEnvironment }`, see `docs/contracts/ipc.md`).
-- Clerk `user.deleted` soft-deletes `users` (`deleted_at`) and deletes `app_activity` and `app_feature_first_use` in the same webhook transaction (`Record` is a no-op for soft-deleted users, `organization.deleted` sets `organization_id = NULL`, and `ON DELETE CASCADE` remains as a schema backstop).
+- Clerk `user.deleted` soft-deletes `users` (`deleted_at`) and deletes `app_activity` and `app_feature_first_use` in the same webhook transaction (`Record` is a no-op for soft-deleted users, and `ON DELETE CASCADE` remains as a schema backstop).
 
 ## 6. Where To Record
 

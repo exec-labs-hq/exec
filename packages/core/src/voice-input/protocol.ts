@@ -4,8 +4,8 @@
 import type { ScreenImageMessage } from './screenImage.js';
 import type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage } from './wakeProtocol.js';
 export type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage };
+import type { DictationCancelMessage, DictationFailedMessage, DictationResultMessage, DictationRetryMessage, DictationStartMessage, DictationStopMessage } from './dictationProtocol.js';
 export { VOICE_INPUT_PROTOCOL_VERSION } from './protocol.generated.js';
-
 export interface HelloMessage {
   t: 'hello';
   v: number;
@@ -161,6 +161,7 @@ export type HostToVoiceInput =
   | SetVoiceMessage
   | DelegationUpdateMessage
   | NarrateMessage | ScreenImageMessage
+  | DictationStartMessage | DictationStopMessage | DictationCancelMessage | DictationRetryMessage
   | ToolResultMessage
   | SetWakeListeningMessage
   | ShutdownMessage;
@@ -279,7 +280,6 @@ export interface AuthTokenRequiredMessage {
   observed_generation: number;
 }
 
-
 export type VoiceInputToHost =
   | ReadyMessage
   | VoiceSnapshotMessage
@@ -295,7 +295,7 @@ export type VoiceInputToHost =
   | UnheardSpeechMessage
   | AwaitingReplyMessage
   | WakeDetectedMessage
-  | WakeStatusMessage;
+  | WakeStatusMessage | DictationResultMessage | DictationFailedMessage;
 
 /** Code-generation root.  Runtime frames are one member of either union. */
 export interface VoiceInputProtocolSchema {

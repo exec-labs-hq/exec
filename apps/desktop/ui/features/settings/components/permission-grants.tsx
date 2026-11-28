@@ -40,7 +40,7 @@ export const GRANTS: ReadonlyArray<Grant> = [
     id: 'accessibility',
     state: 'accessibility',
     title: 'Accessibility',
-    description: 'Needed for window awareness and to operate an approved app.',
+    description: 'Needed for window awareness, to operate an approved app, and to type dictation into other apps.',
   },
   {
     id: 'input_monitoring',

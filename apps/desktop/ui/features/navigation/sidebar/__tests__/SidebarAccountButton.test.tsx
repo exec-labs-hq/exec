@@ -1,8 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { onToastDispatchedForTest } from '../../../../components/toast.js';
-import { ClerkAccountUiContext } from '../../../../platform/clerk/clerk-account-ui.js';
 import type { SidebarShortcuts } from '../model.js';
 import { SidebarAccountButton } from '../SidebarAccountButton.js';
 import { SidebarCollapsedAccount } from '../SidebarCollapsedAccount.js';
@@ -37,55 +35,12 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-test('Account settings closes the menu and invokes openUserProfile', async () => {
-  const openUserProfile = vi.fn(async () => undefined);
-  await act(async () =>
-    root.render(
-      <ClerkAccountUiContext.Provider value={{ opening: false, openUserProfile }}>
-        <SidebarAccountButton onOpenSettings={vi.fn()} />
-      </ClerkAccountUiContext.Provider>,
-    ),
-  );
-
-  const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-  expect(trigger).not.toBeNull();
-  expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-
-  await act(async () => trigger?.click());
-  expect(trigger?.getAttribute('aria-expanded')).toBe('true');
-  expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
-
-  const accountSettingsItem = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
-    .find((item) => item.textContent?.includes('Account settings'));
-  expect(accountSettingsItem).toBeDefined();
-
-  await act(async () => accountSettingsItem?.click());
-  expect(document.body.querySelector('[role="menu"]')).toBeNull();
-  expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-  expect(document.activeElement).toBe(trigger);
-  expect(openUserProfile).toHaveBeenCalledOnce();
-});
-
-test('Account settings shows an error toast if openUserProfile rejects', async () => {
-  const toasts: string[] = [];
-  const off = onToastDispatchedForTest((event) => toasts.push(event.body));
-  const openUserProfile = vi.fn(async () => {
-    throw new Error('Clerk UI script load failed');
-  });
-  await act(async () =>
-    root.render(
-      <ClerkAccountUiContext.Provider value={{ opening: false, openUserProfile }}>
-        <SidebarAccountButton onOpenSettings={vi.fn()} />
-      </ClerkAccountUiContext.Provider>,
-    ),
-  );
-
+test('the menu has no Account settings row, since Settings General manages the account', async () => {
+  await act(async () => root.render(<SidebarAccountButton onOpenSettings={vi.fn()} />));
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.click());
-  const item = Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
-    .find((el) => el.textContent?.includes('Account settings'));
-  await act(async () => item?.click());
-  off();
-  expect(toasts).toContain("Couldn't open account settings. Try again.");
+  const labels = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((el) => el.textContent ?? '');
+  expect(labels.some((label) => label.includes('Account settings'))).toBe(false);
+  expect(labels.some((label) => label.includes('Settings'))).toBe(true);
 });
 
 function shortcuts(overrides: Partial<SidebarShortcuts> = {}): SidebarShortcuts {
@@ -148,8 +103,7 @@ test('keyboard moves through every row with wrap, Escape restores trigger focus,
   await press('ArrowUp');
   expect(document.activeElement?.textContent).toContain('Agent memory');
   await press('ArrowUp');
-  expect(document.activeElement?.textContent).toContain('Account settings');
-  await press('ArrowUp');
+  expect(document.activeElement?.textContent).toContain('Keep awake');
   await press('ArrowUp');
   expect(document.activeElement?.textContent).toContain('Dark mode');
   await press('Enter');

@@ -170,3 +170,55 @@ test('commented-out calls, consumer comparisons, and adapter plumbing do not cou
     'exec_app_plumbing_total',
   ]);
 });
+
+
+test('Rust feature code cannot import or construct Prometheus collectors', () => {
+  const files = {
+    'apps/desktop/src-tauri/src/feature/prometheus.rs': 'use prometheus::{IntCounter, Registry};',
+    'apps/desktop/src-tauri/src/feature/absolute.rs': 'use ::prometheus::Registry;',
+    'apps/desktop/src-tauri/src/feature/reexport.rs': 'pub use prometheus_client::metrics::counter::Counter;',
+    'apps/desktop/src-tauri/src/feature/multiline.rs': 'use prometheus_client\n  ::registry::Registry;',
+    'apps/desktop/src-tauri/src/feature/direct.rs': 'let count = prometheus::IntCounter::new("custom", "Custom.");',
+    'apps/desktop/src-tauri/src/feature/extern.rs': 'extern crate prometheus as custom_metrics;',
+  };
+  const violations = boundaryViolations(Object.keys(files), (file) => files[file]);
+  assert.deepEqual(violations.map((v) => v.split(':')[0]).sort(), Object.keys(files).sort());
+});
+
+test('Rust feature code cannot bypass the adapter through the metrics facade', () => {
+  const files = {
+    'apps/desktop/src-tauri/src/feature/counter.rs': 'metrics::counter!("custom").increment(1);',
+    'apps/desktop/src-tauri/src/feature/absolute.rs': '::metrics::counter!("custom").increment(1);',
+    'apps/desktop/src-tauri/src/feature/histogram.rs': 'metrics :: histogram!("custom").record(1.0);',
+    'apps/desktop/src-tauri/src/feature/gauge.rs': 'metrics::gauge!("custom").set(1.0);',
+    'apps/desktop/src-tauri/src/feature/import.rs': 'use metrics::{counter, histogram, gauge};',
+    'apps/desktop/src-tauri/src/feature/reexport.rs': 'pub use metrics::counter as custom_counter;',
+    'apps/desktop/src-tauri/src/feature/extern.rs': 'extern crate metrics as custom_metrics;',
+  };
+  const violations = boundaryViolations(Object.keys(files), (file) => files[file]);
+  assert.deepEqual(violations.map((v) => v.split(':')[0]).sort(), Object.keys(files).sort());
+});
+
+test('Rust adapter calls, internals, comments, and test fixtures remain allowed', () => {
+  const files = {
+    'apps/desktop/src-tauri/src/feature/record.rs': [
+      'use exec_runtime_metrics::{inc, APP_LAUNCHES_TOTAL};',
+      'inc(APP_LAUNCHES_TOTAL, &[]);',
+      'exec_runtime_metrics::observe(exec_runtime_metrics::APP_CLOUD_REQUEST_DURATION_SECONDS, 1.0, &[]);',
+      'crate::metrics::run::start();',
+      '// use prometheus::Registry;',
+      '/* metrics::counter!("custom"); */',
+      '#[cfg(test)] mod tests { fn fixture() { metrics::gauge!("custom"); } }',
+    ].join('\n'),
+    'packages/runtime-metrics/src/registry.rs': 'use prometheus::Registry; metrics::counter!("custom");',
+    'apps/desktop/src-tauri/src/feature/tests.rs': 'use prometheus_client::registry::Registry;',
+  };
+  assert.deepEqual(boundaryViolations(Object.keys(files), (file) => files[file]), []);
+});
+
+
+test('Rust main may call its local metrics module', () => {
+  const file = 'apps/desktop/src-tauri/src/main.rs';
+  const source = 'mod metrics;\nfn restart() { metrics::child_restarted(metrics::Child::VoiceInput); }';
+  assert.deepEqual(boundaryViolations([file], () => source), []);
+});

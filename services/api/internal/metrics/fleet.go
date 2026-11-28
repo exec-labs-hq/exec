@@ -152,7 +152,7 @@ func (f *fleet) merge(sample Sample) rejectReason {
 		if len(sample.Buckets) != len(def.Buckets)+1 {
 			return rejectBucketMismatch
 		}
-		if !validHistogram(sample) {
+		if !validHistogram(sample, def.Buckets) {
 			return rejectInvalidValue
 		}
 	}
@@ -204,18 +204,31 @@ func validIncrement(value float64) bool {
 	return !math.IsNaN(value) && value >= 0 && value <= maxIncrement
 }
 
-func validHistogram(sample Sample) bool {
+func validHistogram(sample Sample, bounds []float64) bool {
 	if sample.Value != 0 || math.IsNaN(sample.Sum) || sample.Sum < 0 || sample.Sum > maxSum {
 		return false
 	}
 	var total uint64
-	for _, count := range sample.Buckets {
+	var lower, upper float64
+	for i, count := range sample.Buckets {
 		if count > maxIncrement {
 			return false
 		}
 		total += count
+		if i > 0 {
+			lower += float64(count) * bounds[i-1]
+		}
+		if i < len(bounds) {
+			upper += float64(count) * bounds[i]
+		}
 	}
-	return total > 0
+	// Clients accumulate observations in floating point. Permit only the
+	// worst-case relative rounding error for this bounded observation count.
+	roundoff := float64(total) * (math.Nextafter(1, 2) - 1)
+	if total == 0 || sample.Sum < lower*(1-roundoff) {
+		return false
+	}
+	return sample.Buckets[len(bounds)] > 0 || sample.Sum <= upper*(1+roundoff)
 }
 
 // Describe sends nothing: the fleet series are created at run time, which makes

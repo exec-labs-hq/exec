@@ -17,12 +17,15 @@ pub(crate) fn spawn_voice_key_source(
     slot: Arc<BridgeSlot>,
     tracker: Arc<Mutex<VoiceKeyTracker>>,
 ) {
+    let slot_for_dictation = slot.clone();
     let ptt_down = {
         let app = app.clone();
         let slot = slot.clone();
         let tracker = tracker.clone();
         move || {
             tracing::debug!(target: "hotkey", "ptt down");
+            // The microphone is the voice session's from here on; a take in flight is dropped.
+            crate::voice_input::dictation::cancel(&app);
             if let Some(session) = slot.get("voice key") {
                 on_ptt_down(&app, &session, &tracker);
             } else {
@@ -67,6 +70,7 @@ pub(crate) fn spawn_voice_key_source(
     let escape_app = app.clone();
     let escape = move || {
         tracing::debug!(target: "hotkey", "escape end");
+        crate::voice_input::dictation::cancel(&escape_app);
         if let Some(session) = slot.get("escape") {
             {
                 tracker.lock().unwrap().cancel();
@@ -83,7 +87,10 @@ pub(crate) fn spawn_voice_key_source(
         .state::<Arc<voice_settings::VoiceSettingsState>>()
         .hotkey();
     voice_cues::warm_up();
-    hotkey::spawn_fn_key_listener(hotkey_config, ptt_down, ptt_up, toggle, escape);
+    crate::voice_input::dictation::install(&app, slot_for_dictation);
+    let dictate_app = app.clone();
+    let dictate = move |gesture| crate::voice_input::dictation::on_gesture(&dictate_app, gesture);
+    hotkey::spawn_fn_key_listener(hotkey_config, ptt_down, ptt_up, toggle, escape, dictate);
 }
 
 fn on_ptt_down(

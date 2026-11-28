@@ -73,3 +73,36 @@ fn v81_collapses_per_organization_duplicates_into_one_notice_and_keeps_usage() {
         .unwrap();
     assert_eq!(cost, "0.25");
 }
+
+// A later insert or heartbeat must not replace a more recently changed statement.
+#[test]
+fn v81_dedupe_keeps_the_newest_meaningful_update_with_a_stable_tie_break() {
+    for (update, expected) in [
+        ("occurred_at_ms = 100", "n1"),
+        ("resolved_at_ms = 100", "n1"),
+        ("read_at_ms = 100", "n1"),
+        ("dismissed_at_ms = 100", "n1"),
+        ("observed_at_ms = 100", "n3"),
+        ("delivered_at_ms = 100", "n3"),
+        ("version = 2, resolved_at_ms = NULL", "n1"),
+    ] {
+        let connection = connection_through(80);
+        connection.execute_batch(
+            "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('u','u@example.test',1,1);",
+        ).unwrap();
+        connection.execute(NOTICE, ["n1", "org-a"]).unwrap();
+        connection.execute(NOTICE, ["n3", "org-b"]).unwrap();
+        connection.execute(NOTICE, ["n2", "org-c"]).unwrap();
+        connection
+            .execute_batch(&format!(
+                "UPDATE notifications SET {update} WHERE id = 'n1'"
+            ))
+            .unwrap();
+
+        assert_eq!(run(&connection).unwrap(), [81]);
+        let kept: String = connection
+            .query_row("SELECT id FROM notifications", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, expected, "update: {update}");
+    }
+}

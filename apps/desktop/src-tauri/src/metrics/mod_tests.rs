@@ -153,6 +153,7 @@ fn consent_starts_uploader_lazily_once_honors_env_lock_and_errors_when_marker_wr
         }
     );
     assert_eq!(starts, 1);
+    assert!(state.spool_wake.lock().unwrap().is_some());
     assert!(paths.install_id_file().exists());
     assert!(paths.running_marker().exists());
     let first_id = std::fs::read_to_string(paths.install_id_file()).unwrap();
@@ -168,12 +169,17 @@ fn consent_starts_uploader_lazily_once_honors_env_lock_and_errors_when_marker_wr
     .unwrap();
     let out = state.set_consent(false, || starts += 1).unwrap();
     assert!(!out.enabled);
+    assert!(
+        state.spool_wake.lock().unwrap().is_none(),
+        "opt-out must release the watcher"
+    );
     assert!(!paths.spool().exists());
     assert!(!paths.install_id_file().exists());
     assert!(!paths.running_marker().exists());
 
     let again = state.set_consent(true, || starts += 1).unwrap();
     assert!(again.enabled);
+    assert!(state.spool_wake.lock().unwrap().is_some());
     assert_eq!(starts, 1);
     let second_id = std::fs::read_to_string(paths.install_id_file()).unwrap();
     assert_ne!(first_id, second_id);
@@ -234,4 +240,40 @@ fn a_recovered_process_is_counted_under_its_own_name() {
         (count("engine"), count("voice_input")),
         (Some(1.0), Some(2.0))
     );
+}
+
+#[test]
+fn child_spool_arrival_wakes_an_idle_collector_without_an_app_record() {
+    let _turn = global_test_lock();
+    exec_runtime_metrics::set_enabled(false);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path().join("metrics"));
+    register_dirty_wake();
+    let state = State::new(None, paths.clone(), false);
+    assert!(state.activate_collection(false, || {}));
+    let _ = exec_runtime_metrics::drain();
+    {
+        let notified = WAKE.notified();
+        tokio::pin!(notified);
+        let _ = futures_poll_once(&mut notified);
+    }
+    let batch = exec_runtime_metrics::Batch::new(vec![exec_runtime_metrics::Sample {
+        name: exec_runtime_metrics::UI_ERROR_TOASTS_TOTAL.into(),
+        labels: Default::default(),
+        value: 1.0,
+        buckets: vec![],
+        sum: 0.0,
+    }]);
+    exec_runtime_metrics::write_spool(&paths.spool(), "child-arrival", &batch).unwrap();
+    assert!(
+        exec_runtime_metrics::drain().is_none(),
+        "a child spool must not be mistaken for a process-local app record"
+    );
+    let woke = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(Duration::from_secs(3), WAKE.notified())
+            .await
+            .is_ok()
+    });
+    exec_runtime_metrics::set_enabled(false);
+    assert!(woke, "a completed child spool must wake the idle uploader");
 }

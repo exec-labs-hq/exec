@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 441,
+  "command_count": 443,
   "core_command_count": 246,
-  "shell_command_count": 195,
+  "shell_command_count": 197,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -645,6 +645,18 @@
       "scope": "core",
       "lane": "unary",
       "area": "store"
+    },
+    {
+      "name": "dictation_action",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
+      "name": "dictation_view",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
     },
     {
       "name": "document_harness_session_close",

@@ -1,16 +1,21 @@
 import { useState } from 'react';
 
-import type { TalkKeys } from '../../../../platform/tauri/voice-settings.js';
+import type { DictateKey, TalkKeys, VoicePreferences } from '../../../../platform/tauri/voice-settings.js';
 import { SettingsButton, SettingsGroup, SettingsRow, SettingsSegmented } from '../../primitives/public.js';
+import { DICTATE_KEY_OPTIONS, dictateKeycaps } from '../model/dictation.js';
 import { handsFreeKeycaps, TALK_KEYS_OPTIONS, talkKeycaps } from '../model/preferences.js';
 import { ShortcutKeys } from './ShortcutKeys.js';
 
-/** The keys that talk to Exec. The key is shown as a keycap, and Change offers the other side. */
-export function VoiceShortcutsGroup({ talkKeys, onChange }: {
-  talkKeys: TalkKeys;
-  onChange: (talkKeys: TalkKeys) => void;
+/** The keys that talk to Exec and the key that dictates. Each shows as a keycap, and Change offers the others. */
+export function VoiceShortcutsGroup({ preferences, onChange }: {
+  preferences: VoicePreferences;
+  onChange: (patch: Partial<VoicePreferences>) => void;
 }): React.JSX.Element {
+  const { talkKeys, dictateKey } = preferences;
   const [choosing, setChoosing] = useState(false);
+  const [choosingDictation, setChoosingDictation] = useState(false);
+  // Dictation runs on the voice host, so it follows the voice switch as well as its own.
+  const dictationOff = !preferences.dictation || !preferences.enabled;
   return (
     <SettingsGroup title="Shortcuts" labelledBy="voice-shortcut-heading">
       <SettingsRow
@@ -30,7 +35,7 @@ export function VoiceShortcutsGroup({ talkKeys, onChange }: {
               value={talkKeys}
               options={TALK_KEYS_OPTIONS}
               onChange={(next) => {
-                onChange(next);
+                onChange({ talkKeys: next });
                 setChoosing(false);
               }}
             />
@@ -46,6 +51,30 @@ export function VoiceShortcutsGroup({ talkKeys, onChange }: {
           </div>
         )}
       />
+      <SettingsRow
+        title="Dictation"
+        description="Hold to dictate into the app you are in. Pressing any other key or a mouse button with it held cancels, so shortcuts keep working."
+        control={(
+          <>
+            <ShortcutKeys keys={dictateKeycaps(dictateKey)} />
+            <SettingsButton label={choosingDictation ? 'Done' : 'Change'} disabled={dictationOff} onClick={() => setChoosingDictation(!choosingDictation)} />
+          </>
+        )}
+      >
+        {choosingDictation && !dictationOff && (
+          <div className="flex">
+            <SettingsSegmented<DictateKey>
+              ariaLabel="Dictation key"
+              value={dictateKey}
+              options={DICTATE_KEY_OPTIONS}
+              onChange={(next) => {
+                onChange({ dictateKey: next });
+                setChoosingDictation(false);
+              }}
+            />
+          </div>
+        )}
+      </SettingsRow>
       <SettingsRow
         title="Stop"
         description="Stop listening or speaking at any time."

@@ -23,6 +23,7 @@ vi.mock('../../../library/public.js', () => ({ LibraryPage: () => null }));
 vi.mock('../../../voice/public.js', () => ({
   VoiceErrorGate: () => null,
   VoiceCallPillContainer: () => null,
+  DictationSidebarDock: () => null,
   readEffectiveAgent: () => ({ agent: null }),
 }));
 vi.mock('../SettingsSectionContent.js', () => ({

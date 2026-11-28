@@ -22,6 +22,7 @@ vi.mock('../../../settings/public.js', () => ({
 vi.mock('../../../voice/public.js', () => ({
   VoiceErrorGate: () => null,
   readEffectiveAgent: () => ({ agent: null }),
+  DictationSidebarDock: () => null,
   VoiceCallPillContainer: (props: { overlayCovered: boolean }) => {
     voicePillSpy.overlayCovered = props.overlayCovered;
     return null;
@@ -65,7 +66,7 @@ afterEach(async () => {
   host.remove();
 });
 
-const settings = { activeTab: 'usage' as const, onTabChange: vi.fn(), onClose: vi.fn() };
+const settings = { activeTab: 'usage' as const, onTabChange: vi.fn() };
 
 function makeHostProps(collapsed: boolean): SidebarProps {
   return {
@@ -103,15 +104,12 @@ test('SidebarHost retains #sidebar-voice-dock and account controls across expand
   expect(host.querySelector('button[aria-label="Account and settings"]')).not.toBeNull();
 });
 
-test('the first row leads back to the app, expanded and collapsed', async () => {
-  const onClose = vi.fn();
+test('settings has no Back to app row, expanded or collapsed', async () => {
   for (const collapsed of [false, true]) {
-    await act(async () => root.render(<SidebarSettingsBody settings={{ ...settings, onClose }} collapsed={collapsed} />));
-    const back = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('Back to app') || node.getAttribute('aria-label') === 'Back to app');
-    expect(back).toBeDefined();
-    await act(async () => back!.click());
+    await act(async () => root.render(<SidebarSettingsBody settings={settings} collapsed={collapsed} />));
+    expect(host.querySelector('button[aria-label="Back to app"]')).toBeNull();
+    expect(host.textContent).not.toContain('Back to app');
   }
-  expect(onClose).toHaveBeenCalledTimes(2);
 });
 
 test('ConsoleOverlayRegion keeps VoiceCallPillContainer docked (overlayCovered === false) during healthy Settings routes', () => {

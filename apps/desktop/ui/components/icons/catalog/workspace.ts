@@ -83,6 +83,7 @@ import {
   SquareChartGantt,
   SquareTerminal,
   Target,
+  TextCursorInput,
   Type,
   Unlock,
   Volume2,
@@ -206,3 +207,6 @@ export const AddImageGlyph: IconType = ImagePlus;
 export const SceneElementGlyph: IconType = PanelsTopLeft;
 export const KeyframeGlyph: IconType = Diamond;
 export const AddKeyframeGlyph: IconType = DiamondPlus;
+
+/** A take with nowhere to go: no text field was focused. */
+export const NoFieldGlyph: IconType = TextCursorInput;

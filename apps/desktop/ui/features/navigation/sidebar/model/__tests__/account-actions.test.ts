@@ -16,35 +16,29 @@ function shortcuts(overrides: Partial<SidebarShortcuts> = {}): SidebarShortcuts 
 }
 
 const build = (value: SidebarShortcuts | undefined, onOpenSettings: (() => void) | undefined = () => undefined) =>
-  buildAccountActions({ shortcuts: value, onOpenSettings, onOpenProfile: vi.fn() });
+  buildAccountActions({ shortcuts: value, onOpenSettings });
 
 describe('buildAccountActions', () => {
-  it('offers only Settings and Account settings without app shortcuts', () => {
-    expect(build(undefined).map((action) => action.id)).toEqual(['settings', 'account-settings']);
+  it('offers only Settings without app shortcuts', () => {
+    expect(build(undefined).map((action) => action.id)).toEqual(['settings']);
   });
 
   it('leaves Settings out when the caller cannot open it', () => {
-    expect(buildAccountActions({ shortcuts: undefined, onOpenSettings: undefined, onOpenProfile: vi.fn() }).map((action) => action.id)).toEqual(['account-settings']);
+    expect(buildAccountActions({ shortcuts: undefined, onOpenSettings: undefined }).map((action) => action.id)).toEqual([]);
   });
 
-  it('orders destinations, then preferences, then the account', () => {
-    const actions = build(shortcuts({ voice: { live: false, onToggle: vi.fn() } }));
+  it('orders destinations, then preferences', () => {
+    const actions = build(shortcuts());
     expect(actions.map((action) => [action.id, action.group])).toEqual([
       ['settings', 'go'],
       ['usage', 'go'],
-      ['voice', 'go'],
       ['theme', 'preferences'],
       ['keep-awake', 'preferences'],
-      ['account-settings', 'account'],
     ]);
   });
 
-  it('hides voice while voice input is off and ends the call while one is live', () => {
-    expect(build(shortcuts()).some((action) => action.id === 'voice')).toBe(false);
-    const talk = build(shortcuts({ voice: { live: false, onToggle: vi.fn() } })).find((action) => action.id === 'voice');
-    const end = build(shortcuts({ voice: { live: true, onToggle: vi.fn() } })).find((action) => action.id === 'voice');
-    expect(talk?.label).toBe('Start voice');
-    expect(end?.label).toBe('End call');
+  it('has no Start voice action', () => {
+    expect(build(shortcuts()).some((action) => action.label === 'Start voice' || action.id === ('voice' as string))).toBe(false);
   });
 
   it('reads dark mode as a switch that stays open', () => {
@@ -67,7 +61,7 @@ describe('buildAccountActions', () => {
   });
 
   it('closes the menu for destinations and keeps it open only for preferences', () => {
-    const actions = build(shortcuts({ voice: { live: false, onToggle: vi.fn() } }));
+    const actions = build(shortcuts());
     expect(actions.filter((action) => action.keepOpen).map((action) => action.id)).toEqual(['theme', 'keep-awake']);
   });
 

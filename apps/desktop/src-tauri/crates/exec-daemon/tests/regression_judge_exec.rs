@@ -196,3 +196,43 @@ async fn a_backlog_of_passes_asks_the_gateway_once_per_ttl_and_never_remembers_a
         .iter()
         .all(|r| r.segments == ["v1", "inference", "models"]));
 }
+
+const DECISION: &[u8] =
+    br#"{"model":"provider:decide-v1","answers":{"sensitive":{"noul":0.1,"confidence":0.9}}}"#;
+
+/// Regression: after a restart the memory backlog sent decisions as fast as it could, used a
+/// person's whole per-minute inference allowance, and got refused. Background decisions are spaced.
+#[tokio::test(start_paused = true)]
+async fn background_decisions_are_spaced_so_they_leave_room_for_chat_and_voice() {
+    let gateway = Arc::new(FakeGateway::new(vec![
+        Ok(DECISION.to_vec()),
+        Ok(DECISION.to_vec()),
+        Ok(DECISION.to_vec()),
+    ]));
+    let executor = JudgeExecutor::paced(gateway);
+    let start = tokio::time::Instant::now();
+
+    executor.run(request()).await.unwrap();
+    assert!(
+        start.elapsed().is_zero(),
+        "the first decision is not delayed"
+    );
+    executor.run(request()).await.unwrap();
+    executor.run(request()).await.unwrap();
+
+    // Three decisions take at least two spacing steps, never a burst.
+    assert!(start.elapsed() >= std::time::Duration::from_secs(6));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unpaced_executor_is_not_delayed() {
+    let gateway = Arc::new(FakeGateway::new(vec![
+        Ok(DECISION.to_vec()),
+        Ok(DECISION.to_vec()),
+    ]));
+    let executor = JudgeExecutor::new(gateway);
+    let start = tokio::time::Instant::now();
+    executor.run(request()).await.unwrap();
+    executor.run(request()).await.unwrap();
+    assert!(start.elapsed().is_zero());
+}

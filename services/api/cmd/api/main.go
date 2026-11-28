@@ -15,6 +15,7 @@ import (
 	"github.com/exec/api/internal/clerkwebhooks"
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/db"
+	"github.com/exec/api/internal/dictation"
 	apihttp "github.com/exec/api/internal/http"
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
@@ -155,6 +156,17 @@ func main() {
 				os.Exit(1)
 			}
 			httpDeps.VoiceLive = &handlers.VoiceLive{Relay: relay}
+			dictationRelay, err := dictation.New(dictation.Config{
+				APIKey:   cfg.Inference.GeminiAPIKey,
+				Recorder: usageRepo,
+				Logger:   logger,
+				Metrics:  registry,
+			})
+			if err != nil {
+				logger.Error("dictation init failed", "error", err)
+				os.Exit(1)
+			}
+			httpDeps.Dictation = &handlers.Dictation{Relay: dictationRelay}
 		}
 	}
 

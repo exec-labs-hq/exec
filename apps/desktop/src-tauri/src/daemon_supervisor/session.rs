@@ -109,7 +109,11 @@ impl DaemonSupervisor {
         match outcome {
             Ok(value) => Ok(value),
             Err(exec_daemon::client::DaemonClientError::Operation(error)) => {
-                super::terminal_error(error)
+                let result = super::terminal_error(error);
+                if let Err(failure) = &result {
+                    tracing::warn!(target: "daemon-supervisor", operation, code = %failure.code, "engine operation failed");
+                }
+                result
             }
             Err(exec_daemon::client::DaemonClientError::Transport(_)) => {
                 self.clear_client();
