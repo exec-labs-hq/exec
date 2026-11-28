@@ -47,7 +47,7 @@ export {
   type VolumePoint,
 } from './audio-plan.js';
 export { buildBrandStyles, type BrandStyleOutput } from './brand.js';
-export { buildCompositionCsp, buildCompositionCspMetaTag } from './csp.js';
+export { buildCompositionCsp, buildCompositionCspMetaTag, type CompositionCspOptions } from './csp.js';
 export {
   buildCaptionStylesCss,
   renderCaptionClip,
@@ -75,6 +75,14 @@ export {
   scopeCssToComposition,
   type RenderedMotionClip,
 } from './scoping.js';
+export {
+  escapeJsonScriptContent,
+  renderMotion3DClip,
+  serializeMotion3DSpec,
+  type CompiledMotion3DClipEntry,
+  type RenderedMotion3DClip,
+  type RenderMotion3DClipParams,
+} from './render-motion3d.js';
 export {
   decodeCssIdentifierAt,
   escapeCssAttributeValue,

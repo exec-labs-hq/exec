@@ -29,7 +29,7 @@ export default defineConfig({
       { find: /^@exec-studio\/sync\/tree\/(.+)$/, replacement: source('./packages/sync/src/shared-tree/$1') },
       { find: '@exec-studio/sync/layer-tree', replacement: source('./packages/sync/src/tree/layer-tree.ts') },
       { find: /^exec-video$/, replacement: source('../editor/src/index.ts') },
-      { find: /^exec-video\/(model|compile|export|motion|blocks|templates|lint)$/, replacement: source('../editor/src/$1/index.ts') },
+      { find: /^exec-video\/(model|compile|export|motion|blocks|templates|lint|scene3d)$/, replacement: source('../editor/src/$1/index.ts') },
       { find: /^exec-video\/(.+)$/, replacement: source('../editor/src/$1') },
       ...alias,
     ],

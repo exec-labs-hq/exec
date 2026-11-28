@@ -26,7 +26,7 @@ fn test_authority(run: Option<&str>) -> Authority {
 
 #[test]
 fn catalog_has_37_tools_and_video_descriptors_stay_within_24_kb() {
-    assert_eq!(TOOLS.len(), 41);
+    assert_eq!(TOOLS.len(), 44);
     assert!(TOOLS.contains(&"video_timeline_read"));
     assert!(TOOLS.contains(&"video_timeline_edit"));
     assert!(TOOLS.contains(&"video_generate_audio"));
@@ -37,7 +37,7 @@ fn catalog_has_37_tools_and_video_descriptors_stay_within_24_kb() {
     assert!(!TOOLS.contains(&"timeline_verify"));
 
     let catalog = descriptors();
-    assert_eq!(catalog.len(), 41);
+    assert_eq!(catalog.len(), 44);
     assert!(catalog.iter().all(|d| d.name != "timeline_verify"));
 
     let read = catalog

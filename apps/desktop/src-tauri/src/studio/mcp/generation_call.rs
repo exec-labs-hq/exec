@@ -1,4 +1,4 @@
-//! `canvas_models`/`video_models`, `canvas_generate_image`/`video_generate_audio`, and `*_generation_status`.
+//! Shared MCP discovery, generation admission, and status for Canvas and video.
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -73,11 +73,8 @@ async fn execute(
             )
             .await
         }
-        "canvas_generate_image" => {
-            generate(state, session, context, args, deadline, epoch, slot, false).await
-        }
-        "video_generate_audio" => {
-            generate(state, session, context, args, deadline, epoch, slot, true).await
+        "canvas_generate_image" | "video_generate_audio" | "video_generate" => {
+            generate(state, session, context, tool, args, deadline, epoch, slot).await
         }
         "canvas_generation_status" | "video_generation_status" => {
             status(
@@ -169,8 +166,10 @@ pub(super) fn public_begin(reply: &Value) -> Value {
         "placeholders": reply["placeholders"],
         "filled": reply.get("filled").cloned().unwrap_or_else(|| json!([])),
     });
-    if let Some(clip) = reply.get("clip") {
-        out["clip"] = clip.clone();
+    for key in ["clip", "assets"] {
+        if let Some(value) = reply.get(key) {
+            out[key] = value.clone();
+        }
     }
     out
 }
@@ -193,19 +192,27 @@ async fn generate(
     state: &Arc<StudioState>,
     session: &str,
     context: &WireToolContext,
+    tool: &str,
     args: &Map<String, Value>,
     deadline: Deadline,
     epoch: u64,
     slot: &mut Option<Recheck>,
-    is_audio: bool,
 ) -> Result<ToolOutput, Failure> {
-    let wire_request = if is_audio {
-        generation_audio_call::audio_request_from(args)?
-    } else {
-        request_from(args)
+    let wire_request = match tool {
+        "canvas_generate_image" => request_from(args),
+        "video_generate_audio" => generation_audio_call::audio_request_from(args)?,
+        "video_generate" => generation_project_call::project_request_from(args)?,
+        _ => return Err(host_errors::invalid().into()),
     };
     let opened = open_for_surface(
-        state, session, context, args, deadline, epoch, slot, is_audio,
+        state,
+        session,
+        context,
+        args,
+        deadline,
+        epoch,
+        slot,
+        tool != "canvas_generate_image",
     )
     .await?;
     let capability = match opened.authority.run_id.clone() {
@@ -282,6 +289,11 @@ mod audio_tests;
 #[cfg(test)]
 #[path = "generation_done_tests.rs"]
 mod done_tests;
+#[path = "generation_project_call.rs"]
+mod generation_project_call;
+#[cfg(test)]
+#[path = "generation_project_tests.rs"]
+mod project_tests;
 #[cfg(test)]
 #[path = "generation_call_tests.rs"]
 mod tests;

@@ -9,6 +9,18 @@ use super::schema_fields::{array, choices, id, integer, name, number, object, st
 
 #[path = "schema_render.rs"]
 mod render;
+#[path = "schema_video_generation.rs"]
+mod video_generation;
+
+pub(super) fn video_open_schema() -> Value {
+    let mut schema = object(
+        json!({"canvas":id(),
+            "create":object(json!({"title":name(),"worktree":string(4096,true),"draft":{"type":"boolean"},"import_motion":string(1024,true)}), &["title"])}),
+        &[],
+    );
+    schema["oneOf"] = json!([{"required":["canvas"]},{"required":["create"]}]);
+    schema
+}
 
 pub(super) fn descriptors() -> Vec<ToolDescriptor> {
     let mut entries = vec![
@@ -25,6 +37,13 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             frame_schema(),
             Effect::Write,
             20_000,
+        ),
+        video_entry(
+            "video_media_import",
+            "Import a worktree-relative .glb 3D model, audio (.wav, .mp3, .m4a, .aac, .aiff), image (.png, .jpg, .webp), or video (.mp4, .mov) file into the video project.",
+            object(json!({"canvas": id(), "file": string(1024, true), "run_id": id()}), &["canvas", "file"]),
+            Effect::Write,
+            30_000,
         ),
         video_entry(
             "video_timeline_verify",
@@ -68,7 +87,14 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         video_entry(
             "video_generate_audio",
             "Generate music, voice, or experimental sound effects on the timeline and return a pending clip immediately.",
-            audio_schema(),
+            video_generation::audio_schema(),
+            Effect::External,
+            15_000,
+        ),
+        video_entry(
+            "video_generate",
+            "Generate an image, music, sound effect, or voice as a project asset. Set a unique request_id for each take. Reuse it with the same input to recover a lost reply. Use video_generation_status to get the asset, then place it at the correct cue.",
+            video_generation::generation_schema(),
             Effect::External,
             15_000,
         ),
@@ -234,47 +260,6 @@ fn timeline_op() -> Value {
             "edit": {"type": "object", "description": "For a storyboard op: {kind: add|update|remove|reorder|comment|resolve|approve|unapprove, ...}."}
         }),
         &["op"],
-    )
-}
-
-fn audio_schema() -> Value {
-    let params = object(
-        json!({
-            "length_s": integer(1, 600),
-            "instrumental": {"type": "boolean"},
-            "voice": name(),
-            "speed": number(Some(0.25), Some(4.0)),
-            "instructions": string(500, true),
-            "seed": {"type": "integer"}
-        }),
-        &[],
-    );
-    let place = object(
-        json!({
-            "track": id(),
-            "start": {
-                "anyOf": [
-                    {"type": "integer", "minimum": 0},
-                    {"type": "string", "enum": ["end"]}
-                ]
-            }
-        }),
-        &[],
-    );
-    object(
-        json!({
-            "canvas": id(),
-            "run_id": id(),
-            "kind": choices(&["music", "voice", "sfx"]),
-            "prompt": string(2000, true),
-            "text": string(5000, true),
-            "model": name(),
-            "params": params,
-            "refs": array(id(), 0, Some(3)),
-            "reference": id(),
-            "place": place
-        }),
-        &["canvas", "kind"],
     )
 }
 

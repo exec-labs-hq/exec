@@ -6,11 +6,19 @@ const utf8Encoder = new TextEncoder();
 export const MAX_MOTION_BLOB_BYTES = 131_072;
 export const DEFAULT_MOTION_CACHE_MAX_BYTES = 2 * 1024 * 1024;
 
-export function studioMotionBlobSource(projectId: string, hash: string): string | null {
-  if (!PROJECT_ID_PATTERN.test(projectId) || !HASH_PATTERN.test(hash)) {
+export function studioMotionBlobSource(
+  projectId: string,
+  hash: string,
+  ext: 'html' | 'motion3d' = 'html',
+): string | null {
+  if (
+    !PROJECT_ID_PATTERN.test(projectId)
+    || !HASH_PATTERN.test(hash)
+    || (ext !== 'html' && ext !== 'motion3d')
+  ) {
     return null;
   }
-  return `exec-studio://${encodeURIComponent(projectId)}/motion/${hash}.html`;
+  return `exec-studio://${encodeURIComponent(projectId)}/motion/${hash}.${ext}`;
 }
 
 export function studioMotionFontSource(projectId: string, hash: string): string | null {
@@ -20,9 +28,24 @@ export function studioMotionFontSource(projectId: string, hash: string): string 
   return `exec-studio://${encodeURIComponent(projectId)}/font/${hash}.woff2`;
 }
 
+export function studioMotion3dModelSource(projectId: string, hash: string): string | null {
+  if (!PROJECT_ID_PATTERN.test(projectId) || !HASH_PATTERN.test(hash)) {
+    return null;
+  }
+  return `exec-studio://${encodeURIComponent(projectId)}/model/${hash}.glb`;
+}
+
+export function studioMotion3dBridgeSource(projectId: string): string | null {
+  if (!PROJECT_ID_PATTERN.test(projectId)) {
+    return null;
+  }
+  return `exec-studio://${encodeURIComponent(projectId)}/runtime/motion3d-v1/motion3d-host-bridge.js`;
+}
+
 export interface FetchMotionBlobArgs {
   readonly projectId: string;
   readonly hash: string;
+  readonly ext?: 'html' | 'motion3d';
   readonly signal: AbortSignal;
 }
 
@@ -48,7 +71,7 @@ export async function fetchMotionBlobHtml(
   args: FetchMotionBlobArgs,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
-  const url = studioMotionBlobSource(args.projectId, args.hash);
+  const url = studioMotionBlobSource(args.projectId, args.hash, args.ext ?? 'html');
   if (!url) throw new Error('Motion fragment reference is invalid.');
   const { signal } = args;
   const request: RequestInit = { method: 'GET', cache: 'no-store', signal };

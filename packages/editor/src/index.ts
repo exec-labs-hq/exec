@@ -7,6 +7,7 @@ export * from './export/index.js';
 export * from './motion/index.js';
 export * from './blocks/index.js';
 export * from './templates/index.js';
+export * from './scene3d/index.js';
 export {
   lintMotionFragment,
   MOTION_LINT_CODES,

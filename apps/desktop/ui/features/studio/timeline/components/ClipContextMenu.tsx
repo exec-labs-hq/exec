@@ -13,6 +13,7 @@ import {
   SplitClipGlyph,
 } from '../../../../components/icons/index.js';
 import { MenuDivider, PopoverMenu, PopoverMenuRow } from '../../../../components/menu/PopoverMenu.js';
+import { canOpenComposition } from '../model/imported-composition.js';
 import { canCutClipAtFrame } from '../model/ops-helpers.js';
 import { formatFrameSeconds } from '../model/time-format.js';
 
@@ -55,7 +56,7 @@ export function ClipContextMenu({
 }: ClipContextMenuProps) {
   const target = useMemo(() => ({ x, y }), [x, y]);
   const showRetry = Boolean(clip.type === 'media' && clip.mediaKind === 'audio' && clip.failed && onRetryAudio);
-  const showScene = Boolean(clip.type === 'motion' && clip.scene && onOpenScene);
+  const showScene = Boolean(canOpenComposition(clip) && onOpenScene);
   const showCaptions = canTranscribeClip(clip) && Boolean(onCaptions);
   const nodeId = clip.type === 'media' ? clip.src?.node : undefined;
   const showReveal = Boolean(nodeId && onRevealNode);
@@ -107,11 +108,11 @@ export function ClipContextMenu({
           onClick={() => { onRetryAudio?.(clip); onClose(); }}
         />
       )}
-      {clip.type === 'motion' && clip.scene && onOpenScene && (
+      {canOpenComposition(clip) && onOpenScene && (
         <PopoverMenuRow
           density="compact"
           icon={OpenSceneGlyph}
-          label="Open scene"
+          label={clip.source.ext === 'motion3d' ? 'Open 3D scene' : clip.scene ? 'Open scene' : 'Open composition'}
           dataClipAction="open-scene"
           onClick={() => { onOpenScene(clip); onClose(); }}
         />

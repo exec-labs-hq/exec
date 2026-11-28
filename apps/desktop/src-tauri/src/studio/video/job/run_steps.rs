@@ -111,6 +111,7 @@ fn build_capture_page_spec(
         fps: page.fps,
         assets: staged_assets,
         vendor_dir_override: page.vendor_dir_override.clone(),
+        needs_motion3d: page.needs_motion3d,
     })
 }
 

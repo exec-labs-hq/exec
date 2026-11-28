@@ -24,6 +24,9 @@ pub(in crate::studio) fn host_request(
         "refs": refs,
         "mode": mode,
     });
+    if parsed.wire.asset_only {
+        host["assetOnly"] = json!(true);
+    }
     if let Some(kind) = &parsed.wire.kind {
         host["kind"] = json!(kind);
     }

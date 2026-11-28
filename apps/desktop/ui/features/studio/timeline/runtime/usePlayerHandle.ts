@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { PlanMediaEntry, SourceRef } from 'exec-video/model';
 import type { CompileMode, MediaUse, VendorAssetName } from 'exec-video/compile';
-import { studioMediaDerivedSource, studioMediaLeasedSource, studioMediaPreviewSource, studioMotionFontSource } from '../../../../platform/tauri/studio/media.js';
+import { studioMediaDerivedSource, studioMediaLeasedSource, studioMediaPreviewSource, studioMotion3dBridgeSource, studioMotion3dModelSource, studioMotionFontSource } from '../../../../platform/tauri/studio/media.js';
 import { extractInlineTimelineSpec } from '../model/inline-timeline-spec.js';
 import { selectMediaUse } from '../model/timeline-selectors.js';
 
 // Move off the unversioned URLs that older desktop builds cached as immutable.
-const PREVIEW_RUNTIME_REVISION = 3;
+const PREVIEW_RUNTIME_REVISION = 4;
 const PREVIEW_RUNTIME_DIR = '/studio/video';
 const PREVIEW_HELPER_FILES = ['player-motion-vm.js', 'player-bridge.js'] as const;
 const PREVIEW_SCRIPT_TAG = /<script src=(["'])([^"'<>]+)\1><\/script>/g;
@@ -41,13 +41,14 @@ export function loadPlayerVendorScript(doc: Document = document): Promise<void> 
   return cachedPlayerPromise;
 }
 
-const PREVIEW_VENDOR_FILES: Record<VendorAssetName, string> = {
+const PREVIEW_VENDOR_FILES: Record<Exclude<VendorAssetName, 'motion3d-bridge'>, string> = {
   'hf-runtime': 'hyperframe.runtime.iife.js',
   gsap: 'gsap.min.js',
   kit: 'exec-kit.iife.js',
 };
 
-export function resolvePreviewVendor(origin: string, name: VendorAssetName): string {
+export function resolvePreviewVendor(origin: string, name: VendorAssetName, projectId?: string): string {
+  if (name === 'motion3d-bridge') return projectId ? (studioMotion3dBridgeSource(projectId) ?? '') : '';
   return previewRuntimeUrl(origin, PREVIEW_VENDOR_FILES[name]);
 }
 
@@ -65,6 +66,7 @@ export function resolveTimelineMedia({
 }: ResolveTimelineMediaArgs): string {
   const ext = source.ext.toLowerCase();
   if (requestedUse === 'poster') return studioMediaDerivedSource(projectId, source.hash, 'poster-v1.jpg') ?? '';
+  if (ext === 'glb') return studioMotion3dModelSource(projectId, source.hash) ?? '';
   if (ext === 'woff2') return studioMotionFontSource(projectId, source.hash) ?? '';
   if (IMAGE_EXTENSIONS[ext]) return studioMediaPreviewSource(projectId, source.hash, ext as 'png' | 'jpg' | 'jpeg' | 'webp' | 'gif') ?? '';
   const token = leaseTokens.get(source.hash);
@@ -82,7 +84,10 @@ export function holdsDecoders(compiledHtml: string): boolean {
 const SAFE_CSP_ORIGIN_RE = /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?|tauri:\/\/[a-z0-9.-]+|https:\/\/tauri\.localhost)$/i;
 const CSP_META_RE = /(<meta\b[^>]*\bhttp-equiv\s*=\s*(["'])Content-Security-Policy\2[^>]*\bcontent\s*=\s*(["']))((?:(?!\3)[\s\S])*)(\3[^>]*>)/gi;
 
-export function buildPlayerSrcdoc(compiledHtml: string, origin: string): string {
+const RENDER_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
+/** `renderId` is stamped on the bridge tag so the parent can tell which srcdoc a status message came from. */
+export function buildPlayerSrcdoc(compiledHtml: string, origin: string, renderId?: string): string {
   const cleanOrigin = origin && origin !== 'null' ? origin.replace(/\/$/, '') : '';
   const { strippedHtml, spec } = extractInlineTimelineSpec(compiledHtml);
   const helperPaths = PREVIEW_HELPER_FILES.map(file => `${PREVIEW_RUNTIME_DIR}/${file}`);
@@ -100,9 +105,12 @@ export function buildPlayerSrcdoc(compiledHtml: string, origin: string): string 
   }
   const specJson = JSON.stringify(spec).replace(/</g, '\\u003c');
   const specTag = `<script type="application/json" id="exec-timeline-spec">${specJson}</script>`;
-  const helperTags = PREVIEW_HELPER_FILES.map(file => `<script src="${previewRuntimeUrl(cleanOrigin, file)}"></script>`).join('');
+  const idAttr = renderId && RENDER_ID_RE.test(renderId) ? ` data-exec-render-id="${renderId}"` : '';
+  const helperTags = PREVIEW_HELPER_FILES.map(file => (
+    `<script src="${previewRuntimeUrl(cleanOrigin, file)}"${file === 'player-bridge.js' ? idAttr : ''}></script>`
+  )).join('');
   const injection = `${specTag}${helperTags}`;
-  return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${injection}</body>`) : `${html}${injection}`;
+  return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => `${injection}</body>`) : `${html}${injection}`;
 }
 
 export interface SandboxProbePorts {
@@ -182,8 +190,7 @@ export function usePlayerHandle(onReleased?: (reason: DecoderReleaseReason) => v
     onReleasedRef.current?.(reason);
   }, [postToBridge]);
 
-  return useMemo(
-    () => ({ attachElement, syncPlayback, syncWindow, seekSeconds, releaseDecoders }),
-    [attachElement, syncPlayback, syncWindow, seekSeconds, releaseDecoders],
-  );
+  return useMemo(() => ({ attachElement, syncPlayback, syncWindow, seekSeconds, releaseDecoders }), [
+    attachElement, syncPlayback, syncWindow, seekSeconds, releaseDecoders,
+  ]);
 }

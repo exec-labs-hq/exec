@@ -46,6 +46,7 @@ pub(in crate::studio::mcp) fn page_spec(html: &str) -> CapturePageSpec {
         fps: 30,
         assets: Vec::new(),
         vendor_dir_override: None,
+        needs_motion3d: false,
     }
 }
 

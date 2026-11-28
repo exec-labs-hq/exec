@@ -48,6 +48,11 @@ fn only_background_tools_are_kept_after_they_settle() {
         .call(call("tx-1", &id, "video_media_transcribe"))
         .is_ok());
     assert!(fixture.tools.trusted_call(NATIVE, "tx-1").is_some());
+    assert!(fixture
+        .provider
+        .call(call("gen-video-1", &id, "video_generate"))
+        .is_ok());
+    assert!(fixture.tools.trusted_call(NATIVE, "gen-video-1").is_some());
 }
 
 #[test]

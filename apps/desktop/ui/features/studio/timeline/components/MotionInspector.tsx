@@ -5,6 +5,7 @@ import type { ProjectDoc } from '@exec-studio/sync';
 import type { Fps, MotionClip } from 'exec-video/model';
 import { FeedbackGlyph, OpenSceneGlyph } from '../../../../components/icons/index.js';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
+import { canOpenComposition } from '../model/imported-composition.js';
 import type { TimelineAssetItem } from '../model/asset-items.js';
 import { buildAskAgentMotionPrompt, extractProjectBrand, extractProjectFontFamilies } from '../model/motion-prompt.js';
 import { useDebouncedMotionParams } from '../runtime/useDebouncedMotionParams.js';
@@ -25,12 +26,13 @@ export interface MotionInspectorProps {
   readonly onDispatchOps: (ops: readonly TimelineEditOp[]) => void;
   readonly onOpenScene?: ((clip: MotionClip) => void) | undefined;
   readonly onCompose?: ((prompt: string) => void) | undefined;
+  readonly showBeats?: boolean | undefined;
   readonly onSeek?: ((frame: number) => void) | undefined;
 }
 
 export function MotionInspector({
   clip, sharedPeers, lockedPeerCount = 0, fps = 30, currentFrame, project = null, editor = null, assets = [],
-  onDispatchOps, onCompose, onOpenScene, onSeek,
+  onDispatchOps, onCompose, onOpenScene, onSeek, showBeats = true,
 }: MotionInspectorProps) {
   const peers = useMemo(() => (sharedPeers && sharedPeers.length > 0 ? sharedPeers : [clip]), [sharedPeers, clip]);
   const hasSharedPeers = peers.length > 1;
@@ -81,13 +83,13 @@ export function MotionInspector({
       onKeyDownCapture={(ev) => { if (ev.key === 'Escape') cancelNow(); }}
       className="flex flex-col gap-3 p-3 type-caption"
     >
-      {clip.scene && onOpenScene && (
+      {canOpenComposition(clip) && onOpenScene && (
         <button
           type="button"
           onClick={() => onOpenScene(clip)}
           className="inline-flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-sm border border-border bg-card px-2.5 type-button text-foreground transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span>Open scene</span>
+          <span>{clip.scene ? 'Open scene' : 'Open composition'}</span>
           <span aria-hidden="true" className="inline-flex text-muted-foreground">
             <Icon icon={OpenSceneGlyph} size="xsm" color="inherit" />
           </span>
@@ -162,7 +164,7 @@ export function MotionInspector({
           })}
         </section>
       )}
-      {clip.beats && clip.beats.length > 0 && (
+      {showBeats && clip.beats && clip.beats.length > 0 && (
         <MotionBeatNavigator clip={clip} fps={fps} currentFrame={currentFrame} onSeek={onSeek} />
       )}
 

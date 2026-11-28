@@ -32,6 +32,37 @@ function runVmAndBridge(srcdoc: string, extraWin: Record<string, unknown> = {}) 
 }
 
 describe('player-motion-vm, CSP origin narrowing, inline-script stripping, and audio headroom', () => {
+  it('runs only the chosen branch of an unbraced if/else in a motion scene', () => {
+    const html = `<html><body><div id="m_lane"></div><script>
+      /*__exec_motion:m_lane__*/
+      const lane = document.getElementById('m_lane');
+      for (const part of ['> read checkout tests', ['strong', 'handoff']]) {
+        if (typeof part === 'string') lane.appendChild(document.createTextNode(part));
+        else {
+          const emphasis = document.createElement(part[0]);
+          emphasis.textContent = part[1];
+          lane.appendChild(emphasis);
+        }
+      }
+      function status(passed) {
+        if (passed) return 'passed';
+        else return 'waiting';
+      }
+      lane.setAttribute('data-status', status(false));;
+      if (false) ; else lane.setAttribute('data-empty-branch', 'taken');
+      window.__timelines.m_lane = gsap.timeline({paused: true});
+      /*__exec_motion_end__*/
+    </script></body></html>`;
+    const { parsedDoc, sandboxWin, tween } = runVmAndBridge(buildPlayerSrcdoc(html, 'tauri://localhost'));
+    const lane = parsedDoc.getElementById('m_lane');
+    expect(lane?.firstChild?.textContent).toBe('> read checkout tests');
+    expect(lane?.children).toHaveLength(1);
+    expect(lane?.querySelector('strong')?.textContent).toBe('handoff');
+    expect(lane?.getAttribute('data-status')).toBe('waiting');
+    expect(lane?.getAttribute('data-empty-branch')).toBe('taken');
+    expect(sandboxWin).toMatchObject({ __motionErrors: [], __timelines: { m_lane: tween } });
+  });
+
   it('can build every connector in the eight-node graph while still stopping runaway motion', () => {
     const graphHtml = getBlockTemplateHtml('graph-flow')!;
     const runawayHtml = '<template><div id="root" data-composition-id="$ID" data-width="$W" data-height="$H"></div><script>while (true) {}</script></template>';

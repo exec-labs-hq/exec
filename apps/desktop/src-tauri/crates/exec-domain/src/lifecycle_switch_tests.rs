@@ -1,7 +1,7 @@
 use super::{parse, Switch, DEFAULT_ON};
 use super::{
     CAPTURE_PARK, COMPANION_EVICT, HARNESS_IDLE, LAZY_AUTH, LAZY_DICTATION, MEDIA_STREAM,
-    MEMORYD_INPROC, SKILLS_SUMMARY, STUDIO_IDLE,
+    MEMORYD_INPROC, MOTION_3D, SKILLS_SUMMARY, STUDIO_IDLE,
 };
 
 #[test]
@@ -39,7 +39,8 @@ fn only_qualified_switches_ship_on() {
             STUDIO_IDLE,
             HARNESS_IDLE,
             COMPANION_EVICT,
-            SKILLS_SUMMARY
+            SKILLS_SUMMARY,
+            MOTION_3D,
         ]
     );
     for name in [LAZY_DICTATION, CAPTURE_PARK, MEMORYD_INPROC, MEDIA_STREAM] {

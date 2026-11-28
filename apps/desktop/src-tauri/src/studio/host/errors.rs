@@ -40,6 +40,11 @@ pub(crate) fn response(error: &Value) -> ServiceError {
             super::invalid_reason::from_details(error.get("details")).unwrap_or_else(invalid)
         }
         "busy" => busy(),
+        "generation_request_conflict" => ServiceError::new(
+            code,
+            "This request ID already belongs to a different generation.",
+            false,
+        ),
         "stale_revision" => ServiceError::new(
             code,
             "This Canvas changed. Read the drawing again before editing.",

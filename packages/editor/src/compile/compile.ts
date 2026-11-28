@@ -8,13 +8,15 @@ import { buildAudioMixPlan, type AudioMixClip, type AudioMixPlan } from './audio
 import { buildBrandStyles, round6 } from './brand.js';
 import { buildCaptionStylesCss, renderCaptionClip } from './caption.js';
 import { assembleCompositionDocument, renderMediaClipElement } from './render-document.js';
+import { MOTION3D_EXT } from '../scene3d/types.js';
+import { renderMotion3DClip, serializeMotion3DSpec, type CompiledMotion3DClipEntry } from './render-motion3d.js';
 import { renderMotionClip } from './scoping.js';
 import { buildStillMotionTween, buildTransitionTweens } from './transitions.js';
 
 export type CompileMode = 'preview' | 'export';
 export type CompileTarget = 'player' | 'capture';
 export type MediaUse = 'media' | 'proxy' | 'poster';
-export type VendorAssetName = 'hf-runtime' | 'gsap' | 'kit';
+export type VendorAssetName = 'hf-runtime' | 'gsap' | 'kit' | 'motion3d-bridge';
 
 export interface CompileRange {
   startF: number;
@@ -26,6 +28,7 @@ export interface CompileOptions {
   target?: CompileTarget;
   resolveMedia(source: SourceRef, use: MediaUse): string;
   resolveVendor(name: VendorAssetName): string;
+  resolvePeaks?(source: SourceRef): string;
   range?: CompileRange;
   motionFragments?: Readonly<Record<string, string>>;
   blobBytes?: ValidateOptions['blobBytes'];
@@ -40,6 +43,8 @@ export interface CompileResult {
   warnings: string[];
   media: SourceRef[];
   planHash: string;
+  /** True when the document carries a 3D scene spec; consumers key CSP and staging on this, never on page text. */
+  needsMotion3d: boolean;
 }
 
 export class CompileError extends Error {
@@ -155,6 +160,7 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
   const mainTweens: string[] = [];
   const audioClips: AudioMixClip[] = [];
   const variablesByComp: Record<string, Record<string, ParamValue>> = {};
+  const motion3dClips: CompiledMotion3DClipEntry[] = [];
   const prevVisualOnTrack = new Map<number, MediaClip>();
   let hasCaptionClips = false;
 
@@ -205,26 +211,30 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
     } else if (clip.type === 'motion') {
       for (const asset of motionAssetSources(clip)) recordMedia(asset);
       const mediaStartSec = round6(((clip.inMs ?? 0) / 1000) + framesToSec(headTrimF, fps));
-      const sceneDurationSec = clip.sourceDurationMs
-        ? round6(clip.sourceDurationMs / 1000)
-        : round6((clip.inMs ?? 0) / 1000 + framesToSec(clip.dur, fps));
-      const rendered = renderMotionClip({
-        clip,
-        startSec,
-        durSec,
-        mediaStartSec,
-        trackIndex,
-        width,
-        height,
-        sceneDurationSec,
-        fragmentHtml: options.motionFragments?.[clip.source.hash],
-        resolveMedia: options.resolveMedia,
-      });
-      bodyElements.push(rendered.html);
-      scopedStyles.push(...rendered.scopedCss);
-      motionScripts.push(...rendered.scripts);
-      if (Object.keys(rendered.variables).length > 0) {
-        variablesByComp[rendered.compId] = rendered.variables;
+      if (clip.source.ext === MOTION3D_EXT) {
+        const rendered3d = renderMotion3DClip({
+          clip, startF, durF, headTrimF, startSec, durSec, mediaStartSec, zIndex: trackIndex,
+          width, height, fps, rangeStartF: options.range?.startF ?? 0,
+          fragmentJson: options.motionFragments?.[clip.source.hash],
+          timelineClips: clips, mediaEntries: plan.media,
+          resolveMedia: options.resolveMedia, resolvePeaks: options.resolvePeaks,
+        });
+        bodyElements.push(rendered3d.html);
+        motionScripts.push(rendered3d.script);
+        motion3dClips.push(rendered3d.specEntry);
+        warnings.push(...rendered3d.warnings);
+      } else {
+        const sceneDurationSec = clip.sourceDurationMs
+          ? round6(clip.sourceDurationMs / 1000)
+          : round6((clip.inMs ?? 0) / 1000 + framesToSec(clip.dur, fps));
+        const rendered = renderMotionClip({
+          clip, startSec, durSec, mediaStartSec, trackIndex, width, height, sceneDurationSec,
+          fragmentHtml: options.motionFragments?.[clip.source.hash], resolveMedia: options.resolveMedia,
+        });
+        bodyElements.push(rendered.html);
+        scopedStyles.push(...rendered.scopedCss);
+        motionScripts.push(...rendered.scripts);
+        if (Object.keys(rendered.variables).length > 0) variablesByComp[rendered.compId] = rendered.variables;
       }
     } else {
       hasCaptionClips = true;
@@ -257,6 +267,9 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
     motionScripts,
     mainTweens,
     resolveVendor: options.resolveVendor,
+    motion3dSpecJson: motion3dClips.length > 0
+      ? serializeMotion3DSpec({ mode: options.mode, target, width, height, fps, clips: motion3dClips })
+      : undefined,
   });
 
   return {
@@ -266,5 +279,6 @@ export function compile(plan: TimelinePlan, options: CompileOptions): CompileRes
     warnings,
     media: mediaRefs,
     planHash: plan.planHash,
+    needsMotion3d: motion3dClips.length > 0,
   };
 }

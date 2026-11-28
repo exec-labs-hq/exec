@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { FolderOpenGlyph, LayersGlyph, MicGlyph, MotionGlyph, MusicGlyph, NewGlyph, VideoEditorGlyph } from '../../../../components/icons/index.js';
+import { FolderOpenGlyph, LayersGlyph, MicGlyph, MotionGlyph, MusicGlyph, NewGlyph, ShapeGlyph, VideoEditorGlyph } from '../../../../components/icons/index.js';
 import { PopoverMenu, type MenuPosition } from '../../../../components/menu/PopoverMenu.js';
 import type { PopoverPlacement } from '../model/popover-placement.js';
 import { TRACK_TINT } from '../model/track-tint.js';
@@ -13,6 +13,7 @@ export interface AddMenuProps {
   readonly compact: boolean;
   readonly motionOpen: boolean;
   readonly onAddScene?: (() => void) | undefined;
+  readonly onAddScene3D?: (() => void) | undefined;
   readonly onToggleMotion?: (() => void) | undefined;
   readonly onGenerateAudio?: ((kind: 'music' | 'voice') => void) | undefined;
   readonly onImportMedia?: (() => void) | undefined;
@@ -26,13 +27,14 @@ interface Tile {
   readonly onSelect: (() => void) | undefined;
   readonly checked?: boolean;
   readonly opensTrackPicker?: boolean;
+  readonly testId?: string;
 }
 
 /**
  * The one place to put something on the cut, laid out like the canvas Tools panel: each kind is a tile in the
  * same hue as the lanes, so the panel and the cut read as one surface.
  */
-export function AddMenu({ placement, compact, motionOpen, onAddScene, onToggleMotion, onGenerateAudio, onImportMedia, trackCreation }: AddMenuProps) {
+export function AddMenu({ placement, compact, motionOpen, onAddScene, onAddScene3D, onToggleMotion, onGenerateAudio, onImportMedia, trackCreation }: AddMenuProps) {
   const [target, setTarget] = useState<MenuPosition | null>(null);
   const [chooseTrack, setChooseTrack] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -44,6 +46,7 @@ export function AddMenu({ placement, compact, motionOpen, onAddScene, onToggleMo
 
   const tiles: readonly Tile[] = [
     { label: 'Scene', hint: 'Editable layers', icon: VideoEditorGlyph, onSelect: onAddScene },
+    { label: '3D scene', hint: 'Camera and depth', icon: ShapeGlyph, onSelect: onAddScene3D, testId: 'add-3d-scene-tile' },
     { label: 'Motion', hint: 'Titles and cards', icon: MotionGlyph, onSelect: onToggleMotion, checked: motionOpen },
     { label: 'Music', hint: 'Generate a score', icon: MusicGlyph, onSelect: onGenerateAudio && (() => onGenerateAudio('music')) },
     { label: 'Voice', hint: 'Narration', icon: MicGlyph, onSelect: onGenerateAudio && (() => onGenerateAudio('voice')) },
@@ -96,6 +99,7 @@ export function AddMenu({ placement, compact, motionOpen, onAddScene, onToggleMo
               role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
               aria-checked={item.checked}
               aria-label={item.label}
+              data-testid={item.testId}
               aria-haspopup={item.opensTrackPicker ? 'menu' : undefined}
               onClick={() => { if (!item.opensTrackPicker) close(); item.onSelect?.(); }}
               className={`flex cursor-pointer items-center gap-2 rounded-sm p-1.5 text-left interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${item.checked ? 'bg-muted' : ''}`}

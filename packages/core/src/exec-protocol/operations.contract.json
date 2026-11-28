@@ -2373,6 +2373,30 @@
       "area": "studio"
     },
     {
+      "name": "studio_motion3d_create_preset",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_motion3d_import_glb",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_motion3d_patch",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_motion3d_presets",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
       "name": "studio_popout_open",
       "scope": "shell",
       "lane": "shell",
@@ -2506,6 +2530,12 @@
     },
     {
       "name": "studio_undo",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "studio"
+    },
+    {
+      "name": "studio_video_package",
       "scope": "shell",
       "lane": "shell",
       "area": "studio"

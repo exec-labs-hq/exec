@@ -28,7 +28,7 @@ fn map(v: Value) -> Map<String, Value> {
 
 #[test]
 fn sl16_descriptors_routes_deadlines_classes_read_only_policy_and_24kb_budget_hold() {
-    assert_eq!(TOOLS.len(), 41);
+    assert_eq!(TOOLS.len(), 44);
     for tool in [
         "video_timeline_look",
         "video_render_start",
@@ -129,7 +129,7 @@ fn sl16_descriptors_routes_deadlines_classes_read_only_policy_and_24kb_budget_ho
                 && activity_label(&d.name).is_some()
         })
         .collect();
-    assert_eq!(video_tools.len(), 15);
+    assert_eq!(video_tools.len(), 18);
     assert!(serde_json::to_vec(&video_tools).unwrap().len() <= 24 * 1024);
 }
 

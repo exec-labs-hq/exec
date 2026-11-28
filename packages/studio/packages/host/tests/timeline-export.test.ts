@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { applyTimelineState } from "@exec-studio/project";
+import { applyTimelineState, readTimeline } from "@exec-studio/project";
 import { expect, it } from "vitest";
 import { buildTemplateOps, getTemplate } from "exec-video/templates";
+import { planTimelineExportOp } from "../src/ops/timeline-export";
 import { hostFixture } from "./fixtures";
 
 const MOTION_HTML = `<template>
@@ -271,5 +272,22 @@ it("refuses >64 audible clips with limit and names missing motion clip on corrup
   ).rejects.toMatchObject({
     code: "corrupt_media",
     message: "A clip could not be read: Broken Lower Third. Replace it and try again.",
+  });
+});
+
+it("exports the revision visible at start when the timeline changes during plan preparation", async () => {
+  const fx = await hostFixture();
+  await fx.call("timeline.edit", {
+    actor: "person:test", clientId: "client-a",
+    ops: buildTemplateOps(getTemplate("agent-relay")!),
+  });
+  const session = fx.session!;
+  const started = planTimelineExportOp(session, { mode: "start" });
+  const edited = readTimeline(session.project.doc);
+  edited.clips = [];
+  applyTimelineState(session.project.doc, edited);
+  await expect(started).resolves.toMatchObject({
+    spec: { durationF: 480 },
+    capturePage: { html: expect.stringContaining("Parallel by design.") },
   });
 });

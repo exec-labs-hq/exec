@@ -150,3 +150,21 @@ fn audio_and_transcription_failures_are_kind_aware_and_never_mention_image_or_ca
         "Check your captions before trying again."
     );
 }
+
+#[test]
+fn refusal_uses_actionable_copy_without_provider_details_or_automatic_retry() {
+    let refused = || server("media_generation_unavailable", true);
+    for mapped in [
+        post_failure(refused(), true),
+        audio_post_failure(refused(), true),
+        transcribe_post_failure(refused(), true),
+    ] {
+        assert_eq!(mapped.code, "media_generation_unavailable");
+        assert_eq!(
+            mapped.message,
+            "Media generation is unavailable right now. Try again later."
+        );
+        assert!(!mapped.retryable && mapped.suggested_action.is_none());
+        assert_safe(&mapped);
+    }
+}

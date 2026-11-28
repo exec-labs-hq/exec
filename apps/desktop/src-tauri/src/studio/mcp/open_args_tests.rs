@@ -20,6 +20,7 @@ fn create(title: &str, worktree: &str) -> OpenRequest {
         title: title.to_owned(),
         worktree: Some(worktree.to_owned()),
         draft: false,
+        import_motion: None,
     }
 }
 fn existing(canvas: &str) -> OpenRequest {
@@ -152,6 +153,7 @@ fn absent_worktree_defaults_to_the_hello_workspace_and_stays_unset_without_one()
             title: "T".to_owned(),
             worktree: None,
             draft: false,
+            import_motion: None,
         }
     );
 }

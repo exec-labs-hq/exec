@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { MEDIA_WATERMARK_SOURCE, PACKAGING_LOCKFILES } from './fresh-package-plan.mjs';
+import { MAX_EXEC_MEDIA_LOGICAL_BYTES, assertZeroGrowthSizeLedger, compareBaselineSizeLedger } from './package-size-delta.mjs';
 import {
   ALL_RUST_DSYM_BINARIES, extractMachOUuids, pairBinaryAndDsymUuids, resolveContainedDsym,
 } from './sign-app-bundle.mjs';
@@ -232,7 +233,7 @@ export async function createPackageManifest({
   };
 }
 
-export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [] } = {}) {
+export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [], baselineManifest } = {}) {
   const contents = path.join(app, 'Contents');
   const [packagedCoreDist, packagedStudio, packagedNotifyPlist, packagedMediaPlist, packagedMediaWatermark, packagedMediaTree] = await Promise.all([
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core', 'dist')),
@@ -280,4 +281,11 @@ export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSen
       throw new Error(`Packaged app is missing required embedded frontend asset /${requiredAsset}.`);
     }
   }
+  // The optional 3D runtime must stay out of the base app. Without a baseline the manifest is compared to itself,
+  // which still enforces the exec-media ceiling and every forbidden-embedding check; with one, nothing may grow.
+  assertZeroGrowthSizeLedger(baselineManifest ?? manifest, manifest, { app, mainBytes });
 }
+
+export {
+  MAX_EXEC_MEDIA_LOGICAL_BYTES, assertZeroGrowthSizeLedger, compareBaselineSizeLedger,
+};

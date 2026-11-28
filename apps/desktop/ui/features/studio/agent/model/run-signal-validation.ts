@@ -12,7 +12,7 @@ const effects: Record<StudioCanvasTool, StudioRunActivityEvent['effect']> = {
   canvas_call: 'read', canvas_apply: 'write',
   video_open: 'write', video_models: 'read', video_timeline_verify: 'read', video_generation_status: 'read', video_media_probe: 'read', video_media_frame: 'write',
   video_timeline_read: 'read', video_timeline_edit: 'write',
-  video_generate_audio: 'external', video_media_transcribe: 'external',
+  video_generate_audio: 'external', video_generate: 'external', video_media_transcribe: 'external', video_project_package: 'external',
   video_motion_write: 'write', video_motion_blocks: 'read',
   video_motion_check: 'read', video_timeline_look: 'read',
   video_render_start: 'external', video_render_status: 'read',

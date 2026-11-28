@@ -34,6 +34,9 @@ export function retrySource(session: ProjectSession, id: string) {
   if (!request || typeof request !== "object") {
     throw new HostError("invalid_arguments", audio ? "This audio request cannot be retried." : "This image cannot be retried.");
   }
+  if (request.assetOnly) {
+    throw new HostError("invalid_arguments", "Use a new request ID to generate another take.");
+  }
   if (isGeneratedAudio(request) && !request.place) {
     throw new HostError("invalid_arguments", "Choose a timeline location and generate audio again.");
   }

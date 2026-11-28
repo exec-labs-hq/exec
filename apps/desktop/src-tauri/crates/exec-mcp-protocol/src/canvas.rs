@@ -8,7 +8,7 @@ pub fn is_open_tool(name: &str) -> bool {
     matches!(name, "canvas_open" | "video_open")
 }
 
-pub const CANVAS_TOOLS: [&str; 41] = [
+pub const CANVAS_TOOLS: [&str; 44] = [
     "canvas_list",
     "canvas_open",
     "video_open",
@@ -38,10 +38,12 @@ pub const CANVAS_TOOLS: [&str; 41] = [
     "canvas_apply",
     "video_media_probe",
     "video_media_frame",
+    "video_media_import",
     "video_timeline_verify",
     "video_timeline_read",
     "video_timeline_edit",
     "video_generate_audio",
+    "video_generate",
     "video_media_transcribe",
     "video_motion_write",
     "video_motion_blocks",
@@ -50,6 +52,7 @@ pub const CANVAS_TOOLS: [&str; 41] = [
     "video_render_start",
     "video_render_status",
     "video_render_cancel",
+    "video_project_package",
 ];
 
 #[derive(Default)]
@@ -127,7 +130,7 @@ mod tests {
         use crate::external::ExternalPolicy;
         use crate::tool::{Effect, ToolClass, ToolDescriptor};
 
-        assert_eq!(CANVAS_TOOLS.len(), 41);
+        assert_eq!(CANVAS_TOOLS.len(), 44);
         assert!(CANVAS_TOOLS.contains(&"video_timeline_read"));
         assert!(CANVAS_TOOLS.contains(&"video_timeline_edit"));
         assert!(CANVAS_TOOLS.contains(&"video_motion_write"));

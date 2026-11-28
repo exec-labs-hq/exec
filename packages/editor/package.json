@@ -38,7 +38,8 @@
     "./templates": {
       "types": "./dist/templates/index.d.ts",
       "default": "./dist/templates/index.js"
-    }
+    },
+    "./scene3d": "./src/scene3d/index.ts"
   },
   "scripts": {
     "build": "tsc -b tsconfig.build.json",
@@ -59,9 +60,11 @@
     "@hyperframes/lint": "0.9.46",
     "@hyperframes/player": "0.9.46",
     "@types/node": "^22.0.0",
+    "@types/three": "0.170.0",
     "eslint": "^10.6.0",
     "gsap": "3.15.0",
     "linkedom": "0.18.15",
+    "three": "0.170.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.62.1"

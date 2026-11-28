@@ -27,6 +27,7 @@ import { ValidatedSessionDocument } from "./validated-session-document";
 import { fitStaleGroups } from "./fit-stale-groups";
 import type { Client, HostEvent, Run } from "./session-types";
 import { beginCloseSession, type CloseSettlement } from "./session-close";
+import { planMotion3DSweep, removeMotion3DBlobs } from "./ops/motion3d-blob-sweep";
 export type { HostEvent, Run } from "./session-types";
 export { loadSession } from "./session-load";
 export class ProjectSession {
@@ -278,6 +279,7 @@ export class ProjectSession {
       settleText: () => this.textWrites, settleCache: () => this.cacheWriter.settle(),
       cache: () => this.cache(),
       destroy: () => {
+        const staleBlobs = effective ? [] : planMotion3DSweep(this, 0);
         this.reservations.stop();
         this.project.doc.off("update", this.updated);
         this.binding.destroy();
@@ -286,6 +288,7 @@ export class ProjectSession {
         this.editor.dispose();
         this.project.doc.destroy();
         this.disposed = true;
+        if (staleBlobs.length > 0) void removeMotion3DBlobs(this.dir, staleBlobs);
       },
     }, effective));
   }

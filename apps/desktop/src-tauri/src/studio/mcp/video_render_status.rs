@@ -232,6 +232,24 @@ pub(in crate::studio::mcp) async fn dispatch_heavy_or_render(
         "video_render_cancel" => {
             run_render_cancel(state, session, context, args, cap(15), epoch, slot).await
         }
+        "video_project_package" => {
+            super::super::video_project_package::run(
+                state, session, context, args, deadline, epoch, slot,
+            )
+            .await
+        }
+        "video_media_import" => {
+            super::super::video_media_import::run(
+                state,
+                session,
+                context,
+                args,
+                cap(30),
+                epoch,
+                slot,
+            )
+            .await
+        }
         _ => Err(host_errors::invalid().into()),
     }
 }

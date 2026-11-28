@@ -200,3 +200,14 @@ fn mismatched_kind_and_extension_is_rejected() {
     }]));
     assert!(!manifest_is_valid(&bad_rotation));
 }
+
+#[test]
+fn schema_three_3d_motion_manifest_is_valid_while_unknown_schema_fails() {
+    let mut v3 = manifest_with_media(json!([]));
+    v3.schema = 3;
+    assert!(manifest_is_valid(&v3));
+
+    let mut v4 = manifest_with_media(json!([]));
+    v4.schema = 4;
+    assert!(!manifest_is_valid(&v4));
+}

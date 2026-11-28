@@ -14,7 +14,7 @@ const RESTRICTED_RUNTIME_IMPORTS = [
   'stream', 'url', 'util', 'worker_threads', 'module', 'process', 'buffer',
   'events', 'readline', 'zlib', 'vm', 'dns', 'tls', 'dgram', 'assert',
   'react', 'react/*', 'react-dom', 'react-dom/*', '@tauri-apps/*',
-  '@hyperframes/*', 'gsap', 'gsap/*',
+  '@hyperframes/*', 'gsap', 'gsap/*', 'three', 'three/*',
 ];
 
 const RESTRICTED_RUNTIME_GLOBALS = [
@@ -33,8 +33,15 @@ const RESTRICTED_RUNTIME_GLOBALS = [
   { name: 'require', message: 'src/ must stay pure TypeScript without Node globals.' },
 ];
 
+const BROWSER_GLOBALS = Object.fromEntries([
+  'window', 'document', 'location', 'Blob', 'createImageBitmap', 'setTimeout', 'clearTimeout', 'performance',
+].map((name) => [name, 'readonly']));
+
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'vendor/**'] },
+
+  // Browser-side 3D bridge and realm sources are bundled by esbuild into the optional component.
+  { files: ['scripts/motion3d-bridge/**/*.js', 'scripts/motion3d-runtime/**/*.js'], languageOptions: { globals: BROWSER_GLOBALS } },
 
   js.configs.recommended,
   ...tseslint.configs.recommended,

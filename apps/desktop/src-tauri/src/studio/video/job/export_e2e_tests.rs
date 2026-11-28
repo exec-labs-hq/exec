@@ -174,6 +174,7 @@ async fn real_exec_media_end_to_end_export_probe_viewer_handle_and_crash_reaper(
             assets: Vec::new(),
             asset_keys: BTreeMap::new(),
             vendor_dir_override: None,
+            needs_motion3d: false,
         }),
         clips: vec![
             ClipLabelInput {

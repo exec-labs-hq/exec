@@ -46,7 +46,7 @@ export function studioAliases(repositoryRoot: string): AliasOptions {
     { find: /^@exec-core\/exec-ui$/, replacement: execUi('index.ts') },
     { find: /^@exec-core\/exec-ui\/(.+)$/, replacement: execUi('$1') },
     { find: /^exec-video$/, replacement: video('index.ts') },
-    { find: /^exec-video\/(model|compile|export|motion|blocks|templates|lint)$/, replacement: video('$1/index.ts') },
+    { find: /^exec-video\/(model|compile|export|motion|blocks|templates|lint|scene3d)$/, replacement: video('$1/index.ts') },
     { find: /^exec-video\/(.+)$/, replacement: video('$1') },
     { find: /^@exec-studio\/dom-css\/jsx-runtime$/, replacement: source('dom-css', 'import/jsx/runtime.ts') },
     { find: /^@exec-studio\/dom-css\/jsx-dev-runtime$/, replacement: source('dom-css', 'import/jsx/dev-runtime.ts') },

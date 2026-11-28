@@ -152,6 +152,11 @@ if selected tauri-test || selected reliability-faults; then
     echo "agent-verify: Studio runtime preparation failed"
     exit 1
   fi
+  echo "agent-verify: building dev-signed motion3d-v1 component"
+  if ! node scripts/dev/run-bounded.mjs --timeout-ms 60000 -- node packages/editor/scripts/build-motion3d-component.mjs --dev-sign; then
+    echo "agent-verify: motion3d-v1 component preparation failed"
+    exit 1
+  fi
 fi
 if [ "$(uname -s)" = "Darwin" ] && { selected tauri-test || selected reliability-faults || selected runtime-staging || selected video-test; }; then
   echo "agent-verify: staging exec-media helper"
@@ -189,7 +194,7 @@ gate diff-check         git diff --check
 gate dev-tools          node --test scripts/dev/dev-stack.test.mjs scripts/dev/dev-stop.test.mjs scripts/dev/stop-dev-supervisors.test.mjs
 gate qa-native          node --test scripts/qa/native-placement.test.mjs scripts/qa/native-activation.test.mjs scripts/qa/qa-build.test.mjs
 gate qa-window-labels   env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/qa/test_window_labels.py
-gate runtime-staging    heavy node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-exec-media-package.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
+gate runtime-staging    heavy node --import ./packages/studio/node_modules/tsx/dist/loader.mjs --test scripts/build/desktop-cargo-runner.test.mjs scripts/build/build-execd-sidecars.test.mjs scripts/build/build-execd-sidecars-target-dir.test.mjs scripts/build/stage-execd-harness-runtime.test.mjs scripts/build/stage-studio-runtime.test.mjs scripts/build/studio-browser-assets.test.mjs scripts/build/studio-layout-initialization.test.mjs scripts/build/studio-layout-sourcemaps.test.mjs scripts/build/verify-desktop-fatal-evidence.test.mjs scripts/build/verify-execd-package.test.mjs scripts/build/verify-exec-notify-package.test.mjs scripts/build/verify-exec-media-package.test.mjs scripts/build/package-size-delta.test.mjs scripts/build/verify-fresh-package.test.mjs scripts/qa/start-release-qa.test.mjs scripts/build/slice2-symbol-stripping.test.mjs
 gate studio-lint        npm --prefix packages/studio run lint
 gate studio-typecheck   npm --prefix packages/studio run typecheck
 gate studio-test        heavy npm --prefix packages/studio test

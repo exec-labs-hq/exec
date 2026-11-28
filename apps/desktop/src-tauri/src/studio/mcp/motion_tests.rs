@@ -35,7 +35,7 @@ fn test_authority(run: Option<&str>) -> Authority {
 
 #[test]
 fn canvas_motion_write_is_registered_within_24_kb_and_validates_xor_and_128_kib_bounds() {
-    assert_eq!(TOOLS.len(), 41);
+    assert_eq!(TOOLS.len(), 44);
     assert!(TOOLS.contains(&"video_motion_write"));
     assert!(!TOOLS.contains(&"motion_params"));
     assert!(matches!(kind("video_motion_write"), Some(Kind::Host)));

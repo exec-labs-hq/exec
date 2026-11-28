@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import type { ProjectDoc } from '@exec-studio/sync';
-import type { Clip, Fps, MotionClip, MotionScene, Timeline, Track } from 'exec-video/model';
+import type { Clip, Fps, MotionClip, Timeline, Track } from 'exec-video/model';
 import { showErrorToast } from '../../../../components/toast.js';
 import { studioGenerateAudio, studioMediaTranscribe } from '../../../../platform/tauri/studio/generation.js';
 import { requestTimelineAudioTarget } from '../../composer/model/audio-target.js';
 import type { TrackAudioAction } from '../components/TrackHeader.js';
 import { resolveFailedAudioRetry } from '../model/generated-audio-placement.js';
+import { canOpenComposition, sourceFrameForPlacement } from '../model/imported-composition.js';
+import type { SceneLocation } from './useDockViewState.js';
 import { rememberTimelineState, type TimelineUiMode } from '../model/timeline-state.js';
 import { clampZoom } from '../model/zoom.js';
 import type { PlayheadControl } from './usePlayhead.js';
@@ -23,8 +25,8 @@ export interface UseDockActionsArgs {
   readonly poppedOut: boolean;
   readonly editorMediaAccess?: 'read' | 'write' | undefined;
   readonly playhead: PlayheadControl;
-  readonly sceneLocation: { projectId: string; clipId: string; frame: number } | null;
-  readonly setSceneLocation: (next: { projectId: string; clipId: string; frame: number } | null) => void;
+  readonly sceneLocation: SceneLocation | null;
+  readonly setSceneLocation: (next: SceneLocation | null) => void;
   readonly dockRef: RefObject<HTMLElement | null>;
   readonly setMode: (next: TimelineUiMode) => void;
   readonly setPxPerFrame: (updater: (prev: number) => number) => void;
@@ -44,23 +46,25 @@ export function useDockActions(args: UseDockActionsArgs) {
     selectClip, clearClipMenu, dispatchOps, onImportMedia, onFocusPrompt,
   } = args;
 
-  const focusClipRef = useRef<string | null>(null);
+  const focusClipRef = useRef<{ projectId: string; clipId: string } | null>(null);
   const sceneClipId = sceneLocation?.projectId === projectId ? sceneLocation.clipId : undefined;
-  const sceneClip = timeline.clips.find((clip): clip is MotionClip & { scene: MotionScene } =>
-    clip.id === sceneClipId && clip.type === 'motion' && Boolean(clip.scene));
+  const sceneClip = editorMediaAccess
+    ? timeline.clips.find((clip): clip is MotionClip => clip.id === sceneClipId && canOpenComposition(clip))
+    : undefined;
 
   const openScene = useCallback((clip: MotionClip) => {
-    if (!editorMediaAccess || !surfaceVisible || poppedOut || !clip.scene) return;
+    if (!editorMediaAccess || !surfaceVisible || poppedOut || !canOpenComposition(clip)) return;
     const relative = playhead.frame - clip.start;
-    const frame = relative >= 0 && relative < clip.dur ? relative : 0;
+    const localFrame = relative >= 0 && relative < clip.dur ? relative : 0;
+    const frame = clip.scene ? localFrame : sourceFrameForPlacement(clip, fps, localFrame);
     playhead.pause();
     playhead.setScrubbing(false);
     selectClip(clip.id, false);
     clearClipMenu();
-    focusClipRef.current = clip.id;
+    focusClipRef.current = { projectId, clipId: clip.id };
     rememberTimelineState(projectId, { sceneClipId: clip.id, sceneFrame: frame });
     setSceneLocation({ projectId, clipId: clip.id, frame });
-  }, [clearClipMenu, editorMediaAccess, playhead, poppedOut, projectId, selectClip, surfaceVisible]);
+  }, [clearClipMenu, editorMediaAccess, fps, playhead, poppedOut, projectId, selectClip, surfaceVisible]);
 
   const closeScene = useCallback(() => {
     rememberTimelineState(projectId, { sceneClipId: null, sceneFrame: 0 });
@@ -69,15 +73,15 @@ export function useDockActions(args: UseDockActionsArgs) {
 
   useEffect(() => {
     if (sceneClip) return;
-    if (sceneLocation) {
+    if (sceneLocation?.projectId === projectId) {
       rememberTimelineState(projectId, { sceneClipId: null, sceneFrame: 0 });
       setSceneLocation(null);
       return;
     }
-    const id = focusClipRef.current;
+    const previous = focusClipRef.current;
     focusClipRef.current = null;
-    if (id && surfaceVisible) {
-      dockRef.current?.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    if (previous?.projectId === projectId && surfaceVisible) {
+      dockRef.current?.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(previous.clipId)}"]`)?.focus({ preventScroll: true });
     }
   }, [dockRef, projectId, sceneClip, sceneLocation, setSceneLocation, surfaceVisible]);
 
@@ -138,14 +142,14 @@ export function useDockActions(args: UseDockActionsArgs) {
     const target = event.target as Element;
     if (sceneClip || target.closest('[data-trim-edge]')) return;
     const clip = timeline.clips.find((item) => item.id === target.closest('[data-clip-id]')?.getAttribute('data-clip-id'));
-    if (clip?.type === 'motion') openScene(clip);
+    if (clip && canOpenComposition(clip)) openScene(clip);
   }, [openScene, sceneClip, timeline.clips]);
 
   const onSectionKeyDownCapture = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
     const target = event.target as Element;
     if (sceneClip || event.key !== 'Enter' || !target.matches('[data-clip-id]')) return;
     const clip = timeline.clips.find((item) => item.id === target.getAttribute('data-clip-id'));
-    if (clip?.type === 'motion' && clip.scene && editorMediaAccess && !poppedOut) {
+    if (clip && canOpenComposition(clip) && editorMediaAccess && !poppedOut) {
       event.preventDefault();
       event.stopPropagation();
       openScene(clip);

@@ -14,7 +14,7 @@ export interface ProjectWrite {
 }
 
 export async function writeProject(dir: string, project: ProjectDoc,
-  options?: { overwriteConflictPages?: readonly string[]; beforeWrite?: (file: string) => Promise<void> }): Promise<ProjectWrite> {
+  options?: { overwriteConflictPages?: readonly string[]; beforeWrite?: (file: string) => Promise<void>; maxTextBytes?: number }): Promise<ProjectWrite> {
   if (hasTimeline(project.doc) && validate(readTimeline(project.doc)).length > 0) {
     throw new Error('Invalid project timeline');
   }
@@ -39,9 +39,12 @@ export async function writeProject(dir: string, project: ProjectDoc,
   const files = serializeProject(project, old, conflicts, new Set(existing.map((file) => `pages/${file}`)));
   const changedPaths: string[] = [];
   // The manifest is last: no reader sees it before its replacement pages exist.
+  let totalTextBytes = 0;
   for (const [file, text] of files) {
     const limit = file === MANIFEST_FILE ? MAX_MANIFEST_BYTES : MAX_LOG_BYTES;
-    if (Buffer.byteLength(text) > limit) throw new Error('Project file exceeds its size limit');
+    const bytes = Buffer.byteLength(text);
+    totalTextBytes += bytes;
+    if (bytes > limit || totalTextBytes > (options?.maxTextBytes ?? Infinity)) throw new Error('Project file exceeds its size limit');
     if (file.startsWith('pages/') && text.split('\n').some((line) => Buffer.byteLength(line) > 1024 * 1024)) {
       throw new Error('Project node exceeds its size limit');
     }

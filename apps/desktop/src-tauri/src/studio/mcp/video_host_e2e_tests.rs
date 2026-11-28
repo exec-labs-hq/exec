@@ -59,7 +59,7 @@ async fn full_editor_mcp_and_export_flow_across_rust_studio_host_and_exec_media(
         )
         .await;
     let rows = blocks.value["blocks"].as_array().expect("blocks array");
-    assert_eq!(rows.len(), 21);
+    assert_eq!(rows.len(), 24);
     assert!(rows.iter().any(|b| b["id"] == "stat-countup"));
     assert!(rows
         .iter()

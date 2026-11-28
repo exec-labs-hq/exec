@@ -125,18 +125,20 @@ export function resolveMotionImageAssets(
   params: Readonly<Record<string, ParamValue>>,
   existingAssets: Readonly<Record<string, SourceRef>> = {},
   sanitizedHtml?: string,
+  extraAllowedAssetKeys?: ReadonlySet<string>,
 ): Record<string, SourceRef> {
   const nextAssets: Record<string, SourceRef> = Object.create(null) as Record<string, SourceRef>;
   const allowedKeys = new Set(paramDefs.filter((d) => d.type === "image" && !Object.hasOwn(RESERVED_KEYS, d.key)).map((d) => d.key));
   for (const [k, v] of Object.entries(existingAssets)) {
-    if (!Object.hasOwn(RESERVED_KEYS, k) && (allowedKeys.has(k) || (v && v.ext === "woff2" && SHA1_HEX_RE.test(v.hash)))) {
+    const keepBlob = Boolean(v && (v.ext === "woff2" || v.ext === "glb") && SHA1_HEX_RE.test(v.hash));
+    if (!Object.hasOwn(RESERVED_KEYS, k) && (allowedKeys.has(k) || extraAllowedAssetKeys?.has(k) || keepBlob)) {
       nextAssets[k] = structuredClone(v);
     }
   }
   for (const def of paramDefs) {
     if (def.type !== "image" || Object.hasOwn(RESERVED_KEYS, def.key)) continue;
     const raw = String(params[def.key] ?? "").trim();
-    if (!raw) { delete nextAssets[def.key]; continue; }
+    if (!raw) { if (!extraAllowedAssetKeys?.has(def.key)) delete nextAssets[def.key]; continue; }
     if (session.editor.graph.getNode(raw)) {
       const resolved = resolveNodeMediaSource(session, raw);
       if (resolved.ok && resolved.value.mediaKind === "image") nextAssets[def.key] = resolved.value.src;

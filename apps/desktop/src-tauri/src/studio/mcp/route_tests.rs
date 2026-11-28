@@ -15,7 +15,7 @@ fn the_catalog_is_exactly_the_contracted_tools() {
     let tools = descriptors();
     assert_eq!(
         tools.len(),
-        41,
+        44,
         "the original tools and doors, plus the dedicated video tools"
     );
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -31,13 +31,14 @@ fn the_catalog_is_exactly_the_contracted_tools() {
             | "video_timeline_edit"
             | "video_timeline_verify"
             | "video_generate_audio"
+            | "video_generate"
             | "video_media_transcribe"
             | "video_motion_write"
             | "video_motion_blocks"
             | "video_render_start"
             | "video_render_cancel" => Some(15_000),
             "video_media_frame" => Some(20_000),
-            "video_motion_check" | "video_timeline_look" => Some(60_000),
+            "video_motion_check" | "video_timeline_look" | "video_project_package" => Some(60_000),
             _ => Some(30_000),
         };
         assert_eq!(
@@ -47,7 +48,10 @@ fn the_catalog_is_exactly_the_contracted_tools() {
         );
         let expected_in_flight = if matches!(
             tool.name.as_str(),
-            "video_motion_check" | "video_timeline_look" | "video_render_start"
+            "video_motion_check"
+                | "video_timeline_look"
+                | "video_render_start"
+                | "video_project_package"
         ) {
             Some(1)
         } else {
@@ -88,6 +92,7 @@ fn generation_tools_route_to_the_shared_generation_runner() {
         "canvas_models",
         "canvas_generate_image",
         "video_generate_audio",
+        "video_generate",
         "canvas_generation_status",
         "video_models",
         "video_generation_status",

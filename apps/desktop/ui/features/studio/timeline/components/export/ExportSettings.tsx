@@ -25,6 +25,9 @@ export interface ExportSettingsPanel {
   readonly setExportWithoutPending: (allow: boolean) => void;
   readonly canSubmit: boolean;
   readonly submitting: boolean;
+  readonly canSaveProjectFolder: boolean;
+  readonly savingProjectFolder: boolean;
+  readonly saveProjectFolder: () => Promise<void>;
   readonly startExport: () => Promise<void>;
 }
 
@@ -103,6 +106,20 @@ export function ExportSettings({ panel, forceEstimating }: {
             )}
             <Button label="Choose..." variant="secondary" size="sm" data-testid="export-choose-folder" onClick={() => void panel.chooseFolder()} />
           </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+          <div>
+            <p className="type-button font-semibold text-foreground">Editable project</p>
+            <p className="type-micro text-muted-foreground">Timeline, scene source, and media</p>
+          </div>
+          <Button
+            label="Save project folder"
+            variant="secondary"
+            size="sm"
+            isDisabled={!panel.canSaveProjectFolder}
+            isLoading={panel.savingProjectFolder}
+            onClick={() => void panel.saveProjectFolder()}
+          />
         </div>
         {panel.agentBusy && <p role="status" className={noticeClass}>The agent is still editing the timeline.</p>}
         {!panel.agentBusy && panel.pendingClips && (

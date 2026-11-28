@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::{call_deadline, hidden_client_id, host_actor, parse};
+use super::{call_deadline, call_deadline_for_tool, hidden_client_id, host_actor, parse};
 
 fn response(actor: &str, run: Option<&str>) -> Value {
     let mut value = json!({
@@ -88,4 +88,12 @@ fn the_deadline_never_outlives_timeout_the_42_second_bound_or_grant_expiry() {
     assert!(call_deadline(Duration::from_secs(30), Some(now), now).is_err());
     assert!(call_deadline(Duration::from_secs(30), Some(now - 1), now).is_err());
     assert!(call_deadline(Duration::ZERO, None, now).is_err());
+}
+
+#[test]
+fn video_project_package_uses_its_declared_deadline() {
+    let before = std::time::Instant::now();
+    let deadline =
+        call_deadline_for_tool("video_project_package", Duration::from_secs(60), None, 0).unwrap();
+    assert!(deadline.duration_since(before) >= Duration::from_secs(60));
 }

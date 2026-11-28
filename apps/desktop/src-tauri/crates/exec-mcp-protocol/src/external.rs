@@ -15,15 +15,16 @@ pub const TOOLSETS: [&str; 7] = [
     "computer",
     "swarm",
 ];
-/// The curated `video` toolset: the 17 first-class Canvas Video tools. It is additive to `canvas` (which keeps
+/// The curated `video` toolset: the 19 first-class Canvas Video tools. It is additive to `canvas` (which keeps
 /// every Canvas tool) and carries no discovery doors, drawing or design tools. Read-only mode still drops the
 /// write and external ones through `allows_tool`.
-pub const VIDEO_TOOLS: [&str; 17] = [
+pub const VIDEO_TOOLS: [&str; 20] = [
     "video_open",
     "video_models",
     "video_timeline_verify",
     "video_generation_status",
     "video_generate_audio",
+    "video_generate",
     "video_timeline_read",
     "video_timeline_edit",
     "video_motion_write",
@@ -36,6 +37,8 @@ pub const VIDEO_TOOLS: [&str; 17] = [
     "video_media_probe",
     "video_media_transcribe",
     "video_media_frame",
+    "video_media_import",
+    "video_project_package",
 ];
 pub const CREDENTIAL_SERVICE: &str = "com.exec.mcp.clients";
 

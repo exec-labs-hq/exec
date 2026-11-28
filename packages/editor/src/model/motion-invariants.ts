@@ -1,8 +1,19 @@
+import {
+  GLB_EXT,
+  MAX_CONCURRENT_3D_CLIPS,
+  MAX_GLB_BYTES,
+  MAX_SCENE3D_SOURCE_BYTES,
+  MOTION3D_EXT,
+} from '../scene3d/types.js';
+import { SCENE_IMAGE_EXTENSIONS } from './scene.js';
 import { isMotionScene } from './scene-validation.js';
-import type { MotionClip, SourceRef } from './types.js';
+import type { Clip, MotionClip, SourceRef } from './types.js';
 import type { ValidateOptions, Violation } from './invariants.js';
 
 const MAX_MOTION_SOURCE_BYTES = 128 * 1024;
+const ALLOWED_HTML_ONLY_ASSET_EXTS: Readonly<Record<string, true>> = {
+  html: true, svg: true, avif: true, woff: true, ttf: true, otf: true,
+};
 
 const MAX_MOTION_BEATS = 200;
 const MAX_SOURCE_PATH_LEN = 260;
@@ -55,6 +66,11 @@ export function validateMotionMetadata(clip: MotionClip, out: Violation[]): void
   }
 }
 
+function isAllowedMotionAssetExt(ext: string, isMotion3D: boolean): boolean {
+  if (SCENE_IMAGE_EXTENSIONS.has(ext) || ext === 'woff2' || ext === GLB_EXT) return true;
+  return !isMotion3D && Object.hasOwn(ALLOWED_HTML_ONLY_ASSET_EXTS, ext);
+}
+
 export function validateMotionClip(
   clip: MotionClip,
   options: ValidateOptions | undefined,
@@ -62,12 +78,20 @@ export function validateMotionClip(
   isValidSourceRef: (ref: SourceRef | null | undefined) => ref is SourceRef,
   lookupBytes: (ref: SourceRef | undefined, blobBytes?: ValidateOptions['blobBytes']) => number | undefined,
 ): number {
-  if (!isValidSourceRef(clip.source)) {
-    out.push({ code: 'src', id: clip.id, message: `Motion clip "${clip.id}" requires a valid source.` });
+  const validSource =
+    isValidSourceRef(clip.source) &&
+    (clip.source.ext === 'html' || clip.source.ext === MOTION3D_EXT);
+  if (!validSource) {
+    out.push({ code: 'src', id: clip.id, message: `Motion clip "${clip.id}" requires a valid html or motion3d source.` });
   }
+  const isMotion3D = clip.source?.ext === MOTION3D_EXT;
   for (const asset of Object.values(clip.assets)) {
-    if (!isValidSourceRef(asset)) {
+    if (!isValidSourceRef(asset) || !isAllowedMotionAssetExt(asset.ext, isMotion3D)) {
       out.push({ code: 'src', id: clip.id, message: `Motion clip "${clip.id}" has an invalid asset reference.` });
+      continue;
+    }
+    if (asset.ext === GLB_EXT && (lookupBytes(asset, options?.blobBytes) ?? 0) > MAX_GLB_BYTES) {
+      out.push({ code: 'motion', id: clip.id, message: `Motion clip "${clip.id}" GLB asset exceeds 32 MiB.` });
     }
   }
   if (clip.scene !== undefined && !isMotionScene(clip.scene)) {
@@ -81,8 +105,34 @@ export function validateMotionClip(
   }
   validateMotionMetadata(clip, out);
   const size = lookupBytes(clip.source, options?.blobBytes) ?? 0;
-  if (size > MAX_MOTION_SOURCE_BYTES) {
+  const maxBytes = isMotion3D ? MAX_SCENE3D_SOURCE_BYTES : MAX_MOTION_SOURCE_BYTES;
+  if (size > maxBytes) {
     out.push({ code: 'motion', id: clip.id, message: `Motion clip "${clip.id}" source exceeds 128 KiB.` });
   }
   return size;
+}
+
+export function validateMotion3DConcurrency(clips: readonly Clip[], out: Violation[]): void {
+  let spans: Array<{ frame: number; delta: 1 | -1 }> | undefined;
+  let count3d = 0;
+  for (const clip of clips) {
+    if (clip.type !== 'motion' || clip.source?.ext !== MOTION3D_EXT) continue;
+    if (!Number.isInteger(clip.start) || clip.start < 0 || !Number.isInteger(clip.dur) || clip.dur < 1) continue;
+    count3d += 1;
+    spans ??= [];
+    spans.push({ frame: clip.start, delta: 1 }, { frame: clip.start + clip.dur, delta: -1 });
+  }
+  if (!spans || count3d <= MAX_CONCURRENT_3D_CLIPS) return;
+  spans.sort((a, b) => a.frame - b.frame || a.delta - b.delta);
+  let active = 0;
+  for (const ev of spans) {
+    active += ev.delta;
+    if (active > MAX_CONCURRENT_3D_CLIPS) {
+      out.push({
+        code: 'motion3d_concurrency',
+        message: 'At most 2 3D motion scenes can be visible at the same frame.',
+      });
+      return;
+    }
+  }
 }

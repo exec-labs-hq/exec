@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::studio::{
     deadline::Deadline,
     host::errors,
+    manifest, media_registry,
     state::{Project, StudioState},
     validation,
 };
@@ -54,6 +55,15 @@ pub(crate) fn valid(status: &Value) -> bool {
             Some("music" | "voice" | "sfx")
         ) && clip.as_str().is_some_and(|id| validation::id(id).is_ok())
     });
+    let valid_assets = status.get("assets").is_none_or(|assets| {
+        state == Some("done")
+            && total == 1
+            && status.get("clip").is_none()
+            && assets.as_array().is_some_and(|assets| {
+                assets.len() == 1
+                    && valid_asset(status.get("kind").and_then(Value::as_str), &assets[0])
+            })
+    });
     let valid_elapsed = status
         .get("elapsedS")
         .is_none_or(|elapsed| elapsed.as_u64().is_some());
@@ -74,12 +84,44 @@ pub(crate) fn valid(status: &Value) -> bool {
         && valid_partial
         && valid_kind
         && valid_clip
+        && valid_assets
         && valid_elapsed
         && valid_items
         && (state != Some("done") || done == total)
         && status
             .get("nodeIds")
             .is_none_or(|ids| ids.as_array().is_some_and(|ids| ids.len() <= 4))
+}
+
+fn valid_asset(kind: Option<&str>, asset: &Value) -> bool {
+    let Some(fields) = asset.as_object() else {
+        return false;
+    };
+    let text = |key| fields.get(key).and_then(Value::as_str);
+    let number = |key| fields.get(key).and_then(Value::as_u64);
+    let (Some(hash), Some(ext), Some(mime)) = (text("hash"), text("ext"), text("mime")) else {
+        return false;
+    };
+    if media_registry::mime(ext) != Some(mime) {
+        return false;
+    }
+    match kind {
+        Some("image") => {
+            fields.len() == 5
+                && manifest::image_reference(hash, ext)
+                && ["width", "height"].iter().all(|key| {
+                    number(*key)
+                        .is_some_and(|value| (1..=media_registry::MAX_IMAGE_SIDE).contains(&value))
+                })
+        }
+        Some("music" | "sfx" | "voice") => {
+            fields.len() == 4
+                && manifest::audio_reference(hash, ext)
+                && number("durationMs")
+                    .is_some_and(|duration| (1..=9_007_199_254_740_991).contains(&duration))
+        }
+        _ => false,
+    }
 }
 
 /// `deadline` must cover the requested wait plus one Host read; the caller owns it.

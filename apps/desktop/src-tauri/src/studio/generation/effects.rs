@@ -164,6 +164,7 @@ impl Effects for LiveEffects {
         profile: ImageProfile,
     ) -> BoxFuture<'_, Result<Response, ServiceError>> {
         Box::pin(async move {
+            let idempotency_key = self.job.provider_key.clone().unwrap_or(idempotency_key);
             let mut headers = vec![("Idempotency-Key", idempotency_key)];
             if lifecycle_switch::enabled(lifecycle_switch::MEDIA_STREAM) {
                 headers.push(("Accept", outputs_binary::MEDIA_TYPE.to_owned()));

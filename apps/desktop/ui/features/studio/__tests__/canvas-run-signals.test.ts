@@ -120,7 +120,7 @@ describe('canvas run signals', () => {
     );
     const block = rustSource.split('pub const CANVAS_TOOLS')[1]?.split('];')[0] ?? '';
     const rustTools = [...block.matchAll(/"((?:canvas|video)_[a-z_]+)"/gu)].map((m) => m[1]);
-    expect(rustTools).toHaveLength(41);
+    expect(rustTools).toHaveLength(43);
     expect(rustTools).toContain('video_open');
     expect(rustTools).toContain('video_generate_audio');
     expect(rustTools).toContain('video_media_transcribe');
@@ -150,6 +150,8 @@ describe('canvas run signals', () => {
       video_render_status: 'read',
       video_render_cancel: 'write',
       video_generate_audio: 'external',
+      video_generate: 'external',
+      video_project_package: 'external',
       video_media_transcribe: 'external',
     };
 

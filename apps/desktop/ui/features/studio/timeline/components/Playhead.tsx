@@ -4,6 +4,8 @@ import { HEADER_COLUMN_WIDTH, RULER_HEIGHT } from '../model/layout.js';
 export interface PlayheadProps {
   readonly viewportHeightPx: number;
   readonly playheadRef: RefObject<HTMLDivElement | null>;
+  /** The frame-zero pin overhangs the ruler corner when the timeline is at its left edge. */
+  readonly atOrigin?: boolean;
 }
 
 const PIN_HEIGHT_PX = 12;
@@ -15,10 +17,11 @@ const PIN_SHAPE = 'polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%)';
  * The hairline and its pin. It ignores the pointer on purpose: the ruler under the pin scrubs, so pressing the
  * pin and dragging moves it, and clips under the line stay clickable.
  */
-export function Playhead({ playheadRef, viewportHeightPx }: PlayheadProps) {
+export function Playhead({ playheadRef, viewportHeightPx, atOrigin = false }: PlayheadProps) {
   return (
     // The full-height wrapper bounds the sticky line at both ends of the scroll range.
-    <div style={{ left: `${HEADER_COLUMN_WIDTH}px`, top: `${PIN_TOP_PX}px` }} className="pointer-events-none absolute bottom-0 z-30" aria-hidden={true}>
+    <div style={{ left: `${HEADER_COLUMN_WIDTH}px`, top: `${PIN_TOP_PX}px` }}
+      className={`pointer-events-none absolute bottom-0 ${atOrigin ? 'z-50' : 'z-30'}`} aria-hidden={true}>
       <div
         ref={playheadRef}
         data-testid="timeline-playhead"

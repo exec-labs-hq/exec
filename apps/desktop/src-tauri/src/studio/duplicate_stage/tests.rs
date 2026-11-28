@@ -26,6 +26,31 @@ fn revocation_removes_only_the_lease_and_preserves_staged_files() {
 }
 
 #[test]
+fn package_publication_never_overwrites_or_leaves_the_lease_in_the_folder() {
+    let fixture = Fixture::new();
+    let parent = fixture.root.join("Downloads");
+    fs::create_dir(&parent).unwrap();
+
+    let stage = DuplicateStage::create_for_package(parent.clone()).unwrap();
+    fs::write(stage.directory().join("canvas.json"), b"first cut").unwrap();
+    assert!(stage.publish_package("../outside.exec-motion").is_err());
+    assert!(stage.publish_package("film").is_err());
+    let output = stage.publish_package("film.exec-motion").unwrap();
+    assert_eq!(output, parent.join("film.exec-motion"));
+    assert_eq!(fs::read(output.join("canvas.json")).unwrap(), b"first cut");
+    assert!(!output.join(LEASE).exists());
+
+    let retry = DuplicateStage::create_for_package(parent).unwrap();
+    fs::write(retry.directory().join("canvas.json"), b"second cut").unwrap();
+    assert_eq!(
+        retry.publish_package("film.exec-motion").unwrap_err().code,
+        "name_taken"
+    );
+    retry.cleanup_after_settlement().unwrap();
+    assert_eq!(fs::read(output.join("canvas.json")).unwrap(), b"first cut");
+}
+
+#[test]
 fn publication_cannot_replace_an_existing_canvas() {
     let fixture = Fixture::new();
     let stage = DuplicateStage::create(&fixture.grant).unwrap();

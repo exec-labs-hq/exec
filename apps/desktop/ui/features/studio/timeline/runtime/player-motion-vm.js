@@ -103,7 +103,6 @@
     function pk(off) { return toks[pos + (off || 0)] || { k: 'eof', v: '' }; }
     function eat(v) { if (!v || pk().v === v) return toks[pos++]; throw new Error('Syntax'); }
     function match(v) { if (pk().v === v) { pos += 1; return true; } return false; }
-    function semi() { while (match(';')) { /* skip */ } }
     function parsePat() {
       if (match('[')) {
         var items = [];
@@ -163,16 +162,19 @@
     function parseBin(minP) { var l = parseUnary(); while ((prec[pk().v] || 0) >= minP) { var op = eat().v; l = { t: 'bin', op: op, l: l, r: parseBin(prec[op] + 1) }; } return l; }
     function parseCond() { var c = parseBin(1); if (!match('?')) return c; var a = parseAssign(); eat(':'); return { t: 'cond', c: c, a: a, b: parseAssign() }; }
     function parseAssign() { var l = parseCond(), v = pk().v; if (v === '=' || v === '+=' || v === '-=' || v === '*=' || v === '/=') { pos += 1; return { t: 'asgn', op: v, l: l, r: parseAssign() }; } return l; }
-    function parseBlock() { eat('{'); var s = []; while (!match('}') && pk().k !== 'eof') { s.push(parseStmt()); semi(); } return { t: 'blk', s: s }; }
+    function parseBlock() { eat('{'); var s = []; while (!match('}') && pk().k !== 'eof') { s.push(parseStmt()); } return { t: 'blk', s: s }; }
     function parseVar() { pos += 1; var ds = []; do { ds.push([parsePat(), match('=') ? parseAssign() : null]); } while (match(',')); return { t: 'var', d: ds }; }
+    // The statement owns its terminator so the enclosing if can see the following else.
+    function endStmt(stmt) { match(';'); return stmt; }
     function parseStmt() {
-      semi(); var t = pk();
+      if (match(';')) return { t: 'blk', s: [] };
+      var t = pk();
       if (t.v === '{') return parseBlock();
-      if (t.v === 'var' || t.v === 'let' || t.v === 'const') return parseVar();
+      if (t.v === 'var' || t.v === 'let' || t.v === 'const') return endStmt(parseVar());
       if (t.v === 'function') { pos += 1; var fnName = eat().v; return { t: 'var', d: [[{ k: 'id', n: fnName }, { t: 'fn', p: parseParams(), b: parseBlock() }]] }; }
-      if (match('return')) return { t: 'ret', a: pk().v === ';' || pk().v === '}' || pk().k === 'eof' ? null : parseAssign() };
-      if (match('throw')) return { t: 'throw', a: parseAssign() };
-      if (match('break') || match('continue')) return { t: toks[pos - 1].v === 'break' ? 'brk' : 'cnt' };
+      if (match('return')) return endStmt({ t: 'ret', a: pk().v === ';' || pk().v === '}' || pk().k === 'eof' ? null : parseAssign() });
+      if (match('throw')) return endStmt({ t: 'throw', a: parseAssign() });
+      if (match('break') || match('continue')) return endStmt({ t: toks[pos - 1].v === 'break' ? 'brk' : 'cnt' });
       if (match('if')) { eat('('); var c = parseAssign(); eat(')'); var th = parseStmt(); return { t: 'if', c: c, th: th, el: match('else') ? parseStmt() : null }; }
       if (match('while')) { eat('('); var wc = parseAssign(); eat(')'); return { t: 'while', c: wc, b: parseStmt() }; }
       if (match('for')) {
@@ -181,9 +183,9 @@
         var ini = pk().v === ';' ? null : (pk().v === 'let' || pk().v === 'const' || pk().v === 'var' ? parseVar() : parseAssign()); eat(';'); var fc = pk().v === ';' ? null : parseAssign(); eat(';'); var stp = pk().v === ')' ? null : parseAssign(); eat(')'); return { t: 'for', i: ini, c: fc, s: stp, b: parseStmt() };
       }
       if (match('try')) { var tb = parseBlock(), cp = null, cb = null; if (match('catch')) { if (match('(')) { cp = eat().v; eat(')'); } cb = parseBlock(); } return { t: 'try', b: tb, cp: cp, cb: cb, fb: match('finally') ? parseBlock() : null }; }
-      return { t: 'expr', e: parseAssign() };
+      return endStmt({ t: 'expr', e: parseAssign() });
     }
-    var prog = []; while (pk().k !== 'eof') { prog.push(parseStmt()); semi(); } return { t: 'blk', s: prog };
+    var prog = []; while (pk().k !== 'eof') { prog.push(parseStmt()); } return { t: 'blk', s: prog };
   }
   function parseMotionExpr(src) { var blk = parseMotion(src); return blk.s[0] && blk.s[0].t === 'expr' ? blk.s[0].e : { t: 'lit', v: undefined }; }
   function runMotionScript(src, compId) {

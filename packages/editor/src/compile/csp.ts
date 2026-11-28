@@ -1,5 +1,9 @@
 import type { CompileTarget } from './compile.js';
 
+export interface CompositionCspOptions {
+  allowMotion3DRealm?: boolean;
+}
+
 const PLAYER_CSP_DIRECTIVES: readonly string[] = [
   "default-src 'none'",
   "script-src 'self' exec-studio: tauri: http://127.0.0.1:* http://localhost:*",
@@ -32,11 +36,28 @@ const CAPTURE_CSP_DIRECTIVES: readonly string[] = [
   "form-action 'none'",
 ];
 
-export function buildCompositionCsp(target: CompileTarget = 'player'): string {
+export function buildCompositionCsp(
+  target: CompileTarget = 'player',
+  options?: CompositionCspOptions,
+): string {
   const directives = target === 'capture' ? CAPTURE_CSP_DIRECTIVES : PLAYER_CSP_DIRECTIVES;
-  return directives.join('; ');
+  if (!options?.allowMotion3DRealm) {
+    return directives.join('; ');
+  }
+  const scheme = target === 'capture' ? 'execmedia:' : 'exec-studio:';
+  return directives
+    .map((directive) => {
+      if (directive === "connect-src 'none'") return `connect-src 'self' ${scheme}`;
+      if (directive === "frame-src 'none'") return `frame-src 'self' ${scheme}`;
+      if (directive === "child-src 'none'") return `child-src 'self' ${scheme}`;
+      return directive;
+    })
+    .join('; ');
 }
 
-export function buildCompositionCspMetaTag(target: CompileTarget = 'player'): string {
-  return `<meta http-equiv="Content-Security-Policy" content="${buildCompositionCsp(target)}">`;
+export function buildCompositionCspMetaTag(
+  target: CompileTarget = 'player',
+  options?: CompositionCspOptions,
+): string {
+  return `<meta http-equiv="Content-Security-Policy" content="${buildCompositionCsp(target, options)}">`;
 }

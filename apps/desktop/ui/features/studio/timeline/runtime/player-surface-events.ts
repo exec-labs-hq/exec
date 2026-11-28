@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { createSurfaceVisibilityController, type SurfaceVisibilityController } from '@exec-studio/input/surface/suspension';
 import type { Fps } from 'exec-video/model';
 import type { HyperframesPlayerElement, PlayerHandle } from './usePlayerHandle.js';
+import { recordMotion3DTelemetry } from './useMotion3DTelemetry.js';
 
 export interface PlayerSurfaceEvents {
   onPlayerSeconds?: ((seconds: number) => void) | undefined;
@@ -83,4 +84,37 @@ export function usePlayerVisibility(args: {
   }, [args.fps, args.handle]);
   useEffect(() => { visibilityRef.current?.setVisible(args.surfaceVisible); }, [args.surfaceVisible]);
   return visibilityRef;
+}
+
+const MAX_REPORTED_SCENES = 999;
+
+/** Reads only the shape of a bridge status message; a wrong shape or count yields 0. */
+export function failedSceneCount(data: unknown, renderId: string | null): number {
+  if (!renderId || typeof data !== 'object' || data === null) return 0;
+  const m = data as Record<string, unknown>;
+  if (m.source !== 'exec-motion-status' || m.protocolVersion !== 1 || m.renderId !== renderId) return 0;
+  const n = m.failedScenes;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? Math.min(n, MAX_REPORTED_SCENES) : 0;
+}
+
+export function usePlayerFrameMessages(
+  hostRef: RefObject<HTMLDivElement | null>,
+  elementRef: RefObject<HyperframesPlayerElement | null>,
+  renderIdRef: RefObject<string | null>,
+  onFailedScenes: (count: number) => void,
+): void {
+  useEffect(() => {
+    const win = hostRef.current?.ownerDocument.defaultView;
+    if (!win) return;
+    const onMessage = (event: MessageEvent) => {
+      const el = elementRef.current;
+      const frame = el?.iframeElement ?? el?.querySelector('iframe');
+      if (!frame?.contentWindow || event.source !== frame.contentWindow) return;
+      recordMotion3DTelemetry(event.data);
+      const count = failedSceneCount(event.data, renderIdRef.current);
+      if (count > 0) onFailedScenes(count);
+    };
+    win.addEventListener('message', onMessage);
+    return () => win.removeEventListener('message', onMessage);
+  }, [elementRef, hostRef, onFailedScenes, renderIdRef]);
 }

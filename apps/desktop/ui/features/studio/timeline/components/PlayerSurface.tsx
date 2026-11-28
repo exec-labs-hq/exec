@@ -1,7 +1,7 @@
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import type { Fps } from 'exec-video/model';
-import { bindPlayerSurfaceEvents, usePlayerVisibility } from '../runtime/player-surface-events.js';
+import { bindPlayerSurfaceEvents, usePlayerFrameMessages, usePlayerVisibility } from '../runtime/player-surface-events.js';
 import { useIdleRelease } from '../runtime/useIdleRelease.js';
 import {
   buildPlayerSrcdoc, holdsDecoders, loadPlayerVendorScript, resetPlayerScriptLoaderForTests,
@@ -9,6 +9,8 @@ import {
 } from '../runtime/usePlayerHandle.js';
 
 export { loadPlayerVendorScript, resetPlayerScriptLoaderForTests };
+
+let renderSequence = 0;
 
 export interface PlayerSurfaceProps {
   readonly html: string | null;
@@ -42,6 +44,9 @@ export default function PlayerSurface({
   const [scriptReady, setScriptReady] = useState(() => typeof customElements !== 'undefined' && Boolean(customElements.get('hyperframes-player')));
   const [hasLiveDecoder, setHasLiveDecoder] = useState(false);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
+  const renderIdRef = useRef<string | null>(null);
+  const [failedScenes, setFailedScenes] = useState(0);
+  const forgetRender = useCallback(() => { renderIdRef.current = null; setFailedScenes(0); }, []);
 
   const handle = usePlayerHandle(onDecodersReleased);
   const reportReady = useCallback(() => { onReadyChange?.(!awaitingReadyRef.current && !bufferingRef.current); }, [onReadyChange]);
@@ -66,23 +71,19 @@ export default function PlayerSurface({
     onUnhide: () => setRestoreEpoch((v) => v + 1),
     onInactiveRelease: () => {
       releasedRef.current = true; awaitingReadyRef.current = false; bufferingRef.current = false;
-      wasPlayingRef.current = false; lastLoadedHtmlRef.current = null; setHasLiveDecoder(false); reportReady();
+      wasPlayingRef.current = false; lastLoadedHtmlRef.current = null; setHasLiveDecoder(false); forgetRender(); reportReady();
     },
   });
 
   useIdleRelease({
-    playing: playing && surfaceVisible,
-    hasLiveDecoder,
+    playing: playing && surfaceVisible, hasLiveDecoder,
     onRelease: useCallback(() => {
       if (!html || !holdsDecoders(html)) return;
-      releasedRef.current = true;
-      awaitingReadyRef.current = false;
-      wasPlayingRef.current = false;
-      lastLoadedHtmlRef.current = null;
-      setHasLiveDecoder(false);
-      // Audio can be detached while the still or motion frame remains visible.
+      releasedRef.current = true; awaitingReadyRef.current = false; wasPlayingRef.current = false;
+      lastLoadedHtmlRef.current = null; setHasLiveDecoder(false);
+      if (/<video[\s>]/i.test(html)) forgetRender(); // a motion-only frame stays on screen with its status
       handle.releaseDecoders('idle', !/<video[\s>]/i.test(html));
-    }, [handle, html]),
+    }, [forgetRender, handle, html]),
   });
 
   const setPlayerElement = useCallback((el: HyperframesPlayerElement | null) => {
@@ -124,7 +125,7 @@ export default function PlayerSurface({
       el.removeAttribute('srcdoc');
       awaitingReadyRef.current = false; bufferingRef.current = false; reportReady();
       lastLoadedHtmlRef.current = null; lastPlannedHtmlRef.current = null;
-      wasPlayingRef.current = false; setHasLiveDecoder(false);
+      wasPlayingRef.current = false; setHasLiveDecoder(false); forgetRender();
       return;
     }
     const htmlChanged = lastPlannedHtmlRef.current !== html;
@@ -137,13 +138,11 @@ export default function PlayerSurface({
     let justLoaded = false;
     if (lastLoadedHtmlRef.current !== html && shouldWake) {
       const origin = hostRef.current?.ownerDocument?.defaultView?.location?.origin ?? '';
-      el.setAttribute('srcdoc', buildPlayerSrcdoc(html, origin));
-      lastLoadedHtmlRef.current = html;
-      releasedRef.current = false;
-      justLoaded = true;
-      setHasLiveDecoder(true);
+      renderIdRef.current = `preview-${++renderSequence}`;
+      setFailedScenes(0);
+      el.setAttribute('srcdoc', buildPlayerSrcdoc(html, origin, renderIdRef.current));
+      lastLoadedHtmlRef.current = html; releasedRef.current = false; justLoaded = true; setHasLiveDecoder(true);
     }
-
     if (!releasedRef.current) {
       if (el.ready === false) {
         awaitingReadyRef.current = true;
@@ -163,8 +162,9 @@ export default function PlayerSurface({
       wasPlayingRef.current = playing;
     }
     lastSyncedFrameRef.current = frame;
-  }, [html, playing, frame, fps, scriptReady, surfaceVisible, restoreEpoch, handle, interactivePreview, reportReady]);
+  }, [html, playing, frame, fps, scriptReady, surfaceVisible, restoreEpoch, handle, interactivePreview, reportReady, forgetRender]);
 
+  usePlayerFrameMessages(hostRef, elementRef, renderIdRef, setFailedScenes);
   useEffect(() => () => handle.releaseDecoders('unmount'), [handle]);
 
   return (
@@ -181,13 +181,14 @@ export default function PlayerSurface({
           <Button label="Try again" variant="secondary" size="sm" onClick={retryMotionPreview} />
         </div>
       ) : !html && <span className="type-micro text-muted-foreground select-none">Preview idle</span>}
-      {createElement('hyperframes-player', {
-        ref: setPlayerElement,
-        'sandbox-origin': '',
-        ...(interactivePreview ? { controls: '', autoplay: '' } : { 'disable-click-to-play': '' }),
-        'assets-loading-ui': 'none',
-        className: html ? 'h-full w-full' : 'hidden',
-      })}
+      {html && failedScenes > 0 && (
+        <p role="status" data-testid="timeline-player-scene-warning"
+          className="pointer-events-none absolute top-2 right-2 left-2 z-10 rounded-sm border border-border bg-card/95 px-2.5 py-1.5 type-caption text-foreground shadow-inset-hairline">
+          {failedScenes === 1 ? '1 scene' : `${failedScenes} scenes`}
+          {' could not play in preview. Ask the agent to repair the affected motion.'}
+        </p>
+      )}
+      {createElement('hyperframes-player', { ref: setPlayerElement, 'sandbox-origin': '', ...(interactivePreview ? { controls: '', autoplay: '' } : { 'disable-click-to-play': '' }), 'assets-loading-ui': 'none', className: html ? 'h-full w-full' : 'hidden' })}
     </div>
   );
 }

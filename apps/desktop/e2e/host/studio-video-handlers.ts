@@ -51,4 +51,24 @@ export function registerStudioVideoHandlers(host: PlaywrightTauriHost): void {
     projectId: String(args.project_id), clientId: String(args.client_id),
     actor: `person:${host.state.fapi.userId}`, ops: args.ops,
   }));
+  host.registerHandler('studio_motion3d_presets', reply({ presets: [] }));
+  host.registerHandler('studio_motion3d_create_preset', args => host.studio.call('motion3d.place_preset', {
+    projectId: String(args.project_id), clientId: String(args.client_id),
+    actor: `person:${host.state.fapi.userId}`, presetId: args.preset_id,
+    ...(args.track_id !== undefined ? { trackId: args.track_id } : {}),
+    ...(args.start_f !== undefined ? { startF: args.start_f } : {}),
+  }));
+  host.registerHandler('studio_motion3d_patch', args => host.studio.call('motion3d.patch', {
+    projectId: String(args.project_id), clientId: String(args.client_id),
+    actor: `person:${host.state.fapi.userId}`, clipId: String(args.clip_id),
+    patch: args.patch, ...(args.scope !== undefined ? { scope: args.scope } : {}),
+    ...(args.expected_version !== undefined ? { expectedVersion: args.expected_version } : {}),
+  }));
+  host.registerHandler('studio_motion3d_import_glb', reply({ cancelled: true }));
+  host.registerHandler('studio_video_package', async (args) => {
+    if (!host.isPickedFolderGranted(String(args.output_folder ?? ''))) {
+      throw Object.assign(new Error('Choose an export folder with the folder picker.'), { code: 'invalid_arguments', retryable: false });
+    }
+    return { outputFolder: String(args.output_folder), bytes: 4_096, files: 3, schema: 1 };
+  });
 }

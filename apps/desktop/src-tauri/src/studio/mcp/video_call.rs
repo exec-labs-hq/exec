@@ -23,6 +23,7 @@ use args::{
 use args::{
     extract_node_media_hash, map_get_node_failure, parse_probe_node, FrameAt, TempOutDir, NEAR_GAP,
 };
+pub(super) use media_resolve::resolve_project_asset;
 #[cfg(test)]
 use media_resolve::{extract_timeline_clip_hash, parse_media_selector, SelectorKind};
 use media_resolve::{fetch_canvas_node, resolve_media_selector_hash};
@@ -126,27 +127,6 @@ pub(super) async fn resolve_project_media(
         })
         .await?;
     Ok((media, blob_path))
-}
-
-pub(super) async fn resolve_project_asset(
-    state: &Arc<StudioState>,
-    opened: &super::host_call::Opened,
-    hash: &str,
-    ext: &str,
-    deadline: Deadline,
-) -> Result<PathBuf, Failure> {
-    if ext.eq_ignore_ascii_case("woff2") {
-        let (registry, project, hash) =
-            (state.media.clone(), opened.project.clone(), hash.to_owned());
-        return Ok(state
-            .blocking(deadline, Duration::from_secs(5), move || {
-                registry.resolve_font_path(&project, &hash)
-            })
-            .await?);
-    }
-    Ok(resolve_project_media(state, opened, hash, deadline)
-        .await?
-        .1)
 }
 
 async fn probe(

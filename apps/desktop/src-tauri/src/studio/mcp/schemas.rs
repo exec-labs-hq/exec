@@ -28,8 +28,8 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
         ),
         entry(
             "video_open",
-            "Open a video project in the video editor, or create one in an authorized worktree.",
-            open_schema(),
+            "Open a video project in the video editor, create one, or import a .exec-motion folder in an authorized worktree.",
+            schema_video::video_open_schema(),
             Effect::Write,
         ),
         canvas(
@@ -173,14 +173,14 @@ pub(super) fn descriptors() -> Vec<ToolDescriptor> {
             "video_models",
             "List media models and current settings for a video project.",
             object(
-                json!({"kind":choices(&["music","voice","sfx","transcribe"]),"canvas":id()}),
+                json!({"kind":choices(&["image","music","voice","sfx","transcribe"]),"canvas":id()}),
                 &[],
             ),
             Effect::Read,
         ),
         canvas(
             "video_generation_status",
-            "Read generation progress; optionally wait up to 25 seconds.",
+            "Read generation progress and completed project assets. Optionally wait up to 25 seconds.",
             json!({"generation":id(),"wait_s":number(Some(0.0),Some(25.0))}),
             &["generation"],
             Effect::Read,

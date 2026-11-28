@@ -71,3 +71,14 @@ export function admitCandidate(
   }
   return ids;
 }
+
+/** A run can export its own settled work without racing another editing actor. */
+export function hasConflictingAgentRunLease(session: ProjectSession, callerActor?: string): boolean {
+  for (const run of session.runs.values()) {
+    if (run.phase === "running" && run.actor !== callerActor) return true;
+  }
+  for (const lease of session.leases.list()) {
+    if (lease.actor.startsWith("agent:") && lease.actor !== callerActor) return true;
+  }
+  return false;
+}

@@ -58,6 +58,7 @@ async fn stages_page_and_vendor_js_runs_check_and_capture_caps_50_findings_and_c
             StagedAsset { key: hero_hash.into(), path: hero_file },
         ],
         vendor_dir_override: None,
+        needs_motion3d: false,
     };
 
     let progress = [0.0, 0.33, 0.66, 0.99];
@@ -142,6 +143,7 @@ async fn enforces_single_heavy_job_slot_with_exact_busy_copy_and_cleans_up_on_ca
         fps: 30,
         assets: vec![],
         vendor_dir_override: None,
+        needs_motion3d: false,
     };
     let err = run_motion_check_job(
         &config,
@@ -239,6 +241,7 @@ async fn captured_frames_can_be_read_by_the_caller_and_are_removed_with_the_work
         fps: 30,
         assets: vec![],
         vendor_dir_override: None,
+        needs_motion3d: false,
     };
 
     let output = run_capture_jobs(

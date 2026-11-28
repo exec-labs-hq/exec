@@ -37,9 +37,11 @@ pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
         "video_timeline_verify" => Some("Checking timeline"),
         "video_media_probe" => Some("Probing media"),
         "video_media_frame" => Some("Extracting frame"),
+        "video_media_import" => Some("Importing media"),
         "video_timeline_read" => Some("Reading timeline"),
         "video_timeline_edit" => Some("Editing timeline"),
         "video_generate_audio" => Some("Generating audio"),
+        "video_generate" => Some("Generating media"),
         "video_media_transcribe" => Some("Transcribing audio"),
         "video_motion_write" => Some("Writing motion graphic"),
         "video_motion_blocks" => Some("Listing motion blocks"),
@@ -48,6 +50,7 @@ pub(crate) fn activity_label(tool: &str) -> Option<&'static str> {
         "video_render_start" => Some("Starting video export"),
         "video_render_status" => Some("Checking video export"),
         "video_render_cancel" => Some("Cancelling video export"),
+        "video_project_package" => Some("Saving editable project"),
         _ => None,
     }
 }

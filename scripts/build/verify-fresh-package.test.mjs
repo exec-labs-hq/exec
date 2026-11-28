@@ -211,6 +211,12 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
   assert.ok(manifest.lockfiles['packages/editor/vendor.lock.json']);
   assert.ok(manifest.inputs.mediaApp.watermarkSha256 && manifest.inputs.mediaApp.treeSha256);
   await verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels: ['/assets/console-stale.js'] });
+  const smallerBaseline = structuredClone(manifest);
+  smallerBaseline.bundleMetrics.totalLogicalBytes -= 1;
+  await assert.rejects(
+    verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels: ['/assets/console-stale.js'], baselineManifest: smallerBaseline }),
+    /Zero-growth bundle size ledger failed[\s\S]*totalLogicalBytes/,
+  );
   assert.doesNotThrow(() => verifySlice2BundleCeilings(manifest));
   for (const [key, limit] of [['totalLogicalBytes', SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes], ['mediaLogicalBytes', SLICE2_BUNDLE_CEILINGS.maxMediaLogicalBytes]]) {
     assert.throws(() => verifySlice2BundleCeilings({ ...manifest, bundleMetrics: { ...manifest.bundleMetrics, [key]: limit + 1 } }), /Slice 2 ceiling/);

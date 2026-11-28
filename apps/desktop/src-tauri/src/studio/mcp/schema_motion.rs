@@ -43,6 +43,13 @@ pub(super) fn motion_write_schema() -> Value {
             "canvas": id(),
             "html": string(262_144, true),
             "from_block": string(64, true),
+            "from_preset": choices(&["product-orbit", "cards-in-depth", "audio-pulse"]),
+            "scene3d": {"type": "object"},
+            "patch_3d": array(json!({"type": "object"}), 1, Some(64)),
+            "assets": {
+                "type": "object",
+                "additionalProperties": {"type": "string", "minLength": 40, "maxLength": 40}
+            },
             "params": {
                 "type": "object",
                 "additionalProperties": param_scalar
@@ -60,7 +67,7 @@ pub(super) fn motion_write_schema() -> Value {
         &["canvas"],
     );
     schema["allOf"] = json!([
-        {"oneOf": [{"required": ["html"]}, {"required": ["from_block"]}]},
+        {"oneOf": [{"required": ["html"]}, {"required": ["from_block"]}, {"required": ["from_preset"]}, {"required": ["scene3d"]}, {"required": ["patch_3d"]}]},
         {"oneOf": [{"required": ["clip"]}, {"required": ["place"]}]}
     ]);
     schema
@@ -81,7 +88,8 @@ pub(super) fn motion_blocks_entry() -> ToolDescriptor {
                     "ui",
                     "transition",
                     "background",
-                    "overlay"
+                    "overlay",
+                    "3d"
                 ]),
                 "query": string(256, true),
                 "limit": integer(1, 50)

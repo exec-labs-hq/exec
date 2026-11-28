@@ -64,6 +64,8 @@ pub(crate) struct GenerationJob {
     pub(crate) capability: Capability,
     pub(crate) hold: WorkHold,
     pub(crate) id: String,
+    /// Stable across process restarts and provider replay for asset-only starts.
+    pub(super) provider_key: Option<String>,
     pub(crate) kind: JobKind,
     pub(crate) deadline: Deadline,
     pub(crate) cancel: CancelToken,

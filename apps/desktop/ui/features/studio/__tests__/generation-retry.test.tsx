@@ -11,7 +11,7 @@ import { retryTargets } from "../components/overlay/retry-targets.js";
 import { GenerationRetryLayer } from "../components/overlay/GenerationRetryLayer.js";
 import { createGenerationOverlayOwner } from "../runtime/generation-overlay-owner.js";
 import { useGenerationRetry } from "../runtime/useGenerationRetry.js";
-import { RETRY_ALREADY, RETRY_UNKNOWN } from "../runtime/generation-retry-copy.js";
+import { classifyRetryError, RETRY_ALREADY, RETRY_UNKNOWN } from "../runtime/generation-retry-copy.js";
 
 const native = vi.hoisted(() => ({ generate: vi.fn() }));
 vi.mock("../../../platform/tauri/studio/generation.js", () => ({ studioGenerateImage: native.generate }));
@@ -166,5 +166,13 @@ describe("useGenerationRetry outcomes", () => {
     await act(async () => finish({ generationId: "g", placeholders: ["n"] }));
     expect(await first).toBe("started");
     expect(native.generate).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+it("gives a later retry instruction without exposing provider details", () => {
+  expect(classifyRetryError({ code: "media_generation_unavailable", message: "private provider details" })).toEqual({
+    outcome: "refused",
+    message: "Media generation is unavailable right now. Try again later.",
   });
 });

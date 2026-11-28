@@ -25,7 +25,9 @@ mod schemas;
 mod screenshot;
 mod surface_guard;
 mod video_call;
+mod video_media_import;
 mod video_motion_check;
+mod video_project_package;
 mod video_render;
 mod video_timeline_look;
 
@@ -54,7 +56,7 @@ pub(super) const INSTRUCTIONS: &str = concat!(
     "An invalid call names its reason and field: fix the call once, never repeat it unchanged. ",
     "If a call returns busy, another run holds that part of the canvas or the canvas is full: wait one second, then continue. ",
     "To implement a design as code in a project, read build-as-code.md in the exec-canvas-guide skill first. ",
-    "For video, motion graphics, music or export read the exec-video-guide skill first, open the project with video_open and use only video_* tools on it; read the timeline with video_timeline_read, edit it in batches with video_timeline_edit, add music, voice or sound effects with video_generate_audio and check video_generation_status, write motion graphics as code with video_motion_write then video_motion_check (fixing every error finding before moving on), look at frames with video_timeline_look before reporting, and export with video_render_start only when asked. ",
+    "For video, motion graphics, music or export read the exec-video-guide skill first, open the project with video_open and use only video_* tools on it; read the timeline with video_timeline_read, edit it in batches with video_timeline_edit, generate project imagery, music, voice or sound effects with video_generate and check video_generation_status, or use video_generate_audio to generate audio directly on the timeline, write motion graphics as code with video_motion_write then video_motion_check (fixing every error finding before moving on), look at frames with video_timeline_look before reporting, save an editable folder with video_project_package when asked, and export an MP4 with video_render_start only when asked. ",
     "For anything else, canvas_tools lists more tools by category, canvas_tool_schema shows one tool's arguments ",
     "(a canvas_* tool by its full name, a tool behind canvas_call or canvas_apply by its short name), ",
     "canvas_call runs a listed tool that only reads and canvas_apply runs one that changes the canvas."
@@ -92,6 +94,12 @@ mod video_launch_proof_rig;
 mod video_launch_proof_still;
 #[cfg(test)]
 mod video_launch_proof_tests;
+#[cfg(test)]
+mod video_motion3d_e2e_tests;
+#[cfg(test)]
+mod video_motion_benchmark_tests;
+#[cfg(test)]
+mod video_project_package_tests;
 #[cfg(test)]
 mod video_recipe_tests;
 #[cfg(test)]

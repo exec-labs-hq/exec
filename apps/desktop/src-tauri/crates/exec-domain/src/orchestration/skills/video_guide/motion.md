@@ -11,7 +11,7 @@ When the person asks for motion, build editable, reusable pieces, not a flat ren
 
 ## Fragment contract
 
-A motion clip is an immutable `<template>` fragment (at most `128` KiB) containing scoped CSS, `#root` markup, and one deterministic script that builds a paused GSAP timeline registered on `window.__timelines["$ID"]`. The compiler substitutes `$ID`, `$W`, and `$H`, scopes CSS to `[data-composition-id="..."]`, and namespaces inner element IDs.
+A 2D motion clip is an immutable `<template>` fragment (at most `128` KiB) containing scoped CSS, `#root` markup, and one deterministic script that builds a paused GSAP timeline registered on `window.__timelines["$ID"]` (for 3D shots, pass `scene3d` instead of `html`; see `motion-3d.md`). The compiler substitutes `$ID`, `$W`, and `$H`, scopes CSS to `[data-composition-id="..."]`, and namespaces inner element IDs.
 
 Minimal fragment:
 
@@ -67,7 +67,8 @@ The preview player and export renderer seek arbitrary frames out of order. Any e
 - `exec_nondeterministic`: never call `Date.now`, `performance.now`, `Math.random`, `setTimeout`, `setInterval`, or `requestAnimationFrame`; use `ExecKit.rng(seed)`.
 - `exec_no_network`: no `fetch`, `XMLHttpRequest`, `WebSocket`, `import()`, `<link href>`, `@import url(...)`, or remote URLs.
 - Forbidden markup: no `<iframe>`, `<object>`, `<embed>`, `<form>`, `<base>`, inline `on*=` attributes, or `javascript:` URLs.
-- `exec_webkit_unsupported`: never use `backdrop-filter`, `mix-blend-mode`, `<video>`, `<audio>`, WebGL, or WebGPU inside a motion fragment.
+- Declare scene elements in the fragment. For generated rows, cards, and SVG lines, use `createElement` or `createElementNS`, then `textContent`, `setAttribute`, and `appendChild`. The desktop preview rejects general HTML-string insertion through `innerHTML` and `insertAdjacentHTML`. Check suspect scenes in the desktop player as well as native frame captures.
+- `exec_webkit_unsupported`: never use `backdrop-filter`, `mix-blend-mode`, `<video>`, `<audio>`, WebGL, or WebGPU inside `.html` motion fragments; build 3D cameras, lighting, and meshes with `video_motion_write` `scene3d` (`motion-3d.md`).
 - `exec_param_undeclared` / `exec_param_unused` / `exec_size`: keep fragments within `128` KiB, declare every parameter read, and land end states slightly before `dur` ends.
 
 ## Parameters, brand, and check loop

@@ -144,7 +144,7 @@ export function TrackList({
         <Ruler frame={frame} fps={fps} durationF={durationF} pxPerFrame={pxPerFrame} contentWidthPx={contentWidthPx}
           visibleRange={visibleRange} dragPreview={dragPreview} onSeek={onSeek} onScrubChange={onScrubChange} />
         {tracks.length === 0 ? (
-          // Pinned to the visible viewport (the scroll content is wider than a narrow pane) and above the idle playhead.
+          // Pinned to the visible viewport (the scroll content is wider than a narrow pane) so its actions stay centered in the pane.
           <div style={{ width: `${viewport.width + HEADER_COLUMN_WIDTH}px` }} className="sticky left-0 z-40 flex flex-1 flex-col bg-canvas-floor">
             <EmptyTimelineActions onAddMedia={onAddEmptyMedia} onGenerateAudio={onGenerateEmptyAudio} />
           </div>
@@ -179,7 +179,7 @@ export function TrackList({
         )}
         <DropInsertionLine indicator={insertionLine} pxPerFrame={pxPerFrame} />
         <SnapGuide guide={snapGuide} pxPerFrame={pxPerFrame} />
-        <Playhead playheadRef={playheadRef} viewportHeightPx={viewport.height} />
+        <Playhead playheadRef={playheadRef} viewportHeightPx={viewport.height} atOrigin={frame === 0 && scrollX <= 0} />
       </div>
     </div>
   );

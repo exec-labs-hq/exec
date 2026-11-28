@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFile as execFileCallback } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -194,7 +194,9 @@ export async function buildAndVerifyFreshPackage({
     const freshAssetSet = new Set(manifest.inputs.frontendDist.assetKeys);
     const staleSentinels = workspaceAssetsBefore.filter((assetKey) => !freshAssetSet.has(assetKey));
 
-    await verifyPackagedAppAgainstManifest(plan.appBundle, manifest, { staleSentinels });
+    const baselinePath = process.env.EXEC_PACKAGE_BASELINE_MANIFEST;
+    const baselineManifest = baselinePath ? JSON.parse(await readFile(baselinePath, 'utf8')) : undefined;
+    await verifyPackagedAppAgainstManifest(plan.appBundle, manifest, { staleSentinels, baselineManifest });
     verifySlice1BundleCeilings(manifest);
     verifySlice2BundleCeilings(manifest);
     await verifyPackage({

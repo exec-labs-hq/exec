@@ -14,7 +14,19 @@ pub(super) fn check_generation_target(
     kind: JobKind,
     root: Root,
     has_timeline_position: bool,
+    asset_only: bool,
 ) -> Result<(), ServiceError> {
+    if asset_only {
+        return if root.is_editor() {
+            Ok(())
+        } else {
+            Err(ServiceError::new(
+                "invalid_arguments",
+                "Generate video assets in a video project.",
+                false,
+            ))
+        };
+    }
     match kind {
         JobKind::Image => {
             if root.is_editor() {
@@ -72,6 +84,26 @@ pub(in super::super) fn confirm_for_kind(
     } else {
         count
     };
+    confirm_placement(kind, reply, placeholder_count, refs)
+}
+
+pub(super) fn confirm_asset(
+    kind: JobKind,
+    reply: &Value,
+    refs: usize,
+) -> Result<Confirmed, ServiceError> {
+    if reply.get("clip").is_some() {
+        return Err(errors::unavailable());
+    }
+    confirm_placement(kind, reply, 0, refs)
+}
+
+fn confirm_placement(
+    kind: JobKind,
+    reply: &Value,
+    placeholder_count: usize,
+    refs: usize,
+) -> Result<Confirmed, ServiceError> {
     let ids = reply
         .get("placeholders")
         .and_then(Value::as_array)
@@ -149,17 +181,20 @@ mod tests {
     #[test]
     fn surface_target_rejects_image_on_editor_and_audio_on_canvas() {
         for root in [Root::Saved, Root::Drafts] {
-            assert!(check_generation_target(JobKind::Audio, root, true)
+            assert!(check_generation_target(JobKind::Image, root, false, true).is_err());
+            assert!(check_generation_target(JobKind::Audio, root, true, false)
                 .is_err_and(|error| error.code == "invalid_arguments"));
-            assert!(check_generation_target(JobKind::Image, root, false).is_ok());
-            assert!(check_generation_target(JobKind::Transcribe, root, false).is_ok());
+            assert!(check_generation_target(JobKind::Image, root, false, false).is_ok());
+            assert!(check_generation_target(JobKind::Transcribe, root, false, false).is_ok());
         }
         for root in [Root::EditorSaved, Root::EditorDrafts] {
-            assert!(check_generation_target(JobKind::Image, root, false)
+            assert!(check_generation_target(JobKind::Image, root, false, true).is_ok());
+            assert!(check_generation_target(JobKind::Audio, root, false, true).is_ok());
+            assert!(check_generation_target(JobKind::Image, root, false, false)
                 .is_err_and(|error| error.code == "invalid_arguments"));
-            assert!(check_generation_target(JobKind::Audio, root, false).is_err());
-            assert!(check_generation_target(JobKind::Audio, root, true).is_ok());
-            assert!(check_generation_target(JobKind::Transcribe, root, false).is_ok());
+            assert!(check_generation_target(JobKind::Audio, root, false, false).is_err());
+            assert!(check_generation_target(JobKind::Audio, root, true, false).is_ok());
+            assert!(check_generation_target(JobKind::Transcribe, root, false, false).is_ok());
         }
     }
 }

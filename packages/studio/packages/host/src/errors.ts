@@ -6,6 +6,7 @@ export type ErrorCode =
   | "agent_busy"
   | "corrupt_media"
   | "conflict"
+  | "generation_request_conflict"
   | "stale_revision"
   | "limit"
   | "too_large"

@@ -89,3 +89,19 @@ test('a compact editor composer keeps Voice reachable after the input loses focu
   await act(async () => voice.click());
   expect(onToggle).toHaveBeenCalledOnce();
 });
+
+test('a compact composer uses the full text width with its actions in a separate row', async () => {
+  await render({ live: false, onToggle: vi.fn(), labels }, true);
+  const input = host.querySelector('textarea')!;
+  expect(input.className).toContain('px-3');
+  expect(input.className).not.toMatch(/\bpr-(?!3\b)\d+/);
+  const actions = host.querySelector('[data-composer-actions]')!;
+  expect(actions.className).toContain('relative');
+  expect(actions.className).not.toContain('absolute');
+  expect(actions.parentElement).toBe(input.parentElement);
+});
+
+test('a full-size composer keeps the overlaid actions', async () => {
+  await render({ live: false, onToggle: vi.fn(), labels });
+  expect(host.querySelector('[data-composer-actions]')!.className).toContain('absolute');
+});

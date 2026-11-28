@@ -14,6 +14,7 @@ import {
 } from './motion-import-inspect';
 import { importMotionFont, importMotionMedia, StaleImportSourceError } from './motion-import-media';
 import { packLanes } from './motion-import-plan';
+import { stageMotionPackage } from './motion-package-import';
 import { publishImportedProject } from './motion-import-publish';
 import { createProject } from './project';
 import { parseImportSourceIdentity, verifyDirectoryIdentity, type ImportSourceIdentity } from './project-admission';
@@ -204,8 +205,12 @@ export async function prepareMotionImport(
     await verifyDirectoryIdentity(input.sourceDirectory, undefined, parseImportSourceIdentity(input.importSourceIdentity));
     await verifyDirectoryIdentity(input.stageDirectory);
     checkLive();
-    const analyzed = await analyzeMotionImportDirectory(input.sourceDirectory, checkLive, input.importSourceIdentity);
+    const analyzed = await analyzeMotionImportDirectory(input.sourceDirectory, checkLive, input.importSourceIdentity, false);
     if (analyzed.kind === 'guide' || analyzed.kind === 'error') return analyzed;
+    if (analyzed.kind === 'package') {
+      const expectedHash = input.expectedSnapshotHash ?? analyzed.plan.snapshotHash;
+      return await stageMotionPackage(analyzed.sourceRoot, analyzed.rootStat, input.stageDirectory, expectedHash, checkLive);
+    }
     renderedFallback = analyzed.renderedFallback;
     if (input.expectedSnapshotHash !== undefined && input.expectedSnapshotHash !== analyzed.plan.snapshotHash) {
       return { kind: 'error' as const, reason: 'stale_source' as const, message: 'Files in this folder changed during import. Review the folder again.', ...(renderedFallback ? { renderedFallback } : {}) };
@@ -215,6 +220,9 @@ export async function prepareMotionImport(
     const imported = await writeImportedProject(input.stageDirectory, title, analyzed, deadline, isStopping);
     return { kind: 'project' as const, projectId: imported.projectId, title, snapshotHash: imported.snapshotHash };
   } catch (error) {
+    if (error instanceof HostError && error.code === 'corrupt_media') {
+      return { kind: 'error' as const, reason: 'missing_asset' as const, message: error.message };
+    }
     if (error instanceof HostError && error.code !== 'invalid_arguments') throw error;
     if (error instanceof StaleImportSourceError) {
       return { kind: 'error' as const, reason: 'stale_source' as const, message: error.message, ...(renderedFallback ? { renderedFallback } : {}) };
@@ -230,7 +238,7 @@ export async function prepareMotionImport(
 export async function importHyperframesProject(options: { sourceDirectory: string; workspace: string; title?: string }) {
   const analyzed = await analyzeMotionImportDirectory(options.sourceDirectory);
   if (analyzed.kind === 'error') throw new Error(analyzed.message);
-  if (analyzed.kind === 'guide') throw new Error('Folder contains a motion guide, not an editable HyperFrames project.');
+  if (analyzed.kind === 'guide' || analyzed.kind === 'package') throw new Error('Choose a HyperFrames project folder.');
   const title = (options.title ?? analyzed.plan.title).trim();
   if (!title || title.length > 256) throw new Error('Use a project title of 1 to 256 characters.');
   await verifyDirectoryIdentity(options.workspace);

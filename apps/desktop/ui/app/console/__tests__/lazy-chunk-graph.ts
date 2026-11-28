@@ -50,6 +50,11 @@ export const FORBIDDEN_EAGER_SPECIFIERS: ReadonlyArray<ForbiddenSpecifierRule> =
     pattern: /^gsap(\/|$)/,
   },
   {
+    label: '3D scene UI (Scene3D editor, inspector, preset picker)',
+    pattern:
+      /(^|\/)ui\/features\/studio\/timeline\/components\/Scene3D(Editor|Inspector|PresetModal|CameraLightSection|NodeMaterialSection|TimelineLanes)(\.|\/|$)|^three(\/|$)/,
+  },
+  {
     label: 'Studio video timeline dock and player surfaces',
     pattern:
       /(^|\/)ui\/features\/studio\/timeline\/(video-dock-public|player-popout-public|components\/(TimelineDock|DockShell|PlayerSurface|PlayerPopout|export\/(ExportPanel|ExportViewer)))(\.|\/|$)/,

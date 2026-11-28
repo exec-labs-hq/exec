@@ -11,6 +11,7 @@ import {
 import { parseMotionGuide, type MotionGuide } from 'exec-video/templates';
 import { HostError } from '../errors';
 import { validateMotionAssetFile } from './motion-import-media';
+import { inspectMotionPackage } from './motion-package-import';
 import { collapsedWarning, splitCollapsed, validateImportPlan, type ImportFragment } from './motion-import-plan';
 import { readMotionImportSource, verifyDirectoryIdentity, type ImportSourceIdentity } from './project-admission';
 
@@ -49,6 +50,7 @@ export type MotionImportInspectResult = { kind: 'guide'; guide: MotionGuide } | 
 
 export type AnalyzedMotionImport =
   | { kind: 'guide'; guide: MotionGuide }
+  | { kind: 'package'; sourceRoot: string; rootStat: BigIntStats; plan: MotionImportPlan }
   | MotionImportErrorResult
   | {
     kind: 'ready'; sourceRoot: string; rootStat: BigIntStats; analysis: HyperframesProjectAnalysis; plan: MotionImportPlan;
@@ -159,17 +161,19 @@ function buildPlan(analysis: HyperframesProjectAnalysis, fps: Fps, snapshotHash:
 }
 
 export async function analyzeMotionImportDirectory(
-  sourceDirectory: string, checkLive: () => void = () => undefined, identity?: ImportSourceIdentity,
+  sourceDirectory: string, checkLive: () => void = () => undefined, identity?: ImportSourceIdentity, verifyPackageMedia = true,
 ): Promise<AnalyzedMotionImport> {
   if (!isAbsolute(sourceDirectory)) throw new HostError('invalid_arguments', 'Import folders must be absolute paths.');
   const rootStat = await verifyDirectoryIdentity(sourceDirectory, undefined, identity);
   checkLive();
   if (!(await statRegularFile(sourceDirectory, 'index.html'))) {
+    const packagePlan = await inspectMotionPackage(sourceDirectory, rootStat, checkLive, verifyPackageMedia);
+    if (packagePlan) return { kind: 'package', sourceRoot: sourceDirectory, rootStat, plan: packagePlan };
     const [notes, manifest, timeline] = await Promise.all([
       statRegularFile(sourceDirectory, 'motion.md'), statRegularFile(sourceDirectory, 'manifest.json'), statRegularFile(sourceDirectory, 'timeline.json'),
     ]);
     if (notes && manifest && timeline) return { kind: 'guide', guide: await inspectMotionGuide(sourceDirectory, checkLive, identity) };
-    return { kind: 'error', reason: 'missing', message: 'Choose a folder containing an index.html project or a motion.md guide package.' };
+    return { kind: 'error', reason: 'missing', message: 'Choose an Exec motion project, a folder with index.html, or a motion.md guide package.' };
   }
   const renderedFallback = await findRenderedFallback(sourceDirectory, rootStat, checkLive);
   const fail = (err: Omit<MotionImportErrorResult, 'kind' | 'renderedFallback'>): MotionImportErrorResult => ({
@@ -259,8 +263,9 @@ export async function inspectMotionImport(
   };
   try {
     const analyzed = await analyzeMotionImportDirectory(input.sourceDirectory, checkLive, input.importSourceIdentity);
-    return analyzed.kind === 'ready' ? { kind: 'plan', plan: analyzed.plan } : analyzed;
+    return analyzed.kind === 'ready' || analyzed.kind === 'package' ? { kind: 'plan', plan: analyzed.plan } : analyzed;
   } catch (error) {
+    if (error instanceof HostError && error.code === 'corrupt_media') return { kind: 'error', reason: 'missing_asset', message: error.message };
     if (error instanceof HostError && error.code !== 'invalid_arguments') throw error;
     if (isMotionImportError(error)) return { kind: 'error', reason: error.reason === 'scene_count' ? 'unsupported' : error.reason, message: error.message };
     return { kind: 'error', reason: 'invalid', message: error instanceof Error ? error.message : 'Could not inspect motion folder.' };

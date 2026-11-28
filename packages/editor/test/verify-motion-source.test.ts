@@ -24,3 +24,13 @@ test('a motion image asset is registered media, so one missing from the registry
   assert.equal(findings.filter((f) => f.code === 'missing_media').length, 1);
   assert.match(findings[0]!.message, new RegExp(IMAGE));
 });
+
+test('motion .glb and .woff2 assets live beside the project like .motion3d/.html, so UI registeredHashes never flags them missing', () => {
+  const glbHash = 'c'.repeat(40);
+  const fontHash = 'd'.repeat(40);
+  const findings = evaluateTimelineFindings(
+    timeline({ device: { hash: glbHash, ext: 'glb' }, brandFont: { hash: fontHash, ext: 'woff2' } }),
+    { registeredHashes: new Set() },
+  );
+  assert.deepEqual(findings.filter((f) => f.code === 'missing_media'), []);
+});

@@ -50,7 +50,7 @@ export function Ruler({
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || durationF <= 0) return;
     event.preventDefault();
     cleanupScrubRef.current?.();
     onScrubChange(true);
@@ -81,13 +81,14 @@ export function Ruler({
           ref={stripRef}
           role="slider"
           aria-label="Timeline ruler"
+          aria-disabled={durationF <= 0}
           aria-valuemin={0}
           aria-valuemax={Math.max(0, durationF)}
           aria-valuenow={frame}
           tabIndex={-1}
           style={{ width: `${contentWidthPx}px` }}
           onPointerDown={onPointerDown}
-          className="relative h-full shrink-0 cursor-ew-resize overflow-clip"
+          className={`relative h-full shrink-0 overflow-clip ${durationF > 0 ? 'cursor-ew-resize' : 'cursor-default'}`}
         >
           {ticks.map((tick) => (
             <div

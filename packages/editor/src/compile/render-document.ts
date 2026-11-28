@@ -139,6 +139,7 @@ export function assembleCompositionDocument(params: {
   motionScripts: readonly string[];
   mainTweens: readonly string[];
   resolveVendor: (name: VendorAssetName) => string;
+  motion3dSpecJson?: string;
 }): string {
   const {
     width,
@@ -154,13 +155,17 @@ export function assembleCompositionDocument(params: {
     motionScripts,
     mainTweens,
     resolveVendor,
+    motion3dSpecJson,
   } = params;
 
-  const vendorScripts = (['hf-runtime', 'gsap', 'kit'] as const)
+  const vendorNames: readonly VendorAssetName[] =
+    motion3dSpecJson !== undefined
+      ? ['hf-runtime', 'gsap', 'kit', 'motion3d-bridge']
+      : ['hf-runtime', 'gsap', 'kit'];
+  const vendorScripts = vendorNames
     .map((name) => resolveVendor(name))
     .filter((url) => url.length > 0)
     .map((url) => `  <script src="${escapeHtmlAttr(url)}"></script>`);
-
   const styleTags = [`  <style id="exec-base-styles">\n${buildBaseCss(width, height, target, background)}\n  </style>`];
   if (brandCss) {
     styleTags.push(`  <style id="exec-brand-styles">\n${brandCss}\n  </style>`);
@@ -183,18 +188,27 @@ export function assembleCompositionDocument(params: {
   );
 
   const rootBody = bodyElements.length > 0 ? `\n${bodyElements.join('\n')}\n  ` : '';
+  const cspMetaTag =
+    motion3dSpecJson !== undefined
+      ? buildCompositionCspMetaTag(target, { allowMotion3DRealm: true })
+      : buildCompositionCspMetaTag(target);
+  const specTag =
+    motion3dSpecJson !== undefined
+      ? [`  <script type="application/json" id="exec-motion3d-spec">${motion3dSpecJson.replace(/<\//g, '<\\/').replace(/<!--/g, '\\u003c!--')}</script>`]
+      : [];
   return [
     '<!DOCTYPE html>',
     '<html lang="en">',
     '<head>',
     '  <meta charset="UTF-8">',
     `  <meta name="viewport" content="width=${width}, height=${height}">`,
-    `  ${buildCompositionCspMetaTag(target)}`,
+    `  ${cspMetaTag}`,
     ...vendorScripts,
     ...styleTags,
     '</head>',
     '<body>',
     `  <div id="root" data-composition-id="main" data-root="true" data-start="0" data-width="${width}" data-height="${height}" data-duration="${durationSec}">${rootBody}</div>`,
+    ...specTag,
     `  <script>\n${escapeInlineScriptSource(scriptLines.join('\n'))}\n  </script>`,
     '</body>',
     '</html>\n',

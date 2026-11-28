@@ -183,7 +183,7 @@ pub(super) fn publish(
     let project_dir = file_io::directory(&project_dir, false)?;
     let found = manifest::read(&project_dir)?;
     if found.id != project_id
-        || found.schema != 1
+        || !matches!(found.schema, 1 | 3)
         || !files::has_video_timeline(&found)
         || text("title") != Some(found.title.as_str())
     {

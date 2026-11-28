@@ -88,9 +88,9 @@ describe('SL13 TransportBar Motion button, BlockGallery, and MotionInspector', (
     const create = [...container!.querySelectorAll('button')].find((button) => button.textContent?.includes('Create with AI'))!;
     await act(async () => create.click());
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onCompose).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/exec-video-guide.*launch-film\.md.*main reveal and closing hold/s));
+    expect(onCompose).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/exec-video-guide.*original-motion\.md.*launch-film\.md.*cue sheet.*video_generate/s));
     const prompt = onCompose.mock.calls[0]![0];
-    expect(prompt).toMatch(/video_motion_check.*video_timeline_verify.*video_timeline_look.*scene timings, transitions, and editable controls/s);
+    expect(prompt).toMatch(/video_motion_check.*video_timeline_verify.*video_timeline_look.*video_project_package/s);
     expect(onDispatchOps).not.toHaveBeenCalled();
     // Lists every block initially with static 320px preview thumbnails
     const visibleIds = () => [...container!.querySelectorAll('[data-block-id]')].map((el) => el.getAttribute('data-block-id'));

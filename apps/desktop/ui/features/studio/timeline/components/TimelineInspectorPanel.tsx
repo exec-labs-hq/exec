@@ -3,24 +3,23 @@ import { Icon } from '@astryxdesign/core/Icon';
 import type { Editor } from '@exec-studio/core/editor';
 import type { ProjectDoc } from '@exec-studio/sync';
 import type { Clip, MotionClip, Timeline } from 'exec-video/model';
-import {
-  LayersGlyph,
-  SelectionGlyph,
-  TrackListGlyph,
-  TuneGlyph,
-} from '../../../../components/icons/index.js';
+import { LayersGlyph, SelectionGlyph, TrackListGlyph, TuneGlyph } from '../../../../components/icons/index.js';
 import type { TimelineEditOp } from '../../../../platform/tauri/studio/timeline.js';
 import type { TimelineAssetItem } from '../model/asset-items.js';
+import { isMotion3DClip, sameSourceGroup } from '../model/imported-composition.js';
+import { parseScene3DFragment } from '../model/scene3d-ui.js';
 import { CaptionInspector } from './CaptionInspector.js';
 import { ClipInspector } from './ClipInspector.js';
 import { ClipSelectionHeading, InspectorHeading } from './InspectorHeading.js';
 import { LayersList } from './LayersList.js';
 import { MotionInspector } from './MotionInspector.js';
 import { ProjectInspector } from './ProjectInspector.js';
+import { LazyScene3DInspector } from './Scene3DLazy.js';
 import { TrackInspector } from './TrackInspector.js';
 
 export interface TimelineInspectorPanelProps {
   readonly projectId: string;
+  readonly clientId?: string | undefined;
   readonly project?: ProjectDoc | null | undefined;
   readonly editor?: Editor | null | undefined;
   readonly timeline: Timeline;
@@ -37,17 +36,10 @@ export interface TimelineInspectorPanelProps {
   /** Absent where the layout cannot select, which also removes the Layers section. */
   readonly onSelectClip?: ((clipId: string) => void) | undefined;
   readonly onSeek?: ((frame: number) => void) | undefined;
+  readonly motionFragments?: Readonly<Record<string, string>> | undefined;
 }
 
 type InspectorView = 'selection' | 'layers' | 'project';
-
-/** Mirrors the host: an explicit group id and hash, else the same source path among ungrouped clips. */
-function sameSourceGroup(clip: MotionClip, selected: MotionClip): boolean {
-  if (clip.id === selected.id) return true;
-  if (clip.source.hash !== selected.source.hash) return false;
-  if (selected.sourceGroupId) return clip.sourceGroupId === selected.sourceGroupId;
-  return Boolean(selected.sourcePath) && !clip.sourceGroupId && clip.sourcePath === selected.sourcePath;
-}
 
 function handleTabKeys(event: KeyboardEvent<HTMLDivElement>) {
   if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
@@ -64,15 +56,8 @@ function handleTabKeys(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 export function TimelineInspectorPanel({
-  projectId,
-  project = null,
-  editor = null,
-  timeline,
-  selection,
-  selectedTrackId,
-  assets,
-  ripple,
-  onDispatchOps, onRevealNode, onCompose, onOpenScene, onRetryAudio, onSelectClip, currentFrame, onSeek,
+  projectId, clientId, project = null, editor = null, timeline, selection, selectedTrackId, assets, ripple,
+  onDispatchOps, onRevealNode, onCompose, onOpenScene, onRetryAudio, onSelectClip, currentFrame, onSeek, motionFragments,
 }: TimelineInspectorPanelProps) {
   const selectedClipId = selection.size === 1 ? [...selection][0] : undefined;
   const selectedClip = selectedClipId ? timeline.clips.find((c) => c.id === selectedClipId) : undefined;
@@ -157,20 +142,19 @@ export function TimelineInspectorPanel({
           <LayersList timeline={timeline} selection={selection} onSelectClip={onSelectClip} />
         ) : selectedClip?.type === 'caption' ? (
           <CaptionInspector clip={selectedClip} onDispatchOps={onDispatchOps} />
+        ) : selectedClip && isMotion3DClip(selectedClip) ? (
+          <LazyScene3DInspector
+            projectId={projectId} clientId={clientId} clip={selectedClip}
+            scene={parseScene3DFragment(motionFragments?.[selectedClip.source.hash])}
+            sharedPeers={sharedMotionPeers} lockedPeerCount={lockedPeerCount}
+            timeline={timeline} assets={assets} project={project} editor={editor}
+            onDispatchOps={onDispatchOps} onCompose={onCompose} onOpenScene={onOpenScene}
+          />
         ) : selectedClip?.type === 'motion' ? (
           <MotionInspector
-            clip={selectedClip}
-            sharedPeers={sharedMotionPeers}
-            lockedPeerCount={lockedPeerCount}
-            fps={timeline.settings.fps}
-            currentFrame={currentFrame}
-            project={project}
-            editor={editor}
-            assets={assets}
-            onDispatchOps={onDispatchOps}
-            onCompose={onCompose}
-            onOpenScene={onOpenScene}
-            onSeek={onSeek}
+            clip={selectedClip} sharedPeers={sharedMotionPeers} lockedPeerCount={lockedPeerCount}
+            fps={timeline.settings.fps} currentFrame={currentFrame} project={project} editor={editor}
+            assets={assets} onDispatchOps={onDispatchOps} onCompose={onCompose} onOpenScene={onOpenScene} onSeek={onSeek}
           />
         ) : selectedClip ? (
           <ClipInspector

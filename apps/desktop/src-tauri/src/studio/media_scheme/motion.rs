@@ -47,10 +47,14 @@ pub(super) fn serve_target_blocking(
             derived::read_derived_response(project, &hash, &file, range)
         }
         SchemeTarget::Motion { hash, .. } => read_motion_response(project, &hash),
-        SchemeTarget::Font { hash, .. } => read_font_response(project, &hash),
-        SchemeTarget::Export { .. } | SchemeTarget::GeneratedAudio { .. } => {
-            Err(StatusCode::FORBIDDEN)
+        SchemeTarget::Motion3d { hash, .. } => {
+            super::motion3d::read_motion3d_response(project, &hash)
         }
+        SchemeTarget::Model { hash, .. } => super::motion3d::read_model_response(project, &hash),
+        SchemeTarget::Font { hash, .. } => read_font_response(project, &hash),
+        SchemeTarget::RuntimeMotion3d { .. }
+        | SchemeTarget::Export { .. }
+        | SchemeTarget::GeneratedAudio { .. } => Err(StatusCode::FORBIDDEN),
     }
 }
 

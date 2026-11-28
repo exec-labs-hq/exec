@@ -106,6 +106,7 @@ impl AudioEffects for LiveAudioEffects {
             if let Some(parent) = staging_path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
+            let idempotency_key = self.job.provider_key.clone().unwrap_or(idempotency_key);
             let headers = [("Idempotency-Key", idempotency_key)];
             let request = Request::post(&["v1", "media", "audio"], &body)
                 .map(|r| r.with_headers(&headers))

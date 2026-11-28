@@ -5,7 +5,7 @@ const READS = new Set([
   'project.close', 'sync.stateVector', 'viewport.report', 'selection.report', 'selection.read',
   'files.changed', 'media.missing', 'clipboard.copy', 'screenshot', 'export.png', 'export.code',
   'export.fig', 'preview.render', 'timeline.read', 'timeline.plan', 'timeline.verify',
-  'drawing.retire', 'timeline.compile_capture', 'timeline.compile_look', 'timeline.still_begin', 'timeline.export_plan',
+  'drawing.retire', 'project.packageVideo', 'timeline.compile_capture', 'timeline.compile_look', 'timeline.still_begin', 'timeline.export_plan',
 ]);
 
 /** The Host enforces the captured native grant even when an internal command bypasses UI controls. */

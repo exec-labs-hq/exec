@@ -25,6 +25,7 @@ export interface TransportBarProps extends Omit<TimelineOptionsMenuProps, 'place
   readonly exportSlot?: ReactNode;
   readonly motionOpen: boolean;
   readonly onAddScene?: (() => void) | undefined;
+  readonly onAddScene3D?: (() => void) | undefined;
   readonly onToggleMotion?: (() => void) | undefined;
   readonly onGenerateAudio?: ((kind: 'music' | 'voice') => void) | undefined;
   readonly onImportMedia?: (() => void) | undefined;
@@ -44,7 +45,7 @@ export interface TransportBarProps extends Omit<TimelineOptionsMenuProps, 'place
  */
 export function TransportBar({
   playing, frame, durationF, mode, compact, zoomOnBar, clipCount, verifyFindings, pxPerFrame, exportSlot,
-  motionOpen, onAddScene, onToggleMotion, onGenerateAudio, onImportMedia, trackCreation, onTogglePlay, onStepFrames, onZoomSet, onZoomFit, onModeChange, ...menu
+  motionOpen, onAddScene, onAddScene3D, onToggleMotion, onGenerateAudio, onImportMedia, trackCreation, onTogglePlay, onStepFrames, onZoomSet, onZoomFit, onModeChange, ...menu
 }: TransportBarProps) {
   const placement = placementForMode(mode);
   const expanded = mode === 'expanded';
@@ -52,7 +53,7 @@ export function TransportBar({
   return (
     <div className="relative grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-border bg-canvas-panel px-3 select-none">
       <div className="flex min-w-0 items-center gap-2">
-        <AddMenu placement={placement} compact={compact} motionOpen={motionOpen} onAddScene={onAddScene} onToggleMotion={onToggleMotion} onGenerateAudio={onGenerateAudio} onImportMedia={onImportMedia} trackCreation={trackCreation} />
+        <AddMenu placement={placement} compact={compact} motionOpen={motionOpen} onAddScene={onAddScene} onAddScene3D={onAddScene3D} onToggleMotion={onToggleMotion} onGenerateAudio={onGenerateAudio} onImportMedia={onImportMedia} trackCreation={trackCreation} />
         <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
         <span data-testid="timeline-time-readout" className="min-w-0 truncate type-caption text-foreground tabular-nums">
           {formatDurationReadout(frame, durationF, menu.fps)}

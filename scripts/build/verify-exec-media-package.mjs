@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { MAX_EXEC_MEDIA_LOGICAL_BYTES } from './package-size-delta.mjs';
+
 const run = promisify(callback);
 
 // Valid 1x1 RGBA PNG generated statically so sterile package smoke needs no external tools.
@@ -13,7 +15,8 @@ const MINIMAL_1X1_PNG = Buffer.from(
   'base64',
 );
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-export const MAX_MEDIA_LOGICAL_BYTES = 512 * 1024;
+
+export const MAX_MEDIA_LOGICAL_BYTES = MAX_EXEC_MEDIA_LOGICAL_BYTES;
 export function signingIdentity(output, expectedIdentifier) {
   const identifier = /^Identifier=(.+)$/m.exec(output)?.[1];
   const team = /^TeamIdentifier=([A-Z0-9]{10})$/m.exec(output)?.[1];

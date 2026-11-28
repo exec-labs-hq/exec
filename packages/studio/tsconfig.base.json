@@ -214,6 +214,9 @@
       "exec-video/lint": [
         "../editor/src/lint/index.ts"
       ],
+      "exec-video/scene3d": [
+        "../editor/src/scene3d/index.ts"
+      ],
       "exec-video/*": [
         "../editor/src/*"
       ]

@@ -94,6 +94,7 @@ fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
                 tool.name.as_str(),
                 "video_media_probe"
                     | "video_media_frame"
+                    | "video_media_import"
                     | "video_timeline_read"
                     | "video_timeline_edit"
                     | "video_generate_audio"
@@ -108,7 +109,7 @@ fn video_media_descriptors_are_strict_and_within_24_kb_budget() {
             )
         })
         .collect();
-    assert_eq!(video.len(), 13);
+    assert_eq!(video.len(), 14);
     let encoded = serde_json::to_vec(&video).unwrap();
     assert!(
         encoded.len() <= 24 * 1024,
