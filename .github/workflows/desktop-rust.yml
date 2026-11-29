@@ -201,4 +201,5 @@ jobs:
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
           npm --prefix ../../../packages/editor ci
-          npm --prefix ../ run prepare-execd-bundle
+          # Linux runner archives are supplied at release packaging.
+          npm --prefix ../ run prepare-execd-runtime

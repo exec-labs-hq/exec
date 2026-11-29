@@ -224,6 +224,13 @@ test('protected branches ruleset matches every core CI job context', () => {
 });
 
 
+test('desktop Rust sidecar CI stages the native runtime without Linux release inputs', () => {
+  const jobSteps = workflows['desktop-rust'].jobs['rust-sidecars'].steps;
+  const commands = jobSteps.flatMap((step) => String(step.run ?? '').trim().split(/\r?\n\s*/u));
+  const staging = commands.filter((command) => command.startsWith('npm --prefix ../ run prepare-execd-'));
+  assert.deepEqual(staging, ['npm --prefix ../ run prepare-execd-runtime']);
+});
+
 test('native CI prepares the real Studio host, motion3d-v1 component, and exec-media before host tests', () => {
   const jobSteps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
   const prepare = jobSteps.findIndex((step) => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
