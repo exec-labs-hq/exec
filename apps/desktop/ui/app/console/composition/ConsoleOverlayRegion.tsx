@@ -14,7 +14,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
   const createBot = useBotCreation();
   // The tour draws its own pictures of the voice overlays; the corner launcher waits until it ends.
   const onboarding = useOnboardingActive();
-  const voiceUnlocked = typeof useVoiceUnlocked === 'function' ? useVoiceUnlocked() : false;
+  const voiceUnlocked = typeof useVoiceUnlocked === 'function' ? useVoiceUnlocked() : true;
   const { root, shell } = ports;
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
@@ -95,6 +95,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onOpenConsole={ports.composer.voiceDestination.openRequest}
         onMuteChange={voice.actions.setMuted}
         onEnd={voice.actions.end}
+        companionEnabled={voiceUnlocked && !onboarding}
         launcherAvailable={voiceUnlocked && !onboarding && voice.status.sessionState === 'idle' && root.voiceInputEnabled && !coreUnavailable && !coreRecovering && !coreIncompatible && !voice.status.unavailable}
         onStart={startFromLauncher}
       />

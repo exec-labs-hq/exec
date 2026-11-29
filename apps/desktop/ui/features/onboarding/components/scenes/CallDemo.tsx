@@ -63,8 +63,11 @@ export function CallDemo({ voice, handsFree, keyLabel, botName, agent }: CallDem
           />
         </div>
       ) : (
-        <div className="flex min-h-[44px] w-[234px] items-center justify-center rounded-pill border border-border bg-floating-panel px-4 py-2 shadow-floating">
-          <span className="type-hint normal-case tracking-normal text-muted-foreground">
+        <div
+          data-testid="onboarding-idle-pill"
+          className="inline-flex h-9 w-fit max-w-full items-center justify-center rounded-dock border border-border bg-floating-panel px-4 text-center shadow-floating"
+        >
+          <span className="truncate whitespace-nowrap type-hint normal-case tracking-normal text-muted-foreground">
             {`Hold ${keyLabel} and speak`}
           </span>
         </div>

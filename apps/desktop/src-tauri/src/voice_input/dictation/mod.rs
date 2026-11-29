@@ -79,6 +79,9 @@ pub(crate) fn on_gesture(app: &AppHandle, gesture: Gesture) {
     let event = match gesture {
         Gesture::DictateDown => {
             let allowed = may_start(app);
+            if allowed {
+                service.overlay.set_onboarding(false);
+            }
             Event::KeyDown {
                 take: uuid::Uuid::new_v4().to_string(),
                 allowed,
@@ -111,6 +114,15 @@ pub(crate) fn cancel(app: &AppHandle) {
 /// Cancel any active take and hide the dictation pill when voice locks.
 pub(crate) fn reset(app: &AppHandle) {
     reset_for_runtime(app);
+}
+
+pub(crate) fn clear_onboarding(app: &AppHandle) {
+    if let Some(d) = app.try_state::<Dictation>() {
+        if d.overlay.take_onboarding() {
+            d.handle.send(Event::Escape);
+            d.overlay.hide(app);
+        }
+    }
 }
 
 pub(crate) fn reset_for_runtime<R: tauri::Runtime>(app: &AppHandle<R>) {

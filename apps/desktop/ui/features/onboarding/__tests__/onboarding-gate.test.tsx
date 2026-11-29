@@ -59,7 +59,7 @@ vi.mock('../screens/OnboardingScreen.js', () => ({
   },
 }));
 
-import { OnboardingGate, useOnboardingActive } from '../public.js';
+import { OnboardingGate, useOnboardingActive, useVoiceUnlocked } from '../public.js';
 import { resetVoiceLeaseForTest } from '../runtime/useOnboardingHold.js';
 
 let host: HTMLDivElement;
@@ -83,6 +83,7 @@ function GateHarness(): React.JSX.Element {
     <>
       <OnboardingGate onBotCreated={onBotCreated} />
       <output data-testid="onboarding-active">{String(useOnboardingActive())}</output>
+      <output data-testid="voice-unlocked">{String(useVoiceUnlocked())}</output>
     </>
   );
 }
@@ -210,5 +211,6 @@ test('steps aside without marking localStorage done when OnboardingScreen throws
 
   expect(host.querySelector('[data-testid="onboarding-screen"]')).toBeNull();
   expect(host.querySelector('[data-testid="onboarding-active"]')?.textContent).toBe('false');
+  expect(host.querySelector('[data-testid="voice-unlocked"]')?.textContent).toBe('true');
   expect(window.localStorage.getItem('exec.onboarding.v1:user_crash')).toBeNull();
 });

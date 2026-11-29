@@ -120,3 +120,14 @@ pub(crate) fn lock_voice_for_app(app: &tauri::AppHandle) {
     }
     crate::tray::refresh(app);
 }
+
+/// Tear down active onboarding/dictation surfaces on background hide only while voice is still held;
+/// an already-unlocked session keeps its background hotkeys and desktop companion pill alive.
+pub(crate) fn lock_voice_if_paused(app: &tauri::AppHandle) {
+    if app
+        .try_state::<Arc<VoiceSettingsState>>()
+        .is_none_or(|vs| vs.keys_paused())
+    {
+        lock_voice_for_app(app);
+    }
+}

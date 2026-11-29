@@ -80,6 +80,8 @@ export interface VoiceCallPillContainerProps {
   onCreateBot?: () => void;
   onMuteChange: (muted: boolean) => void;
   onEnd: () => void;
+  /** False while voice remains locked before sign-in or onboarding completion. */
+  companionEnabled?: boolean;
   launcherAvailable?: boolean;
   onStart?: () => Promise<boolean | void>;
 }
@@ -88,7 +90,7 @@ export interface VoiceCallPillContainerProps {
 export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): React.JSX.Element | null {
   const { destination, open, openChatAgent, agentPick, tasksAgent, sessionState } = props;
   const onboarding = useOnboardingActive();
-  const active = !onboarding && props.launcherAvailable !== false;
+  const active = !onboarding && props.companionEnabled !== false;
   const live = isLiveVoiceState(sessionState);
   const configuration = useVoiceEngineChange(JSON.stringify([props.accountId, props.callSessionId, voiceDestinationKey(destination), live]), props.onChooseAgent);
   const personalId = destination.kind === 'tasks' ? destination.conversationId ?? null : null;
@@ -223,7 +225,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
       ...(props.onCreateBot ? { onOpenBots: props.onCreateBot } : {}),
       ...(props.onStart ? { onStart: props.onStart } : {}),
     },
-    !live && callError === null && props.launcherAvailable === true && launcher.enabled,
+    active && !live && callError === null && props.launcherAvailable === true && launcher.enabled,
     models.waiting,
   );
 

@@ -944,7 +944,7 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                         return;
                     }
                     ConsoleCloseAction::FallbackHide => {
-                        voice_settings::lock_voice_for_app(window.app_handle());
+                        voice_settings::lock_voice_if_paused(window.app_handle());
                         let _ =
                             window
                                 .app_handle()

@@ -75,6 +75,11 @@ impl Overlay {
         self.onboarding.load(Ordering::Acquire)
     }
 
+    /// Atomically clear onboarding ownership, returning whether an onboarding take was active.
+    pub fn take_onboarding(&self) -> bool {
+        self.onboarding.swap(false, Ordering::AcqRel)
+    }
+
     /// What the corner tab draws: the pill only while the take is not docked in the sidebar.
     pub fn current(&self) -> View {
         let view = self.view();

@@ -65,10 +65,28 @@ pub(crate) fn reset<R: Runtime>(app: &AppHandle<R>) {
     if let Some(slot) = app.try_state::<Arc<BridgeSlot>>() {
         if let Some(bridge) = slot.ready_voice() {
             tauri::async_runtime::spawn(async move {
+                let _ = bridge.end_session().await;
                 let _ = bridge
                     .unbind_conversation(ONBOARDING_CONVERSATION_ID.to_string())
                     .await;
             });
+        }
+    }
+}
+
+pub(crate) async fn reset_async<R: Runtime>(app: &AppHandle<R>) {
+    let was_bound = app
+        .try_state::<OnboardingVoiceState>()
+        .is_some_and(|state| state.reset());
+    if !was_bound {
+        return;
+    }
+    if let Some(slot) = app.try_state::<Arc<BridgeSlot>>() {
+        if let Some(bridge) = slot.ready_voice() {
+            let _ = bridge.end_session().await;
+            let _ = bridge
+                .unbind_conversation(ONBOARDING_CONVERSATION_ID.to_string())
+                .await;
         }
     }
 }

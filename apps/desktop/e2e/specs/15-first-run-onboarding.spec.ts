@@ -61,6 +61,14 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await expect(dictationForm.locator('button')).toHaveCount(0);
       const dictationBox = dictationForm.locator('textarea');
       await expect(dictationBox).toBeEditable();
+      const dictationPromptText = dialog.getByTestId('onboarding-idle-pill').locator('span');
+      await expect(dictationPromptText).toHaveText('Hold left control and speak');
+      expect(await dictationPromptText.evaluate((el) => ({
+        lines: el.getClientRects().length,
+        pillHeight: el.parentElement!.offsetHeight,
+        padding: el instanceof HTMLElement ? el.parentElement!.offsetWidth - el.offsetWidth : 0,
+      }))).toEqual({ lines: 1, pillHeight: 36, padding: expect.any(Number) });
+      expect(await dictationPromptText.evaluate((el) => (el instanceof HTMLElement ? el.parentElement!.offsetWidth - el.offsetWidth : 0))).toBeGreaterThanOrEqual(28);
       await page.keyboard.down('ControlLeft');
       await expect(dialog.locator('.voice-call-pill')).toBeVisible();
       await expect(dialog.locator('svg[viewBox="0 0 44 24"]')).toBeVisible();
@@ -69,6 +77,13 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await continueButton.click();
 
       await expect(dialog.getByRole('heading', { name: 'Talk to Exec', level: 1, exact: true })).toBeVisible();
+      const voicePromptText = dialog.getByTestId('onboarding-idle-pill').locator('span');
+      await expect(voicePromptText).toHaveText('Hold left option and speak');
+      expect(await voicePromptText.evaluate((el) => ({
+        lines: el.getClientRects().length,
+        pillHeight: el.parentElement!.offsetHeight,
+      }))).toEqual({ lines: 1, pillHeight: 36 });
+      expect(await voicePromptText.evaluate((el) => (el instanceof HTMLElement ? el.parentElement!.offsetWidth - el.offsetWidth : 0))).toBeGreaterThanOrEqual(28);
       await page.keyboard.down('AltLeft');
       await expect(dialog.locator('.voice-call-pill')).toBeVisible();
       await page.keyboard.up('AltLeft');
@@ -77,6 +92,14 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await continueButton.click();
 
       await expect(dialog.getByRole('heading', { name: 'Go hands-free', level: 1, exact: true })).toBeVisible();
+      const handsFreePromptText = dialog.getByTestId('onboarding-idle-pill').locator('span');
+      await expect(handsFreePromptText).toHaveText('Hold left option + left command and speak');
+      expect(await handsFreePromptText.evaluate((el) => ({
+        lines: el.getClientRects().length,
+        pillHeight: el.parentElement!.offsetHeight,
+        radius: getComputedStyle(el.parentElement!).borderTopLeftRadius,
+      }))).toEqual({ lines: 1, pillHeight: 36, radius: '10px' });
+      expect(await handsFreePromptText.evaluate((el) => (el instanceof HTMLElement ? el.parentElement!.offsetWidth - el.offsetWidth : 0))).toBeGreaterThanOrEqual(28);
       await page.keyboard.down('AltLeft');
       await page.keyboard.down('MetaLeft');
       await page.keyboard.up('MetaLeft');
@@ -120,6 +143,29 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       expect(host.getInvocations('bind_voice_conversation').at(-1)?.args).toEqual({});
       await page.getByRole('textbox', { name: 'Task for coding agent' }).click();
       await expect(page.getByRole('button', { name: 'Start voice' })).toBeVisible();
+
+      // Unfocused desktop corner overlay opens VoiceCallPill on click, docks on Console focus, and pops back on blur.
+      await host.emit('dock:changed', { docked: false });
+      const companion = await context.newPage();
+      await companion.setViewportSize({ width: 250, height: 120 });
+      await companion.goto('/companion/?browser_label=companion');
+      const launcher = companion.getByRole('button', { name: 'Start voice', exact: true });
+      await expect(launcher).toBeVisible();
+      await launcher.click();
+      const voicePill = companion.getByRole('group', { name: /^Voice call\./ });
+      await expect(voicePill).toBeVisible();
+      await expect(voicePill).toContainText('Listening');
+      await expect(voicePill).toContainText('Atlas');
+      await host.emit('dock:changed', { docked: true });
+      await expect(page.locator('#sidebar-voice-dock')).toContainText('Listening');
+      await expect(voicePill).toBeHidden();
+      await host.emit('dock:changed', { docked: false });
+      await expect(voicePill).toBeVisible();
+      await voicePill.getByRole('button', { name: 'End call' }).click();
+      await expect(voicePill).toBeHidden();
+      await expect(launcher).toBeVisible();
+      await companion.close();
+      await host.emit('dock:changed', { docked: true });
       await page.reload();
       await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
       await expect(dialog).toHaveCount(0);

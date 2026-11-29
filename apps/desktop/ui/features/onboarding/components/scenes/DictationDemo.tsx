@@ -31,7 +31,7 @@ export function DictationDemo({ dictation, keyLabel }: DictationDemoProps): Reac
       </div>
       {dictation.pill ? (
         <div
-          className={`voice-call-pill w-[250px] rounded-dock border ${
+          className={`voice-call-pill w-fit min-w-[250px] max-w-full rounded-dock border ${
             dictation.pill === 'failed' ? 'border-danger/30' : 'border-border'
           } bg-floating-panel p-2 shadow-floating`}
         >
@@ -43,8 +43,11 @@ export function DictationDemo({ dictation, keyLabel }: DictationDemoProps): Reac
           </div>
         </div>
       ) : (
-        <div className="flex min-h-[44px] w-[250px] items-center justify-center rounded-pill border border-border bg-floating-panel px-4 py-2 shadow-floating">
-          <span className="type-hint normal-case tracking-normal text-muted-foreground">
+        <div
+          data-testid="onboarding-idle-pill"
+          className="inline-flex h-9 w-fit max-w-full items-center justify-center rounded-dock border border-border bg-floating-panel px-4 text-center shadow-floating"
+        >
+          <span className="truncate whitespace-nowrap type-hint normal-case tracking-normal text-muted-foreground">
             {`Hold ${keyLabel} and speak`}
           </span>
         </div>

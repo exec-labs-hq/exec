@@ -125,6 +125,39 @@ test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Sett
     expect(tauriHost.getInvocations('end_session')).toHaveLength(1);
   });
 
+  test('clicking the desktop corner overlay starts Voice and opens VoiceCallPill while Console is unfocused', async ({ page, tauriHost }) => {
+    await openRecoveryChat(page);
+    await tauriHost.emit('dock:changed', { docked: false });
+
+    const companion = await page.context().newPage();
+    await companion.setViewportSize({ width: 250, height: 120 });
+    await companion.goto('/companion/?browser_label=companion');
+
+    const launcher = companion.getByRole('button', { name: 'Start voice', exact: true });
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+
+    const voice = companion.getByRole('group', { name: /^Voice call\./ });
+    await expect(voice).toBeVisible();
+    await expect(voice).toContainText('Listening');
+    expect(await voice.boundingBox()).toMatchObject({ x: 8, y: 8, width: 234, height: 104 });
+    await expect(page.locator('#sidebar-voice-dock')).not.toContainText('Listening');
+
+    // Focusing Console docks into the left sidebar; blurring returns VoiceCallPill to the desktop.
+    await tauriHost.emit('dock:changed', { docked: true });
+    await expect(page.locator('#sidebar-voice-dock')).toContainText('Listening');
+    await expect(voice).toBeHidden();
+
+    await tauriHost.emit('dock:changed', { docked: false });
+    await expect(voice).toBeVisible();
+    await expect(page.locator('#sidebar-voice-dock')).not.toContainText('Listening');
+
+    await voice.getByRole('button', { name: 'End call' }).click();
+    await expect(voice).toBeHidden();
+    await expect(launcher).toBeVisible();
+    await companion.close();
+  });
+
   test('shows Voice failure, retries the real command and clears recovery on idle', async ({ page, tauriHost }) => {
     await openRecoveryChat(page);
     await page.getByRole('textbox', { name: 'Task for coding agent' }).focus();

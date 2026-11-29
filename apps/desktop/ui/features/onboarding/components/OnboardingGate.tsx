@@ -44,7 +44,7 @@ export function OnboardingGate({ onBotCreated }: { onBotCreated: (identity: Pers
 
   useVoiceUnlock({
     accountId,
-    unlocked: Boolean(user) && finished && !open,
+    unlocked: Boolean(user) && account !== null && !open,
     onboardingOpen: Boolean(user) && open,
   });
 

@@ -9,10 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use tauri::Manager;
+
 use crate::hotkey::HotkeyConfig;
 use crate::reliability::ServiceError;
 use crate::voice_input::console_only;
-pub(crate) use lease::lock_voice_for_app;
+pub(crate) use lease::{lock_voice_for_app, lock_voice_if_paused};
 use lease::{LockChangeHook, VoiceUnlockLease};
 pub use model::{VoicePreferences, VOICES};
 
@@ -154,6 +156,8 @@ pub async fn voice_keys_pause<R: tauri::Runtime>(
             bridge.set_wake_listening(false);
             let _ = bridge.end_session().await;
         }
+    } else {
+        crate::voice_input::onboarding::reset_async(webview.app_handle()).await;
     }
     state.notify_lock_change(!now_paused);
     Ok(())

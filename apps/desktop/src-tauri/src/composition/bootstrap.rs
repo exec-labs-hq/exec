@@ -182,6 +182,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_for_voice_lock = app.handle().clone();
     voice_settings.set_on_lock_change(move |unlocked| {
         if unlocked {
+            crate::voice_input::onboarding::reset(&app_for_voice_lock);
+            crate::voice_input::dictation::clear_onboarding(&app_for_voice_lock);
             let handle = app_for_voice_lock.clone();
             tauri::async_runtime::spawn(async move {
                 crate::voice_input::wake::sync_on_host_ready(&handle).await;

@@ -10,6 +10,7 @@ import type {
 import type * as SettingsPublic from '../../settings/public.js';
 import { KeyPracticeBody } from '../components/KeyPracticeBody.js';
 import { CallDemo } from '../components/scenes/CallDemo.js';
+import { DictationDemo } from '../components/scenes/DictationDemo.js';
 import { DEFAULT_VOICE_KEYS, keysLabel, stepKeys } from '../model/voice-keys.js';
 import { useOnboardingVoice } from '../runtime/useOnboardingVoice.js';
 
@@ -212,4 +213,35 @@ test('hands-free locks on Option + Command in either finger order, stays open af
 
   await act(async () => { root.render(<VoiceHarness step={null} />); });
   expect(bus.gestureSpy).toHaveBeenLastCalledWith('leave');
+});
+
+test('idle prompt pill sizes to its single-line chord label instead of squeezing onto two lines', async () => {
+  await act(async () => { root.render(<VoiceHarness step="hands_free" />); });
+
+  const pill = host.querySelector<HTMLElement>('[data-testid="onboarding-idle-pill"]');
+  expect(pill).not.toBeNull();
+  expect(pill!.className).toContain('w-fit');
+  expect(pill!.className).toContain('rounded-dock');
+  expect(pill!.className).not.toContain('rounded-pill');
+  expect(pill!.className).not.toContain('w-[234px]');
+  const label = pill!.querySelector('span');
+  expect(label?.textContent).toBe('Hold left option + left command and speak');
+  expect(label?.className).toContain('whitespace-nowrap');
+
+  await act(async () => {
+    root.render(
+      <DictationDemo
+        dictation={{ text: '', setText: () => undefined, pill: null, dictated: false, emptyTake: false, refusal: null, onAction: () => undefined }}
+        keyLabel="left control"
+      />,
+    );
+  });
+  const dictationPill = host.querySelector<HTMLElement>('[data-testid="onboarding-idle-pill"]');
+  expect(dictationPill).not.toBeNull();
+  expect(dictationPill!.className).toContain('w-fit');
+  expect(dictationPill!.className).toContain('rounded-dock');
+  expect(dictationPill!.className).not.toContain('rounded-pill');
+  const dictationLabel = dictationPill!.querySelector('span');
+  expect(dictationLabel?.textContent).toBe('Hold left control and speak');
+  expect(dictationLabel?.className).toContain('whitespace-nowrap');
 });
