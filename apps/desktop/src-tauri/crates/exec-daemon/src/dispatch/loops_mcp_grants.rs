@@ -171,8 +171,6 @@ mod tests {
         let ctx_u1 = RequestContext {
             principal: VerifiedPrincipal {
                 user_id: "u1".into(),
-                organization_id: None,
-                organization_role: None,
             },
             subscriber_id: "s1".into(),
             control: None,
@@ -180,8 +178,6 @@ mod tests {
         let ctx_u2 = RequestContext {
             principal: VerifiedPrincipal {
                 user_id: "u2".into(),
-                organization_id: None,
-                organization_role: None,
             },
             subscriber_id: "s2".into(),
             control: None,

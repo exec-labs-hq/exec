@@ -83,8 +83,11 @@ fn a_pause_writes_one_event_and_one_inbox_row_with_the_actual_issue() {
     );
     assert_eq!(text(&connection, "SELECT COUNT(*) FROM notifications"), "1");
     assert_eq!(
-        text(&connection, "SELECT kind||'|'||subject_kind||'|'||subject_id||'|'||organization_id||'|'||dedupe_key FROM notifications"),
-        "loops.run.failed|run|run-1||loops.run.failed:pursuit-1:provider_auth"
+        text(
+            &connection,
+            "SELECT kind||'|'||subject_kind||'|'||subject_id||'|'||dedupe_key FROM notifications"
+        ),
+        "loops.run.failed|run|run-1|loops.run.failed:pursuit-1:provider_auth"
     );
     let params: serde_json::Value =
         serde_json::from_str(&text(&connection, "SELECT params FROM notifications")).unwrap();

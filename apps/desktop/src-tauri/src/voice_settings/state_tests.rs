@@ -27,6 +27,10 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
         voice: Some("Puck".into()),
         spoken_replies: false,
         wake_word: true,
+        dictation: false,
+        dictate_key: crate::hotkey::DictateKey::RightControl,
+        dictation_language: Some("hi".into()),
+        dictation_sounds: false,
     };
     assert_eq!(state.set(next.clone()).unwrap(), next);
     // The handle the tap thread already holds sees the change at once.
@@ -160,4 +164,29 @@ fn what_the_voice_host_said_about_the_wake_phrase_reaches_the_page() {
     let wire = serde_json::to_value(view(state.get(), state.wake_status())).unwrap();
     assert_eq!(wire["wakeStatus"], "listening");
     assert_eq!(wire["preferences"]["wakeWord"], false);
+}
+
+#[test]
+fn a_malformed_dictation_language_is_refused() {
+    let state = VoiceSettingsState::open(&data_root("language"));
+    let bad = VoicePreferences {
+        dictation_language: Some("hi; drop".into()),
+        ..Default::default()
+    };
+    assert_eq!(state.set(bad).unwrap_err().code, "invalid_arguments");
+    assert_eq!(state.get().dictation_language, None);
+}
+
+#[test]
+fn turning_dictation_on_or_off_reaches_the_key_tap_at_once() {
+    let state = VoiceSettingsState::open(&data_root("dictate-switch"));
+    let hotkey = state.hotkey();
+    assert!(hotkey.dictate().is_some(), "on by default");
+    state
+        .set(VoicePreferences {
+            dictation: false,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(hotkey.dictate().is_none());
 }

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { VoiceCallPill } from '../features/voice/components/VoiceCallPill.js';
+import { DictationTab } from '../features/voice/components/DictationTab.js';
 import { VoiceLauncherPill } from '../features/voice/components/VoiceLauncherPill.js';
 import { VoiceDestinationMenu } from '../features/voice/components/VoiceDestinationMenu.js';
 import { VoiceMenuSlot } from '../features/voice/components/VoiceMenuSlot.js';
 import { VoiceAgentMenu, VoiceModelMenu } from '../features/voice/components/VoicePickerPanels.js';
 import { modelEffortLabel } from '../features/conversations/model-effort-public.js';
 import { useCompanionMenu, type MenuView } from '../features/voice/runtime/useCompanionMenu.js';
+import { useDictationView } from '../features/voice/runtime/useDictationView.js';
 import { useCompanionCorner } from '../features/voice/runtime/useCompanionCorner.js';
 import { useCompanionDrag } from '../features/voice/runtime/useCompanionDrag.js';
 import { useLingering } from '../features/voice/runtime/useLingering.js';
@@ -32,6 +34,7 @@ export function CompanionApp(): React.JSX.Element | null {
   const [idleReset, setIdleReset] = useState(0);
   const corner = useCompanionCorner();
   const dragging = useCompanionDrag();
+  const dictation = useDictationView();
 
   useEffect(() => {
     let current = true;
@@ -93,6 +96,7 @@ export function CompanionApp(): React.JSX.Element | null {
   }, [agentMenuOpen, close]);
   // The shell puts the window back with the call, so a menu left open goes with it.
   useEffect(() => { if (sent === null) reset(); }, [sent, reset]);
+  if (state === null && dictation.pill !== null && corner !== null) return <DictationTab pill={dictation.pill} corner={corner} />;
   if (state === null) return corner === null ? null : <VoiceLauncherPill corner={corner} dragging={dragging} resetSignal={idleReset} onStart={() => companionAct('start_voice')} />;
 
   const act = (action: Parameters<typeof companionAct>[0]) => () => { void companionAct(action).catch(() => undefined); };

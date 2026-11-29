@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// 000034 adds runner_enrollments and runner_challenges, enforcing Ed25519 key length,
+// 000035 adds runner_enrollments and runner_challenges, enforcing Ed25519 key length,
 // active-instance uniqueness, challenge purpose checks, and user hard-delete cascades.
 func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
 	db := migrationDB(t)
 	migrate(t, db, "up")
-	migrateDownTo(t, db, 33)
+	migrateDownTo(t, db, 34)
 	t.Cleanup(func() {
 		migrate(t, db, "up")
 		exec(t, db, `DELETE FROM users WHERE id='user_runnersrt'`)
@@ -19,20 +19,20 @@ func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
 	for _, table := range []string{"runner_enrollments", "runner_challenges"} {
 		var present bool
 		if err := db.QueryRow(`SELECT to_regclass($1) IS NOT NULL`, table).Scan(&present); err != nil || present {
-			t.Fatalf("%s must not exist at 000033: %v %v", table, present, err)
+			t.Fatalf("%s must not exist at 000034: %v %v", table, present, err)
 		}
 	}
 
-	migrateUpTo(t, db, 34)
+	migrateUpTo(t, db, 35)
 	exec(t, db, `INSERT INTO users(id,email,email_verified) VALUES('user_runnersrt','runners@example.test',true)
 		ON CONFLICT (id) DO NOTHING`)
 
 	pubKey := bytes.Repeat([]byte{0x42}, 32)
 	exec(t, db, `INSERT INTO runner_enrollments(
-		id,user_id,organization_id,host_id,runner_instance_id,public_key_ed25519,
+		id,user_id,host_id,runner_instance_id,public_key_ed25519,
 		key_fingerprint,bootstrap_challenge_sha256,claim_code_sha256,claim_expires_at
 	) VALUES(
-		'enr_rt1','user_runnersrt','org_rt1','host_rt1','inst_rt1',$1,
+		'enr_rt1','user_runnersrt','host_rt1','inst_rt1',$1,
 		'SHA256:fp','boot_sha','claim_sha',NOW() + INTERVAL '5 minutes'
 	)`, pubKey)
 
@@ -77,14 +77,14 @@ func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
 		t.Fatalf("runner rows left after user delete: %d %v", remaining, err)
 	}
 
-	migrateDownTo(t, db, 33)
+	migrateDownTo(t, db, 34)
 	for _, table := range []string{"runner_enrollments", "runner_challenges"} {
 		var present bool
 		if err := db.QueryRow(`SELECT to_regclass($1) IS NOT NULL`, table).Scan(&present); err != nil || present {
 			t.Fatalf("rollback must drop %s: %v %v", table, present, err)
 		}
 	}
-	migrateUpTo(t, db, 34)
+	migrateUpTo(t, db, 35)
 }
 
 func TestRunnerChallengeRetentionIndexesRoundTrip(t *testing.T) {
@@ -109,8 +109,8 @@ func TestRunnerChallengeRetentionIndexesRoundTrip(t *testing.T) {
 		}
 	}
 	assertIndexes(true)
-	migrateDownTo(t, db, 34)
+	migrateDownTo(t, db, 35)
 	assertIndexes(false)
-	migrateUpTo(t, db, 35)
+	migrateUpTo(t, db, 36)
 	assertIndexes(true)
 }

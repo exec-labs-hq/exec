@@ -189,9 +189,6 @@ fn record(
                 id: &request_id,
                 request_id: &request_id,
                 user_id: user,
-                // The organization active now, stamped once and never rewritten, so a later
-                // workspace switch cannot re-attribute this call.
-                organization_id: context.principal.organization_id.as_deref(),
                 thread_id: None,
                 realtime_session_id: Some(&realtime_session_id),
                 capability: "realtime",

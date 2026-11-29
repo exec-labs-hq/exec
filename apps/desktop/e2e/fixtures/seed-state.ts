@@ -13,8 +13,6 @@ export interface NativeClerkSessionState {
   expiresAt: number;
   generation: number;
   user: typeof dtoGoldens.PublicUser;
-  activeOrganizationId: string | null;
-  activeOrganizationRole: string | null;
 }
 
 export interface HostAuthState {
@@ -40,31 +38,13 @@ export interface FileEntryRecord {
 
 export interface E2eSeedOptions {
   signedIn?: boolean;
-  bootstrapState?: 'ready' | 'organization_required' | 'organization_choice_required';
-  organizationRole?: 'org:admin' | 'org:member';
   emptyWorkspace?: boolean;
 }
 
 export function createSeedState(options: E2eSeedOptions = {}) {
   const signedIn = options.signedIn ?? true;
-  const role = options.organizationRole ?? 'org:admin';
-  const bootstrapState = options.bootstrapState ?? 'ready';
   const nowMs = 1_760_000_000_000;
   const nowSec = Math.floor(nowMs / 1000);
-
-  const activeOrg = {
-    ...structuredClone(dtoGoldens.OrganizationBootstrapPayload.active_organization),
-    current_role: role,
-    capabilities: role === 'org:admin'
-      ? [...dtoGoldens.OrganizationBootstrapPayload.active_organization.capabilities]
-      : ['organization.read', 'members.read', 'usage.read_self'] as typeof dtoGoldens.OrganizationBootstrapPayload.active_organization.capabilities,
-  };
-  const secondOrg = {
-    ...structuredClone(activeOrg),
-    id: 'org_beta456',
-    name: 'Beta Labs',
-    slug: 'beta-labs',
-  };
 
   const fapi: ClerkFapiState = {
     signedIn,
@@ -76,14 +56,6 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     avatarUrl: SEED_AVATAR_DATA_URI,
     sessionId: 'sess_e2e_1',
     clientToken: signedIn ? 'client_jwt_e2e_1' : '',
-    activeOrganizationId: bootstrapState === 'ready' ? activeOrg.id : null,
-    activeOrganizationRole: bootstrapState === 'ready' ? role : null,
-    memberships: bootstrapState === 'organization_required'
-      ? []
-      : [
-          { organizationId: activeOrg.id, name: activeOrg.name, slug: activeOrg.slug, role },
-          { organizationId: secondOrg.id, name: secondOrg.name, slug: secondOrg.slug, role: 'org:member' },
-        ],
     expectedNonce: 'nonce_e2e_1',
     offlineRevocationFailure: false,
     oauthStartFailure: false,
@@ -171,22 +143,6 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     nowSec,
     fapi,
     auth,
-    organizations: {
-      state: bootstrapState,
-      activeOrganization: bootstrapState === 'ready' ? activeOrg : null,
-      memberships: bootstrapState === 'organization_required' ? [] : [activeOrg, secondOrg],
-      pendingInvitations: [] as Array<{ id: string; organization_id: string; role: 'org:admin' | 'org:member'; created_at: number }>,
-      suggestedName: 'Acme Engineering',
-      members: [
-        { user_id: fapi.userId, display_name: fapi.fullName, email: fapi.email, avatar_url: fapi.avatarUrl, role, joined_at: nowSec - 86_400 },
-        { user_id: 'user_e2e_2', display_name: 'Grace Hopper', email: 'grace@exec.test', avatar_url: '', role: 'org:member' as const, joined_at: nowSec - 3600 },
-      ],
-      invitations: [
-        { id: 'inv_1', email: 'alan@exec.test', role: 'org:member' as 'org:admin' | 'org:member', status: 'pending' as 'pending' | 'accepted' | 'revoked' | 'expired', created_at: nowSec - 1800, expires_at: nowSec + 86_400 },
-      ],
-      domains: [{ id: 'dom_1', name: 'exec.test', enrollment_mode: 'manual_invitation', verification_status: 'verified' }],
-      mutations: new Map<string, { operation: { operation_id: string; status: 'pending' | 'succeeded' | 'failed' | 'reconciling' }; organization?: typeof activeOrg }>(),
-    },
     workspace: {
       repositories,
       threads,

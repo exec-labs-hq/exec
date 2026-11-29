@@ -71,8 +71,6 @@ impl LiveDaemon {
             WirePrincipal {
                 user_id: user_id.into(),
                 user: None,
-                organization_id: None,
-                organization_role: None,
             },
         )
         .expect("connect local client")

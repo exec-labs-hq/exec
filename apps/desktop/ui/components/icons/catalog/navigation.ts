@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
+  Blocks,
   ChartNoAxesCombined,
   ChevronDown,
   ChevronLeft,
@@ -33,7 +34,6 @@ import {
   SearchX,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
   Terminal,
   Trash2,
@@ -49,7 +49,7 @@ import {
 export const AgentSettingsGlyph: IconType = Terminal;
 export const OrchestrationGlyph: IconType = Workflow;
 
-export const SkillsGlyph: IconType = Sparkles;
+export const SkillsGlyph: IconType = Blocks;
 export const MemoryGlyph: IconType = MemoryStick;
 export const MemoryStickGlyph: IconType = MemoryStick;
 export const SettingsGlyph: IconType = Settings;

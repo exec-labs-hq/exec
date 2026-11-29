@@ -2,6 +2,7 @@
 import { resolveCallVoice } from './binding.js';
 import type { Runtime, VoiceHostState } from './hostTypes.js';
 import type { HostToVoiceInput, VoiceInputToHost } from './protocol.js';
+import type { DictationController } from './dictationController.js';
 import type { TalkKeys } from './talkKeys.js';
 import type { WakeListening } from './wakeListening.js';
 
@@ -15,6 +16,7 @@ export interface CommandPorts {
   diag(message: string): void;
   talkKeys: Pick<TalkKeys, 'pressed' | 'released' | 'reset'>;
   wake: Pick<WakeListening, 'setEnabled'>;
+  dictation: Pick<DictationController, 'start' | 'stop' | 'cancel' | 'retry'>;
 }
 
 /**
@@ -161,6 +163,18 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       } else {
         ops.applyCaptureGate(active);
       }
+      return;
+    case 'dictation_start':
+      ops.dictation.start(message.take_id, message.language);
+      return;
+    case 'dictation_stop':
+      ops.dictation.stop(message.take_id);
+      return;
+    case 'dictation_cancel':
+      ops.dictation.cancel();
+      return;
+    case 'dictation_retry':
+      ops.dictation.retry(message.take_id);
       return;
     case 'shutdown':
       void ops.shutdown(active);

@@ -14,29 +14,20 @@ import (
 // is outside the accepted contract.
 var ErrInvalidQuery = errors.New("invalid usage query")
 
-// Scope bounds a usage query. Exactly one ownership dimension is required so a
-// query can never accidentally read across tenants.
+// Scope bounds a usage query. A user is required so a query can never
+// accidentally read across people.
 type Scope struct {
-	// UserID restricts to one person. Required for the legacy user-only route
-	// and for a member reading their own usage.
-	UserID string
-	// OrganizationID restricts to one organization. Required for every
-	// organization-scoped route.
-	OrganizationID string
-	ThreadID       *uuid.UUID
+	UserID   string
+	ThreadID *uuid.UUID
 }
 
-func (s Scope) valid() bool { return s.UserID != "" || s.OrganizationID != "" }
+func (s Scope) valid() bool { return s.UserID != "" }
 
 // where renders the ownership predicate and its arguments. Values are always
 // bound as parameters; no identifier or value is ever interpolated.
 func (s Scope) where(from, to time.Time) (string, []any) {
 	arguments := []any{from, to, s.ThreadID}
 	clause := "r.created_at >= $1 AND r.created_at < $2 AND ($3::uuid IS NULL OR r.thread_id=$3)"
-	if s.OrganizationID != "" {
-		arguments = append(arguments, s.OrganizationID)
-		clause += " AND r.organization_id=$" + strconv.Itoa(len(arguments))
-	}
 	if s.UserID != "" {
 		arguments = append(arguments, s.UserID)
 		clause += " AND r.user_id=$" + strconv.Itoa(len(arguments))
@@ -44,7 +35,7 @@ func (s Scope) where(from, to time.Time) (string, []any) {
 	return clause, arguments
 }
 
-// Summary reads the legacy user-scoped ledger.
+// Summary reads one user's ledger.
 func (r *Repository) Summary(ctx context.Context, userID string, from, to time.Time, groupBy string, threadID *uuid.UUID) (Summary, error) {
 	return r.SummaryFor(ctx, Scope{UserID: userID, ThreadID: threadID}, from, to, groupBy)
 }

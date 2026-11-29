@@ -59,7 +59,7 @@ func (m *memoryStore) CreateEnrollment(_ context.Context, p runners.CreateEnroll
 	}
 	claimCopy := p.ClaimCodeSHA256
 	rec := runners.EnrollmentRecord{
-		ID: p.ID, UserID: p.UserID, OrganizationID: p.OrganizationID, HostID: p.HostID,
+		ID: p.ID, UserID: p.UserID, HostID: p.HostID,
 		RunnerInstanceID: p.RunnerInstanceID, PublicKey: append([]byte(nil), p.PublicKey...),
 		KeyFingerprint: p.KeyFingerprint, ClaimCodeSHA256: &claimCopy, ClaimExpiresAt: p.ClaimExpiresAt,
 		IdentityGeneration: maxGen + 1, UserActive: true,
@@ -79,7 +79,7 @@ func (m *memoryStore) ListEnrollments(_ context.Context, userID string) ([]runne
 		if e.UserID == userID {
 			out = append(out, runners.EnrollmentSummary{
 				EnrollmentID: e.ID, HostID: e.HostID, RunnerInstanceID: e.RunnerInstanceID,
-				OrganizationID: e.OrganizationID, KeyFingerprint: e.KeyFingerprint,
+				KeyFingerprint:     e.KeyFingerprint,
 				IdentityGeneration: e.IdentityGeneration, ClaimExpiresAtMs: e.ClaimExpiresAt.UnixMilli(),
 				RevokeReason: e.revokeReason,
 				CreatedAtMs:  e.createdAt.UnixMilli(), UpdatedAtMs: e.updatedAt.UnixMilli(),
@@ -171,11 +171,7 @@ func (m *memoryStore) FindActiveLease(_ context.Context, leaseTokenSHA256 string
 }
 
 func leaseOf(e *storedEnrollment) runners.Lease {
-	var org string
-	if e.OrganizationID != nil {
-		org = *e.OrganizationID
-	}
-	return runners.Lease{EnrollmentID: e.ID, UserID: e.UserID, OrganizationID: org, RawOrganizationID: e.OrganizationID, IdentityGeneration: e.IdentityGeneration, ExpiresAt: *e.leaseExpiresAt}
+	return runners.Lease{EnrollmentID: e.ID, UserID: e.UserID, IdentityGeneration: e.IdentityGeneration, ExpiresAt: *e.leaseExpiresAt}
 }
 
 func TestServiceLifecycleReplaySignatureDeletedUserAndExpiry(t *testing.T) {
@@ -190,7 +186,7 @@ func TestServiceLifecycleReplaySignatureDeletedUserAndExpiry(t *testing.T) {
 	}
 
 	enroll := func(pub ed25519.PublicKey, boot string) runners.CreateEnrollmentResponse {
-		res, err := svc.CreateEnrollment(ctx, "user_owner1", "org_team1", runners.CreateEnrollmentRequest{
+		res, err := svc.CreateEnrollment(ctx, "user_owner1", runners.CreateEnrollmentRequest{
 			HostID: "host_1", RunnerInstanceID: "inst_1", PublicKey: base64.RawURLEncoding.EncodeToString(pub), BootstrapChallenge: boot,
 		})
 		if err != nil {

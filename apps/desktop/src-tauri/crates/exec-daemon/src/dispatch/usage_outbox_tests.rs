@@ -1,4 +1,4 @@
-//! The outbox hands out usage oldest-owner-first and only settles what the cloud decided.
+//! The outbox hands out usage oldest-first and only settles what the cloud decided.
 
 use exec_domain::store::NewUsageEvent;
 use exec_domain::VerifiedPrincipal;
@@ -12,20 +12,17 @@ fn context() -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: "user-1".into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "test".into(),
         control: None,
     }
 }
 
-fn event<'a>(id: &'a str, organization: Option<&'a str>, at: i64) -> NewUsageEvent<'a> {
+fn event(id: &str, at: i64) -> NewUsageEvent<'_> {
     NewUsageEvent {
         id,
         request_id: id,
         user_id: "user-1",
-        organization_id: organization,
         thread_id: None,
         realtime_session_id: None,
         capability: "realtime",
@@ -63,11 +60,7 @@ fn seeded() -> (crate::boot::Daemon, tempfile::TempDir) {
             "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@example.test',1,1);",
         )
         .unwrap();
-    for e in [
-        event("a", Some("org-1"), 1),
-        event("b", Some("org-2"), 2),
-        event("c", Some("org-1"), 3),
-    ] {
+    for e in [event("a", 1), event("b", 2), event("c", 3)] {
         daemon.services.store.record_usage_event(e).unwrap();
     }
     (daemon, root)
@@ -80,7 +73,7 @@ fn the_outbox_names_exactly_its_two_operations() {
 }
 
 #[test]
-fn a_batch_belongs_to_one_organization_and_is_empty_when_nothing_waits() {
+fn a_batch_is_oldest_first_bounded_and_empty_when_nothing_waits() {
     let (daemon, _root) = seeded();
     let next = |limit: i64| {
         dispatch(
@@ -92,9 +85,9 @@ fn a_batch_belongs_to_one_organization_and_is_empty_when_nothing_waits() {
         .unwrap()
     };
     let first = next(100);
-    assert_eq!(
-        first["organization_id"], "org-1",
-        "the oldest owner goes first"
+    assert!(
+        first.get("organization_id").is_none(),
+        "usage has no organization"
     );
     let ids: Vec<_> = first["events"]
         .as_array()
@@ -102,10 +95,10 @@ fn a_batch_belongs_to_one_organization_and_is_empty_when_nothing_waits() {
         .iter()
         .map(|e| e["requestId"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(ids, ["a", "c"], "org-2's event is not mixed in");
+    assert_eq!(ids, ["a", "b", "c"], "the oldest event goes first");
 
     // A caller cannot ask for an unbounded batch.
-    assert_eq!(next(i64::MAX)["events"].as_array().unwrap().len(), 2);
+    assert_eq!(next(i64::MAX)["events"].as_array().unwrap().len(), 3);
     assert_eq!(
         next(0)["events"].as_array().unwrap().len(),
         1,
@@ -211,5 +204,5 @@ fn a_drain_admitted_for_another_account_cannot_query_or_settle() {
         json!({"limit":100,"expected_user_id":"user-1"}),
     )
     .unwrap();
-    assert_eq!(batch["events"].as_array().unwrap().len(), 2);
+    assert_eq!(batch["events"].as_array().unwrap().len(), 3);
 }

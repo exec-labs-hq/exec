@@ -261,6 +261,8 @@ pub fn decode_voice_input_line(line: &str) -> Result<VoiceInputToHost, serde_jso
         Some("awaiting_reply") => decode!(AwaitingReplyMessage, AwaitingReplyMessage),
         Some("wake_detected") => decode!(WakeDetectedMessage, WakeDetectedMessage),
         Some("wake_status") => decode!(WakeStatusMessage, WakeStatusMessage),
+        Some("dictation_result") => decode!(DictationResultMessage, DictationResultMessage),
+        Some("dictation_failed") => decode!(DictationFailedMessage, DictationFailedMessage),
         _ => Err(serde_json::Error::io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "unknown voice input protocol message",

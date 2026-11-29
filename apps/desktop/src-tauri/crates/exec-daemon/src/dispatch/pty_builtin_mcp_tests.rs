@@ -62,8 +62,6 @@ impl Fixture {
         services.accounts.attest_fixture(Some("u"));
         let principal = exec_domain::VerifiedPrincipal {
             user_id: "u".into(),
-            organization_id: None,
-            organization_role: None,
         };
         services
             .session

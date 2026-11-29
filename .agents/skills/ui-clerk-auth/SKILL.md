@@ -1,6 +1,6 @@
 ---
 name: ui-clerk-auth
-description: Clerk account and sign-in surfaces in Exec desktop - appearance contract, the auth window, and organization gate. Use when opening Clerk UI or changing sign-in visuals.
+description: Clerk account and sign-in surfaces in Exec desktop - appearance contract, the auth window, and signed-in gate. Use when opening Clerk UI or changing sign-in visuals.
 ---
 
 # Clerk and Auth Surfaces
@@ -20,7 +20,7 @@ Clerk renders the account UI. Exec only styles it through `execClerkAppearance()
 
 - `ui/auth/` is the standalone sign-in window (`auth.html`, `AuthProviderState.tsx`).
 - `AuthHero.tsx` is the only surface allowed raw `#0a0a0a` and `#fff` (light card on dark).
-- Organization selection uses `OrganizationGate.tsx` with Astryx `Button` and the normal copy rules.
+- `ConsoleAuthRoot.tsx` gates the Console on a signed-in Clerk user. Exec has no organization selection or organization gate.
 
 ## Copy
 

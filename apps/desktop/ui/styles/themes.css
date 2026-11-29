@@ -1,0 +1,207 @@
+/* --- color themes -------------------------------------------------------------
+   One block per theme in `components/theme/themes.ts`. Every value is a plain solid color: hover
+   and selection are their own shades, never washes or gradients. A block applies to the window
+   through <html data-palette> and to that theme's preview tile through [data-palette-preview], so
+   the picker shows each theme in its real colors. Exec Light is the base light theme in index.css.
+   Astryx also marks its app wrapper <div data-theme>, where the light base applies again, so each
+   block names that wrapper too (never a preview tile). Specificity: html:root[data-palette] (0,2,1)
+   beats the light base (0,2,0); tiles use div[...] (0,1,1) to beat the bare [data-theme='light']. */
+
+/* Exec Dark. Modelled on VS Code Dark Modern and Cursor Dark: a darker frame around a
+   neutral work surface, solid hairlines, a cool gray hover and a slightly tinted selection. */
+html:root[data-palette='exec-dark'],
+html:root[data-palette='exec-dark'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='exec-dark'] {
+  --background: #1f1f1f;
+  --foreground: #d4d4d4;
+  --muted-foreground: #9d9d9d;
+  --card: #252526;
+  --popover: #252526;
+  --secondary: #252526;
+  --floating-panel: #252526;
+  --brand-tile: #252526;
+  --home-card: #252526;
+  --home-card-hover: #2a2d2e;
+  --control: #313131;
+  --control-foreground: #d4d4d4;
+  --muted: #2b2b2b;
+  --accent: #37373d;
+  --sidebar: #181818;
+  --border: #2b2b2b;
+  --border-strong: #3c3c3c;
+  --input: #3c3c3c;
+  --composer-focus-border: #3c3c3c;
+  --interaction-wash: #2a2d2e;
+  --interaction-card-gradient: linear-gradient(#2a2d2e, #2a2d2e);
+}
+
+/* Graphite, the default: neutral, near-black grays. It also applies before a theme is chosen. */
+:root:not([data-theme='light']),
+div[data-palette-preview='graphite'] {
+  --background: #18181a;
+  --foreground: #ededed;
+  --muted-foreground: #a1a1a6;
+  --card: #202023;
+  --popover: #202023;
+  --secondary: #202023;
+  --floating-panel: #202023;
+  --brand-tile: #202023;
+  --home-card: #202023;
+  --home-card-hover: #252529;
+  --control: #25252a;
+  --control-foreground: #ededed;
+  --muted: #26262a;
+  --accent: #36363e;
+  --sidebar: #141416;
+  --border: #2a2a2e;
+  --border-strong: #36363b;
+  --input: #36363b;
+  --composer-focus-border: #36363b;
+  --interaction-wash: #252529;
+  --interaction-card-gradient: linear-gradient(#252529, #252529);
+}
+
+/* Indigo Night: blue-black surfaces with indigo hover and selection. */
+html:root[data-palette='indigo-night'],
+html:root[data-palette='indigo-night'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='indigo-night'] {
+  --background: #13141b;
+  --foreground: #e6e8f2;
+  --muted-foreground: #9a9eb5;
+  --card: #1a1c27;
+  --popover: #1a1c27;
+  --secondary: #1a1c27;
+  --floating-panel: #1a1c27;
+  --brand-tile: #1a1c27;
+  --home-card: #1a1c27;
+  --home-card-hover: #1f2233;
+  --control: #1f2130;
+  --control-foreground: #e6e8f2;
+  --muted: #20233a;
+  --accent: #30355a;
+  --sidebar: #0f1016;
+  --border: #242739;
+  --border-strong: #30344a;
+  --input: #30344a;
+  --composer-focus-border: #30344a;
+  --interaction-wash: #1f2233;
+  --interaction-card-gradient: linear-gradient(#1f2233, #1f2233);
+}
+
+/* Warm Stone: warm brown-grays. */
+html:root[data-palette='warm-stone'],
+html:root[data-palette='warm-stone'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='warm-stone'] {
+  --background: #1c1a17;
+  --foreground: #ece6dc;
+  --muted-foreground: #a89f92;
+  --card: #24211d;
+  --popover: #24211d;
+  --secondary: #24211d;
+  --floating-panel: #24211d;
+  --brand-tile: #24211d;
+  --home-card: #24211d;
+  --home-card-hover: #2b2721;
+  --control: #29251f;
+  --control-foreground: #ece6dc;
+  --muted: #2a2620;
+  --accent: #3d372e;
+  --sidebar: #161411;
+  --border: #2d2924;
+  --border-strong: #3a352e;
+  --input: #3a352e;
+  --composer-focus-border: #3a352e;
+  --interaction-wash: #2b2721;
+  --interaction-card-gradient: linear-gradient(#2b2721, #2b2721);
+}
+
+/* True Black: black surfaces, separated by hairlines alone. */
+html:root[data-palette='true-black'],
+html:root[data-palette='true-black'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='true-black'] {
+  --background: #0a0a0b;
+  --foreground: #ededed;
+  --muted-foreground: #9b9ba1;
+  --card: #141416;
+  --popover: #141416;
+  --secondary: #141416;
+  --floating-panel: #141416;
+  --brand-tile: #141416;
+  --home-card: #141416;
+  --home-card-hover: #18191f;
+  --control: #18181b;
+  --control-foreground: #ededed;
+  --muted: #18181b;
+  --accent: #292d4d;
+  --sidebar: #0a0a0b;
+  --border: #1e1e21;
+  --border-strong: #2a2a2e;
+  --input: #2a2a2e;
+  --composer-focus-border: #2a2a2e;
+  --interaction-wash: #18191f;
+  --interaction-card-gradient: linear-gradient(#18191f, #18191f);
+}
+
+/* Slate: cool blue-grays. */
+html:root[data-palette='slate'],
+html:root[data-palette='slate'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='slate'] {
+  --background: #171a1e;
+  --foreground: #e3e8ee;
+  --muted-foreground: #9aa5b1;
+  --card: #20252b;
+  --popover: #20252b;
+  --secondary: #20252b;
+  --floating-panel: #20252b;
+  --brand-tile: #20252b;
+  --home-card: #20252b;
+  --home-card-hover: #252b33;
+  --control: #252a31;
+  --control-foreground: #e3e8ee;
+  --muted: #2b323b;
+  --accent: #36404d;
+  --sidebar: #1c2025;
+  --border: #2a3037;
+  --border-strong: #36404a;
+  --input: #36404a;
+  --composer-focus-border: #36404a;
+  --interaction-wash: #252b33;
+  --interaction-card-gradient: linear-gradient(#252b33, #252b33);
+}
+
+/* Paper: a light theme with an off-white page and a gray frame. */
+html:root[data-palette='paper'],
+html:root[data-palette='paper'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='paper'] {
+  --background: #f7f6f3;
+  --foreground: #1b1917;
+  --muted-foreground: #6b665f;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --secondary: #ffffff;
+  --floating-panel: #ffffff;
+  --brand-tile: #ffffff;
+  --home-card: #ffffff;
+  --home-card-hover: #efeff5;
+  --control: #f1f0ec;
+  --control-foreground: #1b1917;
+  --muted: #e2e0d9;
+  --accent: #dadef8;
+  --sidebar: #ecebe6;
+  --border: #e0ded8;
+  --border-strong: #d0cec7;
+  --input: #d0cec7;
+  --composer-focus-border: #d0cec7;
+  --interaction-wash: #efeff5;
+  --interaction-card-gradient: linear-gradient(#efeff5, #efeff5);
+}
+
+/* Exec Light keeps the base light palette from index.css and only separates hover from selection:
+   a lighter hover and a deeper, solid selection. The tile repeats it so it stays right when a dark
+   theme is showing around it. */
+html:root[data-palette='light'],
+html:root[data-palette='light'] [data-theme]:not([data-palette-preview]),
+div[data-palette-preview='light'] {
+  --interaction-wash: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --accent: #d6d1c6;
+}

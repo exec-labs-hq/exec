@@ -92,7 +92,7 @@ async fn runner_enrollment_claim_renew_and_revocation_fence_sessions() {
                         serde_json::json!({
                             "enrollmentId": "enr_1",
                             "userId": "user_headless_1",
-                            "organizationId": "org_1",
+                            "organizationId": (purpose == "claim").then_some("org_1"),
                             "identityGeneration": 1,
                             "leaseToken": format!("exec_rl_{purpose}_token"),
                             "expiresAtMs": chrono::Utc::now().timestamp_millis() + 300_000,

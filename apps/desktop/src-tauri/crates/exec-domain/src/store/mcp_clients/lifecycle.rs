@@ -53,7 +53,6 @@ impl Store {
     pub fn mcp_client_revoke(
         &self,
         user: &str,
-        org: &str,
         id: &str,
         now_ms: i64,
     ) -> Result<Vec<ExternalSession>, String> {
@@ -62,7 +61,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
         let client = super::registrations::client(&tx, id)?
-            .filter(|c| c.user_id == user && c.organization_id == org)
+            .filter(|c| c.user_id == user)
             .ok_or("That connection is unavailable.")?;
         let ended = end_connection(&tx, &client.connection_id, now_ms)?;
         tx.execute("UPDATE mcp_clients SET revoked_at_ms=COALESCE(revoked_at_ms,?2),grant_revision=grant_revision+1 WHERE connection_id=?1",params![id,now_ms]).map_err(db_error)?;

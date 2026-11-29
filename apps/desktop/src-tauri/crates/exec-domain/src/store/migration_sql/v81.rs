@@ -1,32 +1,52 @@
-//! Loop per-run sandbox isolation, Run sandbox snapshots, and custom Loop MCP grants.
+//! Organizations are gone: Exec is for individuals. Every local table that
+//! stamped an owning organization drops that column, and the indexes that
+//! included it are rebuilt without it.
+//!
+//! Notifications were unique per `(user, organization, dedupe_key)`, so the same
+//! notice could exist once per organization. It is now unique per
+//! `(user, dedupe_key)`; keep the latest event or user lifecycle change.
+//! Observation and delivery times are bookkeeping, not meaningful updates.
+//! Legacy rows have no updated-at field; version and id break equal-time ties.
 pub(in crate::store) const SQL: &str = r#"
-ALTER TABLE loops ADD COLUMN isolation_mode TEXT NOT NULL DEFAULT 'project_worktree'
-  CHECK (isolation_mode IN ('project_worktree', 'sandbox_per_run'));
-ALTER TABLE loops ADD COLUMN sandbox_profile TEXT;
+DROP INDEX mcp_clients_owner;
+ALTER TABLE mcp_clients DROP COLUMN organization_id;
+CREATE INDEX mcp_clients_owner ON mcp_clients(user_id,created_at_ms);
 
-ALTER TABLE runs ADD COLUMN isolation_mode TEXT NOT NULL DEFAULT 'project_worktree'
-  CHECK (isolation_mode IN ('project_worktree', 'sandbox_per_run'));
-ALTER TABLE runs ADD COLUMN sandbox_profile TEXT;
-ALTER TABLE runs ADD COLUMN sandbox_image_digest TEXT;
-ALTER TABLE runs ADD COLUMN sandbox_container_id TEXT;
-ALTER TABLE runs ADD COLUMN sandbox_export_state TEXT
-  CHECK (sandbox_export_state IS NULL OR sandbox_export_state IN ('pending', 'exported', 'failed', 'not_applicable'));
-ALTER TABLE runs ADD COLUMN sandbox_patch_path TEXT;
+ALTER TABLE runs DROP COLUMN organization_id;
+ALTER TABLE loops DROP COLUMN organization_id;
 
-CREATE TABLE loop_mcp_grants(
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  loop_id TEXT NOT NULL REFERENCES "loops"(id) ON DELETE CASCADE,
-  server_id TEXT NOT NULL,
-  transport TEXT NOT NULL CHECK (transport IN ('http', 'stdio')),
-  endpoint_or_command TEXT NOT NULL,
-  args_json TEXT NOT NULL DEFAULT '[]',
-  allowed_effects_json TEXT NOT NULL DEFAULT '[]',
-  secret_ref TEXT,
-  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
-  revoked_at_ms INTEGER,
-  created_at_ms INTEGER NOT NULL,
-  updated_at_ms INTEGER NOT NULL,
-  UNIQUE(user_id, loop_id, server_id)
-) STRICT;
+DROP INDEX notifications_identity_idx;
+DROP INDEX notifications_inbox_idx;
+DROP INDEX notifications_unread_idx;
+DROP INDEX notifications_open_idx;
+DELETE FROM notifications
+ WHERE id IN (
+   SELECT id FROM (
+     SELECT id, ROW_NUMBER() OVER (
+       PARTITION BY user_id, dedupe_key
+       ORDER BY MAX(occurred_at_ms, COALESCE(resolved_at_ms, occurred_at_ms),
+                    COALESCE(read_at_ms, occurred_at_ms),
+                    COALESCE(dismissed_at_ms, occurred_at_ms)) DESC,
+                version DESC, id DESC
+     ) AS duplicate_rank
+     FROM notifications
+   ) WHERE duplicate_rank > 1
+ );
+ALTER TABLE notifications DROP COLUMN organization_id;
+CREATE UNIQUE INDEX notifications_identity_idx
+  ON notifications(user_id, dedupe_key);
+CREATE INDEX notifications_inbox_idx
+  ON notifications(user_id, occurred_at_ms DESC, id DESC)
+  WHERE dismissed_at_ms IS NULL;
+CREATE INDEX notifications_unread_idx
+  ON notifications(user_id)
+  WHERE read_at_ms IS NULL AND dismissed_at_ms IS NULL AND resolved_at_ms IS NULL;
+CREATE INDEX notifications_open_idx
+  ON notifications(user_id, source)
+  WHERE shape = 'alert' AND resolved_at_ms IS NULL AND dismissed_at_ms IS NULL;
+
+DROP INDEX usage_events_sync_idx;
+ALTER TABLE usage_events DROP COLUMN organization_id;
+CREATE INDEX usage_events_sync_idx
+  ON usage_events(synced_at, unsendable_reason, created_at);
 "#;

@@ -94,8 +94,6 @@ fn actor(user: &str) -> RequestContext {
     RequestContext {
         principal: exec_domain::VerifiedPrincipal {
             user_id: user.into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "voice-account-test".into(),
         control: None,

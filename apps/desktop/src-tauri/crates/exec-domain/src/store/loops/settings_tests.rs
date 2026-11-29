@@ -45,7 +45,6 @@ fn create(store: &Store, settings: LoopSettings) -> Result<LoopSchedule, String>
     store.create_loop(&CreateLoop {
         id: "loop-1",
         user_id: "user-1",
-        organization_id: "",
         repository_id: "repo-1",
         name: "Nightly",
         goal: "Keep CI green.",

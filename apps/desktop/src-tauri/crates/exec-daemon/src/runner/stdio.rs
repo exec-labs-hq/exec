@@ -23,7 +23,6 @@ pub struct RunnerStatusOutput {
     pub enrolled: bool,
     pub enrollment_id: Option<String>,
     pub user_id: Option<String>,
-    pub organization_id: Option<String>,
     pub host_id: Option<String>,
     pub lease_expires_at_ms: Option<i64>,
     pub revoked: bool,
@@ -98,7 +97,6 @@ pub fn build_status(data_root: &Path) -> Result<RunnerStatusOutput, String> {
         enrolled,
         enrollment_id: enr.as_ref().map(|e| e.enrollment_id.clone()),
         user_id: enr.as_ref().map(|e| e.user_id.clone()),
-        organization_id: enr.as_ref().and_then(|e| e.organization_id.clone()),
         host_id: enr.as_ref().and_then(|e| e.host_id.clone()),
         lease_expires_at_ms: enr
             .as_ref()
@@ -163,7 +161,6 @@ fn cmd_claim(args: &[String]) -> Result<String, String> {
         "enrollmentId": claimed.enrollment_id,
         "runnerInstanceId": identity.runner_instance_id(),
         "userId": claimed.user_id,
-        "organizationId": claimed.organization_id,
         "hostId": claimed.host_id,
         "identityGeneration": claimed.identity_generation,
         "leaseExpiresAtMs": claimed.lease_expires_at_ms,

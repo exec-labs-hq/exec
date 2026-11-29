@@ -39,5 +39,7 @@ export interface VoiceHostState {
   pttHeld: boolean;
   handsfreeLocked: boolean;
   voiceMuted: boolean;
+  /** A dictation take holds the microphone open. Independent of any call or talk key. */
+  dictating?: boolean;
   shuttingDown: boolean;
 }

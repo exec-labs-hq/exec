@@ -29,7 +29,7 @@ mod wire;
 mod catalog_gen;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 pub use catalog_gen::*;
 pub use directory::{default_directory, spool_directory};
@@ -63,6 +63,8 @@ pub struct Definition {
 
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static CONSENT_EPOCH: AtomicU64 = AtomicU64::new(0);
+static CONSENT_LOCK: Mutex<()> = Mutex::new(());
 static REFUSED: AtomicU64 = AtomicU64::new(0);
 static DIRTY: AtomicBool = AtomicBool::new(false);
 static WAKE: OnceLock<fn()> = OnceLock::new();
@@ -74,7 +76,10 @@ pub fn global() -> &'static Registry {
 
 /// Turns recording on or off. Turning it off also discards anything held.
 pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Release);
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if ENABLED.swap(enabled, Ordering::AcqRel) != enabled {
+        CONSENT_EPOCH.fetch_add(1, Ordering::AcqRel);
+    }
     if !enabled {
         global().clear();
         DIRTY.store(false, Ordering::Release);
@@ -100,6 +105,17 @@ pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
 
+/// Captures the current collection interval before draining or reading child data.
+pub fn consent_epoch() -> Option<u64> {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    is_enabled().then(|| CONSENT_EPOCH.load(Ordering::Acquire))
+}
+
+/// Whether work captured in this interval may still be sent or restored.
+pub fn is_current_epoch(epoch: u64) -> bool {
+    is_enabled() && CONSENT_EPOCH.load(Ordering::Acquire) == epoch
+}
+
 /// Adds one to a counter.
 pub fn inc(name: &str, labels: &[(&str, &str)]) {
     add(name, 1.0, labels);
@@ -107,6 +123,7 @@ pub fn inc(name: &str, labels: &[(&str, &str)]) {
 
 /// Adds a non-negative amount to a counter.
 pub fn add(name: &str, delta: f64, labels: &[(&str, &str)]) {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if is_enabled() {
         match global().add(name, delta, labels) {
             Ok(()) => {
@@ -141,6 +158,7 @@ pub fn record(name: &str, value: f64, labels: &[(&str, &str)]) {
 
 /// Records one histogram sample.
 pub fn observe(name: &str, value: f64, labels: &[(&str, &str)]) {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if is_enabled() {
         note(global().observe(name, value, labels));
     }
@@ -164,6 +182,20 @@ pub fn refused_count() -> u64 {
 
 /// Takes the deltas recorded since the last drain. Empty when there are none.
 pub fn drain() -> Option<Batch> {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    drain_locked()
+}
+
+/// Drains only the captured consent interval, never a later opt-in's records.
+pub fn drain_for_epoch(epoch: u64) -> Option<Batch> {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_current_epoch(epoch) {
+        return None;
+    }
+    drain_locked()
+}
+
+fn drain_locked() -> Option<Batch> {
     // Cleared first: a record landing during the drain marks the registry dirty again.
     DIRTY.store(false, Ordering::Release);
     let samples = global().drain();
@@ -174,12 +206,22 @@ pub fn drain() -> Option<Batch> {
 /// child process's spool file. Samples that do not validate are dropped, never
 /// retried forever.
 pub fn absorb(batch: &Batch) {
-    if !is_enabled() {
-        return;
+    if let Some(epoch) = consent_epoch() {
+        absorb_for_epoch(batch, epoch);
+    }
+}
+
+/// Restores deltas only if consent has not changed since the work began.
+/// The epoch check and merge share the lock with opt-out's clear.
+pub fn absorb_for_epoch(batch: &Batch, epoch: u64) -> bool {
+    let _consent = CONSENT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_current_epoch(epoch) {
+        return false;
     }
     for sample in &batch.samples {
         note(global().merge(sample));
     }
+    true
 }
 
 #[cfg(test)]

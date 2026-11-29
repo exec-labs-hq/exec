@@ -74,3 +74,39 @@ test('retirement synchronously closes capture, clears the binding and waits for 
   close();
   await retirement;
 });
+
+test('native account-switch publication retires before the next authenticated dictation command', async () => {
+  const source = new PassThrough();
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+  Object.defineProperty(process, 'stdin', { configurable: true, value: source });
+  const accessToken = new VoxAccessTokenHolder();
+  const active = {} as Runtime;
+  const observed: string[] = [];
+  let finish!: () => void;
+  const retirement = new Promise<void>((resolve) => { finish = resolve; });
+  try {
+    attachHostInput({
+      accessToken, getRuntime: () => active,
+      dispatch: (_active, command) => observed.push(`${command.t}:${accessToken.get(0)?.token}`),
+      shutdown: async () => undefined, fatal: (message) => assert.fail(message), diag: () => undefined,
+      clearAuthentication: () => { observed.push(`retire:${accessToken.generation()}`); return retirement; },
+    });
+    const publish = (message: unknown) => source.write(`${JSON.stringify(message)}
+`);
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    publish({ t: 'auth_session', access_token: 'A', expires_at: expires, generation: 1 });
+    publish({ t: 'dictation_start', take_id: 'A-take' });
+    // publish_scoped emits this pair even for an account switch without a separate sign-out.
+    publish({ t: 'auth_cleared' });
+    publish({ t: 'auth_session', access_token: 'B', expires_at: expires, generation: 2 });
+    publish({ t: 'dictation_start', take_id: 'B-take' });
+    assert.deepEqual(observed, ['dictation_start:A', 'retire:0']);
+    finish();
+    await tick();
+    assert.deepEqual(observed, ['dictation_start:A', 'retire:0', 'dictation_start:B']);
+  } finally {
+    finish();
+    source.end();
+    Object.defineProperty(process, 'stdin', stdin);
+  }
+});

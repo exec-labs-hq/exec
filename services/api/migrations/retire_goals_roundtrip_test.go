@@ -12,7 +12,6 @@ func TestGoalUploadRetirementRoundTrip(t *testing.T) {
 	migrateUpTo(t, db, 25)
 	t.Cleanup(func() {
 		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM organizations WHERE id='org_goalretire'`)
 		exec(t, db, `DELETE FROM users WHERE id='user_goalretire'`)
 	})
 

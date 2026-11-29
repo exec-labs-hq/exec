@@ -15,8 +15,6 @@ pub struct PersistedEnrollment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<String>,
     pub user_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub organization_id: Option<String>,
     #[serde(default)]
     pub identity_generation: i64,
     #[serde(default)]
@@ -39,7 +37,6 @@ struct ChallengeResponse {
 struct LeaseResponse {
     enrollment_id: String,
     user_id: String,
-    organization_id: Option<String>,
     identity_generation: i64,
     lease_token: String,
     expires_at_ms: i64,
@@ -117,7 +114,6 @@ pub async fn claim_enrollment(
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         user_id: lease.user_id.clone(),
-        organization_id: lease.organization_id,
         identity_generation: lease.identity_generation,
         enrollment_generation: 0,
         api_base_url: base,
@@ -164,7 +160,6 @@ pub async fn renew_enrollment(
         tracing::warn!(target: "runner", code = "lease_identity_changed", "runner renewal identity did not match");
         return Err(RenewError::Transient);
     }
-    updated.organization_id = lease.organization_id;
     updated.identity_generation = lease.identity_generation;
     updated.lease_token = lease.lease_token;
     updated.lease_expires_at_ms = lease.expires_at_ms;

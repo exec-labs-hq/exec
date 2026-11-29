@@ -67,7 +67,6 @@ fn seeded_daemon() -> (SeededDaemon, PathBuf) {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
             name: "Reduce failures",
@@ -88,8 +87,6 @@ fn context() -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: "user-1".to_string(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "test-subscriber".to_string(),
         control: None,

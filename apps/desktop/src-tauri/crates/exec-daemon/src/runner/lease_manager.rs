@@ -121,8 +121,6 @@ impl RunnerLeaseManager {
         } else {
             let principal = VerifiedPrincipal {
                 user_id: record.user_id.clone(),
-                organization_id: record.organization_id.clone(),
-                organization_role: None,
             };
             self.session.bind(
                 RUNNER_CONNECTION_ID.into(),
@@ -190,9 +188,6 @@ impl RunnerLeaseManager {
             return saved;
         }
         if saved? {
-            if !updated.revoked && expected.organization_id != updated.organization_id {
-                self.fence_local(&mut state, RuntimeLoss::Replaced);
-            }
             self.install(&mut state, updated);
             Ok(true)
         } else {

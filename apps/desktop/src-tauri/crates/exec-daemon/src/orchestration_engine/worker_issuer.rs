@@ -76,11 +76,11 @@ pub fn issue_loop_run_delegate_capability(
         let guard = store.lock_connection()?;
         let _ = guard.execute(
             "INSERT OR IGNORE INTO runs(
-               id, user_id, organization_id, repository_id, attempt_no, trigger, thread_id,
+               id, user_id, repository_id, attempt_no, trigger, thread_id,
                parent_conversation_id, phase, brief_snapshot, max_run_seconds,
                report_timestamp_ms, created_at_ms, updated_at_ms
              )
-             SELECT ?1, ?2, '', COALESCE(repository_id, 'repo-1'), 1, 'manual', ?3, ?4,
+             SELECT ?1, ?2, COALESCE(repository_id, 'repo-1'), 1, 'manual', ?3, ?4,
                     'running', 'Loop Run', 3600, ?5, ?5, ?5
                FROM threads WHERE id = ?3",
             (run_id, user_id, thread_id, conversation_id, now_ms),

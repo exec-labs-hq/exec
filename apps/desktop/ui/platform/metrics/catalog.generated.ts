@@ -18,6 +18,8 @@ export interface MetricLabels {
   readonly exec_video_motion3d_scrub_duration_seconds: Record<string, never>;
   readonly exec_video_motion3d_stage_duration_seconds: { stage: "component_verify" | "capture_stage" };
   readonly exec_voice_failures_total: { reason: "offline" | "timeout" | "auth" | "busy" | "dropped" | "unavailable" | "other" };
+  readonly exec_dictation_ended_total: { reason: "released" | "cap" | "escape" | "error" };
+  readonly exec_dictation_delivery_total: { outcome: "inserted" | "kept" | "failed" };
   readonly exec_agent_turns_total: { harness: "claude_code" | "codex" | "pi" | "opencode" | "copilot" | "cursor" | "kimi_code" | "grok_build" | "omp" | "antigravity_cli" | "hermes" | "muse_code" | "other"; outcome: "completed" | "failed" | "interrupted" };
   readonly exec_agent_turn_duration_seconds: { harness: "claude_code" | "codex" | "pi" | "opencode" | "copilot" | "cursor" | "kimi_code" | "grok_build" | "omp" | "antigravity_cli" | "hermes" | "muse_code" | "other" };
   readonly exec_ui_error_toasts_total: Record<string, never>;
@@ -36,7 +38,7 @@ export interface MetricLabels {
 }
 
 export type MetricName = keyof MetricLabels;
-export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total";
+export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_dictation_ended_total" | "exec_dictation_delivery_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total";
 export type HistogramName = "exec_app_cloud_request_duration_seconds" | "exec_video_project_package_duration_seconds" | "exec_video_export_duration_seconds" | "exec_video_motion3d_scrub_duration_seconds" | "exec_video_motion3d_stage_duration_seconds" | "exec_agent_turn_duration_seconds" | "exec_agent_session_operation_duration_seconds" | "exec_ssh_aggregate_duration_seconds";
 
 export interface MetricDefinition {
@@ -62,6 +64,8 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   { name: "exec_video_motion3d_scrub_duration_seconds", type: "histogram", labels: [], buckets: [0.008, 0.016, 0.033, 0.05, 0.1, 0.2, 0.5, 1, 2] },
   { name: "exec_video_motion3d_stage_duration_seconds", type: "histogram", labels: [{ name: "stage", values: ["component_verify", "capture_stage"] }], buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5] },
   { name: "exec_voice_failures_total", type: "counter", labels: [{ name: "reason", values: ["offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"] }], buckets: [] },
+  { name: "exec_dictation_ended_total", type: "counter", labels: [{ name: "reason", values: ["released", "cap", "escape", "error"] }], buckets: [] },
+  { name: "exec_dictation_delivery_total", type: "counter", labels: [{ name: "outcome", values: ["inserted", "kept", "failed"] }], buckets: [] },
   { name: "exec_agent_turns_total", type: "counter", labels: [{ name: "harness", values: ["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, { name: "outcome", values: ["completed", "failed", "interrupted"] }], buckets: [] },
   { name: "exec_agent_turn_duration_seconds", type: "histogram", labels: [{ name: "harness", values: ["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: [1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600] },
   { name: "exec_ui_error_toasts_total", type: "counter", labels: [], buckets: [] },

@@ -53,8 +53,6 @@ mod tests {
         let context = RequestContext {
             principal: exec_domain::VerifiedPrincipal {
                 user_id: "user-1".into(),
-                organization_id: None,
-                organization_role: None,
             },
             subscriber_id: "remote".into(),
             control: None,

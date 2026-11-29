@@ -45,7 +45,6 @@ func SigningPayload(purpose, enrollmentID, runnerInstanceID, nonce string) strin
 
 type CreateEnrollmentParams struct {
 	ID, UserID, HostID, RunnerInstanceID string
-	OrganizationID                       *string
 	PublicKey                            []byte
 	KeyFingerprint                       string
 	BootstrapChallengeSHA256             string
@@ -55,7 +54,6 @@ type CreateEnrollmentParams struct {
 
 type EnrollmentRecord struct {
 	ID, UserID, HostID, RunnerInstanceID string
-	OrganizationID                       *string
 	PublicKey                            []byte
 	KeyFingerprint                       string
 	ClaimCodeSHA256                      *string
@@ -81,10 +79,9 @@ type ConsumeChallengeParams struct {
 
 // Lease represents a verified, active runner lease.
 type Lease struct {
-	EnrollmentID, UserID, OrganizationID string
-	RawOrganizationID                    *string
-	IdentityGeneration                   int64
-	ExpiresAt                            time.Time
+	EnrollmentID, UserID string
+	IdentityGeneration   int64
+	ExpiresAt            time.Time
 }
 
 type CreateEnrollmentRequest struct {
@@ -103,9 +100,10 @@ type CreateEnrollmentResponse struct {
 }
 
 type EnrollmentSummary struct {
-	EnrollmentID       string  `json:"enrollmentId"`
-	HostID             string  `json:"hostId"`
-	RunnerInstanceID   string  `json:"runnerInstanceId"`
+	EnrollmentID     string `json:"enrollmentId"`
+	HostID           string `json:"hostId"`
+	RunnerInstanceID string `json:"runnerInstanceId"`
+	// OrganizationID remains null for compatibility with existing runners.
 	OrganizationID     *string `json:"organizationId"`
 	KeyFingerprint     string  `json:"keyFingerprint"`
 	IdentityGeneration int64   `json:"identityGeneration"`
@@ -161,8 +159,9 @@ type RenewRequest struct {
 }
 
 type LeaseResponse struct {
-	EnrollmentID       string  `json:"enrollmentId"`
-	UserID             string  `json:"userId"`
+	EnrollmentID string `json:"enrollmentId"`
+	UserID       string `json:"userId"`
+	// OrganizationID remains null for compatibility with existing runners.
 	OrganizationID     *string `json:"organizationId"`
 	IdentityGeneration int64   `json:"identityGeneration"`
 	LeaseToken         string  `json:"leaseToken"`
@@ -170,9 +169,10 @@ type LeaseResponse struct {
 }
 
 type StatusResponse struct {
-	Active             bool    `json:"active"`
-	EnrollmentID       string  `json:"enrollmentId"`
-	UserID             string  `json:"userId"`
+	Active       bool   `json:"active"`
+	EnrollmentID string `json:"enrollmentId"`
+	UserID       string `json:"userId"`
+	// OrganizationID remains null for compatibility with existing runners.
 	OrganizationID     *string `json:"organizationId"`
 	IdentityGeneration int64   `json:"identityGeneration"`
 	ExpiresAtMs        int64   `json:"expiresAtMs"`
@@ -211,20 +211,6 @@ func sha256Hex(value string) string {
 func keyFingerprint(pubKey []byte) string {
 	sum := sha256.Sum256(pubKey)
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
-}
-
-func buildLease(id, userID string, orgID *string, gen int64, expiresAt time.Time) Lease {
-	var org string
-	var clonedOrg *string
-	if orgID != nil && *orgID != "" {
-		v := *orgID
-		org = v
-		clonedOrg = &v
-	}
-	return Lease{
-		EnrollmentID: id, UserID: userID, OrganizationID: org,
-		RawOrganizationID: clonedOrg, IdentityGeneration: gen, ExpiresAt: expiresAt,
-	}
 }
 
 func timeToMillisPtr(t *time.Time) *int64 {

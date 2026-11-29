@@ -1,4 +1,4 @@
-//! Organization-backed orchestration settings and worker roles.
+//! Account-backed orchestration settings and worker roles.
 
 use exec_domain::cloud_api::orchestration::{
     self as cloud, BuiltinRoleRouteInput, OrchestrationSettings, Role, RoleInput,
@@ -8,15 +8,9 @@ use exec_domain::harness_host::runtime::operations;
 use exec_domain::reliability::ServiceError;
 use serde::{Deserialize, Serialize};
 
-use super::support::{active_org, store_error, viewer_org};
+use super::support::store_error;
 use crate::dispatch::RequestContext;
 use crate::services::Services;
-
-const DEFAULT_SETTINGS: OrchestrationSettings = OrchestrationSettings {
-    open_tabs_in_background: true,
-    delegation_enabled: true,
-    rsi_swarm_enabled: false,
-};
 
 pub(super) fn dispatch(
     services: &Services,
@@ -25,17 +19,16 @@ pub(super) fn dispatch(
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
     match name {
-        "orchestration_get_settings" => get_settings(services, context),
-        "orchestration_update_settings" => update_settings(services, context, decode(payload)?),
-        "orchestration_builtin_roles" => to_json(&super::support::effective_builtin_roles(
-            services,
-            viewer_org(&context.principal),
-        )),
-        "orchestration_list_roles" => list_roles(services, context),
+        "orchestration_get_settings" => get_settings(services),
+        "orchestration_update_settings" => update_settings(services, decode(payload)?),
+        "orchestration_builtin_roles" => {
+            to_json(&super::support::effective_builtin_roles(services))
+        }
+        "orchestration_list_roles" => list_roles(services),
         "orchestration_known_models" => known_models(services, context, decode(payload)?),
         "orchestration_worker_models" => worker_models(services, context, decode(payload)?),
-        "orchestration_save_role" => save_role(services, context, decode(payload)?),
-        "orchestration_delete_role" => delete_role(services, context, decode(payload)?),
+        "orchestration_save_role" => save_role(services, decode(payload)?),
+        "orchestration_delete_role" => delete_role(services, decode(payload)?),
         other => Err(super::super::support::unsupported(other)),
     }
 }
@@ -76,44 +69,30 @@ fn worker_models(
     )
 }
 
-fn get_settings(
-    services: &Services,
-    context: &RequestContext,
-) -> Result<serde_json::Value, ServiceError> {
-    let settings = match viewer_org(&context.principal) {
-        Some(organization_id) => services.runtime.block_on(cloud::get_settings(
-            services.cloud.as_ref(),
-            organization_id,
-        ))?,
-        None => DEFAULT_SETTINGS,
-    };
-    to_json(&settings)
+fn get_settings(services: &Services) -> Result<serde_json::Value, ServiceError> {
+    to_json(
+        &services
+            .runtime
+            .block_on(cloud::get_settings(services.cloud.as_ref()))?,
+    )
 }
 
 fn update_settings(
     services: &Services,
-    context: &RequestContext,
     args: SettingsArgs,
 ) -> Result<serde_json::Value, ServiceError> {
-    let organization_id = active_org(&context.principal)?;
     to_json(&services.runtime.block_on(cloud::update_settings(
         services.cloud.as_ref(),
-        organization_id,
         args.settings,
     ))?)
 }
 
-fn list_roles(
-    services: &Services,
-    context: &RequestContext,
-) -> Result<serde_json::Value, ServiceError> {
-    let roles = match viewer_org(&context.principal) {
-        Some(organization_id) => services
+fn list_roles(services: &Services) -> Result<serde_json::Value, ServiceError> {
+    to_json(
+        &services
             .runtime
-            .block_on(cloud::list_roles(services.cloud.as_ref(), organization_id))?,
-        None => Vec::new(),
-    };
-    to_json(&roles)
+            .block_on(cloud::list_roles(services.cloud.as_ref()))?,
+    )
 }
 
 fn known_models(
@@ -135,12 +114,7 @@ fn known_models(
     to_json(&models)
 }
 
-fn save_role(
-    services: &Services,
-    context: &RequestContext,
-    args: SaveRoleArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let organization_id = active_org(&context.principal)?;
+fn save_role(services: &Services, args: SaveRoleArgs) -> Result<serde_json::Value, ServiceError> {
     if let Some(role_id) = args.role.id.as_deref() {
         if let Some(built_in) = exec_domain::orchestration::builtins::built_in_role(role_id) {
             if !matches_built_in_definition(&args.role, &built_in) {
@@ -152,7 +126,6 @@ fn save_role(
             }
             let route = services.runtime.block_on(cloud::save_builtin_role_route(
                 services.cloud.as_ref(),
-                organization_id,
                 role_id,
                 BuiltinRoleRouteInput {
                     candidates: args.role.candidates,
@@ -170,11 +143,11 @@ fn save_role(
             false,
         ));
     }
-    to_json(&services.runtime.block_on(cloud::save_role(
-        services.cloud.as_ref(),
-        organization_id,
-        args.role,
-    ))?)
+    to_json(
+        &services
+            .runtime
+            .block_on(cloud::save_role(services.cloud.as_ref(), args.role))?,
+    )
 }
 
 fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
@@ -187,17 +160,10 @@ fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
         && input.skill_id == built_in.skill_id
 }
 
-fn delete_role(
-    services: &Services,
-    context: &RequestContext,
-    args: RoleArgs,
-) -> Result<serde_json::Value, ServiceError> {
-    let organization_id = active_org(&context.principal)?;
-    services.runtime.block_on(cloud::delete_role(
-        services.cloud.as_ref(),
-        organization_id,
-        &args.role_id,
-    ))?;
+fn delete_role(services: &Services, args: RoleArgs) -> Result<serde_json::Value, ServiceError> {
+    services
+        .runtime
+        .block_on(cloud::delete_role(services.cloud.as_ref(), &args.role_id))?;
     to_json(&())
 }
 

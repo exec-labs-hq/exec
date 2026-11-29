@@ -7,6 +7,7 @@
 pub mod bridge;
 mod call_record;
 pub mod commands;
+pub(crate) mod dictation;
 mod guard;
 pub(crate) use guard::console_only;
 #[allow(dead_code)]

@@ -41,7 +41,6 @@ impl ExternalAuthority {
         if principal.user_id != account.user_id {
             return None;
         }
-        let organization_id = principal.organization_id.unwrap_or_default();
         let workspace = std::path::Path::new(&request.workspace_path)
             .canonicalize()
             .ok()?;
@@ -57,7 +56,6 @@ impl ExternalAuthority {
                 connection_id: request.connection_id.clone(),
                 credential_hash: credential_hash(token),
                 user_id: account.user_id,
-                organization_id,
                 account_epoch: account.epoch,
                 workspace_path: workspace.to_str()?.to_owned(),
                 requested_policy: policy,
@@ -90,7 +88,6 @@ impl ExternalAuthority {
         if account.user_id != expected.user_id
             || account.epoch != expected.account_epoch
             || principal.user_id != expected.user_id
-            || principal.organization_id.as_deref().unwrap_or("") != expected.organization_id
         {
             return false;
         }
@@ -123,7 +120,6 @@ impl ExternalAuthority {
             .validate_external_session(
                 &expected.session_id,
                 &expected.user_id,
-                &expected.organization_id,
                 expected.account_epoch,
                 expected.grant_revision,
                 self.clock.now_millis(),
@@ -161,7 +157,6 @@ fn scope(stored: ExternalSession) -> ExternalScope {
     ExternalScope {
         connection_id: stored.connection_id,
         user_id: stored.user_id,
-        organization_id: stored.organization_id,
         account_epoch: stored.account_epoch,
         grant_revision: stored.grant_revision,
         session_id: stored.session_id,

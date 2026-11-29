@@ -1,4 +1,4 @@
-//! Save an ad-hoc worker as an organization role and raise a Run's item budget.
+//! Save an ad-hoc worker as a role and raise a Run's item budget.
 
 use exec_domain::cloud_api::orchestration::{self as cloud, RoleCandidateInput, RoleInput};
 use exec_domain::orchestration::events::notify_changed_with_sink;
@@ -6,7 +6,7 @@ use exec_domain::reliability::ServiceError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::support::{active_org, store_error};
+use super::support::store_error;
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
@@ -30,7 +30,6 @@ fn save_adhoc_as_role(
     context: &RequestContext,
     args: SaveAdhocRoleArgs,
 ) -> Result<serde_json::Value, ServiceError> {
-    let organization_id = active_org(&context.principal)?;
     let default_req_id = format!("save_{}", Uuid::new_v4().simple());
     let now_ms = services.now_ms();
     let target = services
@@ -79,11 +78,9 @@ fn save_adhoc_as_role(
             })
             .collect(),
     };
-    let saved = services.runtime.block_on(cloud::save_role(
-        services.cloud.as_ref(),
-        organization_id,
-        input,
-    ))?;
+    let saved = services
+        .runtime
+        .block_on(cloud::save_role(services.cloud.as_ref(), input))?;
     services
         .store
         .record_adhoc_saved_role(
@@ -161,20 +158,6 @@ struct RaiseRunBudgetResult {
 mod tests {
     use exec_domain::store::orchestration::ControlRunRequest;
     use exec_domain::store::Store;
-    use exec_domain::VerifiedPrincipal;
-
-    use super::super::support::active_org;
-
-    #[test]
-    fn save_as_role_requires_an_organization() {
-        let principal = VerifiedPrincipal {
-            user_id: "u1".to_string(),
-            organization_id: None,
-            organization_role: None,
-        };
-        let err = active_org(&principal).expect_err("Save-as-Role requires an organization");
-        assert_eq!(err.code, "organization_required");
-    }
 
     #[test]
     fn save_as_role_persists_stable_client_request_id_and_saved_role_id() {

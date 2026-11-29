@@ -111,15 +111,15 @@ The switch is a marker file `disabled` in the metrics directory, so the choice i
 Turning it off discards anything not yet sent, including spool files and the saved pending batch.
 
 Desktop series carry no person.
-The API reads the person and organization from the verified session, never from the request body.
+The API reads the person from the verified session, never from the request body.
 They go to Postgres only, in two tables:
 
 | Table | Holds | Used for |
 |---|---|---|
-| `app_activity` | day, user, install, organization, app version, OS, surfaces used that day | DAU, WAU, MAU, retention |
+| `app_activity` | day, user, install, app version, OS, surfaces used that day | DAU, WAU, MAU, retention |
 | `app_feature_first_use` | the first day a person used each surface | activation funnel |
 
-On Clerk `user.deleted`, the webhook transaction soft-deletes the `users` row (`deleted_at`) and deletes the user's `app_activity` and `app_feature_first_use` rows (`Record` is a no-op for soft-deleted users, `organization.deleted` sets `organization_id = NULL` on `app_activity`, and `ON DELETE CASCADE` remains as a schema backstop).
+On Clerk `user.deleted`, the webhook transaction soft-deletes the `users` row (`deleted_at`) and deletes the user's `app_activity` and `app_feature_first_use` rows (`Record` is a no-op for soft-deleted users, and `ON DELETE CASCADE` remains as a schema backstop).
 Day is the server's UTC day, because a client clock cannot be trusted for a retention curve.
 An install is "active" on a day when it reports any metric, so an app that is open and untouched is not counted.
 
@@ -145,7 +145,7 @@ Business metrics such as cost per user, spend-limit hits, and unknown-cost share
 | Batches per person | 1 per 10 seconds, answered `429` with `Retry-After` |
 | Aggregated desktop series | 8,192 |
 
-An authenticated client can still report inconsistent histogram bucket counts vs. `sum` numbers within the `maxIncrement` and `maxSum` per-sample bounds, which is inherent to client-reported fleet metrics.
+Histogram sums must fit the occupancy-weighted bucket bounds, as well as `maxSum`. A populated overflow bucket has no finite upper bound beyond `maxSum`. Validation permits floating-point summation roundoff proportional to the observation count times machine epsilon, and conservatively allows equality at open lower bounds. These checks reject impossible aggregates; they cannot verify that a client actually observed the reported values.
 
 Merging is the point of no return: after it the API answers `204` whatever happens to the activity record, so a client never re-sends deltas that were already counted.
 

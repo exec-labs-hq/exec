@@ -8,7 +8,7 @@ import { validateCommandResponse } from '../contracts/dto-validators.js';
 import { validateEventPayload } from '../contracts/event-map.js';
 import { createSeedState, type E2eSeedOptions, type E2eSeedState } from '../fixtures/seed-state.js';
 import { registerArtifactBrowserTerminalAndVoiceHandlers } from './artifact-browser-terminal-voice-handlers.js';
-import { registerAuthAndOrgHandlers } from './auth-org-handlers.js';
+import { registerAuthHandlers } from './auth-handlers.js';
 import { registerHarnessAndTaskHandlers } from './harness-task-handlers.js';
 import { registerLoopsPlansAndReviewsHandlers } from './loops-plans-reviews-handlers.js';
 import { registerMemoryAndNotificationsHandlers } from './memory-notifications-handlers.js';
@@ -57,7 +57,7 @@ export class PlaywrightTauriHost {
   constructor(options: E2eSeedOptions = {}) {
     this.state = createSeedState(options);
     this.studio = new StudioHostAdapter((event, payload) => this.emit(event, payload));
-    registerAuthAndOrgHandlers(this);
+    registerAuthHandlers(this);
     registerMcpClientHandlers(this);
     registerUserMcpServerHandlers(this);
     registerStudioCommandHandlers(this);

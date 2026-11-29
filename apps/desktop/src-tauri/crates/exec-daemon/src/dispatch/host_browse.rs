@@ -191,8 +191,6 @@ mod tests {
         let ctx = RequestContext {
             principal: VerifiedPrincipal {
                 user_id: "user-1".into(),
-                organization_id: None,
-                organization_role: None,
             },
             subscriber_id: "sub-1".into(),
             control: None,

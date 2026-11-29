@@ -1,8 +1,8 @@
-// Package orchestration owns organization-scoped delegation configuration:
+// Package orchestration owns per-user delegation configuration:
 // settings, roles (with their ordered coding-agent route), and authored skills.
 //
-// This is authoritative team state, not a projection of a device. The desktop
-// reads and writes it here, exactly as it does organization membership. Nothing
+// This is authoritative account state, not a projection of a device. The desktop
+// reads and writes it here. Nothing
 // in this package describes a running worker; that is machine-local state on the
 // laptop executing the work.
 package orchestration
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Settings are the delegation preferences for one organization.
+// Settings are the delegation preferences for one user.
 //
 // Concurrency is not a preference: it belongs to the orchestrator and the
 // machine, so no worker-count field exists here.
@@ -24,7 +24,7 @@ type Settings struct {
 	RsiSwarmEnabled      bool `json:"rsiSwarmEnabled"`
 }
 
-// DefaultSettings is what an organization sees before anyone changes it.
+// DefaultSettings is what a user sees before changing anything.
 func DefaultSettings() Settings {
 	return Settings{
 		OpenTabsInBackground: true,
@@ -80,7 +80,7 @@ type RoleCandidateInput struct {
 	ModelEffort   *string `json:"modelEffort"`
 }
 
-// BuiltinRoleRoute is the organization-owned candidate order for one shipped
+// BuiltinRoleRoute is the user-owned candidate order for one shipped
 // role. The role's name, instructions, and safety policy remain product code.
 type BuiltinRoleRoute struct {
 	RoleID     string          `json:"roleId"`
@@ -149,7 +149,7 @@ func slugify(name, fallback string) string {
 }
 
 // resolveRoleNameCollision appends 2, 3, ... when a Save-as-Role request lands
-// on a name or slug already owned by the organization.
+// on a name or slug already owned by the user.
 func resolveRoleNameCollision(baseName, fallbackID string, takenNames, takenSlugs map[string]bool) (string, string) {
 	trimmed := strings.TrimSpace(baseName)
 	slug := slugify(trimmed, fallbackID)

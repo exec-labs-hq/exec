@@ -83,9 +83,6 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'clerk_fapi_request':
       validateGoldenShape('ClerkFapiResponse', result);
       return;
-    case 'organization_bootstrap':
-      validateGoldenShape('OrganizationBootstrapPayload', result);
-      return;
     case 'loop_list':
       if (!Array.isArray(result)) throw new Error('loop_list must return an array');
       for (const item of result) validateGoldenShape('LoopSummary', item);

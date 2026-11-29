@@ -39,7 +39,6 @@ pub(super) fn valid_asset_request(wire: &Wire, count: u8) -> bool {
 
 pub(in super::super) fn request_claim(
     user: &str,
-    organization: Option<&str>,
     project_id: &str,
     start: &Start,
 ) -> Result<Option<Value>, ServiceError> {
@@ -52,7 +51,6 @@ pub(in super::super) fn request_claim(
     let (wire, _) = parse(request)?;
     make_claim(
         user,
-        organization,
         project_id,
         wire.request_id.as_deref().ok_or_else(errors::invalid)?,
         request,
@@ -62,7 +60,6 @@ pub(in super::super) fn request_claim(
 
 fn make_claim(
     user: &str,
-    organization: Option<&str>,
     project_id: &str,
     request_id: &str,
     request: &Value,
@@ -72,7 +69,9 @@ fn make_claim(
         .ok_or_else(errors::invalid)?
         .remove("requestId");
     body.sort_all_objects();
-    let key = json!([user, organization, project_id, request_id]);
+    // The null keeps the key bytes the same as before organizations were removed, so a
+    // retried request still matches the claim it made earlier.
+    let key = json!([user, Value::Null, project_id, request_id]);
     Ok(json!({
         "key": format!("{:x}", Sha256::digest(key.to_string())),
         "fingerprint": format!("{:x}", Sha256::digest(body.to_string())),
@@ -140,13 +139,10 @@ mod tests {
             invalid[field] = value;
             assert!(parse(&invalid).is_err(), "accepted {field}");
         }
-        let claim =
-            make_claim("alice", Some("design"), "cp_scene", "opening-v1", &request).unwrap();
-        let other_account =
-            make_claim("bob", Some("design"), "cp_scene", "opening-v1", &request).unwrap();
+        let claim = make_claim("alice", "cp_scene", "opening-v1", &request).unwrap();
+        let other_account = make_claim("bob", "cp_scene", "opening-v1", &request).unwrap();
         assert_ne!(claim["key"], other_account["key"]);
-        let other_project =
-            make_claim("alice", Some("design"), "cp_other", "opening-v1", &request).unwrap();
+        let other_project = make_claim("alice", "cp_other", "opening-v1", &request).unwrap();
         assert_ne!(claim["key"], other_project["key"]);
         let request_in_different_order = json!({
             "prompt": "Paint a landscape", "assetOnly": true, "params": {"quality": "high", "seed": 12},
@@ -156,7 +152,6 @@ mod tests {
             claim,
             make_claim(
                 "alice",
-                Some("design"),
                 "cp_scene",
                 "opening-v1",
                 &request_in_different_order
@@ -165,8 +160,7 @@ mod tests {
         );
         let mut changed = request;
         changed["prompt"] = json!("Paint an ocean");
-        let changed_claim =
-            make_claim("alice", Some("design"), "cp_scene", "opening-v1", &changed).unwrap();
+        let changed_claim = make_claim("alice", "cp_scene", "opening-v1", &changed).unwrap();
         assert_eq!(claim["key"], changed_claim["key"]);
         assert_ne!(claim["fingerprint"], changed_claim["fingerprint"]);
     }

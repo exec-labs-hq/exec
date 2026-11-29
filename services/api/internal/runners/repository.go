@@ -80,16 +80,16 @@ func (r *Repository) CreateEnrollment(ctx context.Context, p CreateEnrollmentPar
 			return err
 		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO runner_enrollments (id, user_id, organization_id, host_id, runner_instance_id,
+			`INSERT INTO runner_enrollments (id, user_id, host_id, runner_instance_id,
 			 public_key_ed25519, key_fingerprint, bootstrap_challenge_sha256, claim_code_sha256,
 			 claim_expires_at, identity_generation, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
-			p.ID, p.UserID, p.OrganizationID, p.HostID, p.RunnerInstanceID, p.PublicKey,
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
+			p.ID, p.UserID, p.HostID, p.RunnerInstanceID, p.PublicKey,
 			p.KeyFingerprint, p.BootstrapChallengeSHA256, p.ClaimCodeSHA256, p.ClaimExpiresAt, nextGen, p.Now); err != nil {
 			return err
 		}
 		out = EnrollmentRecord{
-			ID: p.ID, UserID: p.UserID, OrganizationID: p.OrganizationID, HostID: p.HostID,
+			ID: p.ID, UserID: p.UserID, HostID: p.HostID,
 			RunnerInstanceID: p.RunnerInstanceID, KeyFingerprint: p.KeyFingerprint,
 			ClaimExpiresAt: p.ClaimExpiresAt, IdentityGeneration: nextGen, UserActive: true,
 		}
@@ -103,7 +103,7 @@ func (r *Repository) ListEnrollments(ctx context.Context, userID string) ([]Enro
 		return nil, ErrUnavailable
 	}
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, host_id, runner_instance_id, organization_id, key_fingerprint, identity_generation,
+		`SELECT id, host_id, runner_instance_id, key_fingerprint, identity_generation,
 		        claim_expires_at, claimed_at, lease_expires_at, revoked_at, revoke_reason, created_at, updated_at
 		 FROM runner_enrollments WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 200`, userID)
 	if err != nil {
@@ -115,7 +115,7 @@ func (r *Repository) ListEnrollments(ctx context.Context, userID string) ([]Enro
 		var s EnrollmentSummary
 		var claimExp, created, updated time.Time
 		var claimed, leaseExp, revoked *time.Time
-		if err := rows.Scan(&s.EnrollmentID, &s.HostID, &s.RunnerInstanceID, &s.OrganizationID, &s.KeyFingerprint,
+		if err := rows.Scan(&s.EnrollmentID, &s.HostID, &s.RunnerInstanceID, &s.KeyFingerprint,
 			&s.IdentityGeneration, &claimExp, &claimed, &leaseExp, &revoked, &s.RevokeReason, &created, &updated); err != nil {
 			return nil, err
 		}
@@ -147,10 +147,10 @@ func (r *Repository) ConsumeChallengeAndMintLease(ctx context.Context, p Consume
 	err := r.inTx(ctx, func(tx db.Querier) error {
 		enr := EnrollmentRecord{ID: p.EnrollmentID}
 		err := tx.QueryRow(ctx,
-			`SELECT e.user_id, e.organization_id, e.runner_instance_id, e.public_key_ed25519,
+			`SELECT e.user_id, e.runner_instance_id, e.public_key_ed25519,
 			        e.claim_code_sha256, e.claim_expires_at, e.claimed_at, e.identity_generation, e.revoked_at, (u.deleted_at IS NULL)
 			 FROM runner_enrollments e JOIN users u ON u.id = e.user_id WHERE e.id = $1 FOR UPDATE OF e`,
-			p.EnrollmentID).Scan(&enr.UserID, &enr.OrganizationID, &enr.RunnerInstanceID, &enr.PublicKey,
+			p.EnrollmentID).Scan(&enr.UserID, &enr.RunnerInstanceID, &enr.PublicKey,
 			&enr.ClaimCodeSHA256, &enr.ClaimExpiresAt, &enr.ClaimedAt, &enr.IdentityGeneration, &enr.RevokedAt, &enr.UserActive)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthorized
@@ -184,7 +184,7 @@ func (r *Repository) ConsumeChallengeAndMintLease(ctx context.Context, p Consume
 		} else if tag.RowsAffected() != 1 {
 			return ErrUnauthorized
 		}
-		lease = buildLease(p.EnrollmentID, enr.UserID, enr.OrganizationID, enr.IdentityGeneration, p.LeaseExpiresAt)
+		lease = Lease{EnrollmentID: p.EnrollmentID, UserID: enr.UserID, IdentityGeneration: enr.IdentityGeneration, ExpiresAt: p.LeaseExpiresAt}
 		return nil
 	})
 	return lease, err
@@ -195,14 +195,13 @@ func (r *Repository) FindActiveLease(ctx context.Context, leaseTokenSHA256 strin
 		return Lease{}, ErrUnavailable
 	}
 	var id, userID, storedHash string
-	var orgID *string
 	var gen int64
 	var expiresAt time.Time
 	err := r.pool.QueryRow(ctx,
-		`SELECT e.id, e.user_id, e.organization_id, e.identity_generation, e.lease_token_sha256, e.lease_expires_at
+		`SELECT e.id, e.user_id, e.identity_generation, e.lease_token_sha256, e.lease_expires_at
 		 FROM runner_enrollments e JOIN users u ON u.id = e.user_id
 		 WHERE e.lease_token_sha256 = $1 AND e.revoked_at IS NULL AND e.claimed_at IS NOT NULL AND e.lease_expires_at > $2 AND u.deleted_at IS NULL`,
-		leaseTokenSHA256, now).Scan(&id, &userID, &orgID, &gen, &storedHash, &expiresAt)
+		leaseTokenSHA256, now).Scan(&id, &userID, &gen, &storedHash, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lease{}, ErrUnauthorized
 	}
@@ -212,5 +211,5 @@ func (r *Repository) FindActiveLease(ctx context.Context, leaseTokenSHA256 strin
 	if subtle.ConstantTimeCompare([]byte(storedHash), []byte(leaseTokenSHA256)) != 1 || !expiresAt.After(now) {
 		return Lease{}, ErrUnauthorized
 	}
-	return buildLease(id, userID, orgID, gen, expiresAt), nil
+	return Lease{EnrollmentID: id, UserID: userID, IdentityGeneration: gen, ExpiresAt: expiresAt}, nil
 }

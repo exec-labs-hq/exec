@@ -112,12 +112,12 @@ fn a_scheduled_run_is_not_held_back_by_a_switch_it_never_had() {
         .execute_batch(
             "INSERT INTO conversations(id,thread_id,user_id,title,harness_id,title_source,created_at,updated_at)
                VALUES('loop-chat','thread-1','user-1','Loop','codex','generated',1,1);
-             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-               VALUES('loop','user-1','','repo-1','loop','Loop','Work',1,1);
-             INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+             INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+               VALUES('loop','user-1','repo-1','loop','Loop','Work',1,1);
+             INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                               thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                               report_timestamp_ms,created_at_ms,updated_at_ms)
-               VALUES('loop-run','loop',1,'user-1','','repo-1',1,'schedule','thread-1','loop-chat','running','b',60,1,1,1);",
+               VALUES('loop-run','loop',1,'user-1','repo-1',1,'schedule','thread-1','loop-chat','running','b',60,1,1,1);",
         )
         .unwrap();
     drop(connection);
@@ -127,19 +127,4 @@ fn a_scheduled_run_is_not_held_back_by_a_switch_it_never_had() {
             .unwrap()
             .swarm_off
     );
-}
-
-#[test]
-fn a_chat_run_is_pinned_to_one_organization_the_first_time_it_is_stamped() {
-    let store = store_with_chat();
-    let audience = audience_of_chat(&store);
-    assert_eq!(audience.organization_id, "");
-    store
-        .orchestration_stamp_run_organization(&audience.run_id, "org-a")
-        .unwrap();
-    store
-        .orchestration_stamp_run_organization(&audience.run_id, "org-b")
-        .unwrap();
-    let again = store.orchestration_run_audience(&audience.run_id).unwrap();
-    assert_eq!(again.organization_id, "org-a");
 }

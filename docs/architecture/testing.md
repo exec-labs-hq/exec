@@ -61,8 +61,8 @@ Native Canvas readiness measures process startup against the same four-second bu
 as the app. Compilation and asset staging happen before that window: the runner prepares
 Studio once and stages `exec-media.app` (`node scripts/build/stage-exec-media.mjs`) on macOS before native test gates, and CI does the same before host tests. For a direct
 `cargo test` of the real Canvas/Video host on a fresh clone, first run `npm --prefix packages/studio run bundle:host` and `node scripts/build/stage-exec-media.mjs`
-from the repository root. Tauri development refreshes both through `prepare-execd-bundle`;
-`npm --prefix packages/studio run host` prepares Studio through `prehost`.
+from the repository root. Tauri development refreshes both through `prepare-execd-dev`.
+The `npm --prefix packages/studio run host` command prepares Studio through `prehost`.
 CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
 Each self-hosted runner slot isolates persistent Cargo target directories under `EXEC_CI_CACHE_ROOT` (`CARGO_TARGET_DIR`, `EXEC_SIDECAR_CARGO_TARGET_DIR`, and `EXEC_ENGINE_CARGO_TARGET_DIR`) via `scripts/ci/prepare-rust-cache.sh`; sharing cached build outputs across same-repository pull requests is an accepted trade-off bounded by the fork admission guard (`github.event.pull_request.head.repo.full_name == github.repository`).
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.
@@ -274,9 +274,8 @@ npm --prefix apps/desktop run test:e2e
 ```
 
 When Rust wire DTOs in `exec-daemon`, `exec-domain`, `exec-memory-protocol`, or the desktop shell change, regenerate the golden DTO snapshot and re-run the contract parity gate.
-The daemon test owns 14 keys and the shell test owns 3 (`ClerkFapiResponse`, `ClerkSessionReceipt`, `OrganizationBootstrapPayload`).
-The daemon test asserts that the two sets together equal the 17 keys in `dto-goldens.json`.
-Each test rewrites only its own keys, so run both commands.
+The shell test owns `ClerkFapiResponse` and `ClerkSessionReceipt`. The daemon test owns the remaining keys and checks that the two sets cover `dto-goldens.json`.
+Run both commands to regenerate their respective keys.
 Either `UPDATE_DTO_GOLDENS=1` or `EXEC_WRITE_DTO_GOLDENS=1` triggers regeneration.
 
 ```sh

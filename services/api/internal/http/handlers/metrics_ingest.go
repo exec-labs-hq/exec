@@ -78,8 +78,7 @@ func (h *MetricsIngest) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activity := appactivity.Activity{
-		UserID: auth.UserID, OrganizationID: auth.ActiveOrganizationID,
-		InstallID: request.InstallID, AppVersion: request.AppVersion, OS: request.OS,
+		UserID: auth.UserID, InstallID: request.InstallID, AppVersion: request.AppVersion, OS: request.OS,
 	}
 	if activity.Validate() != nil {
 		h.refuse(w, r)

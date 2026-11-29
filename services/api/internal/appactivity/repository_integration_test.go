@@ -47,19 +47,18 @@ func TestRecordUpsertsOneRowPerInstallDayAndUnionsFeatures(t *testing.T) {
 	}
 	activity.Features = []string{"terminal", "canvas"}
 	activity.AppVersion = "0.4.2"
-	activity.OrganizationID = "org_123"
 	if err := repo.Record(ctx, activity); err != nil {
 		t.Fatal(err)
 	}
 	var rows int
 	var features []string
-	var version, organization string
-	if err := pool.QueryRow(ctx, `SELECT count(*) OVER (), app_version, organization_id, features
-		FROM app_activity WHERE user_id = $1`, user).Scan(&rows, &version, &organization, &features); err != nil {
+	var version string
+	if err := pool.QueryRow(ctx, `SELECT count(*) OVER (), app_version, features
+		FROM app_activity WHERE user_id = $1`, user).Scan(&rows, &version, &features); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 1 || version != "0.4.2" || organization != "org_123" || strings.Join(features, ",") != "canvas,terminal" {
-		t.Fatalf("rows=%d version=%s org=%s features=%v", rows, version, organization, features)
+	if rows != 1 || version != "0.4.2" || strings.Join(features, ",") != "canvas,terminal" {
+		t.Fatalf("rows=%d version=%s features=%v", rows, version, features)
 	}
 	var firstUses int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app_feature_first_use WHERE user_id = $1`, user).Scan(&firstUses); err != nil {
@@ -70,19 +69,19 @@ func TestRecordUpsertsOneRowPerInstallDayAndUnionsFeatures(t *testing.T) {
 	}
 }
 
-func TestRecordKeepsFirstDayAndOrganizationWhenLaterBatchesOmitThem(t *testing.T) {
+func TestRecordKeepsFirstDayWhenLaterBatchesOmitFeatures(t *testing.T) {
 	pool := testPool(t)
 	repo := NewRepository(pool)
 	ctx := context.Background()
 	user := newUser(t, pool)
-	base := Activity{UserID: user, InstallID: uuid.NewString(), AppVersion: "1.0.0", OS: "linux", OrganizationID: "org_keep", Features: []string{"memory"}}
+	base := Activity{UserID: user, InstallID: uuid.NewString(), AppVersion: "1.0.0", OS: "linux", Features: []string{"memory"}}
 	if err := repo.Record(ctx, base); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE app_feature_first_use SET first_day = first_day - 30 WHERE user_id = $1`, user); err != nil {
 		t.Fatal(err)
 	}
-	base.OrganizationID, base.Features = "", nil
+	base.Features = nil
 	if err := repo.Record(ctx, base); err != nil {
 		t.Fatal(err)
 	}
@@ -90,16 +89,12 @@ func TestRecordKeepsFirstDayAndOrganizationWhenLaterBatchesOmitThem(t *testing.T
 	if err := repo.Record(ctx, base); err != nil {
 		t.Fatal(err)
 	}
-	var organization string
 	var oldFirstUse bool
-	if err := pool.QueryRow(ctx, `SELECT max(organization_id) FROM app_activity WHERE user_id = $1`, user).Scan(&organization); err != nil {
-		t.Fatal(err)
-	}
 	if err := pool.QueryRow(ctx, `SELECT first_day < (now() AT TIME ZONE 'utc')::date FROM app_feature_first_use WHERE user_id = $1`, user).Scan(&oldFirstUse); err != nil {
 		t.Fatal(err)
 	}
-	if organization != "org_keep" || !oldFirstUse {
-		t.Fatalf("organization=%q, first use preserved=%v", organization, oldFirstUse)
+	if !oldFirstUse {
+		t.Fatalf("first use was not preserved: %v", oldFirstUse)
 	}
 }
 
@@ -134,7 +129,6 @@ func TestValidateRefusesWhatTheSchemaWouldNotStore(t *testing.T) {
 		"odd os":          func(a *Activity) { a.OS = "plan9" },
 		"bad feature":     func(a *Activity) { a.Features = []string{"Not Valid"} },
 		"too many":        func(a *Activity) { a.Features = make([]string, maxFeatures+1) },
-		"long org":        func(a *Activity) { a.OrganizationID = strings.Repeat("o", 65) },
 	} {
 		a := good
 		mutate(&a)

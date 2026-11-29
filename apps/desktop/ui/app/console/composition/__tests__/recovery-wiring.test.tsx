@@ -9,7 +9,7 @@ import { CoreRecoveryOverlay } from '../../shell/CoreRecoveryOverlay.js';
 vi.mock('../../../../features/notifications/public.js', () => ({ useNotificationOpener: () => vi.fn() }));
 vi.mock('../../../../features/settings/public.js', () => ({ SettingsOverlay: () => null,
   settingsTabForRoute: () => 'general', routeForSettingsTab: () => 'settings' }));
-vi.mock('../../../../features/voice/public.js', () => ({ VoiceErrorGate: () => null, VoiceCallPillContainer: () => null }));
+vi.mock('../../../../features/voice/public.js', () => ({ VoiceErrorGate: () => null, DictationSidebarDock: () => null, VoiceCallPillContainer: () => null }));
 vi.mock('../ConsoleComposerRegion.js', () => ({ ConsoleComposerRegion: () => null }));
 vi.mock('../ConsoleFeatureRoutes.js', () => ({ ConsoleFeatureRoutes: () => null }));
 vi.mock('../ConsoleHomeRegion.js', () => ({ ConsoleHomeRegion: () => null }));

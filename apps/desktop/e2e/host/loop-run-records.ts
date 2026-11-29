@@ -19,7 +19,7 @@ export function runRecord(state: E2eSeedState, definition: LoopDefinition, page:
     id: page.run.id, loopId: definition.loopId, pursuitId: page.run.pursuitId,
     verdict: page.run.verdict, verdictSummary: page.summary,
     waitingOnPerson: waitingOnPerson(page),
-    userId: state.fapi.userId, organizationId: state.organizations.activeOrganization?.id ?? 'org_acme123',
+    userId: state.fapi.userId,
     repositoryId: definition.repositoryId, attemptNo: page.run.number, reseatCount: 0, trigger,
     threadId: page.workspace?.threadId ?? null, parentConversationId: page.workspace?.conversationId ?? null,
     phase: page.run.phase, outcome: page.run.outcome as RunOutcome | null,

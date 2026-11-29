@@ -48,8 +48,8 @@ test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Sett
     const settingsRegion = page.getByRole('region', { name: 'Settings' });
     await expect(settingsRegion).toBeVisible();
 
-    await page.getByRole('tab', { name: 'Voice', exact: true }).click();
-    await expect(settingsRegion.getByRole('heading', { name: 'Voice', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Voice and dictation', exact: true }).click();
+    await expect(settingsRegion.getByRole('heading', { name: 'Voice and dictation', exact: true })).toBeVisible();
   });
 
   test('drains native notification activation and opens the authoritative Run target', async ({ page, tauriHost }) => {

@@ -7,12 +7,10 @@ use crate::loops::schedule::{Schedule, ScheduleState};
 use crate::loops::settings::{PauseSource, SchedulePause};
 
 const SCHEDULE_DEFINITION_LIMIT: i64 = 200;
-const REPOSITORY_NAME_COLUMN: usize = 25;
+const REPOSITORY_NAME_COLUMN: usize = 24;
 
 impl Store {
     /// List the active recurrence definitions a local owner can edit.
-    ///
-    /// Scheduling is local, so this deliberately has no organization predicate.
     pub fn loop_schedule_definitions(&self, user_id: &str) -> Result<Vec<LoopDefinition>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection
@@ -51,50 +49,50 @@ impl Store {
 }
 
 fn definition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoopDefinition> {
-    let raw: Option<String> = row.get(7)?;
+    let raw: Option<String> = row.get(6)?;
     let schedule = raw
         .map(|raw| {
             Schedule::from_json(&raw).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(
-                    7,
+                    6,
                     rusqlite::types::Type::Text,
                     error.to_string().into(),
                 )
             })
         })
         .transpose()?;
-    let state: Option<String> = row.get(8)?;
-    let source: Option<String> = row.get(22)?;
+    let state: Option<String> = row.get(7)?;
+    let source: Option<String> = row.get(21)?;
     let pause = source
         .and_then(|s| PauseSource::parse(&s))
         .map(|source| -> rusqlite::Result<SchedulePause> {
             Ok(SchedulePause {
                 source,
-                reason: row.get(23)?,
-                pursuit_id: row.get(24)?,
+                reason: row.get(22)?,
+                pursuit_id: row.get(23)?,
             })
         })
         .transpose()?;
     Ok(LoopDefinition {
         loop_id: row.get(0)?,
-        repository_id: row.get(3)?,
+        repository_id: row.get(2)?,
         repository_name: row.get(REPOSITORY_NAME_COLUMN)?,
-        name: row.get(5)?,
-        goal: row.get(6)?,
+        name: row.get(4)?,
+        goal: row.get(5)?,
         schedule,
         state: state
             .and_then(|s| ScheduleState::parse(&s).ok())
             .unwrap_or(ScheduleState::Enabled),
-        time_limit_seconds: row.get::<_, Option<i64>>(9)?.unwrap_or(7200),
-        next_due_at_ms: row.get(10)?,
-        version: row.get(12)?,
-        settings: settings_from_row(row, 13)?,
-        plan_ref: row.get(20)?,
-        completed_at_ms: row.get(21)?,
+        time_limit_seconds: row.get::<_, Option<i64>>(8)?.unwrap_or(7200),
+        next_due_at_ms: row.get(9)?,
+        version: row.get(11)?,
+        settings: settings_from_row(row, 12)?,
+        plan_ref: row.get(19)?,
+        completed_at_ms: row.get(20)?,
         pause,
-        latest_run_id: row.get(26)?,
-        latest_run_phase: row.get(27)?,
-        latest_run_needs_human: row.get(28)?,
-        latest_run_verdict: row.get(29)?,
+        latest_run_id: row.get(25)?,
+        latest_run_phase: row.get(26)?,
+        latest_run_needs_human: row.get(27)?,
+        latest_run_verdict: row.get(28)?,
     })
 }

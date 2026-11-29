@@ -142,7 +142,7 @@ impl DelegationSources for FakeSources {
     fn directory(&self, _: &Audience) -> Result<RoleDirectory, ServiceRefusal> {
         Ok(RoleDirectory {
             builtin: built_in_roles(),
-            organization: self.custom_roles.lock().unwrap().clone(),
+            custom: self.custom_roles.lock().unwrap().clone(),
             skill_bodies: BTreeMap::new(),
         })
     }

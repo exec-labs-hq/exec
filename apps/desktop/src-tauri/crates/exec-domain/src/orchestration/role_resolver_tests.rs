@@ -142,7 +142,7 @@ fn a_role_item_may_pick_one_of_the_roles_own_agents() {
     let mut picked = case();
     picked.spec = None;
     picked.role = Some("team");
-    picked.directory.organization.push(team_role());
+    picked.directory.custom.push(team_role());
 
     let default = picked.run().unwrap();
     assert_eq!(
@@ -162,7 +162,7 @@ fn an_agent_the_role_does_not_offer_is_refused_with_the_reason_when_it_is_known(
     let mut picked = case();
     picked.spec = None;
     picked.role = Some("team");
-    picked.directory.organization.push(team_role());
+    picked.directory.custom.push(team_role());
 
     picked.agent = Some("claude_code");
     assert_eq!(

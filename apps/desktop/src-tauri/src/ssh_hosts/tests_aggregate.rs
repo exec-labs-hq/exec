@@ -12,7 +12,7 @@ use exec_protocol::EXEC_PROTOCOL_VERSION;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use crate::auth::{ActiveOrganization, AuthService};
+use crate::auth::AuthService;
 
 use super::catalog::{SshHostCatalog, StoredSshHost};
 use super::endpoint::validate_endpoint_fields;
@@ -101,8 +101,6 @@ pub(super) fn spawn_fake_daemon_with(
     let principal = WirePrincipal {
         user_id: "user_1".into(),
         user: None,
-        organization_id: None,
-        organization_role: None,
     };
     let opts = ConnectionOptions::signed_in(principal);
     let client = DaemonClient::connect_streams(client_read, client_sock, "tok", opts).unwrap();
@@ -146,15 +144,10 @@ pub(super) fn signed_in_auth(user_id: &str) -> Arc<AuthService> {
         family_name: "S".into(),
         avatar_url: String::new(),
     };
-    let org = ActiveOrganization {
-        id: Some("org_1".into()),
-        role: Some("org:admin".into()),
-    };
     auth.synchronize(
         "tok_valid".into(),
         chrono::Utc::now().timestamp() + 3600,
         user,
-        org,
     )
     .unwrap();
     auth

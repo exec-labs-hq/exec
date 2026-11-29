@@ -44,8 +44,6 @@ fn local_session_publication_budget_is_not_renewed_by_slow_progress() {
             family_name: String::new(),
             avatar_url: String::new(),
         }),
-        organization_id: None,
-        organization_role: None,
     };
     let (sent, received) = std::sync::mpsc::channel();
     let client = peer.client.clone();

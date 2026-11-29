@@ -20,11 +20,11 @@ pub(super) fn store() -> Arc<Store> {
             "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@example.test',1,1);
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
                VALUES('repo-1','user-1','Exec','local','/repo','main',1,1);
-             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-               VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',1,1);
-             INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+             INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+               VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',1,1);
+             INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                               phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-               VALUES('run-1','loop-1',1,'user-1','','repo-1',1,'manual','preparing','b',60,1,1,1,'run-1');",
+               VALUES('run-1','loop-1',1,'user-1','repo-1',1,'manual','preparing','b',60,1,1,1,'run-1');",
         )
         .unwrap();
     store

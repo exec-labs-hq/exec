@@ -14,7 +14,6 @@ pub(super) struct NewRun<'a> {
     pub loop_id: &'a str,
     pub loop_version: i64,
     pub user_id: &'a str,
-    pub organization_id: &'a str,
     pub repository_id: &'a str,
     pub trigger: RunTrigger,
     pub activation_key: &'a str,
@@ -47,19 +46,18 @@ pub(super) fn insert_run(
     transaction
         .execute(
             "INSERT INTO runs(
-               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+               id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                activation_key,scheduled_for_ms,thread_id,parent_conversation_id,phase,brief_snapshot,
                max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,
                pursuit_id,pursuit_deadline_at_ms,resumes_pursuit_id,previous_run_id,
                start_spec_json,start_spec_sha256,isolation_mode,sandbox_profile,sandbox_export_state
-             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,'queued',?12,?13,?14,?14,?14,
-                      ?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+             ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,NULL,'queued',?11,?12,?13,?13,?13,
+                      ?14,?15,?16,?17,?18,?19,?20,?21,?22)",
             params![
                 run.run_id,
                 run.loop_id,
                 run.loop_version,
                 run.user_id,
-                run.organization_id,
                 run.repository_id,
                 attempt_no,
                 run.trigger.as_str(),

@@ -28,7 +28,6 @@ pub(super) fn create_unscheduled_loop(store: &Store, id: &str, now_ms: i64) -> L
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id,
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
             name: "Improve reliability",
@@ -207,10 +206,10 @@ fn corrupt_persisted_row_does_not_block_or_starve_healthy_due_loops() {
         .unwrap()
         .execute(
             "INSERT INTO loops(
-               id,user_id,organization_id,repository_id,slug,name,goal,
+               id,user_id,repository_id,slug,name,goal,
                schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
                created_at_ms,updated_at_ms
-             ) VALUES('corrupt-1','user-1','','repository-1','corrupt-loop','Broken','Broken','{\"times\":[]}','enabled',3600,1,1,1)",
+             ) VALUES('corrupt-1','user-1','repository-1','corrupt-loop','Broken','Broken','{\"times\":[]}','enabled',3600,1,1,1)",
             [],
         )
         .unwrap();

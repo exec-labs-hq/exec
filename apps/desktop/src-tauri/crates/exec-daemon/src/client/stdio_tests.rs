@@ -43,8 +43,6 @@ fn owner() -> ConnectionOptions {
     ConnectionOptions::signed_in(WirePrincipal {
         user_id: "user_1".into(),
         user: None,
-        organization_id: None,
-        organization_role: None,
     })
 }
 

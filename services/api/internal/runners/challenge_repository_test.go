@@ -3,6 +3,9 @@ package runners_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -108,5 +111,67 @@ func TestRunnerChallengeAdmissionPrunesAndBoundsActiveRows(t *testing.T) {
 	}
 	if err := add(8, 0); !errors.Is(err, runners.ErrConflict) {
 		t.Fatalf("admission over the owner's cap = %v, want ErrConflict", err)
+	}
+}
+
+func TestRunnerLeaseRepositoryUsesPersonalEnrollment(t *testing.T) {
+	url := os.Getenv("EXEC_TEST_DATABASE_URL")
+	if url == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("EXEC_TEST_DATABASE_URL is required in CI")
+		}
+		t.Skip("EXEC_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	const owner = "user_runnerPersonalLease"
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if _, err := pool.Exec(cleanup, `DELETE FROM users WHERE id=$1`, owner); err != nil {
+			t.Error(err)
+		}
+	})
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := runners.NewService(runners.NewRepository(pool), nil)
+	const instance = "runner_personal_lease"
+	enrollment, err := service.CreateEnrollment(ctx, owner, runners.CreateEnrollmentRequest{
+		HostID: "host_personal_lease", RunnerInstanceID: instance,
+		PublicKey: base64.RawURLEncoding.EncodeToString(pub), BootstrapChallenge: "test_challenge",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge, err := service.CreateChallenge(ctx, runners.CreateChallengeRequest{
+		EnrollmentID: enrollment.EnrollmentID, RunnerInstanceID: instance, Purpose: runners.PurposeClaim,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := service.Claim(ctx, runners.ClaimRequest{
+		EnrollmentID: enrollment.EnrollmentID, RunnerInstanceID: instance, ClaimCode: enrollment.ClaimCode,
+		ChallengeID: challenge.ChallengeID,
+		Signature:   base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, []byte(challenge.SigningPayload))),
+	})
+	if err != nil || response.UserID != owner || response.OrganizationID != nil {
+		t.Fatalf("claim should return the personal owner and no organization, error: %v", err)
+	}
+	active, err := service.VerifyLease(ctx, response.LeaseToken)
+	if err != nil || active.EnrollmentID != enrollment.EnrollmentID || active.UserID != owner {
+		t.Fatalf("lease should resolve to the personal enrollment, error: %v", err)
+	}
+	items, err := service.ListEnrollments(ctx, owner)
+	if err != nil || len(items) != 1 || items[0].EnrollmentID != enrollment.EnrollmentID || items[0].OrganizationID != nil {
+		t.Fatalf("list should return the owner's personal enrollment, error: %v", err)
 	}
 }

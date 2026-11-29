@@ -18,7 +18,6 @@ fn synchronize(service: &AuthService, id: &str) {
             "fixture-token".into(),
             Utc::now().timestamp() + 600,
             user(id),
-            ActiveOrganization::default(),
         )
         .unwrap();
 }

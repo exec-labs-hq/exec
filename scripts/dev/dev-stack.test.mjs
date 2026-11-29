@@ -56,13 +56,14 @@ test('Desktop mode stages the runtime once before tauri starts its dev-server wa
   const fixture = await createFixture();
   try {
     const { stdout } = await runFixture(fixture, 'desktop', { CURL_EXIT_CODE: '0', EXEC_ENGINE_PATH: '' });
-    const staged = stdout.indexOf('args=run prepare-execd-bundle');
+    const staged = stdout.indexOf('args=run prepare-execd-dev');
     const tauri = /args=run tauri -- dev --config (.+)$/m.exec(stdout);
     assert.ok(tauri, 'Tauri must start with a frontend-only dev command');
     const started = tauri.index;
     assert.ok(staged !== -1, 'the runtime is never staged');
     assert.ok(staged < started, 'tauri dev starts before the runtime is staged');
-    assert.equal(stdout.match(/args=run prepare-execd-bundle/g)?.length, 1);
+    assert.equal(stdout.match(/args=run prepare-execd-dev/g)?.length, 1);
+    assert.doesNotMatch(stdout, /args=run prepare-execd-bundle/u);
     assert.deepEqual(JSON.parse(tauri[1]), { build: { beforeDevCommand: 'npm run dev' } });
     const engine = path.join(fixture.root, 'apps/desktop/src-tauri/resources/exec-harness/engine/target/release/exec-audiod');
     assert.ok(stdout.split('\n').includes(`engine=${engine}`));
@@ -232,8 +233,12 @@ test('a detached desktop leader retains its owner record while its group has a w
   const fixture = await createFixture();
   const descendant = path.join(fixture.root, 'worker-pid');
   try {
-    await runDetachedDesktop(fixture, { CURL_EXIT_CODE: '0', DEV_FIXTURE_DESCENDANT: descendant });
-    await access(path.join(fixture.root, '.exec/dev-build-owner'));
+    const group = await runDetachedDesktop(fixture, { CURL_EXIT_CODE: '0', DEV_FIXTURE_DESCENDANT: descendant });
+    const worker = (await readFile(descendant, 'utf8')).trim();
+    const { stdout } = await execFile('ps', ['-p', worker, '-o', 'pgid='], { timeout: TEST_TIMEOUT_MS });
+    assert.equal(Number(stdout.trim()), group, 'the fixture worker must still belong to the desktop group');
+    const owner = await readFile(path.join(fixture.root, '.exec/dev-build-owner'), 'utf8');
+    assert.equal(Number(owner.split('\t', 1)[0]), group);
   } finally {
     try {
       const pid = Number(await readFile(descendant, 'utf8'));

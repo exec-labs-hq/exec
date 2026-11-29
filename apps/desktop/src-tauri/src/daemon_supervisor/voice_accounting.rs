@@ -7,11 +7,8 @@ use std::sync::Arc;
 
 impl DaemonSupervisor {
     pub(crate) fn voice_record_owner(&self) -> Option<WirePrincipal> {
-        let (user_id, organization_id, organization_role) = self.auth.verified_principal_parts()?;
         Some(WirePrincipal {
-            user_id,
-            organization_id,
-            organization_role,
+            user_id: self.auth.verified_user_id()?,
             user: None,
         })
     }

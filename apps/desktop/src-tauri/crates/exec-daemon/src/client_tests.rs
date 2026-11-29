@@ -51,8 +51,6 @@ fn principal() -> WirePrincipal {
     WirePrincipal {
         user_id: "user-1".to_owned(),
         user: None,
-        organization_id: None,
-        organization_role: None,
     }
 }
 

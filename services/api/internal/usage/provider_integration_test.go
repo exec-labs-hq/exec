@@ -13,14 +13,14 @@ import (
 )
 
 type header struct {
-	status, costState, errorCode, model, report, epoch string
-	cost, providerID, org                              *string
-	durationMS                                         *int64
-	completed                                          bool
+	status, costState, errorCode, model, report string
+	cost, providerID                            *string
+	durationMS                                  *int64
+	completed                                   bool
 }
 
-// ledgerFixture creates an isolated user and organization, removed afterwards.
-func ledgerFixture(t *testing.T) (context.Context, *pgxpool.Pool, string, string) {
+// ledgerFixture creates an isolated user, removed afterwards.
+func ledgerFixture(t *testing.T) (context.Context, *pgxpool.Pool, string) {
 	t.Helper()
 	url := os.Getenv("EXEC_TEST_DATABASE_URL")
 	if url == "" {
@@ -34,18 +34,13 @@ func ledgerFixture(t *testing.T) (context.Context, *pgxpool.Pool, string, string
 	// Cleanups run last-in first-out: the pool closes after the rows are gone.
 	t.Cleanup(pool.Close)
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
-	userID, orgID := "user_"+suffix, "org_"+suffix
+	userID := "user_" + suffix
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,email_verified) VALUES($1,$2,true)`, userID, suffix+"@example.com"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO organizations(id,name,slug,created_by_user_id) VALUES($1,'Ledger','ledger-'||$2,$3)`,
-		orgID, suffix, userID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		for _, statement := range []string{
 			`DELETE FROM inference_requests WHERE user_id=$1`,
-			`DELETE FROM organizations WHERE created_by_user_id=$1`,
 			`DELETE FROM users WHERE id=$1`,
 		} {
 			if _, err := pool.Exec(ctx, statement, userID); err != nil {
@@ -53,16 +48,16 @@ func ledgerFixture(t *testing.T) (context.Context, *pgxpool.Pool, string, string
 			}
 		}
 	})
-	return ctx, pool, userID, orgID
+	return ctx, pool, userID
 }
 
 func readHeader(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string) header {
 	t.Helper()
 	var h header
 	if err := pool.QueryRow(ctx, `SELECT status, cost_state, error_code, model_resolved, provider_report::text,
-		ownership_epoch, trim_scale(cost_usd)::text, provider_request_id, organization_id, duration_ms, completed_at IS NOT NULL
+		trim_scale(cost_usd)::text, provider_request_id, duration_ms, completed_at IS NOT NULL
 		FROM inference_requests WHERE id=$1`, id).Scan(&h.status, &h.costState, &h.errorCode, &h.model, &h.report,
-		&h.epoch, &h.cost, &h.providerID, &h.org, &h.durationMS, &h.completed); err != nil {
+		&h.cost, &h.providerID, &h.durationMS, &h.completed); err != nil {
 		t.Fatalf("read %s: %v", id, err)
 	}
 	return h
@@ -81,12 +76,12 @@ func readMeters(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id string
 }
 
 func TestLedgerHeaderAndMeterLines(t *testing.T) {
-	ctx, pool, userID, orgID := ledgerFixture(t)
+	ctx, pool, userID := ledgerFixture(t)
 	repo := NewRepository(pool)
-	begin := func(org string) string {
+	begin := func() string {
 		t.Helper()
 		id := uuid.NewString()
-		if err := repo.Begin(ctx, inference.LedgerEntry{ID: id, Owner: inference.Owner{UserID: userID, OrganizationID: org},
+		if err := repo.Begin(ctx, inference.LedgerEntry{ID: id, Owner: inference.Owner{UserID: userID},
 			Operation: inference.OperationCompletion, Provider: "openrouter", ModelRequested: "fast", StartedAt: time.Now()}); err != nil {
 			t.Fatalf("begin: %v", err)
 		}
@@ -94,13 +89,10 @@ func TestLedgerHeaderAndMeterLines(t *testing.T) {
 	}
 
 	// Begin: the header exists, pending, before the provider is called.
-	chat := begin(orgID)
+	chat := begin()
 	if h := readHeader(t, ctx, pool, chat); h.status != "pending" || h.costState != "unknown" || h.cost != nil ||
-		h.completed || h.org == nil || *h.org != orgID || h.epoch != "organization" {
+		h.completed {
 		t.Fatalf("pending header = %+v", h)
-	}
-	if h := readHeader(t, ctx, pool, begin("org_notmirroredyet")); h.org != nil || h.epoch != "user" {
-		t.Fatalf("an unmirrored organization must fall back to user ownership: %+v", h)
 	}
 
 	// Finish: header settles and meter lines land in the same transaction.
@@ -131,7 +123,7 @@ func TestLedgerHeaderAndMeterLines(t *testing.T) {
 	}
 
 	// Refused before running: cost is a known zero and no usage exists.
-	refused := begin("")
+	refused := begin()
 	if err := repo.Finish(ctx, refused, inference.Outcome{Status: inference.OutcomeError, Cost: inference.CostNone,
 		ErrorCode: "rate_limited", Usage: usage}); err != nil {
 		t.Fatal(err)
@@ -144,7 +136,7 @@ func TestLedgerHeaderAndMeterLines(t *testing.T) {
 	}
 
 	// Cut off: charge unknown (NULL), never a guessed zero.
-	cut := begin("")
+	cut := begin()
 	if err := repo.Finish(ctx, cut, inference.Outcome{Status: inference.OutcomeCanceled, Cost: inference.CostUnknown,
 		ErrorCode: "canceled"}); err != nil {
 		t.Fatal(err)
@@ -155,7 +147,7 @@ func TestLedgerHeaderAndMeterLines(t *testing.T) {
 
 	// A repeated generation ID cannot be stored twice, but the call still
 	// settles with everything else it reported.
-	duplicate := begin("")
+	duplicate := begin()
 	if err := repo.Finish(ctx, duplicate, inference.Outcome{Status: inference.OutcomeOK, Cost: inference.CostReported,
 		ProviderRequestID: "gen-" + userID, Usage: usage}); err != nil {
 		t.Fatalf("a repeated generation ID must not strand the request: %v", err)
@@ -170,8 +162,8 @@ func TestLedgerHeaderAndMeterLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tt := summary.Totals; tt.Requests != 5 || tt.InputTokens != 716 || tt.OutputTokens != 112 || tt.TotalTokens != 828 ||
-		tt.ReasoningTokens != 24 || tt.TotalCostUSD != "0.000030072" || tt.PendingCostRequests != 2 {
+	if tt := summary.Totals; tt.Requests != 4 || tt.InputTokens != 716 || tt.OutputTokens != 112 || tt.TotalTokens != 828 ||
+		tt.ReasoningTokens != 24 || tt.TotalCostUSD != "0.000030072" || tt.PendingCostRequests != 1 {
 		t.Fatalf("summary totals = %+v", tt)
 	}
 	if err := repo.Begin(ctx, inference.LedgerEntry{ID: uuid.NewString(), Owner: inference.Owner{UserID: userID},

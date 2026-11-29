@@ -5,7 +5,8 @@ import "testing"
 // 000033 adds app_activity and app_feature_first_use, enforcing field bounds and cascading on hard delete.
 func TestAppActivityMigrationRoundTrips(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
+	// 000034 cannot be rolled back, so start from the version before it.
+	migrateUpTo(t, db, 33)
 	migrateDownTo(t, db, 32)
 	t.Cleanup(func() {
 		migrate(t, db, "up")

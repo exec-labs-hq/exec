@@ -69,13 +69,8 @@ func AuthenticateInferenceOrClerk(
 				writeRunnerError(w, r, http.StatusServiceUnavailable, "unavailable", "Authentication is temporarily unavailable.", true)
 				return
 			}
-			auth := authmw.AuthContext{
-				UserID:               lease.UserID,
-				ActiveOrganizationID: lease.OrganizationID,
-			}
-			ctx := authmw.WithAuth(r.Context(), auth)
-			ctx = requestctx.WithScope(ctx, lease.UserID, lease.OrganizationID)
-			ctx = observability.WithScope(ctx, lease.UserID, lease.OrganizationID)
+			auth := authmw.AuthContext{UserID: lease.UserID}
+			ctx := observability.WithScope(authmw.WithAuth(r.Context(), auth), lease.UserID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 471,
-  "core_command_count": 267,
-  "shell_command_count": 204,
+  "command_count": 458,
+  "core_command_count": 252,
+  "shell_command_count": 206,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -651,6 +651,18 @@
       "scope": "core",
       "lane": "unary",
       "area": "store"
+    },
+    {
+      "name": "dictation_action",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
+      "name": "dictation_view",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
     },
     {
       "name": "document_harness_session_close",
@@ -1677,96 +1689,6 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
-    },
-    {
-      "name": "organization_archive",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_bootstrap",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_create",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_domains_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_invitation_revoke",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_invitations_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_invite",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_member_remove",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_member_update",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_members_list",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_mutation_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_update",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
-    },
-    {
-      "name": "organization_usage_get",
-      "scope": "core",
-      "lane": "unary",
-      "area": "cloud"
     },
     {
       "name": "permission_status",

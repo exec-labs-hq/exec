@@ -173,7 +173,6 @@ fn store_written_artifacts_reconstruct_after_sqlite_is_deleted() {
         .create_unscheduled_loop_with_artifacts(&CreateUnscheduledLoop {
             id: "loop-unstarted",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repo-1",
             slug: &LoopSlug::parse("unstarted-goal").unwrap(),
             name: "Keep this definition durable",

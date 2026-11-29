@@ -5,7 +5,6 @@ use exec_mcp_protocol::external::ExternalPolicy;
 pub struct ExternalScope {
     pub connection_id: String,
     pub user_id: String,
-    pub organization_id: String,
     pub account_epoch: u64,
     pub grant_revision: u64,
     pub session_id: String,

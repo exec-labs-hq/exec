@@ -11,7 +11,7 @@ use crate::reliability::{ServiceError, SuggestedActionKind};
 
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
-/// A host-owned authenticated connection to the organization API.
+/// A host-owned authenticated connection to the Exec API.
 ///
 /// The host obtains credentials immediately before each call. The domain never
 /// receives an auth service, stores a bearer token, or decides when a session

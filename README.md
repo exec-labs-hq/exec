@@ -96,7 +96,7 @@ flowchart TD
 
     subgraph Cloud ["Cloud Gateway (services/api)"]
         GoAPI["Go 1.25 API Gateway\nChi Router, Clerk Auth Middleware"]
-        PG[("PostgreSQL (pgvector)\nOrganizations, Metering & Telemetry")]
+        PG[("PostgreSQL (pgvector)\nUsers, Metering & Telemetry")]
         MediaAPI["Media & Inference Service\nOpenRouter Image & LLM Gateway"]
     end
 
@@ -132,7 +132,7 @@ flowchart TD
 | **Audio Engine** | `packages/engine/` | Rust (`exec-audiod`) | Low-latency audio pipeline, Acoustic Echo Cancellation (AEC), Voice Activity Detection (VAD), circular ring buffers. |
 | **Exec Canvas** | `packages/studio/` | TypeScript, Node.js, CanvasKit | Standalone design engine (OpenPencil fork), headless host, Yjs document sync, Design JSX, Tailwind emitter, `.pen`/`.fig` formats. |
 | **Memory Daemon** | `apps/desktop/src-tauri/crates/exec-memoryd/` | Rust (`exec-memoryd`) | File-authoritative note storage (`~/exec/memory/personal/`, `.exec/memory/`), disposable SQLite FTS5 BM25 search corpus. |
-| **Cloud API Gateway** | `services/api/` | Go 1.25, Chi, pgx | Clerk multi-tenant authentication, organization access gating, OpenRouter inference gateway, media generation, billing ledger. |
+| **Cloud API Gateway** | `services/api/` | Go 1.25, Chi, pgx | Clerk user authentication, OpenRouter inference gateway, media generation, billing ledger. |
 | **Runtime Diagnostics**| `packages/runtime-diagnostics/`| Rust | Async-independent crash recording, memory tracing, fatal failure dumps, heartbeat diagnostics. |
 
 ### Security by Construction & Trust Model
@@ -157,7 +157,6 @@ The desktop application integrates an untrusted React 19 UI with a privileged Ta
 - **Frontend Structure (`ui/`):**
   - `app/`: Shell composition, top-level providers, route registration (`model/route.ts`), window chrome (`ConsoleTitleBar`, `ExecErrorBoundary`, `QuitConfirmation`).
   - `auth/`: Standalone secondary window (`auth.html`) dedicated to Clerk OAuth flows, preventing OAuth redirects from disrupting active coding sessions.
-  - `organization/`: Cloud organization state, tenancy switching, role-based gating.
   - `platform/`: Platform drivers isolating React from raw operating-system interfaces:
     - `tauri/`: Domain-specific typed IPC modules (`projects/`, `terminal/`, `harness/`, `files/`, `git/`, `studio/`).
     - `clerk/`: Desktop Clerk authentication bridges and session refresh handlers.
@@ -232,7 +231,6 @@ A dedicated Rust daemon providing persistent, private memory for AI agents:
 A cloud gateway written in Go 1.25 providing multi-tenant synchronization and model access:
 
 - **HTTP Router & Middleware (`internal/http/`):** High-throughput Chi router with Clerk JWT verification, CORS policy enforcement, and per-write streaming deadlines.
-- **Multi-Tenant Tenancy (`internal/clerkorg/`, `internal/organizations/`):** Syncs Clerk organizations, manages workspace memberships, and enforces the "Last Admin" invariant during account modifications.
 - **Inference Gateway (`internal/inference/`):** Provider-neutral model router handling completion and decision requests through adapters such as OpenRouter (`internal/inference/providers/openrouter`).
 - **Media Service (`internal/media/`):** Dedicated backend handling image generation jobs for Exec Canvas, managing asset storage and quota limits.
 - **Usage & Billing Ledger (`internal/usage/`):** Append-only token and compute settlement ledger tracking consumption across teams and users.
@@ -331,9 +329,8 @@ Exec Console is organized into 21 modular, domain-scoped user features located i
 - **Worktree Management:** Create, switch, and delete isolated Git worktrees directly from the console sidebar.
 - **Safe Initialization:** Automated repository validation, baseline checkouts, and protection against accidental project deletion.
 
-### Telemetry, Usage & Cloud Tenancy
+### Telemetry & Usage
 - **Token Accounting:** Per-model and per-session token accounting with detailed cost tracking.
-- **Multi-Tenant Organizations:** Switch between personal and team workspaces, manage members, and configure team-wide harness policies through Clerk.
 
 ---
 
@@ -550,7 +547,6 @@ vox/
 │       ├── ui/                       # React 19 Frontend (WKWebView)
 │       │   ├── app/                  # Application composition, layout, routing, providers
 │       │   ├── auth/                 # Standalone secondary OAuth window (auth.html)
-│       │   ├── organization/         # Cloud tenancy and membership context
 │       │   ├── platform/             # Typed Tauri IPC clients & Clerk auth bridges
 │       │   ├── entities/             # Shared domain entities (workspace, tab, session)
 │       │   ├── features/             # 21 domain-scoped user features (conversations, plans, etc.)

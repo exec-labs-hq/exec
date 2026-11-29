@@ -38,39 +38,23 @@ test('the summary renders as a menuitem reading 0 MB before any agent process ex
   expect(host.querySelector('[role="menuitem"][aria-label="Agent resources, 0 MB memory, 0 processes, 0% CPU"]')).not.toBeNull();
 });
 
-test('hover-then-click pins the breakdown open instead of closing, and a second click unpins it', async () => {
+// Regression: the breakdown used to open whenever the pointer passed over the row.
+test('hovering never opens the breakdown; a click opens it and a second click closes it', async () => {
   await act(async () => root.render(<ResourceSummary />));
   const button = triggerButton(host)!;
-  expect(button).not.toBeNull();
 
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true })); });
-  expect(dialogPanel()).not.toBeNull();
-
-  await act(async () => { button.click(); });
-  await act(async () => { button.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true })); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-  expect(dialogPanel()).not.toBeNull();
-
-  await act(async () => { button.click(); });
+  await act(async () => { button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(dialogPanel()).toBeNull();
-});
 
-test('pointer transit from trigger onto the breakdown panel within 80ms keeps it open', async () => {
-  await act(async () => root.render(<ResourceSummary />));
-  const button = triggerButton(host)!;
-
-  await act(async () => { button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true })); });
-  const panel = dialogPanel()!;
-  expect(panel).not.toBeNull();
-
+  await act(async () => { button.click(); });
+  expect(dialogPanel()).not.toBeNull();
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true })); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(40); });
-  await act(async () => { panel.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true })); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(dialogPanel()).not.toBeNull();
 
-  await act(async () => { panel.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true })); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  await act(async () => { button.click(); });
   expect(dialogPanel()).toBeNull();
 });
 

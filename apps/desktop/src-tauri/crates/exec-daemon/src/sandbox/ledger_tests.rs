@@ -194,8 +194,6 @@ async fn sandbox_live_output_is_visible_only_to_the_current_owner_before_exit() 
     let signed_out = subscribers.register("signed-out");
     let principal = |user: &str| exec_domain::VerifiedPrincipal {
         user_id: user.into(),
-        organization_id: None,
-        organization_role: None,
     };
     sessions.bind(
         "owner".into(),

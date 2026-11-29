@@ -1,8 +1,8 @@
 //! The worker roles Exec ships with.
 //!
-//! These are product defaults, not organization data: they are defined here in
+//! These are product defaults, not account data: they are defined here in
 //! the app, so they are always present, identical for everyone, and visible
-//! even with no network and no signed-in organization. A team's own worker
+//! even with no network and no signed-in account. A person's own worker
 //! roles live in Postgres behind the API and are layered on top of these.
 //!
 //! Keeping the defaults in code is deliberate. A default that only exists after
@@ -143,7 +143,7 @@ pub fn built_in_roles() -> Vec<Role> {
     ]
 }
 
-/// True when an id names a built-in role rather than an organization role.
+/// True when an id names a built-in role rather than one the person made.
 pub fn is_built_in(role_id: &str) -> bool {
     role_id.starts_with(BUILTIN_PREFIX) || built_in_roles().iter().any(|role| role.slug == role_id)
 }

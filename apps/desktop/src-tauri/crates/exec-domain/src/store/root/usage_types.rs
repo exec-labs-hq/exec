@@ -24,9 +24,6 @@ pub struct NewUsageEvent<'a> {
     pub id: &'a str,
     pub request_id: &'a str,
     pub user_id: &'a str,
-    /// The organization active when this usage occurred. Recorded at creation
-    /// and never rewritten, so switching Workspaces cannot re-attribute history.
-    pub organization_id: Option<&'a str>,
     pub thread_id: Option<&'a str>,
     pub realtime_session_id: Option<&'a str>,
     pub capability: &'a str,
@@ -68,10 +65,6 @@ pub struct NewRealtimeSession<'a> {
     pub surface: &'a str,
     pub started_at: i64,
 }
-
-/// One drain batch: the organization that owned the usage when it happened,
-/// and the events belonging to that owner. `None` is pre-organization history.
-pub type UsageBatch = (Option<String>, Vec<PendingUsageEvent>);
 
 /// An unsynced usage row awaiting reconciliation to the server.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

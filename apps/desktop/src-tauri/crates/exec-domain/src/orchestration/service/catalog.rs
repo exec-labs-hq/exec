@@ -122,7 +122,7 @@ impl OrchestrationService {
         let roles = directory
             .builtin
             .iter()
-            .chain(&directory.organization)
+            .chain(&directory.custom)
             .map(|role| {
                 let mutation = MutationCapability::parse(&role.mutation_capability);
                 CatalogRole {

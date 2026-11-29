@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use super::dictate::DictateKey;
+
 /// The Option key held to talk. Its Command key on the same side, pressed while it is held,
 /// toggles hands-free.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -41,19 +43,24 @@ pub enum Gesture {
     /// Command was pressed while the talk key is held: switch to (or out of) hands-free.
     HandsFreeToggle,
     Escape,
+    /// The dictation key went down or up (`dictate.rs`).
+    DictateDown,
+    DictateUp,
+    /// Another key or a mouse button went down while the dictation key was held: a shortcut, not dictation.
+    DictateAbort,
 }
 
 /// One physical modifier, described by the three numbers macOS reports for it.
 #[derive(Clone, Copy)]
-struct Modifier {
+pub(super) struct Modifier {
     /// Virtual keycode carried by the flags-changed event for this exact key.
-    keycode: i64,
+    pub(super) keycode: i64,
     /// Set while ANY key of this kind (left or right) is down.
-    aggregate: u64,
+    pub(super) aggregate: u64,
     /// Device-dependent bit for THIS physical key, so a held other-side key cannot hide a release.
-    device: u64,
+    pub(super) device: u64,
     /// Device-dependent bits for both keys of this kind.
-    family_devices: u64,
+    pub(super) family_devices: u64,
 }
 
 const LEFT_OPTION: Modifier = Modifier {
@@ -114,7 +121,7 @@ impl TalkKeys {
 ///
 /// The device bit is exact. Synthetic keyboards (remote desktop, some key remappers) set only
 /// the aggregate bit, so with no device bit for either key of the kind the aggregate decides.
-fn is_down(flags: u64, key: Modifier) -> bool {
+pub(super) fn is_down(flags: u64, key: Modifier) -> bool {
     if flags & key.device != 0 {
         return true;
     }
@@ -128,13 +135,25 @@ fn is_down(flags: u64, key: Modifier) -> bool {
 #[derive(Debug)]
 pub struct HotkeyConfig {
     keys: AtomicU8,
+    /// The dictation key, or "off" (see [`DictateKey::to_raw`]).
+    dictate: AtomicU8,
 }
 
 impl HotkeyConfig {
     pub fn new(keys: TalkKeys) -> Self {
         Self {
             keys: AtomicU8::new(keys.to_raw()),
+            dictate: AtomicU8::new(DictateKey::to_raw(None)),
         }
+    }
+
+    pub fn set_dictate(&self, key: Option<DictateKey>) {
+        self.dictate
+            .store(DictateKey::to_raw(key), Ordering::Relaxed);
+    }
+
+    pub fn dictate(&self) -> Option<DictateKey> {
+        DictateKey::from_raw(self.dictate.load(Ordering::Relaxed))
     }
 
     pub fn set(&self, keys: TalkKeys) {

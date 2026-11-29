@@ -52,8 +52,6 @@ fn ssh_stdio_routes_only_reviewed_runner_requests() {
     let principal = WirePrincipal {
         user_id: "runner-fixture-owner".into(),
         user: None,
-        organization_id: None,
-        organization_role: None,
     };
     let local_token = ChannelToken::read(root.path()).unwrap();
     let local = connect(&local_socket, &local_token, principal.clone()).unwrap();

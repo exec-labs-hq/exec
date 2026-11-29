@@ -35,8 +35,6 @@ pub(super) fn core_domain_goldens() -> Value {
     let principal = WirePrincipal {
         user_id: user.id.clone(),
         user: Some(user.clone()),
-        organization_id: Some("org_acme123".into()),
-        organization_role: Some("org:admin".into()),
     };
     let service_error = ServiceError::new(
         "unavailable",

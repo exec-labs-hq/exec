@@ -74,8 +74,6 @@ fn req_ctx(user_id: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: user_id.into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "sub-1".into(),
         control: None,

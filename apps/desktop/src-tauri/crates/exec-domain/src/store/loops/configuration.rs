@@ -125,7 +125,7 @@ impl Store {
             }
         }
         if request.expected_version.is_none() {
-            transaction.execute("INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms) VALUES(?1,?2,'',?3,?4,?5,?6,?7,?7)",params![request.loop_id,request.user_id,repository_id,slug.as_str(),request.name.trim(),request.goal.trim(),request.now_ms]).map_err(db_error)?;
+            transaction.execute("INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",params![request.loop_id,request.user_id,repository_id,slug.as_str(),request.name.trim(),request.goal.trim(),request.now_ms]).map_err(db_error)?;
             insert_initial_grants(
                 &transaction,
                 request.user_id,

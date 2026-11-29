@@ -114,7 +114,6 @@ mod tests {
             enrollment_id: "initial-enrollment".to_owned(),
             enrollment_generation: 4,
             host_id: None,
-            organization_id: None,
             identity_generation: 2,
             api_base_url: "https://initial.example.test".to_owned(),
             lease_token: "fixture-initial".to_owned(),

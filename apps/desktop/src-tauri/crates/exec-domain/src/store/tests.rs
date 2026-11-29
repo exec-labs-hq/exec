@@ -324,7 +324,6 @@ fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
                 id,
                 request_id: request,
                 user_id: "user-1",
-                organization_id: None,
                 thread_id: None,
                 realtime_session_id: None,
                 capability: "realtime",
@@ -356,11 +355,7 @@ fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
                                          // Re-record request-1 (e.g. a retry path): must not duplicate.
     record("u1-dup", "request-1", None);
 
-    let (owner, pending) = store
-        .next_unsynced_usage_batch("user-1", 100)
-        .unwrap()
-        .unwrap();
-    assert_eq!(owner, None, "legacy rows carry no organization owner");
+    let pending = store.next_unsynced_usage_batch("user-1", 100).unwrap();
     assert_eq!(
         pending.len(),
         1,
@@ -373,24 +368,18 @@ fn the_usage_outbox_records_drains_and_marks_synced_exactly_once() {
         store
             .next_unsynced_usage_batch("user-1", 100)
             .unwrap()
-            .is_none(),
+            .is_empty(),
         "a reconciled row must not resurface"
     );
 }
 
-/// Record one outbox event owned by `organization`.
-fn record_owned_usage(
-    store: &Store,
-    request_id: &str,
-    organization: Option<&str>,
-    created_at: i64,
-) {
+/// Record one outbox event owned by `user-1`.
+fn record_owned_usage(store: &Store, request_id: &str, created_at: i64) {
     store
         .record_usage_event(NewUsageEvent {
             id: request_id,
             request_id,
             user_id: "user-1",
-            organization_id: organization,
             thread_id: None,
             realtime_session_id: None,
             capability: "realtime",
@@ -418,56 +407,42 @@ fn record_owned_usage(
 }
 
 #[test]
-fn the_usage_drain_groups_by_the_organization_that_owned_the_work() {
-    // Switching Workspaces must never re-attribute usage that already
-    // happened, so a batch may only ever contain one organization's events.
+fn the_usage_drain_returns_the_oldest_events_first_and_never_resurfaces_synced_ones() {
     let store = store_with_conversation();
-    record_owned_usage(&store, "request-acme-1", Some("org_acme"), 1);
-    record_owned_usage(&store, "request-side-1", Some("org_side"), 2);
-    record_owned_usage(&store, "request-acme-2", Some("org_acme"), 3);
+    record_owned_usage(&store, "request-1", 1);
+    record_owned_usage(&store, "request-2", 2);
+    record_owned_usage(&store, "request-3", 3);
 
-    let (owner, batch) = store
-        .next_unsynced_usage_batch("user-1", 100)
-        .unwrap()
-        .unwrap();
-    assert_eq!(owner.as_deref(), Some("org_acme"));
+    let batch = store.next_unsynced_usage_batch("user-1", 2).unwrap();
     let ids: Vec<&str> = batch.iter().map(|e| e.request_id.as_str()).collect();
-    assert_eq!(ids, vec!["request-acme-1", "request-acme-2"]);
+    assert_eq!(ids, vec!["request-1", "request-2"]);
 
     for id in ids {
         store.mark_usage_synced("user-1", id, 10).unwrap();
     }
-    let (owner, batch) = store
-        .next_unsynced_usage_batch("user-1", 100)
-        .unwrap()
-        .unwrap();
-    assert_eq!(owner.as_deref(), Some("org_side"));
+    let batch = store.next_unsynced_usage_batch("user-1", 100).unwrap();
     assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].request_id, "request-3");
 }
 
 #[test]
 fn a_retired_usage_event_cannot_wedge_the_drain_behind_it() {
-    // A person removed from a Workspace before their usage synchronized
-    // leaves an event the server will never accept. It must be retired with
-    // a safe reason so later events still drain.
+    // An event the server will never accept must be retired with a safe
+    // reason so later events still drain.
     let store = store_with_conversation();
-    record_owned_usage(&store, "request-rejected", Some("org_gone"), 1);
-    record_owned_usage(&store, "request-current", Some("org_acme"), 2);
+    record_owned_usage(&store, "request-rejected", 1);
+    record_owned_usage(&store, "request-current", 2);
 
     store
         .mark_usage_unsendable(
             "user-1",
             &["request-rejected".to_string()],
-            "organization_forbidden",
+            "invalid_request",
             5,
         )
         .unwrap();
 
-    let (owner, batch) = store
-        .next_unsynced_usage_batch("user-1", 100)
-        .unwrap()
-        .unwrap();
-    assert_eq!(owner.as_deref(), Some("org_acme"));
+    let batch = store.next_unsynced_usage_batch("user-1", 100).unwrap();
     assert_eq!(batch.len(), 1);
     assert_eq!(batch[0].request_id, "request-current");
 
@@ -479,26 +454,24 @@ fn a_retired_usage_event_cannot_wedge_the_drain_behind_it() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(reason, "organization_forbidden");
+    assert_eq!(reason, "invalid_request");
 }
 
 #[test]
-fn recorded_usage_ownership_is_never_rewritten_by_a_later_record() {
-    // The outbox is the durable record of who owned the work. A retry that
-    // arrives after a Workspace switch must not overwrite that ownership.
+fn recording_the_same_request_twice_keeps_one_row() {
     let store = store_with_conversation();
-    record_owned_usage(&store, "request-1", Some("org_acme"), 1);
-    record_owned_usage(&store, "request-1", Some("org_side"), 2);
+    record_owned_usage(&store, "request-1", 1);
+    record_owned_usage(&store, "request-1", 2);
 
     let connection = store.connection.lock().unwrap();
-    let owner: String = connection
+    let rows: i64 = connection
         .query_row(
-            "SELECT organization_id FROM usage_events WHERE request_id='request-1'",
+            "SELECT COUNT(*) FROM usage_events WHERE request_id='request-1'",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(owner, "org_acme");
+    assert_eq!(rows, 1);
 }
 
 #[test]

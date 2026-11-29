@@ -122,7 +122,7 @@ test('LoopsRoot recovers from initial load error, navigates across Index -> Deta
         runs: {
           items: [{
             id: 'run-1', loopId: 'loop-1', pursuitId: 'pursuit-1', verdict: 'blocked', verdictSummary: null,
-            userId: 'user-1', organizationId: '', repositoryId: 'repo-1', attemptNo: 1, reseatCount: 0,
+            userId: 'user-1', repositoryId: 'repo-1', attemptNo: 1, reseatCount: 0,
             trigger: 'schedule', threadId: 'thread-1', parentConversationId: 'conv-1',
             phase: 'settled', outcome: 'succeeded',
             briefSnapshot: 'Your goal:\nVerify FTS5 parity.\n\nUse the exec-loops-guide skill. Call loop_status first.',

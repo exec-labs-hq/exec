@@ -203,6 +203,8 @@ mod tests {
         }
         for name in [
             "authorize_studio_mcp",
+            "dictation_action",
+            "dictation_view",
             "harness_set_api_key",
             "storage_backup_preferences",
             "voice_realtime_record",

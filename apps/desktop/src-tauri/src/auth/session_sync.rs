@@ -5,9 +5,7 @@
 //! sign-out interleaved, commits the candidate to in-memory state, and updates
 //! the bridge before emitting UI events.
 
-use crate::auth::{
-    ActiveOrganization, AuthService, ClerkSessionReceipt, ClerkSessionSync, PublicUser,
-};
+use crate::auth::{AuthService, ClerkSessionReceipt, ClerkSessionSync, PublicUser};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -15,7 +13,6 @@ pub struct CandidateSession {
     pub token: String,
     pub expires_at: i64,
     pub user: PublicUser,
-    pub organization: ActiveOrganization,
     pub transition_epoch: u64,
 }
 
@@ -27,8 +24,6 @@ pub struct CommitOutcome {
     pub expires_at: i64,
     pub user_id: String,
     pub previous_user_id: Option<String>,
-    pub previous_organization_id: Option<String>,
-    pub active_organization_id: Option<String>,
 }
 
 pub trait SessionAuthBridge {
@@ -69,8 +64,7 @@ where
         .lock()
         .map_err(|_| "auth_unavailable")?;
     service.require_auth_work(auth_epoch, false)?;
-    let organization = ActiveOrganization::from_session_token(&token)?;
-    let candidate = service.prepare_candidate(token, expires_at, user, organization)?;
+    let candidate = service.prepare_candidate(token, expires_at, user)?;
     let principal = service.candidate_principal(&candidate);
 
     // 1. Publish candidate account and principal before committing in-memory state.
@@ -200,13 +194,11 @@ mod tests {
 
         // Prepare candidate for a new session.
         let sync_data = sample_sync("user_stale");
-        let organization = ActiveOrganization::from_session_token(&sync_data.token).unwrap();
         let candidate = service
             .prepare_candidate(
                 sync_data.token.clone(),
                 sync_data.expires_at,
                 sync_data.user.clone(),
-                organization,
             )
             .unwrap();
 

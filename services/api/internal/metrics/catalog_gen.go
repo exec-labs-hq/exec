@@ -50,6 +50,12 @@ const APIVoiceSessionDurationSeconds Name = "exec_api_voice_session_duration_sec
 // Time from the person finishing speaking to the first audio of the answer, as the API sees it.
 const APIVoiceResponseLatencySeconds Name = "exec_api_voice_response_latency_seconds"
 
+// Dictation takes relayed to the transcriber, by how each ended. busy is a socket refused at the per-person limit; accounting_busy refuses a take before audio when the ledger worker bound is full.
+const APIDictationTakesTotal Name = "exec_api_dictation_takes_total"
+
+// Time from the person releasing the dictation key to the final transcript, as the API sees it.
+const APIDictationFinalizeSeconds Name = "exec_api_dictation_finalize_seconds"
+
 // Desktop metric batches received.
 const APIMetricsIngestBatchesTotal Name = "exec_api_metrics_ingest_batches_total"
 
@@ -103,6 +109,12 @@ const VideoMotion3dStageDurationSeconds Name = "exec_video_motion3d_stage_durati
 
 // Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.
 const VoiceFailuresTotal Name = "exec_voice_failures_total"
+
+// Dictation takes by what ended them: key released, the time cap, Escape or another key, or an error.
+const DictationEndedTotal Name = "exec_dictation_ended_total"
+
+// Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.
+const DictationDeliveryTotal Name = "exec_dictation_delivery_total"
 
 // Agent turns by how they ended. interrupted covers a stop by the person or a retired session.
 const AgentTurnsTotal Name = "exec_agent_turns_total"
@@ -166,6 +178,8 @@ var definitions = []Definition{
 	{Name: APIVoiceSessionsTotal, Kind: Counter, Origin: OriginAPI, Help: "Voice sessions by how they ended.", Labels: []Label{{Name: "end_reason", Values: []string{"client_closed", "idle", "session_limit", "session_expired", "go_away", "upstream_closed", "provider_error", "open_failed", "busy", "protocol_error", "other"}}}},
 	{Name: APIVoiceSessionDurationSeconds, Kind: Histogram, Origin: OriginAPI, Help: "Wall-clock length of voice sessions that started.", Labels: []Label{}, Buckets: []float64{10, 30, 60, 180, 300, 600, 1200, 1800}},
 	{Name: APIVoiceResponseLatencySeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from the person finishing speaking to the first audio of the answer, as the API sees it.", Labels: []Label{}, Buckets: []float64{0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8}},
+	{Name: APIDictationTakesTotal, Kind: Counter, Origin: OriginAPI, Help: "Dictation takes relayed to the transcriber, by how each ended. busy is a socket refused at the per-person limit; accounting_busy refuses a take before audio when the ledger worker bound is full.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "empty", "upstream_error", "timeout", "too_long", "invalid_audio", "cancelled", "client_gone", "busy", "accounting_busy"}}}},
+	{Name: APIDictationFinalizeSeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from the person releasing the dictation key to the final transcript, as the API sees it.", Labels: []Label{}, Buckets: []float64{0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.5, 2}},
 	{Name: APIMetricsIngestBatchesTotal, Kind: Counter, Origin: OriginAPI, Help: "Desktop metric batches received.", Labels: []Label{{Name: "result", Values: []string{"accepted", "rejected"}}}},
 	{Name: MetricsRejectedTotal, Kind: Counter, Origin: OriginAPI, Help: "Metric records refused for breaking the catalog contract. Non-zero means a producer is wrong.", Labels: []Label{{Name: "reason", Values: []string{"unknown_metric", "invalid_labels", "invalid_value", "bucket_mismatch", "series_limit", "batch_invalid"}}}},
 	{Name: APIRunnerEnrollmentsTotal, Kind: Counter, Origin: OriginAPI, Help: "SSH runner enrollment, claim, renewal, and revocation requests by outcome.", Labels: []Label{{Name: "action", Values: []string{"enroll", "claim", "renew", "revoke"}}, {Name: "outcome", Values: []string{"ok", "unauthorized", "expired", "revoked", "conflict", "invalid"}}}},
@@ -184,6 +198,8 @@ var definitions = []Definition{
 	{Name: VideoMotion3dScrubDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Warm 3D preview scrub frame settlement latency.", Labels: []Label{}, Buckets: []float64{0.008, 0.016, 0.033, 0.05, 0.1, 0.2, 0.5, 1, 2}},
 	{Name: VideoMotion3dStageDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time to verify or stage the optional 3D runtime component and capture assets.", Labels: []Label{{Name: "stage", Values: []string{"component_verify", "capture_stage"}}}, Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5}},
 	{Name: VoiceFailuresTotal, Kind: Counter, Origin: OriginDesktop, Help: "Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.", Labels: []Label{{Name: "reason", Values: []string{"offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"}}}},
+	{Name: DictationEndedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Dictation takes by what ended them: key released, the time cap, Escape or another key, or an error.", Labels: []Label{{Name: "reason", Values: []string{"released", "cap", "escape", "error"}}}},
+	{Name: DictationDeliveryTotal, Kind: Counter, Origin: OriginDesktop, Help: "Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.", Labels: []Label{{Name: "outcome", Values: []string{"inserted", "kept", "failed"}}}},
 	{Name: AgentTurnsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent turns by how they ended. interrupted covers a stop by the person or a retired session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "outcome", Values: []string{"completed", "failed", "interrupted"}}}},
 	{Name: AgentTurnDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long agent turns ran, from admission to settlement.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}},
 	{Name: UIErrorToastsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Error toasts shown to the person.", Labels: []Label{}},

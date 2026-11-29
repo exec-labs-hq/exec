@@ -164,15 +164,6 @@ fn authenticate<I: ConnectionIo>(
                     }
                 }
             }
-            // A runner channel can assert its already-enrolled owner only.
-            // Organization roles are never established by this SSH client.
-            let principal = principal.map(|mut principal| {
-                if class == ConnectionClass::SshRunner {
-                    principal.organization_id = None;
-                    principal.organization_role = None;
-                }
-                principal
-            });
             #[cfg(test)]
             services
                 .accounts
@@ -232,16 +223,13 @@ fn persist_public_user(services: &Services, principal: Option<&WirePrincipal>) -
     services.store.upsert_user(user).is_ok()
 }
 
-fn valid_principal(p: &WirePrincipal) -> bool {
-    let ok_opt = |v: &Option<String>| {
-        v.as_ref()
-            .is_none_or(|s| !s.trim().is_empty() && s.len() <= 256)
-    };
-    !p.user_id.trim().is_empty()
-        && p.user_id.len() <= 256
-        && p.user.as_ref().is_none_or(|u| u.id == p.user_id)
-        && ok_opt(&p.organization_id)
-        && ok_opt(&p.organization_role)
+fn valid_principal(principal: &WirePrincipal) -> bool {
+    !principal.user_id.trim().is_empty()
+        && principal.user_id.len() <= 256
+        && principal
+            .user
+            .as_ref()
+            .is_none_or(|user| user.id == principal.user_id)
 }
 
 pub(crate) fn publish_macos_tmp_symlink(socket_path: &std::path::Path, headless_runner: bool) {

@@ -81,8 +81,8 @@ fn a_loops_conversation_is_given_nothing() {
         .lock_connection()
         .unwrap()
         .execute_batch(
-            "INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
-               VALUES('loop-1','user-1','','repo-1','nightly','Nightly','Keep CI green',1,1);
+            "INSERT INTO loops(id,user_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms)
+               VALUES('loop-1','user-1','repo-1','nightly','Nightly','Keep CI green',1,1);
              UPDATE threads SET loop_id='loop-1' WHERE id='thread-1';",
         )
         .unwrap();

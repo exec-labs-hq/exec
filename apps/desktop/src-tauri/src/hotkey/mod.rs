@@ -13,10 +13,14 @@
 
 mod admission;
 pub mod chord;
+mod dictate;
 pub mod fn_key;
 mod tap_gate;
+#[cfg(target_os = "macos")]
+mod tap_state;
 
 pub(crate) use admission::VoiceKeyTracker;
-pub use chord::{HotkeyConfig, TalkKeys};
+pub use chord::{Gesture, HotkeyConfig, TalkKeys};
+pub use dictate::DictateKey;
 pub use fn_key::spawn_fn_key_listener;
 pub(crate) use tap_gate::note_input_monitoring;

@@ -48,10 +48,9 @@ func (r *Recorder) emit(ctx context.Context, level slog.Level, msg string, attrs
 	if r.appLogs == nil || r.closed.Load() {
 		return
 	}
-	user, org := requestctx.ScopeFrom(ctx)
 	logContext := requestctx.WithScope(
 		requestctx.WithTraceID(requestctx.WithID(context.Background(), requestctx.ID(ctx)), requestctx.TraceID(ctx)),
-		user, org,
+		requestctx.ScopeFrom(ctx),
 	)
 	entry := appLogEntry{ctx: logContext, level: level, msg: msg, attrs: attrs}
 	select {

@@ -1,0 +1,47 @@
+/* Dictation's face inside the voice tab: thin monochrome bars while listening, a soft dot wave
+   while writing, and a small icon that settles in once the take is done. Transform and opacity
+   only, and nothing moves under reduced motion. */
+.dictation-tab-bar {
+  width: 2px;
+  height: 10px;
+  border-radius: var(--radius-pill-base);
+  background: currentColor;
+  transform: scaleY(0.3);
+  transform-origin: center;
+}
+.dictation-tab-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: var(--radius-pill-base);
+  background: currentColor;
+  opacity: 0.35;
+}
+@keyframes dictation-tab-bar {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+@keyframes dictation-tab-dot {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-1.5px); }
+}
+@keyframes dictation-tab-settle {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dictation-tab-bar { animation: dictation-tab-bar 900ms var(--motion-ease-standard) infinite; }
+  .dictation-tab-bar:nth-child(2) { animation-delay: -300ms; }
+  .dictation-tab-bar:nth-child(3) { animation-delay: -600ms; }
+  .dictation-tab-bar:nth-child(4) { animation-delay: -150ms; }
+  .dictation-tab-dot { animation: dictation-tab-dot 1100ms var(--motion-ease-standard) infinite; }
+  .dictation-tab-dot:nth-child(2) { animation-delay: 150ms; }
+  .dictation-tab-dot:nth-child(3) { animation-delay: 300ms; }
+  .dictation-tab-settle { animation: dictation-tab-settle var(--duration-fast) var(--motion-ease-standard) both; }
+}
+/* The tab's rounded corner takes a quarter circle out of one side, which moves the visible
+   shape's centre about 2px across and 1.5px down toward the screen corner (measured on the
+   native window). The face sits on that visible centre, not the box's. */
+.dictation-tab-face { transform: translate(2px, 1.5px); }
+.voice-launcher[data-corner='bottom-left'] .dictation-tab-face { transform: translate(-2px, 1.5px); }
+.voice-launcher[data-corner='top-right'] .dictation-tab-face { transform: translate(2px, -1.5px); }
+.voice-launcher[data-corner='top-left'] .dictation-tab-face { transform: translate(-2px, -1.5px); }

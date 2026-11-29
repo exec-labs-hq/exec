@@ -28,7 +28,7 @@ vi.mock('../../../../components/hooks/index.js', () => ({
   useCoreEvent: (name: string, fn: (payload: unknown) => void) => { mocks.events.set(name, fn); },
 }));
 
-const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false };
+const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true };
 const viewOf = (preferences: VoicePreferences, active = true, wakeStatus: VoiceSettingsView['wakeStatus'] = 'unsupported'): VoiceSettingsView => ({
   preferences,
   active,
@@ -48,10 +48,11 @@ let root: Root;
 const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
 const text = () => host.textContent ?? '';
-const button = (name: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === name);
 const keycaps = () => [...host.querySelectorAll('kbd')].map((key) => key.textContent?.replace(/^[⌥⌘⌃]/, '')).filter((name) => name !== 'esc');
 const voiceRadio = (name: string) => [...host.querySelectorAll('[role="radiogroup"][aria-label="Voice sound"] [role="radio"]')]
   .find((item) => item.textContent?.startsWith(name)) as HTMLButtonElement | undefined;
+/** Push to talk is the first Change on the page; Dictation's follows it. */
+const talkKeysChange = () => [...host.querySelectorAll('button')].filter((item) => item.textContent === 'Change').at(0);
 const radio = (name: string) => [...host.querySelectorAll('[role="radio"]')].find((item) => item.textContent === name);
 const toggle = (label: string) => [...host.querySelectorAll('[role="switch"]')]
   .find((item) => host.querySelector(`label[for="${item.id}"]`)?.textContent === label);
@@ -94,9 +95,9 @@ test('the floating widget can be hidden and the choice survives reopening settin
 
 test('shows the saved choices, the voices on offer, and that voice is on', async () => {
   await open();
-  expect(host.querySelector('#settings-section-heading')?.textContent).toBe('Voice');
+  expect(host.querySelector('#settings-section-heading')?.textContent).toBe('Voice and dictation');
   expect(text()).toContain('On');
-  expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
+  expect(keycaps()).toEqual(['left option', 'left option', 'left command', 'left control']);
   expect(radio('Left Option')).toBeUndefined();
   const options = [...host.querySelectorAll('[role="radiogroup"][aria-label="Voice sound"] [role="radio"]')]
     .map((o) => o.querySelector('[data-voice-label]')?.textContent);
@@ -116,12 +117,12 @@ test('shows the saved choices, the voices on offer, and that voice is on', async
 
 test('Change offers the keys, choosing one saves it, updates the keycaps and closes the choices', async () => {
   await open();
-  await click(button('Change'));
+  await click(talkKeysChange());
   expect(radio('Left Option')?.getAttribute('aria-checked')).toBe('true');
   await click(radio('Right Option'));
   await settle();
   expect(mocks.set).toHaveBeenCalledWith({ ...base, talkKeys: 'right_option' });
-  expect(keycaps()).toEqual(['right option', 'right option', 'right command']);
+  expect(keycaps()).toEqual(['right option', 'right option', 'right command', 'left control']);
   expect(radio('Right Option')).toBeUndefined();
 });
 
@@ -165,7 +166,7 @@ test('two quick edits are saved in order and the second keeps the first', async 
     return viewOf(next);
   });
   await open();
-  await click(button('Change'));
+  await click(talkKeysChange());
   await act(async () => {
     toggle('Spoken replies')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     radio('Right Option')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -179,12 +180,12 @@ test('two quick edits are saved in order and the second keeps the first', async 
 test('a failed save says so and shows what the app really has', async () => {
   await open();
   mocks.set.mockRejectedValueOnce(new Error('disk'));
-  await click(button('Change'));
+  await click(talkKeysChange());
   await click(radio('Right Option'));
   await settle();
   await settle();
   expect(document.body.textContent).toContain('Could not save that change');
-  expect(keycaps()).toEqual(['left option', 'left option', 'left command']);
+  expect(keycaps()).toEqual(['left option', 'left option', 'left command', 'left control']);
 });
 
 test('a failed first load is an error, not an empty page', async () => {
@@ -256,14 +257,27 @@ test('a fresh settings view after toggling overrides an earlier wake_status even
   expect(text()).not.toContain('microphone access first');
 });
 
-test('keeps access management in Permissions without requesting grants from the voice page', async () => {
+test('keeps access management in Permissions while the keys already work', async () => {
+  mocks.permissions.mockResolvedValue({ ...granted, inputMonitoring: 'granted' });
   await open();
+  await settle();
   expect(text()).not.toContain('Access');
   expect(text()).not.toContain('Microphone');
   expect(text()).not.toContain('Input Monitoring');
   expect(text()).not.toContain('Screen Recording');
   expect(text()).not.toContain('Accessibility');
   expect(text()).not.toContain('Screen explanations');
-  expect(mocks.permissions).not.toHaveBeenCalled();
   expect(mocks.setup).not.toHaveBeenCalled();
+});
+
+// Regression: without Input Monitoring the keys silently did nothing, with no hint why.
+test('offers a one-click Allow when the keys cannot work without Input Monitoring', async () => {
+  await open();
+  await settle();
+  expect(text()).toContain('Allow Input Monitoring');
+  mocks.setup.mockResolvedValue({ ...granted, inputMonitoring: 'granted' });
+  await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Allow'));
+  expect(mocks.setup).toHaveBeenCalledWith('input_monitoring');
+  await settle();
+  expect(text()).not.toContain('Allow Input Monitoring');
 });

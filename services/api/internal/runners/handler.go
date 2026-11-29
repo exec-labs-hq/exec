@@ -42,7 +42,7 @@ func (h *Handler) CreateEnrollment(w http.ResponseWriter, r *http.Request) {
 		h.recordMetric("enroll", "invalid")
 		return
 	}
-	res, err := h.Service.CreateEnrollment(r.Context(), auth.UserID, auth.ActiveOrganizationID, req)
+	res, err := h.Service.CreateEnrollment(r.Context(), auth.UserID, req)
 	if err != nil {
 		h.recordMetric("enroll", metricOutcome(err))
 		h.writeServiceError(w, r, "runner enrollment creation failed", "", err)
@@ -152,12 +152,11 @@ func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 		h.writeServiceError(w, r, "runner status verification failed", "", err)
 		return
 	}
-	_ = observability.WithScope(r.Context(), lease.UserID, lease.OrganizationID)
+	_ = observability.WithScope(r.Context(), lease.UserID)
 	writeJSON(w, http.StatusOK, StatusResponse{
 		Active:             true,
 		EnrollmentID:       lease.EnrollmentID,
 		UserID:             lease.UserID,
-		OrganizationID:     lease.RawOrganizationID,
 		IdentityGeneration: lease.IdentityGeneration,
 		ExpiresAtMs:        lease.ExpiresAt.UnixMilli(),
 	})

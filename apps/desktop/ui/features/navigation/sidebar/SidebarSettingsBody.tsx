@@ -1,11 +1,7 @@
-import { Icon } from '@astryxdesign/core/Icon';
-
-import { BackGlyph } from '../../../components/icons/index.js';
-import { RailButton } from '../../../components/layout/RailButton.js';
 import { SettingsNavigation, type SettingsTab } from '../../settings/public.js';
 
 interface SidebarSettingsBodyProps {
-  settings: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void; onClose: () => void };
+  settings: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void };
   collapsed: boolean;
 }
 
@@ -15,13 +11,6 @@ interface SidebarSettingsBodyProps {
 export function SidebarSettingsBody({ settings, collapsed }: SidebarSettingsBodyProps): React.JSX.Element {
   return (
     <>
-      <RailButton
-        active={false}
-        collapsed={collapsed}
-        icon={<Icon icon={BackGlyph} size="sm" color="inherit" />}
-        label="Back to app"
-        onClick={settings.onClose}
-      />
       <SettingsNavigation activeTab={settings.activeTab} onTabChange={settings.onTabChange} collapsed={collapsed} />
     </>
   );

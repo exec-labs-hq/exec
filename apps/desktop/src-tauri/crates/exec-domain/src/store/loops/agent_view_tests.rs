@@ -8,9 +8,9 @@ fn add_run(store: &Store, id: &str, attempt: i64, pursuit: &str, phase: &str, ex
         .lock_connection()
         .unwrap()
         .execute_batch(&format!(
-            "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+            "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                thread_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id)
-             VALUES('{id}','loop-1',1,'user-1','','repo-1',{attempt},'schedule','thread-1','{phase}','b',60,1,{attempt}000,1,'{pursuit}');
+             VALUES('{id}','loop-1',1,'user-1','repo-1',{attempt},'schedule','thread-1','{phase}','b',60,1,{attempt}000,1,'{pursuit}');
              {extra}"
         ))
         .unwrap();
@@ -20,9 +20,9 @@ fn old_pursuit(store: &Store, id: &str, attempt: i64, outcome_sql: &str) {
     let connection = store.lock_connection().unwrap();
     connection
         .execute_batch(&format!(
-            "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,
+            "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,
                thread_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,ended_at_ms)
-             VALUES('{id}','loop-1',1,'user-1','','repo-1',{attempt},'schedule','thread-1','settled','failed','b',60,1,{attempt}000,1,'{id}',{attempt}500);
+             VALUES('{id}','loop-1',1,'user-1','repo-1',{attempt},'schedule','thread-1','settled','failed','b',60,1,{attempt}000,1,'{id}',{attempt}500);
              UPDATE runs SET {outcome_sql} WHERE id='{id}';"
         ))
         .unwrap();

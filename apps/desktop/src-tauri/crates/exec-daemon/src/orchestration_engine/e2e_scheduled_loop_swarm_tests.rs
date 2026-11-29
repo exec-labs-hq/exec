@@ -46,7 +46,6 @@ fn start_scheduled_loop_run(
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: loop_id,
             user_id: USER,
-            organization_id: "",
             repository_id: "repo-1",
             slug: &slug,
             name: slug_str,

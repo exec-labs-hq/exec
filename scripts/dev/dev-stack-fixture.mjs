@@ -63,11 +63,22 @@ case "$*" in
     printf 'engine=%s\\n' "\${EXEC_ENGINE_PATH:-}"
     if [ -n "\${DEV_FIXTURE_DESCENDANT:-}" ]; then
       sleep 30 9>&- &
-      printf '%s\\n' "$!" > "$DEV_FIXTURE_DESCENDANT"
+      worker=$!
+      printf '%s\\n' "$worker" > "$DEV_FIXTURE_DESCENDANT"
+      # The owner check must see the worker after it has exec'd sleep.
+      attempts=0
+      while [ "$attempts" -lt 50 ]; do
+        case "$(ps -p "$worker" -o comm= 2>/dev/null)" in
+          sleep|*/sleep) break ;;
+        esac
+        attempts=$((attempts + 1))
+        sleep 0.1
+      done
+      [ "$attempts" -lt 50 ] || exit 124
     fi
     ;;
 esac
-if [ "$*" = 'run prepare-execd-bundle' ]; then
+if [ "$*" = 'run prepare-execd-dev' ]; then
   printf 'build=%s|%s|%s|%s\\n' "\${CARGO_TARGET_DIR:-}" "\${EXEC_SIDECAR_CARGO_TARGET_DIR:-}" "\${EXEC_ENGINE_CARGO_TARGET_DIR:-}" "\${CARGO_INCREMENTAL:-}"
   if [ -n "\${HOLD_BUILD_READY:-}" ]; then
     touch "$HOLD_BUILD_READY"
@@ -115,7 +126,7 @@ export function runDetachedDesktop(fixture, environment) {
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('exit', (status, signal) => {
       clearTimeout(timer);
-      if (status === 0) resolve();
+      if (status === 0) resolve(child.pid);
       else reject(new Error('Detached desktop fixture exited with ' + (signal ?? status)));
     });
   });

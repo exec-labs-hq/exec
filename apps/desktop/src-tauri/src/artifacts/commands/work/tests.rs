@@ -4,18 +4,16 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use crate::auth::{ActiveOrganization, AuthService, PublicUser};
+use crate::auth::{AuthService, PublicUser};
 
 #[derive(Clone, Copy)]
 enum Change {
     Logout,
     Account,
-    Workspace,
-    Role,
     Refresh,
 }
 
-fn synchronize(auth: &AuthService, id: &str, workspace: &str, role: &str) {
+fn synchronize(auth: &AuthService, id: &str) {
     auth.synchronize(
         "fixture-token".into(),
         chrono::Utc::now().timestamp() + 600,
@@ -28,17 +26,13 @@ fn synchronize(auth: &AuthService, id: &str, workspace: &str, role: &str) {
             family_name: String::new(),
             avatar_url: String::new(),
         },
-        ActiveOrganization {
-            id: Some(workspace.into()),
-            role: Some(role.into()),
-        },
     )
     .unwrap();
 }
 
 fn session() -> Arc<AuthService> {
     let auth = AuthService::new();
-    synchronize(&auth, "person", "org_first", "org:admin");
+    synchronize(&auth, "person");
     auth
 }
 
@@ -47,10 +41,8 @@ fn change(auth: &AuthService, change: Change) {
         Change::Logout => {
             auth.clear().unwrap();
         }
-        Change::Account => synchronize(auth, "other", "org_first", "org:admin"),
-        Change::Workspace => synchronize(auth, "person", "org_second", "org:admin"),
-        Change::Role => synchronize(auth, "person", "org_first", "org:member"),
-        Change::Refresh => synchronize(auth, "person", "org_first", "org:admin"),
+        Change::Account => synchronize(auth, "other"),
+        Change::Refresh => synchronize(auth, "person"),
     }
 }
 
@@ -108,16 +100,6 @@ fn queued_work_stops_after_logout() {
 #[test]
 fn queued_work_stops_after_account_change() {
     queued(Change::Account);
-}
-
-#[test]
-fn queued_work_stops_after_workspace_change() {
-    queued(Change::Workspace);
-}
-
-#[test]
-fn queued_work_stops_after_role_change() {
-    queued(Change::Role);
 }
 
 #[test]

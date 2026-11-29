@@ -1,4 +1,4 @@
-//! Wire types for the organization-scoped orchestration API.
+//! Wire types for the per-user orchestration API.
 
 use serde::{Deserialize, Serialize};
 
@@ -76,7 +76,7 @@ pub struct RoleCandidateInput {
     pub model_effort: Option<String>,
 }
 
-/// An organization-owned route override for one product-default worker role.
+/// A user-owned route override for one product-default worker role.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltinRoleRoute {

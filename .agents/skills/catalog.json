@@ -122,7 +122,7 @@
     {
       "name": "ui-clerk-auth",
       "path": ".agents/skills/ui-clerk-auth/SKILL.md",
-      "description": "Clerk account and sign-in surfaces in Exec desktop - appearance contract, the auth window, and organization gate"
+      "description": "Clerk account and sign-in surfaces in Exec desktop - appearance contract, the auth window, and signed-in gate"
     },
     {
       "name": "ui-code-block",

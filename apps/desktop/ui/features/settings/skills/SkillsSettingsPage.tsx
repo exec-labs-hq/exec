@@ -9,7 +9,7 @@ import {
   type SkillSummary,
   type SkillInstallation,
 } from '../../orchestration/public.js';
-import { ToolGlyph } from '../../../components/icons/index.js';
+import { SkillsGlyph } from '../../../components/icons/index.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -116,7 +116,7 @@ export function SkillsSettingsPage(): React.JSX.Element {
         id="skills-heading"
         title="Skills"
         description="The skills your workspace publishes for compatible coding agents."
-        icon={ToolGlyph}
+        icon={SkillsGlyph}
         actions={
           <div className="flex items-center gap-2">
             <SettingsSegmented<SkillsViewMode>

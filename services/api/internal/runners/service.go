@@ -41,7 +41,7 @@ func NewService(store Store, logger *slog.Logger, opts ...Option) *Service {
 	return s
 }
 
-func (s *Service) CreateEnrollment(ctx context.Context, userID, activeOrgID string, req CreateEnrollmentRequest) (CreateEnrollmentResponse, error) {
+func (s *Service) CreateEnrollment(ctx context.Context, userID string, req CreateEnrollmentRequest) (CreateEnrollmentResponse, error) {
 	if s == nil || s.store == nil {
 		return CreateEnrollmentResponse{}, ErrUnavailable
 	}
@@ -55,12 +55,8 @@ func (s *Service) CreateEnrollment(ctx context.Context, userID, activeOrgID stri
 		return CreateEnrollmentResponse{}, err
 	}
 	now := s.now().UTC()
-	var orgPtr *string
-	if trimmedOrg := strings.TrimSpace(activeOrgID); trimmedOrg != "" {
-		orgPtr = &trimmedOrg
-	}
 	rec, err := s.store.CreateEnrollment(ctx, CreateEnrollmentParams{
-		ID: "enr_" + uuid.NewString(), UserID: userID, OrganizationID: orgPtr,
+		ID: "enr_" + uuid.NewString(), UserID: userID,
 		HostID: hostID, RunnerInstanceID: instanceID, PublicKey: pubKey,
 		KeyFingerprint: keyFingerprint(pubKey), BootstrapChallengeSHA256: sha256Hex(challenge),
 		ClaimCodeSHA256: sha256Hex(claimSecret), ClaimExpiresAt: now.Add(ClaimTTL), Now: now,
@@ -182,7 +178,7 @@ func (s *Service) consumeAndMint(ctx context.Context, purpose, enrollmentID, ins
 		s.logger.DebugContext(ctx, "runner lease renewed", "enrollment_id", lease.EnrollmentID, "identity_generation", lease.IdentityGeneration)
 	}
 	return LeaseResponse{
-		EnrollmentID: lease.EnrollmentID, UserID: lease.UserID, OrganizationID: lease.RawOrganizationID,
+		EnrollmentID: lease.EnrollmentID, UserID: lease.UserID,
 		IdentityGeneration: lease.IdentityGeneration, LeaseToken: leaseToken, ExpiresAtMs: lease.ExpiresAt.UnixMilli(),
 	}, nil
 }

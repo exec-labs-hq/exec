@@ -7,7 +7,7 @@ import { invokeFinite } from '../../../platform/tauri/client.js';
 export const orchestrationBuiltinRoles = (): Promise<Role[]> =>
   invokeFinite('orchestration_builtin_roles');
 
-/** The organization's own worker roles. Empty with no workspace or offline. */
+/** Your own worker roles. Empty when offline. */
 export const orchestrationListRoles = (): Promise<Role[]> =>
   invokeFinite('orchestration_list_roles');
 
@@ -27,7 +27,7 @@ export const orchestrationSaveRole = (role: RoleInput): Promise<Role> =>
 export const orchestrationDeleteRole = (roleId: string): Promise<void> =>
   invokeFinite('orchestration_delete_role', { role_id: roleId });
 
-/** Save an on-the-fly worker as a reusable organization role. */
+/** Save an on-the-fly worker as a reusable role. */
 export const orchestrationSaveAdhocAsRole = (args: {
   workerId: string;
   name?: string;

@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
@@ -14,6 +14,25 @@ mod session;
 
 const TRAY_ID: &str = "exec-tray";
 const CONSOLE_ID: &str = "tray_open_console";
+
+const COPY_DICTATION_ID: &str = "tray_copy_dictation";
+struct DictationCopy(MenuItem<tauri::Wry>);
+
+pub(crate) fn set_dictation_copy_available(app: &AppHandle, kept: bool) {
+    let handle = app.clone();
+    if app
+        .run_on_main_thread(move || {
+            if let Some(item) = handle.try_state::<DictationCopy>() {
+                if item.0.set_enabled(kept).is_err() {
+                    tracing::warn!(target: "dictation", "dictation copy menu could not update");
+                }
+            }
+        })
+        .is_err()
+    {
+        tracing::warn!(target: "dictation", "dictation copy menu update could not queue");
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum VoiceMenu {
@@ -133,10 +152,17 @@ fn menu(app: &AppHandle, voice: Option<VoiceMenu>) -> tauri::Result<Menu<tauri::
         }
         builder = builder.separator();
     }
+    if let Some(copy) = app.try_state::<DictationCopy>() {
+        builder = builder.item(&copy.0).separator();
+    }
     builder.item(&console).separator().item(&quit).build()
 }
 
 pub(crate) fn build(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()> {
+    let copy = MenuItemBuilder::with_id(COPY_DICTATION_ID, "Copy last dictation")
+        .enabled(false)
+        .build(app)?;
+    app.manage(DictationCopy(copy));
     let voice = crate::voice_settings::voice_input_enabled()
         .then(|| VoiceMenu::without_bridge(slot.booting.load(Ordering::Acquire)));
     let tray_menu = menu(app, voice)?;
@@ -146,7 +172,9 @@ pub(crate) fn build(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()>
         .tooltip("Exec")
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
-            if id == CONSOLE_ID {
+            if id == COPY_DICTATION_ID {
+                crate::voice_input::dictation::copy_last(app);
+            } else if id == CONSOLE_ID {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     session::open_console(&app).await;

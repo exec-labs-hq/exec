@@ -135,7 +135,7 @@ fn tombstoned_cleanup_is_owned_and_resolves_only_after_its_exact_request_closes(
         .is_empty());
     world
         .store
-        .reconcile_notifications("user-1", "", "loops", &[], NOW)
+        .reconcile_notifications("user-1", "loops", &[], NOW)
         .unwrap();
     let resolved: bool = world
         .store

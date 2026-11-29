@@ -45,12 +45,8 @@ func (h contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	if id := requestctx.TraceID(ctx); id != "" {
 		out.AddAttrs(slog.String("trace_id", id))
 	}
-	userID, organizationID := requestctx.ScopeFrom(ctx)
-	if userID != "" {
+	if userID := requestctx.ScopeFrom(ctx); userID != "" {
 		out.AddAttrs(slog.String("user_id", userID))
-	}
-	if organizationID != "" {
-		out.AddAttrs(slog.String("organization_id", organizationID))
 	}
 	out.AddAttrs(buildGroupTree(items)...)
 	return h.base.Handle(ctx, out)
@@ -122,7 +118,7 @@ func consumeAttr(items []groupedAttr, groups []string, attr slog.Attr, component
 func isReservedKey(key string) bool {
 	switch key {
 	case "time", "level", "msg", "service", "env", "version", "commit",
-		"request_id", "trace_id", "user_id", "organization_id":
+		"request_id", "trace_id", "user_id":
 		return true
 	default:
 		return false

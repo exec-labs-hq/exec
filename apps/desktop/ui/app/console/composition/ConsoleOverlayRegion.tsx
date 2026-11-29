@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
-import { VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
+import { DictationSidebarDock, VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
 import { useBotCreation } from '../../../features/tasks/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
@@ -94,6 +94,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         launcherAvailable={voice.status.sessionState === 'idle' && root.voiceInputEnabled && !coreUnavailable && !coreRecovering && !coreIncompatible && !voice.status.unavailable}
         onStart={startFromLauncher}
       />
+      <DictationSidebarDock sidebarOpen={ports.workspace?.sidebarOpen ?? true} />
     </>
   );
 }

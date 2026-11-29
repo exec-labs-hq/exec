@@ -47,12 +47,11 @@ type Resource struct {
 
 // Correlation contains only opaque identifiers. It never holds request data.
 type Correlation struct {
-	RequestID      string `json:"request_id,omitempty"`
-	TraceID        string `json:"trace_id,omitempty"`
-	SpanID         string `json:"span_id,omitempty"`
-	ParentSpanID   string `json:"parent_span_id,omitempty"`
-	UserID         string `json:"user_id,omitempty"`
-	OrganizationID string `json:"organization_id,omitempty"`
+	RequestID    string `json:"request_id,omitempty"`
+	TraceID      string `json:"trace_id,omitempty"`
+	SpanID       string `json:"span_id,omitempty"`
+	ParentSpanID string `json:"parent_span_id,omitempty"`
+	UserID       string `json:"user_id,omitempty"`
 }
 
 // Base is flattened into each typed event to match the generated JSON schema.
@@ -154,17 +153,16 @@ func withScopeSlot(ctx context.Context) context.Context {
 
 // WithScope attaches identity derived from a verified server-side session.
 // Callers must not use request headers or request bodies as identity sources.
-func WithScope(ctx context.Context, userID, organizationID string) context.Context {
-	return requestctx.WithScope(ctx, safeOpaqueID(userID), safeOpaqueID(organizationID))
+func WithScope(ctx context.Context, userID string) context.Context {
+	return requestctx.WithScope(ctx, safeOpaqueID(userID))
 }
 
 func scope(ctx context.Context) Correlation {
-	userID, organizationID := requestctx.ScopeFrom(ctx)
-	return Correlation{UserID: userID, OrganizationID: organizationID}
+	return Correlation{UserID: requestctx.ScopeFrom(ctx)}
 }
 
-// ScopeFrom returns the verified user and organization ids for log correlation.
-func ScopeFrom(ctx context.Context) (userID, organizationID string) {
+// ScopeFrom returns the verified user id for log correlation.
+func ScopeFrom(ctx context.Context) string {
 	return requestctx.ScopeFrom(ctx)
 }
 

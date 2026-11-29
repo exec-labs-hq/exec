@@ -130,7 +130,6 @@ impl Store {
             upsert_within(
                 &transaction,
                 user_id,
-                &schedule.organization_id,
                 &NotificationWrite {
                     kind: "loops.run.missed".into(),
                     dedupe_key: format!("loops.run.missed:{loop_id}:{scheduled_for_ms}"),

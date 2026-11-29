@@ -117,8 +117,8 @@ impl StudioState {
         self.require_epoch(project.grant.local_epoch)?;
         let current = self
             .auth
-            .verified_principal_parts()
-            .map(|parts| format!("person:{}", parts.0));
+            .verified_user_id()
+            .map(|user| format!("person:{user}"));
         if current.as_deref() != Some(project.grant.actor.as_str()) {
             return Err(not_open());
         }

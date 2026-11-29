@@ -73,6 +73,21 @@ func migrateUpTo(t *testing.T, db *sql.DB, version int64) {
 	}
 }
 
+// migrateUp applies every pending migration.
+func migrateUp(t *testing.T, db *sql.DB) {
+	t.Helper()
+	migrate(t, db, "up")
+}
+
+// migrateDownExpectingFailure rolls back to version and requires that it fails,
+// for a migration that is deliberately irreversible.
+func migrateDownExpectingFailure(t *testing.T, db *sql.DB, version int64) {
+	t.Helper()
+	if err := goose.DownToContext(context.Background(), db, ".", version); err == nil {
+		t.Fatalf("goose down-to %d succeeded, want an irreversible migration to refuse", version)
+	}
+}
+
 func exec(t *testing.T, db *sql.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := db.Exec(query, args...); err != nil {
@@ -110,7 +125,6 @@ func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 
 	t.Cleanup(func() {
 		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM organizations WHERE id='org_retirementrt'`)
 		exec(t, db, `DELETE FROM users WHERE id='user_retirementrt'`)
 	})
 

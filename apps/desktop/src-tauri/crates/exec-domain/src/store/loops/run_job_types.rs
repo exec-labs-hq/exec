@@ -19,7 +19,6 @@ pub struct ClaimedRunJob {
 /// A Run that currently needs a person's attention.
 #[derive(Debug, Clone)]
 pub struct OpenRunCondition {
-    pub organization_id: String,
     pub run_id: String,
     pub loop_id: String,
     pub repository_id: String,

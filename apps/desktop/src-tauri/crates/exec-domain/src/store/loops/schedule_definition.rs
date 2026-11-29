@@ -52,16 +52,15 @@ impl Store {
         transaction
             .execute(
                 "INSERT INTO loops(
-                   id,user_id,organization_id,repository_id,slug,name,goal,
+                   id,user_id,repository_id,slug,name,goal,
                    schedule_json,schedule_state,time_limit_seconds,next_due_at_ms,
                    created_at_ms,updated_at_ms,
                    harness_id,model_id,effort,plan_policy,delete_workspace_on_achieved,
                    isolation_mode,sandbox_profile
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17,?18,?19)",
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,?12,?13,?14,?15,?16,?17,?18)",
                 params![
                     request.id,
                     request.user_id,
-                    request.organization_id,
                     request.repository_id,
                     slug.as_str(),
                     request.name.trim(),

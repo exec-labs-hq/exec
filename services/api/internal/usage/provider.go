@@ -26,11 +26,6 @@ const (
 
 // Begin enforces the user's limits and writes the pending request header,
 // before the provider is called, in one transaction.
-//
-// The organization is only a billing label: it is stamped when the session
-// named one this server knows, otherwise the row is owned by its user alone
-// (epoch 'user'), so an organization not yet mirrored from Clerk cannot fail
-// the write on its foreign key.
 func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) error {
 	id, err := uuid.Parse(entry.ID)
 	if err != nil {
@@ -57,17 +52,11 @@ func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) err
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		WITH owner AS (SELECT (SELECT id FROM organizations WHERE id = NULLIF($3, '')) AS organization_id)
 		INSERT INTO inference_requests(
-			id, user_id, organization_id, ownership_epoch, capability, provider,
+			id, user_id, capability, provider,
 			model_requested, status, cost_state, created_at, reserved_cost_usd
-		)
-		SELECT $1, $2, owner.organization_id,
-			CASE WHEN owner.organization_id IS NULL THEN 'user' ELSE 'organization' END,
-			$4, $5, $6, 'pending', 'unknown', $7, NULLIF($8, '')::numeric
-		FROM owner`,
-		id, entry.Owner.UserID, storableText(entry.Owner.OrganizationID, maxLedgerRequestID), string(entry.Operation),
-		storableText(entry.Provider, maxLedgerProvider), storableText(entry.ModelRequested, maxLedgerModel),
+		) VALUES ($1, $2, $3, $4, $5, 'pending', 'unknown', $6, NULLIF($7, '')::numeric)`,
+		id, entry.Owner.UserID, string(entry.Operation), storableText(entry.Provider, maxLedgerProvider), storableText(entry.ModelRequested, maxLedgerModel),
 		entry.StartedAt.UTC(), entry.EstimatedCostUSD,
 	); err != nil {
 		return err

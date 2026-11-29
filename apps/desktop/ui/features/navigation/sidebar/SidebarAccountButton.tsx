@@ -4,11 +4,10 @@ import { useRef, useState } from 'react';
 
 import { ChevronDownGlyph, ProfileGlyph } from '../../../components/icons/index.js';
 import type { MenuPosition } from '../../../components/menu/PopoverMenu.js';
-import { useOrganization } from '../../../organization/OrganizationProvider.js';
 import { AccountPopoverMenu } from './AccountPopoverMenu.js';
 import type { SidebarShortcuts } from './model.js';
 
-/** Account and workspace identity control in the expanded sidebar footer. */
+/** Account identity control in the expanded sidebar footer. */
 export function SidebarAccountButton({
   onOpenSettings,
   shortcuts,
@@ -17,7 +16,6 @@ export function SidebarAccountButton({
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element {
   const { user } = useUser();
-  const { active } = useOrganization();
   const [target, setTarget] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const name = user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account';
@@ -38,7 +36,7 @@ export function SidebarAccountButton({
             return { x: rect?.left ?? 8, y: (rect?.top ?? 8) - 6 };
           })
         }
-        title={`${active?.name ?? 'Workspace'} - ${name}`}
+        title={name}
         className="group/account flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {user?.imageUrl ? (
@@ -48,10 +46,7 @@ export function SidebarAccountButton({
             <Icon icon={ProfileGlyph} size="xsm" color="inherit" />
           </span>
         )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium leading-4 text-foreground">{active?.name ?? 'Workspace'}</span>
-          <span className="block truncate text-[11px] leading-3.5 text-muted-foreground">{name}</span>
-        </span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-4 text-foreground">{name}</span>
         <span aria-hidden="true" className={`shrink-0 text-icon-secondary transition-transform duration-(--duration-fast) ${open ? 'rotate-180' : ''}`}>
           <Icon icon={ChevronDownGlyph} size="xsm" color="inherit" />
         </span>

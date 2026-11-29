@@ -1,5 +1,5 @@
 /** Decorative Baymax face. Eye gestures use CSS so the idle tab owns no animation timers. */
-export function VoiceLauncherFace(): React.JSX.Element {
+export function VoiceLauncherFace({ className = '' }: { className?: string }): React.JSX.Element {
   return (
     <svg
       aria-hidden="true"
@@ -7,7 +7,7 @@ export function VoiceLauncherFace(): React.JSX.Element {
       viewBox="0 0 34 25"
       width="24"
       height="18"
-      className="voice-launcher-face pointer-events-none block shrink-0"
+      className={`voice-launcher-face pointer-events-none block shrink-0 ${className}`}
     >
       <rect className="voice-launcher-head" width="34" height="25" rx="12.5" />
       <g className="voice-launcher-gaze">

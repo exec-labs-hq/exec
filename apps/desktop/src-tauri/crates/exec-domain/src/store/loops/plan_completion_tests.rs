@@ -238,8 +238,8 @@ fn a_twelve_hop_resume_chain_with_three_attempts_each_resolves_the_root_plan_in_
         for n in 1..=3 {
             attempt += 1;
             db.execute(
-                "INSERT INTO runs(id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,resumes_pursuit_id,verdict,ended_at_ms,start_spec_json)
-                 SELECT ?1,loop_id,loop_version,user_id,organization_id,repository_id,?2,trigger,thread_id,NULL,'settled','stopped',brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,?3,?4,verdict,ended_at_ms,start_spec_json FROM runs WHERE id='run-1'",
+                "INSERT INTO runs(id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,parent_conversation_id,phase,outcome,brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,pursuit_id,resumes_pursuit_id,verdict,ended_at_ms,start_spec_json)
+                 SELECT ?1,loop_id,loop_version,user_id,repository_id,?2,trigger,thread_id,NULL,'settled','stopped',brief_snapshot,max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,?3,?4,verdict,ended_at_ms,start_spec_json FROM runs WHERE id='run-1'",
                 rusqlite::params![format!("p-{hop}-a{n}"), attempt, format!("p-{hop}"), resumes],
             )
             .unwrap();

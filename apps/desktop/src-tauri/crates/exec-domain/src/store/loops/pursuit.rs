@@ -26,7 +26,6 @@ pub(super) const MIN_PURSUIT_MS: i64 = 60 * 1000;
 pub(super) struct StartableLoop {
     pub loop_id: String,
     pub user_id: String,
-    pub organization_id: String,
     pub repository_id: String,
     pub name: String,
     pub goal: String,
@@ -45,7 +44,6 @@ impl From<&LoopSchedule> for StartableLoop {
         Self {
             loop_id: schedule.loop_id.clone(),
             user_id: schedule.user_id.clone(),
-            organization_id: schedule.organization_id.clone(),
             repository_id: schedule.repository_id.clone(),
             name: schedule.name.clone(),
             goal: schedule.goal.clone(),
@@ -65,7 +63,7 @@ pub(super) fn read_startable(
 ) -> Result<Option<StartableLoop>, String> {
     transaction
         .query_row(
-            "SELECT lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.name,lp.goal,
+            "SELECT lp.id,lp.user_id,lp.repository_id,lp.name,lp.goal,
                     lp.schedule_json,lp.time_limit_seconds,lp.version,
                     lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,lp.isolation_mode,lp.sandbox_profile,lp.plan_ref
              FROM loops AS lp
@@ -75,12 +73,12 @@ pub(super) fn read_startable(
              WHERE lp.id=?1 AND lp.user_id=?2 AND lp.archived_at_ms IS NULL",
             params![loop_id, user_id],
             |row| {
-                let schedule_json: Option<String> = row.get(6)?;
+                let schedule_json: Option<String> = row.get(5)?;
                 let schedule = schedule_json
                     .map(|json| {
                         Schedule::from_json(&json).map_err(|error| {
                             rusqlite::Error::FromSqlConversionFailure(
-                                6,
+                                5,
                                 rusqlite::types::Type::Text,
                                 error.to_string().into(),
                             )
@@ -90,17 +88,16 @@ pub(super) fn read_startable(
                 Ok(StartableLoop {
                     loop_id: row.get(0)?,
                     user_id: row.get(1)?,
-                    organization_id: row.get(2)?,
-                    repository_id: row.get(3)?,
-                    name: row.get(4)?,
-                    goal: row.get(5)?,
+                    repository_id: row.get(2)?,
+                    name: row.get(3)?,
+                    goal: row.get(4)?,
                     schedule,
                     time_limit_seconds: row
-                        .get::<_, Option<i64>>(7)?
+                        .get::<_, Option<i64>>(6)?
                         .unwrap_or(DEFAULT_TIME_LIMIT_SECONDS),
-                    version: row.get(8)?,
-                    settings: settings_from_row(row, 9)?,
-                    plan_ref: row.get(16)?,
+                    version: row.get(7)?,
+                    settings: settings_from_row(row, 8)?,
+                    plan_ref: row.get(15)?,
                 })
             },
         )

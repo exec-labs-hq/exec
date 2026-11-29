@@ -65,7 +65,7 @@ fn external_queue_drains_without_fake_conversations_and_rechecks_revocation() {
         .unwrap();
     assert_eq!(next.totals.queued, 1);
     store
-        .mcp_client_revoke("user-1", "org-1", &session.connection_id, now + 4)
+        .mcp_client_revoke("user-1", &session.connection_id, now + 4)
         .unwrap();
     assert!(
         store.queue_due(8).unwrap().is_empty(),

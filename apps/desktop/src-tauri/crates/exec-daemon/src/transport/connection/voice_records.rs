@@ -117,8 +117,6 @@ mod tests {
         let daemon = crate::boot::boot_test_fixture(root.path()).unwrap();
         let principal = exec_domain::VerifiedPrincipal {
             user_id: "invented".into(),
-            organization_id: None,
-            organization_role: None,
         };
         for class in [
             ConnectionClass::LocalNative,

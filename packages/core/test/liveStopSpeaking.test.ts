@@ -23,6 +23,7 @@ test('stop_speaking silences a lesson line mid-sentence, keeps hands-free on and
     shutdown: async () => unused(), send: unused, diag: () => undefined,
     talkKeys: { pressed: unused, released: unused, reset: unused },
     wake: { setEnabled: unused },
+    dictation: { start: () => undefined, stop: () => undefined, cancel: () => undefined, retry: () => undefined },
   };
   const socket = board.sockets[0]!;
   input.narrate('L:0', 'A loop repeats work.');

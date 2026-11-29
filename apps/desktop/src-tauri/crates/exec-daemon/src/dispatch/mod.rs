@@ -10,7 +10,6 @@
 mod agent_sessions;
 mod artifact_errors;
 pub(crate) mod canvas_stream;
-mod cloud;
 mod filesystem;
 pub(crate) use filesystem::finish_native_mcp_work;
 mod filesystem_effects;
@@ -93,7 +92,6 @@ type AreaDispatch = fn(
 
 const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (agent_sessions::supports, agent_sessions::dispatch),
-    (cloud::supports, cloud::dispatch),
     (mcp_clients::supports, mcp_clients::dispatch),
     (user_mcp_servers::supports, user_mcp_servers::dispatch),
     (orchestration::supports, orchestration::dispatch),

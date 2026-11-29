@@ -37,7 +37,6 @@ fn create_unscheduled_loop(store: &Store, id: &str) -> LoopRecord {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id,
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
             name: "Reliability sweep",
@@ -58,7 +57,6 @@ fn recurrence_duration_is_enforced_at_every_durable_definition_boundary() {
                 settings: Default::default(),
                 id: "scheduled-goal",
                 user_id: "user-1",
-                organization_id: "",
                 repository_id: "repository-1",
                 name: "Reliability sweep",
                 goal: "Inspect the service for reliability gaps.",

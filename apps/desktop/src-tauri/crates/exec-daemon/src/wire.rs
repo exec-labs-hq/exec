@@ -31,10 +31,6 @@ pub struct WirePrincipal {
     /// They contain no credential material and must agree with `user_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<PublicUser>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub organization_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub organization_role: Option<String>,
 }
 
 impl WirePrincipal {
@@ -44,8 +40,6 @@ impl WirePrincipal {
     pub(crate) fn into_verified(self) -> VerifiedPrincipal {
         VerifiedPrincipal {
             user_id: self.user_id,
-            organization_id: self.organization_id,
-            organization_role: self.organization_role,
         }
     }
 }

@@ -59,8 +59,6 @@ pub const EV_VOICE_TOOL_CALL: &str = "voice:tool_call";
 pub const EV_AUTH_REFRESH_REQUIRED: &str = "auth:refresh-required";
 pub const EV_AUTH_OAUTH_CALLBACK: &str = "auth:oauth-callback";
 pub const EV_AUTH_SESSION_CHANGED: &str = "auth:session-changed";
-/// The signed Workspace claim changed while the account stayed signed in.
-pub const EV_AUTH_WORKSPACE_CHANGED: &str = "auth:workspace-changed";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceMuted {

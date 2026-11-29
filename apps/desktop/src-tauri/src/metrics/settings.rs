@@ -110,12 +110,38 @@ fn is_install_id(value: &str) -> bool {
 /// Removes everything held or persisted for telemetry when the person opts out.
 pub(super) fn discard_stored(paths: &Paths) {
     exec_runtime_metrics::remove_pending(&paths.pending());
+    discard_pending_temps(paths);
     if paths.spool().exists() {
         let _ = fs::remove_dir_all(paths.spool());
     }
     let _ = fs::remove_file(paths.install_id_file());
     let _ = fs::remove_file(paths.running_marker());
     exec_runtime_metrics::sync_dir(&paths.base);
+}
+
+// Only explicit opt-out may discard unique temporary files owned by other writes.
+fn discard_pending_temps(paths: &Paths) {
+    let Ok(entries) = fs::read_dir(paths.base()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("pending-"))
+            .and_then(|name| name.strip_suffix(".tmp"))
+        else {
+            continue;
+        };
+        let mut count = 0;
+        let numeric = suffix.split('-').all(|part| {
+            count += 1;
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+        });
+        if numeric && (count == 2 || count == 3) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -195,7 +221,30 @@ mod tests {
         exec_runtime_metrics::save_pending(&paths.pending(), &batch).unwrap();
         fs::write(paths.pending().with_file_name("pending-1.json"), b"{}").unwrap();
         exec_runtime_metrics::write_spool(&paths.spool(), "child-1-1", &batch).unwrap();
+        let temporary_names = ["pending-1234-7.tmp", "pending-2-1234-8.tmp"];
+        for name in temporary_names {
+            fs::write(paths.base().join(name), b"unsent metrics").unwrap();
+        }
+        let unrelated = [
+            "pending-draft-1234-9.tmp",
+            "install_id-1234-9.tmp",
+            "disabled-1234-9.tmp",
+            "other-1234-9.tmp",
+            "pending-1-2-3-4.tmp",
+        ];
+        for name in unrelated {
+            fs::write(paths.base().join(name), b"keep").unwrap();
+        }
         discard_stored(&paths);
+        for name in temporary_names {
+            assert!(
+                !paths.base().join(name).exists(),
+                "opt-out must clear {name}"
+            );
+        }
+        for name in unrelated {
+            assert!(paths.base().join(name).exists());
+        }
         assert!(!paths.pending().exists());
         assert!(!paths.pending().with_file_name("pending-1.json").exists());
         assert!(!paths.spool().exists());

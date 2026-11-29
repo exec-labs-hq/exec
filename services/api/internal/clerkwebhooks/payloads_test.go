@@ -39,23 +39,3 @@ func TestMirrorUserCarriesUnverifiedEmailStatus(t *testing.T) {
 		t.Fatalf("display name = %q", user.DisplayName)
 	}
 }
-
-func TestNormalizeEventTypeAcceptsBothProviderSpellings(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"organizationMembership.created":   EventMembershipCreated,
-		"organization_membership.created":  EventMembershipCreated,
-		"organization_invitation.accepted": EventInvitationAccepted,
-		"organizationInvitation.accepted":  EventInvitationAccepted,
-		"user.created":                     EventUserCreated,
-		"unknown.event":                    "unknown.event",
-	}
-	for input, want := range cases {
-		if got := normalizeEventType(input); got != want {
-			t.Fatalf("normalizeEventType(%q)=%q want %q", input, got, want)
-		}
-	}
-	if supported("unknown.event") {
-		t.Fatal("unknown events must not be treated as supported")
-	}
-}

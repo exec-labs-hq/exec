@@ -62,8 +62,10 @@ function vendoredVideoFiles(root = ROOT) {
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|rs|go|swift|m)$/;
 const countLines = (content) => content.split('\n').length - Number(content.endsWith('\n'));
+// Emitted by a generator from a schema: its length follows the schema, so the schema is what is reviewed.
+const GENERATED = /\.generated\.[a-z]+$/;
 const isEligible = (file, exemptFiles) =>
-  CODE_EXT.test(file) && !exemptFiles.has(file) && !file.includes('node_modules') && !file.includes('target');
+  CODE_EXT.test(file) && !GENERATED.test(file) && !exemptFiles.has(file) && !file.includes('node_modules') && !file.includes('target');
 
 function resolveBaseRef(argv, root = ROOT) {
   const idx = argv.indexOf('--base');

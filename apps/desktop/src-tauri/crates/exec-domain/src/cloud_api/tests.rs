@@ -34,12 +34,12 @@ fn credentials_embedded_in_the_base_url_are_rejected() {
 fn path_segments_cannot_escape_the_configured_host() {
     let client = CloudApiClient::new("https://api.exec.test").unwrap();
     let url = client
-        .url(&["v1", "organizations", "../../evil", "members"], &[])
+        .url(&["v1", "orchestration", "../../evil", "skills"], &[])
         .unwrap();
     assert_eq!(url.host_str(), Some("api.exec.test"));
     assert!(url
         .as_str()
-        .starts_with("https://api.exec.test/v1/organizations/"));
+        .starts_with("https://api.exec.test/v1/orchestration/"));
     assert!(!url.as_str().contains("//evil"));
 }
 
@@ -48,7 +48,7 @@ fn query_values_are_percent_encoded_and_empty_values_are_omitted() {
     let client = CloudApiClient::new("https://api.exec.test").unwrap();
     let url = client
         .url(
-            &["v1", "organizations"],
+            &["v1", "orchestration"],
             &[("cursor", "a b&c=d".to_string()), ("status", String::new())],
         )
         .unwrap();
@@ -69,9 +69,9 @@ fn deadline_ordering_never_inverts() {
 fn server_envelopes_are_carried_through_and_unknown_bodies_are_not() {
     let error = server_error(
             reqwest::StatusCode::CONFLICT,
-            br#"{"error":{"code":"last_admin_required","message":"A workspace needs at least one admin.","request_id":"r1","retryable":false}}"#,
+            br#"{"error":{"code":"conflict","message":"That name is already in use.","request_id":"r1","retryable":false}}"#,
         );
-    assert_eq!(error.code, "last_admin_required");
+    assert_eq!(error.code, "conflict");
     assert_eq!(error.request_id.as_deref(), Some("r1"));
     assert!(!error.retryable);
 

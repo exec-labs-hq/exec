@@ -64,8 +64,6 @@ export const EVENTS = {
   authOAuthCallback: 'auth:oauth-callback',
   /** The native Clerk session signed in or out; other windows must re-sync. */
   authSessionChanged: 'auth:session-changed',
-  /** The signed Workspace claim changed; the Console must re-resolve its gate. */
-  authWorkspaceChanged: 'auth:workspace-changed',
   /** The shell intercepted the Exec Console ✕ and wants the renderer to confirm
    * the quit instead of silently backgrounding. Emitted by main.rs, console only. */
   windowCloseRequested: 'window:close-requested',
@@ -243,7 +241,6 @@ export interface EventPayloadMap {
   'auth:refresh-required': EmptyPayload;
   'auth:oauth-callback': string;
   'auth:session-changed': EmptyPayload;
-  'auth:workspace-changed': EmptyPayload;
   'window:close-requested': EmptyPayload;
   'window:close-cancelled': EmptyPayload;
   'studio://file-operation': {projectId:string;operationToken:string;kind:'import'|'export_png'|'export_fig'|'duplicate_canvas';status:import('./studio/file-operation.js').StudioFileOperationStatus};

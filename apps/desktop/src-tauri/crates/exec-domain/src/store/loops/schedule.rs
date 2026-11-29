@@ -7,7 +7,7 @@ use crate::loops::settings::{IsolationMode, LoopSettings, PauseSource, PlanPolic
 use crate::loops::LoopSlug;
 
 pub(super) const SCHEDULE_COLUMNS: &str = "
-  lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.slug,
+  lp.id,lp.user_id,lp.repository_id,lp.slug,
   lp.name,lp.goal,lp.schedule_json,lp.schedule_state,
   lp.time_limit_seconds,lp.next_due_at_ms,lp.schedule_cursor_ms,lp.version,
   lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,
@@ -19,40 +19,39 @@ fn invalid_value(index: usize, error: String) -> rusqlite::Error {
 }
 
 pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule> {
-    let slug_text: String = row.get(4)?;
-    let schedule_json: String = row.get(7)?;
-    let state_text: String = row.get(8)?;
-    let slug = LoopSlug::parse(&slug_text).map_err(|error| invalid_value(4, error.to_string()))?;
+    let slug_text: String = row.get(3)?;
+    let schedule_json: String = row.get(6)?;
+    let state_text: String = row.get(7)?;
+    let slug = LoopSlug::parse(&slug_text).map_err(|error| invalid_value(3, error.to_string()))?;
     let schedule =
-        Schedule::from_json(&schedule_json).map_err(|error| invalid_value(7, error.to_string()))?;
+        Schedule::from_json(&schedule_json).map_err(|error| invalid_value(6, error.to_string()))?;
     let state =
-        ScheduleState::parse(&state_text).map_err(|error| invalid_value(8, error.to_string()))?;
+        ScheduleState::parse(&state_text).map_err(|error| invalid_value(7, error.to_string()))?;
     Ok(LoopSchedule {
         loop_id: row.get(0)?,
         user_id: row.get(1)?,
-        organization_id: row.get(2)?,
-        repository_id: row.get(3)?,
+        repository_id: row.get(2)?,
         slug,
-        name: row.get(5)?,
-        goal: row.get(6)?,
+        name: row.get(4)?,
+        goal: row.get(5)?,
         schedule,
         state,
-        time_limit_seconds: row.get(9)?,
-        next_due_at_ms: row.get(10)?,
-        schedule_cursor_ms: row.get(11)?,
-        version: row.get(12)?,
-        settings: settings_from_row(row, 13)?,
-        plan_ref: row.get(20)?,
-        completed_at_ms: row.get(21)?,
+        time_limit_seconds: row.get(8)?,
+        next_due_at_ms: row.get(9)?,
+        schedule_cursor_ms: row.get(10)?,
+        version: row.get(11)?,
+        settings: settings_from_row(row, 12)?,
+        plan_ref: row.get(19)?,
+        completed_at_ms: row.get(20)?,
         pause: {
-            let source: Option<String> = row.get(22)?;
+            let source: Option<String> = row.get(21)?;
             source
                 .and_then(|source| PauseSource::parse(&source))
                 .map(|source| -> rusqlite::Result<SchedulePause> {
                     Ok(SchedulePause {
                         source,
-                        reason: row.get(23)?,
-                        pursuit_id: row.get(24)?,
+                        reason: row.get(22)?,
+                        pursuit_id: row.get(23)?,
                     })
                 })
                 .transpose()?

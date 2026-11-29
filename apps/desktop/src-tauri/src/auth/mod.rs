@@ -38,7 +38,7 @@ pub use client_commands::*;
 pub use commands::*;
 pub use fapi::*;
 use models::ClerkSession;
-pub use models::{ActiveOrganization, ClerkSessionReceipt, NativeSession, PublicUser};
+pub use models::{ClerkSessionReceipt, NativeSession, PublicUser};
 pub use refresh::ensure_or_request_refresh;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

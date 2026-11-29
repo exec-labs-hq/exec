@@ -115,7 +115,7 @@ impl SshHostRouter {
     pub fn require_signed_in(&self) -> Result<(String, WirePrincipal, u64), ServiceError> {
         let epoch = self.auth.transition_epoch();
         self.auth.commit_in_epoch(epoch, || {
-            let Some((user_id, org_id, org_role)) = self.auth.verified_principal_parts() else {
+            let Some(user_id) = self.auth.verified_user_id() else {
                 return Err(ServiceError::new(
                     "signed_out",
                     "Sign in to Exec to manage SSH hosts.",
@@ -127,8 +127,6 @@ impl SshHostRouter {
                 WirePrincipal {
                     user_id,
                     user: self.auth.public_user(),
-                    organization_id: org_id,
-                    organization_role: org_role,
                 },
                 epoch,
             ))

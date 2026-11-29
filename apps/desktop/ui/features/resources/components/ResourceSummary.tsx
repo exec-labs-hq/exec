@@ -7,7 +7,6 @@ import { useProcessResources } from '../runtime/useProcessResources.js';
 
 const TONE = { normal: 'text-muted-foreground', high: 'text-warning', critical: 'text-destructive' } as const;
 const NO_USAGE: ProcessResources = { rssBytes: 0, cpuPercent: 0, processCount: 0, top: [] };
-const HOVER_CLOSE_MS = 80;
 
 /** Breakdown shown beside the Agent memory row: totals first, then the largest processes. */
 function ResourceDetails({
@@ -47,79 +46,29 @@ function ResourceDetails({
 }
 
 /**
- * What the running agents cost the machine, as a keyboard-operable menu item with the
- * breakdown anchored beside it on hover or click.
+ * What the running agents cost the machine, as a keyboard-operable menu item. The breakdown opens
+ * beside it only when the person clicks it; moving the pointer over the row never opens it.
  */
 export function ResourceSummary({
   panelRef,
 }: {
   panelRef?: React.RefObject<HTMLElement | null>;
 } = {}): React.JSX.Element {
-  const [hovered, setHovered] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const open = hovered || pinned;
+  const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
-  const closeTimerRef = useRef<number | null>(null);
   const usage = useProcessResources() ?? NO_USAGE;
   const memory = formatBytes(usage.rssBytes);
   const processes = `${usage.processCount} ${usage.processCount === 1 ? 'process' : 'processes'}`;
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current === null) return;
-    const win = anchorRef.current?.ownerDocument.defaultView ?? window;
-    win.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = null;
-  }, []);
+  const closeBreakdown = useCallback(() => setOpen(false), []);
 
-  const handlePointerEnter = useCallback(() => {
-    clearCloseTimer();
-    setHovered(true);
-  }, [clearCloseTimer]);
-
-  const handlePointerLeave = useCallback(() => {
-    clearCloseTimer();
-    const win = anchorRef.current?.ownerDocument.defaultView ?? window;
-    closeTimerRef.current = win.setTimeout(() => {
-      closeTimerRef.current = null;
-      setHovered(false);
-    }, HOVER_CLOSE_MS);
-  }, [clearCloseTimer]);
-
-  const closeBreakdown = useCallback(() => {
-    clearCloseTimer();
-    setPinned(false);
-    setHovered(false);
-  }, [clearCloseTimer]);
-
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
-
+  // The account menu treats the open breakdown as part of itself, so a click inside it keeps the menu open.
   useLayoutEffect(() => {
-    const anchorEl = anchorRef.current;
-    if (!anchorEl) return;
-    anchorEl.addEventListener('pointerenter', handlePointerEnter);
-    anchorEl.addEventListener('pointerleave', handlePointerLeave);
-    return () => {
-      anchorEl.removeEventListener('pointerenter', handlePointerEnter);
-      anchorEl.removeEventListener('pointerleave', handlePointerLeave);
-    };
-  }, [handlePointerEnter, handlePointerLeave]);
-
-  useLayoutEffect(() => {
-    if (!open || !detailsRef.current) {
-      if (panelRef) panelRef.current = null;
-      return;
-    }
-    const dialogEl = detailsRef.current.closest<HTMLElement>('[role="dialog"]') ?? detailsRef.current;
-    if (panelRef) panelRef.current = dialogEl;
-    dialogEl.addEventListener('pointerenter', handlePointerEnter);
-    dialogEl.addEventListener('pointerleave', handlePointerLeave);
-    return () => {
-      dialogEl.removeEventListener('pointerenter', handlePointerEnter);
-      dialogEl.removeEventListener('pointerleave', handlePointerLeave);
-      if (panelRef) panelRef.current = null;
-    };
-  }, [handlePointerEnter, handlePointerLeave, open, panelRef]);
+    if (!panelRef) return;
+    panelRef.current = open ? (detailsRef.current?.closest<HTMLElement>('[role="dialog"]') ?? detailsRef.current) : null;
+    return () => { panelRef.current = null; };
+  }, [open, panelRef]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,15 +93,7 @@ export function ResourceSummary({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Agent resources, ${memory} memory, ${processes}, ${formatCpu(usage.cpuPercent)} CPU`}
-        onClick={() => {
-          clearCloseTimer();
-          if (!pinned) {
-            setPinned(true);
-          } else {
-            setPinned(false);
-            setHovered(false);
-          }
-        }}
+        onClick={() => setOpen((current) => !current)}
         className="flex h-8 w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-2 text-left type-caption text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span>Agent memory</span>

@@ -159,8 +159,6 @@ fn scoped_events_queued_before_an_account_epoch_change_are_discarded() {
     let sessions = crate::capabilities::SessionAuthority::new();
     let principal = exec_domain::VerifiedPrincipal {
         user_id: "owner".into(),
-        organization_id: None,
-        organization_role: None,
     };
     sessions.bind("fixture".into(), Some(principal.clone()), 2, controls);
     let send = |sequence, session_epoch| {

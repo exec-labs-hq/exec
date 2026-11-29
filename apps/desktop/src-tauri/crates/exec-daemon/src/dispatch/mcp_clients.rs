@@ -58,7 +58,6 @@ pub(super) fn dispatch(
         .accounts
         .require(&ctx.principal.user_id)
         .map_err(|_| refused())?;
-    let org = ctx.principal.organization_id.as_deref().unwrap_or("");
     let user = &ctx.principal.user_id;
     let now = services.now_ms();
     match name {
@@ -67,7 +66,7 @@ pub(super) fn dispatch(
             #[serde(rename_all = "snake_case", deny_unknown_fields)]
             struct Empty {}
             let _: Empty = decode(payload)?;
-            let clients = services.store.mcp_client_list(user, org).map_err(db)?;
+            let clients = services.store.mcp_client_list(user).map_err(db)?;
             to_json(
                 &clients
                     .iter()
@@ -122,7 +121,6 @@ pub(super) fn dispatch(
                 connection_id: id.clone(),
                 credential_hash: super::super::mcp::external_hash(&token),
                 user_id: user.clone(),
-                organization_id: org.into(),
                 account_epoch: lease.epoch,
                 label: args.label.trim().into(),
                 client_kind: "generic".into(),
@@ -145,7 +143,7 @@ pub(super) fn dispatch(
             let args: Connection = decode(payload)?;
             let sessions = services
                 .store
-                .mcp_client_revoke(user, org, &args.connection_id, now)
+                .mcp_client_revoke(user, &args.connection_id, now)
                 .map_err(db)?;
             for session in sessions {
                 services.mcp.retire_external_session(&session.session_id);
@@ -171,7 +169,7 @@ pub(super) fn dispatch(
             }
             let client = services
                 .store
-                .mcp_client_list(user, org)
+                .mcp_client_list(user)
                 .map_err(db)?
                 .into_iter()
                 .find(|client| {
@@ -260,8 +258,6 @@ mod tests {
         let context = RequestContext {
             principal: exec_domain::VerifiedPrincipal {
                 user_id: "u".into(),
-                organization_id: None,
-                organization_role: None,
             },
             subscriber_id: "untrusted".into(),
             control: None,

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -59,29 +58,10 @@ pub async fn notification_pass(
     let reconcile_store = store.clone();
     let reconcile_user = user_id.to_string();
     let reconciled = tokio::task::spawn_blocking(move || {
-        let now = now_ms();
-        // Grouped by organization, because the inbox is per organization and
-        // reconciling one must not close another's rows. Every workspace this
-        // account has Loops in is reconciled on every pass, including the ones
-        // with nothing open - that empty answer is what closes the last row.
-        let mut by_organization: HashMap<String, Vec<NotificationWrite>> = HashMap::new();
-        for condition in open {
-            by_organization
-                .entry(condition.organization_id.clone())
-                .or_default()
-                .push(condition_write(&condition));
-        }
-        for organization_id in reconcile_store.run_organizations(&reconcile_user)? {
-            let writes = by_organization.remove(&organization_id).unwrap_or_default();
-            reconcile_store.reconcile_notifications(
-                &reconcile_user,
-                &organization_id,
-                "loops",
-                &writes,
-                now,
-            )?;
-        }
-        Ok::<(), String>(())
+        // Reconciled on every pass, including with nothing open - that empty
+        // answer is what closes the last row.
+        let writes: Vec<NotificationWrite> = open.iter().map(condition_write).collect();
+        reconcile_store.reconcile_notifications(&reconcile_user, "loops", &writes, now_ms())
     })
     .await;
     if !matches!(reconciled, Ok(Ok(()))) {

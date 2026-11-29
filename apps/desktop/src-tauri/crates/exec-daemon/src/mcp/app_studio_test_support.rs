@@ -93,8 +93,6 @@ fn ctx(subscriber: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: "user-1".into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: subscriber.into(),
         control: None,

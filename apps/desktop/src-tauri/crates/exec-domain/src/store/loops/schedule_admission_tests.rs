@@ -51,7 +51,6 @@ fn configured_loop_with(store: &Store, settings: LoopSettings) -> LoopSchedule {
         .create_unscheduled_loop(&CreateUnscheduledLoop {
             id: "loop-1",
             user_id: "user-1",
-            organization_id: "",
             repository_id: "repository-1",
             slug: &slug,
             name: "Improve reliability",

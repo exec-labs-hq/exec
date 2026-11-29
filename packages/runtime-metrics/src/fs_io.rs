@@ -3,6 +3,10 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+const TEMP_CREATE_ATTEMPTS: usize = 8;
 
 /// Creates `directory` (and parents) with owner-only `0700` permissions on Unix.
 pub fn ensure_private_dir(directory: &Path) -> io::Result<()> {
@@ -31,20 +35,28 @@ pub fn write_private_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     } else {
         path.file_name().and_then(|s| s.to_str()).unwrap_or("state")
     };
-    let temporary = directory.join(format!("{stem}.tmp"));
     let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    let mut file = options.open(&temporary)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    let mut created = None;
+    for _ in 0..TEMP_CREATE_ATTEMPTS {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary = directory.join(format!("{stem}-{}-{sequence}.tmp", std::process::id()));
+        match options.open(&temporary) {
+            Ok(file) => {
+                created = Some((temporary, file));
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
     }
+    let (temporary, mut file) =
+        created.ok_or_else(|| io::Error::from(io::ErrorKind::AlreadyExists))?;
     if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
         drop(file);
         let _ = fs::remove_file(&temporary);

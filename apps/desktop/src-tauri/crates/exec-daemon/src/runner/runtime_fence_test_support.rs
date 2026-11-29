@@ -62,7 +62,6 @@ fn superseded_runner_generation_cannot_overwrite_a_newer_claim() {
         enrollment_id: "enrollment-fixture".into(),
         host_id: Some("host-fixture".into()),
         user_id: "owner".into(),
-        organization_id: None,
         identity_generation: 1,
         enrollment_generation: 0,
         api_base_url: "http://127.0.0.1:12345".into(),

@@ -44,7 +44,7 @@ func (h *Handler) Audio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = setReadDeadline(controller, time.Time{})
-	owner := inference.Owner{UserID: auth.UserID, OrganizationID: auth.ActiveOrganizationID}
+	owner := inference.Owner{UserID: auth.UserID}
 	session, err := h.Service.StartAudio(r.Context(), owner, r.Header.Get("Idempotency-Key"), request)
 	if err != nil {
 		fail(w, r, err)

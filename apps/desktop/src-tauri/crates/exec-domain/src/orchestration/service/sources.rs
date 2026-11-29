@@ -1,6 +1,6 @@
 //! What the service needs from outside the ledger to delegate.
 //!
-//! Roles live in the organization's Settings, agent readiness depends on what
+//! Roles live in the person's Settings, agent readiness depends on what
 //! is installed and signed in, and the switches are Settings too. None of that
 //! is the ledger's, so the service asks for it through this one port, and the
 //! daemon answers from the real sources.
@@ -19,7 +19,7 @@ pub struct DelegationSettings {
 
 pub trait DelegationSources: Send + Sync {
     fn settings(&self, audience: &Audience) -> Result<DelegationSettings, ServiceRefusal>;
-    /// The roles the audience may name: built-in and organization.
+    /// The roles the audience may name: built-in and the person's own.
     fn directory(&self, audience: &Audience) -> Result<RoleDirectory, ServiceRefusal>;
     /// Which agents are enabled and ready right now, with the models they offer.
     fn eligibility(&self, audience: &Audience) -> Result<EligibilityView, ServiceRefusal>;

@@ -33,8 +33,8 @@ fn seed_store(store: &Store, worktree: &Path) {
             "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-1','a@e.com',1,1);
              INSERT INTO repositories(id,user_id,name,origin,path,base_branch,created_at,updated_at)
              VALUES('repo-1','user-1','Exec','local','/repo','main',1,1);
-             INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,created_at_ms,updated_at_ms)
-             VALUES('loop-1','user-1','org-1','repo-1','durable-goal','Durable Loop',1,1);",
+             INSERT INTO loops(id,user_id,repository_id,slug,name,created_at_ms,updated_at_ms)
+             VALUES('loop-1','user-1','repo-1','durable-goal','Durable Loop',1,1);",
         )
         .unwrap();
     let worktree_path = worktree.to_string_lossy();
@@ -52,10 +52,10 @@ fn seed_store(store: &Store, worktree: &Path) {
                id,thread_id,user_id,title,harness_id,selected_model_id,title_source,state,created_at,updated_at
              ) VALUES('parent-1','thread-1','user-1','Parent','codex','gpt-5','generated','closed',1,1);
              INSERT INTO runs(
-               id,loop_id,loop_version,user_id,organization_id,repository_id,attempt_no,trigger,thread_id,
+               id,loop_id,loop_version,user_id,repository_id,attempt_no,trigger,thread_id,
                parent_conversation_id,phase,brief_snapshot,max_run_seconds,report_timestamp_ms,
                created_at_ms,updated_at_ms
-             ) VALUES('run-1','loop-1',1,'user-1','org-1','repo-1',1,'chat','thread-1','parent-1',
+             ) VALUES('run-1','loop-1',1,'user-1','repo-1',1,'chat','thread-1','parent-1',
                'running','Continue from the immutable disk record.',600,1,1,1);
              INSERT INTO orchestration_workers(
                id,run_id,role_id,role_name,planner,mutation_capability,title,task,state,current_generation,created_at_ms,updated_at_ms

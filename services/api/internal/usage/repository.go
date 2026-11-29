@@ -63,39 +63,12 @@ func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: po
 // RecordRealtime inserts a bounded outbox batch transactionally and is
 // idempotent on provider request ID, so retrying after a lost response cannot
 // double-count usage.
-//
-// Legacy user-only route. It records rows in the pre-organization ownership
-// epoch so a later contract migration can distinguish provably unownable
-// history from a new writer that failed to stamp ownership.
 func (r *Repository) RecordRealtime(ctx context.Context, userID string, events []RealtimeEvent) error {
-	return r.recordRealtime(ctx, userID, "", events)
-}
-
-// RecordRealtimeForOrganization stamps both owners on every new usage row.
-//
-// The organization is the one that was active when the provider usage occurred,
-// supplied by the local outbox. It is deliberately not "whichever organization
-// is active at synchronization time", so switching Workspaces cannot re-attribute
-// history.
-func (r *Repository) RecordRealtimeForOrganization(ctx context.Context, organizationID, userID string, events []RealtimeEvent) error {
-	if organizationID == "" {
-		return errors.New("organization required")
-	}
-	return r.recordRealtime(ctx, userID, organizationID, events)
-}
-
-func (r *Repository) recordRealtime(ctx context.Context, userID, organizationID string, events []RealtimeEvent) error {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	epoch := "legacy_user_only"
-	var owner any
-	if organizationID != "" {
-		epoch = "organization"
-		owner = organizationID
-	}
 	for _, event := range events {
 		// The provider's request ID is the idempotency key: a replayed outbox
 		// batch inserts nothing, so usage can never be double-counted. The
@@ -105,12 +78,12 @@ func (r *Repository) recordRealtime(ctx context.Context, userID, organizationID 
 		var requestID uuid.UUID
 		err = tx.QueryRow(ctx, `
 			INSERT INTO inference_requests(
-				id, user_id, organization_id, ownership_epoch, capability, provider, provider_request_id,
+				id, user_id, capability, provider, provider_request_id,
 				model_requested, model_resolved, status, cost_state, completed_at, created_at
-			) VALUES ($1, $2, $3, $4, 'realtime', $5, $6, $7, $8, 'ok', 'unknown', $9, $9)
+			) VALUES ($1, $2, 'realtime', $3, $4, $5, $6, 'ok', 'unknown', $7, $7)
 				ON CONFLICT (user_id, provider, provider_request_id) WHERE provider_request_id IS NOT NULL DO NOTHING
 			RETURNING id`,
-			uuid.New(), userID, owner, epoch, event.Provider, event.RequestID,
+			uuid.New(), userID, event.Provider, event.RequestID,
 			event.ModelRequested, event.ModelResolved, time.UnixMilli(event.CreatedAt).UTC(),
 		).Scan(&requestID)
 		if errors.Is(err, pgx.ErrNoRows) {

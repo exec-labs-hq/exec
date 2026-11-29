@@ -8,7 +8,6 @@ Display the desktop folder structure and file placement rules:
 apps/desktop/ui/
 ├── app/                  # Application bootstrap, console layout, shell chrome, and providers
 ├── auth/                 # Standalone authentication window (auth.html)
-├── organization/         # Tenancy context, roles, and gating
 ├── platform/             # Host platform abstraction layer (tauri/ IPC modules and clerk/ auth)
 ├── entities/             # Cross-feature shared domain entities (workspace-tab, workspace, harness)
 ├── features/             # 19 domain-scoped feature modules (plans, reviews, conversations, etc.)

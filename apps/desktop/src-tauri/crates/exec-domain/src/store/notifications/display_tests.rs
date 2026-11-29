@@ -10,14 +10,14 @@ fn a_single_banner_claim_is_owned_recent_and_consumed_before_delivery() {
     store.lock_connection().unwrap().execute("INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user-2','other@example.invalid',1,1)",[]).unwrap();
     for id in ["a", "b"] {
         store
-            .upsert_notification("user-1", "", &write(id), NOW)
+            .upsert_notification("user-1", &write(id), NOW)
             .unwrap();
     }
     store
-        .upsert_notification("user-2", "", &write("foreign"), NOW)
+        .upsert_notification("user-2", &write("foreign"), NOW)
         .unwrap();
     store
-        .upsert_notification("user-1", "", &write("old"), NOW - 1_800_001)
+        .upsert_notification("user-1", &write("old"), NOW - 1_800_001)
         .unwrap();
     let first = store
         .claim_one_notification_banner("user-1", 1_800_000, NOW)
@@ -34,7 +34,7 @@ fn a_single_banner_claim_is_owned_recent_and_consumed_before_delivery() {
         .is_empty());
     assert_eq!(
         store
-            .list_notifications("user-1", "", super::InboxFilter::All, None, None)
+            .list_notifications("user-1", super::InboxFilter::All, None, None)
             .unwrap()
             .len(),
         3
@@ -52,9 +52,9 @@ fn loop_display_is_saved_redacted_and_bounded_for_both_surfaces() {
     let store = store_with_conversation();
     let mut fact = write("safe");
     fact.params=serde_json::json!({"loopName":"Nightly","title":"Bearer sk-secret123456789 completed","issue":"token=abcdefghijklmno","next":"Open Run. ".repeat(100)}).to_string();
-    store.upsert_notification("user-1", "", &fact, NOW).unwrap();
+    store.upsert_notification("user-1", &fact, NOW).unwrap();
     let rows = store
-        .list_notifications("user-1", "", super::InboxFilter::All, None, None)
+        .list_notifications("user-1", super::InboxFilter::All, None, None)
         .unwrap();
     let display = DisplaySnapshot::from_saved(&rows[0].params).unwrap();
     assert!(!display.title.contains("sk-secret"));

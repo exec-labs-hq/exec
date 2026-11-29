@@ -31,8 +31,7 @@ type InferenceGateway interface {
 }
 
 // Inference serves the model gateway to any signed-in user. The verified
-// session is the only gate; an active organization is recorded on usage as a
-// billing label but is never required.
+// session is the only gate.
 type Inference struct {
 	Gateway InferenceGateway
 	Logger  *slog.Logger
@@ -45,7 +44,7 @@ func (h *Inference) owner(w http.ResponseWriter, r *http.Request) (inference.Own
 		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication is required.")
 		return inference.Owner{}, false
 	}
-	return inference.Owner{UserID: auth.UserID, OrganizationID: auth.ActiveOrganizationID}, true
+	return inference.Owner{UserID: auth.UserID}, true
 }
 
 // decode reads a bounded JSON body and reports failures in the house format.

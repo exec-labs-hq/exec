@@ -107,8 +107,6 @@ pub fn connect_real_ssh_daemon(
                 family_name: "E2E".into(),
                 avatar_url: String::new(),
             }),
-            organization_id: None,
-            organization_role: None,
         }),
         session_epoch: 1,
         credential_responder: None,

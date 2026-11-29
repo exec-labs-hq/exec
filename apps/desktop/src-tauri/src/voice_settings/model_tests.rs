@@ -56,9 +56,21 @@ fn wire_names_are_camel_case_and_stable() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["enabled", "spokenReplies", "talkKeys", "voice", "wakeWord"]
+        [
+            "dictateKey",
+            "dictation",
+            "dictationLanguage",
+            "dictationSounds",
+            "enabled",
+            "spokenReplies",
+            "talkKeys",
+            "voice",
+            "wakeWord"
+        ]
     );
     assert_eq!(wire["talkKeys"], "left_option");
+    assert_eq!(wire["dictateKey"], "left_control");
+    assert!(wire["dictationLanguage"].is_null());
     assert!(wire["voice"].is_null());
 }
 

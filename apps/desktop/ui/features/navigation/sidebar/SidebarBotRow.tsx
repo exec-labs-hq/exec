@@ -9,7 +9,8 @@ import { SidebarStatusIcon } from './SidebarStatusIcon.js';
 
 /**
  * One row of the expanded list. A personal bot wears its avatar and can be edited; a legacy row keeps
- * the generic chat icon and has no edit entry. Rows are static: no timers or listeners per row.
+ * the generic chat icon and has no edit entry. A bot blinks and follows the pointer through CSS and
+ * the Console's one shared gaze listener, so rows still own no timers or listeners.
  */
 export function SidebarBotRow({
   task,
@@ -40,7 +41,7 @@ export function SidebarBotRow({
         }
       >
         {personal
-          ? <BotAvatar preset={appearanceOf(task)} size="sm" />
+          ? <BotAvatar preset={appearanceOf(task)} size="sm" seed={task.conversationId} />
           : <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />}
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
         {task.state !== 'idle'

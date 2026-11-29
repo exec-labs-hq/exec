@@ -35,7 +35,6 @@ export interface DiagnosticCorrelation {
   readonly span_id?: string;
   readonly parent_span_id?: string;
   readonly user_id?: string;
-  readonly organization_id?: string;
 }
 
 export interface DiagnosticBase {

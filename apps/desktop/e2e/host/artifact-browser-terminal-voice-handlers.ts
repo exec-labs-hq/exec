@@ -187,10 +187,12 @@ function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
     host.registerHandler(command, async () => 'accepted');
   }
   for (const command of ['screen_grant_begin', 'screen_grant_end',
-    'companion_sync', 'companion_action', 'companion_choose', 'companion_drag', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle']) {
+    'companion_sync', 'companion_action', 'companion_choose', 'companion_drag', 'voice_realtime_record', 'voice_project_agent_clear', 'usage_outbox_settle', 'dictation_action']) {
     host.registerHandler(command, async () => undefined);
   }
   host.registerHandler('companion_state', async () => null);
+  // No take is in progress in a browser test: nothing is shown.
+  host.registerHandler('dictation_view', async () => ({ pill: null }));
   host.registerHandler('companion_menu', async () => 'below');
   host.registerHandler('companion_menu_side', async () => 'below');
   host.registerHandler('companion_corner', async () => 'bottom-right');

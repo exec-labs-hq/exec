@@ -6,6 +6,7 @@
 //! partial one, and a crash on either side loses at most that file.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -91,7 +92,18 @@ pub fn drain_spool(directory: &Path) -> Vec<Batch> {
 }
 
 fn read_regular_batch(path: &Path, max_age: Option<Duration>) -> Option<Batch> {
-    let meta = fs::symlink_metadata(path).ok()?;
+    if !fs::symlink_metadata(path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.file_type().is_file() || meta.len() > SPOOL_MAX_BYTES {
         return None;
     }
@@ -100,7 +112,14 @@ fn read_regular_batch(path: &Path, max_age: Option<Duration>) -> Option<Batch> {
             return None;
         }
     }
-    let batch: Batch = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let mut bytes = Vec::new();
+    file.take(SPOOL_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > SPOOL_MAX_BYTES {
+        return None;
+    }
+    let batch: Batch = serde_json::from_slice(&bytes).ok()?;
     (batch.version == VERSION).then_some(batch)
 }
 

@@ -198,10 +198,10 @@ fn ensure_terminal_run(
     transaction
         .execute(
             "INSERT INTO runs(
-               id,user_id,organization_id,repository_id,attempt_no,trigger,
+               id,user_id,repository_id,attempt_no,trigger,
                thread_id,parent_conversation_id,phase,brief_snapshot,max_run_seconds,
                report_timestamp_ms,created_at_ms,updated_at_ms
-             ) VALUES(?1,?2,'',?3,?4,'chat',?5,NULL,'running',?6,?7,?8,?8,?8)",
+             ) VALUES(?1,?2,?3,?4,'chat',?5,NULL,'running',?6,?7,?8,?8,?8)",
             params![
                 run_id,
                 user_id,

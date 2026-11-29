@@ -126,7 +126,6 @@ pub(super) fn insert_first_run(
             loop_id: &schedule.loop_id,
             loop_version: schedule.version,
             user_id: &schedule.user_id,
-            organization_id: &schedule.organization_id,
             repository_id: &schedule.repository_id,
             trigger: request.trigger,
             activation_key: request.activation_key,

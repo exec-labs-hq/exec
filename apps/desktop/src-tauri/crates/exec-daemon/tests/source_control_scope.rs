@@ -25,8 +25,6 @@ fn context(user: &str) -> RequestContext {
     RequestContext {
         principal: VerifiedPrincipal {
             user_id: user.into(),
-            organization_id: None,
-            organization_role: None,
         },
         subscriber_id: "source-control-test".into(),
         control: None,

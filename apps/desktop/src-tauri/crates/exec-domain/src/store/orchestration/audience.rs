@@ -1,4 +1,4 @@
-//! Whose work a Run is: the person and the organization its settings and roles belong to.
+//! Whose work a Run is: the person its settings and roles belong to.
 //!
 //! Read from the Run behind a verified conversation, never from an argument, so a
 //! tool call can only ever use the settings and roles of the person it runs for.
@@ -13,8 +13,6 @@ use crate::store::{db_error, Store};
 pub struct Audience {
     pub run_id: String,
     pub user_id: String,
-    /// Empty for a person working outside an organization.
-    pub organization_id: String,
     /// The Run is a chat's own, and that chat has not switched Swarm on. A scheduled loop is no chat
     /// and a worker belongs to the chat that started it, so neither is held back by a chat's switch.
     pub swarm_off: bool,
@@ -36,7 +34,7 @@ impl Store {
     pub fn orchestration_run_audience(&self, run_id: &str) -> Result<Audience, String> {
         self.lock_connection()?
             .query_row(
-                "SELECT run.id, run.user_id, run.organization_id,
+                "SELECT run.id, run.user_id,
                         run.trigger = 'chat' AND COALESCE(
                           (SELECT chat.swarm_enabled FROM conversations AS chat
                             WHERE chat.id = run.parent_conversation_id), 0) = 0
@@ -46,30 +44,12 @@ impl Store {
                     Ok(Audience {
                         run_id: r.get(0)?,
                         user_id: r.get(1)?,
-                        organization_id: r.get(2)?,
-                        swarm_off: r.get(3)?,
+                        swarm_off: r.get(2)?,
                     })
                 },
             )
             .optional()
             .map_err(db_error)?
             .ok_or_else(|| "That Run does not exist.".to_string())
-    }
-
-    /// Pin the organization a chat's Run belongs to, once. Chat Runs are created where no
-    /// organization is known, so the first delegation fills it in from the signed-in person.
-    /// A Run that already has one keeps it, so a later change of workspace never moves it.
-    pub fn orchestration_stamp_run_organization(
-        &self,
-        run_id: &str,
-        organization_id: &str,
-    ) -> Result<(), String> {
-        self.lock_connection()?
-            .execute(
-                "UPDATE runs SET organization_id = ?2 WHERE id = ?1 AND organization_id = ''",
-                params![run_id, organization_id],
-            )
-            .map_err(db_error)?;
-        Ok(())
     }
 }

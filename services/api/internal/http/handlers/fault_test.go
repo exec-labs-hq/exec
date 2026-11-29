@@ -84,31 +84,3 @@ func TestUsageGetDistinguishesValidationErrorsFromRepositoryFailures(t *testing.
 		t.Fatalf("expected 503 fault log, got: %s", output.String())
 	}
 }
-
-func TestOrganizationUsageGetDistinguishesValidationErrorsFromRepositoryFailures(t *testing.T) {
-	output := captureDefaultLogger(t)
-	handler := &OrganizationUsage{Repository: usage.NewRepository(nil)}
-	auth := authmw.AuthContext{UserID: "user_1", ActiveOrganizationID: "org_1", ActiveOrganizationRole: "org:admin"}
-
-	badReq := httptest.NewRequest(http.MethodGet, "/v1/organizations/org_1/usage?group_by=bad", nil)
-	badReq = badReq.WithContext(authmw.WithAuth(badReq.Context(), auth))
-	badRec := httptest.NewRecorder()
-	handler.Get(badRec, badReq)
-	if badRec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid group_by status = %d, want 400", badRec.Code)
-	}
-	if output.Len() != 0 {
-		t.Fatalf("400 validation error must not log fault: %s", output.String())
-	}
-
-	dbReq := httptest.NewRequest(http.MethodGet, "/v1/organizations/org_1/usage?group_by=provider", nil)
-	dbReq = dbReq.WithContext(authmw.WithAuth(dbReq.Context(), auth))
-	dbRec := httptest.NewRecorder()
-	handler.Get(dbRec, dbReq)
-	if dbRec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("repository failure status = %d, want 503", dbRec.Code)
-	}
-	if !strings.Contains(output.String(), "usage_unavailable") {
-		t.Fatalf("expected 503 fault log, got: %s", output.String())
-	}
-}

@@ -4,11 +4,15 @@ import type {
  PttStartMessage, PttStopMessage, HandsfreeStartMessage, HandsfreeStopMessage, HandsfreeToggleMessage, BargeInMessage,
  StopSpeakingMessage, RetryVoiceMessage, ShutdownMessage,
 } from './protocol.js';
+import type { DictationCancelMessage } from './dictationProtocol.js';
 import { MAX_SCREEN_IMAGE_CHARS } from './screenImage.js';
 
 type UnknownRecord = Record<string, unknown>;
 const MAX_PROTOCOL_STRING_LENGTH = 8_192;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_TAKE_ID_LENGTH = 64;
+/** A BCP-47 tag, checked here because the relay forwards it to the transcription provider. */
+const LANGUAGE_TAG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -24,6 +28,11 @@ function optionalString(value: unknown): string | undefined | null {
 
 function integer(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) ? value : null;
+}
+
+function takeIdOf(value: UnknownRecord): string | null {
+  const id = string(value.take_id);
+  return id !== null && id !== '' && id.length <= MAX_TAKE_ID_LENGTH ? id : null;
 }
 
 function emptyMessage(t: string, value: UnknownRecord): { t: string } | null {
@@ -123,6 +132,23 @@ export function parseHostToVoiceInput(value: unknown): HostToVoiceInput | null {
         : null;
     case 'set_voice':
       return typeof value.voice === 'string' ? { t: 'set_voice', voice: value.voice } : null;
+    case 'dictation_start': {
+      const takeId = takeIdOf(value);
+      const language = value.language;
+      const keys = Object.keys(value).length;
+      if (takeId === null || (language !== undefined && (typeof language !== 'string' || !LANGUAGE_TAG.test(language)))) return null;
+      if (keys !== (language === undefined ? 2 : 3)) return null;
+      return { t: 'dictation_start', take_id: takeId, ...(language === undefined ? {} : { language }) };
+    }
+    case 'dictation_stop': {
+      const takeId = takeIdOf(value);
+      return takeId === null || Object.keys(value).length !== 2 ? null : { t: 'dictation_stop', take_id: takeId };
+    }
+    case 'dictation_retry': {
+      const takeId = takeIdOf(value);
+      return takeId === null || Object.keys(value).length !== 2 ? null : { t: 'dictation_retry', take_id: takeId };
+    }
+    case 'dictation_cancel': return emptyMessage('dictation_cancel', value) as DictationCancelMessage | null;
     case 'shutdown': return emptyMessage('shutdown', value) as ShutdownMessage | null;
     default: return null;
   }

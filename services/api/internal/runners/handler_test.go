@@ -30,11 +30,11 @@ import (
 )
 
 type httpFixture struct {
-	t                                    *testing.T
-	router                               http.Handler
-	store                                *memoryStore
-	metrics                              *metrics.Registry
-	scopeUser, scopeOrg, obsUser, obsOrg atomic.Value
+	t                  *testing.T
+	router             http.Handler
+	store              *memoryStore
+	metrics            *metrics.Registry
+	scopeUser, obsUser atomic.Value
 }
 
 func newHTTPFixture(t *testing.T, logger *slog.Logger) *httpFixture {
@@ -48,12 +48,8 @@ func newHTTPFixture(t *testing.T, logger *slog.Logger) *httpFixture {
 	svc := runners.NewService(store, logger, runners.WithClock(func() time.Time { return now }))
 	f := &httpFixture{t: t, store: store, metrics: regMetrics}
 	provider := &inferencetest.Provider{ModelsFunc: func(ctx context.Context) ([]inference.Model, error) {
-		u, o := requestctx.ScopeFrom(ctx)
-		ou, oo := observability.ScopeFrom(ctx)
-		f.scopeUser.Store(u)
-		f.scopeOrg.Store(o)
-		f.obsUser.Store(ou)
-		f.obsOrg.Store(oo)
+		f.scopeUser.Store(requestctx.ScopeFrom(ctx))
+		f.obsUser.Store(observability.ScopeFrom(ctx))
 		return []inference.Model{}, nil
 	}}
 	imgs := &inferencetest.Images{Catalog: func(context.Context) ([]inference.ImageModel, error) {
@@ -74,14 +70,13 @@ func newHTTPFixture(t *testing.T, logger *slog.Logger) *httpFixture {
 
 	clerkAuth := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			users := map[string][2]string{"Bearer clerk-owner1": {"user_owner1", "org_team1"}, "Bearer clerk-other2": {"user_other2", "org_other2"}}
-			pair, ok := users[r.Header.Get("Authorization")]
+			users := map[string]string{"Bearer clerk-owner1": "user_owner1", "Bearer clerk-other2": "user_other2"}
+			user, ok := users[r.Header.Get("Authorization")]
 			if !ok {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			auth := authmw.AuthContext{UserID: pair[0], ActiveOrganizationID: pair[1]}
-			next.ServeHTTP(w, r.WithContext(observability.WithScope(authmw.WithAuth(r.Context(), auth), pair[0], pair[1])))
+			next.ServeHTTP(w, r.WithContext(authmw.WithClerkUserID(r.Context(), user)))
 		})
 	}
 	f.router = apihttp.NewRouter(apihttp.Dependencies{
@@ -90,6 +85,8 @@ func newHTTPFixture(t *testing.T, logger *slog.Logger) *httpFixture {
 		Runners:               runners.NewHandler(svc, regMetrics),
 		Inference:             &handlers.Inference{Gateway: gw, Logger: logger},
 		Media:                 &media.Handler{Service: &media.Service{Gateway: gw}},
+		VoiceLive:             &handlers.VoiceLive{},
+		Dictation:             &handlers.Dictation{},
 		Metrics:               regMetrics,
 	})
 	return f
@@ -155,18 +152,22 @@ func TestRouterEndpointsAuthIsolationForeign404AndRevoke(t *testing.T) {
 		t.Fatalf("list leaked secrets or failed: %d %s", listRec.Code, listRec.Body.String())
 	}
 	status := decodeAs[runners.StatusResponse](t, f.do("GET", "/v1/runner/status", lease.LeaseToken, nil), http.StatusOK)
-	if !status.Active || status.UserID != "user_owner1" || status.OrganizationID == nil || *status.OrganizationID != "org_team1" {
+	if !status.Active || status.UserID != "user_owner1" || status.OrganizationID != nil {
 		t.Fatalf("status = %+v", status)
 	}
 	for _, call := range [][2]string{{"/v1/inference/models", lease.LeaseToken}, {"/v1/media/models", lease.LeaseToken}, {"/v1/inference/models", "clerk-owner1"}} {
 		if rec := f.do("GET", call[0], call[1], nil); rec.Code != http.StatusOK {
 			t.Fatalf("GET %s with %s = %d", call[0], call[1], rec.Code)
 		}
+		if call[0] == "/v1/inference/models" && (f.scopeUser.Load() != "user_owner1" || f.obsUser.Load() != "user_owner1") {
+			t.Fatalf("scope mismatch: request=%v diagnostics=%v", f.scopeUser.Load(), f.obsUser.Load())
+		}
 	}
-	if f.scopeUser.Load() != "user_owner1" || f.scopeOrg.Load() != "org_team1" || f.obsUser.Load() != "user_owner1" || f.obsOrg.Load() != "org_team1" {
-		t.Fatalf("scope mismatch: req=(%v,%v) obs=(%v,%v)", f.scopeUser.Load(), f.scopeOrg.Load(), f.obsUser.Load(), f.obsOrg.Load())
-	}
-	for _, ownerReq := range [][2]string{{"GET", "/v1/hosts/enrollments"}, {"POST", "/v1/hosts/enrollments"}, {"POST", "/v1/hosts/enrollments/" + enr.EnrollmentID + "/revoke"}} {
+	for _, ownerReq := range [][2]string{
+		{"GET", "/v1/hosts/enrollments"}, {"POST", "/v1/hosts/enrollments"},
+		{"POST", "/v1/hosts/enrollments/" + enr.EnrollmentID + "/revoke"},
+		{"GET", "/v1/voice/live"}, {"GET", "/v1/dictation/live"},
+	} {
 		if rec := f.do(ownerReq[0], ownerReq[1], lease.LeaseToken, map[string]any{}); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s %s accepted exec_rl_* token: status=%d", ownerReq[0], ownerReq[1], rec.Code)
 		}

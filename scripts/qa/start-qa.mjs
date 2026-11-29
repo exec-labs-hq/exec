@@ -102,7 +102,7 @@ try {
   const vite = run('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', '5174', '--strictPort'], desktop, env);
   await untilInterrupted(waitFor('http://127.0.0.1:5174/auth/', vite, 30));
 
-  await untilInterrupted(runOnce('npm', ['run', 'prepare-execd-bundle'], desktop, env));
+  await untilInterrupted(runOnce('npm', ['run', 'prepare-execd-dev'], desktop, env));
   const tauri = run(join(desktop, 'node_modules', '.bin', 'tauri'),
     ['dev', '--config', 'src-tauri/tauri.qa.conf.json', '--no-watch'], desktop, env);
   process.exitCode = (await untilInterrupted(new Promise((resolve, reject) => {

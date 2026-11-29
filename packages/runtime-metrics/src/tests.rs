@@ -271,3 +271,24 @@ fn record_dispatches_by_kind_and_refuses_unknown_names() {
     assert_eq!(refused_count(), before + 1);
     set_enabled(false);
 }
+
+#[test]
+fn stale_consent_epoch_cannot_drain_or_restore_after_opt_out_then_in() {
+    let _turn = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+    set_enabled(true);
+    let epoch = consent_epoch().unwrap();
+    inc(APP_LAUNCHES_TOTAL, &[]);
+    let old = drain_for_epoch(epoch).unwrap();
+    set_enabled(false);
+    set_enabled(true);
+    inc(APP_LAUNCHES_TOTAL, &[]);
+    assert!(!is_current_epoch(epoch));
+    assert!(drain_for_epoch(epoch).is_none());
+    assert!(!absorb_for_epoch(&old, epoch));
+    let current = consent_epoch().unwrap();
+    let fresh = drain_for_epoch(current).unwrap();
+    assert_eq!(fresh.samples[0].value, 1.0);
+    assert!(absorb_for_epoch(&fresh, current));
+    assert_eq!(drain().unwrap().samples[0].value, 1.0);
+    set_enabled(false);
+}

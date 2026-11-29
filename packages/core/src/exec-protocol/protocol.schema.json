@@ -721,21 +721,6 @@
         "orchestration_thread_session_seen",
         "orchestration_thread_sessions",
         "orchestration_update_settings",
-        "organization_archive",
-        "organization_bootstrap",
-        "organization_create",
-        "organization_domains_list",
-        "organization_get",
-        "organization_invitation_revoke",
-        "organization_invitations_list",
-        "organization_invite",
-        "organization_list",
-        "organization_member_remove",
-        "organization_member_update",
-        "organization_members_list",
-        "organization_mutation_get",
-        "organization_update",
-        "organization_usage_get",
         "personal_browser_pages",
         "personal_resource_create_markdown",
         "personal_resource_list",
@@ -908,6 +893,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "974366d01784bedb924ff6c652ea69607759e4dcef099f02be12f97a6ee11181",
-  "x-protocol-version": 2537776848
+  "x-protocol-hash": "48fa19aa778caa780055fa295cd5bd00dc08adec29bff22ffcbec08920e3df4f",
+  "x-protocol-version": 1224350122
 }

@@ -193,7 +193,7 @@ impl Store {
             issue: &issue,
             occurred_at_ms: first.unwrap_or(now),
         });
-        upsert_within(&tx, user, "", &write, now)?;
+        upsert_within(&tx, user, &write, now)?;
         tx.commit().map_err(db_error)
     }
 }

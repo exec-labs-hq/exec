@@ -11,8 +11,6 @@ export interface SidebarShortcuts {
   onOpenUsage: () => void;
   themeMode: 'light' | 'dark';
   onToggleTheme: () => void;
-  /** Absent while voice input is off, which hides the action. */
-  voice?: { live: boolean; onToggle: () => void };
   /** The hold itself is owned by the shell, so it outlives this menu. */
   keepAwake: { supported: boolean; mode: KeepAwakeMode; active?: boolean; onChange: (mode: KeepAwakeMode) => void };
 }
@@ -29,8 +27,8 @@ export interface SidebarProps {
   /** Increments when explicit Bot return navigation asks the sidebar to expand the Bots list. */
   revealTasksRequest?: number;
   /** On a Settings route the sidebar lists the settings sections instead of the workspace navigation. */
-  settings?: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void; onClose: () => void };
-  /** Inbox, theme, usage, voice and keep-awake controls. Absent hides them. */
+  settings?: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void };
+  /** Inbox, theme, usage and keep-awake controls. Absent hides them. */
   shortcuts?: SidebarShortcuts;
   /** Icon-only rail shown while the sidebar is toggled closed. */
   collapsed?: boolean;
