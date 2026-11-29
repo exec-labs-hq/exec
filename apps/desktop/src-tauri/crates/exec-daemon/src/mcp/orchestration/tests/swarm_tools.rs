@@ -126,7 +126,7 @@ fn the_catalog_reports_roles_agents_capacity_and_the_adhoc_rules() {
     assert_eq!(catalog["roles"][0]["name"], "Planner");
     assert_eq!(
         catalog["roles"][0]["agents"][0],
-        json!({ "agentId": "opencode", "mode": "managed", "tier": "tools", "ready": true })
+        json!({ "agentId": "antigravity_cli", "mode": "managed", "tier": "tools", "ready": true })
     );
     let capacity = &catalog["capacity"];
     assert_eq!(

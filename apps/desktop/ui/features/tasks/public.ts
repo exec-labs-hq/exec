@@ -43,5 +43,6 @@ export type { PersonalBotBinding } from './components/PersonalBotHeader.js';
 
 export { PersonalBotIdentityDialog } from './components/PersonalBotIdentityDialog.js';
 export { BotCreationProvider, useBotCreation } from './components/BotCreationProvider.js';
+export { useInlineBotCreation } from './runtime/useInlineBotCreation.js';
 export type { BotCreationOrigin } from './runtime/usePersonalBotCreation.js';
 export { BotProjectPicker } from './components/BotProjectPicker.js';

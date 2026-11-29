@@ -29,12 +29,16 @@ fn fixture(name: &str) -> Fixture {
             crate::voice_input::commands::voice_stop_speaking,
             crate::voice_input::commands::voice_tool_result,
             crate::voice_settings::voice_settings_get,
-            crate::voice_settings::voice_settings_set
+            crate::voice_settings::voice_settings_set,
+            crate::voice_settings::voice_keys_pause,
+            crate::voice_input::onboarding::onboarding_dictation_gesture,
+            crate::voice_input::onboarding::onboarding_voice_gesture
         ])
         .build(mock_context(noop_assets()))
         .unwrap();
     app.manage(Arc::new(BridgeSlot::new()));
     app.manage(Arc::new(VoiceSettingsState::open(&root)));
+    app.manage(crate::voice_input::onboarding::OnboardingVoiceState::default());
     let console = WebviewWindowBuilder::new(&app, "console", Default::default())
         .build()
         .unwrap();
@@ -72,18 +76,24 @@ fn args(cmd: &str) -> Value {
         "voice_stop_speaking" => json!({}),
         "voice_tool_result" => json!({"call_id": "c", "output": "{}"}),
         "voice_settings_get" => json!({}),
+        "voice_keys_pause" => json!({"paused": true}),
+        "onboarding_dictation_gesture" => json!({"gesture": "leave"}),
+        "onboarding_voice_gesture" => json!({"gesture": "leave"}),
         _ => json!({"preferences": {"enabled": true, "talkKeys": "right_option",
             "voice": null, "spokenReplies": false}}),
     }
 }
 
-const COMMANDS: [&str; 6] = [
+const COMMANDS: [&str; 9] = [
     "voice_delegation_update",
     "voice_narrate",
     "voice_stop_speaking",
     "voice_tool_result",
     "voice_settings_get",
     "voice_settings_set",
+    "voice_keys_pause",
+    "onboarding_dictation_gesture",
+    "onboarding_voice_gesture",
 ];
 
 #[test]
@@ -112,4 +122,62 @@ fn a_refused_settings_write_changes_nothing_on_disk() {
     let f = fixture("no-write");
     let _ = call(&f.other, "voice_settings_set", args("voice_settings_set"));
     assert!(!f.root.join("voice-settings.json").exists());
+}
+
+#[test]
+fn voice_keys_pause_stays_locked_for_other_windows_and_honors_console_leases() {
+    use std::sync::Mutex;
+
+    let f = fixture("lease-ipc");
+    let state = f._app.state::<Arc<VoiceSettingsState>>().inner().clone();
+    let transitions = Arc::new(Mutex::new(Vec::new()));
+    let seen = transitions.clone();
+    state.set_on_lock_change(move |unlocked| {
+        seen.lock().unwrap().push(unlocked);
+    });
+
+    assert!(state.keys_paused() && !state.voice_unlocked());
+
+    let denied = call(
+        &f.other,
+        "voice_keys_pause",
+        json!({"paused": false, "lease": 1}),
+    );
+    assert!(denied.is_err());
+    assert!(state.keys_paused() && !state.voice_unlocked());
+    assert!(transitions.lock().unwrap().is_empty());
+
+    assert!(call(
+        &f.console,
+        "voice_keys_pause",
+        json!({"paused": false, "lease": 1})
+    )
+    .is_ok());
+    assert!(state.voice_unlocked() && !state.keys_paused());
+
+    assert!(call(
+        &f.console,
+        "voice_keys_pause",
+        json!({"paused": false, "lease": 2})
+    )
+    .is_ok());
+    assert!(call(
+        &f.console,
+        "voice_keys_pause",
+        json!({"paused": true, "lease": 1})
+    )
+    .is_ok());
+    assert!(
+        state.voice_unlocked(),
+        "stale lease 1 lock must not re-lock lease 2"
+    );
+
+    assert!(call(
+        &f.console,
+        "voice_keys_pause",
+        json!({"paused": true, "lease": 2})
+    )
+    .is_ok());
+    assert!(state.keys_paused() && !state.voice_unlocked());
+    assert_eq!(*transitions.lock().unwrap(), vec![true, true, true, false]);
 }

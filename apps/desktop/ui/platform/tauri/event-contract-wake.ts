@@ -47,3 +47,14 @@ export interface PublicUser {
   family_name: string;
   avatar_url: string;
 }
+
+export interface VoiceCaptionPayload {
+  sessionId: string;
+  role: 'user' | 'assistant';
+  delta: string;
+}
+
+export interface DictationOnboardingPayload {
+  takeId: string;
+  text: string;
+}

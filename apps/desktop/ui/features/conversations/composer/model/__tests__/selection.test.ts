@@ -5,6 +5,7 @@ import type {
   HarnessInventoryItem,
   HarnessModel,
 } from '../../../../../../../../packages/core/src/harness-host/protocol.js';
+import { DEFAULT_AGENT_ID } from '../../../../agents/public.js';
 import {
   commandMatch,
   defaultModel,
@@ -43,10 +44,11 @@ test('model selection uses the catalog default before its first available model'
   expect(defaultModel(null)).toBeNull();
 });
 
-test('new chats prefer OpenCode while explicit choices and saved conversations retain their agent', () => {
-  const inventory = [harness('codex'), harness('opencode'), harness('pi')];
+test('new chats prefer Antigravity while explicit choices and saved conversations retain their agent', () => {
+  const inventory = [harness('codex'), harness('opencode'), harness(DEFAULT_AGENT_ID), harness('pi')];
   const input = { picked: null, conversationHarnessId: null, lastUsedHarnessId: null, boundToConversation: false, inventory };
-  expect(resolveHarnessId(input)).toBe('opencode');
+  expect(resolveHarnessId(input)).toBe(DEFAULT_AGENT_ID);
+  expect(resolveHarnessId({ ...input, inventory: [harness('codex'), harness('opencode'), harness('pi')] })).toBe('codex');
   expect(resolveHarnessId({ ...input, picked: 'pi' })).toBe('pi');
   expect(resolveHarnessId({ ...input, lastUsedHarnessId: 'pi' })).toBe('pi');
   expect(resolveHarnessId({ ...input, conversationHarnessId: 'codex', boundToConversation: true })).toBe('codex');

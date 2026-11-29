@@ -65,3 +65,10 @@ fn voice_boot_and_failure_expose_only_starting_or_retry() {
     assert_eq!(Action::Retry.label(), "Retry Voice");
     assert!(!VoiceMenu::Ready.allows(Action::Retry));
 }
+
+#[test]
+fn locked_voice_omits_tray_voice_items_until_unlocked() {
+    let ready = view(SessionState::Idle, None, false);
+    assert_eq!(unlocked_voice_menu(false, ready), None);
+    assert_eq!(unlocked_voice_menu(true, ready), Some(VoiceMenu::Ready));
+}

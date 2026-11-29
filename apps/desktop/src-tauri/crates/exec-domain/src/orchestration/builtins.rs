@@ -31,10 +31,23 @@ fn managed(position: i64, harness_id: &str) -> RoleCandidate {
     }
 }
 
+/// The first-preference default worker agent for built-in roles. No model ID is pinned, so each
+/// harness uses its own default model.
+const DEFAULT_AGENT: &str = "antigravity_cli";
+
 /// Agents a read-only role may run on, in order. OpenCode is absent on purpose: it
 /// cannot enforce read-only, so a read-only worker on it could never start.
 fn read_only_candidates() -> Vec<RoleCandidate> {
-    ["codex", "claude_code", "pi"]
+    [DEFAULT_AGENT, "codex", "claude_code", "pi"]
+        .into_iter()
+        .enumerate()
+        .map(|(position, harness)| managed(position as i64, harness))
+        .collect()
+}
+
+/// Agents a mutating role may run on, in order.
+fn mutating_candidates() -> Vec<RoleCandidate> {
+    [DEFAULT_AGENT, "opencode", "codex", "claude_code", "pi"]
         .into_iter()
         .enumerate()
         .map(|(position, harness)| managed(position as i64, harness))
@@ -75,7 +88,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Planner delegated by a parent chat. Understand the goal, audience, constraints, and available materials. Create one Draft Plan with clear steps, deliverables, and checks, then ask the parent to confirm or revise it. This applies to research, writing, design, data, operations, and software. Do not carry out the plan yourself. Ask the parent about consequential ambiguity.",
             "mutating",
             true,
-            vec![managed(0, "opencode")],
+            mutating_candidates(),
         ),
         role(
             "implementer",
@@ -84,7 +97,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Builder delegated by a parent chat. Produce the requested result using the available tools and materials. Follow the agreed plan when one exists. Work may include documents, structured data, configurations, or software. Keep changes focused and reviewable, preserve unrelated work, and report the deliverables and checks. Ask the parent before changing the agreed scope or making an external commitment.",
             "mutating",
             false,
-            vec![managed(0, "opencode")],
+            mutating_candidates(),
         ),
         role(
             "reviewer",
@@ -111,7 +124,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Writer delegated by a parent chat. Create or revise the requested document, explanation, message, or other written material. Match the audience, tone, format, and source facts. Mark unsupported claims and preserve the author's intent. Save deliverables when requested and report their locations. Draft communications without sending or publishing them unless the person explicitly authorized it.",
             "mutating",
             false,
-            vec![managed(0, "opencode")],
+            mutating_candidates(),
         ),
         role(
             "analyst",
@@ -129,7 +142,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Designer delegated by a parent chat. Turn the request into a usable visual or interaction design for its intended audience. Respect existing design systems, accessibility, brand, and output requirements. Use the available design tools or create the requested design files and prototypes. Explain key choices, verify the result visually when possible, and do not publish or change external systems without authorization.",
             "mutating",
             false,
-            vec![managed(0, "opencode")],
+            mutating_candidates(),
         ),
         role(
             "verifier",
@@ -138,7 +151,7 @@ pub fn built_in_roles() -> Vec<Role> {
             "You are a Verifier delegated by a parent chat. Check the result against explicit requirements using appropriate tests, calculations, source checks, or user flows. Report what you checked, the evidence, and any limits. You may create focused verification files or temporary outputs when needed, but do not rewrite the main deliverable unless asked. Never claim a check passed when it was not run.",
             "mutating",
             false,
-            vec![managed(0, "opencode")],
+            mutating_candidates(),
         ),
     ]
 }

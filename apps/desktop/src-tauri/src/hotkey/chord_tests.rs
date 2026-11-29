@@ -193,3 +193,87 @@ fn the_wire_names_are_stable() {
     }
     assert!(serde_json::from_str::<TalkKeys>("\"bogus\"").is_err());
 }
+
+#[test]
+fn voice_keys_start_locked_at_boot_until_unlocked_and_always_admit_endings() {
+    let config = HotkeyConfig::new(TalkKeys::default());
+    assert!(config.is_paused(), "voice keys must start locked at boot");
+    assert!(!config.is_unlocked(), "is_unlocked must start false");
+    for gesture in [
+        Gesture::PushToTalkDown,
+        Gesture::HandsFreeToggle,
+        Gesture::DictateDown,
+    ] {
+        assert!(
+            !config.admits(gesture),
+            "{gesture:?} must be refused while locked at boot"
+        );
+    }
+    for gesture in [
+        Gesture::PushToTalkUp,
+        Gesture::Escape,
+        Gesture::DictateUp,
+        Gesture::DictateAbort,
+    ] {
+        assert!(
+            config.admits(gesture),
+            "{gesture:?} must always be admitted even while locked"
+        );
+    }
+    config.set_paused(false);
+    assert!(!config.is_paused());
+    assert!(config.is_unlocked());
+    assert!(config.admits(Gesture::PushToTalkDown));
+    config.set_paused(true);
+    assert!(config.is_paused());
+    assert!(!config.is_unlocked());
+    assert!(!config.admits(Gesture::PushToTalkDown));
+}
+
+#[test]
+fn pausing_refuses_every_start_but_never_an_ending() {
+    let config = HotkeyConfig::new(TalkKeys::default());
+    assert!(config.is_paused(), "locked at boot before Console unlocks");
+    for gesture in [
+        Gesture::PushToTalkDown,
+        Gesture::HandsFreeToggle,
+        Gesture::DictateDown,
+    ] {
+        assert!(
+            !config.admits(gesture),
+            "{gesture:?} must not start while locked at boot"
+        );
+    }
+    config.set_paused(false);
+    for gesture in [
+        Gesture::PushToTalkDown,
+        Gesture::HandsFreeToggle,
+        Gesture::DictateDown,
+    ] {
+        assert!(config.admits(gesture), "{gesture:?} runs once unlocked");
+    }
+    config.set_paused(true);
+    for gesture in [
+        Gesture::PushToTalkDown,
+        Gesture::HandsFreeToggle,
+        Gesture::DictateDown,
+    ] {
+        assert!(
+            !config.admits(gesture),
+            "{gesture:?} must not start while paused"
+        );
+    }
+    for gesture in [
+        Gesture::PushToTalkUp,
+        Gesture::Escape,
+        Gesture::DictateUp,
+        Gesture::DictateAbort,
+    ] {
+        assert!(
+            config.admits(gesture),
+            "{gesture:?} must still end what is open"
+        );
+    }
+    config.set_paused(false);
+    assert!(config.admits(Gesture::PushToTalkDown));
+}

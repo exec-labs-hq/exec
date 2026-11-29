@@ -4,6 +4,7 @@ import { useReadyHarnesses } from '../../../../features/agents/public.js';
 import { launchableSelectorTerminals, useTerminalAgentCatalog, type TerminalPromptAgent } from '../../../../features/terminal/public.js';
 import { rememberHarnessModels, rememberedHarnessModels } from '../../../../features/conversations/harness-catalog-public.js';
 import { currentModelEffort } from '../../../../features/conversations/model-effort-public.js';
+import { useOnboardingActive, useVoiceUnlocked } from '../../../../features/onboarding/public.js';
 import {
   isLiveVoiceState,
   ensureCatalog,
@@ -86,7 +87,15 @@ export function useConsoleVoiceDestination<Ready extends SessionReady>({
     callBotRef.current = { accountId, live: callLive, botId: latestBotId };
   }
   const state = useVoiceDestination(open, projects, accountId, callLive ? callBotRef.current.botId : latestBotId);
-  useWakeVoiceStart({ callLive, latestBotId, currentDestination: state.destination, chooseDestination: state.chooseDestination });
+  const onboarding = useOnboardingActive();
+  const voiceUnlocked = typeof useVoiceUnlocked === 'function' ? useVoiceUnlocked() : false;
+  useWakeVoiceStart({
+    callLive,
+    enabled: voiceUnlocked && !onboarding && Boolean(root.currentUser),
+    latestBotId,
+    currentDestination: state.destination,
+    chooseDestination: state.chooseDestination,
+  });
   // Working in a chat's own window is an explicit choice of that chat: Voice starts there, with the
   // chat's agent and model. Never mid-call, which must keep going where it was aimed.
   const repositoryId = workspace.activeRepository?.id ?? null;

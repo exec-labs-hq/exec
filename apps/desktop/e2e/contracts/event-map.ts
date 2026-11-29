@@ -12,6 +12,7 @@ export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   'voice:transcript',
   'voice:narration',
   'voice:tool_call',
+  'dictation:pill',
   'studio://file-operation',
   'studio://drop',
   'studio://sync',

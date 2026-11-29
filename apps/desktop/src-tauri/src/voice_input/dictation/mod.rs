@@ -27,6 +27,15 @@ use model::{Event, Reason, UserAction};
 use overlay::{Overlay, View};
 
 const NOT_ALLOWED: &str = "That is not available here.";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingDictationGesture {
+    Down,
+    Up,
+    Abort,
+    Cancel,
+    Leave,
+}
 
 /// The running dictation service, kept as app state.
 pub(crate) struct Dictation {
@@ -46,11 +55,16 @@ fn service(app: &AppHandle) -> Option<runner::Handle> {
         .map(|service| service.handle.clone())
 }
 
-/// Whether a press may start a take right now: dictation is on and no spoken session has the mic.
+fn voice_unlocked<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<Arc<crate::voice_settings::VoiceSettingsState>>()
+        .is_some_and(|settings| settings.voice_unlocked())
+}
+
+/// Whether a press may start a take right now: voice is unlocked, dictation is on, and voice is idle.
 fn may_start(app: &AppHandle) -> bool {
     let enabled = app
         .try_state::<Arc<crate::voice_settings::VoiceSettingsState>>()
-        .is_some_and(|settings| settings.get().dictation);
+        .is_some_and(|settings| settings.voice_unlocked() && settings.get().dictation);
     let voice_idle = app
         .try_state::<Arc<AppStatus>>()
         .is_some_and(|status| voice_is_idle(&status));
@@ -79,6 +93,9 @@ pub(crate) fn on_gesture(app: &AppHandle, gesture: Gesture) {
 
 /// Native menu action. The worker rechecks that text is still kept before copying.
 pub(crate) fn copy_last(app: &AppHandle) {
+    if !voice_unlocked(app) {
+        return;
+    }
     if let Some(handle) = service(app) {
         handle.send(Event::Action(UserAction::Copy));
     }
@@ -89,6 +106,59 @@ pub(crate) fn cancel(app: &AppHandle) {
     if let Some(handle) = service(app) {
         handle.send(Event::Escape);
     }
+}
+
+/// Cancel any active take and hide the dictation pill when voice locks.
+pub(crate) fn reset(app: &AppHandle) {
+    reset_for_runtime(app);
+}
+
+pub(crate) fn reset_for_runtime<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let Some(d) = app.try_state::<Dictation>() {
+        d.overlay.set_onboarding(false);
+        d.handle.send(Event::Escape);
+        d.overlay.hide(app);
+    }
+}
+
+/// Onboarding dictation step gestures from the Console window.
+pub(crate) fn on_onboarding_gesture<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    gesture: OnboardingDictationGesture,
+) -> bool {
+    let Some(service) = app.try_state::<Dictation>() else {
+        if matches!(
+            gesture,
+            OnboardingDictationGesture::Up
+                | OnboardingDictationGesture::Abort
+                | OnboardingDictationGesture::Cancel
+                | OnboardingDictationGesture::Leave
+        ) {
+            return true;
+        }
+        return false;
+    };
+    match gesture {
+        OnboardingDictationGesture::Down => {
+            let voice_idle = app
+                .try_state::<Arc<AppStatus>>()
+                .is_none_or(|status| voice_is_idle(&status));
+            service.overlay.set_onboarding(true);
+            service.handle.send(Event::KeyDown {
+                take: uuid::Uuid::new_v4().to_string(),
+                allowed: voice_idle,
+            });
+        }
+        OnboardingDictationGesture::Up => service.handle.send(Event::KeyUp),
+        OnboardingDictationGesture::Abort => service.handle.send(Event::Abort),
+        OnboardingDictationGesture::Cancel => service.handle.send(Event::Escape),
+        OnboardingDictationGesture::Leave => {
+            service.overlay.set_onboarding(false);
+            service.handle.send(Event::Escape);
+            service.overlay.hide(app);
+        }
+    }
+    true
 }
 
 /// What the voice host says about a take: its final text, or why it could not finish.
@@ -154,6 +224,15 @@ pub fn dictation_action(
         "retry" => UserAction::Retry,
         _ => return Err(NOT_ALLOWED.into()),
     };
+    let onboarding_retry = action == UserAction::Retry
+        && crate::ui_webview::is_console(&webview)
+        && service.overlay.is_onboarding();
+    if matches!(action, UserAction::Copy | UserAction::Retry)
+        && !onboarding_retry
+        && !voice_unlocked(webview.app_handle())
+    {
+        return Err(NOT_ALLOWED.into());
+    }
     service.handle.send(Event::Action(action));
     Ok(())
 }

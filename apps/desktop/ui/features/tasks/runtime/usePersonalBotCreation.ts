@@ -4,6 +4,7 @@ import {
 } from '../../../platform/tauri/harness/personal-identity.js';
 import { descriptionProblem, titleProblem, type IdentityDraft } from '../model/identity-editor.js';
 import { setModelEffort } from '../../conversations/model-effort-public.js';
+import { createLogger } from '../../../platform/logging/index.js';
 
 export type BotCreationDraft = IdentityDraft;
 export type BotCreationOrigin = 'sidebar' | 'voice' | 'composer';
@@ -15,6 +16,7 @@ interface Options {
   onCreated: (identity: PersonalBotIdentity, origin: BotCreationOrigin) => void;
 }
 const initialDraft = (): BotCreationDraft => ({ title: '', description: '', appearance: 'teal' });
+const log = createLogger('tasks');
 
 /** A setup draft owns its account and retry ID; no model starts when a bot is saved. */
 export function usePersonalBotCreation(options: Options) {
@@ -48,14 +50,15 @@ export function usePersonalBotCreation(options: Options) {
   const setAgent = useCallback((agent: BotCreationAgent | null) => {
     if (!pending.current) { setState(current => current ? { ...current, agent } : null); setError(null); }
   }, []);
-  const create = useCallback(async (preference?: BotCreationEffort | null) => {
-    if (!state || state.owner !== epoch.current || !owner.accountId || pending.current) return;
+  /** Resolves true only once the bot is saved; false when nothing was saved, with `error` set for a failed save. */
+  const create = useCallback(async (preference?: BotCreationEffort | null): Promise<boolean> => {
+    if (!state || state.owner !== epoch.current || !owner.accountId || pending.current) return false;
     const agent = state.agent ?? latest.current.agent;
-    if (!agent) { setError('Choose a coding agent to create this bot.'); return; }
+    if (!agent) { setError('Choose a coding agent to create this bot.'); return false; }
     const payload = { harness_id: agent.harnessId, model_id: agent.modelId,
       title: state.draft.title.trim(), description: state.draft.description.trim(),
       appearance: state.draft.appearance === 'default' ? 'teal' as const : state.draft.appearance };
-    if (titleProblem(payload.title) || descriptionProblem(payload.description)) return;
+    if (titleProblem(payload.title) || descriptionProblem(payload.description)) return false;
     const key = JSON.stringify([owner.accountId, payload]);
     if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
     const request: PersonalBotCreateRequest = { ...payload, conversation_id: attempt.current.id };
@@ -66,10 +69,11 @@ export function usePersonalBotCreation(options: Options) {
     const current = () => mounted.current && epoch.current === owner && pending.current === ticket;
     try {
       const result = await harnessPersonalBotCreate(request);
-      if (!current()) return;
+      if (!current()) return false;
       if (!result.ok) {
+        log.warn('personal bot could not be created', { code: result.code === 'invalid_input' ? 'invalid_input' : 'unavailable' });
         setError(result.code === 'invalid_input' ? 'Check the bot name and description, then try again.' : "Couldn't create this bot. Your changes are kept. Try again.");
-        return;
+        return false;
       }
       if (preference && payload.model_id === preference.modelId && result.identity.modelId === preference.modelId
         && result.identity.harnessId === payload.harness_id) {
@@ -77,8 +81,13 @@ export function usePersonalBotCreation(options: Options) {
       }
       draftOwner.current = null; setState(null); attempt.current = null;
       latest.current.onCreated(result.identity, state.origin);
-    } catch {
-      if (current()) setError("Couldn't confirm this bot was created. Try again to check the same request.");
+      return true;
+    } catch (error) {
+      if (current()) {
+        log.warn('personal bot could not be created', { error, code: 'unavailable' });
+        setError("Couldn't confirm this bot was created. Try again to check the same request.");
+      }
+      return false;
     } finally {
       if (current()) { pending.current = null; setSaving(false); }
     }

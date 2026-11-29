@@ -8,6 +8,7 @@ import { launchableSelectorTerminals, useTerminalAgentCatalog } from '../../term
 import { createLoopFromVoice } from '../../loops/public.js';
 import { setModelEffort } from '../../conversations/model-effort-public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
+import { isOnboardingActive } from '../../onboarding/public.js';
 import { voiceDestinationKey, type ReadyAgent, type VoiceDestination, type AgentChoice, type ProjectOption } from '../model/destination.js';
 import { runVoiceTool, type VoiceToolContext } from '../model/voice-tools.js';
 import { resolveVoiceLoopCall, type ParsedVoiceLoopCall } from '../model/voice-loop-target.js';
@@ -166,6 +167,7 @@ export function useVoiceTools(options: UseVoiceToolsOptions): void {
       });
 
     void on('voice:tool_call', ({ callId, name, arguments: raw }) => {
+      if (isOnboardingActive()) { answer(callId, { ok: false, note: 'Setup is still open. Ask again once setup finishes.' }); return; }
       if (destinationTools.current({ callId, name, arguments: raw })) return;
       if (name === 'create_loop') {
         if (actions.current.callLive === false) return;

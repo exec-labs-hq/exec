@@ -33,6 +33,7 @@ export function useLessonVoice(callLive: boolean) {
       else stop();
     });
     const onKey = (event: KeyboardEvent): void => {
+      if (document.querySelector('dialog.onboarding-dialog[open]') !== null) return;
       if (event.key === 'Escape' && lessonVoice.active) lessonVoice.stopAll();
     };
     window.addEventListener('keydown', onKey);

@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setOnboardingActive } from '../../../onboarding/public.js';
 import { useSidebarController, type SidebarController } from '../useSidebarController.js';
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -44,12 +45,14 @@ function Probe({
 
 beforeEach(() => {
   localStorage.clear();
+  setOnboardingActive(false);
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
 });
 
 afterEach(async () => {
+  setOnboardingActive(false);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -70,4 +73,40 @@ test('opening a Bot or returning from a Bot Editor expands the Bots section even
     <Probe selectedRepositoryId="repo-1" activeTaskConversationId="bot-a" revealTasksRequest={1} />,
   ));
   expect(state.panels).toEqual({ repositoriesCollapsed: true, tasksCollapsed: false });
+});
+
+test('Cmd+K toggles palette normally, but is ignored while onboarding or a modal dialog is open', async () => {
+  const pressCmdK = async (): Promise<void> => {
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+
+  await act(async () => root.render(<Probe />));
+  expect(state.paletteOpen).toBe(false);
+
+  await act(async () => {
+    setOnboardingActive(true);
+  });
+  await pressCmdK();
+  expect(state.paletteOpen).toBe(false);
+
+  await act(async () => {
+    setOnboardingActive(false);
+  });
+
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('open', '');
+  document.body.append(dialog);
+  try {
+    await pressCmdK();
+    expect(state.paletteOpen).toBe(false);
+  } finally {
+    dialog.remove();
+  }
+
+  await pressCmdK();
+  expect(state.paletteOpen).toBe(true);
 });

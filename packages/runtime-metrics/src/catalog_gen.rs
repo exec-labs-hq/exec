@@ -68,6 +68,9 @@ pub const UI_ERROR_TOASTS_TOTAL: &str = "exec_ui_error_toasts_total";
 /// Console surfaces and workspace tab kinds opened.
 pub const UI_FEATURE_USED_TOTAL: &str = "exec_ui_feature_used_total";
 
+/// First-run onboarding endings by how it ended and the step it ended on. A rising skip rate on one step means that step loses people.
+pub const UI_ONBOARDING_ENDED_TOTAL: &str = "exec_ui_onboarding_ended_total";
+
 /// Agent session create and resume requests by harness and outcome.
 pub const AGENT_SESSION_OPERATIONS_TOTAL: &str = "exec_agent_session_operations_total";
 
@@ -124,6 +127,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: AGENT_TURN_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },
     Definition { name: UI_ERROR_TOASTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: UI_FEATURE_USED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "feature", values: &["home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"] }], buckets: &[] },
+    Definition { name: UI_ONBOARDING_ENDED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["finished", "skipped"] }, Label { name: "step", values: &["welcome", "permissions", "agents", "bot", "dictation", "voice", "hands_free", "projects", "canvas", "video", "plans", "ready"] }], buckets: &[] },
     Definition { name: AGENT_SESSION_OPERATIONS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "operation", values: &["create", "resume"] }, Label { name: "outcome", values: &["ready", "reused", "identity_conflict", "duplicate_create", "unknown_harness", "not_installed", "needs_sign_in", "incompatible_version", "unknown_session", "unsupported_capability", "invalid_request", "capacity_exhausted", "native_protocol_error", "timeout", "internal_error"] }], buckets: &[] },
     Definition { name: AGENT_SESSION_OPERATION_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0] },
     Definition { name: AGENT_UNKNOWN_VENDOR_EVENTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[] },

@@ -120,38 +120,43 @@ fn a_catalog_violation_from_the_webview_is_refused_and_counted() {
 #[test]
 fn pure_decisions_enforce_primary_webview_and_renderer_metric_allowlist() {
     let valid_ui = event(r#"{"name":"exec_ui_error_toasts_total"}"#);
+    let onboarding = event(
+        r#"{"name":"exec_ui_onboarding_ended_total","labels":{"outcome":"finished","step":"ready"}}"#,
+    );
     let native_only = event(r#"{"name":"exec_app_launches_total"}"#);
     assert!(should_record(true, &valid_ui));
     assert!(!should_record(false, &valid_ui));
+    assert!(should_record(true, &onboarding));
+    assert!(!should_record(false, &onboarding));
     assert!(!should_record(true, &native_only));
     assert!(!should_record(false, &native_only));
 }
 
 #[test]
-fn metric_record_accepts_only_primary_webviews_and_the_three_renderer_metrics() {
+fn metric_record_accepts_only_primary_webviews_and_renderer_metrics() {
     let _turn = crate::metrics::global_test_lock();
-    let IpcFixture {
-        _app,
-        console,
-        auth,
-        browser,
-        artifact,
-    } = ipc_fixture();
+    let fixture = ipc_fixture();
     exec_runtime_metrics::set_enabled(true);
     let _ = exec_runtime_metrics::drain();
 
     // Non-renderer metric from console is rejected.
     invoke_window(
-        &console,
+        &fixture.console,
         "metric_record",
         serde_json::json!({ "event": { "name": "exec_app_launches_total" } }),
     )
     .unwrap();
     // Child webviews (`browser-*`, `artifact-page-*`) are rejected even for renderer metrics.
-    for child in [&browser, &artifact] {
+    for child in [&fixture.browser, &fixture.artifact] {
         metric_record(
             child.clone(),
             event(r#"{"name":"exec_ui_error_toasts_total"}"#),
+        );
+        metric_record(
+            child.clone(),
+            event(
+                r#"{"name":"exec_ui_onboarding_ended_total","labels":{"outcome":"finished","step":"ready"}}"#,
+            ),
         );
     }
     assert!(
@@ -159,31 +164,64 @@ fn metric_record_accepts_only_primary_webviews_and_the_three_renderer_metrics() 
         "non-renderer metrics and child webviews must never record"
     );
 
-    // Primary webviews (`console` and `auth`) may record the 3 renderer metrics.
+    // Primary webviews (`console` and `auth`) may record the 4 renderer metrics.
+    let refused_before = exec_runtime_metrics::refused_count();
     invoke_window(
-        &console,
+        &fixture.console,
         "metric_record",
         serde_json::json!({
-            "event": { "name": "exec_ui_feature_used_total", "labels": { "feature": "settings" } }
+            "event": {
+                "name": exec_runtime_metrics::UI_FEATURE_USED_TOTAL,
+                "labels": { "feature": "settings" }
+            }
         }),
     )
     .unwrap();
     invoke_window(
-        &auth,
+        &fixture.auth,
         "metric_record",
-        serde_json::json!({ "event": { "name": "exec_ui_error_toasts_total" } }),
+        serde_json::json!({ "event": { "name": exec_runtime_metrics::UI_ERROR_TOASTS_TOTAL } }),
     )
     .unwrap();
     invoke_window(
-        &console,
+        &fixture.console,
         "metric_record",
-        serde_json::json!({ "event": { "name": "exec_app_ipc_timeouts_total" } }),
+        serde_json::json!({ "event": { "name": exec_runtime_metrics::APP_IPC_TIMEOUTS_TOTAL } }),
+    )
+    .unwrap();
+    invoke_window(
+        &fixture.console,
+        "metric_record",
+        serde_json::json!({
+            "event": {
+                "name": exec_runtime_metrics::UI_ONBOARDING_ENDED_TOTAL,
+                "labels": { "outcome": "finished", "step": "ready" }
+            }
+        }),
     )
     .unwrap();
 
-    let batch = exec_runtime_metrics::drain().expect("renderer metrics recorded");
-    assert_eq!(batch.samples.len(), 3);
+    let batch = exec_runtime_metrics::drain();
+    let refused_after = exec_runtime_metrics::refused_count();
     exec_runtime_metrics::set_enabled(false);
+
+    assert_eq!(refused_after, refused_before);
+    let batch = batch.expect("renderer metrics recorded");
+    assert!(
+        batch.samples.contains(&exec_runtime_metrics::Sample {
+            name: exec_runtime_metrics::UI_ONBOARDING_ENDED_TOTAL.to_owned(),
+            labels: BTreeMap::from([
+                ("outcome".to_owned(), "finished".to_owned()),
+                ("step".to_owned(), "ready".to_owned()),
+            ]),
+            value: 1.0,
+            buckets: Vec::new(),
+            sum: 0.0,
+        }),
+        "expected exec_ui_onboarding_ended_total{{outcome=\"finished\",step=\"ready\"}} in drained batch: {:?}",
+        batch.samples
+    );
+    assert_eq!(batch.samples.len(), 4);
 }
 
 #[test]

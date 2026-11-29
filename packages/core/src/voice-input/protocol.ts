@@ -5,6 +5,8 @@ import type { ScreenImageMessage } from './screenImage.js';
 import type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage } from './wakeProtocol.js';
 export type { AwaitingReplyMessage, SetWakeListeningMessage, UnheardSpeechMessage, WakeDetectedMessage, WakeStatus, WakeStatusMessage };
 import type { DictationCancelMessage, DictationFailedMessage, DictationResultMessage, DictationRetryMessage, DictationStartMessage, DictationStopMessage } from './dictationProtocol.js';
+import type { LiveCaptionMessage, LiveCaptionRole } from './liveCaptionProtocol.js';
+export type { LiveCaptionMessage, LiveCaptionRole };
 export { VOICE_INPUT_PROTOCOL_VERSION } from './protocol.generated.js';
 export interface HelloMessage {
   t: 'hello';
@@ -40,58 +42,21 @@ export interface UnbindConversationMessage {
   conversation_id: string;
 }
 
-export interface ReleaseVoiceMessage {
-  t: 'release_voice';
-}
-
+export interface ReleaseVoiceMessage { t: 'release_voice'; }
 /** Hang up the spoken call. The next time the person talks, a new call starts. */
-export interface EndCallMessage {
-  t: 'end_call';
-}
-
-export interface ToggleCaptureMessage {
-  t: 'toggle_capture';
-}
-
-export interface PttStartMessage {
-  t: 'ptt_start';
-}
-
-export interface PttStopMessage {
-  t: 'ptt_stop';
-}
-
-export interface HandsfreeStartMessage {
-  t: 'handsfree_start';
-}
-
-export interface HandsfreeStopMessage {
-  t: 'handsfree_stop';
-}
-
+export interface EndCallMessage { t: 'end_call'; }
+export interface ToggleCaptureMessage { t: 'toggle_capture'; }
+export interface PttStartMessage { t: 'ptt_start'; }
+export interface PttStopMessage { t: 'ptt_stop'; }
+export interface HandsfreeStartMessage { t: 'handsfree_start'; }
+export interface HandsfreeStopMessage { t: 'handsfree_stop'; }
 /** Flip hands-free on or off. Turning it off also hangs up the spoken call. */
-export interface HandsfreeToggleMessage {
-  t: 'handsfree_toggle';
-}
-
-export interface BargeInMessage {
-  t: 'barge_in';
-}
-
+export interface HandsfreeToggleMessage { t: 'handsfree_toggle'; }
+export interface BargeInMessage { t: 'barge_in'; }
 /** Stop the voice mid-sentence, such as a lesson's stop button. The microphone and the call are untouched. */
-export interface StopSpeakingMessage {
-  t: 'stop_speaking';
-}
-
-export interface SetVoiceMutedMessage {
-  t: 'set_voice_muted';
-  muted: boolean;
-}
-
-export interface RetryVoiceMessage {
-  t: 'retry_voice';
-}
-
+export interface StopSpeakingMessage { t: 'stop_speaking'; }
+export interface SetVoiceMutedMessage { t: 'set_voice_muted'; muted: boolean; }
+export interface RetryVoiceMessage { t: 'retry_voice'; }
 /** Turn spoken replies on or off for the conversation that is already bound, without rebinding it. */
 export interface SetSpokenRepliesMessage {
   t: 'set_spoken_replies';
@@ -295,7 +260,7 @@ export type VoiceInputToHost =
   | UnheardSpeechMessage
   | AwaitingReplyMessage
   | WakeDetectedMessage
-  | WakeStatusMessage | DictationResultMessage | DictationFailedMessage;
+  | WakeStatusMessage | DictationResultMessage | DictationFailedMessage | LiveCaptionMessage;
 
 /** Code-generation root.  Runtime frames are one member of either union. */
 export interface VoiceInputProtocolSchema {

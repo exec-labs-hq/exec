@@ -1473,6 +1473,18 @@
       "area": "shell"
     },
     {
+      "name": "onboarding_dictation_gesture",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
+      "name": "onboarding_voice_gesture",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
       "name": "open_document",
       "scope": "shell",
       "lane": "shell",
@@ -2701,6 +2713,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "store"
+    },
+    {
+      "name": "voice_keys_pause",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "voice_project_agent_set",

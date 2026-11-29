@@ -62,10 +62,23 @@ test('a double Save shares one in-flight creation and keeps the form busy', asyn
   create.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   const view = mount(); await view.render();
   await act(async () => view.ref.current!.open()); await view.draft();
-  let first!: Promise<void>;
+  let first!: Promise<boolean>;
   await act(async () => { first = view.ref.current!.create(); void view.ref.current!.create(); });
   expect(create).toHaveBeenCalledTimes(1); expect(view.ref.current!.saving).toBe(true);
   await act(async () => { finish(result); await first; });
+  expect(view.onCreated).toHaveBeenCalledTimes(1);
+});
+
+test('create reports whether the bot was saved, so a caller can wait for it', async () => {
+  create.mockResolvedValueOnce({ ok: false, code: 'unavailable' } as unknown as PersonalBotIdentityResult).mockResolvedValueOnce(result);
+  const view = mount(); await view.render();
+  await act(async () => view.ref.current!.open('sidebar')); await view.draft();
+  let outcomes: boolean[] = [];
+  await act(async () => { outcomes = [await view.ref.current!.create()]; });
+  expect(outcomes).toEqual([false]);
+  expect(view.onCreated).not.toHaveBeenCalled();
+  await act(async () => { outcomes = [await view.ref.current!.create()]; });
+  expect(outcomes).toEqual([true]);
   expect(view.onCreated).toHaveBeenCalledTimes(1);
 });
 
@@ -122,7 +135,7 @@ test('a late result or a retained Save callback cannot open a bot in another acc
   const view = mount(); await view.render();
   await act(async () => view.ref.current!.open()); await view.draft();
   const staleSave = view.ref.current!.create;
-  let first!: Promise<void>;
+  let first!: Promise<boolean>;
   await act(async () => { first = staleSave(); });
   await view.render({ ...view.props, accountId: 'account-b' });
   await act(async () => { finish(result); await first; await staleSave(); });

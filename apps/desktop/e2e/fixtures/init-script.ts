@@ -5,9 +5,28 @@ import { windowLabelForURL } from './window-label.js';
  * bundle executes. Installs Tauri v2 internals, scoped event dispatch, Channel
  * callbacks, and a deterministic offline Clerk UI constructor.
  */
-export function createTauriInitScript(): string {
+export interface TauriInitScriptOptions {
+  onboardingUserId?: string | null;
+}
+
+export function createTauriInitScript(options: TauriInitScriptOptions = {}): string {
+  const onboardingUserId = options.onboardingUserId ? String(options.onboardingUserId) : null;
   return `(() => {
     if (window.__TAURI_INTERNALS__) return;
+
+    const onboardingUserId = ${JSON.stringify(onboardingUserId)};
+    if (onboardingUserId) {
+      try {
+        const protocol = window.location?.protocol || '';
+        const origin = String(window.location?.origin || '');
+        if (protocol === 'http:' || protocol === 'https:' || origin.startsWith('http://') || origin.startsWith('https://')) {
+          const key = 'exec.onboarding.v1:' + onboardingUserId;
+          if (window.localStorage.getItem(key) === null) {
+            window.localStorage.setItem(key, 'done');
+          }
+        }
+      } catch {}
+    }
 
     const deriveLabel = ${windowLabelForURL.toString()};
     const currentLabel = deriveLabel(window.location.href);

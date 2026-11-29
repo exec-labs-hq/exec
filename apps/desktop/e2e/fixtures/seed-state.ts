@@ -39,6 +39,7 @@ export interface FileEntryRecord {
 export interface E2eSeedOptions {
   signedIn?: boolean;
   emptyWorkspace?: boolean;
+  onboardingCompleted?: boolean;
 }
 
 export function createSeedState(options: E2eSeedOptions = {}) {
@@ -210,6 +211,11 @@ export function createSeedState(options: E2eSeedOptions = {}) {
       pendingActivationId: null as string | null,
     },
     usage: structuredClone(dtoGoldens.UsageReport),
+    onboardingCompleted: options.onboardingCompleted ?? true,
+    voiceKeysPause: {
+      paused: true,
+      lease: null as number | null,
+    },
   };
 }
 

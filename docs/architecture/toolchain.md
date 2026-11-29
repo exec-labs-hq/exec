@@ -146,7 +146,7 @@ If you rename, move, or add a package, update all four path contracts.
 
 Before a direct desktop Rust build, test, or Clippy command, stage host bundle inputs first.
 `cargo test` executes Tauri's build script and therefore requires those generated inputs.
-Use `make desktop-bundle-inputs` or `npm --prefix apps/desktop run prepare-execd-bundle`.
+Use `make desktop-bundle-inputs` or `npm --prefix apps/desktop run prepare-execd-bundle`. When the ambient macOS `node` links external package-manager libraries (such as Homebrew), `scripts/build/standalone-node.mjs` downloads and verifies the SHA-256-pinned official Darwin Node binary into `~/Library/Caches/com.exec.build/node` (override with `EXEC_STANDALONE_NODE=/abs/path/to/node` or `EXEC_NODE_CACHE_DIR=/abs/cache/dir`).
 
 ## Environment Variables
 
@@ -178,6 +178,7 @@ CLERK_AUTHORIZED_PARTIES=tauri://localhost,http://tauri.localhost,http://localho
 
 # Desktop public (Vite can see these)
 VITE_DESKTOP_PERMISSION_BYPASS=1
+VITE_EXEC_FORCE_ONBOARDING=false
 ```
 
 In the Clerk Dashboard, enable only GitHub and Google for this product.
@@ -206,6 +207,7 @@ Use a local HTTPS tunnel when testing webhooks against a local API.
 |---|---|
 | `EXEC_TEST_DATABASE_URL` | Integration test database URL |
 | `VITE_DESKTOP_PERMISSION_BYPASS=1` | Skip TCC permission checks in Vite dev |
+| `VITE_EXEC_FORCE_ONBOARDING=true` | Show first-run onboarding on every launch of a dev build; release builds ignore it |
 
 ## Generated Files
 

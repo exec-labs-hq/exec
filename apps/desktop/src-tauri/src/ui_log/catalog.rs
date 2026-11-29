@@ -15,7 +15,10 @@ pub(super) const COMPONENTS: &[&str] = &[
     "console-window",
     "ipc",
     "lazy-surface",
+    "onboarding",
     "pane-fault",
+    "tasks",
+    "voice",
 ];
 
 /// The renderer sends an event id, never text. The persisted message is owned here.
@@ -68,10 +71,31 @@ pub(super) const EVENTS: &[(&str, &str)] = &[
     ),
     ("lazy_surface_crashed", "lazy surface crashed"),
     ("mermaid_render_failed", "diagram failed to render"),
+    (
+        "onboarding_agent_check_failed",
+        "onboarding agent check failed",
+    ),
+    ("onboarding_crashed", "onboarding crashed"),
+    (
+        "onboarding_keys_not_released",
+        "onboarding could not release the voice keys",
+    ),
+    (
+        "onboarding_not_saved",
+        "onboarding completion could not be saved",
+    ),
     ("pane_fault", "pane fault"),
+    (
+        "personal_bot_create_failed",
+        "personal bot could not be created",
+    ),
     ("uncaught_error", "uncaught error"),
     ("unhandled_rejection", "unhandled rejection"),
     ("unspecified", "unspecified renderer event"),
+    (
+        "voice_lock_update_failed",
+        "voice lock could not be updated",
+    ),
 ];
 
 pub(super) const SCOPES: &[&str] = &["center", "right", "console"];

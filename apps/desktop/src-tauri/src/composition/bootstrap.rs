@@ -45,6 +45,7 @@ pub(super) fn run() {
         .manage(crate::keep_awake::KeepAwake::default())
         .manage(crate::companion::CompanionStore::default())
         .manage(crate::screen_grant::ScreenGrantState::default())
+        .manage(crate::voice_input::onboarding::OnboardingVoiceState::default())
         // Serves document bytes from an open descriptor, addressed only by an
         // opaque capability. See src/doc/protocol.rs.
         .register_uri_scheme_protocol(doc::protocol::SCHEME, move |_app, request| {
@@ -83,6 +84,7 @@ pub(super) fn run() {
                 browser::release_all_tabs(webview.app_handle());
                 artifacts::page::commands::release_person_pages(webview.app_handle());
                 crate::screen_grant::clear_all(webview.app_handle());
+                crate::voice_settings::lock_voice_for_app(webview.app_handle());
             }
         })
         .setup(move |app| {
@@ -177,6 +179,19 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Voice preferences are read here, before the tray and hotkey are built, because whether
     // voice starts at all is decided from them.
     let voice_settings = Arc::new(crate::voice_settings::VoiceSettingsState::open(&data_root));
+    let app_for_voice_lock = app.handle().clone();
+    voice_settings.set_on_lock_change(move |unlocked| {
+        if unlocked {
+            let handle = app_for_voice_lock.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::voice_input::wake::sync_on_host_ready(&handle).await;
+            });
+        } else {
+            crate::voice_input::dictation::reset(&app_for_voice_lock);
+            crate::companion::clear(&app_for_voice_lock);
+        }
+        crate::tray::refresh(&app_for_voice_lock);
+    });
     crate::voice_settings::set_voice_input_enabled(voice_settings.get().enabled);
     app.manage(voice_settings);
     app.state::<crate::companion::CompanionStore>()

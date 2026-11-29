@@ -1,10 +1,13 @@
 import { useCoreEvent } from '../../../components/hooks/index.js';
 import { lockHandsfree } from '../../../platform/tauri/voice.js';
+import { useOnboardingActive } from '../../onboarding/public.js';
 import type { VoiceDestination } from '../model/destination.js';
 
 interface WakeVoiceStartInput {
   /** A call is already up. Waking then would only move or restart it. */
   callLive: boolean;
+  /** False while voice remains locked before sign-in or onboarding completion. */
+  enabled?: boolean;
   /** The most recently used bot, or `null` when there is none. */
   latestBotId: string | null;
   currentDestination?: VoiceDestination;
@@ -22,12 +25,14 @@ interface WakeVoiceStartInput {
  */
 export function useWakeVoiceStart({
   callLive,
+  enabled = true,
   latestBotId,
   currentDestination,
   chooseDestination,
 }: WakeVoiceStartInput): void {
+  const onboarding = useOnboardingActive();
   useCoreEvent('voice:wake', () => {
-    if (callLive) return;
+    if (!enabled || onboarding || callLive) return;
     const previous = currentDestination;
     if (latestBotId !== null) chooseDestination({ kind: 'tasks', conversationId: latestBotId });
     void lockHandsfree().catch(() => {

@@ -21,6 +21,7 @@ vi.mock('../../../../features/tasks/public.js', () => ({
   CLOSED_PANEL_PRESENTATION: { hideComposer: false, composerRightInset: 0, sidebar: null },
   BotCreationProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+vi.mock('../../../../features/onboarding/public.js', () => ({ OnboardingGate: () => null }));
 vi.mock('../ConsoleAppLayout.js', () => ({ ConsoleAppLayout: () => null }));
 vi.mock('../runtime/useTaskAskAbout.js', () => ({ useTaskAskAbout: () => ({ items: [], add: vi.fn(), remove: vi.fn(), clear: vi.fn() }) }));
 vi.mock('../render/useLiveTaskChatRenderer.js', () => ({

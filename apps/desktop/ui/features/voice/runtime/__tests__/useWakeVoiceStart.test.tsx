@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useWakeVoiceStart } from '../useWakeVoiceStart.js';
+import { setOnboardingActive } from '../../../onboarding/public.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,12 +24,16 @@ const mount = (props: { callLive: boolean; latestBotId: string | null; currentDe
 const wake = () => act(async () => { mocks.handlers.get('voice:wake')?.(); });
 
 beforeEach(() => {
+  setOnboardingActive(false);
   host = document.createElement('div');
   root = createRoot(host);
   mocks.lock.mockReset().mockResolvedValue(undefined);
   choose.mockReset();
 });
-afterEach(async () => { await act(async () => root.unmount()); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  setOnboardingActive(false);
+});
 
 test('"Hey Exec" aims the call at the latest bot and starts it hands-free', async () => {
   await mount({ callLive: false, latestBotId: 'bot-9' });
@@ -67,4 +72,12 @@ test('the newest bot and call state are used, not the ones from when the page op
   await mount({ callLive: false, latestBotId: 'new' });
   await wake();
   expect(choose).toHaveBeenCalledWith({ kind: 'tasks', conversationId: 'new' });
+});
+
+test('ignores voice:wake while onboarding is active', async () => {
+  setOnboardingActive(true);
+  await mount({ callLive: false, latestBotId: 'bot-9' });
+  await wake();
+  expect(choose).not.toHaveBeenCalled();
+  expect(mocks.lock).not.toHaveBeenCalled();
 });

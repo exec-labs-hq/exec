@@ -11,14 +11,14 @@ Only these classes exist in Exec UI.
 
 | Class | Value | Use |
 |---|---|---|
-| `rounded-card` | 12px | Surfaces: cards, grouped lists, modals, menus, popovers, banners, notices. |
-| `rounded-sm` | 9px | Element controls: buttons, rows, inputs, icon buttons, small tiles, alerts. |
-| `rounded-compact-control` | 5px | Dense micro controls: meta pills, 24px buttons, checkbox, skeleton bars, tiny tiles, nested panels. |
+| `rounded-card` | 8px | Surfaces: cards, grouped lists, modals, menus, popovers, banners, notices. |
+| `rounded-sm` | 4px | Element controls: buttons, rows, inputs, icon buttons, small tiles, alerts. |
+| `rounded-compact-control` | 3px | Dense micro controls: meta pills, 24px buttons, checkbox, skeleton bars, tiny tiles, nested panels. |
 | `rounded-pill` | 28px | Pills, count badges, status dots, progress. |
 | `rounded-full` | 9999px | Circles, avatars. |
 | `rounded-t-card`, `rounded-t-dock` | | Docked sheets only. |
 
-Nested rule: an inner element is one step smaller than its container (card 12, row control 9, micro 5).
+Nested rule: an inner element is one step smaller than its container (card 8, row control 4, micro 3).
 
 Forbidden: `rounded`, `rounded-xs`, `rounded-md`, `rounded-lg`, `rounded-xl`, `rounded-2xl`, `rounded-[Npx]`.
 A CSS rule uses `var(--radius-card)`, `var(--radius-sm)`, `var(--radius-compact-control-base)`.

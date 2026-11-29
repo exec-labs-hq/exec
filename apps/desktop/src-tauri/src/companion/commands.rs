@@ -1,5 +1,6 @@
 //! The commands behind the floating pill. Each checks who is calling.
 
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 
 use super::choices::ChoiceKind;
@@ -20,6 +21,11 @@ fn called_by(webview: &Webview, label: &str) -> Result<(), String> {
     }
 }
 
+fn voice_unlocked(app: &AppHandle) -> bool {
+    app.try_state::<Arc<crate::voice_settings::VoiceSettingsState>>()
+        .is_some_and(|s| s.voice_unlocked())
+}
+
 /// Console only. A live state shows the pill; idle shows the optional launcher or hides it.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn companion_sync(
@@ -30,6 +36,12 @@ pub async fn companion_sync(
     launcher: Option<bool>,
 ) -> Result<(), String> {
     called_by(&webview, CONSOLE_LABEL)?;
+    if !voice_unlocked(&app) {
+        store.clear();
+        return tauri::async_runtime::spawn_blocking(move || window::sync(&app))
+            .await
+            .map_err(|error| error.to_string())?;
+    }
     if let Some(next) = &state {
         next.validate()?;
     }
@@ -135,8 +147,13 @@ pub async fn companion_action(
         return show_console(app).await;
     }
     called_by(&webview, COMPANION_LABEL)?;
-    if action == CompanionAction::StartVoice && !store.can_start_voice() {
-        return Err("Voice is already active or unavailable.".into());
+    if action == CompanionAction::StartVoice {
+        if !voice_unlocked(&app) {
+            return Err("Voice is not available yet.".into());
+        }
+        if !store.can_start_voice() {
+            return Err("Voice is already active or unavailable.".into());
+        }
     }
     if matches!(
         action,

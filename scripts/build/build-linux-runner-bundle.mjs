@@ -1,18 +1,26 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { createGunzip, createGzip } from 'node:zlib';
+import { createGzip } from 'node:zlib';
+import {
+  downloadVerifiedArchive,
+  extractTarGzEntry,
+  PINNED_NODE_VERSION,
+  sha256File,
+  ustarHeader,
+} from './node-archive.mjs';
 import { REQUIRED_CORE_BUNDLED_ENTRYPOINTS } from './stage-execd-harness-runtime.mjs';
 import { STUDIO_RUNTIME_FILES, stageStudioRuntime } from './stage-studio-runtime.mjs';
+
+export { extractTarGzEntry, PINNED_NODE_VERSION, ustarHeader };
 
 export const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const RM_OPTS = { recursive: true, force: true, maxRetries: 3, retryDelay: 100 };
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
-export const PINNED_NODE_VERSION = '22.23.5';
 export const RUNNER_BINARIES = Object.freeze(['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']);
 export const LINUX_TARGETS = Object.freeze({
   'x86_64-unknown-linux-gnu': Object.freeze({ arch: 'x86_64', nodeArch: 'x64', nodeSha256: 'c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1' }),
@@ -56,13 +64,6 @@ async function writeText(dst, text, mode) {
   await mkdir(path.dirname(dst), { recursive: true });
   await writeFile(dst, text, { mode }); await chmod(dst, mode);
 }
-async function sha256File(p) {
-  const m = await lstat(p);
-  if (!m.isFile() || m.isSymbolicLink()) throw new Error(`Expected regular file: ${p}`);
-  const [hash, st] = [createHash('sha256'), { bytes: 0 }];
-  for await (const c of createReadStream(p)) { hash.update(c); st.bytes += c.length; }
-  return { bytes: st.bytes, sha256: hash.digest('hex') };
-}
 async function copyRegularTree(srcDir, dstDir) {
   const sm = await lstat(srcDir);
   if (!sm.isDirectory() || sm.isSymbolicLink()) throw new Error(`Expected directory at ${srcDir}`);
@@ -88,54 +89,6 @@ async function walkBundleFiles(rootDir, relPrefix = '') {
   return files;
 }
 
-export function ustarHeader(relPath, size, mode, typeflag) {
-  const [hdr, oct] = [Buffer.alloc(512), (v, n) => `${v.toString(8).padStart(n, '0')}\x00`];
-  let [name, prefix] = [relPath, ''];
-  if (Buffer.byteLength(name) > 100) {
-    const split = name.lastIndexOf('/', 155);
-    if (split <= 0) throw new Error(`Archive path exceeds ustar limit: ${relPath}`);
-    [prefix, name] = [name.slice(0, split), name.slice(split + 1)];
-  }
-  if (Buffer.byteLength(name) > 100 || Buffer.byteLength(prefix) > 155) throw new Error(`Path too long: ${relPath}`);
-  hdr.write(name, 0, 100, 'utf8');
-  hdr.fill(0x20, 148, 156);
-  for (const [off, val, len] of [[100, oct(mode, 7), 8], [108, oct(0, 7), 8], [116, oct(0, 7), 8], [124, oct(size, 11), 12], [136, oct(0, 11), 12], [156, typeflag, 1], [257, 'ustar\x0000', 8], [329, oct(0, 7), 8], [337, oct(0, 7), 8]]) hdr.write(val, off, len, 'ascii');
-  if (prefix) hdr.write(prefix, 345, 155, 'utf8');
-  let sum = 0;
-  for (let i = 0; i < 512; i += 1) sum += hdr[i];
-  hdr.write(`${sum.toString(8).padStart(6, '0')}\x00 `, 148, 8, 'ascii');
-  return hdr;
-}
-
-export async function extractTarGzEntry(tarGzPath, wantedEntry, destinationPath) {
-  await mkdir(path.dirname(destinationPath), { recursive: true });
-  const [tmpPath, nul] = [`${destinationPath}.${process.pid}.extract`, (b) => b.subarray(0, b.indexOf(0) === -1 ? b.length : b.indexOf(0)).toString('utf8')];
-  let [handle, pending, state, rem, found] = [null, Buffer.alloc(0), 'hdr', 0, false];
-  try {
-    for await (const chunk of createReadStream(tarGzPath).pipe(createGunzip())) {
-      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-      while (pending.length > 0 && !found) {
-        if (state === 'hdr') {
-          if (pending.length < 512) break;
-          const h = pending.subarray(0, 512); pending = pending.subarray(512);
-          if (h.every((b) => b === 0)) continue;
-          const [pfx, nm, size] = [nul(h.subarray(345, 500)), nul(h.subarray(0, 100)), Number.parseInt(nul(h.subarray(124, 136)).trim() || '0', 8)];
-          if ((h[156] === 0 || h[156] === 48) && (pfx ? `${pfx}/${nm}` : nm).replace(/^\.\//u, '') === wantedEntry) { handle = await open(tmpPath, 'w', 0o755); [rem, state] = [size, 'cp']; }
-          else [rem, state] = [size + ((512 - (size % 512)) % 512), 'skip'];
-        } else {
-          const n = Math.min(pending.length, rem);
-          if (state === 'cp' && n > 0) await handle.write(pending.subarray(0, n));
-          [pending, rem] = [pending.subarray(n), rem - n];
-          if (rem === 0) { if (state === 'cp') { await handle.close(); [handle, found] = [null, true]; } else state = 'hdr'; }
-        }
-      }
-      if (found) break;
-    }
-    if (!found) throw new Error(`Entry ${wantedEntry} not found in ${tarGzPath}`);
-    await chmod(tmpPath, 0o755); await rename(tmpPath, destinationPath);
-  } catch (err) { if (handle) await handle.close(); await rm(tmpPath, RM_OPTS); throw err; }
-}
-
 export async function stagePinnedNodeBinary(target, cacheDir, { fetchImpl = fetch, baseUrl = 'https://nodejs.org/dist', expectedSha256 } = {}) {
   const spec = LINUX_TARGETS[target];
   if (!spec) throw new Error(`Unsupported Linux target: ${target}`);
@@ -143,14 +96,10 @@ export async function stagePinnedNodeBinary(target, cacheDir, { fetchImpl = fetc
   const [prefix, wantedSha] = [`node-v${PINNED_NODE_VERSION}-linux-${spec.nodeArch}`, expectedSha256 ?? spec.nodeSha256];
   const [tarGz, extracted] = [path.join(cacheDir, `${prefix}.tar.gz`), path.join(cacheDir, `${prefix}-node`)];
   if (await sha256File(tarGz).then((d) => d.sha256, (e) => { if (e.code === 'ENOENT') return null; throw e; }) !== wantedSha) {
-    const res = await fetchImpl(`${baseUrl}/v${PINNED_NODE_VERSION}/${prefix}.tar.gz`, { signal: AbortSignal.timeout(120_000) });
-    if (!res.ok || !res.body) throw new Error(`Node download failed with status ${res.status}`);
-    const [tmpTar, hash] = [`${tarGz}.${process.pid}.dl`, createHash('sha256')];
-    try {
-      await pipeline(res.body, new Transform({ transform(c, _e, cb) { const b = Buffer.from(c); hash.update(b); cb(null, b); } }), createWriteStream(tmpTar, { mode: 0o644 }));
-      if (hash.digest('hex') !== wantedSha) throw new Error(`Pinned Node SHA-256 mismatch for ${prefix}`);
-      await rename(tmpTar, tarGz);
-    } catch (err) { await rm(tmpTar, RM_OPTS); throw err; }
+    await downloadVerifiedArchive(`${baseUrl}/v${PINNED_NODE_VERSION}/${prefix}.tar.gz`, tarGz, wantedSha, {
+      fetchImpl,
+      label: prefix,
+    });
   }
   await extractTarGzEntry(tarGz, `${prefix}/bin/node`, extracted);
   return extracted;

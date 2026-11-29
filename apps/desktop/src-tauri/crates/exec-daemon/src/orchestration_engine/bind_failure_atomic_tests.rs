@@ -19,7 +19,7 @@ fn ready() -> (Harness, AdmittingAttempt, String) {
         .unwrap();
     let mut writer = item("writer", "Change the document");
     writer.role = Some("implementer".into());
-    writer.agent = Some("opencode".into());
+    writer.agent = Some("antigravity_cli".into());
     h.service
         .delegate(
             &h.root_conv,

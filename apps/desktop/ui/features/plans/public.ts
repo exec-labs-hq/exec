@@ -7,4 +7,6 @@ export { isPlansRoute } from './model/route.js';
 
 export { planBoardList } from './api/plans.js';
 export { planLaneTitle } from './model/plan-board.js';
-export type { PlanBoardItem } from './model/plan-board.js';
+export type { PlanBoardItem, PlanLane } from './model/plan-board.js';
+export { PlanBoardLane } from './plan-board/PlanBoardLane.js';
+export { PLAN_BOARD_COLUMNS } from './model/plan-board.js';

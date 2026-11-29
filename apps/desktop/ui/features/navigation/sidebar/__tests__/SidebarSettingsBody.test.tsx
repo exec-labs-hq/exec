@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { ConsoleOverlayRegion } from '../../../../app/console/composition/ConsoleOverlayRegion.js';
+import { setOnboardingActive } from '../../../onboarding/public.js';
 import { DEFAULT_PANELS, type SidebarProps } from '../model.js';
 import { SidebarHost } from '../SidebarHost.js';
 import { SidebarSettingsBody } from '../SidebarSettingsBody.js';
@@ -64,6 +65,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  setOnboardingActive(false);
 });
 
 const settings = { activeTab: 'usage' as const, onTabChange: vi.fn() };
@@ -112,37 +114,41 @@ test('settings has no Back to app row, expanded or collapsed', async () => {
   }
 });
 
+const OVERLAY_PORTS = {
+  root: {
+    route: 'settings:usage',
+    routeState: { isSettingsRoute: true },
+    currentUser: null,
+    taskRuntimeState: { taskState: { tasks: [], nextCursor: null } },
+    health: { core: { state: 'ready', message: '' } },
+    voiceInputEnabled: true,
+    voice: {
+      status: { sessionState: 'listening', muted: false, error: null, unavailable: false, liveSessionId: 'call-1' },
+      actions: { dismissError: vi.fn(), start: vi.fn(), end: vi.fn(), retry: vi.fn(), retryCall: vi.fn(), setMuted: vi.fn() },
+    },
+    coreUnavailable: false,
+    coreRecovering: false,
+    coreIncompatible: false,
+  },
+  shell: { navigate: vi.fn(), navigateExplicitly: vi.fn(), closeSettings: vi.fn(), confirmQuit: vi.fn() },
+  lifecycle: { openTaskConversation: vi.fn() },
+  composer: {
+    lesson: { progress: null, stop: vi.fn() },
+    voiceDestination: {
+      destination: { kind: 'tasks' }, sessionAgent: null, projects: [], open: null, openChatAgent: null,
+      agentPick: null, tasksAgent: { openTask: null, home: { harnessId: 'pi', modelId: null } },
+      chooseDestination: vi.fn(), pickAgent: vi.fn(), loadModels: vi.fn(), openRequest: vi.fn(),
+    },
+  },
+} as never;
+
 test('ConsoleOverlayRegion keeps VoiceCallPillContainer docked (overlayCovered === false) during healthy Settings routes', () => {
-  renderToStaticMarkup(
-    <ConsoleOverlayRegion
-      ports={{
-        root: {
-          route: 'settings:usage',
-          routeState: { isSettingsRoute: true },
-          currentUser: null,
-          taskRuntimeState: { taskState: { tasks: [], nextCursor: null } },
-          health: { core: { state: 'ready', message: '' } },
-          voiceInputEnabled: true,
-          voice: {
-            status: { sessionState: 'listening', muted: false, error: null, unavailable: false, liveSessionId: 'call-1' },
-            actions: { dismissError: vi.fn(), start: vi.fn(), end: vi.fn(), retry: vi.fn(), retryCall: vi.fn(), setMuted: vi.fn() },
-          },
-          coreUnavailable: false,
-          coreRecovering: false,
-          coreIncompatible: false,
-        },
-        shell: { navigate: vi.fn(), navigateExplicitly: vi.fn(), closeSettings: vi.fn(), confirmQuit: vi.fn() },
-        lifecycle: { openTaskConversation: vi.fn() },
-        composer: {
-          lesson: { progress: null, stop: vi.fn() },
-          voiceDestination: {
-            destination: { kind: 'tasks' }, sessionAgent: null, projects: [], open: null, openChatAgent: null,
-            agentPick: null, tasksAgent: { openTask: null, home: { harnessId: 'pi', modelId: null } },
-            chooseDestination: vi.fn(), pickAgent: vi.fn(), loadModels: vi.fn(), openRequest: vi.fn(),
-          },
-        },
-      } as never}
-    />,
-  );
+  renderToStaticMarkup(<ConsoleOverlayRegion ports={OVERLAY_PORTS} />);
   expect(voicePillSpy.overlayCovered).toBe(false);
+});
+
+test('ConsoleOverlayRegion marks VoiceCallPillContainer overlayCovered while onboarding is active', async () => {
+  setOnboardingActive(true);
+  await act(async () => root.render(<ConsoleOverlayRegion ports={OVERLAY_PORTS} />));
+  expect(voicePillSpy.overlayCovered).toBe(true);
 });

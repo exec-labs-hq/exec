@@ -37,10 +37,14 @@ impl Drop for Pending<'_> {
 
 async fn execute(app: &AppHandle, tray: &VoiceTray, action: Action) {
     if action == Action::Retry {
-        let can_retry = tray.slot.ready_voice().is_none_or(|bridge| {
-            let snapshot = bridge.state_rx().borrow().clone();
-            VoiceMenu::from_bridge(&bridge, &snapshot).allows(Action::Retry)
-        });
+        let unlocked = app
+            .try_state::<Arc<VoiceSettingsState>>()
+            .is_some_and(|s| s.voice_unlocked());
+        let can_retry = unlocked
+            && tray.slot.ready_voice().is_none_or(|bridge| {
+                let snapshot = bridge.state_rx().borrow().clone();
+                VoiceMenu::from_bridge(&bridge, &snapshot).allows(Action::Retry)
+            });
         if can_retry {
             recover_voice_input_service(app.clone(), tray.slot.clone());
         }
@@ -204,6 +208,13 @@ fn destination_for(
 }
 
 async fn allow_start(app: &AppHandle) -> Option<(Arc<AuthService>, u64, NativeSession)> {
+    if !app
+        .try_state::<Arc<VoiceSettingsState>>()
+        .is_some_and(|s| s.voice_unlocked())
+    {
+        show_exec_console_window(app, None, true);
+        return None;
+    }
     let auth = app.try_state::<Arc<AuthService>>()?.inner().clone();
     let epoch = auth.transition_epoch();
     let expected = match auth.ensure(0).await {

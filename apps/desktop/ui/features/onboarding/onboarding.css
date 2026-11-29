@@ -1,0 +1,48 @@
+/*
+ * Onboarding's step transition. The picture slides in from the side the person is moving toward,
+ * scaling up into place, while the words rise in one after another.
+ * `--onboarding-dir` is 1 going forward and -1 going back. Reduced motion skips all of it.
+ */
+@keyframes onboarding-scene-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--onboarding-dir, 1) * 56px)) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes onboarding-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.onboarding-scene-in {
+  animation: onboarding-scene-in 640ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.onboarding-copy > * {
+  animation: onboarding-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.onboarding-copy > :nth-child(2) { animation-delay: 60ms; }
+.onboarding-copy > :nth-child(3) { animation-delay: 120ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-scene-in,
+  .onboarding-copy > * {
+    animation: none;
+  }
+}
+
+/* A modal <dialog> paints a default backdrop; the dialog already covers the window. */
+.onboarding-dialog::backdrop {
+  background: transparent;
+}

@@ -2,6 +2,7 @@ import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openCount, useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
+import { useOnboardingActive } from '../../onboarding/public.js';
 import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
 import { loadWorkspace } from '../../../platform/tauri/projects/workspace.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
@@ -49,10 +50,18 @@ export function useSidebarController({
   const [panels, setPanels] = useState(DEFAULT_PANELS);
   const onWorkspaceRefreshRef = useRef(onWorkspaceRefresh);
   onWorkspaceRefreshRef.current = onWorkspaceRefresh;
+  const onboarding = typeof useOnboardingActive === 'function' ? useOnboardingActive() : false;
+  const onboardingRef = useRef(onboarding);
+  onboardingRef.current = onboarding;
+
+  useEffect(() => {
+    if (onboarding) setPaletteOpen(false);
+  }, [onboarding]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+      if (onboardingRef.current || document.querySelector('dialog[open], [aria-modal="true"]') !== null) return;
       event.preventDefault();
       setPaletteOpen((open) => !open);
     };
@@ -81,7 +90,7 @@ export function useSidebarController({
       active = false;
       unlisten?.();
     };
-  }, [ Boolean(onWorkspaceRefresh) ]);
+  }, [Boolean(onWorkspaceRefresh)]);
 
   useEffect(() => {
     try {

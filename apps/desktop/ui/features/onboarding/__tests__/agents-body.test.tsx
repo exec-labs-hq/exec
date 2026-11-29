@@ -1,0 +1,58 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, test, vi } from 'vitest';
+
+import { AgentsStepBody } from '../components/AgentsStepBody.js';
+import { IDLE, type AgentRow, type Entry } from '../model/agent-setup.js';
+import type { AgentSetup } from '../runtime/useAgentSetup.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('../../agents/public.js', () => ({ HarnessIcon: () => null }));
+
+const row = (id: string, phase: AgentRow['phase'], over: Partial<AgentRow> = {}): AgentRow =>
+  ({ id, name: id, phase, signInTargetId: 'login', isDefault: false, ...over });
+function setup(rows: AgentRow[], entries: Record<string, Entry> = {}, loaded = true): AgentSetup {
+  return { rows, loaded, satisfied: false, failed: false, busy: (r: AgentRow) => entries[r.id]?.busy ?? null,
+    entry: (id: string) => entries[id] ?? IDLE, install: vi.fn(), signIn: vi.fn(), test: vi.fn() } as unknown as AgentSetup;
+}
+let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
+async function show(value: AgentSetup): Promise<void> {
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<AgentsStepBody setup={value} />));
+}
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+const button = (name: string): HTMLButtonElement | undefined => [...host.querySelectorAll('button')].find((b) => b.textContent === name);
+
+test('each phase offers the next action, and the default is labelled', async () => {
+  const value = setup([row('antigravity_cli', 'install', { isDefault: true }), row('opencode', 'connect'), row('codex', 'ready')]);
+  await show(value);
+  expect(host.textContent).toContain('Default');
+  expect(button('Install')).toBeDefined();
+  expect(button('Sign in')).toBeDefined();
+  expect(button('Test it')).toBeDefined();
+  expect(host.textContent).toContain('Working');
+  await act(async () => button('Install')!.click());
+  expect(value.install).toHaveBeenCalledWith('antigravity_cli');
+  await act(async () => button('Sign in')!.click());
+  expect(value.signIn).toHaveBeenCalledWith('opencode', 'login');
+  await act(async () => button('Test it')!.click());
+  expect(value.test).toHaveBeenCalledWith('opencode');
+});
+
+test('a working agent shows its reply time and model, and the Settings note is always there', async () => {
+  const check = { ok: true, latencyMs: 1400, modelUsed: 'gemini-3.1-pro-low' } as Entry['check'];
+  await show(setup([row('codex', 'ready')], { codex: { busy: null, message: null, check } }));
+  expect(host.textContent).toContain('Replied in 1.4 s with gemini-3.1-pro-low.');
+  expect(host.textContent).toContain('Settings > Agents');
+});
+
+test('while a test runs its buttons are disabled and the row says so', async () => {
+  await show(setup([row('opencode', 'connect')], { opencode: { busy: 'testing', message: null, check: null } }));
+  expect(host.textContent).toContain('Sending a test request...');
+  expect(button('Test it')!.disabled).toBe(true);
+});
+
+test('a failure reason is shown on its row', async () => {
+  await show(setup([row('opencode', 'connect')], { opencode: { busy: null, message: 'Sign in to OpenCode first.', check: null } }));
+  expect(host.textContent).toContain('Sign in to OpenCode first.');
+});

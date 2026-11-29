@@ -99,6 +99,15 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
     ...(args.onThinking ? { onThinking: args.onThinking } : {}),
     onAwaitingReply: () => send({ t: 'awaiting_reply' }),
     onDiagnostic: log,
+    onTranscript: (role, delta) => {
+      if (!activeCallId || !delta) return;
+      send({
+        t: 'live_caption',
+        realtime_session_id: activeCallId,
+        role,
+        delta: delta.slice(0, 2_000),
+      });
+    },
     onNarration: (id, phase) => send({ t: 'narration', id, phase }),
     onToolCall: ({ callId, name, args }) => send({ t: 'tool_call', call_id: callId, name, arguments: JSON.stringify(args) }),
     onUnavailable: args.onUnavailable,

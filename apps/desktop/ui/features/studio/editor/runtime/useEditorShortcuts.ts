@@ -27,6 +27,7 @@ export function useEditorShortcuts(args: {
       const { props, view, editable, workspace: owner } = latest.current;
       const target = event.target;
       if (!view.editor || props.isVisible === false || !props.isFocused() || event.defaultPrevented || event.isComposing) return;
+      if ((args.pane.current?.ownerDocument ?? document).querySelector('dialog[open], [aria-modal="true"]') !== null) return;
       const isSave = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's';
       if (!isSave && target && 'closest' in target && (target as HTMLElement).closest(TEXT_TARGET)) return;
       if (isSave) flushPendingInspectorEdits();

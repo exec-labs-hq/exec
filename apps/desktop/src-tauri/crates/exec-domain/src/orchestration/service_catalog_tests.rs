@@ -33,7 +33,7 @@ fn the_root_sees_every_role_with_its_agents_and_its_room() {
             planner.agents[0].ready,
             planner.agents[0].tier
         ),
-        ("opencode", true, "tools")
+        ("antigravity_cli", true, "tools")
     );
     assert!(!catalog.roles[2].can_delegate, "a reviewer is a leaf");
 
@@ -63,6 +63,7 @@ fn the_root_sees_every_role_with_its_agents_and_its_room() {
     assert_eq!(
         agents,
         [
+            ("antigravity_cli", "tools"),
             ("opencode", "tools"),
             ("codex", "tools"),
             ("droid", "observed")
@@ -150,7 +151,11 @@ fn a_read_only_role_is_only_offered_agents_that_can_take_read_only_work() {
         .filter(|a| a.ready)
         .map(|a| a.agent_id.as_str())
         .collect();
-    assert_eq!(ready, ["codex"], "opencode cannot enforce read-only");
+    assert_eq!(
+        ready,
+        ["antigravity_cli", "codex"],
+        "opencode cannot enforce read-only"
+    );
     assert!(
         investigator.agents.iter().all(|a| a.agent_id != "opencode"),
         "it is not even listed"
@@ -172,6 +177,7 @@ fn the_on_the_fly_agents_say_which_cannot_take_read_only_work() {
     assert_eq!(
         can_take_read_only,
         [
+            ("antigravity_cli", Some(true)),
             ("opencode", Some(false)),
             ("codex", Some(true)),
             ("droid", Some(true))

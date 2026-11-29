@@ -32,3 +32,19 @@ fn other_mouse_button_cancels_a_held_dictation_key() {
     assert_eq!(rx.try_recv(), Ok(Gesture::DictateAbort));
     assert_eq!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
 }
+
+#[test]
+fn boot_locked_tap_drops_start_gestures_at_enqueue_until_unlocked() {
+    let (tx, rx) = sync_channel(4);
+    let config = Arc::new(HotkeyConfig::new(
+        super::super::super::chord::TalkKeys::default(),
+    ));
+    let state = TapState::new(tx, config.clone());
+    state.emit(Gesture::PushToTalkDown);
+    assert_eq!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+    state.emit(Gesture::PushToTalkUp);
+    assert_eq!(rx.try_recv(), Ok(Gesture::PushToTalkUp));
+    config.set_paused(false);
+    state.emit(Gesture::PushToTalkDown);
+    assert_eq!(rx.try_recv(), Ok(Gesture::PushToTalkDown));
+}

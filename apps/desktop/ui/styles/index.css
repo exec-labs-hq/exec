@@ -174,10 +174,12 @@
   --font-display-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable', sans-serif;
   --font-mono-family: 'SFMono-Regular', Menlo, Monaco, Consolas, ui-monospace, monospace;
 
-  --radius: 12px;
-  --radius-small: 9px;
-  --radius-dock-base: 16px;
-  --radius-compact-control-base: 5px;
+  /* A tight, square-leaning radius ladder: rectangles read crisp and engineered, not bubbly.
+     Circles (avatars, dots, toggles) keep `--radius-pill-base`. */
+  --radius: 8px;
+  --radius-small: 4px;
+  --radius-dock-base: 10px;
+  --radius-compact-control-base: 3px;
   --radius-pill-base: 28px;
   --radius-full-value: 9999px;
 

@@ -55,6 +55,9 @@ impl TapState {
     /// the tap responsive, which is strictly better than being disabled by
     /// macOS for being slow.
     pub(super) fn emit(&self, gesture: Gesture) {
+        if !self.config.admits(gesture) {
+            return;
+        }
         match self.gestures.try_send(gesture) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
@@ -62,5 +65,42 @@ impl TapState {
             }
             Err(TrySendError::Disconnected(_)) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hotkey::TalkKeys;
+    use std::sync::mpsc::{sync_channel, TryRecvError};
+
+    #[test]
+    fn emit_drops_start_gestures_before_enqueue_while_locked_and_admits_endings() {
+        let (tx, rx) = sync_channel(8);
+        let config = Arc::new(HotkeyConfig::new(TalkKeys::default()));
+        let state = TapState::new(tx, config.clone());
+
+        for start in [
+            Gesture::PushToTalkDown,
+            Gesture::HandsFreeToggle,
+            Gesture::DictateDown,
+        ] {
+            state.emit(start);
+        }
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+
+        for ending in [
+            Gesture::PushToTalkUp,
+            Gesture::Escape,
+            Gesture::DictateUp,
+            Gesture::DictateAbort,
+        ] {
+            state.emit(ending);
+            assert_eq!(rx.try_recv(), Ok(ending));
+        }
+
+        config.set_paused(false);
+        state.emit(Gesture::PushToTalkDown);
+        assert_eq!(rx.try_recv(), Ok(Gesture::PushToTalkDown));
     }
 }

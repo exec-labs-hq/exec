@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::ipc::{EV_VOICE_NARRATION, EV_VOICE_TOOL_CALL, EV_VOICE_TRANSCRIPT};
+use crate::ipc::{EV_VOICE_CAPTION, EV_VOICE_NARRATION, EV_VOICE_TOOL_CALL, EV_VOICE_TRANSCRIPT};
 use crate::screen::ink::Drawing;
 use crate::voice_input::protocol::VoiceInputToHost;
 
@@ -31,6 +31,14 @@ pub(super) fn event(
         VoiceInputToHost::ToolCallMessage(message) => (
             EV_VOICE_TOOL_CALL,
             json!({ "callId": message.call_id, "name": message.name, "arguments": message.arguments }),
+        ),
+        VoiceInputToHost::LiveCaptionMessage(message) => (
+            EV_VOICE_CAPTION,
+            json!({
+                "sessionId": message.realtime_session_id,
+                "role": message.role,
+                "delta": message.delta,
+            }),
         ),
         _ => return None,
     })
@@ -102,5 +110,23 @@ mod tests {
     fn a_request_with_no_drawing_carries_no_picture() {
         let (_, payload) = event(transcript(Some("d")), || None).unwrap();
         assert!(payload["drawing"].is_null());
+    }
+
+    #[test]
+    fn a_live_caption_maps_to_voice_caption_without_taking_the_drawing() {
+        let asked = Cell::new(false);
+        let message = decode_voice_input_line(
+            r#"{"t":"live_caption","realtime_session_id":"s1","role":"user","delta":"Hey, hello"}"#,
+        )
+        .unwrap();
+        let (name, payload) = event(message, || {
+            asked.set(true);
+            Some(drawing())
+        })
+        .unwrap();
+        assert!(!asked.get());
+        assert_eq!(name, EV_VOICE_CAPTION);
+        assert_eq!(payload["role"], "user");
+        assert_eq!(payload["delta"], "Hey, hello");
     }
 }

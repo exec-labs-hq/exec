@@ -147,7 +147,11 @@ impl DelegationSources for FakeSources {
         })
     }
     fn eligibility(&self, _: &Audience) -> Result<EligibilityView, ServiceRefusal> {
-        let mk = |id: &str, mode, has_tools| AgentView {
+        let managed = ["antigravity_cli", "opencode", "codex", "claude_code", "pi"]
+            .map(|id| (id, InterfaceMode::Managed, true));
+        let terminal = [("terminal:curated:codex", true), ("droid", false)]
+            .map(|(id, tools)| (id, InterfaceMode::Terminal, tools));
+        let view = |(id, mode, has_tools): (&str, _, _)| AgentView {
             id: id.into(),
             mode,
             has_tools,
@@ -155,14 +159,7 @@ impl DelegationSources for FakeSources {
             models: vec![],
         };
         Ok(EligibilityView {
-            agents: vec![
-                mk("opencode", InterfaceMode::Managed, true),
-                mk("codex", InterfaceMode::Managed, true),
-                mk("claude_code", InterfaceMode::Managed, true),
-                mk("pi", InterfaceMode::Managed, true),
-                mk("terminal:curated:codex", InterfaceMode::Terminal, true),
-                mk("droid", InterfaceMode::Terminal, false),
-            ],
+            agents: managed.into_iter().chain(terminal).map(view).collect(),
         })
     }
 }

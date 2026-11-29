@@ -8,6 +8,13 @@ import {
 } from '@astryxdesign/core/Toast';
 import { ExecToastCard, type ExecToastCardAction } from './ExecToastCard.js';
 import { metrics } from '../platform/metrics/index.js';
+import {
+  observeToastTopLayer,
+  promoteToastViewports,
+  promoteToastViewportsAfterDispatch,
+} from './toast-top-layer.js';
+
+export { promoteToastViewports };
 
 export const DEFAULT_ERROR_TOAST_MS = 6_000;
 export const DEFAULT_INFO_TOAST_MS = 4_500;
@@ -39,12 +46,7 @@ export interface ErrorToastOptions {
   renderContent?: ToastContentRenderFn;
 }
 
-type ToastObserver = (event: {
-  type: 'error' | 'info';
-  body: string;
-  description?: string;
-  uniqueID: string;
-}) => void;
+type ToastObserver = (event: { type: 'error' | 'info'; body: string; description?: string; uniqueID: string }) => void;
 const testObservers = new Set<ToastObserver>();
 
 /** Sanitizes toast copy so control chars, raw object coercions, or em-dashes never reach the UI. */
@@ -79,9 +81,7 @@ export function isToastInteraction(event: Event): boolean {
 /** Subscribe to imperative toast dispatches in unit tests without mounting the full theme tree. */
 export function onToastDispatchedForTest(observer: ToastObserver): () => void {
   testObservers.add(observer);
-  return () => {
-    testObservers.delete(observer);
-  };
+  return () => { testObservers.delete(observer); };
 }
 
 function ImperativeToastContent({
@@ -107,9 +107,7 @@ function ImperativeToastContent({
     void Promise.resolve()
       .then(() => target.onClick())
       .then(() => dismiss())
-      .catch(() => {
-        showErrorToast(target.failureMessage ?? ACTION_FAILURE_COPY);
-      })
+      .catch(() => showErrorToast(target.failureMessage ?? ACTION_FAILURE_COPY))
       .finally(() => {
         flightRef.current = false;
         setActiveIndex(null);
@@ -118,33 +116,14 @@ function ImperativeToastContent({
 
   const actions: ExecToastCardAction[] = [];
   if (secondaryAction) {
-    actions.push({
-      label: secondaryAction.label,
-      onClick: () => invoke(secondaryAction, 1),
-      busy: activeIndex === 1,
-      disabled: activeIndex !== null,
-      primary: false,
-    });
+    actions.push({ label: secondaryAction.label, onClick: () => invoke(secondaryAction, 1), busy: activeIndex === 1, disabled: activeIndex !== null, primary: false });
   }
   if (action) {
-    actions.push({
-      label: action.label,
-      onClick: () => invoke(action, 0),
-      busy: activeIndex === 0,
-      disabled: activeIndex !== null,
-      primary: true,
-    });
+    actions.push({ label: action.label, onClick: () => invoke(action, 0), busy: activeIndex === 0, disabled: activeIndex !== null, primary: true });
   }
 
   return (
-    <ExecToastCard
-      tone="error"
-      title={title}
-      description={description}
-      actions={actions}
-      showDismiss
-      onDismiss={dismiss}
-    />
+    <ExecToastCard tone="error" title={title} description={description} actions={actions} showDismiss onDismiss={dismiss} />
   );
 }
 
@@ -194,9 +173,16 @@ export function ExecToastBridge({ enabled = true }: { enabled?: boolean }): Reac
 function EnabledExecToastBridge(): null {
   const showToast = useToast();
   useEffect(() => {
-    activeWindowToast = showToast;
+    const bridgedToast: ShowToastFn = (options) => {
+      const dismiss = showToast(options);
+      promoteToastViewportsAfterDispatch();
+      return dismiss;
+    };
+    activeWindowToast = bridgedToast;
+    const disconnect = observeToastTopLayer();
     return () => {
-      if (activeWindowToast === showToast) activeWindowToast = null;
+      disconnect();
+      if (activeWindowToast === bridgedToast) activeWindowToast = null;
     };
   }, [showToast]);
   return null;
@@ -205,9 +191,7 @@ function EnabledExecToastBridge(): null {
 function DisabledExecToastBridge(): null {
   useEffect(() => {
     disabledWindowCount += 1;
-    return () => {
-      disabledWindowCount = Math.max(0, disabledWindowCount - 1);
-    };
+    return () => { disabledWindowCount = Math.max(0, disabledWindowCount - 1); };
   }, []);
   return null;
 }
@@ -256,7 +240,11 @@ export function useExecToast(): ExecToast {
   const layeredToast = useToast();
   const raw: ShowToastFn = useCallback((options: ToastOptions): ToastDismissFn => {
     if (mode === 'disabled') return NOOP_DISMISS;
-    if (mode === 'layered') return layeredToast(options);
+    if (mode === 'layered') {
+      const dismiss = layeredToast(options);
+      promoteToastViewportsAfterDispatch();
+      return dismiss;
+    }
     return activeWindowToast ? activeWindowToast(options) : NOOP_DISMISS;
   }, [layeredToast, mode]);
 

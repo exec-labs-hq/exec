@@ -11,7 +11,11 @@ export async function wireContextToTauriHost(
   uncaughtErrors: string[],
   policy: ContextPolicy = { baseURL: `http://127.0.0.1:${process.env.EXEC_E2E_PORT || 4173}`, unexpectedRequests: [] },
 ): Promise<void> {
-  await context.addInitScript({ content: createTauriInitScript() });
+  await context.addInitScript({
+    content: createTauriInitScript({
+      onboardingUserId: host.state.onboardingCompleted ? host.state.fapi.userId : null,
+    }),
+  });
 
   await context.exposeBinding(
     '__exec_e2e_bridge_invoke',

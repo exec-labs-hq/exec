@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { formatHarnessName, readLastChatAgent, useReadyHarnesses } from '../../agents/public.js';
+import { useOnboardingActive } from '../../onboarding/public.js';
 import type { HarnessModel } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import type { CompanionPick } from '../../../platform/tauri/companion.js';
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
@@ -86,6 +87,8 @@ export interface VoiceCallPillContainerProps {
 /** Coordinates the native corner widget and live controls, including the optional sidebar mode. */
 export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): React.JSX.Element | null {
   const { destination, open, openChatAgent, agentPick, tasksAgent, sessionState } = props;
+  const onboarding = useOnboardingActive();
+  const active = !onboarding && props.launcherAvailable !== false;
   const live = isLiveVoiceState(sessionState);
   const configuration = useVoiceEngineChange(JSON.stringify([props.accountId, props.callSessionId, voiceDestinationKey(destination), live]), props.onChooseAgent);
   const personalId = destination.kind === 'tasks' ? destination.conversationId ?? null : null;
@@ -200,7 +203,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     onRetryVoice?.();
   }, [callError, activeError?.kind, onOpenPermissions, handleOpenConsole, onRetryVoice]);
   useCompanionPill(
-    live && !docked
+    active && live && !docked
       ? {
         sessionState, muted: props.muted, destination: label,
         ...(configuration.pending ? { configurationPending: true } : {}),
@@ -209,7 +212,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         choices, ...(selected === undefined ? {} : { selected }),
         ...(offer ?? {}),
       }
-      : callError !== null
+      : active && callError !== null
         ? { sessionState: 'error', muted: props.muted, destination: label, callError }
         : null,
     {

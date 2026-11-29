@@ -27,7 +27,7 @@ const button = (name: string): HTMLButtonElement => {
 test('it names where work goes and says what the call is doing to a screen reader', async () => {
   await show();
   expect(host.querySelector('[role=group]')?.className).toContain('h-26');
-  expect(host.querySelector('[role=group]')?.className).toContain('rounded-sm');
+  expect(host.querySelector('[role=group]')?.className).toContain('rounded-dock');
   expect(host.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('Voice call. Work goes to Tasks.');
   expect(host.querySelector('[role=status]')?.textContent).toBe('Listening');
   expect(host.querySelector('[data-testid=voice-call-status]')).toBeNull();

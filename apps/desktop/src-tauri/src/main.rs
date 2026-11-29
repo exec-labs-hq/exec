@@ -770,6 +770,7 @@ fn boot_failed(app: &AppHandle, _cause: &str) {
 /// window never appears before it knows which screen it will show.
 #[tauri::command]
 fn reveal_auth_window(app: AppHandle) {
+    voice_settings::lock_voice_for_app(&app);
     if !qa::isolated() {
         auth::window::show(&app);
     }
@@ -943,9 +944,7 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
                         return;
                     }
                     ConsoleCloseAction::FallbackHide => {
-                        // Second deliberate ✕ within fallback window: renderer is unresponsive.
-                        // Emit cancellation in case the renderer later recovers, and fall
-                        // through to the safe background hide.
+                        voice_settings::lock_voice_for_app(window.app_handle());
                         let _ =
                             window
                                 .app_handle()

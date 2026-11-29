@@ -50,22 +50,68 @@ fn capabilities_match_the_shipped_defaults() {
 }
 
 #[test]
-fn a_mutating_built_in_starts_on_opencode_with_no_fallback() {
-    for role in built_in_roles()
+fn a_mutating_built_in_prefers_antigravity_and_falls_back_to_mutating_agents() {
+    use crate::sessions::requirements::supports_exec_mcp;
+
+    let expected_roles = [
+        "builtin_planner",
+        "builtin_implementer",
+        "builtin_writer",
+        "builtin_designer",
+        "builtin_verifier",
+    ];
+    let expected_harnesses = ["antigravity_cli", "opencode", "codex", "claude_code", "pi"];
+
+    let mutating_roles: Vec<_> = built_in_roles()
         .into_iter()
         .filter(|role| role.mutation_capability == "mutating")
-    {
+        .collect();
+    let mutating_ids: Vec<&str> = mutating_roles.iter().map(|role| role.id.as_str()).collect();
+    assert_eq!(mutating_ids, expected_roles);
+
+    for role in mutating_roles {
+        let harness_ids: Vec<&str> = role
+            .candidates
+            .iter()
+            .map(|candidate| candidate.harness_id.as_str())
+            .collect();
         assert_eq!(
-            role.candidates.len(),
-            1,
-            "{} must not add a default fallback",
+            harness_ids, expected_harnesses,
+            "{} must prefer Antigravity and fall back across mutating managed agents",
             role.id
         );
-        let primary = &role.candidates[0];
-        assert_eq!(primary.position, 0);
-        assert_eq!(primary.interface_mode, "managed");
-        assert_eq!(primary.harness_id, "opencode");
+        for (index, candidate) in role.candidates.iter().enumerate() {
+            assert_eq!(candidate.position, index as i64, "{}", role.id);
+            assert_eq!(candidate.interface_mode, "managed", "{}", role.id);
+            assert_eq!(candidate.model_id, None, "{}", role.id);
+            assert_eq!(candidate.model_effort, None, "{}", role.id);
+            assert!(
+                supports_exec_mcp(&candidate.harness_id),
+                "{} lists unregistered managed worker harness {}",
+                role.id,
+                candidate.harness_id
+            );
+        }
     }
+}
+
+#[test]
+fn every_built_in_worker_prefers_antigravity() {
+    for role in built_in_roles() {
+        assert_eq!(
+            role.candidates[0].harness_id, "antigravity_cli",
+            "{}",
+            role.id
+        );
+    }
+}
+
+/// A worker must be able to report back through the Exec tools, so the default has to offer them.
+#[test]
+fn the_default_agent_can_run_a_worker() {
+    use crate::sessions::requirements::{enforces_read_only, supports_exec_mcp};
+    assert!(supports_exec_mcp("antigravity_cli"));
+    assert!(enforces_read_only("antigravity_cli"));
 }
 
 /// OpenCode cannot enforce read-only, so a read-only built-in that listed it could never

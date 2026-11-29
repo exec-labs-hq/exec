@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { dictationAct } from '../../../platform/tauri/dictation.js';
+import { useOnboardingActive } from '../../onboarding/public.js';
 import { useDictationView } from '../runtime/useDictationView.js';
 import { DictationDock } from './DictationDock.js';
 
@@ -15,11 +16,12 @@ const findSlot = (): HTMLElement | null => (typeof document === 'undefined' ? nu
  * corner pill shows it. This draws nothing when there is no pill or no sidebar to hold it.
  */
 export function DictationSidebarDock({ sidebarOpen }: { sidebarOpen: boolean }): React.JSX.Element | null {
+  const onboarding = useOnboardingActive();
   const { pill } = useDictationView();
   const [slot, setSlot] = useState<HTMLElement | null>(findSlot);
   // The expanded and collapsed sidebars each own a slot, so look again when the sidebar changes.
   useLayoutEffect(() => { setSlot(findSlot()); }, [sidebarOpen, pill]);
-  if (pill === null || slot === null || !slot.isConnected) return null;
+  if (onboarding || pill === null || slot === null || !slot.isConnected) return null;
   return createPortal(
     <DictationDock
       pill={pill}

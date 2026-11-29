@@ -17,6 +17,7 @@ const seen = vi.hoisted(() => ({
 }));
 vi.mock('../../../platform/tauri/harness/personal-identity.js', () => ({ harnessPersonalBotCreate: create }));
 vi.mock('../../agents/public.js', () => ({
+  DEFAULT_AGENT_ID: 'antigravity_cli',
   useReadyHarnesses: () => ({ items: seen.items }),
   readLastChatAgent: () => seen.last,
 }));

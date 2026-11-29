@@ -112,14 +112,14 @@ impl Fixture {
         h.store
             .set_harness_enabled(
                 "user-1",
-                if mutating { "opencode" } else { "codex" },
+                if mutating { "antigravity_cli" } else { "codex" },
                 true,
                 NOW / 1000,
             )
             .unwrap();
         let mut request = item("initial", "Change one document");
         request.role = Some(if mutating { "implementer" } else { "reviewer" }.into());
-        request.agent = Some(if mutating { "opencode" } else { "codex" }.into());
+        request.agent = Some(if mutating { "antigravity_cli" } else { "codex" }.into());
         let accepted = h
             .service
             .delegate(

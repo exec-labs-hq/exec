@@ -390,7 +390,7 @@ body {
   color: var(--foreground);
   background: none;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
   cursor: pointer;
 }
@@ -567,7 +567,7 @@ body {
    every button/selector/input at once - no per-component overrides, and the
    rest of the app keeps its default radius. */
 .cadence-root {
-  --radius-element: 5px;
+  --radius-element: var(--radius-compact-control);
 }
 
 /* Quiet filter selector (cadence Kanban/Artifacts header) — drop the emphasized

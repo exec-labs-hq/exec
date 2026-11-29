@@ -143,3 +143,10 @@ does not fetch code or depend on a development compiler at runtime. Keep
 interpreter dependencies pinned and review security updates. This boundary
 reduces exposure to the Node host; it does not claim immunity to defects in the
 interpreter, WebAssembly runtime or trusted renderer.
+
+## 10. Coding Agent Installer Trust Model
+
+`harness_install_agent` restricts coding agent setup to a closed compile-time allowlist of vendor HTTPS installer URLs and npm package specifiers launched as discrete argument vectors without `sh -c`.
+Downloads and installs are bounded by explicit payload size and timeout limits before execution.
+Upstream vendor installer scripts and `@latest` npm packages are intentionally unpinned so vendor CLI releases do not break first-run or Settings setup.
+This boundary relies on verified HTTPS transport and explicit user initiation (including interactive terminal handoff in `Terminal.app` when required) under the same-OS-user trust model.

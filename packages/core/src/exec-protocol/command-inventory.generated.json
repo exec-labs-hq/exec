@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 458,
+  "command_count": 461,
   "core_command_count": 252,
-  "shell_command_count": 206,
+  "shell_command_count": 209,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -1475,6 +1475,18 @@
       "area": "shell"
     },
     {
+      "name": "onboarding_dictation_gesture",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
+      "name": "onboarding_voice_gesture",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "voice"
+    },
+    {
       "name": "open_document",
       "scope": "shell",
       "lane": "shell",
@@ -2676,6 +2688,12 @@
     },
     {
       "name": "voice_delegation_update",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_keys_pause",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
