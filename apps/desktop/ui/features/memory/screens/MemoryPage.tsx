@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { extractHostIdFromId } from '../../../platform/tauri/hosts.js';
 import type { MemoryTab } from '../model/routes.js';
 import {
   memoryRouteForDetail,
@@ -47,9 +48,11 @@ export function MemoryPage({
   const selectedProject = project.projects.find((item) => item.project_id === project.projectId);
   const selectedProjectName = projectDisplayText(project.projects, selectedProject?.project_id)
     ?? (project.projectId && project.projectId === activeProjectId ? activeProjectName : null);
+  const sameHostAsSelectedProject = extractHostIdFromId(parsed.memoryId) === extractHostIdFromId(project.projectId);
+  const detailProjectId = parsed.memoryProjectId ?? (sameHostAsSelectedProject ? project.projectId : null);
   const detailProjectName = parsed.memoryProjectId
     ? projectDisplayText(project.projects, parsed.memoryProjectId)
-    : selectedProjectName;
+    : sameHostAsSelectedProject ? selectedProjectName : null;
   const isDrillDown =
     Boolean(parsed.memoryId) ||
     Boolean(parsed.candidateId) ||
@@ -148,7 +151,7 @@ export function MemoryPage({
           <MemoryDetailScreen
             memoryId={parsed.memoryId}
             userImageUrl={userImageUrl}
-            projectId={parsed.memoryProjectId ?? project.projectId}
+            projectId={detailProjectId}
             projectName={detailProjectName}
             projects={project.projects}
             onBack={() => onNavigate('memory')}
@@ -231,6 +234,7 @@ export function MemoryPage({
                 projects={project.projects}
                 activeProjectName={selectedProjectName}
                 onSelectProject={project.selectProject}
+                onProjectCreated={project.registerProject}
                 onMemoryCreated={() => void project.refresh()}
                 onOpenMemory={(mid, projectId) => onNavigate(memoryRouteForDetail('memory', mid, projectId))}
               />

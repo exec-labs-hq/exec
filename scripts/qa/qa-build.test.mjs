@@ -98,7 +98,8 @@ qaTest('isolated QA warms its build, clears stopped owners, and pins Rust output
     const [frontend, preparation, app] = steps;
     assert.ok(steps.every((step) => step.leaseInherited));
     assert.deepEqual(frontend.args, ['run', 'dev', '--', '--host', '127.0.0.1', '--port', '5174', '--strictPort']);
-    assert.deepEqual(preparation.args, ['run', 'prepare-execd-bundle']);
+    assert.deepEqual(preparation.args, ['run', 'prepare-execd-dev']);
+    assert.ok(steps.every(({ args }) => !args.includes('prepare-execd-bundle')));
     assert.deepEqual(app.args, ['dev', '--config', 'src-tauri/tauri.qa.conf.json', '--no-watch']);
     for (const { env } of [preparation, app]) {
       for (const name of ['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR',

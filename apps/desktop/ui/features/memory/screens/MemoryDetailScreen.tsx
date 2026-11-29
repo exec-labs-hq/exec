@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { extractHostIdFromId } from '../../../platform/tauri/hosts.js';
 import { getMemory, updateMemory } from '../api/client.js';
 import { ArchivedNotice } from '../components/ArchivedNotice.js';
 import { MemoryConfirmDialog } from '../components/MemoryConfirmDialog.js';
@@ -158,6 +159,8 @@ export function MemoryDetailScreen({
   }
 
   const { memory } = data;
+  const hostId = extractHostIdFromId(memory.id);
+  const editableProjects = projects.filter((project) => extractHostIdFromId(project.project_id) === hostId);
   const conflicts = data.recovery_conflicts ?? [];
   const writeDisabled = recovery.needsRead || recovery.reading || conflicts.length > 0;
   const memoryProjectName = projectDisplayText(projects, memory.scope_id)
@@ -174,7 +177,7 @@ export function MemoryDetailScreen({
       {recovery.needsRead
         ? <MemoryConflictNotice message={error} reading={recovery.reading} onRead={() => void readLatest()} />
         : error && <SettingsError message={error} />}
-      <MemoryRecoveryPanel conflicts={conflicts} readRef={memory.read_ref} projects={projects} onRead={readLatest} />
+      <MemoryRecoveryPanel conflicts={conflicts} readRef={memory.read_ref} hostId={hostId} projects={projects} onRead={readLatest} />
       {archived && <ArchivedNotice disabled={writeDisabled} isRestoring={archive.busyAction === 'restore'} onRestore={() => void archive.restore()} />}
 
       {isEditing && recovery.hasRead && <SettingsGroup title="Latest memory - reconcile your draft before saving"><MemoryMarkdown className="px-4 py-3.5">{memory.body}</MemoryMarkdown></SettingsGroup>}
@@ -183,7 +186,7 @@ export function MemoryDetailScreen({
           <MemoryEditForm
             draft={draft}
             onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-            projects={projects}
+            projects={editableProjects}
             isSaving={isSaving}
             saveDisabled={writeDisabled}
             onCancel={() => { setIsEditing(false); recovery.reset(); }}

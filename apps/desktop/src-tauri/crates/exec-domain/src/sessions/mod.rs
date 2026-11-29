@@ -9,6 +9,7 @@ pub mod requirements;
 pub mod service;
 pub mod spec;
 pub mod worker;
+pub use spec::RunIsolationSpec;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_effects;

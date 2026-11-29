@@ -61,12 +61,15 @@ mod operation;
 mod keep_awake;
 mod ui_log;
 use exec_domain::lifecycle_switch;
+#[cfg(test)]
+mod integration_tests;
 mod metrics;
 mod permissions;
 mod qa;
 pub mod reliability;
 mod screen;
 mod screen_grant;
+mod ssh_hosts;
 mod state;
 #[cfg(test)]
 mod store;
@@ -82,9 +85,6 @@ mod voice_settings;
 #[cfg(target_os = "windows")]
 mod windows_shell;
 mod workspace_paths;
-
-#[cfg(test)]
-mod integration_tests;
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

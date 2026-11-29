@@ -23,7 +23,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
     env:
-      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}'
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
     defaults:
       run:
         shell: bash
@@ -108,7 +108,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, exec-ci]
     timeout-minutes: 15
     env:
-      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}'
+      TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
     defaults:
       run:
         shell: bash
@@ -201,4 +201,5 @@ jobs:
           npm --prefix ../../../packages/core ci
           npm --prefix ../../../packages/studio ci
           npm --prefix ../../../packages/editor ci
-          npm --prefix ../ run prepare-execd-bundle
+          # Linux runner archives are supplied at release packaging.
+          npm --prefix ../ run prepare-execd-runtime

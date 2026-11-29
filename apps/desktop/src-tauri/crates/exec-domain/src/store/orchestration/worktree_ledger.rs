@@ -62,6 +62,19 @@ impl Store {
         conversation_id: &str,
     ) -> Result<Option<IsolatedWorkspace>, String> {
         let connection = self.lock_connection()?;
+        if let Some(worker) =
+            super::sandbox_worker::worker_for_conversation(&connection, conversation_id)?
+        {
+            if worker.user_id != user_id || !worker.current {
+                return Err("The sandbox worker is outside this workspace scope.".into());
+            }
+            return Ok(Some(IsolatedWorkspace {
+                thread_id: worker.thread_id,
+                path: worker
+                    .path
+                    .ok_or("The sandbox worker workspace has yet to be prepared.")?,
+            }));
+        }
         let Some(agent) = agent_for_conversation(&connection, conversation_id)? else {
             return Ok(None);
         };

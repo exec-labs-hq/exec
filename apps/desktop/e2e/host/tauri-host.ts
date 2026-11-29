@@ -18,6 +18,7 @@ import { registerProjectAndGitHandlers } from './project-git-handlers.js';
 import { registerLibraryHandlers } from './library-handlers.js';
 import { registerPersonalResourceHandlers } from './personal-resource-handlers.js';
 import { registerStudioCommandHandlers } from './studio-commands-handlers.js';
+import { registerSshHostHandlers } from './ssh-host-handlers.js';
 import { StudioHostAdapter } from './studio-host-adapter.js';
 
 export type CommandHandler = (
@@ -69,6 +70,7 @@ export class PlaywrightTauriHost {
     registerOrchestrationAndSettingsHandlers(this);
     registerOrchestrationSwarmHandlers(this);
     registerArtifactBrowserTerminalAndVoiceHandlers(this);
+    registerSshHostHandlers(this);
   }
 
   registerHandler(command: string, handler: CommandHandler): void {

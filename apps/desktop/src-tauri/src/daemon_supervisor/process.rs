@@ -187,9 +187,7 @@ fn classify_connection_error(error: DaemonClientError) -> ConnectionFailure {
         {
             ConnectionFailure::Incompatible
         }
-        DaemonClientError::Operation(_) | DaemonClientError::Transport(_) => {
-            ConnectionFailure::Unavailable
-        }
+        _ => ConnectionFailure::Unavailable,
     }
 }
 

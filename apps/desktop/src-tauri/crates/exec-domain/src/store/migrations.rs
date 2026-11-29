@@ -3329,7 +3329,7 @@ fn apply_migration(
         }
         _ => {}
     }
-    transaction.execute_batch(migration.sql)
+    transaction.execute_batch(draft_ssh_schema::sql_for(transaction, migration)?)
 }
 
 #[cfg(test)]
@@ -3458,10 +3458,15 @@ struct Migration {
     suspends_foreign_keys: bool,
 }
 
+mod draft_ssh_schema;
 mod registry;
 use registry::MIGRATIONS;
 #[cfg(test)]
+mod frozen;
+#[cfg(test)]
 mod personal_identity_tests;
+#[cfg(test)]
+mod v82_tests;
 
 /// The schema version a freshly opened database converges on.
 pub fn latest_version() -> i64 {
@@ -4079,95 +4084,7 @@ mod tests {
         }
     }
 
-    // V41 is defined by the predecessor schema rather than a static SQL body.
-    // Its resolved V40-fixture statements are frozen in `v41_tests`; this
-    // marker prevents the static-SQL loop below from treating an empty hash as
-    // meaningful protection.
-    const V41_RESOLVED_FIXTURE: &str = "resolved-v41-preservation-fixture";
-
-    const FROZEN: &[(i64, &str)] = &[
-        (1, "bde0fe0b554a3efe"),
-        (2, "4f44cf7daa2762d1"),
-        (3, "27fc2d9f176e4a02"),
-        (4, "cd0f53c703ded145"),
-        (5, "3b478db140528c9c"),
-        (6, "9e5eaa641af0f74e"),
-        (7, "58013689b18d9c10"),
-        (8, "7cfa48242ce7a3f5"),
-        (9, "e9eee1e622fa202e"),
-        (10, "698f6efa43e79cc3"),
-        (11, "e6546eae1f32052b"),
-        (12, "230d783b5186b9e5"),
-        (13, "3c7478f4ea8fccf0"),
-        (14, "6bf2013a3eb55f4a"),
-        (15, "df01c37d4e91ef9d"),
-        (16, "128eac601e526353"),
-        (17, "f99d8836fa0b4360"),
-        (18, "1b0b33ab93acd554"),
-        (19, "a1889a70040e707b"),
-        (20, "8693bcbadf5a5510"),
-        (21, "fa683d0cd87e7681"),
-        (22, "db0a37c9c364377f"),
-        (23, "8895c122949229ea"),
-        (24, "2dbc6172ebf642de"),
-        (25, "5627c84e81683046"),
-        (26, "c38012447126f1fe"),
-        (27, "b59c559eab399374"),
-        (28, "f4f3cc85adc236ca"),
-        (29, "14526fe882263e37"),
-        (30, "4026c681ecd45678"),
-        (31, "143b587e587d0c58"),
-        (32, "8b149707a36c93a3"),
-        (33, "5afa43444bee1ff6"),
-        (34, "09dbb349763d3685"),
-        (35, "b219a741539084b7"),
-        (36, "328751e3f022fddc"),
-        (37, "e4134f1e939dab15"),
-        (38, "e07efa3b57859b05"),
-        (39, "eaf57a8296c32a9e"),
-        (40, "f176c0d75a540b9e"),
-        (41, V41_RESOLVED_FIXTURE),
-        (42, "764c4dc8981130a9"),
-        (43, "d04dd588f3e64d84"),
-        (44, "e8e12551f4c9fb7c"),
-        (45, "2ae161dbe2f70fad"),
-        (46, "94f1dffd07ed935e"),
-        (47, "ef9ca8849c4e476d"),
-        (48, "9b4825886ecb5eec"),
-        (49, "f16131a155fc2d98"),
-        (50, "5967032f8dfb9b7d"),
-        (51, "4f388d022dbc1e75"),
-        (52, "a095a8ad6cb4fd66"),
-        (53, "823d1568066ca34b"),
-        (54, "7f8a3bdaff713e51"),
-        (55, "8dd69ba585825271"),
-        (56, "15f92b4d45ff78b7"),
-        (57, "f495215607d3b403"),
-        (58, "e1d19958113f69f2"),
-        (59, "d7c77d54d098c799"),
-        (60, "69b552fc8e00ebcb"),
-        (61, "a269835bee797171"),
-        (62, "2641103b0c38056e"),
-        (63, "d3e4e2c6fbc26ee0"),
-        (64, "4bbe8c22454fe940"),
-        (65, "14da224095425c88"),
-        (66, "d1bdcf2a8823136d"),
-        (67, "8ea481e5d7c18ed4"),
-        (68, "57bb0d947e7996d0"),
-        (69, "c6c00f0ba633042a"),
-        (70, "c9e07b3616d90cf4"),
-        (71, "f360d7f7bab3f453"),
-        (72, "694c7ef1d9d27867"),
-        (73, "622f67029eacd58e"),
-        (74, "ab69fd5c53ccd3d1"),
-        (75, "dcec4e1eed2ecacd"),
-        (76, "eba50f6db46514b4"),
-        (77, "875ea86a57fa4465"),
-        (78, "560306bf1c2531c9"),
-        (79, "7d48e21866b448bf"),
-        (80, "e0e86dc672951100"),
-        (81, "d103fe8dce12b6f5"),
-    ];
+    use super::frozen::{FROZEN, V41_RESOLVED_FIXTURE};
 
     fn fresh() -> Connection {
         let connection = Connection::open_in_memory().unwrap();

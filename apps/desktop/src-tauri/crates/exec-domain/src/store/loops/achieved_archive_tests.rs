@@ -27,6 +27,7 @@ pub(super) fn fixture(tags: &[&str]) -> Store {
         planning_request: None,
         requires: vec!["exec_mcp".into()],
         tags: tags.iter().map(|s| s.to_string()).collect(),
+        isolation: None,
     }
     .freeze()
     .unwrap();

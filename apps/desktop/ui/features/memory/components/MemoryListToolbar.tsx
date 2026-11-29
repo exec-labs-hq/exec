@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { NewGlyph, SearchGlyph, XGlyph } from '../../../components/icons/index.js';
+import { FolderGlyph, NewGlyph, SearchGlyph, XGlyph } from '../../../components/icons/index.js';
 import { SettingsButton } from '../../settings/public.js';
-import type { MemoryListCounts, MemoryListStatus } from '../model/types.js';
+import type { MemoryListCounts, MemoryListStatus, ProjectSummary } from '../model/types.js';
+import { MemoryNewProjectModal } from './MemoryNewProjectModal.js';
 import { MemoryStatusFilter } from './MemoryStatusFilter.js';
 
 export interface MemoryListToolbarProps {
@@ -13,6 +14,7 @@ export interface MemoryListToolbarProps {
   counts?: MemoryListCounts | null;
   onStatusChange: (status: MemoryListStatus) => void;
   onCreateMemory?: () => void;
+  onProjectCreated?: (project: ProjectSummary) => void;
   isCreating?: boolean;
 }
 
@@ -24,12 +26,23 @@ export function MemoryListToolbar({
   counts,
   onStatusChange,
   onCreateMemory,
+  onProjectCreated,
   isCreating = false,
 }: MemoryListToolbarProps): React.JSX.Element {
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {projectSelector}
+        <div className="flex flex-wrap items-center gap-2">
+          {projectSelector}
+          <SettingsButton
+            label="New project"
+            icon={FolderGlyph}
+            variant="secondary"
+            onClick={() => setNewProjectOpen(true)}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <MemoryStatusFilter value={status} counts={counts} onChange={onStatusChange} />
           {onCreateMemory && (
@@ -67,6 +80,11 @@ export function MemoryListToolbar({
           </button>
         )}
       </div>
+      <MemoryNewProjectModal
+        open={newProjectOpen}
+        onClose={() => setNewProjectOpen(false)}
+        onCreated={(project) => onProjectCreated?.(project)}
+      />
     </div>
   );
 }

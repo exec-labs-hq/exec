@@ -44,6 +44,7 @@ pub struct AdmittingAttempt {
     pub can_delegate: bool,
     pub mutation_capability: String,
     pub isolation: String,
+    pub sandbox_per_run: bool,
     pub base_commit_sha: Option<String>,
     pub child_worktree_path: Option<String>,
     pub port_offset: Option<u16>,
@@ -154,7 +155,10 @@ pub fn pass(
     let attempts = list_admitting_attempts(store)?;
     let mut launched = 0u32;
     for mut attempt in attempts {
-        if attempt.isolation == "worktree" && attempt.child_worktree_path.is_none() {
+        if attempt.isolation == "worktree"
+            && attempt.child_worktree_path.is_none()
+            && !attempt.sandbox_per_run
+        {
             if let Err(code) = maybe_seed_worktree(store, worktrees_root, &mut attempt) {
                 let _ = service.finalize(
                     &attempt.worker_id,
@@ -215,7 +219,8 @@ pub fn list_admitting_attempts(store: &Store) -> Result<Vec<AdmittingAttempt>, S
                         SELECT 1 FROM worktree_write_leases AS l
                          WHERE l.holder_worker_id = w.id
                            AND l.holder_generation = a.generation
-                    )
+                    ),
+                    run.isolation_mode = 'sandbox_per_run'
                FROM orchestration_worker_attempts AS a
                JOIN orchestration_workers AS w
                  ON w.id = a.worker_id AND w.current_generation = a.generation
@@ -254,6 +259,7 @@ pub fn list_admitting_attempts(store: &Store) -> Result<Vec<AdmittingAttempt>, S
                 role_snapshot_json: row.get(22)?,
                 child_conversation_id: row.get(23)?,
                 holds_lease: row.get(24)?,
+                sandbox_per_run: row.get(25)?,
             })
         })
         .map_err(|e| e.to_string())?;

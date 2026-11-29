@@ -99,6 +99,7 @@ impl DaemonSupervisor {
         ) {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
+            Err(DaemonClientError::Timeout) => Err(super::routing::operation_timeout()),
             Err(DaemonClientError::Transport(_)) => {
                 tracing::warn!(target: "workspace-open", code = "connection_lost", "workspace authority reconnect requested");
                 if let Some(retired) = read::take_failed_client(&self.client, &client) {

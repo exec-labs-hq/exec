@@ -11,8 +11,11 @@ import { getRepositoryDefaults } from '../../../platform/tauri/projects/workspac
 import { errorMessage, type OperationSnapshot } from '../../../platform/tauri/operations.js';
 import { recordRepositoryUserNavigation } from '../../../platform/tauri/projects/navigation.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { isRemoteHostId } from '../../../entities/ssh-host/public.js';
+import { getSharedHomeHostId } from '../../home/public.js';
 import { useRepositoryFlowFeedback } from './useRepositoryFlowFeedback.js';
 import { useRepositoryWorktreeChoice } from './useRepositoryWorktreeChoice.js';
+import { useSshWorkspaceSync } from './useSshWorkspaceSync.js';
 import type { RepositoryWorktreeChoice } from '../model/repository-worktree-choice.js';
 
 type Setter<Value> = Dispatch<SetStateAction<Value>>;
@@ -49,6 +52,8 @@ export interface RepositoryFlow {
   browseScaffoldParent: () => Promise<string | null>;
   handleRepositoryAction: (action: RepositoryAction) => void;
   openLocalRepository: () => Promise<void>;
+  openRemoteRepository: () => void;
+  startRegisterRepository: typeof startRegisterRepository;
   openRepositoryWithThread: (repository: Repository) => Promise<void>;
   retryRepositoryDefaults: () => Promise<void>;
   startClone: typeof startClone;
@@ -64,6 +69,11 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
   const feedback = useRepositoryFlowFeedback();
   const { repositoryFlowError, setRepositoryFlowError } = feedback;
   const [repositoryFlowBusy, setRepositoryFlowBusy] = useState(false);
+  const { hasConfiguredSshHosts } = useSshWorkspaceSync({
+    userId: options.userId,
+    workspace: options.workspace.value,
+    setWorkspace: options.workspace.setValue,
+  });
 
   const retryRepositoryDefaults = useCallback(async (): Promise<void> => {
     try {
@@ -121,6 +131,10 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
   }, [destination, options]);
 
   const openLocalRepository = useCallback(async (): Promise<void> => {
+    if (hasConfiguredSshHosts || isRemoteHostId(getSharedHomeHostId())) {
+      setRepositoryAction('open');
+      return;
+    }
     setRepositoryFlowError(null);
     let path: string | null;
     try {
@@ -141,7 +155,12 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
     } finally {
       setRepositoryFlowBusy(false);
     }
-  }, [options.operations, startNewWorkForImportedRepository]);
+  }, [hasConfiguredSshHosts, options.operations, startNewWorkForImportedRepository]);
+
+  const openRemoteRepository = useCallback((): void => {
+    setRepositoryFlowError(null);
+    setRepositoryAction('open');
+  }, [setRepositoryFlowError]);
 
   const handleRepositoryAction = useCallback((action: RepositoryAction): void => {
     if (action === 'open') {
@@ -150,7 +169,6 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
     }
     setRepositoryAction(action);
   }, [openLocalRepository]);
-
   const browseCloneLocation = useCallback(() => pickFolder('Choose clone location'), []);
   const browseScaffoldParent = useCallback(() => pickFolder('Choose parent folder'), []);
 
@@ -169,6 +187,8 @@ export function useRepositoryFlow(options: UseRepositoryFlowOptions): Repository
     browseScaffoldParent,
     handleRepositoryAction,
     openLocalRepository,
+    openRemoteRepository,
+    startRegisterRepository,
     openRepositoryWithThread,
     retryRepositoryDefaults,
     startClone,

@@ -13,6 +13,7 @@ fn spec() -> AgentStartSpec {
         planning_request: Some("Keep CI green.".into()),
         requires: vec!["exec_mcp".into(), "skill:exec-loops-guide".into()],
         tags: vec!["loop:l1".into(), "run:r1".into()],
+        isolation: None,
     }
 }
 
@@ -124,4 +125,39 @@ fn the_derived_thread_and_conversation_ids_are_stable_and_safe() {
     assert!(thread.starts_with('l') && thread.chars().skip(1).all(|c| c.is_ascii_hexdigit()));
     let conversation = conversation_id_for_key("loop-run:r1:1");
     assert!(conversation.starts_with('c') && conversation.len() == 25);
+}
+#[test]
+fn absent_isolation_keeps_byte_identical_frozen_json_and_digest() {
+    let legacy_json = r#"{"effort":"high","harnessId":"codex","modelId":"gpt","planningRequest":"Keep CI green.","prompt":"Keep CI green.","repositoryId":"repo-1","requires":["exec_mcp","skill:exec-loops-guide"],"tags":["loop:l1","run:r1"],"workspace":{"mode":"new","title":"Nightly - Oct 5, 07:00"}}"#;
+    let frozen = spec().freeze().unwrap();
+    assert_eq!(frozen.json, legacy_json);
+    let parsed = AgentStartSpec::from_json(legacy_json).unwrap();
+    assert_eq!(parsed.isolation, None);
+    assert_eq!(parsed.freeze().unwrap().sha256, frozen.sha256);
+}
+
+#[test]
+fn sandbox_isolation_and_requires_round_trip_and_reject_invalid_profiles() {
+    let mut isolated = spec();
+    isolated.requires.push("sandbox:ubuntu-24.04-v1".into());
+    isolated.isolation = Some(RunIsolationSpec {
+        mode: IsolationMode::SandboxPerRun,
+        profile: "ubuntu-24.04-v1".into(),
+        run_id: Some("run-1".into()),
+    });
+    let frozen = isolated.freeze().unwrap();
+    assert_ne!(frozen.sha256, spec().freeze().unwrap().sha256);
+    assert_eq!(FrozenSpec::parse(&frozen.json).unwrap(), isolated);
+
+    let mut plain_sandbox = spec();
+    plain_sandbox.requires.push("sandbox".into());
+    assert!(plain_sandbox.validate().is_ok());
+
+    let mut bad_req = spec();
+    bad_req.requires.push("sandbox:bad/slash".into());
+    assert_eq!(bad_req.validate(), Err(SpecError::Invalid));
+
+    let mut bad_iso = isolated;
+    bad_iso.isolation.as_mut().unwrap().profile = String::new();
+    assert_eq!(bad_iso.validate(), Err(SpecError::Invalid));
 }

@@ -42,6 +42,20 @@ pub async fn open_document(
             false,
         ));
     }
+    if path.starts_with("/__exec_ssh__/")
+        || generation
+            .as_ref()
+            .is_some_and(|g| crate::ssh_hosts::qualify::parse_remote_id(&g.repository_id).is_some())
+        || personal
+            .as_ref()
+            .is_some_and(|p| crate::ssh_hosts::qualify::parse_remote_id(&p.thread_id).is_some())
+    {
+        return Err(ServiceError::new(
+            "unsupported_on_ssh_host",
+            "This preview is only available for projects stored on this Mac.",
+            false,
+        ));
+    }
     let registry = registry.inner().clone();
     let supervisor = supervisor.inner().clone();
 

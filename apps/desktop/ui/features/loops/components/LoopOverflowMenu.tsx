@@ -13,7 +13,7 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
-export function OverflowMenu({ label, items }: { label: string; items: MenuItem[] }): React.JSX.Element {
+export function OverflowMenu({ label, items, disabled = false }: { label: string; items: MenuItem[]; disabled?: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   return (
@@ -24,12 +24,13 @@ export function OverflowMenu({ label, items }: { label: string; items: MenuItem[
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-card/70 text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={() => setOpen((value) => !value)}
+        disabled={disabled}
+        className="flex h-8 w-8 items-center justify-center rounded-sm border border-border bg-card/70 text-muted-foreground outline-none transition-colors duration-(--duration-fast) interactive-surface hover:border-border-strong hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+        onClick={() => { if (!disabled) setOpen((value) => !value); }}
       >
         <Icon icon={MoreGlyph} size="xsm" color="inherit" />
       </button>
-      {open && <LoopMenu items={items} anchor={anchor} label={label} onClose={() => setOpen(false)} />}
+      {open && !disabled && <LoopMenu items={items} anchor={anchor} label={label} onClose={() => setOpen(false)} />}
     </>
   );
 }

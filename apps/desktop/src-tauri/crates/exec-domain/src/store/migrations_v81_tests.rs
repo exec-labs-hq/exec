@@ -30,7 +30,7 @@ fn v81_drops_the_organization_column_from_every_owner_table() {
     for table in tables {
         assert!(columns(&connection, table).contains(&"organization_id".to_string()));
     }
-    assert_eq!(run(&connection).unwrap(), [81]);
+    assert_eq!(run_through(&connection, 81).unwrap(), [81]);
     for table in tables {
         assert!(
             !columns(&connection, table).contains(&"organization_id".to_string()),
@@ -54,7 +54,7 @@ fn v81_collapses_per_organization_duplicates_into_one_notice_and_keeps_usage() {
     connection.execute(NOTICE, ["n2", "org-a"]).unwrap();
     connection.execute(NOTICE, ["n3", "org-b"]).unwrap();
 
-    assert_eq!(run(&connection).unwrap(), [81]);
+    assert_eq!(run_through(&connection, 81).unwrap(), [81]);
 
     let kept: Vec<String> = connection
         .prepare("SELECT id FROM notifications")
@@ -99,7 +99,7 @@ fn v81_dedupe_keeps_the_newest_meaningful_update_with_a_stable_tie_break() {
             ))
             .unwrap();
 
-        assert_eq!(run(&connection).unwrap(), [81]);
+        assert_eq!(run_through(&connection, 81).unwrap(), [81]);
         let kept: String = connection
             .query_row("SELECT id FROM notifications", [], |row| row.get(0))
             .unwrap();

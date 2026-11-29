@@ -27,3 +27,5 @@ pub(super) mod v78;
 pub(super) mod v79;
 pub(super) mod v80;
 pub(super) mod v81;
+pub(super) mod v82;
+pub(super) mod v83;

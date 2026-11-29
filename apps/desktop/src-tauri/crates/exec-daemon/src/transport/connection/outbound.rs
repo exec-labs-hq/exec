@@ -9,7 +9,7 @@ use std::thread;
 
 use exec_mcp_protocol::limits::MAX_SESSIONS;
 
-use crate::subscribers::Subscriber;
+use crate::subscribers::{EventOwner, Subscriber};
 use crate::transport::connection::model::{ConnectionIo, OutboundFrame};
 use crate::wire::WireEventFrame;
 
@@ -72,7 +72,10 @@ pub(super) fn spawn_event_writer(
                 event.cursor,
                 event.delivery,
             );
-            if events.try_send(OutboundFrame::Event(frame)).is_err() {
+            if events
+                .try_send(OutboundFrame::Event(frame, event.owner))
+                .is_err()
+            {
                 // Keep both queues bounded. A later reconnect must reattach
                 // and reconcile rather than silently treating a gap as data.
                 continue;
@@ -90,7 +93,14 @@ pub(super) fn flush_outbound<I: ConnectionIo>(
     controls: &Receiver<OutboundFrame>,
     events: &Receiver<OutboundFrame>,
 ) -> std::io::Result<()> {
-    flush_outbound_guarded(io, session_ends, controls, events, &AtomicBool::new(false))
+    flush_outbound_guarded(
+        io,
+        session_ends,
+        controls,
+        events,
+        &AtomicBool::new(false),
+        |_| false,
+    )
 }
 
 pub(super) fn flush_outbound_guarded<I: ConnectionIo>(
@@ -99,6 +109,7 @@ pub(super) fn flush_outbound_guarded<I: ConnectionIo>(
     controls: &Receiver<OutboundFrame>,
     events: &Receiver<OutboundFrame>,
     failed: &AtomicBool,
+    permits_owner: impl Fn(&EventOwner) -> bool,
 ) -> std::io::Result<()> {
     let fence = || {
         if failed.load(Ordering::Acquire) {
@@ -129,7 +140,9 @@ pub(super) fn flush_outbound_guarded<I: ConnectionIo>(
     }
     release(io)?;
     if let Ok(frame) = events.try_recv() {
-        write_outbound(io, frame)?;
+        if !matches!(&frame, OutboundFrame::Event(_, Some(owner)) if !permits_owner(owner)) {
+            write_outbound(io, frame)?;
+        }
     }
     Ok(())
 }
@@ -139,7 +152,7 @@ fn write_outbound<I: ConnectionIo>(io: &mut I, frame: OutboundFrame) -> std::io:
         OutboundFrame::Control(frame) => frame,
         OutboundFrame::Unary(frame) => serde_json::to_value(frame)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?,
-        OutboundFrame::Event(frame) => serde_json::to_value(frame)
+        OutboundFrame::Event(frame, _) => serde_json::to_value(frame)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?,
     };
     io.write_value(&value)
@@ -160,149 +173,5 @@ pub(super) fn channels() -> OutboundChannels {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::AtomicBool;
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use super::{
-        channels, flush_outbound, OutboundChannels, OutboundFrame, MAX_CONTROL_FRAMES,
-        MAX_SESSION_END_FRAMES,
-    };
-    use crate::mcp::AppChannel;
-    use crate::transport::connection::model::ConnectionControls;
-    use crate::transport::connection::ConnectionIo;
-
-    struct RecordingIo(Vec<serde_json::Value>);
-
-    impl ConnectionIo for RecordingIo {
-        fn set_read_timeout(&mut self, _: Option<Duration>) -> std::io::Result<()> {
-            Ok(())
-        }
-
-        fn set_write_timeout(&mut self, _: Option<Duration>) -> std::io::Result<()> {
-            Ok(())
-        }
-
-        fn read_value(&mut self) -> std::io::Result<Option<serde_json::Value>> {
-            Ok(None)
-        }
-
-        fn write_value(&mut self, value: &serde_json::Value) -> std::io::Result<()> {
-            self.0.push(value.clone());
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn response_control_frames_precede_a_queued_stream_event() {
-        let OutboundChannels {
-            session_ends_rx,
-            controls_tx,
-            controls_rx,
-            events_tx,
-            events_rx,
-            ..
-        } = channels();
-        events_tx
-            .send(OutboundFrame::Event(crate::wire::WireEventFrame::new(
-                "subscription".to_owned(),
-                1,
-                "pty-data-terminal".to_owned(),
-                serde_json::Value::Null,
-                1,
-                "owner_stream",
-            )))
-            .unwrap();
-        controls_tx
-            .send(OutboundFrame::Control(
-                serde_json::json!({ "t": "response" }),
-            ))
-            .unwrap();
-        let mut io = RecordingIo(Vec::new());
-
-        flush_outbound(&mut io, &session_ends_rx, &controls_rx, &events_rx).unwrap();
-
-        assert_eq!(io.0[0]["t"], "response");
-        assert_eq!(io.0[1]["t"], "event");
-    }
-
-    #[test]
-    fn terminal_session_end_bypasses_a_full_ordinary_control_queue_exactly_once() {
-        let OutboundChannels {
-            session_ends_tx,
-            session_ends_rx,
-            controls_tx,
-            controls_rx,
-            events_rx,
-            ..
-        } = channels();
-        let app = ConnectionControls {
-            controls: controls_tx.clone(),
-            session_ends: session_ends_tx,
-            terminal_delivery_failed: Arc::new(AtomicBool::new(false)),
-        };
-        for index in 0..MAX_CONTROL_FRAMES {
-            controls_tx
-                .send(OutboundFrame::Control(
-                    serde_json::json!({ "t": "ordinary", "index": index }),
-                ))
-                .unwrap();
-        }
-
-        assert!(app.send_session_ended("session-1".into()));
-        let mut io = RecordingIo(Vec::new());
-        flush_outbound(&mut io, &session_ends_rx, &controls_rx, &events_rx).unwrap();
-
-        assert_eq!(
-            io.0.iter()
-                .filter(|frame| frame["t"] == "tool_session_ended")
-                .count(),
-            1
-        );
-        assert_eq!(io.0[0]["session"], "session-1");
-    }
-
-    #[test]
-    fn a_full_terminal_lane_requests_connection_reconciliation() {
-        let OutboundChannels {
-            session_ends_tx,
-            session_ends_rx: _session_ends_rx,
-            controls_tx,
-            ..
-        } = channels();
-        let terminal_delivery_failed = Arc::new(AtomicBool::new(false));
-        let app = ConnectionControls {
-            controls: controls_tx,
-            session_ends: session_ends_tx,
-            terminal_delivery_failed: terminal_delivery_failed.clone(),
-        };
-        for index in 0..MAX_SESSION_END_FRAMES {
-            assert!(app.send_session_ended(format!("session-{index}")));
-        }
-
-        assert!(!app.send_session_ended("overflow".into()));
-        assert!(terminal_delivery_failed.load(std::sync::atomic::Ordering::Acquire));
-    }
-    #[test]
-    fn failed_native_cleanup_never_flushes_a_success_reply() {
-        let channels = channels();
-        channels
-            .controls_tx
-            .send(OutboundFrame::Control(
-                serde_json::json!({"t":"res","result":null}),
-            ))
-            .unwrap();
-        let mut io = RecordingIo(Vec::new());
-        let failed = AtomicBool::new(true);
-        assert!(super::flush_outbound_guarded(
-            &mut io,
-            &channels.session_ends_rx,
-            &channels.controls_rx,
-            &channels.events_rx,
-            &failed
-        )
-        .is_err());
-        assert!(io.0.is_empty());
-    }
-}
+#[path = "outbound_tests.rs"]
+mod tests;

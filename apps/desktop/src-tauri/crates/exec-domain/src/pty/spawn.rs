@@ -20,6 +20,7 @@ pub fn spawn_pty(
     manager: &Arc<PtyManager>,
     mut observer: Option<Box<dyn PtyObserver>>,
 ) -> Result<(), ServiceError> {
+    let lease = manager.runner_launch_lease(&user_id)?;
     {
         let ptys = ptys(manager)?;
         if ptys.contains_key(&id) {
@@ -57,20 +58,18 @@ pub fn spawn_pty(
             true,
         )
     })?;
-    let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
-
     let (sender, receiver) = sync_channel::<Output>(OUTPUT_QUEUE_CHUNKS);
     {
         let mut ptys = ptys(manager)?;
         if ptys.contains_key(&id) {
-            let mut child = child;
-            let _ = child.kill();
             return Err(pty_error(
                 "terminal_exists",
                 "This terminal is already running.",
                 false,
             ));
         }
+        manager.validate_runner_launch(lease.as_ref())?;
+        let child = pair.slave.spawn_command(cmd).map_err(|_| spawn_failure)?;
         ptys.insert(
             id.clone(),
             PtyInstance {
@@ -84,10 +83,17 @@ pub fn spawn_pty(
                 output: Some(sender.clone()),
             },
         );
-    }
-
-    {
-        let ptys = ptys(manager)?;
+        if let Err(error) = manager.validate_runner_launch(lease.as_ref()) {
+            if ptys
+                .get_mut(&id)
+                .is_some_and(|instance| terminate_pty(instance).is_ok())
+            {
+                ptys.remove(&id);
+            } else {
+                tracing::warn!(target: "pty", "A stale runner terminal could not be confirmed stopped");
+            }
+            return Err(error);
+        }
         if let Some(instance) = ptys.get(&id) {
             if let Some(grant) = &instance._tool_grant {
                 grant.bind_process(instance.child.process_id());
@@ -100,6 +106,7 @@ pub fn spawn_pty(
     let read_owner = owner.clone();
     let read_thread_id = thread_id.clone();
     let read_manager = manager.clone();
+    let read_writer = Arc::downgrade(&writer);
     let _ = std::thread::Builder::new()
         .name(format!("pty-reader-{read_id}"))
         .spawn(move || {
@@ -122,7 +129,9 @@ pub fn spawn_pty(
             let (code, quiescent, retired) = {
                 let mut instances = read_manager.ptys.lock().unwrap_or_else(|p| p.into_inner());
                 match instances.get_mut(&read_id) {
-                    Some(instance) => {
+                    Some(instance)
+                        if std::ptr::eq(read_writer.as_ptr(), Arc::as_ptr(&instance.writer)) =>
+                    {
                         let code = instance.child.try_wait().ok().flatten().map(|status| {
                             if status.success() {
                                 0
@@ -145,6 +154,7 @@ pub fn spawn_pty(
                             (None, false, None)
                         }
                     }
+                    Some(_) => (None, false, None),
                     None => (None, true, None),
                 }
             };

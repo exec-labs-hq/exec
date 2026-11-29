@@ -1,3 +1,4 @@
+import { formatHostDisplayPath } from '../../../platform/tauri/hosts.js';
 import { noteLocation } from './note-location.js';
 import { UNNAMED_PROJECT } from './project-labels.js';
 import type { ProjectSummary } from './types.js';
@@ -22,7 +23,8 @@ function cleanDisplayName(value: string | null | undefined): string | null {
 
 function pathFolderName(value: string | null | undefined): string | null {
   if (!value || !value.startsWith('/')) return null;
-  return value.split('/').filter(Boolean).pop() ?? null;
+  const clean = formatHostDisplayPath(value);
+  return clean.split('/').filter(Boolean).pop() ?? null;
 }
 
 /** Resolves a project ID to its clean project name without appending opaque IDs. */

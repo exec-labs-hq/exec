@@ -1,3 +1,7 @@
+import {
+  formatHostDisplayPath,
+  isRemoteQualifiedPath,
+} from '../../../platform/tauri/hosts.js';
 import type { ProjectSummary } from './types.js';
 
 export const UNNAMED_PROJECT = 'Unnamed project';
@@ -9,26 +13,38 @@ export interface ProjectLabel {
 }
 
 const OPAQUE_PROJECT_ID = /^proj_([0-9a-f]+)$/i;
+const REMOTE_ID_PREFIX = /^ssh_[0-9a-f]{16}(?:__|~|::)/;
 const MAX_DETAIL_LENGTH = 32;
-
 function isUnnamed(name: string): boolean {
   return name === '' || name === UNNAMED_PROJECT;
 }
 
+export function projectDisplayPath(projectId: string | null | undefined): string | null {
+  if (!projectId) return null;
+  if (isRemoteQualifiedPath(projectId)) return formatHostDisplayPath(projectId);
+  return projectId.replace(REMOTE_ID_PREFIX, '');
+}
+
 /**
  * A short, stable hint derived only from the project ID, never an invented name.
- * Opaque IDs show their first hex digits; path-like IDs show their last folders.
+ * Opaque IDs show their first hex digits; path-like IDs show clean display paths.
  */
 export function projectIdDetail(projectId: string): string {
-  const opaque = OPAQUE_PROJECT_ID.exec(projectId);
+  const clean = projectDisplayPath(projectId) ?? projectId;
+  const opaque = OPAQUE_PROJECT_ID.exec(clean);
   if (opaque) return `ID ${opaque[1]!.slice(0, 8)}`;
-  if (projectId.startsWith('/')) {
-    const tail = projectId.split('/').filter(Boolean).slice(-2).join('/');
+  if (isRemoteQualifiedPath(projectId)) {
+    if (clean.length <= MAX_DETAIL_LENGTH) return clean;
+    const tail = clean.split('/').filter(Boolean).slice(-2).join('/');
+    return tail || clean;
+  }
+  if (clean.startsWith('/')) {
+    const tail = clean.split('/').filter(Boolean).slice(-2).join('/');
     if (tail) return tail;
   }
-  return projectId.length > MAX_DETAIL_LENGTH
-    ? `...${projectId.slice(-(MAX_DETAIL_LENGTH - 3))}`
-    : projectId;
+  return clean.length > MAX_DETAIL_LENGTH
+    ? `...${clean.slice(-(MAX_DETAIL_LENGTH - 3))}`
+    : clean;
 }
 
 /** Labels for a project list, adding a detail wherever two choices would read the same. */

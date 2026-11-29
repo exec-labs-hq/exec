@@ -101,11 +101,10 @@ pub(super) fn authenticate<I: ConnectionIo>(
     Ok(Some(AuthenticatedConnection {
         connection_id: random_connection_id(),
         principal: PrincipalSource::Authenticated(identity.principal),
-        initial_local_principal: None,
+        initial_principal: None,
         session_epoch: 0,
         subscriber_id: identity.subscriber_id,
-        supports_native_session: false,
-        remote_test: true,
+        class: crate::transport::policy::ConnectionClass::RemoteTest,
     }))
 }
 

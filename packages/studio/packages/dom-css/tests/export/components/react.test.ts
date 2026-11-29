@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 
 import {
   accordionComponent,
@@ -25,7 +27,6 @@ import { cssRules } from '#dom-css-tests/helpers'
 import { exportStorybook } from '#dom-css/index'
 import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import ts from 'typescript'
 
 /** The packages generated code imports, linked so it resolves them as an app would. */
 const APP_PACKAGES = [
@@ -69,25 +70,27 @@ async function generate(fixture: ReturnType<typeof switchSet>) {
 const CSS_MODULES =
   "declare module '*.module.css' { const styles: Record<string, string>; export default styles }"
 
-/** A generated component's type errors, checked as an app's strict TypeScript would. */
-async function typeErrors(folder: string, name: string): Promise<string[]> {
+const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc')
+const run = promisify(execFile)
+
+/** Type-check generated source as a strict TypeScript application would. */
+async function typeCheck(folder: string, name: string): Promise<void> {
   await writeFile(join(folder, 'css-modules.d.ts'), CSS_MODULES)
-  const program = ts.createProgram(
-    [join(folder, `${name}.tsx`), join(folder, 'css-modules.d.ts')],
-    {
+  const project = join(folder, 'tsconfig.json')
+  await writeFile(project, JSON.stringify({
+    files: [`${name}.tsx`, 'css-modules.d.ts'],
+    compilerOptions: {
       strict: true,
       noEmit: true,
       skipLibCheck: true,
-      jsx: ts.JsxEmit.ReactJSX,
-      module: ts.ModuleKind.ESNext,
-      moduleResolution: ts.ModuleResolutionKind.Bundler,
-      target: ts.ScriptTarget.ES2022,
+      jsx: 'react-jsx',
+      module: 'esnext',
+      moduleResolution: 'bundler',
+      target: 'es2022',
       types: []
     }
-  )
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+  }))
+  await run(process.execPath, [tsc, '--project', project, '--pretty', 'false'], { timeout: 10_000 })
 }
 
 const render = (component: ComponentType<Props>, props: Props = {}) =>
@@ -103,7 +106,7 @@ describe('generated React form controls', () => {
       textareaComponent()
     ]) {
       const { folder } = await generate(fixture)
-      expect(await typeErrors(folder, fixture.set.name)).toEqual([])
+      await typeCheck(folder, fixture.set.name)
     }
   })
 
@@ -269,7 +272,7 @@ describe('generated React components', () => {
   test('a single choice group takes the single choice props Radix types', async () => {
     for (const fixture of [accordionComponent(), toggleGroupComponent()]) {
       const { folder } = await generate(fixture)
-      expect(await typeErrors(folder, fixture.set.name)).toEqual([])
+      await typeCheck(folder, fixture.set.name)
     }
   })
 

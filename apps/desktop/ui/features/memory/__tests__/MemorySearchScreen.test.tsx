@@ -189,8 +189,8 @@ describe('MemorySearchScreen', () => {
     expect(host.textContent).toContain('No active memories');
     expect(host.textContent).toContain('2 archived memories are hidden from agents');
     expect(host.textContent).not.toContain('No memories in t3code yet');
-    const emptyState = host.querySelector('.rounded-card');
-    expect(emptyState?.className).toContain('flex-1');
+    const emptyHeading = [...host.querySelectorAll('h3')].find((heading) => heading.textContent === 'No active memories');
+    expect(emptyHeading?.parentElement?.classList.contains('flex-1')).toBe(true);
     await act(async () => buttonWithText('Show archived')?.click());
     await settle();
     expect(mocks.listMemories).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'archived' }));

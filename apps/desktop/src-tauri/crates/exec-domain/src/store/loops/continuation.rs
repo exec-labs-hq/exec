@@ -6,6 +6,7 @@ use super::super::db_error;
 use super::super::runs::{RunRecord, RunTrigger};
 use super::pursuit::{launch_spec, read_startable, MIN_PURSUIT_MS};
 use super::run_insert::{insert_run, NewRun};
+use super::run_job_types::parse_run_isolation;
 use crate::loops::brief::{build_brief, BriefContext};
 use crate::loops::verdict::MAX_RUNS_PER_PURSUIT;
 use crate::sessions::spec::Workspace;
@@ -75,6 +76,16 @@ pub(super) fn admit_next_run(
         },
     );
     let run_id = format!("run_{}", uuid::Uuid::new_v4());
+    let (previous, settled_mode, settled_profile) = transaction
+        .query_row(
+            "SELECT start_spec_json,isolation_mode,sandbox_profile FROM runs WHERE id=?1 AND user_id=?2",
+            params![settled.run_id, settled.user_id],
+            |row| {
+                let (mode, profile) = parse_run_isolation(row.get(1)?, row.get(2)?)?;
+                Ok((row.get::<_, Option<String>>(0)?, mode, profile))
+            },
+        )
+        .map_err(db_error)?;
     let fallback = launch_spec(
         &startable,
         &run_id,
@@ -83,14 +94,9 @@ pub(super) fn admit_next_run(
         },
         None,
         &brief,
+        settled_mode,
+        settled_profile.as_deref(),
     )?;
-    let previous: Option<String> = transaction
-        .query_row(
-            "SELECT start_spec_json FROM runs WHERE id=?1 AND user_id=?2",
-            params![settled.run_id, settled.user_id],
-            |row| row.get(0),
-        )
-        .map_err(db_error)?;
     let spec = if let Some(previous) = previous {
         let mut prior = crate::sessions::spec::AgentStartSpec::from_json(&previous)
             .map_err(|_| "The admitted launch is unreadable.")?;
@@ -119,6 +125,9 @@ pub(super) fn admit_next_run(
         prior.planning_request = None;
         prior.tags.retain(|tag| !tag.starts_with("run:"));
         prior.tags.push(format!("run:{run_id}"));
+        if let Some(iso) = &mut prior.isolation {
+            iso.run_id = Some(run_id.clone());
+        }
         prior
             .freeze()
             .map_err(|_| "The admitted launch is invalid.")?
@@ -155,6 +164,8 @@ pub(super) fn admit_next_run(
             pursuit_id: settled.pursuit_id,
             resumes_pursuit_id: None,
             previous_run_id: Some(settled.run_id),
+            isolation_mode: settled_mode,
+            sandbox_profile: settled_profile.as_deref(),
             spec: &spec,
         },
     )

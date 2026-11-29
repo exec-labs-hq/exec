@@ -7,11 +7,10 @@ use crate::loops::schedule::{Schedule, ScheduleState};
 use crate::loops::settings::{PauseSource, SchedulePause};
 
 const SCHEDULE_DEFINITION_LIMIT: i64 = 200;
-const REPOSITORY_NAME_COLUMN: usize = 22;
+const REPOSITORY_NAME_COLUMN: usize = 24;
 
 impl Store {
     /// List the active recurrence definitions a local owner can edit.
-    ///
     pub fn loop_schedule_definitions(&self, user_id: &str) -> Result<Vec<LoopDefinition>, String> {
         let connection = self.lock_connection()?;
         let mut statement = connection
@@ -63,14 +62,14 @@ fn definition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoopDefiniti
         })
         .transpose()?;
     let state: Option<String> = row.get(7)?;
-    let source: Option<String> = row.get(19)?;
+    let source: Option<String> = row.get(21)?;
     let pause = source
         .and_then(|s| PauseSource::parse(&s))
         .map(|source| -> rusqlite::Result<SchedulePause> {
             Ok(SchedulePause {
                 source,
-                reason: row.get(20)?,
-                pursuit_id: row.get(21)?,
+                reason: row.get(22)?,
+                pursuit_id: row.get(23)?,
             })
         })
         .transpose()?;
@@ -88,12 +87,12 @@ fn definition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoopDefiniti
         next_due_at_ms: row.get(9)?,
         version: row.get(11)?,
         settings: settings_from_row(row, 12)?,
-        plan_ref: row.get(17)?,
-        completed_at_ms: row.get(18)?,
+        plan_ref: row.get(19)?,
+        completed_at_ms: row.get(20)?,
         pause,
-        latest_run_id: row.get(23)?,
-        latest_run_phase: row.get(24)?,
-        latest_run_needs_human: row.get(25)?,
-        latest_run_verdict: row.get(26)?,
+        latest_run_id: row.get(25)?,
+        latest_run_phase: row.get(26)?,
+        latest_run_needs_human: row.get(27)?,
+        latest_run_verdict: row.get(28)?,
     })
 }

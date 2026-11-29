@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { CloudCheck, RotateCw, Save } from 'lucide-react';
 import type { ArtifactWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import {
+  extractHostIdFromId,
+  isRemoteHostId,
+  isRemoteQualifiedPath,
+} from '../../../entities/ssh-host/public.js';
 import type { ArtifactOpenSnapshot } from '../model/contracts.js';
 import { useTitleEdit } from '../runtime/useTitleEdit.js';
 import { ActionsMenu, FilesMenu, VersionsMenu } from './ArtifactMenus.js';
@@ -46,6 +51,7 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.nameRequest]);
   const hasHistory = (snapshot?.versions.length ?? 0) > 0 || (snapshot?.files.length ?? 0) > 0;
+  const isRemote = isRemoteQualifiedPath(snapshot?.folder) || isRemoteHostId(extractHostIdFromId(tab.threadId));
   return (
     <div className="relative z-10 flex h-11 shrink-0 items-center justify-between gap-2 px-2">
       <div className={CHIP}>
@@ -80,6 +86,8 @@ export function ArtifactChrome(props: ArtifactChromeProps): React.JSX.Element {
           hasContent={props.hasContent}
           isDraft={tab.draft === true}
           readOnly={readOnly}
+          folderPath={snapshot?.folder ?? null}
+          isRemote={isRemote}
           onRename={title.begin}
           onOpenPicker={props.onOpenPicker}
           onDuplicate={props.onDuplicate}

@@ -2,6 +2,8 @@ import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openCount, useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
+import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
+import { loadWorkspace } from '../../../platform/tauri/projects/workspace.js';
 import { DEFAULT_PANELS, type SidebarPanels, type SidebarProps } from './model.js';
 
 export interface SidebarController {
@@ -24,6 +26,7 @@ export function useSidebarController({
   activeThreadId,
   onNavigate,
   onStartRepositoryWork,
+  onWorkspaceRefresh,
   revealTasksRequest,
   selectedRepositoryId,
 }: Pick<
@@ -33,6 +36,7 @@ export function useSidebarController({
   | 'onNavigate'
   | 'onStartRepositoryWork'
   | 'revealTasksRequest'
+  | 'onWorkspaceRefresh'
   | 'selectedRepositoryId'
 >): SidebarController {
   const { summary: notifications } = useNotifications();
@@ -43,6 +47,8 @@ export function useSidebarController({
   const { user } = useUser();
   const panelStorageKey = `exec.rail.panels.${user?.id ?? 'anonymous'}`;
   const [panels, setPanels] = useState(DEFAULT_PANELS);
+  const onWorkspaceRefreshRef = useRef(onWorkspaceRefresh);
+  onWorkspaceRefreshRef.current = onWorkspaceRefresh;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -53,6 +59,29 @@ export function useSidebarController({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!onWorkspaceRefreshRef.current) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void onSshHostsChanged(() => {
+      if (!active || !onWorkspaceRefreshRef.current) return;
+      void loadWorkspace()
+        .then((snapshot) => {
+          if (active) onWorkspaceRefreshRef.current?.(snapshot);
+        })
+        .catch(() => {});
+    })
+      .then((stop) => {
+        if (active) unlisten = stop;
+        else stop();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [ Boolean(onWorkspaceRefresh) ]);
 
   useEffect(() => {
     try {

@@ -21,6 +21,7 @@ mod loop_creation;
 mod loop_rows;
 mod loop_runs;
 mod manual_admission;
+pub mod mcp_grants;
 mod mutations;
 mod pause;
 mod pause_notice;
@@ -38,6 +39,7 @@ mod run_job_types;
 mod run_jobs;
 mod run_notifications;
 mod run_page;
+mod sandbox_runs;
 mod schedule;
 mod schedule_admission;
 mod schedule_availability;
@@ -58,6 +60,7 @@ pub(crate) use close_failure::CloseAttempt;
 pub use configuration::SaveDefinition;
 pub use engine_queries::{OverdueRun, RunLaunch, UnclosedRun};
 pub use live_queries::{AwaitingReport, RunHealth};
+pub use mcp_grants::{LoopMcpGrant, LoopMcpTransport, SandboxExportState, UpsertLoopMcpGrant};
 pub(crate) use mutations::archive_repository_loops_in_transaction;
 pub(in crate::store) use pause::pause_run;
 pub use pause::PauseOutcome;
@@ -169,3 +172,7 @@ mod project_delete;
 #[cfg(test)]
 #[path = "loops/resume_input_tests.rs"]
 mod resume_input_tests;
+
+#[cfg(test)]
+#[path = "loops/mcp_grants_tests.rs"]
+mod mcp_grants_tests;

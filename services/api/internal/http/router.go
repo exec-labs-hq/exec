@@ -8,21 +8,24 @@ import (
 	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
+	"github.com/exec/api/internal/runners"
 	"github.com/exec/api/internal/voicepreview"
 	"github.com/go-chi/chi/v5"
 )
 
 type Dependencies struct {
-	Authenticate  func(nethttp.Handler) nethttp.Handler
-	Webhook       *handlers.ClerkWebhook
-	Usage         *handlers.Usage
-	VoiceLive     *handlers.VoiceLive
-	Dictation     *handlers.Dictation
-	VoicePreview  *voicepreview.Handler
-	Orchestration *handlers.Orchestration
-	Inference     *handlers.Inference
-	Media         *media.Handler
-	Diagnostics   *observability.Recorder
+	Authenticate          func(nethttp.Handler) nethttp.Handler
+	AuthenticateInference func(nethttp.Handler) nethttp.Handler
+	Webhook               *handlers.ClerkWebhook
+	Usage                 *handlers.Usage
+	VoiceLive             *handlers.VoiceLive
+	Dictation             *handlers.Dictation
+	VoicePreview          *voicepreview.Handler
+	Orchestration         *handlers.Orchestration
+	Runners               *runners.Handler
+	Inference             *handlers.Inference
+	Media                 *media.Handler
+	Diagnostics           *observability.Recorder
 	// Metrics records request metrics; MetricsIngest accepts desktop metric batches.
 	Metrics       *metrics.Registry
 	MetricsIngest *handlers.MetricsIngest
@@ -52,49 +55,64 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	if d.Webhook != nil {
 		r.With(finiteRequest).Post("/v1/webhooks/clerk", d.Webhook.Handle)
 	}
-	if d.Authenticate == nil {
-		return r
+	if d.Runners != nil {
+		r.Group(func(runner chi.Router) {
+			runner.Use(finiteRequest)
+			runner.Post("/v1/runner/challenges", d.Runners.CreateChallenge)
+			runner.Post("/v1/runner/claim", d.Runners.Claim)
+			runner.Post("/v1/runner/renew", d.Runners.Renew)
+			runner.Get("/v1/runner/status", d.Runners.Status)
+		})
 	}
-	r.Group(func(p chi.Router) {
-		p.Use(d.Authenticate)
-		p.Use(finiteRequest)
-		if d.MetricsIngest != nil {
-			p.Post("/v1/telemetry/metrics", d.MetricsIngest.Handle)
+	if d.Authenticate != nil {
+		r.Group(func(p chi.Router) {
+			p.Use(d.Authenticate)
+			p.Use(finiteRequest)
+			if d.MetricsIngest != nil {
+				p.Post("/v1/telemetry/metrics", d.MetricsIngest.Handle)
+			}
+			if d.Usage != nil {
+				p.Get("/v1/usage", d.Usage.Get)
+				p.Post("/v1/usage/events", d.Usage.Record)
+			}
+			if d.VoicePreview != nil {
+				p.Post("/v1/voice/preview", d.VoicePreview.Preview)
+			}
+			if d.Orchestration != nil {
+				mountOrchestration(p, d.Orchestration)
+			}
+			if d.Runners != nil {
+				p.Post("/v1/hosts/enrollments", d.Runners.CreateEnrollment)
+				p.Get("/v1/hosts/enrollments", d.Runners.ListEnrollments)
+				p.Post("/v1/hosts/enrollments/{enrollment_id}/revoke", d.Runners.RevokeEnrollment)
+			}
+		})
+		if d.VoiceLive != nil {
+			// The relay owns the deadlines for this long-lived socket.
+			r.With(d.Authenticate).Get("/v1/voice/live", d.VoiceLive.Connect)
 		}
-		if d.Usage != nil {
-			p.Get("/v1/usage", d.Usage.Get)
-			p.Post("/v1/usage/events", d.Usage.Record)
+		if d.Dictation != nil {
+			// The dictation relay also bounds its socket independently.
+			r.With(d.Authenticate).Get("/v1/dictation/live", d.Dictation.Connect)
 		}
-		if d.VoicePreview != nil {
-			p.Post("/v1/voice/preview", d.VoicePreview.Preview)
-		}
-		if d.Orchestration != nil {
-			mountOrchestration(p, d.Orchestration)
-		}
+	}
+	authInference := d.AuthenticateInference
+	if authInference == nil {
+		authInference = d.Authenticate
+	}
+	if authInference != nil {
 		if d.Inference != nil {
-			p.Post("/v1/inference/decisions", d.Inference.Decide)
-			p.Get("/v1/inference/models", d.Inference.Models)
+			r.With(authInference, finiteRequest).Post("/v1/inference/decisions", d.Inference.Decide)
+			r.With(authInference, finiteRequest).Get("/v1/inference/models", d.Inference.Models)
+			// Chat owns its deadlines because a model may take longer than 15s.
+			r.With(authInference).Post("/v1/inference/chat", d.Inference.Chat)
 		}
-	})
-	if d.Inference != nil {
-		// Chat is authenticated but outside finiteRequest: a model may take
-		// longer than 15s, so the handler owns its own deadlines.
-		r.With(d.Authenticate).Post("/v1/inference/chat", d.Inference.Chat)
-	}
-	if d.VoiceLive != nil {
-		// A voice session is a long-lived socket the relay bounds itself, so it sits outside
-		// finiteRequest like chat does.
-		r.With(d.Authenticate).Get("/v1/voice/live", d.VoiceLive.Connect)
-	}
-	if d.Dictation != nil {
-		// Like a voice session, a dictation socket is long-lived and bounded by its relay.
-		r.With(d.Authenticate).Get("/v1/dictation/live", d.Dictation.Connect)
-	}
-	if d.Media != nil {
-		r.With(d.Authenticate).Get("/v1/media/models", d.Media.Models)
-		r.With(d.Authenticate).Post("/v1/media/images", d.Media.Images)
-		r.With(d.Authenticate).Post("/v1/media/audio", d.Media.Audio)
-		r.With(d.Authenticate).Post("/v1/media/transcribe", d.Media.Transcribe)
+		if d.Media != nil {
+			r.With(authInference).Get("/v1/media/models", d.Media.Models)
+			r.With(authInference).Post("/v1/media/images", d.Media.Images)
+			r.With(authInference).Post("/v1/media/audio", d.Media.Audio)
+			r.With(authInference).Post("/v1/media/transcribe", d.Media.Transcribe)
+		}
 	}
 	return r
 }

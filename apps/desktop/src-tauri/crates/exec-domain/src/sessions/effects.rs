@@ -1,7 +1,7 @@
 //! Everything a session start does to the outside world, behind one trait, so
 //! the state machine is tested with a fake and the daemon supplies the real one.
 
-use super::spec::AgentStartSpec;
+use super::spec::{AgentStartSpec, RunIsolationSpec};
 use super::worker::CancelToken;
 use crate::loops::failure::PauseCode;
 use crate::store::mcp_capabilities::CapabilityGrant;
@@ -70,6 +70,7 @@ pub struct SpawnRequest {
     pub title: String,
     pub planning_request: Option<String>,
     pub plan_folder: Option<String>,
+    pub isolation: Option<RunIsolationSpec>,
     /// What the session's capability is for. The conversation row must exist
     /// before a capability can, so issuing it is part of the spawn, between the
     /// conversation being recorded and the agent process starting.

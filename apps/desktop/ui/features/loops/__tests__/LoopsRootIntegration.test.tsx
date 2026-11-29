@@ -114,6 +114,7 @@ test('LoopsRoot recovers from initial load error, navigates across Index -> Deta
   let resumedRunCreated = false;
 
   ipc.invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === 'ssh_hosts_list') return { revision: 1, hosts: [] };
     if (cmd === 'loop_list') return definitions;
     if (cmd === 'plan_board_list') return { projectName: 'Exec', items: [], truncated: false };
     if (cmd === 'loop_get') {

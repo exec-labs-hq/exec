@@ -84,3 +84,37 @@ impl SessionState {
         })
     }
 }
+
+impl super::SessionAuthority {
+    pub(crate) fn for_user_event_connections(
+        &self,
+        user_id: &str,
+        mut publish: impl FnMut(&str, u64),
+    ) {
+        for entry in &super::lock(&self.state).connections {
+            if entry
+                .principal
+                .as_ref()
+                .is_some_and(|principal| principal.user_id == user_id)
+            {
+                publish(&entry.connection_id, entry.session_epoch);
+            }
+        }
+    }
+
+    pub(crate) fn permits_user_event(
+        &self,
+        connection_id: &str,
+        user_id: &str,
+        epoch: u64,
+    ) -> bool {
+        super::lock(&self.state).connections.iter().any(|entry| {
+            entry.connection_id == connection_id
+                && entry.session_epoch == epoch
+                && entry
+                    .principal
+                    .as_ref()
+                    .is_some_and(|principal| principal.user_id == user_id)
+        })
+    }
+}

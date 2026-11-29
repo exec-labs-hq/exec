@@ -19,7 +19,8 @@ import {
   verifySlice1BundleCeilings,
   verifySlice2BundleCeilings,
 } from '../build/fresh-package-plan.mjs';
-import { createPackageManifest, verifyPackagedAppAgainstManifest } from '../build/package-manifest.mjs';
+import { createPackageManifest, hashDirectoryTree, verifyPackagedAppAgainstManifest } from '../build/package-manifest.mjs';
+import { verifyStagedLinuxRunnerResources } from '../build/package-linux-resources.mjs';
 import {
   ALL_RUST_DSYM_BINARIES,
   archiveBundleDsyms,
@@ -156,6 +157,12 @@ export async function buildAndVerifyFreshPackage({
       }),
     ]);
 
+    await run(process.execPath, [
+      path.join(repoRoot, 'scripts/build/stage-linux-runner-resources.mjs'),
+      '--output-dir', path.join(plan.resourcesDir, 'linux-runner'),
+      '--core-dist-dir', plan.coreDistDir, '--studio-dist-dir', plan.studioDistDir,
+    ], { cwd: repoRoot, env: plan.engineEnv });
+
     await writeFile(plan.tauriConfigPath, `${JSON.stringify(plan.tauriConfigValue, null, 2)}\n`, 'utf8');
     await run(path.join(plan.desktopDir, 'node_modules/.bin/tauri'), plan.tauriBuildArgs, {
       cwd: plan.desktopDir,
@@ -191,6 +198,9 @@ export async function buildAndVerifyFreshPackage({
       dsymDirectory: plan.archivedDsymDirectory,
       run,
     });
+    manifest.inputs.linuxRunnerResources = await verifyStagedLinuxRunnerResources(
+      path.join(plan.resourcesDir, 'linux-runner'), path.join(plan.appBundle, 'Contents'), hashDirectoryTree,
+    );
     const freshAssetSet = new Set(manifest.inputs.frontendDist.assetKeys);
     const staleSentinels = workspaceAssetsBefore.filter((assetKey) => !freshAssetSet.has(assetKey));
 

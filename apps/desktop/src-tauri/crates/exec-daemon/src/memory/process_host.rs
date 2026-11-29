@@ -1,7 +1,7 @@
 //! What the memory supervisor keeps running: the `exec-memoryd` child process (default), or the
 //! same service on a thread of this process when `EXEC_OPT_MEMORYD_INPROC=1`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -72,18 +72,37 @@ impl Host {
 
 /// Starts the service the way the switch says. The owner token is how the supervisor knows a
 /// healthy answer comes from the service it started and not from a stale one.
+pub(super) fn resolved_roots(
+    data_dir: &Path,
+    home_root: Option<&Path>,
+) -> Option<(PathBuf, PathBuf)> {
+    if let Some(home) = home_root {
+        return Some((home.to_path_buf(), home.join(".exec").join("memory")));
+    }
+    #[cfg(test)]
+    {
+        Some((data_dir.join("home"), data_dir.join("notes")))
+    }
+    #[cfg(not(test))]
+    {
+        let _ = data_dir;
+        None
+    }
+}
+
 pub(super) fn spawn(
     binary: &Path,
     data_dir: &Path,
+    home_root: Option<&Path>,
     owner_token: &str,
 ) -> Result<Host, ServiceError> {
+    let roots = resolved_roots(data_dir, home_root);
     if lifecycle_switch::enabled(MEMORYD_INPROC) {
         let mut config = exec_memoryd::MemoryConfig::new(data_dir);
         config.owner_token = Some(owner_token.to_string());
-        #[cfg(test)]
-        {
-            config.notes_root = data_dir.join("notes");
-            config.home_dir = Some(data_dir.join("home"));
+        if let Some((home, notes)) = roots {
+            config.home_dir = Some(home);
+            config.notes_root = notes;
         }
         return InProcess::start(config).map(Host::InProcess);
     }
@@ -95,14 +114,11 @@ pub(super) fn spawn(
         .arg(owner_token)
         .arg("--parent-lifetime-stdin")
         .stdin(Stdio::piped());
-    #[cfg(test)]
-    {
-        // Unit runtimes start real children under temporary roots.
-        // Keep note storage and source scanning inside that fixture.
+    if let Some((home, notes)) = roots {
         cmd.arg("--notes-root")
-            .arg(data_dir.join("notes"))
+            .arg(notes)
             .arg("--home-dir")
-            .arg(data_dir.join("home"));
+            .arg(home);
     }
     cmd.spawn().map(Host::Child).map_err(|err| {
         ServiceError::new(
@@ -111,4 +127,21 @@ pub(super) fn spawn(
             true,
         )
     })
+}
+
+#[cfg(test)]
+mod host_root_tests {
+    use super::resolved_roots;
+    use std::path::Path;
+
+    #[test]
+    fn explicit_home_root_places_notes_under_dot_exec_memory() {
+        let (home, notes) = resolved_roots(
+            Path::new("/tmp/data/memory"),
+            Some(Path::new("/home/execrunner")),
+        )
+        .expect("roots");
+        assert_eq!(home, Path::new("/home/execrunner"));
+        assert_eq!(notes, Path::new("/home/execrunner/.exec/memory"));
+    }
 }

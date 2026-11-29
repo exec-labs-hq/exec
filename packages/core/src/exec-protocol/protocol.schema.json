@@ -567,6 +567,7 @@
         "authorize_studio_mcp",
         "authorize_studio_worktree",
         "authorize_studio_worktrees",
+        "browse_host_dir",
         "cancel_operation",
         "check_scaffold_requirements",
         "coding_harness_usage_report",
@@ -638,6 +639,9 @@
         "loop_archive",
         "loop_get",
         "loop_list",
+        "loop_mcp_grant_list",
+        "loop_mcp_grant_revoke",
+        "loop_mcp_grant_upsert",
         "loop_run_get",
         "loop_run_list",
         "loop_run_start",
@@ -727,6 +731,8 @@
         "read_dir",
         "read_file",
         "read_file_range",
+        "remote_tool_action",
+        "remote_tool_state",
         "rename_markdown_file",
         "rename_workspace_entry",
         "repository_record_user_navigation",
@@ -887,6 +893,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "69479a5e9a519723f141bf18f3da6ce1a6f9223196aea13202857155c4959fa4",
-  "x-protocol-version": 1766300254
+  "x-protocol-hash": "48fa19aa778caa780055fa295cd5bd00dc08adec29bff22ffcbec08920e3df4f",
+  "x-protocol-version": 1224350122
 }

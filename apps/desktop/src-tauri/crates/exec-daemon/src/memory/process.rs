@@ -14,6 +14,7 @@ use super::process_host::{self, Host, State};
 pub struct MemorySupervisor {
     binary_path: PathBuf,
     data_dir: PathBuf,
+    home_root: Option<PathBuf>,
     child: Mutex<Option<Host>>,
     owner_token: Mutex<Option<String>>,
     manager: MemoryManager,
@@ -25,6 +26,12 @@ pub struct MemorySupervisor {
 impl MemorySupervisor {
     pub fn new(data_root: &Path) -> Result<Self, ServiceError> {
         Self::with_config(data_root, resolve_binary()?, Duration::from_secs(10))
+    }
+
+    pub fn with_home(data_root: &Path, home_root: &Path) -> Result<Self, ServiceError> {
+        let mut sup = Self::new(data_root)?;
+        sup.home_root = Some(home_root.to_path_buf());
+        Ok(sup)
     }
 
     pub fn with_config(
@@ -45,26 +52,22 @@ impl MemorySupervisor {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&memory_dir, std::fs::Permissions::from_mode(0o700));
         }
-
-        let manager = MemoryManager::new(&memory_dir);
-
         Ok(Self {
             binary_path,
+            manager: MemoryManager::new(&memory_dir),
             data_dir: memory_dir,
+            home_root: None,
             child: Mutex::new(None),
             owner_token: Mutex::new(None),
-            manager,
             readiness_timeout,
             monitor_started: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
         })
     }
-
     pub fn manager(&self) -> &MemoryManager {
         &self.manager
     }
 
-    /// Returns true if the service (child process or in-process thread) is currently running.
     pub fn is_child_running(&self) -> bool {
         self.poll_ended().is_none()
             && self
@@ -73,7 +76,6 @@ impl MemorySupervisor {
                 .unwrap_or_else(|e| e.into_inner())
                 .is_some()
     }
-
     /// Clears an ended host and says how it ended. `None` while it runs, or when there is none.
     fn poll_ended(&self) -> Option<String> {
         let mut guard = self.child.lock().unwrap_or_else(|e| e.into_inner());
@@ -87,14 +89,13 @@ impl MemorySupervisor {
     }
 
     fn check_premature_exit(&self) -> Result<(), ServiceError> {
-        match self.poll_ended() {
-            Some(how) => Err(ServiceError::new(
+        self.poll_ended().map_or(Ok(()), |how| {
+            Err(ServiceError::new(
                 "unavailable",
                 format!("exec-memoryd exited prematurely{how}"),
                 true,
-            )),
-            None => Ok(()),
-        }
+            ))
+        })
     }
 
     /// Starts the child now and keeps it supervised for this `Arc` lifetime.
@@ -152,6 +153,7 @@ impl MemorySupervisor {
                 *guard = Some(process_host::spawn(
                     &self.binary_path,
                     &self.data_dir,
+                    self.home_root.as_deref(),
                     &owner_token,
                 )?);
             }
@@ -202,16 +204,16 @@ impl MemorySupervisor {
         // Readiness timeout reached: reap and clear the child so failure is not latched
         self.stop_child();
 
+        let ms = self.readiness_timeout.as_millis();
         let timeout_desc = if self.readiness_timeout.as_secs() >= 1
             && self.readiness_timeout.subsec_millis() == 0
         {
             format!("{} seconds", self.readiness_timeout.as_secs())
-        } else if self.readiness_timeout.as_millis() >= 1000 {
+        } else if ms >= 1000 {
             format!("{:.1} seconds", self.readiness_timeout.as_secs_f64())
         } else {
-            format!("{} ms", self.readiness_timeout.as_millis())
+            format!("{ms} ms")
         };
-
         Err(ServiceError::new(
             "unavailable",
             format!("exec-memoryd failed to report healthy within {timeout_desc}"),

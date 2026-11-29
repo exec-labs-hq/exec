@@ -1,4 +1,5 @@
 import type { FileNode } from '../../../../entities/workspace/model/files.js';
+import { formatHostDisplayPath } from '../../../../entities/ssh-host/public.js';
 
 export interface FileSearchResult {
   path: string;
@@ -16,7 +17,7 @@ export function relativePath(rootPath: string, path: string): string {
   const normalizedPath = path.replace(/\\/g, '/');
   return normalizedPath.startsWith(`${normalizedRoot}/`)
     ? normalizedPath.slice(normalizedRoot.length + 1)
-    : normalizedPath;
+    : formatHostDisplayPath(normalizedPath);
 }
 
 export function createNameMatcher(

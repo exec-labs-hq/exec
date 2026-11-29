@@ -6,6 +6,7 @@ import {
   ArchiveGlyph,
   BrowserGlyph,
   ImageFileGlyph,
+  LaptopGlyph,
   LockGlyph,
   MemoryGlyph,
   NotificationGlyph,
@@ -24,6 +25,7 @@ import type { SettingsTab } from '../model/routes.js';
 const TABS: ReadonlyArray<{ id: SettingsTab; label: string; icon: IconType }> = [
   { id: 'general', label: 'General', icon: SettingsGlyph },
   { id: 'agents', label: 'Agents', icon: AgentSettingsGlyph },
+  { id: 'hosts', label: 'Hosts', icon: LaptopGlyph },
   { id: 'orchestration', label: 'Orchestration', icon: OrchestrationGlyph },
   { id: 'mcp', label: 'MCP connections', icon: ToolGlyph },
   { id: 'browser', label: 'Browser Control', icon: BrowserGlyph },

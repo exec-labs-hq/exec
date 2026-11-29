@@ -224,6 +224,13 @@ test('protected branches ruleset matches every core CI job context', () => {
 });
 
 
+test('desktop Rust sidecar CI stages the native runtime without Linux release inputs', () => {
+  const jobSteps = workflows['desktop-rust'].jobs['rust-sidecars'].steps;
+  const commands = jobSteps.flatMap((step) => String(step.run ?? '').trim().split(/\r?\n\s*/u));
+  const staging = commands.filter((command) => command.startsWith('npm --prefix ../ run prepare-execd-'));
+  assert.deepEqual(staging, ['npm --prefix ../ run prepare-execd-runtime']);
+});
+
 test('native CI prepares the real Studio host, motion3d-v1 component, and exec-media before host tests', () => {
   const jobSteps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
   const prepare = jobSteps.findIndex((step) => step.run === 'npm --prefix ../../../packages/studio run bundle:host');
@@ -236,7 +243,8 @@ test('native CI prepares the real Studio host, motion3d-v1 component, and exec-m
   assert.ok(stageMedia >= 0 && stageMedia < tests, 'stage exec-media.app before app-native cargo test on clean checkouts');
   assert.ok(swiftMediaTests >= 0, 'run Swift exec-media unit tests in desktop-rust CI');
   const config = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
-  assert.match(config.build.beforeDevCommand, /^npm run prepare-execd-bundle && /u);
+  assert.equal(config.build.beforeDevCommand, 'npm run prepare-execd-dev && npm run dev');
+  assert.equal(config.build.beforeBuildCommand, 'npm run prepare-execd-bundle && npm run build');
   const studio = JSON.parse(readFileSync(new URL('../../packages/studio/package.json', import.meta.url), 'utf8'));
   assert.equal(studio.scripts.prehost, 'npm run bundle:host');
 });

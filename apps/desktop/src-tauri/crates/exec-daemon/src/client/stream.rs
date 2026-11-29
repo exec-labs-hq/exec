@@ -44,11 +44,9 @@ impl DaemonClient {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(error)) => Err(DaemonClientError::Operation(error)),
             Err(RecvTimeoutError::Timeout) => {
-                let _ = self.cancel_stream(&request_id);
                 self.stream_pending.abandon(&request_id);
-                Err(DaemonClientError::transport(
-                    "the local engine did not respond in time",
-                ))
+                self.cancel_stream(&request_id)?;
+                Err(DaemonClientError::timeout())
             }
             Err(RecvTimeoutError::Disconnected) => Err(DaemonClientError::transport(
                 "the local engine connection closed",

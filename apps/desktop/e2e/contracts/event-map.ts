@@ -1,5 +1,5 @@
 import { EVENT_SCHEMAS } from './event-schemas.js';
-import { id, object, text } from './schema.js';
+import { count, id, object, text } from './schema.js';
 import { CORE_EVENT_MANIFEST } from '../../../../packages/core/src/exec-protocol/event-manifest.generated.js';
 import { EVENTS } from '../../ui/platform/tauri/event-contract.js';
 
@@ -32,6 +32,7 @@ export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   'artifact://open-link',
   'artifact://download',
   'exec://notification-activation',
+  'exec://ssh-hosts-changed',
   'browser://agent-tab-opened',
   'browser://agent-tab-closed',
   'browser://agent-tab-released',
@@ -69,5 +70,8 @@ export function validateEventPayload(event: string, payload: unknown): void {
   else if (event === 'pty-data' || event.startsWith('pty-data-')) text(payload, event);
   else if (event === 'pty-exit' || event.startsWith('pty-exit-')) {
     object({ id, reason: text })(payload, event);
+  }
+  else if (event === 'exec://ssh-hosts-changed') {
+    object({}, { revision: count, hostId: id })(payload, event);
   }
 }

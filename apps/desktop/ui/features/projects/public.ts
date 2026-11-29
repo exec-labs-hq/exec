@@ -1,4 +1,5 @@
 export { ProjectFlowOverlays } from './components/ProjectFlowOverlays.js';
+export { OpenRemoteProjectModal, type OpenRemoteProjectModalProps } from './components/OpenRemoteProjectModal.js';
 export { RepositoryMenu } from './components/RepositoryMenu.js';
 export { RepositoryWorktreePicker } from './components/RepositoryWorktreePicker.js';
 export { useRepositoryOperation } from './hooks/useRepositoryOperation.js';
@@ -12,3 +13,4 @@ export type {
   UseRepositoryFlowOptions,
 } from './hooks/useRepositoryFlow.js';
 export type { DestructiveWorkspaceActionsOptions } from './hooks/useDestructiveWorkspaceActions.js';
+export { toHostTargetPath, validRepositoryUrl } from './model/ssh-project.js';

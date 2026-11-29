@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isRemoteHostId } from '../../../platform/tauri/hosts.js';
 import { resolveMemoryConflict } from '../api/client.js';
 import { memoryErrorMessage } from '../model/draft.js';
 import type { MemoryRecoveryConflict } from '../model/recovery.js';
@@ -10,12 +11,13 @@ import { MemoryMarkdown } from './MemoryMarkdown.js';
 interface Props {
   conflicts: MemoryRecoveryConflict[];
   readRef?: NoteReadRef | null;
+  hostId?: string;
   projects: readonly ProjectSummary[];
   onRead: () => Promise<void>;
 }
 
 /** Each deliberate decision preserves the current files and ends one interrupted change. */
-export function MemoryRecoveryPanel({ conflicts, readRef, projects, onRead }: Props): React.JSX.Element | null {
+export function MemoryRecoveryPanel({ conflicts, readRef, hostId, projects, onRead }: Props): React.JSX.Element | null {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (conflicts.length === 0) return null;
@@ -23,7 +25,12 @@ export function MemoryRecoveryPanel({ conflicts, readRef, projects, onRead }: Pr
     if (!readRef || !conflict.resolution_token) return;
     setBusy(conflict.operation_id); setError(null);
     try {
-      await resolveMemoryConflict({ operation_id: conflict.operation_id, resolution_token: conflict.resolution_token, read_ref: readRef });
+      await resolveMemoryConflict({
+        operation_id: conflict.operation_id,
+        resolution_token: conflict.resolution_token,
+        read_ref: readRef,
+        ...(isRemoteHostId(hostId) ? { hostId } : {}),
+      });
       await onRead();
     } catch (cause) {
       setError(memoryErrorMessage(cause, 'Read the current files again before resolving.'));

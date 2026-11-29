@@ -12,7 +12,7 @@ use crate::client::{DaemonClient, DaemonClientError};
 use crate::protocol_io::protocol_to_json;
 
 /// The default budget when a caller passes no deadline. It bounds the wait so a
-/// wedged daemon surfaces as an honest transport timeout, never a hang.
+/// stalled request surfaces as a timeout.
 // A Clerk refresh may take up to 20 seconds and the bounded API request a
 // further 20. Forty-five seconds leaves a small scheduling margin without
 // allowing a lost daemon connection to hang a webview indefinitely.
@@ -60,9 +60,7 @@ impl DaemonClient {
             Ok(UnaryResponse::Failure(failure)) => Err(DaemonClientError::Operation(failure.error)),
             Err(RecvTimeoutError::Timeout) => {
                 self.pending.abandon(&correlation_id);
-                Err(DaemonClientError::transport(
-                    "the local engine did not respond in time",
-                ))
+                Err(DaemonClientError::timeout())
             }
             Err(RecvTimeoutError::Disconnected) => Err(DaemonClientError::transport(
                 "the local engine connection closed",
@@ -127,9 +125,7 @@ impl DaemonClient {
             Ok(()) => Ok(()),
             Err(RecvTimeoutError::Timeout) => {
                 self.subscriptions.abandon(subscription_id);
-                Err(DaemonClientError::transport(
-                    "the local engine did not confirm the event subscription in time",
-                ))
+                Err(DaemonClientError::timeout())
             }
             Err(RecvTimeoutError::Disconnected) => Err(DaemonClientError::transport(
                 "the local engine connection closed",

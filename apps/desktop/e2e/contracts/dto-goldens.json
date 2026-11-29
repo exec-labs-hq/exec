@@ -25,6 +25,7 @@
     "loop": {
       "goal": "Audit test stability across workspaces.",
       "id": "loop-1",
+      "isolationMode": "project_worktree",
       "name": "Nightly Audit",
       "pauseReason": "needs_human",
       "pauseSource": "system",
@@ -50,6 +51,7 @@
     "run": {
       "endedAtMs": 1760000010000,
       "id": "run-1",
+      "isolationMode": "project_worktree",
       "number": 1,
       "outcome": "failed",
       "phase": "settled",
@@ -104,6 +106,7 @@
     "effort": "high",
     "goal": "Audit test stability across workspaces.",
     "harnessId": "codex",
+    "isolationMode": "project_worktree",
     "latestRunId": "run-1",
     "latestRunNeedsHuman": true,
     "latestRunPhase": "needs_human",

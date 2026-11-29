@@ -74,6 +74,20 @@ impl AccountAuthority {
         }
     }
 
+    /// Attests or revokes headless runner enrollment authority and immediately
+    /// runs observation fencing so revoked enrollments drop capabilities at once.
+    pub fn attest_runner(&self, user_id: Option<&str>) -> Result<(), AccountError> {
+        #[cfg(test)]
+        if self.fixture {
+            self.source.attest_fixture(user_id)?;
+            let _ = self.current_account()?;
+            return Ok(());
+        }
+        self.source.publish(user_id)?;
+        let _ = self.current_account()?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn fixture(store: Arc<Store>) -> Arc<Self> {
         let root = tempfile::Builder::new()
@@ -139,4 +153,19 @@ impl CurrentUser for AccountAuthority {
 /// Publication works when execd or its authenticated channel is absent.
 pub fn publish_native_account(data_root: &Path, user_id: Option<&str>) -> Result<(), AccountError> {
     PersistedAccount::open(data_root).publish(user_id)
+}
+
+/// Locks an unclaimed headless runner to its first verified SSH owner, refusing
+/// any different Exec account once bound (same-account locking).
+pub fn bind_runner_owner_if_unclaimed(data_root: &Path, user_id: &str) -> Result<(), AccountError> {
+    let account = PersistedAccount::open(data_root);
+    match account.read() {
+        Ok(Some(existing)) if existing.user_id == user_id => Ok(()),
+        Ok(Some(_)) => Err(AccountError::Invalid),
+        Ok(None) => account.publish(Some(user_id)),
+        Err(AccountError::Unavailable) if fence::read_optional(data_root)?.is_none() => {
+            account.publish(Some(user_id))
+        }
+        Err(err) => Err(err),
+    }
 }

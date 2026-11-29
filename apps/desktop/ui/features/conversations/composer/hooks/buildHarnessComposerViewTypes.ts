@@ -111,6 +111,8 @@ export interface BuildHarnessComposerViewInput {
   filteredRepositories: RepositoryOption[];
   showWorkModeSelector: boolean;
   homeBotSelected: boolean;
+  pinnedHostId: string | null;
+  offlineHostNotice: string | null;
   handleInputKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   onRetry: (retryText: string) => Promise<void>;

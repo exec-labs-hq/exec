@@ -4,7 +4,6 @@
 //! short, the line is bounded (`lease::MAX_WAITERS`), and the answer after it says
 //! plainly what to do instead of leaving the agent to retry in a loop.
 
-use std::thread;
 use std::time::{Duration, Instant};
 
 use exec_mcp_protocol::tool::{ErrorCode, ToolError};
@@ -53,7 +52,7 @@ fn closed_by_person() -> ToolError {
 }
 
 /// Return once the slot is `session`'s to open, or say why it is not.
-pub(super) fn await_turn(state: &ComputerState, session: &str) -> Result<(), ToolError> {
+pub(super) fn await_turn(state: &ComputerState, session: &str) -> Result<u64, ToolError> {
     wait_for_turn(state, session, WAIT_LIMIT, POLL)
 }
 
@@ -62,34 +61,45 @@ fn wait_for_turn(
     session: &str,
     limit: Duration,
     poll: Duration,
-) -> Result<(), ToolError> {
+) -> Result<u64, ToolError> {
+    wait_for_turn_with(state, session, limit, |closes, remaining| {
+        state.wait_for_close(closes, poll.min(remaining));
+    })
+}
+
+fn wait_for_turn_with(
+    state: &ComputerState,
+    session: &str,
+    limit: Duration,
+    wait: impl Fn(u64, Duration),
+) -> Result<u64, ToolError> {
     let closes = state.person_closes();
     let deadline = Instant::now() + limit;
     loop {
-        crate::mcp_effect::check()
-            .map_err(|error| ToolError::new(ErrorCode::NotAllowed, error.message))?;
-        // The person closing Computer use is a stop, not a free slot for the next agent.
-        if state.person_closes() != closes {
+        if let Err(error) = crate::mcp_effect::check() {
             state.stop_waiting(session);
-            return Err(closed_by_person());
+            return Err(ToolError::new(ErrorCode::NotAllowed, error.message));
         }
         let now = Instant::now();
-        match state.request_turn(session, now) {
-            Turn::Granted => return Ok(()),
+        let (turn, revision) = state.request_turn(session, now, closes);
+        match turn {
+            Turn::Granted => return Ok(revision),
+            Turn::ClosedByPerson => return Err(closed_by_person()),
             Turn::AlreadyYours => return Err(already_yours()),
             Turn::Full => return Err(at_capacity()),
             Turn::Wait if now >= deadline => {
                 state.stop_waiting(session);
                 return Err(at_capacity());
             }
-            Turn::Wait => thread::sleep(poll),
+            Turn::Wait => wait(closes, deadline.saturating_duration_since(now)),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{mpsc, Arc};
+    use std::thread;
 
     use super::*;
 
@@ -144,11 +154,17 @@ mod tests {
     #[test]
     fn the_person_closing_stops_the_wait_instead_of_handing_over_the_slot() {
         let state = opened_by("a");
+        let (waiting, queued) = mpsc::sync_channel(1);
         let waiter = {
             let state = state.clone();
-            thread::spawn(move || wait_for_turn(&state, "b", Duration::from_secs(5), POLL_FAST))
+            thread::spawn(move || {
+                wait_for_turn_with(&state, "b", Duration::from_secs(5), |closes, remaining| {
+                    let _ = waiting.try_send(());
+                    state.wait_for_close(closes, remaining);
+                })
+            })
         };
-        thread::sleep(Duration::from_millis(30));
+        queued.recv_timeout(Duration::from_secs(2)).unwrap();
         state.end_session();
         let error = waiter.join().unwrap().unwrap_err();
         assert!(error.message.contains("The person closed"));

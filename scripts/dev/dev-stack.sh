@@ -185,7 +185,7 @@ run_desktop() {
   # Stage before Tauri starts its frontend timeout. The dev hook only needs
   # to start Vite once the native runtime is ready.
   echo "[dev] preparing desktop runtime"
-  npm run prepare-execd-bundle
+  npm run prepare-execd-dev
   export EXEC_ENGINE_PATH="${EXEC_ENGINE_PATH:-$DESKTOP_DIR/src-tauri/resources/exec-harness/engine/target/release/exec-audiod}"
   echo "[dev] starting desktop"
   npm run tauri -- dev --config '{"build":{"beforeDevCommand":"npm run dev"}}'

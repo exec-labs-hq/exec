@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LOCAL_HOST_ID, isRemoteHostId } from '../../../../entities/ssh-host/public.js';
 import { isServiceError } from '../../../../platform/tauri/client.js';
-import { listUserMcpServers, removeUserMcpServer, resetUserMcpServers, saveUserMcpServer, type UserMcpServerInput, type UserMcpServersSnapshot } from '../../../../platform/tauri/user-mcp-servers.js';
+import {
+  listUserMcpServers,
+  removeUserMcpServer,
+  resetUserMcpServers,
+  saveUserMcpServer,
+  type UserMcpServerInput,
+  type UserMcpServersSnapshot,
+} from '../../../../platform/tauri/user-mcp-servers.js';
 
 function errorMessage(failure: unknown): string {
   switch (isServiceError(failure) ? failure.code : undefined) {
@@ -13,40 +21,76 @@ function errorMessage(failure: unknown): string {
   }
 }
 
-export function useUserMcpServers() {
+export function useUserMcpServers(hostId: string = LOCAL_HOST_ID, hostOnline = true) {
   const [snapshot, setSnapshot] = useState<UserMcpServersSnapshot>({ revision: 0, servers: [] });
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [corrupt, setCorrupt] = useState(false);
-  const alive = useRef(true);
-  const pending = useRef(false);
+  const epochRef = useRef(0);
+  const pendingEpochRef = useRef<number | null>(null);
+  const remote = isRemoteHostId(hostId);
+
   const perform = useCallback(async (operation: () => Promise<UserMcpServersSnapshot>): Promise<boolean> => {
-    if (pending.current) return false;
-    pending.current = true;
+    if (pendingEpochRef.current === epochRef.current) return false;
+    const epoch = epochRef.current;
+    pendingEpochRef.current = epoch;
     setBusy(true);
     setError(null);
     try {
       const next = await operation();
-      if (alive.current) { setSnapshot(next); setLoaded(true); setCorrupt(false); }
-      return true;
+      if (epoch === epochRef.current) {
+        setSnapshot(next);
+        setLoaded(true);
+        setCorrupt(false);
+      }
+      return epoch === epochRef.current;
     } catch (failure) {
-      if (alive.current) { setError(errorMessage(failure)); setCorrupt(isServiceError(failure) && failure.code === 'mcp_settings_corrupt'); }
+      if (epoch === epochRef.current) {
+        setError(errorMessage(failure));
+        setCorrupt(isServiceError(failure) && failure.code === 'mcp_settings_corrupt');
+      }
       return false;
     } finally {
-      pending.current = false;
-      if (alive.current) setBusy(false);
+      if (pendingEpochRef.current === epoch) pendingEpochRef.current = null;
+      if (epoch === epochRef.current) setBusy(false);
     }
   }, []);
-  const refresh = useCallback(() => perform(listUserMcpServers), [perform]);
+
+  const refresh = useCallback(
+    () => perform(() => (remote ? listUserMcpServers(hostId) : listUserMcpServers())),
+    [hostId, perform, remote],
+  );
+
   useEffect(() => {
-    alive.current = true;
+    epochRef.current += 1;
+    pendingEpochRef.current = null;
+    setSnapshot({ revision: 0, servers: [] });
+    setLoaded(false);
+    setError(null);
+    setCorrupt(false);
+    if (remote && !hostOnline) {
+      setBusy(false);
+      return () => { epochRef.current += 1; };
+    }
     void refresh();
-    return () => { alive.current = false; };
-  }, [refresh]);
-  return { ...snapshot, loaded, busy, error, corrupt, refresh,
-    reset: () => perform(resetUserMcpServers),
-    save: (server: UserMcpServerInput) => perform(() => saveUserMcpServer(snapshot.revision, server)),
-    remove: (id: string) => perform(() => removeUserMcpServer(snapshot.revision, id)),
+    return () => {
+      epochRef.current += 1;
+      pendingEpochRef.current = null;
+    };
+  }, [hostId, hostOnline, refresh, remote]);
+
+  return {
+    ...snapshot,
+    loaded,
+    busy,
+    error,
+    corrupt,
+    refresh,
+    reset: () => perform(() => (remote ? resetUserMcpServers(hostId) : resetUserMcpServers())),
+    save: (server: UserMcpServerInput) =>
+      perform(() => (remote ? saveUserMcpServer(snapshot.revision, server, hostId) : saveUserMcpServer(snapshot.revision, server))),
+    remove: (id: string) =>
+      perform(() => (remote ? removeUserMcpServer(snapshot.revision, id, hostId) : removeUserMcpServer(snapshot.revision, id))),
   };
 }

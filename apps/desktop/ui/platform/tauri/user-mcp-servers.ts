@@ -1,4 +1,5 @@
 import { invokeFinite } from './client.js';
+import { invokeOnHost, isRemoteHostId } from './hosts.js';
 
 export const USER_MCP_AGENTS = [
   { value: 'claude_code', label: 'Claude Code', kind: 'managed', http: true },
@@ -35,9 +36,17 @@ export interface UserMcpServerInput extends Omit<UserMcpServer, 'id' | 'envKeys'
   headers?: Record<string, string>;
 }
 
-export const listUserMcpServers = (): Promise<UserMcpServersSnapshot> => invokeFinite('user_mcp_server_list');
-export const saveUserMcpServer = (revision: number, server: UserMcpServerInput): Promise<UserMcpServersSnapshot> =>
-  invokeFinite('user_mcp_server_upsert', {
+export const listUserMcpServers = (hostId?: string): Promise<UserMcpServersSnapshot> =>
+  hostId && isRemoteHostId(hostId)
+    ? invokeOnHost<UserMcpServersSnapshot>(hostId, 'user_mcp_server_list', {})
+    : invokeFinite('user_mcp_server_list');
+
+export const saveUserMcpServer = (
+  revision: number,
+  server: UserMcpServerInput,
+  hostId?: string,
+): Promise<UserMcpServersSnapshot> => {
+  const payload = {
     expected_revision: revision, name: server.name, harness_id: server.harnessId,
     enabled: server.enabled, type: server.type,
     ...(server.id === undefined ? {} : { id: server.id }),
@@ -46,8 +55,25 @@ export const saveUserMcpServer = (revision: number, server: UserMcpServerInput):
     ...(server.url === undefined ? {} : { url: server.url }),
     ...(server.env === undefined ? {} : { env: server.env }),
     ...(server.headers === undefined ? {} : { headers: server.headers }),
-  });
-export const removeUserMcpServer = (revision: number, id: string): Promise<UserMcpServersSnapshot> =>
-  invokeFinite('user_mcp_server_remove', { expected_revision: revision, id });
+  };
+  return hostId && isRemoteHostId(hostId)
+    ? invokeOnHost<UserMcpServersSnapshot>(hostId, 'user_mcp_server_upsert', payload)
+    : invokeFinite('user_mcp_server_upsert', payload);
+};
+
+export const removeUserMcpServer = (
+  revision: number,
+  id: string,
+  hostId?: string,
+): Promise<UserMcpServersSnapshot> => {
+  const payload = { expected_revision: revision, id };
+  return hostId && isRemoteHostId(hostId)
+    ? invokeOnHost<UserMcpServersSnapshot>(hostId, 'user_mcp_server_remove', payload)
+    : invokeFinite('user_mcp_server_remove', payload);
+};
+
 /** Clears a saved-tools registry that cannot be read. The native side refuses a readable one. */
-export const resetUserMcpServers = (): Promise<UserMcpServersSnapshot> => invokeFinite('user_mcp_server_reset');
+export const resetUserMcpServers = (hostId?: string): Promise<UserMcpServersSnapshot> =>
+  hostId && isRemoteHostId(hostId)
+    ? invokeOnHost<UserMcpServersSnapshot>(hostId, 'user_mcp_server_reset', {})
+    : invokeFinite('user_mcp_server_reset');

@@ -37,6 +37,7 @@ fn agent(harness: &str) -> LoopSettings {
         effort: Some("high".into()),
         plan_policy: PlanPolicy::None,
         delete_workspace_on_achieved: false,
+        ..LoopSettings::default()
     }
 }
 

@@ -1,5 +1,5 @@
 use super::{cloud_unavailable, shell_effect_unavailable, signed_out};
-use crate::wire::{WireCredential, WireShellEffect, WireShellEffectResult};
+use crate::wire::{WireShellEffect, WireShellEffectResult};
 use exec_domain::reliability::ServiceError;
 use exec_domain::VerifiedPrincipal;
 use std::collections::HashMap;
@@ -11,6 +11,7 @@ mod connections;
 mod credential;
 
 use connections::{BoundConnection, Pending, SessionState};
+use credential::SessionCredential;
 
 const CREDENTIAL_WAIT: Duration = Duration::from_secs(25);
 pub(super) const MIN_CREDENTIAL_VALIDITY_MS: i64 = 30_000;
@@ -47,7 +48,7 @@ pub struct SessionAuthority {
 const MAX_BOUND_CONNECTIONS: usize = 16;
 
 enum CredentialReply {
-    Available(WireCredential),
+    Available(SessionCredential),
     Unavailable,
 }
 
@@ -239,29 +240,6 @@ impl SessionAuthority {
             return Err(signed_out());
         }
         work()
-    }
-
-    pub fn accept_credential(
-        &self,
-        connection_id: &str,
-        request_id: String,
-        session_epoch: u64,
-        credential: Option<WireCredential>,
-    ) {
-        let mut state = lock(&self.state);
-        let pinned = state
-            .pending
-            .get(&request_id)
-            .is_some_and(|p| p.connection_id == connection_id && p.epoch == session_epoch);
-        if !pinned || !state.is_current(connection_id, session_epoch) {
-            return;
-        }
-        if let Some(pending) = state.pending.remove(&request_id) {
-            let _ = pending.sender.send(match credential {
-                Some(credential) => CredentialReply::Available(credential),
-                None => CredentialReply::Unavailable,
-            });
-        }
     }
 }
 

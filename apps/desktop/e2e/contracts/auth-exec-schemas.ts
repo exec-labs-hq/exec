@@ -18,6 +18,7 @@ export const runPhase = en('queued', 'preparing', 'running', 'needs_human', 'set
 const pauseSource = en('user', 'system');
 const verdict = en('achieved', 'continue', 'blocked');
 const runOutcome = en('succeeded', 'failed', 'stopped', 'time_limit_exceeded');
+const isolationMode = en('project_worktree', 'sandbox_per_run');
 const loopRunHistory = decoded(obj({
   items: array(obj({
     id, loopId: id, pursuitId: nil(id), verdict: nil(verdict), verdictSummary: nil(s), waitingOnPerson: b,
@@ -26,14 +27,20 @@ const loopRunHistory = decoded(obj({
     phase: runPhase, outcome: nil(runOutcome), briefSnapshot: s, maxRunSeconds: n,
     reportTimestampMs: integer, scheduledForMs: nil(integer), deadlineAtMs: nil(integer),
     startedAtMs: nil(integer), endedAtMs: nil(integer), version: n, createdAtMs: integer, updatedAtMs: integer,
-  })),
+  }, { isolationMode, sandboxProfile: nil(s), hostId: id })),
   nextCursor: nil(s),
 }), decodeLoopRunPage);
 const loopRun = decoded(obj({
-  loop: obj({ id, name: s, goal: s, schedulePaused: b, pauseSource: nil(pauseSource), pauseReason: nil(s) }),
+  loop: obj(
+    { id, name: s, goal: s, schedulePaused: b, pauseSource: nil(pauseSource), pauseReason: nil(s) },
+    { isolationMode, sandboxProfile: nil(s), hostId: id },
+  ),
   run: obj({
     id, number: n, pursuitId: id, phase: runPhase, outcome: nil(s), verdict: nil(verdict), startedAtMs: nil(integer),
     endedAtMs: nil(integer), resumedBy: nil(s),
+  }, {
+    isolationMode, sandboxProfile: nil(s), sandboxImageDigest: nil(s), sandboxContainerId: nil(s),
+    sandboxExportState: nil(s), sandboxPatchPath: nil(s),
   }),
   pause: nil(obj({
     code: s, title: s, happened: s, issue: s, next: s, detail: nil(s), occurredAtMs: nil(integer),
@@ -67,7 +74,7 @@ export const AUTH_EXEC_SCHEMAS = {
     deleteWorkspaceOnAchieved: b, planRef: nil(s), completedAtMs: nil(integer),
     pause: nil(obj({ source: pauseSource, reason: nil(s), pursuitId: nil(s) })),
     latestRunId: nil(s), latestRunPhase: nil(runPhase), latestRunNeedsHuman: b, latestRunVerdict: nil(s),
-  }),
+  }, { isolationMode, sandboxProfile: nil(s), hostId: id }),
   LoopRunDetail: loopRun,
   LoopRunListPage: loopRunHistory,
   NotificationRecord: notification,

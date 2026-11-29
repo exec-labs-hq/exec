@@ -21,6 +21,8 @@ pub(super) enum Turn {
     Wait,
     /// Too many agents are already waiting.
     Full,
+    /// The person closed the display after this caller began waiting.
+    ClosedByPerson,
 }
 
 #[derive(Default)]

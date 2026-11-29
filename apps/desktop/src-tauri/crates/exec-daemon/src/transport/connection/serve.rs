@@ -100,12 +100,12 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         },
     )?;
 
-    let authenticated_native_session = authenticated.supports_native_session;
-    if authenticated_native_session {
+    let bind_account_session = authenticated.class.binds_account_session();
+    if bind_account_session {
         services.session.bind(
             connection_id.clone(),
             authenticated
-                .initial_local_principal
+                .initial_principal
                 .clone()
                 .map(crate::wire::WirePrincipal::into_verified),
             authenticated.session_epoch,
@@ -134,8 +134,7 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
         connection_id: &connection_id,
         subscriber_id: &authenticated.subscriber_id,
         principal: authenticated.principal,
-        supports_native_session: authenticated.supports_native_session,
-        remote_test: authenticated.remote_test,
+        class: authenticated.class,
         shutdown: shutdown.as_ref(),
         stream_requests: stream_requests.as_ref(),
     };
@@ -152,7 +151,7 @@ pub(crate) fn serve_authenticated<I: ConnectionIo>(
     // Connection teardown: running requests see their flag set and queued ones never start.
     stream_requests.cancel_all();
     drop(jobs);
-    if authenticated_native_session {
+    if bind_account_session {
         services.session.unbind(&connection_id);
     }
     services.app_tools.detach(&connection_id);
@@ -175,9 +174,24 @@ fn serve_frames<I: ConnectionIo>(
     subscription: &SubscriptionState,
     terminal_delivery_failed: &AtomicBool,
 ) -> io::Result<()> {
+    let permits_owner = |owner: &crate::subscribers::EventOwner| {
+        context.services.accounts.permits(&owner.user_id)
+            && context.services.session.permits_user_event(
+                context.connection_id,
+                &owner.user_id,
+                owner.session_epoch,
+            )
+    };
     let mut stream_ready = false;
     while !context.shutdown.is_requested() {
-        flush_outbound_guarded(io, session_ends, controls, events, terminal_delivery_failed)?;
+        flush_outbound_guarded(
+            io,
+            session_ends,
+            controls,
+            events,
+            terminal_delivery_failed,
+            permits_owner,
+        )?;
         if terminal_delivery_failed.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
@@ -192,12 +206,21 @@ fn serve_frames<I: ConnectionIo>(
             Err(error)
                 if matches!(
                     error.kind(),
-                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::Interrupted
                 ) => {}
             Err(error) => return Err(error),
         }
     }
-    flush_outbound_guarded(io, session_ends, controls, events, terminal_delivery_failed)
+    flush_outbound_guarded(
+        io,
+        session_ends,
+        controls,
+        events,
+        terminal_delivery_failed,
+        permits_owner,
+    )
 }
 
 /// Drains the daemon after a listener stops accepting new connections.

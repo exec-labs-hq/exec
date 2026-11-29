@@ -9,8 +9,10 @@ use super::manual_admission::{live_run, start_checks, valid_request};
 use super::pursuit::{
     insert_first_run, read_run_by_activation, read_startable, FirstRun, Resume, StartableLoop,
 };
+use super::run_job_types::parse_run_isolation;
 use super::schedule::next_due_after_ms;
 use crate::loops::schedule::ScheduleState;
+use crate::loops::settings::IsolationMode;
 use crate::runs::RunPhase;
 
 const MAX_MESSAGE_BYTES: usize = 4096;
@@ -32,6 +34,8 @@ pub(super) struct Paused {
     pub thread_id: Option<String>,
     pub summary: String,
     pub awaiting_input: bool,
+    pub isolation_mode: IsolationMode,
+    pub sandbox_profile: Option<String>,
 }
 
 fn paused_pursuit(
@@ -42,7 +46,8 @@ fn paused_pursuit(
 ) -> Result<Option<Paused>, String> {
     transaction
         .query_row(
-            "SELECT run.id,run.thread_id,COALESCE(run.pause_summary,run.verdict_summary,''),run.pause_code
+            "SELECT run.id,run.thread_id,COALESCE(run.pause_summary,run.verdict_summary,''),run.pause_code,
+                    run.isolation_mode,run.sandbox_profile
              FROM runs AS run
              WHERE run.loop_id=?1 AND run.user_id=?2 AND run.pursuit_id=?3
                AND run.phase='settled' AND run.pause_code IS NOT NULL
@@ -52,6 +57,8 @@ fn paused_pursuit(
                               WHERE later.loop_id=?1 AND later.resumes_pursuit_id=?3)",
             params![loop_id, user_id, pursuit_id],
             |row| {
+                let (isolation_mode, sandbox_profile) =
+                    parse_run_isolation(row.get(4)?, row.get(5)?)?;
                 Ok(Paused {
                     run_id: row.get(0)?,
                     thread_id: row.get(1)?,
@@ -59,6 +66,8 @@ fn paused_pursuit(
                     awaiting_input: crate::loops::failure::PauseCode::parse(&row.get::<_, String>(3)?)
                         .map(|code| code.copy(&Default::default(), None).awaiting_input)
                         .ok_or(rusqlite::Error::InvalidQuery)?,
+                    isolation_mode,
+                    sandbox_profile,
                 })
             },
         )
@@ -184,6 +193,8 @@ impl Store {
                     previous_summary: &paused.summary,
                     message,
                     thread_id: paused.thread_id.as_deref(),
+                    isolation_mode: paused.isolation_mode,
+                    sandbox_profile: paused.sandbox_profile.as_deref(),
                 }),
             },
         )?;

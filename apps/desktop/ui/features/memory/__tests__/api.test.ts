@@ -26,6 +26,38 @@ describe('Memory API Client', () => {
     expect(mocks.invokeFinite).toHaveBeenCalledWith('memory_search', { query: 'test' });
   });
 
+  it('routes Personal notes to their explicit SSH host even without a project scope', async () => {
+    const hostId = 'ssh_0123456789abcdef';
+    const memoryId = `${hostId}__m1`;
+    const note = {
+      title: 'Personal note',
+      body: 'Remember this on the selected host.',
+      scope_kind: 'user_global' as const,
+      scope_id: null,
+      operation_id: 'op-1',
+    };
+    mocks.invokeFinite.mockResolvedValueOnce({ id: memoryId });
+    await client.createMemory({ ...note, hostId });
+    expect(mocks.invokeFinite).toHaveBeenLastCalledWith('ssh_host_invoke', {
+      host_id: hostId, operation: 'memory_create', payload: note,
+    });
+    mocks.invokeFinite.mockResolvedValueOnce({ memory: { id: memoryId } });
+    await client.getMemory(memoryId, 'local-project');
+    expect(mocks.invokeFinite).toHaveBeenLastCalledWith('ssh_host_invoke', {
+      host_id: hostId, operation: 'memory_get', payload: { memory_id: memoryId },
+    });
+    mocks.invokeFinite.mockResolvedValueOnce({ id: memoryId });
+    await client.updateMemory({ ...note, memory_id: memoryId });
+    expect(mocks.invokeFinite).toHaveBeenLastCalledWith('ssh_host_invoke', {
+      host_id: hostId, operation: 'memory_update', payload: { ...note, memory_id: memoryId },
+    });
+    mocks.invokeFinite.mockResolvedValueOnce({ memories: [{ id: memoryId }] });
+    await client.listMemories({ hostId });
+    expect(mocks.invokeFinite).toHaveBeenLastCalledWith('ssh_host_invoke', {
+      host_id: hostId, operation: 'memory_list', payload: {},
+    });
+  });
+
   it('invokes memory_get', async () => {
     mocks.invokeFinite.mockResolvedValueOnce({ memory: { id: 'm1' }, evidence: [] });
     await client.getMemory('m1');

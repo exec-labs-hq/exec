@@ -4,12 +4,15 @@ import type { PromptPastedTextAttachment } from '../../conversations/composer/at
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeAgentSelection, HomeLoopDraft } from './useHomeEntryFlow.js';
+import { extractHostIdFromId, isRemoteHostId } from '../../../entities/ssh-host/public.js';
+import { setSharedHomeHostId, useSharedHomeHostId } from '../model/home-host-selection.js';
 
 export interface HomeDraft {
   clearLoopDraftOutsideNewRoute: (route: string) => void;
   homeAgent: HomeAgentSelection;
   homeComposerFocusRequest: number;
   homeBotId: string | null;
+  homeHostId: string;
   homeRepositoryId: string | null;
   homeTerminalAgent: TerminalPromptAgent | null;
   homeWorkMode: HomeWorkMode;
@@ -24,6 +27,7 @@ export interface HomeDraft {
   ) => void;
   setHomeAgent: Dispatch<SetStateAction<HomeAgentSelection>>;
   setHomeComposerFocusRequest: Dispatch<SetStateAction<number>>;
+  setHomeHostId: (hostId: string) => void;
   setHomeRepositoryId: Dispatch<SetStateAction<string | null>>;
   setHomeTerminalAgent: Dispatch<SetStateAction<TerminalPromptAgent | null>>;
   setHomeWorkMode: Dispatch<SetStateAction<HomeWorkMode>>;
@@ -36,6 +40,7 @@ export interface HomeDraft {
 export function useHomeDraft(): HomeDraft {
   const [homeRepositoryId, setHomeRepositoryId] = useState<string | null>(null);
   const [homeBotId, setHomeBotId] = useState<string | null>(null);
+  const homeHostId = useSharedHomeHostId();
   const [homeComposerFocusRequest, setHomeComposerFocusRequest] = useState(0);
   const [homeAgent, setHomeAgent] = useState<HomeAgentSelection>({
     harnessId: null,
@@ -49,12 +54,24 @@ export function useHomeDraft(): HomeDraft {
     PromptPastedTextAttachment[]
   >([]);
 
+  const setHomeHostId = useCallback((hostId: string): void => {
+    setSharedHomeHostId(hostId);
+    setHomeRepositoryId((current) => {
+      if (!current) return null;
+      return extractHostIdFromId(current) === hostId ? current : null;
+    });
+    if (isRemoteHostId(hostId)) {
+      setHomeBotId(null);
+    }
+  }, []);
   const chooseHomeBot = useCallback((botId: string): void => {
     setHomeBotId(botId);
     setHomeRepositoryId(null);
+    setSharedHomeHostId('local');
     setHomeComposerFocusRequest((request) => request + 1);
   }, []);
   const prepareRepositoryWork = useCallback((repositoryId: string): void => {
+    setSharedHomeHostId(extractHostIdFromId(repositoryId));
     setHomeRepositoryId(repositoryId);
     setHomeWorkMode('plan');
     setHomeComposerFocusRequest((request) => request + 1);
@@ -87,6 +104,7 @@ export function useHomeDraft(): HomeDraft {
     homeAgent,
     homeBotId,
     homeComposerFocusRequest,
+    homeHostId,
     homeRepositoryId,
     homeTerminalAgent,
     homeWorkMode,
@@ -97,6 +115,7 @@ export function useHomeDraft(): HomeDraft {
     seedPendingComposerDraft,
     setHomeAgent,
     setHomeComposerFocusRequest,
+    setHomeHostId,
     setHomeRepositoryId,
     setHomeTerminalAgent,
     setHomeWorkMode,

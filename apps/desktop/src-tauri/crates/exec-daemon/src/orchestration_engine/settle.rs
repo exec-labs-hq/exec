@@ -215,12 +215,17 @@ fn reconcile_managed_turns(
     };
     let mut settled = 0u32;
     for (wid, gen, cid) in active {
+        let sandbox = store.orchestration_sandbox_worker(&cid)?;
         let (open, last, text): (i64, Option<String>, Option<String>) = store
             .lock_connection()?
             .query_row(
                 "SELECT (SELECT COUNT(*) FROM conversation_turns WHERE conversation_id = ?1 AND terminal_state IS NULL),
                         (SELECT terminal_state FROM conversation_turns WHERE conversation_id = ?1 ORDER BY ordinal DESC LIMIT 1),
-                        (SELECT text_content FROM conversation_items WHERE conversation_id = ?1 AND kind = 'assistant_message' ORDER BY sequence DESC LIMIT 1)",
+                        (SELECT text_content FROM conversation_items
+                          WHERE conversation_id = ?1 AND kind = 'assistant_message'
+                            AND turn_id = (SELECT id FROM conversation_turns
+                                           WHERE conversation_id = ?1 ORDER BY ordinal DESC LIMIT 1)
+                          ORDER BY sequence DESC LIMIT 1)",
                 [&cid],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -230,10 +235,17 @@ fn reconcile_managed_turns(
         }
         match last.as_deref() {
             Some("completed") => {
+                if sandbox.is_some() && !executors.managed.is_turn_quiescent(&cid).unwrap_or(false)
+                {
+                    continue;
+                }
                 let text = text.as_deref();
                 on_managed_turn_ended(store, service, executors, &wid, gen, false, text, now_ms)?;
             }
             Some("failed" | "cancelled") => {
+                if sandbox.is_some() && executors.managed.stop_session(&cid, false).is_err() {
+                    continue;
+                }
                 let _ = worker_issuer::revoke_capability(store, &cid, now_ms);
                 let _ = service.finalize(&wid, gen, Ending::Failed("turn_failed"), now_ms);
                 settled = settled.saturating_add(1);

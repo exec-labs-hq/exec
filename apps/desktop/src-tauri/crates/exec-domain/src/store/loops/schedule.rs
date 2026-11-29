@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension, Row, TransactionBehavior};
 use super::super::{db_error, Store};
 use super::{LoopSchedule, LoopScheduleUpdate};
 use crate::loops::schedule::{from_ms, shortest_interval_seconds, to_ms, Schedule, ScheduleState};
-use crate::loops::settings::{LoopSettings, PauseSource, PlanPolicy, SchedulePause};
+use crate::loops::settings::{IsolationMode, LoopSettings, PauseSource, PlanPolicy, SchedulePause};
 use crate::loops::LoopSlug;
 
 pub(super) const SCHEDULE_COLUMNS: &str = "
@@ -11,6 +11,7 @@ pub(super) const SCHEDULE_COLUMNS: &str = "
   lp.name,lp.goal,lp.schedule_json,lp.schedule_state,
   lp.time_limit_seconds,lp.next_due_at_ms,lp.schedule_cursor_ms,lp.version,
   lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,
+  lp.isolation_mode,lp.sandbox_profile,
   lp.plan_ref,lp.completed_at_ms,lp.pause_source,lp.pause_reason,lp.paused_pursuit_id";
 
 fn invalid_value(index: usize, error: String) -> rusqlite::Error {
@@ -40,17 +41,17 @@ pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule>
         schedule_cursor_ms: row.get(10)?,
         version: row.get(11)?,
         settings: settings_from_row(row, 12)?,
-        plan_ref: row.get(17)?,
-        completed_at_ms: row.get(18)?,
+        plan_ref: row.get(19)?,
+        completed_at_ms: row.get(20)?,
         pause: {
-            let source: Option<String> = row.get(19)?;
+            let source: Option<String> = row.get(21)?;
             source
                 .and_then(|source| PauseSource::parse(&source))
                 .map(|source| -> rusqlite::Result<SchedulePause> {
                     Ok(SchedulePause {
                         source,
-                        reason: row.get(20)?,
-                        pursuit_id: row.get(21)?,
+                        reason: row.get(22)?,
+                        pursuit_id: row.get(23)?,
                     })
                 })
                 .transpose()?
@@ -58,9 +59,10 @@ pub(super) fn schedule_from_row(row: &Row<'_>) -> rusqlite::Result<LoopSchedule>
     })
 }
 
-/// The five settings columns, starting at `offset`.
+/// The seven settings columns, starting at `offset`.
 pub(super) fn settings_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<LoopSettings> {
     let plan: String = row.get(offset + 3)?;
+    let mode: String = row.get(offset + 5)?;
     Ok(LoopSettings {
         harness_id: row.get(offset)?,
         model_id: row.get(offset + 1)?,
@@ -68,7 +70,11 @@ pub(super) fn settings_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Resul
         plan_policy: PlanPolicy::parse(&plan)
             .ok_or_else(|| invalid_value(offset + 3, "plan policy".into()))?,
         delete_workspace_on_achieved: row.get::<_, i64>(offset + 4)? != 0,
-    })
+        isolation_mode: IsolationMode::parse(&mode)
+            .ok_or_else(|| invalid_value(offset + 5, "isolation mode".into()))?,
+        sandbox_profile: row.get(offset + 6)?,
+    }
+    .normalized())
 }
 
 pub(super) fn next_due_after_ms(
@@ -118,7 +124,8 @@ impl Store {
         update: LoopScheduleUpdate<'_>,
     ) -> Result<LoopSchedule, String> {
         validate_schedule_duration(update.schedule, update.time_limit_seconds)?;
-        update.settings.validate().map_err(str::to_string)?;
+        let settings = update.settings.normalized();
+        settings.validate().map_err(str::to_string)?;
         let schedule_json = update
             .schedule
             .to_json()
@@ -157,6 +164,7 @@ impl Store {
                  SET schedule_json=?3,schedule_state=?4,next_due_at_ms=?5,
                      time_limit_seconds=?6,schedule_cursor_ms=NULL,
                      harness_id=?9,model_id=?10,effort=?11,plan_policy=?12,delete_workspace_on_achieved=?13,
+                     isolation_mode=?14,sandbox_profile=?15,
                      pause_source=CASE WHEN ?4='paused' THEN COALESCE(pause_source,'user') END,
                      pause_reason=CASE WHEN ?4='paused' THEN pause_reason END,
                      paused_pursuit_id=CASE WHEN ?4='paused' THEN paused_pursuit_id END,
@@ -171,11 +179,13 @@ impl Store {
                     update.time_limit_seconds,
                     update.now_ms,
                     update.expected_version,
-                    update.settings.harness_id,
-                    update.settings.model_id,
-                    update.settings.effort,
-                    update.settings.plan_policy.as_str(),
-                    i64::from(update.settings.delete_workspace_on_achieved),
+                    settings.harness_id,
+                    settings.model_id,
+                    settings.effort,
+                    settings.plan_policy.as_str(),
+                    i64::from(settings.delete_workspace_on_achieved),
+                    settings.isolation_mode.as_str(),
+                    settings.sandbox_profile,
                 ],
             )
             .map_err(db_error)?;

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { composeRequestText } from '../model/request-text.js';
 import { planningModePrompt } from '../model/planning-mode-prompt.js';
@@ -6,6 +6,17 @@ import type { TaskComposerHomeEntry } from '../../tasks/components/TaskComposer.
 import type { TerminalPromptAgent } from '../../terminal/public.js';
 import type { HomeWorkMode } from '../../conversations/composer/model/contracts.js';
 import type { ComposerSwarmChoice, ComposerWorkspaceDraft } from '../../conversations/public.js';
+import {
+  LOCAL_HOST_ID,
+  extractHostIdFromId,
+  isRemoteHostId,
+} from '../../../entities/ssh-host/public.js';
+import {
+  filterRepositoriesByHost,
+  resolveSelectedRepositoryForHost,
+  setSharedHomeHostId,
+  useSharedHomeHostId,
+} from '../model/home-host-selection.js';
 
 export interface HomeAgentSelection {
   harnessId: string | null;
@@ -19,9 +30,11 @@ export interface HomeLoopDraft {
 }
 
 export interface UseHomeEntryFlowOptions {
-  repositories: readonly { id: string; name: string }[];
+  repositories: readonly { id: string; name: string; path?: string }[];
   selectedRepositoryId: string | null;
-  /** The bot Home sends to when no project is chosen. */
+  selectedHostId?: string;
+  availableHarnessIds?: readonly string[];
+  onHostChange?: (hostId: string) => void;
   selectedBotId: string | null;
   focusRequest: number;
   homeAgent: HomeAgentSelection;
@@ -46,6 +59,7 @@ export interface UseHomeEntryFlowOptions {
     swarm?: ComposerSwarmChoice,
   ) => void | Promise<boolean>;
 }
+export type HomeEntryFlowResult = TaskComposerHomeEntry;
 
 /**
  * Owns Home's composer choices while the Console retains the actions that
@@ -55,6 +69,9 @@ export function useHomeEntryFlow({
   repositories,
   selectedRepositoryId: selectedRepositoryIdInput,
   selectedBotId,
+  selectedHostId: selectedHostIdProp,
+  availableHarnessIds,
+  onHostChange: _onHostChange,
   focusRequest,
   homeAgent,
   homeTerminalAgent,
@@ -69,10 +86,40 @@ export function useHomeEntryFlow({
   onStartBotFlow,
   onStartFreeFlow,
 }: UseHomeEntryFlowOptions): TaskComposerHomeEntry {
-  const options = repositories.map((repository) => ({ id: repository.id, name: repository.name }));
-  const selectedRepositoryId = options.some((repository) => repository.id === selectedRepositoryIdInput)
-    ? selectedRepositoryIdInput
-    : null;
+  const sharedHostId = useSharedHomeHostId();
+  const selectedHostId = selectedHostIdProp ?? sharedHostId;
+  const hostRepositories = filterRepositoriesByHost(repositories, selectedHostId);
+  const options = hostRepositories.map((repository) => ({ id: repository.id, name: repository.name }));
+  const selectedRepositoryId = resolveSelectedRepositoryForHost(
+    selectedRepositoryIdInput,
+    repositories,
+    selectedHostId,
+  );
+  const prevHostRef = useRef(selectedHostId);
+
+  useEffect(() => {
+    if (selectedRepositoryIdInput !== null && selectedRepositoryId === null) {
+      setHomeRepositoryId(null);
+    }
+  }, [selectedRepositoryId, selectedRepositoryIdInput, setHomeRepositoryId]);
+
+  useEffect(() => {
+    const hostChanged = prevHostRef.current !== selectedHostId;
+    prevHostRef.current = selectedHostId;
+    if (homeTerminalAgent && !terminalAgents.some((item) => item.id === homeTerminalAgent.id)) {
+      setHomeTerminalAgent(() => null);
+    }
+    if (
+      homeAgent.harnessId
+      && availableHarnessIds
+      && availableHarnessIds.length > 0
+      && !availableHarnessIds.includes(homeAgent.harnessId)
+    ) {
+      setHomeAgent(() => ({ harnessId: null, modelId: null }));
+    } else if (hostChanged && homeAgent.modelId && isRemoteHostId(selectedHostId)) {
+      setHomeAgent((current) => (current.modelId ? { ...current, modelId: null } : current));
+    }
+  }, [availableHarnessIds, homeAgent.harnessId, homeAgent.modelId, homeTerminalAgent, selectedHostId, setHomeAgent, setHomeTerminalAgent, terminalAgents]);
   const onAgentChange = useCallback<TaskComposerHomeEntry['onAgentChange']>((harnessId, modelId) => {
     setHomeAgent((current) => current.harnessId === harnessId && current.modelId === modelId
       ? current
@@ -88,9 +135,15 @@ export function useHomeEntryFlow({
     // Choosing a Terminal agent has already answered how this work happens,
     // so choosing where it happens must not overwrite that answer with Plan
     // and silently drop the agent.
+    if (repositoryId) {
+      const repoHost = extractHostIdFromId(repositoryId);
+      if (selectedHostIdProp === undefined && repoHost !== selectedHostId) {
+        setSharedHomeHostId(repoHost);
+      }
+    }
     if (repositoryId !== selectedRepositoryId && !homeTerminalAgent) setHomeWorkMode('plan');
     setHomeRepositoryId(repositoryId);
-  }, [homeTerminalAgent, selectedRepositoryId, setHomeRepositoryId, setHomeWorkMode]);
+  }, [homeTerminalAgent, selectedHostId, selectedHostIdProp, selectedRepositoryId, setHomeRepositoryId, setHomeWorkMode]);
   const onCapture = useCallback<TaskComposerHomeEntry['onCapture']>((
     text,
     workMode,
@@ -161,12 +214,14 @@ export function useHomeEntryFlow({
   return {
     options,
     selectedRepositoryId,
-    selectedBotId: selectedRepositoryId ? null : selectedBotId,
+    selectedBotId: selectedRepositoryId || selectedHostId !== LOCAL_HOST_ID ? null : selectedBotId,
     focusRequest,
     agent: homeAgent,
     onChange,
     onCapture,
-    onCaptureBot: !selectedRepositoryId && selectedBotId ? draft => onStartBotFlow(selectedBotId, draft) : undefined,
+    onCaptureBot: !selectedRepositoryId && selectedHostId === LOCAL_HOST_ID && selectedBotId
+      ? (draft) => onStartBotFlow(selectedBotId, draft)
+      : undefined,
     workMode: homeWorkMode,
     onWorkModeChange: setHomeWorkMode,
     onAgentChange,

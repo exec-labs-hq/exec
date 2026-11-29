@@ -33,7 +33,7 @@ import {
   isProtocolPipe,
   type WritableProtocolStream,
 } from './outboundArbiter.js';
-import { loadPacks, type HarnessHostLaunchOptions } from './registry.js';
+import { loadPacks, readLaunchOptions } from './registry.js';
 import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter.js';
 import type { HarnessHostToHost } from './protocol.js';
 import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
@@ -153,35 +153,6 @@ for (const id of unknown) {
   transport.log('harness pack gate names an unknown pack');
 }
 transport.log('harness packs loaded');
-
-/** Read only the bounded, Rust-produced executable map. Invalid input is ignored. */
-function readLaunchOptions(): HarnessHostLaunchOptions {
-  const raw = process.env.EXEC_HARNESS_EXECUTABLES_JSON;
-  if (!raw || raw.length > 16 * 1024) return { executablePaths: {} };
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return { executablePaths: {} };
-    }
-    const executablePaths = Object.fromEntries(
-      Object.entries(value).filter(
-        ([harnessId, executablePath]) =>
-          harnessId.length > 0 &&
-          harnessId.length <= 128 &&
-          typeof executablePath === 'string' &&
-          executablePath.length > 0 &&
-          executablePath.length <= 4_096,
-      ),
-    );
-    const claudeApiKey = process.env.EXEC_HARNESS_CLAUDE_API_KEY;
-    return {
-      executablePaths,
-      ...(claudeApiKey && claudeApiKey.length <= 16 * 1024 ? { claudeApiKey } : {}),
-    };
-  } catch {
-    return { executablePaths: {} };
-  }
-}
 
 function createRateTrace(): HarnessRateTraceWriter | undefined {
   const path = process.env[HARNESS_RATE_TRACE_PATH_ENV];

@@ -139,6 +139,7 @@ exec-domain = { path = "crates/exec-domain" }
 exec-protocol = { path = "crates/exec-protocol" }
 chrono-tz = "0.10.4"
 gethostname = "1.1"
+tempfile = "3"
 
 [[test]]
 name = "companion_panel_kvo"
@@ -148,7 +149,6 @@ harness = false
 [dev-dependencies]
 exec-domain = { path = "crates/exec-domain", features = ["test-support"] }
 tauri = { version = "2", features = ["test"] }
-tempfile = "3"
 
 # Tests hand an in-memory CGImage to the capture encoder (src/computer/capture.rs).
 # Already in the build through core-graphics.

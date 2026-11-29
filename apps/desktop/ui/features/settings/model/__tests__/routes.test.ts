@@ -10,6 +10,8 @@ test('Settings routes retain their legacy aliases and safe fallback', () => {
   expect(settingsTabForRoute('voice')).toBe('voice');
   expect(settingsTabForRoute('perms')).toBe('permissions');
   expect(settingsTabForRoute('settings:mcp')).toBe('mcp');
+  expect(settingsTabForRoute('settings:hosts')).toBe('hosts');
+  expect(settingsTabForRoute('hosts')).toBe('hosts');
   expect(settingsTabForRoute('settings:orchestration')).toBe('orchestration');
   expect(settingsTabForRoute('settings:generation')).toBe('generation');
   expect(settingsTabForRoute('settings:memory')).toBe('memory');
@@ -28,6 +30,7 @@ test('Settings tabs retain their navigation route forms', () => {
   expect(routeForSettingsTab('voice')).toBe('voice');
   expect(routeForSettingsTab('permissions')).toBe('perms');
   expect(routeForSettingsTab('notifications')).toBe('settings:notifications');
+  expect(routeForSettingsTab('hosts')).toBe('settings:hosts');
   expect(routeForSettingsTab('skills')).toBe('settings:skills');
   expect(routeForSettingsTab('orchestration')).toBe('settings:orchestration');
   expect(routeForSettingsTab('generation')).toBe('settings:generation');

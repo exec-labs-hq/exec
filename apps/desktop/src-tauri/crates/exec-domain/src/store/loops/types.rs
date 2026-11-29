@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use super::super::runs::RunListPage;
+use crate::loops::settings::IsolationMode;
 use crate::loops::LoopSlug;
 
 #[path = "schedule_types.rs"]
@@ -31,6 +32,9 @@ pub struct LoopRecord {
     pub slug: LoopSlug,
     pub name: String,
     pub goal: String,
+    pub isolation_mode: IsolationMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_profile: Option<String>,
     pub version: i64,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,

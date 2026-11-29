@@ -85,6 +85,7 @@ export const EVENTS = {
   studioPlayerPlayhead: 'studio://player-playhead',
   /** Video export job state, throttled progress (<= 4/s), error, or viewer handle. */
   studioExport: 'studio://export',
+  sshHostsChanged: 'exec://ssh-hosts-changed',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -199,6 +200,7 @@ import type {
   ServiceHealthPayload,
   ServiceHealthState,
   ServiceName,
+  SshHostsChangedPayload,
   VoiceWakeStatusPayload,
   WakeStatus,
 } from './event-contract-wake.js';
@@ -210,6 +212,7 @@ export type {
   ServiceHealthPayload,
   ServiceHealthState,
   ServiceName,
+  SshHostsChangedPayload,
   VoiceWakeStatusPayload,
   WakeStatus,
 };
@@ -277,16 +280,11 @@ export interface EventPayloadMap {
   // Artifact page events name the native page by the label Rust minted for it.
   'artifact://open-link': { label: string; url: string };
   'artifact://download': { label: string; fileName: string; ok: boolean };
-  // Loop events are hints to refetch, never carriers of content: they hold no
-  // goal text, no path, and no command output.
   'exec://loops-changed': EmptyPayload;
   'exec://loop-run-changed': LoopRunChangedPayload;
-  // Notification events are invalidations. Consumers refetch their snapshots;
-  // notification content never travels in a broadcast payload.
   'exec://notifications-changed': EmptyPayload;
   'exec://notification-activation': {id: string};
-  // Delegation events are hints to refetch, never carriers of content. They
-  // hold only the affected thread; the renderer re-reads its narrow snapshot.
   'exec://orchestration-changed': OrchestrationChangedPayload;
   'exec://orchestration-message': OrchestrationMessagePayload;
+  'exec://ssh-hosts-changed': SshHostsChangedPayload;
 }

@@ -115,6 +115,9 @@ impl DaemonSupervisor {
                 }
                 result
             }
+            Err(exec_daemon::client::DaemonClientError::Timeout) => {
+                Err(super::routing::operation_timeout())
+            }
             Err(exec_daemon::client::DaemonClientError::Transport(_)) => {
                 self.clear_client();
                 self.reconnect_in_background();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { on } from '../../../platform/tauri/events.js';
+import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
 import { loopRunGet } from '../api/run-page.js';
 import type { LoopRunSnapshot } from '../model/run-page.js';
 
@@ -38,15 +39,17 @@ export function useLoopRun(loopId: string, runId: string | null) {
     setSnapshot(null); setError(null); setLoading(Boolean(runId));
     if (!runId) return;
     void refresh();
-    const off = on('exec://loop-run-changed', (event) => {
+    const offRun = on('exec://loop-run-changed', (event) => {
       if (event.runId === runId) void refresh();
     });
+    const offHosts = onSshHostsChanged(() => void refresh());
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => {
       ++generation.current;
       inFlight.current = null;
       window.clearInterval(timer);
-      void off.then((unlisten) => unlisten()).catch(() => undefined);
+      void offRun.then((unlisten) => unlisten()).catch(() => undefined);
+      void offHosts.then((unlisten) => unlisten()).catch(() => undefined);
     };
   }, [refresh, runId]);
 

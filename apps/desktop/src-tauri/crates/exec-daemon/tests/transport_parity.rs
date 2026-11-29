@@ -49,6 +49,7 @@ fn error_code(error: &DaemonClientError) -> String {
             .and_then(|value| value["code"].as_str().map(str::to_owned))
             .unwrap_or_default(),
         DaemonClientError::Transport(message) => format!("transport:{message}"),
+        DaemonClientError::Timeout => "deadline_exceeded".into(),
     }
 }
 
@@ -173,7 +174,7 @@ fn remote_test_bearer_tls_pin_and_local_only_policy_are_enforced() {
             .as_str()
             .unwrap_or_default()
             .to_owned(),
-        DaemonClientError::Transport(_) => panic!("local-only refusal is an operation result"),
+        _ => panic!("local-only refusal is an operation result"),
     };
     assert_eq!(detail, "local_only");
 

@@ -62,12 +62,7 @@ export interface ChildProcessChannelOptions {
   readonly privateDiagnostics?: true;
 }
 
-/**
- * Environment variables a vendor CLI legitimately needs to function.
- *
- * An allowlist rather than a denylist: a denylist silently leaks every variable
- * nobody thought of, and provider tokens live in exactly those.
- */
+/** Environment variables a vendor CLI legitimately needs (explicit allowlist, never provider secrets). */
 const INHERITED_ENV_KEYS = [
   'PATH',
   'HOME',
@@ -82,9 +77,7 @@ const INHERITED_ENV_KEYS = [
   'APPDATA',
   'LOCALAPPDATA',
   'USERPROFILE',
-  // These are non-secret vendor data-root overrides.  Without forwarding them,
-  // detection could inspect one configuration root while the child agent uses
-  // another.  Provider credentials themselves remain deliberately excluded.
+  // Non-secret vendor data-root overrides; provider credentials stay excluded.
   'CODEX_HOME',
   'COPILOT_HOME',
   'KIMI_CODE_HOME',
@@ -92,6 +85,29 @@ const INHERITED_ENV_KEYS = [
   'PI_CODING_AGENT_DIR',
   'XDG_CONFIG_HOME',
 ] as const;
+
+export const HARNESS_OPENAI_API_KEY_ENV = 'EXEC_HARNESS_OPENAI_API_KEY';
+export const HARNESS_OPENAI_BASE_URL_ENV = 'EXEC_HARNESS_OPENAI_BASE_URL';
+export function hasControlCharacters(value: string, rejectSpace = false): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || (rejectSpace && (code === 0x20 || /\s/u.test(value[i]!)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function validateProxyBaseUrl(value: string | undefined): string | undefined {
+  if (!value || value.length > 4_096 || hasControlCharacters(value, true) || !URL.canParse(value)) {
+    return undefined;
+  }
+  const parsed = new URL(value);
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.hostname === '') {
+    return undefined;
+  }
+  return parsed.username === '' && parsed.password === '' && parsed.hash === '' ? value : undefined;
+}
 
 export function allowlistedEnvironment(
   source: Readonly<Record<string, string | undefined>> = process.env,
@@ -106,6 +122,23 @@ export function allowlistedEnvironment(
     if (cliPath) environment.PATH = cliPath;
   }
   return environment;
+}
+
+export function childProcessEnvironment(
+  logTag: string,
+  extraEnv?: Readonly<Record<string, string>>,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const environment = allowlistedEnvironment(source);
+  if (logTag === 'codex' || logTag === 'pi') {
+    const apiKey = source[HARNESS_OPENAI_API_KEY_ENV];
+    if (apiKey && apiKey.length <= 16 * 1024 && !hasControlCharacters(apiKey)) {
+      environment.OPENAI_API_KEY = apiKey;
+    }
+    const baseUrl = validateProxyBaseUrl(source[HARNESS_OPENAI_BASE_URL_ENV]);
+    if (baseUrl) environment.OPENAI_BASE_URL = baseUrl;
+  }
+  return extraEnv ? { ...environment, ...extraEnv } : environment;
 }
 
 export class ChildProcessChannel implements JsonRpcChannel {
@@ -129,10 +162,8 @@ export class ChildProcessChannel implements JsonRpcChannel {
     const spawnFn = options.spawnFn ?? spawn;
     this.child = spawnFn(options.command, options.args ?? [], {
       cwd: options.cwd,
-      env: { ...allowlistedEnvironment(), ...(options.env ?? {}) },
+      env: childProcessEnvironment(options.logTag, options.env),
       stdio: ['pipe', 'pipe', 'pipe'],
-      // Never detached: the Rust process group must be able to reach this child
-      // and everything it starts.
       detached: false,
     });
     if (typeof this.child.pid === 'number' && this.child.pid > 0) {
@@ -141,10 +172,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
     if (options.exitRequired) this.exitOwner = new ChildExitOwner(this.child);
 
     if (this.child.stdout) {
-      // Pi RPC's protocol is strict JSONL: only LF terminates a record. Node's
-      // `readline` also splits on U+2028 and U+2029, both of which are valid in
-      // a JSON string, so it would corrupt a valid Pi message. Codex benefits
-      // from the same exact framing without changing its wire semantics.
+      // Strict LF-delimited JSONL avoids readline splitting on U+2028 / U+2029.
       readLfDelimited(
         this.child.stdout,
         (line) => this.lineHandler?.(line),
@@ -152,8 +180,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
       );
     }
     if (this.child.stderr) {
-      // stderr is diagnostics, not protocol, but keeping the same splitter
-      // avoids a second subtly different stream implementation.
+      // stderr is diagnostics only, using the same bounded LF splitter.
       readLfDelimited(
         this.child.stderr,
         (line) => {
@@ -214,13 +241,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
     this.logSink(diagnostic, this.privateDiagnostics ? undefined : fields);
   }
 
-  /**
-   * Ask the process to stop, then make sure.
-   *
-   * Closing stdin is how a well-behaved JSON-RPC agent learns to shut down.
-   * `SIGKILL` after the grace period is the backstop; the Rust process group is
-   * the backstop for *that*.
-   */
+  /** Close stdin cleanly, then SIGKILL after the bounded grace period. */
   async close(graceMs = 2_000): Promise<void> {
     if (this.exitOwner) return this.exitOwner.close(graceMs);
     if (this.exited) return;
@@ -251,12 +272,7 @@ export class ChildProcessChannel implements JsonRpcChannel {
     this.exitHandler?.(reason);
   }
 
-  /**
-   * A rejected line handler means Exec could not durably accept a native event.
-   * Continuing could consume a later completion event and falsely report
-   * success, so this session is stopped at the source. Internal error detail is
-   * deliberately excluded from both diagnostics and the session close reason.
-   */
+  /** Stop the session immediately when a durable event cannot be accepted. */
   private failEventIngestion(): void {
     if (this.exited) return;
     this.log('native event handler failed; stopping the agent session');

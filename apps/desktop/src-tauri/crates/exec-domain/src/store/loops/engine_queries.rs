@@ -5,6 +5,7 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use super::super::runs::{row_to_run, RUN_COLUMNS};
 use super::super::{db_error, Store};
 use super::events::append_event;
+use super::run_job_types::parse_run_isolation;
 use super::ClaimedRunJob;
 
 /// A live Run whose pursuit ran out of time.
@@ -44,7 +45,7 @@ impl Store {
         let connection = self.lock_connection()?;
         let mut statement = connection
             .prepare(&format!(
-                "SELECT {RUN_COLUMNS},job.fence,job.attempt
+                "SELECT {RUN_COLUMNS},job.fence,job.attempt,run.isolation_mode,run.sandbox_profile
                  FROM run_jobs AS job JOIN runs AS run ON run.id=job.run_id
                  WHERE job.state='claimed' AND job.claimed_by=?1 AND run.phase='preparing'
                  ORDER BY run.created_at_ms,run.id LIMIT ?2"
@@ -55,12 +56,16 @@ impl Store {
             .query_map(params![worker_id, limit.clamp(1, 50)], |row| {
                 let run = row_to_run(row, 0)?.expect("selected Run exists");
                 let width = row.as_ref().column_count();
+                let (isolation_mode, sandbox_profile) =
+                    parse_run_isolation(row.get(width - 2)?, row.get(width - 1)?)?;
                 Ok(ClaimedRunJob {
                     objective: run.brief_snapshot.clone(),
                     report_timestamp_ms: run.report_timestamp_ms,
+                    isolation_mode,
+                    sandbox_profile,
                     run,
-                    fence: row.get(width - 2)?,
-                    attempt: row.get(width - 1)?,
+                    fence: row.get(width - 4)?,
+                    attempt: row.get(width - 3)?,
                     worker_id: worker.clone(),
                 })
             })

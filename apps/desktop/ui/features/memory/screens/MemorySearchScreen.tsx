@@ -24,10 +24,10 @@ export interface MemorySearchScreenProps {
   activeProjectName?: string | null;
   projects?: readonly ProjectSummary[];
   onSelectProject?: (projectId: string | null) => void;
+  onProjectCreated?: (project: ProjectSummary) => void;
   onMemoryCreated?: (memory: MemoryRecord) => void;
   onOpenMemory: (memoryId: string, projectId: string | null) => void;
 }
-
 export function MemorySearchScreen({
   userImageUrl,
   projectSelector,
@@ -35,6 +35,7 @@ export function MemorySearchScreen({
   activeProjectName,
   projects = [],
   onSelectProject,
+  onProjectCreated,
   onMemoryCreated,
   onOpenMemory,
 }: MemorySearchScreenProps): React.JSX.Element {
@@ -89,6 +90,7 @@ export function MemorySearchScreen({
         counts={list.counts}
         onStatusChange={list.setStatus}
         onCreateMemory={create.openCreate}
+        onProjectCreated={onProjectCreated}
         isCreating={create.isCreating}
       />
       {create.isCreating && (

@@ -14,7 +14,7 @@ use exec_domain::orchestration::service::OrchestrationService;
 use exec_domain::store::orchestration::Bind;
 use exec_domain::store::Store;
 
-use super::executor_select::SwarmExecutors;
+use super::executor_select::{managed_launch_request, SwarmExecutors};
 use super::launch::{build_opening_for_candidate, list_admitting_attempts, snapshot_candidates};
 use super::worker_issuer;
 
@@ -79,12 +79,10 @@ pub fn pass(
         let Bind::Bound { secret } = bind else {
             continue;
         };
-        executors
-            .managed
-            .bind_token(&conversation_id, secret.as_deref());
+        let req = managed_launch_request(&attempt, candidate, conversation_id.clone());
         match executors
             .managed
-            .deliver_prompt(&conversation_id, &opening, now_ms)
+            .start_prepared_worker(&req, secret.as_deref(), &opening, now_ms)
         {
             Ok(()) => {
                 bound_count = bound_count.saturating_add(1);
@@ -101,6 +99,17 @@ pub fn pass(
                         now_ms,
                     )?
                 {
+                    continue;
+                }
+                if store
+                    .orchestration_sandbox_worker(&conversation_id)?
+                    .is_some()
+                    && executors
+                        .managed
+                        .stop_session(&conversation_id, false)
+                        .is_err()
+                {
+                    failure::settle_sandbox_launch(store, &attempt, now_ms)?;
                     continue;
                 }
                 // Stop ownership and every failure write are decided in one transaction.

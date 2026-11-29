@@ -1,4 +1,4 @@
-import { invokeFinite } from '../../../platform/tauri/client.js';
+import { invokeOnHost, LOCAL_HOST_ID } from '../../../platform/tauri/hosts.js';
 
 export class MemoryWriteConflict extends Error {
   readonly code = 'conflict';
@@ -8,9 +8,13 @@ export class MemoryWriteConflict extends Error {
 }
 
 /** Keep conflict recovery specific while host diagnostics remain private. */
-export async function checkedMemoryWrite<T>(command: string, args: Record<string, unknown>): Promise<T> {
+export async function checkedMemoryWrite<T>(
+  command: string,
+  args: Record<string, unknown>,
+  hostId: string = LOCAL_HOST_ID,
+): Promise<T> {
   try {
-    return await invokeFinite<T>(command, args);
+    return await invokeOnHost<T>(hostId, command, args);
   } catch (cause) {
     if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'conflict') {
       throw new MemoryWriteConflict();

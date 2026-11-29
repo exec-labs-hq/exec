@@ -10,7 +10,7 @@ export function buildHarnessComposerView(input: BuildHarnessComposerViewInput) {
     attachmentInput, commands, mentionPalette, presentation, target, interrupt, tools, swarm,
     workspaceSelector, pickerDestination, selectedRepository, selectedRepositoryId,
     filteredRepositories, showWorkModeSelector, handleInputKeyDown, submit, onRetry,
-    onDismissError, visibleSendError, homeBotSelected,
+    onDismissError, visibleSendError, homeBotSelected, pinnedHostId, offlineHostNotice,
   } = input;
   const scopedTarget = props.documentTarget;
   const contextItems = props.contextItems ?? [];
@@ -72,11 +72,13 @@ export function buildHarnessComposerView(input: BuildHarnessComposerViewInput) {
       hideEngine: homeBotSelected,
       showWorkModeSelector: showWorkModeSelector && selectedRepositoryId !== null,
       terminalAgents: scopedTarget ? [] : target.offeredTerminalAgents, workModes: WORK_MODES,
+      pinnedHostId, selectedHostId: props.selectedHostId, onHostChange: props.onHostChange,
     },
     statusStrip: {
       armedSwitch: scopedTarget ? null : target.armedSwitch, layout, onConfirmSwitch: target.confirmSwitch,
       onDismissError, onKeepThisChat: target.keepThisChat, onRetry,
       pendingSwitch: scopedTarget ? null : target.pendingSwitch,
+      offlineHostNotice,
       sendError: interrupt.failure
         ? { message: interrupt.failure, text: '', title: 'Could not stop the task' }
         : target.engineError ?? visibleSendError ?? tools.swarmError,

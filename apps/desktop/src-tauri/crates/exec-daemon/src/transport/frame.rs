@@ -39,7 +39,11 @@ pub fn read_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<serde_json::V
 fn read_bounded_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>) -> io::Result<usize> {
     let mut total = 0;
     loop {
-        let available = reader.fill_buf()?;
+        let available = match reader.fill_buf() {
+            // Preserve bytes already consumed from this frame across a signal.
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if available.is_empty() {
             return Ok(total);
         }
@@ -79,4 +83,44 @@ pub fn write_frame<W: Write, T: serde::Serialize>(writer: &mut W, value: &T) -> 
     bytes.push(b'\n');
     writer.write_all(&bytes)?;
     writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufReader, Read};
+
+    use super::*;
+
+    struct InterruptedFrame(u8);
+
+    impl Read for InterruptedFrame {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let part = match self.0 {
+                0 => &b"{\"message\":"[..],
+                1 => {
+                    self.0 += 1;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                2 => &b"\"hello\"}\n{\"next\":true}\n"[..],
+                _ => return Ok(0),
+            };
+            self.0 += 1;
+            buffer[..part.len()].copy_from_slice(part);
+            Ok(part.len())
+        }
+    }
+
+    #[test]
+    fn split_frame_survives_an_interrupted_read() {
+        let mut reader = BufReader::new(InterruptedFrame(0));
+        assert_eq!(
+            read_frame(&mut reader).unwrap(),
+            Some(serde_json::json!({ "message": "hello" }))
+        );
+        assert_eq!(
+            read_frame(&mut reader).unwrap(),
+            Some(serde_json::json!({ "next": true }))
+        );
+        assert_eq!(read_frame(&mut reader).unwrap(), None);
+    }
 }

@@ -1,5 +1,21 @@
 import type { Repository } from '../../../entities/workspace/model/workspace.js';
-import { defaultLoopSettings, ALL_WEEKDAYS, MAX_TIMES_PER_DAY, type LoopSettings, type LoopSchedule, type LoopView } from './contracts.js';
+import {
+  LOCAL_HOST_ID,
+  extractHostIdFromId,
+  isRemoteHostId,
+  type SshHostSummary,
+} from '../../../entities/ssh-host/public.js';
+import type { UserMcpServer } from '../../../platform/tauri/user-mcp-servers.js';
+import {
+  ALL_WEEKDAYS,
+  DEFAULT_SANDBOX_PROFILE,
+  MAX_TIMES_PER_DAY,
+  defaultLoopSettings,
+  type LoopIsolationMode,
+  type LoopSchedule,
+  type LoopSettings,
+  type LoopView,
+} from './contracts.js';
 import { hasWeekday } from './loop-presentation.js';
 import { parseLocalTime } from './schedule-preview.js';
 import { normalizeTimes } from './schedule-times.js';
@@ -11,6 +27,7 @@ export const TIME_LIMITS = [900, 1800, 3600, 7200, 14_400, 28_800];
 
 export interface LoopDraft {
   name: string;
+  hostId?: string;
   projectId: string;
   goal: string;
   schedule: LoopSchedule;
@@ -18,11 +35,13 @@ export interface LoopDraft {
   timeLimitSeconds: number;
   settings?: LoopSettings;
   planRef?: string | null;
+  pendingMcpGrants?: UserMcpServer[];
 }
 
 export interface LoopConfigurationProps {
   heading: string;
   submitLabel: string;
+  loopId?: string;
   draft: LoopDraft;
   projects: Repository[];
   busy: boolean;
@@ -33,11 +52,27 @@ export interface LoopConfigurationProps {
   onSubmit: () => void;
   onCancel: () => void;
 }
-
 /** A new Loop starts daily at 09:00 in the reader's own timezone. */
-export function emptyDraft(projectId = '', goal = ''): LoopDraft {
+export function defaultIsolationForHost(
+  hostId: string,
+  host?: SshHostSummary | null,
+): { isolationMode?: LoopIsolationMode; sandboxProfile?: string | null } {
+  if (!isRemoteHostId(hostId)) return {};
+  if (host?.capabilities?.sandboxAvailable === false) {
+    return { isolationMode: 'project_worktree', sandboxProfile: null };
+  }
+  return {
+    isolationMode: 'sandbox_per_run',
+    sandboxProfile: host?.capabilities?.sandboxProfile ?? DEFAULT_SANDBOX_PROFILE,
+  };
+}
+
+export function emptyDraft(projectId = '', goal = '', host?: SshHostSummary | null): LoopDraft {
+  const hostId = extractHostIdFromId(projectId);
+  const isolation = defaultIsolationForHost(hostId, host);
   return {
     name: '',
+    ...(isRemoteHostId(hostId) ? { hostId } : {}),
     scheduled: true,
     projectId,
     goal,
@@ -47,14 +82,17 @@ export function emptyDraft(projectId = '', goal = ''): LoopDraft {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     },
     timeLimitSeconds: 7200,
-    settings: defaultLoopSettings(),
+    settings: { ...defaultLoopSettings(), ...isolation },
     planRef: null,
   };
 }
 
 export function draftFromLoop(loop: LoopView): LoopDraft {
+  const loopHost = extractHostIdFromId(loop.id);
+  const hostId = loopHost !== LOCAL_HOST_ID ? loopHost : extractHostIdFromId(loop.projectId);
   return {
     name: loop.name,
+    ...(isRemoteHostId(hostId) ? { hostId } : {}),
     projectId: loop.projectId,
     goal: loop.goal,
     schedule: loop.schedule ?? emptyDraft().schedule,
@@ -62,6 +100,60 @@ export function draftFromLoop(loop: LoopView): LoopDraft {
     timeLimitSeconds: loop.timeLimitSeconds,
     settings: loop.settings ?? defaultLoopSettings(),
     planRef: loop.planRef ?? null,
+  };
+}
+
+export function applyHostChangeToDraft(
+  draft: LoopDraft,
+  nextHostId: string,
+  projects: readonly Repository[],
+  host?: SshHostSummary | null,
+): LoopDraft {
+  const prevHostId = draft.hostId ?? extractHostIdFromId(draft.projectId);
+  if (prevHostId === nextHostId) return { ...draft, hostId: nextHostId };
+  const hostProjects = projects.filter((project) => extractHostIdFromId(project.id) === nextHostId);
+  const compatibleProject = hostProjects.find((project) => project.id === draft.projectId) ?? hostProjects[0];
+  const baseSettings = draft.settings ?? defaultLoopSettings();
+  const isolationMode: LoopIsolationMode = isRemoteHostId(nextHostId) && host?.capabilities?.sandboxAvailable !== false
+    ? 'sandbox_per_run'
+    : 'project_worktree';
+  const sandboxProfile = isolationMode === 'sandbox_per_run'
+    ? (host?.capabilities?.sandboxProfile ?? DEFAULT_SANDBOX_PROFILE)
+    : null;
+  return {
+    ...draft,
+    hostId: nextHostId,
+    projectId: compatibleProject?.id ?? '',
+    planRef: null,
+    pendingMcpGrants: [],
+    settings: {
+      ...baseSettings,
+      harnessId: null,
+      modelId: null,
+      effort: null,
+      isolationMode,
+      sandboxProfile,
+    },
+  };
+}
+
+export function loopHostStatus(
+  hostId: string,
+  host: SshHostSummary | null,
+  hostsLoading: boolean,
+): { isRemote: boolean; offline: boolean; hostLabel: string; offlineNotice: string | null } {
+  if (!isRemoteHostId(hostId)) {
+    return { isRemote: false, offline: false, hostLabel: 'This Mac', offlineNotice: null };
+  }
+  const hostLabel = host?.label || (host ? `${host.username}@${host.hostname}` : 'SSH host');
+  const offline = !hostsLoading && (!host || host.state !== 'connected');
+  return {
+    isRemote: true,
+    offline,
+    hostLabel,
+    offlineNotice: offline
+      ? `Can't reach ${hostLabel}. The scheduled Loop may still run on the host.`
+      : null,
   };
 }
 

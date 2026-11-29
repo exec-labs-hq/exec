@@ -19,6 +19,21 @@ function configObject(content: string | undefined): Record<string, unknown> {
   }
 }
 
+/** Forward OpenCode's native configuration and XDG roots to a V1 server child. */
+export function openCodeV1Environment(
+  source: Readonly<Record<string, string | undefined>> = process.env,
+  canvasOnly = false,
+): Record<string, string> {
+  const inherited: Record<string, string> = {};
+  for (const key of NATIVE_ENV) {
+    if (source[key] !== undefined) inherited[key] = source[key];
+  }
+  if (!canvasOnly && source.OPENCODE_CONFIG_CONTENT) {
+    inherited.OPENCODE_CONFIG_CONTENT = source.OPENCODE_CONFIG_CONTENT;
+  }
+  return inherited;
+}
+
 /** A private child override. Nothing is written to OpenCode's own configuration. */
 export function openCodeV2Environment(
   source: Readonly<Record<string, string | undefined>> = process.env,

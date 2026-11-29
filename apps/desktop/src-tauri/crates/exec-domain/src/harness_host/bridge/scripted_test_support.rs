@@ -1,6 +1,8 @@
 //! An in-process protocol peer for startup and cleanup regressions, with no child process.
 use super::*;
+use std::collections::VecDeque;
 use std::sync::atomic::AtomicUsize;
+use std::sync::Weak;
 
 struct Observer;
 impl EventObserver for Observer {
@@ -87,7 +89,38 @@ struct RecordingWriter {
     bytes: Vec<u8>,
     requests: ScriptedRequestLog,
     efforts: ScriptedSendEfforts,
+    responses: VecDeque<Result<HarnessResponse, HarnessFailure>>,
+    count: Arc<AtomicUsize>,
+    peer: Arc<OnceLock<Weak<Shared>>>,
 }
+
+impl RecordingWriter {
+    fn respond(&mut self, id: &str) {
+        let Some(peer) = self.peer.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        let pending = peer.pending.lock().unwrap().contains_key(id);
+        if !pending {
+            return;
+        }
+        let Some(response) = self.responses.pop_front() else {
+            return;
+        };
+        let (payload, error) = match response {
+            Ok(payload) => (Some(payload), None),
+            Err(error) => (None, Some(error)),
+        };
+        self.count.fetch_add(1, Ordering::SeqCst);
+        peer.settle(protocol::HarnessResponseMsg {
+            t: "response".into(),
+            id: id.into(),
+            ok: error.is_none(),
+            payload,
+            error,
+        });
+    }
+}
+
 impl Write for RecordingWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.bytes.extend_from_slice(bytes);
@@ -101,10 +134,13 @@ impl Write for RecordingWriter {
                         .unwrap()
                         .push(frame["payload"]["effort"].as_str().map(str::to_owned));
                 }
-                self.requests.lock().unwrap().push((
-                    frame["id"].as_str().unwrap().into(),
-                    frame["payload"]["op"].as_str().unwrap().into(),
-                ));
+                let id = frame["id"].as_str().unwrap();
+                let operation = frame["payload"]["op"].as_str().unwrap();
+                self.requests
+                    .lock()
+                    .unwrap()
+                    .push((id.into(), operation.into()));
+                self.respond(id);
             }
         }
         Ok(bytes.len())
@@ -132,11 +168,16 @@ pub(crate) fn scripted_recording_bridge_with_efforts(
     let efforts: ScriptedSendEfforts = Arc::new(Mutex::new(Vec::new()));
     let observer = Arc::new(Observer);
     let log: ScriptedRequestLog = Arc::new(Mutex::new(Vec::new()));
+    let peer = Arc::new(OnceLock::new());
+    let requests = Arc::new(AtomicUsize::new(0));
     let writer = HostWriter::spawn(
         RecordingWriter {
             bytes: Vec::new(),
             requests: log.clone(),
             efforts: efforts.clone(),
+            responses: responses.into(),
+            count: requests.clone(),
+            peer: peer.clone(),
         },
         WRITER_LIMITS,
     );
@@ -163,39 +204,40 @@ pub(crate) fn scripted_recording_bridge_with_efforts(
         self_ref: OnceLock::new(),
     });
     shared.self_ref.set(Arc::downgrade(&shared)).unwrap();
-    let requests = Arc::new(AtomicUsize::new(0));
-    let (peer, count) = (shared.clone(), requests.clone());
-    let observed = log.clone();
-    tokio::spawn(async move {
-        for response in responses {
-            let pending = tokio::time::timeout(Duration::from_secs(3), async {
-                loop {
-                    if let Some(id) = peer.pending.lock().unwrap().keys().next().cloned() {
-                        if observed.lock().unwrap().iter().any(|(seen, _)| seen == &id) {
-                            break id;
-                        }
-                    }
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await;
-            let Ok(id) = pending else {
-                return;
-            };
-            count.fetch_add(1, Ordering::SeqCst);
-            peer.settle(protocol::HarnessResponseMsg {
-                t: "response".into(),
-                id,
-                ok: response.is_ok(),
-                payload: response.as_ref().ok().cloned(),
-                error: response.err(),
-            });
-        }
-    });
+    // Replies follow actual writes. The writer owns the script and releases it on
+    // shutdown, including when the next request is delayed or never arrives.
+    peer.set(Arc::downgrade(&shared)).unwrap();
     (
         Arc::new(HarnessHostBridge { shared }),
         requests,
         log,
         efforts,
     )
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn scripted_peer_keeps_a_response_across_an_idle_gap() {
+    let ack = HarnessResponse::AcknowledgedResult(protocol::AcknowledgedResult {
+        op: "acknowledged".into(),
+        session_id: Some("session-1".into()),
+    });
+    let (bridge, count) = scripted_response_bridge(vec![Ok(ack.clone()), Ok(ack)]);
+    let request = || {
+        HarnessRequest::SessionInterruptRequest(protocol::SessionInterruptRequest {
+            op: "session.interrupt".into(),
+            session_id: "session-1".into(),
+        })
+    };
+    tokio::time::timeout(Duration::from_secs(2), bridge.request(request()))
+        .await
+        .expect("script answers the first request")
+        .unwrap();
+    // Cross the old fixture's between-request timeout without an in-flight request.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    tokio::time::timeout(Duration::from_secs(2), bridge.request(request()))
+        .await
+        .expect("script keeps the second response during idle time")
+        .unwrap();
+    assert_eq!(count.load(Ordering::SeqCst), 2);
 }

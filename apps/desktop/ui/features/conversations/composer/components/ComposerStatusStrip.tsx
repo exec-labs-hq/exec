@@ -23,6 +23,7 @@ interface ComposerStatusStripProps {
   onRetry: (text: string) => void | Promise<void>;
   pendingSwitch: ComposerStatusSwitch | null;
   sendError: ComposerStatusError | null;
+  offlineHostNotice?: string | null;
 }
 
 const stripAction =
@@ -40,11 +41,19 @@ export function ComposerStatusStrip({
   onRetry,
   pendingSwitch,
   sendError,
+  offlineHostNotice = null,
 }: ComposerStatusStripProps) {
   const failedText = sendError?.text ?? '';
   const retryFailedMessage = useCallback(() => onRetry(failedText), [onRetry, failedText]);
   return (
     <>
+      {offlineHostNotice && (
+        <ComposerStatusPanel layout={layout} role="status">
+          <p className="min-w-0 flex-1 truncate type-caption text-muted-foreground">
+            {offlineHostNotice}
+          </p>
+        </ComposerStatusPanel>
+      )}
       {sendError && (
         <ErrorNotice
           title={sendError.title ?? "Couldn't send that message"}

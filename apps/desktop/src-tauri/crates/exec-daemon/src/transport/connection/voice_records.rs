@@ -40,7 +40,7 @@ pub(super) fn enqueue(frame: serde_json::Value, context: &FrameContext<'_>) -> s
         connection_id: context.connection_id.to_owned(),
         subscriber_id: context.subscriber_id.to_owned(),
         principal: context.principal.clone(),
-        remote_test: context.remote_test,
+        class: context.class,
     };
     match context.jobs.try_send(job) {
         Ok(()) => Ok(()),
@@ -67,7 +67,9 @@ pub(super) fn response(
 ) -> UnaryResponse {
     // Active account authority is deliberately not borrowed for immutable historical accounting.
     // The physical native channel must still be current. No other operation can use this principal.
-    if job.remote_test || !services.session.is_native_connection(&job.connection_id) {
+    if !job.class.accepts_native_control()
+        || !services.session.is_native_connection(&job.connection_id)
+    {
         return failure(
             correlation.to_owned(),
             &ServiceError::new("unauthorized", "That voice record is unavailable.", false),
@@ -107,6 +109,7 @@ pub(super) fn outbound(services: &Services, job: &ConnectionJob) -> Option<Outbo
 mod tests {
     use super::*;
     use crate::transport::connection::model::PrincipalSource;
+    use crate::transport::policy::ConnectionClass;
 
     #[test]
     fn historical_accounting_never_grants_authority_to_an_unbound_or_remote_channel() {
@@ -115,7 +118,11 @@ mod tests {
         let principal = exec_domain::VerifiedPrincipal {
             user_id: "invented".into(),
         };
-        for remote_test in [false, true] {
+        for class in [
+            ConnectionClass::LocalNative,
+            ConnectionClass::SshRunner,
+            ConnectionClass::RemoteTest,
+        ] {
             let job = ConnectionJob {
                 request: ConnectionRequest::VoiceRecord {
                     correlation_id: "r".into(),
@@ -126,7 +133,7 @@ mod tests {
                 connection_id: "unbound".into(),
                 subscriber_id: "unbound".into(),
                 principal: PrincipalSource::LocalSession,
-                remote_test,
+                class,
             };
             assert!(matches!(
                 response(

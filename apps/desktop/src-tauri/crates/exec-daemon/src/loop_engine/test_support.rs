@@ -56,6 +56,7 @@ pub(super) fn spec_json(loop_id: &str, run_id: &str) -> String {
         planning_request: None,
         requires: vec!["exec_mcp".into()],
         tags: vec![format!("loop:{loop_id}"), format!("run:{run_id}")],
+        isolation: None,
     }
     .freeze()
     .unwrap()

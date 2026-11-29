@@ -36,6 +36,8 @@ pub mod terminal_agents;
 
 pub use event_sink::{emit, EventScope, EventSink, NullEventSink, WireEventSink};
 pub use execution_context::{AppContext, Clock, PrincipalProvider, SystemClock, VerifiedPrincipal};
+pub use loops::settings::IsolationMode;
+pub use sessions::spec::RunIsolationSpec;
 pub use subscriber::SubscriberId;
 
 pub const CRATE_PURPOSE: &str = "portable execution-domain logic";

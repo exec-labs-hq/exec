@@ -94,4 +94,6 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!(79, super::super::migration_sql::v79::SQL, false),
     migration!(80, super::super::migration_sql::v80::SQL, false),
     migration!(81, super::super::migration_sql::v81::SQL, false),
+    migration!(82, super::super::migration_sql::v82::SQL, false),
+    migration!(83, super::super::migration_sql::v83::SQL, false),
 ];

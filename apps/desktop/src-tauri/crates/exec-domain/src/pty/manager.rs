@@ -1,6 +1,9 @@
 //! In-memory PTY ownership and lookup.
 
 use super::*;
+use std::sync::OnceLock;
+
+use crate::auth_session::{AccountLease, AuthSessionPort};
 use crate::memory_hint::{noop_completion_sink, MemoryCompletionSink};
 
 pub(in crate::pty) struct PtyInstance {
@@ -20,6 +23,7 @@ pub struct PtyManager {
     tool_grants: Arc<TerminalToolGrants>,
     pub(in crate::pty) ptys: Mutex<HashMap<String, PtyInstance>>,
     memory_completion_sink: Mutex<Arc<dyn MemoryCompletionSink>>,
+    runner_accounts: OnceLock<Arc<dyn AuthSessionPort>>,
 }
 
 impl PtyManager {
@@ -28,7 +32,39 @@ impl PtyManager {
             tool_grants: Arc::new(TerminalToolGrants::default()),
             ptys: Mutex::new(HashMap::new()),
             memory_completion_sink: Mutex::new(noop_completion_sink()),
+            runner_accounts: OnceLock::new(),
         })
+    }
+
+    pub fn bind_runner_accounts(&self, authority: Arc<dyn AuthSessionPort>) {
+        let _ = self.runner_accounts.set(authority);
+    }
+
+    pub(super) fn runner_launch_lease(
+        &self,
+        user_id: &str,
+    ) -> Result<Option<AccountLease>, ServiceError> {
+        self.runner_accounts
+            .get()
+            .map(|authority| {
+                authority
+                    .require(user_id)
+                    .map_err(|_| runner_launch_changed())
+            })
+            .transpose()
+    }
+
+    pub(super) fn validate_runner_launch(
+        &self,
+        lease: Option<&AccountLease>,
+    ) -> Result<(), ServiceError> {
+        match (self.runner_accounts.get(), lease) {
+            (None, None) => Ok(()),
+            (Some(authority), Some(lease)) => authority
+                .validate(lease)
+                .map_err(|_| runner_launch_changed()),
+            _ => Err(runner_launch_changed()),
+        }
     }
 
     pub fn tool_grants(&self) -> Arc<TerminalToolGrants> {
@@ -89,6 +125,43 @@ impl PtyManager {
         drop(retired);
     }
 
+    /// Capture the terminals owned at this account fence. A delayed teardown
+    /// may stop those exact instances even if their public IDs have since been reused.
+    pub fn prepare_account_retirement(
+        self: &Arc<Self>,
+        user_id: &str,
+    ) -> impl FnOnce() -> bool + Send + 'static {
+        let targets: Vec<_> = self
+            .ptys
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .filter(|(_, instance)| instance.user_id == user_id)
+            .map(|(id, instance)| (id.clone(), Arc::downgrade(&instance.writer)))
+            .collect();
+        let manager = self.clone();
+        move || {
+            let mut stopped = true;
+            for (id, expected) in targets {
+                let mut instances = manager
+                    .ptys
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let Some(instance) = instances.get_mut(&id).filter(|instance| {
+                    std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&instance.writer))
+                }) else {
+                    continue;
+                };
+                if terminate_pty(instance).is_ok() {
+                    instances.remove(&id);
+                } else {
+                    stopped = false;
+                }
+            }
+            stopped
+        }
+    }
+
     /// Terminates an internally supervised PTY whose lifecycle is owned by a
     /// trusted domain service rather than an interactive subscriber.
     ///
@@ -145,4 +218,12 @@ pub(in crate::pty) fn matches_thread_owner(
     user_id: &str,
 ) -> bool {
     instance_thread_id == thread_id && instance_owner == owner && instance_user_id == user_id
+}
+
+fn runner_launch_changed() -> ServiceError {
+    pty_error(
+        "authentication_required",
+        "The SSH runner account changed. Reconnect to continue.",
+        true,
+    )
 }

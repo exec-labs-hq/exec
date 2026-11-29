@@ -13,7 +13,11 @@ import type {
 } from './adapter.js';
 import type { ArtifactContentClient } from './transcriptV2.js';
 import { ANTIGRAVITY_CLI_HARNESS_ID, AntigravityCliAdapter } from './packs/antigravity_cli/index.js';
-import { CLAUDE_CODE_HARNESS_ID, ClaudeCodeAdapter } from './packs/claude_code/index.js';
+import {
+  CLAUDE_CODE_HARNESS_ID,
+  ClaudeCodeAdapter,
+  validateClaudeBaseUrl,
+} from './packs/claude_code/index.js';
 import { CODEX_HARNESS_ID, CodexAdapter } from './packs/codex/index.js';
 import { COPILOT_HARNESS_ID, CopilotAdapter } from './packs/copilot/index.js';
 import { CURSOR_HARNESS_ID, CursorAdapter } from './packs/cursor/index.js';
@@ -43,6 +47,7 @@ export interface PackRegistration {
 export interface HarnessHostLaunchOptions {
   readonly executablePaths: Readonly<Record<string, string>>;
   readonly claudeApiKey?: string;
+  readonly claudeBaseUrl?: string;
 }
 
 export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
@@ -57,6 +62,7 @@ export const PACK_REGISTRATIONS: readonly PackRegistration[] = [
       content,
       executablePath: options.executablePaths[CLAUDE_CODE_HARNESS_ID],
       apiKey: options.claudeApiKey,
+      baseUrl: options.claudeBaseUrl,
     }),
   },
   {
@@ -236,5 +242,39 @@ export function loadPacks(
       enabled.map((pack) => [pack.harnessId, pack.installationUrl]),
     ),
     unknown,
+  };
+}
+
+function parseExecutablePaths(raw: string | undefined): Readonly<Record<string, string>> {
+  if (!raw || raw.length > 16 * 1024) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(
+      Object.entries(value).filter(
+        ([id, path]) =>
+          id.length > 0 && id.length <= 128 && typeof path === 'string' && path.length > 0 && path.length <= 4_096,
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** Read bounded executable paths and scoped Claude credentials supplied by execd. */
+export function readLaunchOptions(
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): HarnessHostLaunchOptions {
+  const claudeApiKey = source.EXEC_HARNESS_CLAUDE_API_KEY;
+  const claudeBaseUrl = validateClaudeBaseUrl(source.EXEC_HARNESS_CLAUDE_BASE_URL);
+  return {
+    executablePaths: parseExecutablePaths(source.EXEC_HARNESS_EXECUTABLES_JSON),
+    ...(claudeApiKey && claudeApiKey.length <= 16 * 1024 && ![...claudeApiKey].some((ch) => {
+      const code = ch.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f;
+    })
+      ? { claudeApiKey }
+      : {}),
+    ...(claudeBaseUrl ? { claudeBaseUrl } : {}),
   };
 }

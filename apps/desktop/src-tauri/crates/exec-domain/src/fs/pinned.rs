@@ -8,7 +8,7 @@ use std::path::Path;
 use super::handle::{read_open_file, HandleRead};
 
 #[cfg(unix)]
-pub use unix::{pin_regular_file, PinnedFile};
+pub use unix::{pin_regular_file, try_pin_regular_file, PinnedFile};
 
 #[cfg(not(unix))]
 pub fn pin_regular_file(_root: &Path, _relative: &Path) -> Option<PinnedFile> {
@@ -16,10 +16,23 @@ pub fn pin_regular_file(_root: &Path, _relative: &Path) -> Option<PinnedFile> {
 }
 
 #[cfg(not(unix))]
+pub fn try_pin_regular_file(_root: &Path, _relative: &Path) -> std::io::Result<PinnedFile> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(not(unix))]
 pub struct PinnedFile;
 
 #[cfg(not(unix))]
 impl PinnedFile {
+    pub fn copy_bounded(
+        &mut self,
+        _max: u64,
+        _out: &mut impl std::io::Write,
+    ) -> std::io::Result<u64> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
     pub fn read(&mut self, _relative: &Path) -> Option<HandleRead> {
         None
     }
@@ -92,41 +105,66 @@ mod unix {
 
     /// `None` unless every component is a plain directory and the leaf a regular readable file.
     pub fn pin_regular_file(root: &Path, relative: &Path) -> Option<PinnedFile> {
+        try_pin_regular_file(root, relative).ok()
+    }
+
+    pub fn try_pin_regular_file(root: &Path, relative: &Path) -> std::io::Result<PinnedFile> {
+        use std::io::ErrorKind::InvalidInput;
+
         let names: Vec<&OsStr> = relative
             .components()
             .map(|component| match component {
-                std::path::Component::Normal(name) => Some(name),
-                _ => None,
+                std::path::Component::Normal(name) => Ok(name),
+                _ => Err(InvalidInput),
             })
-            .collect::<Option<_>>()?;
-        let (leaf, folders) = names.split_last()?;
-        let mut directory = Directory::open(root).ok()?;
+            .collect::<Result<_, _>>()?;
+        let (leaf, folders) = names.split_last().ok_or(InvalidInput)?;
+        let mut directory = Directory::open(root)?;
         let mut path = root.to_path_buf();
         for name in folders {
-            if !directory.regular_or_directory(name).unwrap_or(false) {
-                return None;
+            if !directory.regular_or_directory(name)? {
+                return Err(InvalidInput.into());
             }
-            let child = directory.child(name).ok()?;
-            if !child.metadata().ok()?.is_dir() {
-                return None;
+            let child = directory.child(name)?;
+            if !child.metadata()?.is_dir() {
+                return Err(InvalidInput.into());
             }
             path.push(name);
             directory = Directory::from_child(child, path.clone());
         }
-        if !directory.regular_or_directory(leaf).unwrap_or(false) {
-            return None;
+        if !directory.regular_or_directory(leaf)? {
+            return Err(InvalidInput.into());
         }
-        let file = directory.child(leaf).ok()?;
-        file.metadata().ok()?.is_file().then_some(())?;
-        Some(PinnedFile {
+        let file = directory.child(leaf)?;
+        if !file.metadata()?.is_file() {
+            return Err(InvalidInput.into());
+        }
+        Ok(PinnedFile {
             parent: directory,
-            name: CString::new(leaf.as_bytes()).ok()?,
+            name: CString::new(leaf.as_bytes()).map_err(|_| InvalidInput)?,
             file,
             read_at: None,
         })
     }
 
     impl PinnedFile {
+        pub fn copy_bounded(&mut self, max: u64, output: &mut impl Write) -> std::io::Result<u64> {
+            use std::io::{self, Read, Seek};
+            let before = self.stamp().ok_or(io::ErrorKind::InvalidData)?;
+            if before.size > max {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            self.file.rewind()?;
+            let bytes = io::copy(&mut (&mut self.file).take(max.saturating_add(1)), output)?;
+            if bytes > max {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            if self.stamp() != Some(before) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(bytes)
+        }
+
         /// Classification, content, hash, size and times from the pinned descriptor only.
         pub fn read(&mut self, relative: &Path) -> Option<HandleRead> {
             self.read_using(relative, read_open_file)

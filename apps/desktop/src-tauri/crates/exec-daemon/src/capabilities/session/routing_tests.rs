@@ -1,5 +1,6 @@
 //! Multi-connection routing: passive local clients never disturb the shell.
 use super::*;
+use crate::wire::WireCredential;
 use std::sync::mpsc;
 
 struct Shell {

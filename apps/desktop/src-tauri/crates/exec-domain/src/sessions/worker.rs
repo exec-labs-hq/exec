@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::effects::{PromptState, SessionEffects, SpawnRequest, StartFailure};
+use super::effects::{SessionEffects, SpawnRequest, StartFailure};
 use super::spec::{AgentStartSpec, FrozenSpec, Workspace};
 use crate::loops::failure::PauseCode;
 use crate::orchestration::types::OrchestrationAccess;
@@ -215,6 +215,7 @@ impl Pass<'_> {
                 },
                 planning_request: self.spec.planning_request.clone(),
                 plan_folder: tag_value(&self.request.tags, "plan"),
+                isolation: self.spec.isolation.clone(),
                 capability: CapabilityGrant {
                     run_id: tag_value(&self.request.tags, "run"),
                     orchestration: match tag_value(&self.request.tags, "orchestration").as_deref() {
@@ -244,33 +245,5 @@ impl Pass<'_> {
                 .map_err(|error| StartFailure::new(PauseCode::InternalError, error))?;
         }
         self.advance(StartState::SessionCreated, &StartPatch::default())
-    }
-
-    fn prompt(&mut self) -> Result<StartState, Stop> {
-        let user = self.request.user_id.clone();
-        match self
-            .effects
-            .prompt_state(&user, &self.request.conversation_id)
-        {
-            PromptState::Delivered => {}
-            PromptState::Uncertain => {
-                return Err(StartFailure::new(
-                    PauseCode::PromptUncertain,
-                    "the conversation already has activity Exec did not start",
-                )
-                .into());
-            }
-            PromptState::NotSent => {
-                self.authorize()?;
-                self.effects.send_prompt(
-                    &user,
-                    &self.request.conversation_id,
-                    &self.spec.prompt,
-                    self.spec.effort.as_deref(),
-                    self.cancel,
-                )?;
-            }
-        }
-        self.advance(StartState::Prompted, &StartPatch::default())
     }
 }

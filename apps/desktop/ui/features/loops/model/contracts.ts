@@ -1,5 +1,7 @@
 /** Typed local schedule-definition view models. */
 export type LoopState = 'enabled' | 'paused';
+export type LoopIsolationMode = 'project_worktree' | 'sandbox_per_run';
+export const DEFAULT_SANDBOX_PROFILE = 'exec-sandbox-ubuntu24:v1' as const;
 
 /** The most times a single day can carry. */
 export const MAX_TIMES_PER_DAY = 6;
@@ -42,8 +44,18 @@ export interface LoopSettings {
   effort: string | null;
   planPolicy: 'none' | 'agent';
   deleteWorkspaceOnAchieved: boolean;
+  isolationMode?: LoopIsolationMode;
+  sandboxProfile?: string | null;
 }
 
 export const defaultLoopSettings = (): LoopSettings => ({
   harnessId: null, modelId: null, effort: null, planPolicy: 'agent', deleteWorkspaceOnAchieved: true,
 });
+
+export function effectiveIsolationMode(settings?: LoopSettings | null): LoopIsolationMode {
+  return settings?.isolationMode === 'sandbox_per_run' ? 'sandbox_per_run' : 'project_worktree';
+}
+
+export function isolationModeLabel(mode?: LoopIsolationMode | null): string {
+  return mode === 'sandbox_per_run' ? 'Sandbox per run' : 'Project worktree';
+}

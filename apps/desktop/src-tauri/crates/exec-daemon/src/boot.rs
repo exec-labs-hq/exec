@@ -7,14 +7,22 @@
 
 mod background;
 mod config;
+mod helpers;
 pub use config::DaemonBootConfig;
 mod scheduler_health;
 pub(crate) mod shutdown_owner;
+use crate::capabilities::{
+    DaemonCloudGateway, DaemonHarnessSecrets, DaemonRequestDiagnostics, SessionAuthority,
+};
+use crate::lock::DataRootLock;
+use crate::operations::DaemonOperationRegistry;
+use crate::runner::RunnerWorkloads;
+use crate::sandbox::SandboxEvents;
+use crate::services::Services;
+use crate::subscribers::SubscriberRegistry;
+use crate::transport::token::ChannelToken;
+use crate::wire_sink::DaemonEventSink;
 use background::start_background_loops;
-
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
 use exec_domain::event_sink::EventSink;
 use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapabilities};
@@ -22,21 +30,15 @@ use exec_domain::loops::schedule::runtime::LoopScheduleRuntime;
 use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
-use exec_domain::store::Store;
 use exec_domain::tasks::TaskService;
 use exec_domain::terminal_agents::TerminalAgentService;
 use exec_domain::{Clock, SystemClock};
-
-use crate::capabilities::{
-    DaemonCloudGateway, DaemonHarnessSecrets, DaemonRequestDiagnostics, SessionAuthority,
+use helpers::{
+    boxed, build_background_runtime, diagnostic_channel, harness_diagnostics_directory,
+    open_preflighted_store, remove_stray_worktrees,
 };
-use crate::lock::DataRootLock;
-use crate::operations::DaemonOperationRegistry;
-use crate::services::Services;
-use crate::subscribers::SubscriberRegistry;
-use crate::transport::token::ChannelToken;
-use crate::wire_sink::DaemonEventSink;
-
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 /// Everything a running daemon holds for its lifetime.
 pub struct Daemon {
     pub services: Services,
@@ -61,7 +63,6 @@ pub fn boot(data_root: &Path) -> Result<Daemon, Box<dyn std::error::Error>> {
 pub fn boot_with_config(config: &DaemonBootConfig) -> Result<Daemon, Box<dyn std::error::Error>> {
     boot_configured(config, true)
 }
-
 /// Focused unit fixtures drive daemon work explicitly and own a temporary root.
 /// Skip perpetual work and the Memory child so the root can be removed on drop.
 #[cfg(test)]
@@ -82,41 +83,7 @@ fn boot_configured(
     let clock = Arc::new(SystemClock);
     let now = clock.now_millis();
 
-    // Clear any prior attempt's record, then check the store preflight so a
-    // failure the user can act on (no free space, or a database a newer Exec
-    // wrote) is recorded for the shell before this process exits.
-    let db_path = data_root.join("exec.db");
-    crate::boot_status::clear(data_root);
-    if let Err(error) = exec_domain::store::migrations::preflight(&db_path) {
-        if let Some(status) = crate::boot_status::from_preflight(&error) {
-            crate::boot_status::write(data_root, &status);
-        }
-        return Err(boxed(error.to_string()));
-    }
-    if exec_domain::store::migrations::requires_pre_v39_backup(&db_path)
-        .map_err(|error| boxed(error.to_string()))?
-    {
-        let worktree_roots = exec_domain::store::migrations::legacy_worktree_paths(&db_path)
-            .map_err(|error| boxed(error.to_string()))?;
-        exec_domain::store::backup::create_pre_v39_backup(
-            &db_path,
-            &data_root.join("exec.db.pre-v39"),
-            &data_root.join(".exec.pre-v39.tar"),
-            &worktree_roots,
-        )
-        .map_err(boxed)?;
-    }
-    let store = Arc::new(Store::open_after_preflight(&db_path).map_err(boxed)?);
-    if store.recover_interrupted_archives().is_err() {
-        tracing::warn!(target: "execd", "interrupted archive recovery skipped");
-    }
-    store.close_all_external_sessions(now).map_err(boxed)?;
-    if store.orchestration_reconcile(now).is_err() {
-        tracing::warn!(target: "execd", "startup swarm reconciliation skipped");
-    }
-    if store.reconcile_orchestration_on_startup(now).is_err() {
-        tracing::warn!(target: "execd", "startup orchestration reconciliation skipped");
-    }
+    let store = open_preflighted_store(data_root, now)?;
 
     let subscribers = SubscriberRegistry::new();
     let events = Arc::new(DaemonEventSink::new(subscribers.clone()));
@@ -127,22 +94,23 @@ fn boot_configured(
     let accounts = crate::accounts::AccountAuthority::open(data_root, store.clone());
     #[cfg(test)]
     let accounts = crate::accounts::AccountAuthority::fixture(store.clone());
-    let cloud = DaemonCloudGateway::new(session.clone());
-
-    // A one-shot boot task: settle task conversations the previous process left
-    // orphaned before any surface reads them.
+    let cloud = DaemonCloudGateway::new_with_fallback(
+        session.clone(),
+        crate::runner::enrollment_api_url(data_root).as_deref(),
+    );
     let tasks = Arc::new(TaskService::new(private.work_scopes.clone()).map_err(boxed)?);
     if tasks.reconcile_orphans(&store).is_err() {
         tracing::warn!(target: "execd", "task orphan reconciliation skipped");
     }
-
-    // Conversation artifacts have always lived under this private root. A
-    // parallel `artifacts/` directory silently lost history on every restart.
     let artifact_root = private.conversations.clone();
-    // Without this the Harness Host records nothing: execd's stderr is not kept,
-    // so a vendor process that exits during startup would leave no evidence.
     let channel = diagnostic_channel();
     let canvas_grants = crate::mcp::CanvasGrants::new(accounts.clone(), clock.clone());
+    let secrets: Arc<dyn exec_domain::harness_host::runtime::HarnessSecrets> = if config.isolated_qa
+    {
+        Arc::new(crate::capabilities::QaHarnessSecrets)
+    } else {
+        Arc::new(DaemonHarnessSecrets::new(&config.data_root))
+    };
     let harness = Arc::new(HarnessHostRuntime::with_capabilities(
         store.clone(),
         artifact_root,
@@ -150,18 +118,12 @@ fn boot_configured(
         channel.to_owned(),
         HarnessRuntimeCapabilities {
             events: events.clone() as Arc<dyn EventSink>,
-            secrets: if config.isolated_qa {
-                Arc::new(crate::capabilities::QaHarnessSecrets)
-            } else {
-                Arc::new(DaemonHarnessSecrets)
-            },
+            secrets: secrets.clone(),
             request_diagnostics: Arc::new(DaemonRequestDiagnostics),
             canvas_mcp: canvas_grants.clone(),
         },
     ));
-    // The runtime owns the registry strongly; the registry holds the runtime weakly (no cycle).
     let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
-
     if let Err(error) = std::fs::create_dir_all(home) {
         tracing::warn!(target: "execd", kind = ?error.kind(), "skill publication home skipped");
     } else {
@@ -177,9 +139,24 @@ fn boot_configured(
     let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
     let memory = Arc::new(
-        crate::memory::MemorySupervisor::new(&private.root).map_err(|e| boxed(e.message))?,
+        crate::memory::MemorySupervisor::with_home(&private.root, home)
+            .map_err(|e| boxed(e.message))?,
     );
+    let sandbox = crate::sandbox::SandboxManager::new(
+        data_root,
+        &private.root,
+        store.clone(),
+        secrets,
+        Some(SandboxEvents::new(session.clone(), subscribers.clone())),
+        background.handle().clone(),
+    );
+    let headless_runner = crate::runner::is_headless_runner(data_root, config.headless_runner);
     if start_background_services {
+        drop(
+            background
+                .handle()
+                .spawn_blocking(crate::sandbox::podman::sweep_stale_containers),
+        );
         harness.spawn_idle_retirement(background.handle());
         if let Err(error) = background.block_on(memory.start()) {
             tracing::warn!(target: "execd", code = %error.code, "memory service startup deferred");
@@ -229,6 +206,30 @@ fn boot_configured(
         swarm.service.clone(),
     )
     .map_err(boxed)?;
+    let remote_tools = crate::remote_tools::RemoteToolManager::new(
+        data_root,
+        store.clone(),
+        clock.clone(),
+        events.clone() as Arc<dyn EventSink>,
+        background.handle().clone(),
+    );
+    remote_tools
+        .register_providers(mcp.registry())
+        .map_err(boxed)?;
+    let runner = crate::runner::attach_on_boot(
+        headless_runner,
+        data_root,
+        start_background_services,
+        session.clone(),
+        accounts.clone(),
+        RunnerWorkloads {
+            harness: harness.clone(),
+            ptys: ptys.clone(),
+            sandbox: sandbox.clone(),
+            computer: remote_tools.computer.clone(),
+            runtime: background.handle().clone(),
+        },
+    );
     let services = Services {
         store: store.clone(),
         ptys,
@@ -248,6 +249,10 @@ fn boot_configured(
         swarm: swarm.service.clone(),
         mcp,
         memory,
+        remote_tools,
+        sandbox,
+        runner,
+        headless_runner,
         backup_settings: Arc::new(crate::backup_settings::BackupSettings::open(data_root)),
         worktree_cleanup: crate::worktree_cleanup::WorktreeCleanup::new(data_root),
         private_roots: private.clone(),
@@ -258,14 +263,10 @@ fn boot_configured(
         clock,
         runtime: background.handle().clone(),
     };
-
     swarm.bind(services.clone());
     remove_stray_worktrees(&services);
+    crate::runner::repair_headless_skills(&services);
 
-    // The brain-owned background loops run on a dedicated Tokio runtime that the
-    // daemon holds for its lifetime. These are the loops the M6 work order says
-    // execd must own; on the temporary root they tick and no-op while signed
-    // out, exactly as the desktop does.
     let loop_engine = if start_background_services {
         let health = crate::lifecycle::HealthReporter::new(
             store.clone(),
@@ -294,65 +295,4 @@ fn boot_configured(
         shutdown_owner,
         _lock: lock,
     })
-}
-
-/// Isolated worktrees a crash left behind: those of workers that ended, and folders no worker owns.
-fn remove_stray_worktrees(services: &Services) {
-    if let Err(error) = services.swarm.reap_worktrees(services.now_ms()) {
-        tracing::warn!(target: "execd", code = %error.code, "stray worktree removal skipped");
-    }
-    match services.store.orchestration_runs_with_worktrees() {
-        Ok(live) => {
-            if exec_domain::orchestration::worktree_swarm::sweep_orphaned_rsi_dirs(
-                &services.visible_roots,
-                &live,
-            )
-            .is_err()
-            {
-                tracing::warn!(target: "execd", "stray worktree sweep skipped");
-            }
-        }
-        Err(_) => tracing::warn!(target: "execd", "stray worktree sweep skipped"),
-    }
-}
-
-fn build_background_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .thread_name("execd-loops")
-        .build()
-        .expect("build background runtime")
-}
-
-/// Development and packaged evidence stay apart, matching the desktop recorder.
-fn diagnostic_channel() -> &'static str {
-    if cfg!(debug_assertions) {
-        "development"
-    } else {
-        "packaged"
-    }
-}
-
-/// Bounded runtime event segments live beside the desktop's own diagnostics.
-fn harness_diagnostics_directory(data_root: &Path, channel: &str) -> PathBuf {
-    data_root.join("diagnostics").join(channel).join("events")
-}
-
-fn boxed(message: String) -> Box<dyn std::error::Error> {
-    Box::<dyn std::error::Error>::from(message)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::harness_diagnostics_directory;
-
-    #[test]
-    fn harness_diagnostics_are_kept_under_the_data_root() {
-        let root = std::path::Path::new("/data/com.exec.app");
-        assert_eq!(
-            harness_diagnostics_directory(root, "development"),
-            root.join("diagnostics/development/events")
-        );
-    }
 }

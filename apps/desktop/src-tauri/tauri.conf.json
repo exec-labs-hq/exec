@@ -7,7 +7,7 @@
     "runner": "../../../scripts/build/desktop-cargo-runner.sh",
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "npm run prepare-execd-bundle && npm run dev",
+    "beforeDevCommand": "npm run prepare-execd-dev && npm run dev",
     "beforeBuildCommand": "npm run prepare-execd-bundle && npm run build"
   },
   "app": {
@@ -76,7 +76,8 @@
     "resources": {
       "resources/exec-harness": "exec-harness",
       "resources/exec-notify.app": "exec-notify.app",
-      "resources/exec-media.app": "exec-media.app"
+      "resources/exec-media.app": "exec-media.app",
+      "resources/linux-runner": "linux-runner"
     },
     "icon": [
       "icons/32x32.png",

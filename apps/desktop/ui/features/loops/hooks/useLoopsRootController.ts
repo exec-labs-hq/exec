@@ -2,6 +2,8 @@ import { subscribeLoopsNotice } from '../runtime/route-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { showErrorToast } from '../../../components/toast.js';
+import { extractHostIdFromId, isRemoteHostId } from '../../../entities/ssh-host/public.js';
+import { metrics } from '../../../platform/metrics/index.js';
 import {
   loopArchive,
   loopCreate,
@@ -80,7 +82,11 @@ export function useLoopsRootController({
 
   const createLoop = useCallback((draft: LoopDraft): void => {
     void run(async () => {
-      await loopCreate(toScheduleDefinition(draft));
+      const hostId = draft.hostId ?? extractHostIdFromId(draft.projectId);
+      await loopCreate(toScheduleDefinition(draft), draft.pendingMcpGrants);
+      if (isRemoteHostId(hostId)) {
+        metrics.inc('exec_ui_feature_used_total', { feature: 'hosts' });
+      }
       if (!mounted.current) return;
       drafts.setDraft(null);
       onNavigate('loops');

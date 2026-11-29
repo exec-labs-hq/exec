@@ -12,7 +12,7 @@ export function WorkspaceRightPanelEntryOverlays({ actions }: { actions: Workspa
       initialName={actions.nameDialog?.mode === 'rename' ? actions.nameDialog.target.name : ''}
       busy={actions.fileActionBusy} error={actions.nameDialog ? actions.fileActionError : null}
       onClose={actions.closeEntryNameDialog} onSubmit={(name) => void actions.submitEntryName(name)} />
-    <WorkspaceEntryTrashDialog entryName={actions.trashTarget?.name ?? null}
+    <WorkspaceEntryTrashDialog entryName={actions.trashTarget?.name ?? null} entryPath={actions.trashTarget?.path ?? null}
       dirtyCount={actions.trashTarget ? actions.entryStatus(actions.trashTarget.path).dirtyCount : 0}
       busy={actions.fileActionBusy} error={actions.trashTarget ? actions.fileActionError : null}
       onClose={actions.closeEntryTrashDialog} onConfirm={() => void actions.confirmMoveToTrash()} />

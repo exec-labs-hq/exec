@@ -15,7 +15,7 @@ const METRICS = String.raw`^(?:scripts/metrics/|packages/runtime-metrics/|packag
 // Same override as `without_packaging_inputs` in scripts/agents/agent-verify: lints never need
 // the staged release sidecars, and sharing one Tauri configuration reuses one Cargo build.
 const TAURI_LINT_ENV = {
-  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null}}}',
+  TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}',
 };
 
 const DESKTOP_FEATURES = ['--features', 'exec-daemon/remote-test-harness'];

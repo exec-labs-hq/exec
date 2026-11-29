@@ -1,12 +1,12 @@
-//! User-only Unix-socket listener.
+//! Owner-only native and SSH Unix socket listeners.
 //!
 //! This module owns only Unix permissions and the local authentication rule.
 //! Framing, dispatch, stream negotiation, events, and backpressure all live in
 //! `transport::connection`, which is also used by the M9 TLS test harness.
 
 use std::io::{BufReader, BufWriter};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -20,11 +20,16 @@ use crate::transport::connection::{
     serve_authenticated, AuthenticatedConnection, ConnectionIo, PrincipalSource,
 };
 use crate::transport::frame::{read_frame, write_frame};
+use crate::transport::policy::ConnectionClass;
 use crate::transport::random_connection_id;
+use crate::transport::token::ChannelToken;
 use crate::wire::{ClientTransportFrame, ServerTransportFrame, WirePrincipal};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_CONNECTIONS: usize = 16;
+pub(crate) const SSH_SOCKET_NAME: &str = "ssh.sock";
+
+mod socket;
+use socket::SocketListener;
 
 struct LocalIo {
     reader: BufReader<UnixStream>,
@@ -44,25 +49,14 @@ impl ConnectionIo for LocalIo {
     fn set_read_timeout(&mut self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.reader.get_ref().set_read_timeout(timeout)
     }
-
     fn set_write_timeout(&mut self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.writer.get_ref().set_write_timeout(timeout)
     }
-
     fn read_value(&mut self) -> std::io::Result<Option<serde_json::Value>> {
         read_frame(&mut self.reader)
     }
-
     fn write_value(&mut self, value: &serde_json::Value) -> std::io::Result<()> {
         write_frame(&mut self.writer, value)
-    }
-}
-
-struct ConnectionPermit(Arc<AtomicUsize>);
-
-impl Drop for ConnectionPermit {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -78,50 +72,35 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         shutdown_owner,
         _lock,
     } = daemon;
-    let _ = std::fs::remove_file(&socket_path);
-    let listener = UnixListener::bind(&socket_path)?;
-    lock_socket_to_user(&socket_path)?;
-    if socket_path != std::path::Path::new("/tmp/execd.sock") {
-        let _ = std::fs::remove_file("/tmp/execd.sock");
-        let _ = std::os::unix::fs::symlink(&socket_path, "/tmp/execd.sock");
-    }
-    listener.set_nonblocking(true)?;
+    let ssh_listener = if daemon_services.headless_runner {
+        let data_root = socket_path.parent().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing runner data root")
+        })?;
+        Some(SocketListener::bind(
+            data_root.join(SSH_SOCKET_NAME),
+            ChannelToken::mint_ssh(data_root)?,
+            ConnectionClass::SshRunner,
+        )?)
+    } else {
+        None
+    };
+    let local = SocketListener::bind(socket_path.clone(), token, ConnectionClass::LocalNative)?;
+    let listeners = [Some(local), ssh_listener];
+    publish_macos_tmp_symlink(&socket_path, daemon_services.headless_runner);
     // Agent tools are optional: without them the daemon still serves Exec.
     let mcp_socket = socket_path.with_file_name(crate::mcp::SOCKET_NAME);
     let mcp_listener = crate::mcp::spawn(mcp_socket, daemon_services.mcp.clone(), shutdown.clone())
         .map_err(|error| tracing::warn!(target: "execd", kind = ?error.kind(), "agent tools are unavailable"))
         .ok();
 
-    let services = daemon_services.clone();
-    let token = Arc::new(token);
     let connections = Arc::new(AtomicUsize::new(0));
     while !shutdown.is_requested() {
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let previous = connections.fetch_add(1, Ordering::AcqRel);
-                if previous >= MAX_CONNECTIONS {
-                    connections.fetch_sub(1, Ordering::Release);
-                    tracing::warn!(target: "execd", "refusing connection: connection limit reached");
-                    continue;
-                }
-                let services = services.clone();
-                let token = token.clone();
-                let shutdown = shutdown.clone();
-                let permit = ConnectionPermit(connections.clone());
-                thread::spawn(move || {
-                    let _permit = permit;
-                    if let Err(error) = handle_connection(stream, services, token, shutdown) {
-                        tracing::warn!(target: "execd", kind = ?error.kind(), "connection ended");
-                    }
-                });
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(error) => {
-                tracing::warn!(target: "execd", kind = ?error.kind(), "accept failed");
-                thread::sleep(Duration::from_millis(200));
-            }
+        let mut accepted = false;
+        for listener in listeners.iter().flatten() {
+            accepted |= listener.accept(&daemon_services, &shutdown, &connections);
+        }
+        if !accepted {
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -129,8 +108,8 @@ pub fn serve(daemon: Daemon, shutdown: Arc<Shutdown>) -> std::io::Result<()> {
         let _ = mcp_listener.join();
     }
     crate::transport::connection::drain(&daemon_services, background, loop_engine, shutdown_owner);
-    let _ = std::fs::remove_file(socket_path);
-    let _ = std::fs::remove_file("/tmp/execd.sock");
+    remove_macos_tmp_symlink(&socket_path, daemon_services.headless_runner);
+    drop(listeners);
     let _ = _lock;
     Ok(())
 }
@@ -140,11 +119,12 @@ fn handle_connection(
     services: Services,
     token: Arc<crate::transport::token::ChannelToken>,
     shutdown: Arc<Shutdown>,
+    class: ConnectionClass,
 ) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     let mut io = LocalIo::new(stream)?;
     io.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    let Some(authenticated) = authenticate(&mut io, &token, &services)? else {
+    let Some(authenticated) = authenticate(&mut io, &token, &services, class)? else {
         return Ok(());
     };
     serve_authenticated(io, services, authenticated, shutdown)
@@ -154,6 +134,7 @@ fn authenticate<I: ConnectionIo>(
     io: &mut I,
     token: &crate::transport::token::ChannelToken,
     services: &Services,
+    class: ConnectionClass,
 ) -> std::io::Result<Option<AuthenticatedConnection>> {
     let Some(frame) = io.read_value()? else {
         return Ok(None);
@@ -163,7 +144,26 @@ fn authenticate<I: ConnectionIo>(
             token: presented,
             principal,
             session_epoch,
-        }) if token.verify(&presented) && principal.as_ref().is_none_or(valid_principal) => {
+        }) if token.verify(&presented)
+            && principal.as_ref().is_none_or(valid_principal)
+            && (class.accepts_native_control() || principal.is_some()) =>
+        {
+            if class == ConnectionClass::SshRunner {
+                if let Some(runner) = &services.runner {
+                    if let Err(code) = runner.adopt_from_disk() {
+                        tracing::warn!(target: "runner", code = %code, "SSH enrollment admission refused");
+                        reject(
+                            io,
+                            ServiceError::new(
+                                "unauthorized",
+                                "The runner enrollment is unavailable.",
+                                false,
+                            ),
+                        )?;
+                        return Ok(None);
+                    }
+                }
+            }
             #[cfg(test)]
             services
                 .accounts
@@ -190,10 +190,9 @@ fn authenticate<I: ConnectionIo>(
                 subscriber_id: connection_id.clone(),
                 connection_id,
                 principal: PrincipalSource::LocalSession,
-                initial_local_principal: principal,
+                initial_principal: principal,
                 session_epoch,
-                supports_native_session: true,
-                remote_test: false,
+                class,
             }))
         }
         _ => {
@@ -233,7 +232,26 @@ fn valid_principal(principal: &WirePrincipal) -> bool {
             .is_none_or(|user| user.id == principal.user_id)
 }
 
-fn lock_socket_to_user(path: &std::path::Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+pub(crate) fn publish_macos_tmp_symlink(socket_path: &std::path::Path, headless_runner: bool) {
+    #[cfg(target_os = "macos")]
+    if !headless_runner && socket_path != std::path::Path::new("/tmp/execd.sock") {
+        let _ = std::fs::remove_file("/tmp/execd.sock");
+        let _ = std::os::unix::fs::symlink(socket_path, "/tmp/execd.sock");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (socket_path, headless_runner);
 }
+
+pub(crate) fn remove_macos_tmp_symlink(socket_path: &std::path::Path, headless_runner: bool) {
+    #[cfg(target_os = "macos")]
+    if !headless_runner
+        && std::fs::read_link("/tmp/execd.sock").ok().as_deref() == Some(socket_path)
+    {
+        let _ = std::fs::remove_file("/tmp/execd.sock");
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (socket_path, headless_runner);
+}
+
+#[cfg(test)]
+mod ssh_tests;

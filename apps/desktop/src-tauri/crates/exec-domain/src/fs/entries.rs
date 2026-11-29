@@ -114,7 +114,45 @@ fn rename_workspace_entry_without_replacing(
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn rename_workspace_entry_without_replacing(
+    source: &Path,
+    destination: &Path,
+) -> Result<(), ServiceError> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let source = CString::new(source.as_os_str().as_bytes())
+        .map_err(|_| fs_error("The item could not be renamed."))?;
+    let destination = CString::new(destination.as_os_str().as_bytes())
+        .map_err(|_| fs_error("The item could not be renamed."))?;
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            libc::AT_FDCWD,
+            destination.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::AlreadyExists
+        || error.raw_os_error() == Some(libc::EEXIST)
+    {
+        Err(ServiceError::new(
+            "name_taken",
+            "An item with that name already exists in this folder.",
+            false,
+        ))
+    } else {
+        Err(fs_error("The item could not be renamed."))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn rename_workspace_entry_without_replacing(
     _source: &Path,
     _destination: &Path,

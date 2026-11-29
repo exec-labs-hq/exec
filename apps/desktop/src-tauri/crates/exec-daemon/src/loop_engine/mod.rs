@@ -119,6 +119,7 @@ pub(crate) fn start(
         accounts: services.accounts.clone(),
         store: services.store.clone(),
         harness: services.harness.clone(),
+        sandbox: services.sandbox.clone(),
         tasks: services.tasks.clone(),
         runtime: services.runtime.clone(),
         roots: services.visible_roots.clone(),
@@ -171,6 +172,7 @@ pub(crate) fn start(
         },
     )?;
     let passes = engine.clone();
+    let sandbox_reaper = services.sandbox.clone();
     lane(
         &mut workers,
         "exec-loop-engine",
@@ -180,6 +182,7 @@ pub(crate) fn start(
         move |_| {
             // Recovery runs synchronously before any lane can admit or start work;
             // see the separate recovery/pass Result seam patch.
+            sandbox_reaper.reap_settled_sessions(passes.now_ms());
             passes.pass_checked().map_err(|_| HealthFailure::Read)?;
             Ok(PASS_INTERVAL)
         },

@@ -82,12 +82,28 @@ pub struct ManagedLaunchRequest {
     pub effort: Option<String>,
     pub title: String,
     pub mutating: bool,
+    pub sandbox_per_run: bool,
     pub worktree_override: Option<String>,
     pub request_key: String,
     pub conversation_id: String,
 }
 
 pub trait ManagedExecutor: Send + Sync {
+    fn supports_sandbox(&self) -> bool {
+        false
+    }
+
+    fn start_prepared_worker(
+        &self,
+        req: &ManagedLaunchRequest,
+        secret: Option<&str>,
+        prompt: &str,
+        now_ms: i64,
+    ) -> Result<(), ExecutorError> {
+        self.bind_token(&req.conversation_id, secret);
+        self.deliver_prompt(&req.conversation_id, prompt, now_ms)
+    }
+
     /// Whether the Host can attach this conversation now. Advisory: it spares a
     /// bind that would be taken back, while `capacity_exhausted` stays the authority.
     fn has_session_room(&self, _user_id: &str, _conversation_id: &str) -> bool {

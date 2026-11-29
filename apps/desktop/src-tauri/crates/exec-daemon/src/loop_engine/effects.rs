@@ -37,6 +37,7 @@ pub(crate) struct DaemonSessionEffects {
     pub(crate) accounts: Arc<crate::accounts::AccountAuthority>,
     pub(crate) store: Arc<Store>,
     pub(crate) harness: Arc<HarnessHostRuntime>,
+    pub(crate) sandbox: Arc<crate::sandbox::SandboxManager>,
     pub(crate) tasks: Arc<TaskService>,
     pub(crate) runtime: tokio::runtime::Handle,
     pub(crate) roots: VisibleRoots,
@@ -84,3 +85,5 @@ impl exec_domain::auth_session::AuthSessionPort for DaemonSessionEffects {
 
 #[path = "effects/implementation.rs"]
 mod implementation;
+#[path = "effects/sandbox_hooks.rs"]
+mod sandbox_hooks;

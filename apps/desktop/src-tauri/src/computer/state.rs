@@ -1,8 +1,8 @@
 //! Session authority and display ownership for Computer use.
 use super::display::{ComputerDisplayManager, DisplayGeometry};
 use super::lease::{Lease, Turn};
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 pub const MAX_COMPUTER_SURFACES: usize = 1;
 const CHANGED: &str = "Computer use changed.";
@@ -18,6 +18,7 @@ struct Session {
 #[derive(Default)]
 pub struct ComputerState {
     session: Mutex<Session>,
+    closed: Condvar,
     display_manager: ComputerDisplayManager,
 }
 impl ComputerState {
@@ -109,23 +110,36 @@ impl ComputerState {
     }
     /// The person closed Computer use: nobody owns it, and agents waiting for it are told.
     pub fn end_session(&self) -> u64 {
-        self.change(|s| {
+        let revision = self.change(|s| {
             s.target = None;
             s.taken_over = false;
-            s.lease.clear_owner();
+            s.lease.release_all();
             s.closes = s.closes.wrapping_add(1);
-        })
+        });
+        self.closed.notify_all();
+        revision
     }
     pub fn person_closes(&self) -> u64 {
         self.session.lock().map_or(u64::MAX, |s| s.closes)
     }
-    /// Ask for the slot on `session`'s behalf. An application left behind by an ended
-    /// or idle owner is cleared first, so the caller opens onto a clean session.
-    pub(super) fn request_turn(&self, session: &str, now: Instant) -> Turn {
+    pub(super) fn wait_for_close(&self, closes: u64, timeout: Duration) {
+        if let Ok(session) = self.session.lock() {
+            drop(
+                self.closed
+                    .wait_timeout_while(session, timeout, |s| s.closes == closes),
+            );
+        }
+    }
+
+    /// Decide the turn and capture the admitted revision under the same lock as Close.
+    pub(super) fn request_turn(&self, session: &str, now: Instant, closes: u64) -> (Turn, u64) {
         let Ok(mut guard) = self.session.lock() else {
-            return Turn::Full;
+            return (Turn::Full, u64::MAX);
         };
         let current = &mut *guard;
+        if current.closes != closes {
+            return (Turn::ClosedByPerson, current.revision);
+        }
         let open = current.target.is_some();
         let turn = current.lease.decide(session, now, open, current.taken_over);
         if turn == Turn::Granted && open {
@@ -133,7 +147,7 @@ impl ComputerState {
             current.target = None;
             current.lease.clear_owner();
         }
-        turn
+        (turn, current.revision)
     }
     /// Whether `session` may use an open application. Using it counts as activity.
     /// With nothing open there is nothing to refuse: the caller is told to open one.
@@ -254,40 +268,5 @@ mod cancellation_tests {
 }
 
 #[cfg(test)]
-mod transition_tests {
-    use super::*;
-    #[test]
-    fn closing_during_open_prevents_session_commit() {
-        let state = ComputerState::default();
-        let opening = state.revision();
-        state.end_session();
-        assert!(state
-            .start_session(opening, "Calculator".into(), "a", Instant::now())
-            .is_err());
-        assert!(!state.is_active());
-    }
-    #[test]
-    fn takeover_during_window_return_prevents_resume() {
-        let state = ComputerState::default();
-        state
-            .start_session(state.revision(), "Calculator".into(), "a", Instant::now())
-            .unwrap();
-        let returning = state.take_over();
-        state.take_over();
-        assert!(state.resume(returning).is_err());
-        assert!(state.is_taken_over());
-    }
-    #[test]
-    fn successful_open_and_return_invalidate_previous_revisions() {
-        let state = ComputerState::default();
-        let opening = state.revision();
-        state
-            .start_session(opening, "Calculator".into(), "a", Instant::now())
-            .unwrap();
-        assert!(!state.is_current(opening));
-        let takeover = state.take_over();
-        state.resume(takeover).unwrap();
-        assert!(!state.is_current(takeover));
-        assert!(state.input_refusal_for(state.revision()).is_none());
-    }
-}
+#[path = "state_transition_tests.rs"]
+mod transition_tests;

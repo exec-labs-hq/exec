@@ -52,14 +52,18 @@ import type {
   HarnessInventoryItem,
   HarnessModel,
 } from '../../protocol.js';
-import { allowlistedEnvironment, type SpawnFn } from '../../transport/childProcessChannel.js';
+import type { SpawnFn } from '../../transport/childProcessChannel.js';
 import { sessionEnvironmentForChild } from '../../transport/sessionEnvironment.js';
 import {
-  execMcpChildEnvironment,
   type ExecMcpServer,
   browserToolDeveloperInstructions,
   claudeMcpServers,
 } from '../../mcp/execMcpServer.js';
+import {
+  claudeChildSpawnEnvironment,
+  claudeSdkEnvironment,
+  claudeSessionEnv,
+} from './env.js';
 import { execMcpForSession } from '../../mcp/execMcpForSession.js';
 import { attachClaudeCanvasMcp } from './canvasMcp.js';
 import { ClaudeCanvasOwner } from './canvasOwner.js';
@@ -109,6 +113,8 @@ export interface ClaudeCodeAdapterOptions {
   readonly executablePath?: string;
   /** Keychain-owned and injected only into this Harness Host process. */
   readonly apiKey?: string;
+  /** Validated http(s) model proxy base URL supplied by execd. */
+  readonly baseUrl?: string;
   readonly spawnFn?: SpawnFn;
   readonly queryFactory?: ClaudeQueryFactory;
   readonly detectFn?: (request: DetectRequest) => Promise<ClaudeCodeDetection>;
@@ -383,28 +389,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       ...(canvas ? {
         mcpServers: {}, strictMcpConfig: true, settingSources: [], plugins: [],
       } : restricted ? {} : { mcpServers: privateMcp ? {} : claudeMcpServers(execMcp) }),
-      // The SDK otherwise inherits the entire desktop environment. Keeping an
-      // explicit base prevents unrelated desktop secrets from crossing into a
-      // vendor child. T7 will inject a selected API key from the OS keychain.
-      env: {
-        ...this.sdkEnvironment(restricted || canvas),
-        ...(restricted || canvas ? {} : execMcpChildEnvironment(execMcp)),
-        ...sessionEnvironment,
-        ...(canvas || privateMcp ? { EXEC_MCP_TOKEN: undefined } : {}),
-      },
+      env: claudeSessionEnv({
+        base: this.sdkEnvironment(restricted || canvas),
+        restricted, canvas, privateMcp, execMcp, sessionEnvironment,
+      }),
       spawnClaudeCodeProcess: (spawnOptions) => {
         processOwner?.assertSpawnAllowed();
         const spawnFn = this.options.spawnFn ?? spawn;
-        const environment = {
-          ...this.sdkEnvironment(restricted || canvas),
-          ...(restricted || canvas ? {} : execMcpChildEnvironment(execMcp)),
-          ...sessionEnvironment,
-          ...(spawnOptions.env ?? {}),
-        };
-        if (canvas || privateMcp) delete environment.EXEC_MCP_TOKEN;
         const child = spawnFn(spawnOptions.command, spawnOptions.args, {
           cwd: spawnOptions.cwd,
-          env: environment,
+          env: claudeChildSpawnEnvironment({
+            base: this.sdkEnvironment(restricted || canvas),
+            restricted, canvas, privateMcp, execMcp, sessionEnvironment,
+            sdkSpawnEnv: spawnOptions.env,
+          }),
           stdio: ['pipe', 'pipe', 'pipe'],
           detached: false,
         });
@@ -414,14 +412,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     };
   }
 
-  /** The API key reaches only Claude Code's child, never a sibling harness. */
   private sdkEnvironment(restricted: boolean): Record<string, string> {
-    const environment = {
-      ...allowlistedEnvironment(),
-      ...(restricted ? {} : execMcpChildEnvironment()),
-    };
-    if (this.options.apiKey) environment.ANTHROPIC_API_KEY = this.options.apiKey;
-    return environment;
+    return claudeSdkEnvironment({
+      restricted,
+      apiKey: this.options.apiKey,
+      baseUrl: this.options.baseUrl,
+    });
   }
 
   async send(
