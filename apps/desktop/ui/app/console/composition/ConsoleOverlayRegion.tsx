@@ -4,6 +4,7 @@ import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
 import { DictationSidebarDock, VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
 import { useBotCreation } from '../../../features/tasks/public.js';
+import { useOnboardingActive, useVoiceUnlocked } from '../../../features/onboarding/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import { openExecConsole } from '../../../platform/tauri/voice.js';
@@ -11,6 +12,9 @@ import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const createBot = useBotCreation();
+  // The tour draws its own pictures of the voice overlays; the corner launcher waits until it ends.
+  const onboarding = useOnboardingActive();
+  const voiceUnlocked = typeof useVoiceUnlocked === 'function' ? useVoiceUnlocked() : true;
   const { root, shell } = ports;
   const { route, routeState, health, voice } = root;
   const { coreUnavailable, coreRecovering, coreIncompatible } = root;
@@ -49,7 +53,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       )}
       <VoiceErrorGate
         sessionState={voice.status.sessionState}
-        error={voice.status.error}
+        error={onboarding && voice.status.error?.kind === 'microphone_permission' ? null : voice.status.error}
         endFailed={voice.status.error?.kind === 'voice_end_failed'}
         onEnd={voice.actions.end}
         voiceUnavailable={voice.status.unavailable}
@@ -83,7 +87,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         lesson={ports.composer.lesson.progress}
         sidebarOpen={ports.workspace?.sidebarOpen ?? true}
         {...(ports.workspace ? { onExpandSidebar: () => ports.workspace.showSidePanel('left', true) } : {})}
-        overlayCovered={Boolean(coreUnavailable || coreRecovering || coreIncompatible)}
+        overlayCovered={Boolean(onboarding || coreUnavailable || coreRecovering || coreIncompatible)}
         onStopLesson={ports.composer.lesson.stop}
         onChooseDestination={ports.composer.voiceDestination.chooseDestination}
         onChooseAgent={ports.composer.voiceDestination.pickAgent}
@@ -91,7 +95,8 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onOpenConsole={ports.composer.voiceDestination.openRequest}
         onMuteChange={voice.actions.setMuted}
         onEnd={voice.actions.end}
-        launcherAvailable={voice.status.sessionState === 'idle' && root.voiceInputEnabled && !coreUnavailable && !coreRecovering && !coreIncompatible && !voice.status.unavailable}
+        companionEnabled={voiceUnlocked && !onboarding}
+        launcherAvailable={voiceUnlocked && !onboarding && voice.status.sessionState === 'idle' && root.voiceInputEnabled && !coreUnavailable && !coreRecovering && !coreIncompatible && !voice.status.unavailable}
         onStart={startFromLauncher}
       />
       <DictationSidebarDock sidebarOpen={ports.workspace?.sidebarOpen ?? true} />

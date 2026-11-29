@@ -17,6 +17,14 @@ fn a_first_run_has_safe_defaults_and_the_default_hotkey() {
 }
 
 #[test]
+fn voice_starts_locked_at_boot_until_console_unlocks_it() {
+    let state = VoiceSettingsState::open(&data_root("boot-locked"));
+    assert!(state.keys_paused(), "voice must start locked at boot");
+    state.set_keys_paused(false);
+    assert!(!state.keys_paused(), "Console unlock clears the boot lock");
+}
+
+#[test]
 fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
     let root = data_root("persist");
     let state = VoiceSettingsState::open(&root);
@@ -189,4 +197,65 @@ fn turning_dictation_on_or_off_reaches_the_key_tap_at_once() {
         })
         .unwrap();
     assert!(hotkey.dictate().is_none());
+}
+
+#[test]
+fn lease_fencing_ignores_stale_owners_and_reset_restarts_the_epoch() {
+    let state = VoiceSettingsState::open(&data_root("lease-fencing"));
+    assert!(state.keys_paused() && !state.voice_unlocked());
+
+    // Owner 1 unlocks, then owner 2 unlocks; owner 1's late unmount lock must be ignored.
+    assert!(state.apply_voice_lease(false, Some(1)));
+    assert!(state.voice_unlocked());
+    assert!(!state.apply_voice_lease(false, Some(2)));
+    assert!(state.voice_unlocked());
+    assert!(!state.apply_voice_lease(true, Some(1)));
+    assert!(state.voice_unlocked(), "stale owner 1 cannot lock owner 2");
+
+    // Owner 2 locks; stale owner 1 unlock must be ignored.
+    assert!(state.apply_voice_lease(true, Some(2)));
+    assert!(state.keys_paused());
+    assert!(!state.apply_voice_lease(false, Some(1)));
+    assert!(
+        state.keys_paused(),
+        "stale owner 1 cannot unlock after owner 2 locked"
+    );
+
+    // Owner 3 unlocks, then native reload/sign-out resets the lock so fresh lease 1 works again.
+    assert!(state.apply_voice_lease(false, Some(3)));
+    assert!(state.voice_unlocked());
+    assert!(state.reset_voice_lock());
+    assert!(state.keys_paused() && !state.voice_unlocked());
+    assert!(!state.reset_voice_lock());
+    assert!(state.apply_voice_lease(false, Some(1)));
+    assert!(state.voice_unlocked());
+}
+
+#[test]
+fn concurrent_lease_transitions_and_hotkey_admissions_stay_consistent() {
+    use crate::hotkey::Gesture;
+
+    let state = VoiceSettingsState::open(&data_root("lease-threads"));
+    let hotkey = state.hotkey();
+    std::thread::scope(|scope| {
+        for worker in 0..4_u64 {
+            let state_ref = &state;
+            let hotkey_ref = &hotkey;
+            scope.spawn(move || {
+                for step in 1..=50_u64 {
+                    let lease = worker * 100 + step;
+                    state_ref.apply_voice_lease(step % 2 == 0, Some(lease));
+                    assert!(hotkey_ref.admits(Gesture::PushToTalkUp));
+                    assert!(hotkey_ref.admits(Gesture::Escape));
+                    let _ = hotkey_ref.admits(Gesture::PushToTalkDown);
+                }
+            });
+        }
+    });
+    // Highest lease is 350 (worker 3, step 50 -> even -> paused = true).
+    assert!(state.keys_paused());
+    assert!(!hotkey.admits(Gesture::PushToTalkDown));
+    assert!(!state.apply_voice_lease(false, Some(349)));
+    assert!(state.apply_voice_lease(false, Some(351)));
+    assert!(state.voice_unlocked() && hotkey.admits(Gesture::PushToTalkDown));
 }

@@ -131,7 +131,7 @@ async fn run_clear(
             },
             |was_signed_in, successful| {
                 crate::screen_grant::clear_all(&app);
-                crate::companion::clear(&app);
+                crate::voice_settings::lock_voice_for_app(&app);
                 crate::fs::commands::dialog::clear_picked_folders();
                 if let Some(bridge) = bridge_slot.get("clear_clerk_session") {
                     bridge.clear_auth();

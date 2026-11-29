@@ -99,7 +99,7 @@ mod tests {
                 candidates: Vec::new(),
             }],
         );
-        assert_eq!(roles[0].candidates[0].harness_id, "opencode");
+        assert_eq!(roles[0].candidates[0].harness_id, "antigravity_cli");
         apply_builtin_role_routes(
             &mut roles,
             &[BuiltinRoleRoute {

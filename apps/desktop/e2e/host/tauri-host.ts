@@ -45,6 +45,7 @@ export class PlaywrightTauriHost {
   private readonly invocations: RecordedInvocation[] = [];
   private readonly openedExternalUrls: string[] = [];
   private readonly pickedFolders: string[] = [];
+  private consoleFocused = true;
   private readonly holds = new Map<string, {
     promise: Promise<void>;
     release: () => void;
@@ -186,6 +187,9 @@ export class PlaywrightTauriHost {
   }
 
   private async deliverEvent(event: string, payload: unknown, target: string | null): Promise<void> {
+    if (event === 'dock:changed' && payload && typeof payload === 'object' && 'docked' in payload) {
+      this.consoleFocused = Boolean(payload.docked);
+    }
     await Promise.all(this.allPages().filter((page) => !page.isClosed()).map(async (page) => {
       try {
         await page.evaluate(({ event, payload, target }) => {
@@ -227,7 +231,7 @@ export class PlaywrightTauriHost {
     if (command === 'plugin:window|is_fullscreen') return false;
     if (command === 'plugin:window|scale_factor') return 1;
     // The Console under test is the window a person is working in, so it has native focus.
-    if (command === 'plugin:window|is_focused') return true;
+    if (command === 'plugin:window|is_focused') return this.consoleFocused;
     if (command === 'plugin:webview|get_all_webviews') {
       return [{ windowLabel: 'console', label: 'console' }, { windowLabel: 'auth', label: 'auth' }];
     }

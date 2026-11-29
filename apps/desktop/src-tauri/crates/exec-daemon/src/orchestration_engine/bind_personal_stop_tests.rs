@@ -85,10 +85,10 @@ async fn cancellation(
         None,
     );
     h.store
-        .set_harness_enabled("user-1", "opencode", true, NOW / 1000)
+        .set_harness_enabled("user-1", "antigravity_cli", true, NOW / 1000)
         .unwrap();
     let mut writer = item("writer", "Change the document");
-    writer.agent = Some(if mutating { "opencode" } else { "pi" }.into());
+    writer.agent = Some(if mutating { "antigravity_cli" } else { "pi" }.into());
     if mutating {
         writer.role = Some("implementer".into());
     }

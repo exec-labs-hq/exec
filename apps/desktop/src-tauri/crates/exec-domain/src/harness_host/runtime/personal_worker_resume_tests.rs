@@ -21,7 +21,7 @@ fn fixture() -> Fixture {
 }
 fn fixture_role(role: &str) -> Fixture {
     let harness = if role == "planner" {
-        "opencode"
+        "antigravity_cli"
     } else {
         "codex"
     };

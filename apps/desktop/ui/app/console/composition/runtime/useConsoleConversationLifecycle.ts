@@ -5,6 +5,7 @@ import {
 import { useRetainedTerminalTabs } from '../../../../features/terminal/public.js';
 import { useTaskRuntime } from '../../../../features/tasks/public.js';
 import { isLiveVoiceState, useVoiceConversationBinding } from '../../../../features/voice/public.js';
+import { useOnboardingActive, useVoiceUnlocked } from '../../../../features/onboarding/public.js';
 import type { useConsoleConversationCore } from './useConsoleConversationCore.js';
 import type { useConsoleRootState } from './useConsoleRootState.js';
 import type { useConsoleShellRuntime } from './useConsoleShellRuntime.js';
@@ -19,6 +20,8 @@ interface ConsoleConversationLifecycleInput {
 
 /** Attaches final conversation, task, Voice, and retained-terminal lifecycles. */
 export function useConsoleConversationLifecycle({ conversation, root, shell, workspace }: ConsoleConversationLifecycleInput) {
+  const onboarding = useOnboardingActive();
+  const voiceUnlocked = typeof useVoiceUnlocked === 'function' ? useVoiceUnlocked() : true;
   const task = useTaskRuntime({
     navigation: {
       confirmLeave: shell.confirmLeave,
@@ -67,7 +70,7 @@ export function useConsoleConversationLifecycle({ conversation, root, shell, wor
     coreState: root.health.core?.state,
     refresh: root.refresh,
     setConversationSyncFailed: root.setConversationSyncFailed,
-    voiceInputEnabled: root.voiceInputEnabled,
+    voiceInputEnabled: root.voiceInputEnabled && voiceUnlocked && !onboarding,
   });
   useRetainedTerminalTabs({
     activeThreadId: workspace.activeThreadId,

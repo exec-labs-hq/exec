@@ -134,9 +134,29 @@ impl Action {
 
 struct VoiceTray {
     slot: Arc<BridgeSlot>,
-    menu: Mutex<VoiceMenu>,
+    menu: Mutex<Option<VoiceMenu>>,
     pending: AtomicBool,
     refreshing: AtomicBool,
+}
+
+fn unlocked_voice_menu(unlocked: bool, menu: VoiceMenu) -> Option<VoiceMenu> {
+    unlocked.then_some(menu)
+}
+
+fn current_voice_menu(app: &AppHandle, slot: &BridgeSlot) -> Option<VoiceMenu> {
+    let unlocked = app
+        .try_state::<Arc<crate::voice_settings::VoiceSettingsState>>()
+        .is_some_and(|s| s.voice_unlocked());
+    unlocked_voice_menu(
+        unlocked,
+        slot.ready_voice().map_or_else(
+            || VoiceMenu::without_bridge(slot.booting.load(Ordering::Acquire)),
+            |bridge| {
+                let snapshot = bridge.state_rx().borrow().clone();
+                VoiceMenu::from_bridge(&bridge, &snapshot)
+            },
+        ),
+    )
 }
 
 fn menu(app: &AppHandle, voice: Option<VoiceMenu>) -> tauri::Result<Menu<tauri::Wry>> {
@@ -151,9 +171,9 @@ fn menu(app: &AppHandle, voice: Option<VoiceMenu>) -> tauri::Result<Menu<tauri::
             builder = builder.item(&item);
         }
         builder = builder.separator();
-    }
-    if let Some(copy) = app.try_state::<DictationCopy>() {
-        builder = builder.item(&copy.0).separator();
+        if let Some(copy) = app.try_state::<DictationCopy>() {
+            builder = builder.item(&copy.0).separator();
+        }
     }
     builder.item(&console).separator().item(&quit).build()
 }
@@ -163,8 +183,8 @@ pub(crate) fn build(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()>
         .enabled(false)
         .build(app)?;
     app.manage(DictationCopy(copy));
-    let voice = crate::voice_settings::voice_input_enabled()
-        .then(|| VoiceMenu::without_bridge(slot.booting.load(Ordering::Acquire)));
+    let enabled = crate::voice_settings::voice_input_enabled();
+    let voice = enabled.then(|| current_voice_menu(app, &slot)).flatten();
     let tray_menu = menu(app, voice)?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&tray_menu)
@@ -197,7 +217,7 @@ pub(crate) fn build(app: &AppHandle, slot: Arc<BridgeSlot>) -> tauri::Result<()>
         None => tray.title("Exec"),
     };
     tray.build(app)?;
-    if let Some(voice) = voice {
+    if enabled {
         app.manage(Arc::new(VoiceTray {
             slot,
             menu: Mutex::new(voice),
@@ -227,18 +247,12 @@ pub(crate) fn refresh(app: &AppHandle) {
             let Some(icon) = main.tray_by_id(TRAY_ID) else {
                 return;
             };
-            let latest = queued.slot.ready_voice().map_or_else(
-                || VoiceMenu::without_bridge(queued.slot.booting.load(Ordering::Acquire)),
-                |bridge| {
-                    let snapshot = bridge.state_rx().borrow().clone();
-                    VoiceMenu::from_bridge(&bridge, &snapshot)
-                },
-            );
+            let latest = current_voice_menu(&main, &queued.slot);
             let Ok(mut shown) = queued.menu.lock() else {
                 return;
             };
             if *shown != latest
-                && menu(&main, Some(latest)).is_ok_and(|menu| icon.set_menu(Some(menu)).is_ok())
+                && menu(&main, latest).is_ok_and(|menu| icon.set_menu(Some(menu)).is_ok())
             {
                 *shown = latest;
             }

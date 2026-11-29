@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { DEFAULT_AGENT_ID } from '../../../agents/public.js';
 import { orchestrationBuiltinRoles, orchestrationDeleteRole, orchestrationListRoles, orchestrationListSkills, orchestrationSaveRole, type Role, type RoleInput, type SkillSummary } from '../../../orchestration/public.js';
 import { getHarnessInventory } from '../../../../platform/tauri/harness/catalog.js';
 import { getTerminalAgentCatalog } from '../../../../platform/tauri/terminal/catalog.js';
@@ -77,7 +78,7 @@ export function WorkerRolesSettingsGroup(): React.JSX.Element {
       mutationCapability: 'mutating',
       plannerCapability: false,
       skillId: null,
-      candidates: [{ position: 0, interfaceMode: 'managed', harnessId: 'opencode', modelId: null, modelEffort: null }],
+      candidates: [{ position: 0, interfaceMode: 'managed', harnessId: DEFAULT_AGENT_ID, modelId: null, modelEffort: null }],
     };
     setRoles((current) => [...current.filter((role) => role.id !== DRAFT_ROLE_ID), draft].sort(sortRoles));
     setExpandedRoleId(DRAFT_ROLE_ID);

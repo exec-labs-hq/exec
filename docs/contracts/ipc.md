@@ -1777,6 +1777,14 @@ insertion, so unconfirmed delivery also keeps Copy available; text may already
 have appeared in the field. No field contents are read to infer success.
 The person's clipboard is saved before a paste and restored after it, unless something else was copied in between.
 
+### Voice unlock lease
+
+`voice_keys_pause { paused: boolean, lease?: number }` governs the default-deny voice unlock lease and accepts only the Console primary webview as caller.
+Voice starts locked (`paused: true`) at boot, so no voice surface, global hotkey, dictation shortcut, wake-word listener, tray voice start, or corner companion runs until an authenticated Console explicitly unlocks it (`paused: false`) after onboarding finishes.
+The optional monotonic `lease` number fences ownership across account switches so a late unmount or stale cleanup from an older owner cannot unlock or re-lock a newer owner's lease.
+Locking (`paused: true`) immediately cancels any active dictation take, ends any live voice session, stops wake-word listening, and hides the corner companion window.
+Native state resets to locked with its lease floor cleared on Console `on_page_load` (navigation or reload), sign-out (`auth_cleared`), and unresponsive Console `FallbackHide`.
+
 ### Baymax voice shortcuts
 
 The selected Option key (left by default, or right) works inside Exec and in ordinary desktop apps.

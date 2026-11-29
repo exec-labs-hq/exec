@@ -52,6 +52,8 @@ pub struct Overlay {
     view: Mutex<View>,
     /// The take is showing in the Console's sidebar rather than in the corner tab.
     docked: Arc<AtomicBool>,
+    /// Onboarding owns the take, so the pill stays inside the Console and never opens the corner window.
+    onboarding: Arc<AtomicBool>,
 }
 
 impl Default for Overlay {
@@ -59,11 +61,25 @@ impl Default for Overlay {
         Self {
             view: Mutex::new(View { pill: None }),
             docked: Arc::new(AtomicBool::new(false)),
+            onboarding: Arc::new(AtomicBool::new(false)),
         }
     }
 }
 
 impl Overlay {
+    pub fn set_onboarding(&self, enabled: bool) {
+        self.onboarding.store(enabled, Ordering::Release);
+    }
+
+    pub fn is_onboarding(&self) -> bool {
+        self.onboarding.load(Ordering::Acquire)
+    }
+
+    /// Atomically clear onboarding ownership, returning whether an onboarding take was active.
+    pub fn take_onboarding(&self) -> bool {
+        self.onboarding.swap(false, Ordering::AcqRel)
+    }
+
     /// What the corner tab draws: the pill only while the take is not docked in the sidebar.
     pub fn current(&self) -> View {
         let view = self.view();
@@ -101,9 +117,10 @@ impl Overlay {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = view;
         let handle = app.clone();
         let docked_flag = self.docked.clone();
+        let force_console = self.onboarding.clone();
         let _ = app.run_on_main_thread(move || {
-            // Inside Exec the sidebar carries the take, like a call; elsewhere the corner tab does.
-            let docked = console_focused(&handle);
+            // Inside Exec (or during onboarding) the Console carries the take; elsewhere the corner tab does.
+            let docked = force_console.load(Ordering::Acquire) || console_focused(&handle);
             docked_flag.store(docked, Ordering::Release);
             let none = View { pill: None };
             let _ = handle.emit_to(CONSOLE, PILL_EVENT, if docked { view } else { none });
@@ -115,7 +132,7 @@ impl Overlay {
         });
     }
 
-    pub fn hide(&self, app: &AppHandle) {
+    pub fn hide<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
         let view = View { pill: None };
         *self
             .view

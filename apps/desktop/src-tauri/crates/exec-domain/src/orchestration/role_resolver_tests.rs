@@ -71,7 +71,7 @@ fn a_named_role_resolves_from_builtins_by_slug_or_id() {
     let resolved = named.run().unwrap();
     assert_eq!(resolved.snapshot.source, RoleSource::Builtin);
     assert_eq!(resolved.snapshot.mutation, MutationCapability::ReadOnly);
-    assert_eq!(resolved.snapshot.candidates[0].agent, "codex");
+    assert_eq!(resolved.snapshot.candidates[0].agent, "antigravity_cli");
 
     named.role = Some("implementer");
     assert_eq!(

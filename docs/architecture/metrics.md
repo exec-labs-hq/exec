@@ -7,7 +7,7 @@ Metrics record aggregates: rates, durations, and counts that answer "is it healt
 
 ## One Catalog, Generated Bindings
 
-The catalog is `packages/core/src/metrics/catalog.json` (currently 34 metrics: 17 `api`-origin and 17 `desktop`-origin, plus `maxBatchSamples: 256`).
+The catalog is `packages/core/src/metrics/catalog.json` (currently 53 metrics: 20 `api`-origin and 33 `desktop`-origin, plus `maxBatchSamples: 256`).
 It lists every metric with its name, type, origin, help text, labels, and histogram buckets.
 `node scripts/metrics/generate.mjs` turns it into typed bindings and matching `MaxBatchSamples` / `MAX_BATCH_SAMPLES = 256` constants for each runtime, and `--check` fails if one is stale.
 

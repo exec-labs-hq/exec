@@ -55,7 +55,7 @@ fn an_on_the_fly_read_only_worker_on_opencode_is_refused_with_the_reason() {
 }
 
 #[test]
-fn opencode_still_takes_mutating_work() {
+fn mutating_work_defaults_to_antigravity_and_opencode_still_takes_it_when_asked() {
     let on_opencode = case().spec(json!({ "agent": "opencode", "mutation": "mutating" }));
     assert!(on_opencode.run().is_ok());
     let mut implementer = case();
@@ -63,6 +63,6 @@ fn opencode_still_takes_mutating_work() {
     implementer.role = Some("implementer");
     assert_eq!(
         implementer.run().unwrap().snapshot.candidates[0].agent,
-        "opencode"
+        "antigravity_cli"
     );
 }

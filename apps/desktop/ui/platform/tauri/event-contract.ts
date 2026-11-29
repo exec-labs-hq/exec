@@ -38,6 +38,10 @@ export const EVENTS = {
   voiceWake: 'voice:wake',
   /** Whether the wake phrase is being listened for. */
   voiceWakeStatus: 'voice:wake_status',
+  /** Streaming live user or assistant caption delta during a voice call. */
+  voiceCaption: 'voice:caption',
+  /** Final dictated phrase captured on the onboarding dictation step. */
+  dictationOnboarding: 'dictation:onboarding',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
   audioLevel: 'audio:level',
   /** Something broke; the pill becomes the error dialog (S8). */
@@ -193,28 +197,14 @@ export type EmptyPayload = Record<string, never>;
 // --- typed listener map --------------------------------------------------------
 
 import type {
-  LoopRunChangedPayload,
-  OrchestrationChangedPayload,
-  OrchestrationMessagePayload,
-  PublicUser,
-  ServiceHealthPayload,
-  ServiceHealthState,
-  ServiceName,
-  SshHostsChangedPayload,
-  VoiceWakeStatusPayload,
-  WakeStatus,
+  DictationOnboardingPayload, LoopRunChangedPayload, OrchestrationChangedPayload,
+  OrchestrationMessagePayload, PublicUser, ServiceHealthPayload, ServiceHealthState,
+  ServiceName, SshHostsChangedPayload, VoiceCaptionPayload, VoiceWakeStatusPayload, WakeStatus,
 } from './event-contract-wake.js';
 export type {
-  LoopRunChangedPayload,
-  OrchestrationChangedPayload,
-  OrchestrationMessagePayload,
-  PublicUser,
-  ServiceHealthPayload,
-  ServiceHealthState,
-  ServiceName,
-  SshHostsChangedPayload,
-  VoiceWakeStatusPayload,
-  WakeStatus,
+  DictationOnboardingPayload, LoopRunChangedPayload, OrchestrationChangedPayload,
+  OrchestrationMessagePayload, PublicUser, ServiceHealthPayload, ServiceHealthState,
+  ServiceName, SshHostsChangedPayload, VoiceCaptionPayload, VoiceWakeStatusPayload, WakeStatus,
 };
 
 /** Event name → payload. `ipc.on()` uses this so a typo'd name or wrong handler
@@ -228,6 +218,8 @@ export interface EventPayloadMap {
   'voice:transcript': VoiceTranscriptPayload;
   'voice:narration': VoiceNarrationPayload;
   'voice:tool_call': VoiceToolCallPayload;
+  'voice:caption': VoiceCaptionPayload;
+  'dictation:onboarding': DictationOnboardingPayload;
   'audio:level': AudioLevelPayload;
   error: ErrorPayload;
   'perms:changed': PermissionSnapshot;

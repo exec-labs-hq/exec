@@ -10,7 +10,7 @@
 //! on the same side switches to hands-free. This file knows the keys; it never talks to the
 //! operating system.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,17 @@ pub enum Gesture {
     DictateUp,
     /// Another key or a mouse button went down while the dictation key was held: a shortcut, not dictation.
     DictateAbort,
+}
+
+impl Gesture {
+    /// Whether this gesture begins something (a talk, a hands-free call, a take). Endings and
+    /// Escape are not starts: they must always get through so nothing already open is stranded.
+    pub fn starts_input(self) -> bool {
+        matches!(
+            self,
+            Self::PushToTalkDown | Self::HandsFreeToggle | Self::DictateDown
+        )
+    }
 }
 
 /// One physical modifier, described by the three numbers macOS reports for it.
@@ -137,6 +148,9 @@ pub struct HotkeyConfig {
     keys: AtomicU8,
     /// The dictation key, or "off" (see [`DictateKey::to_raw`]).
     dictate: AtomicU8,
+    /// Held until Console unlocks voice, and again during onboarding/sign-out/reload: nothing may
+    /// start a real call or take. Starts `true` (default-deny at boot); endings always pass.
+    paused: AtomicBool,
 }
 
 impl HotkeyConfig {
@@ -144,7 +158,25 @@ impl HotkeyConfig {
         Self {
             keys: AtomicU8::new(keys.to_raw()),
             dictate: AtomicU8::new(DictateKey::to_raw(None)),
+            paused: AtomicBool::new(true),
         }
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        !self.is_paused()
+    }
+
+    /// Whether the tap and worker should act on this gesture. While paused only starts are refused.
+    pub fn admits(&self, gesture: Gesture) -> bool {
+        !gesture.starts_input() || self.is_unlocked()
     }
 
     pub fn set_dictate(&self, key: Option<DictateKey>) {

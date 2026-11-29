@@ -1,11 +1,7 @@
-//! Device-local voice preferences: one source for Settings, the hotkey, and voice startup.
-//!
-//! Why: the talk keys are read by native code on the input path while the Settings page edits
-//! it, and "is voice on" is decided at launch. Both read this one state, so they cannot disagree.
-//! How it fits: Settings page -> `voice_settings_set` -> validate -> file -> shared hotkey config.
-//! Plain English: this is where "which keys do I hold, which voice, is it on" is kept.
+//! Device-local voice preferences and lease-fenced voice unlock state.
 
 mod file;
+mod lease;
 mod model;
 pub mod preview;
 
@@ -13,17 +9,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-pub use model::{VoicePreferences, VOICES};
+use tauri::Manager;
 
 use crate::hotkey::HotkeyConfig;
 use crate::reliability::ServiceError;
 use crate::voice_input::console_only;
+pub(crate) use lease::{lock_voice_for_app, lock_voice_if_paused};
+use lease::{LockChangeHook, VoiceUnlockLease};
+pub use model::{VoicePreferences, VOICES};
 
 const FILE_NAME: &str = "voice-settings.json";
 
-/// Whether Voice Input started with this launch. Set once at startup from the saved
-/// preferences (on by default), so a change applies after Exec restarts: the tray menu, the
-/// hotkey source and the host are all built from this one answer.
+/// Whether Voice Input started with this launch, set once at startup from saved preferences.
 static VOICE_INPUT_ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub fn voice_input_enabled() -> bool {
@@ -34,11 +31,13 @@ pub fn set_voice_input_enabled(enabled: bool) {
     VOICE_INPUT_ENABLED.store(enabled, Ordering::Relaxed);
 }
 
-/// The current preferences, their file, and the hotkey choice derived from them.
+/// The current preferences, their file, and the lease-fenced hotkey state derived from them.
 pub struct VoiceSettingsState {
     path: PathBuf,
     current: Mutex<VoicePreferences>,
     hotkey: Arc<HotkeyConfig>,
+    lease: Mutex<VoiceUnlockLease>,
+    on_lock_change: Mutex<Option<LockChangeHook>>,
     /// What the voice host last said about the wake phrase; `None` until it has said anything.
     wake_status: Mutex<Option<&'static str>>,
 }
@@ -54,10 +53,11 @@ impl VoiceSettingsState {
             path,
             current: Mutex::new(current),
             hotkey,
+            lease: Mutex::new(VoiceUnlockLease::default()),
+            on_lock_change: Mutex::new(None),
             wake_status: Mutex::new(None),
         }
     }
-
     pub fn get(&self) -> VoicePreferences {
         self.lock().clone()
     }
@@ -67,8 +67,7 @@ impl VoiceSettingsState {
         self.hotkey.clone()
     }
 
-    /// Validate, save, then apply. Saving comes first so the running app is never ahead of
-    /// the disk: a failed write changes nothing the person can observe.
+    /// Validate, save, then apply so disk is never behind live state.
     pub fn set(&self, next: VoicePreferences) -> Result<VoicePreferences, ServiceError> {
         model::validate(&next)
             .map_err(|message| ServiceError::new("invalid_arguments", message, false))?;
@@ -101,26 +100,18 @@ impl VoiceSettingsState {
             .unwrap_or_else(PoisonError::into_inner) = status;
     }
 
-    /// A poisoned lock only means another thread panicked mid-read; the value is still whole.
     fn lock(&self) -> std::sync::MutexGuard<'_, VoicePreferences> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// What Settings shows: the saved choices, whether voice is running right now, and the voices
-/// on offer.
-///
-/// `active` differs from `preferences.enabled` after the person flips it: voice starts or stops
-/// with the app, so the page needs both to say "restart to apply" at the right moment and no
-/// other. The voice list comes from here so the page can never offer one the app refuses.
+/// Settings payload: saved preferences, live active flag, offered voices, and wake status.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceSettingsView {
     pub preferences: VoicePreferences,
     pub active: bool,
     pub voices: &'static [&'static str],
-    /// Whether the wake phrase is being listened for, or `None` until the voice host has said.
-    /// `unsupported` means this build has no model, so Settings should not offer the choice.
     pub wake_status: Option<&'static str>,
 }
 
@@ -147,7 +138,32 @@ pub fn voice_settings_get<R: tauri::Runtime>(
     Ok(view(state.get(), state.wake_status()))
 }
 
-/// Replace the voice preferences. The whole object is sent so two quick edits cannot merge badly.
+/// Lock or unlock voice under a monotonic renderer lease. Releases and Escape still pass while
+/// locked; native reload/sign-out/hide resets clear the lease epoch.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn voice_keys_pause<R: tauri::Runtime>(
+    webview: tauri::Webview<R>,
+    state: tauri::State<'_, Arc<VoiceSettingsState>>,
+    slot: tauri::State<'_, Arc<crate::BridgeSlot>>,
+    paused: bool,
+    lease: Option<u64>,
+) -> Result<(), ServiceError> {
+    console_only(&webview).map_err(forbidden)?;
+    state.apply_voice_lease(paused, lease);
+    let now_paused = state.keys_paused();
+    if now_paused {
+        if let Some(bridge) = slot.ready_voice() {
+            bridge.set_wake_listening(false);
+            let _ = bridge.end_session().await;
+        }
+    } else {
+        crate::voice_input::onboarding::reset_async(webview.app_handle()).await;
+    }
+    state.notify_lock_change(!now_paused);
+    Ok(())
+}
+
+/// Replace the voice preferences and push live updates to the active voice host.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn voice_settings_set<R: tauri::Runtime>(
     webview: tauri::Webview<R>,
@@ -160,27 +176,20 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
     let previous = state.get();
     let previous_voice = previous.voice.clone();
     let previous_wake = previous.wake_listening();
-    // The write is a few milliseconds of disk IO; keep it off the async runtime.
     let writer = state.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || writer.set(preferences))
         .await
         .map_err(|_| ServiceError::internal())??;
-    // Spoken replies take effect on the open conversation at once. With voice off there is no
-    // host to tell, and the next bind carries the saved value.
     if let Some(bridge) = slot.get("set_spoken_replies") {
         bridge.set_spoken_replies(saved.spoken_replies);
     }
-    // A new voice reaches the open conversation at once too, instead of at the next chat switch.
     if saved.voice != previous_voice {
         if let Some(bridge) = slot.get("set_voice") {
-            // No saved voice sends empty, which the voice host reads as its own default.
             bridge
                 .set_voice(saved.voice.clone().unwrap_or_default())
                 .await;
         }
     }
-    // Listening starts or stops at once, rather than at the next launch. Without microphone access
-    // it is not started, and the status returned below says so.
     if saved.wake_listening() != previous_wake {
         let granted = crate::voice_input::wake::microphone_granted().await;
         crate::voice_input::wake::apply(&state, &slot, granted);

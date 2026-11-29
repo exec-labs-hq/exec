@@ -32,6 +32,38 @@ fn agent(
     }
 }
 
+fn parse_reason(reason: Option<&str>) -> Option<&'static str> {
+    match reason {
+        None => None,
+        Some("not_signed_in") => Some("not_signed_in"),
+        Some("disabled") => Some("disabled"),
+        Some("not_installed") => Some("not_installed"),
+        Some(other) => panic!("unsupported vector agent notReady reason: {other}"),
+    }
+}
+
+fn case_eligibility(case: &Value, default: &EligibilityView) -> EligibilityView {
+    let Some(entries) = case.get("agents").and_then(Value::as_array) else {
+        return default.clone();
+    };
+    let agents = entries
+        .iter()
+        .map(|entry| {
+            let mode = match entry["mode"].as_str().unwrap_or("managed") {
+                "terminal" => InterfaceMode::Terminal,
+                _ => InterfaceMode::Managed,
+            };
+            agent(
+                text(entry, "id"),
+                mode,
+                flag_or(entry, "hasTools", mode == InterfaceMode::Managed),
+                parse_reason(entry["notReady"].as_str()),
+            )
+        })
+        .collect();
+    EligibilityView { agents }
+}
+
 /// The refusal as the vector writes it: the code, plus the facts the refusal carries.
 fn refusal_json(error: RoleError) -> Value {
     let refusal = error.into_refusal();
@@ -46,6 +78,8 @@ fn refusal_json(error: RoleError) -> Value {
 
 #[test]
 fn role_resolver_vectors() {
+    // Default machine inventory omits antigravity_cli and pi so built-in roles exercise
+    // fallback across ready candidates unless a vector overrides `agents`.
     let agents = vec![
         agent("codex", InterfaceMode::Managed, true, None),
         agent("opencode", InterfaceMode::Managed, true, None),
@@ -57,7 +91,7 @@ fn role_resolver_vectors() {
         ),
         agent("droid", InterfaceMode::Terminal, false, None),
     ];
-    let eligibility = EligibilityView { agents };
+    let default_eligibility = EligibilityView { agents };
     let directory = RoleDirectory {
         builtin: built_in_roles(),
         ..RoleDirectory::default()
@@ -77,6 +111,7 @@ fn role_resolver_vectors() {
             max_depth: 4,
             max_worktree_depth: 1,
         };
+        let eligibility = case_eligibility(&case, &default_eligibility);
         let spec = item.get("spec");
         let result = resolve_worker_spec(&ResolveInput {
             item_name: "vector",

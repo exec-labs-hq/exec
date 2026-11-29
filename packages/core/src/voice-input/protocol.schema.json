@@ -469,6 +469,39 @@
       ],
       "type": "object"
     },
+    "LiveCaptionMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "type": "string"
+        },
+        "realtime_session_id": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/definitions/LiveCaptionRole"
+        },
+        "t": {
+          "const": "live_caption",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "realtime_session_id",
+        "role",
+        "delta"
+      ],
+      "type": "object"
+    },
+    "LiveCaptionRole": {
+      "description": "Streaming live caption delta for user speech and spoken assistant replies.",
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "type": "string"
+    },
     "NarrateMessage": {
       "additionalProperties": false,
       "description": "Say one lesson line aloud, as written. `id` names the line; `narration` messages with the same id report when it is audible and when it is over. Only meaningful while a spoken call is up.",
@@ -1065,6 +1098,9 @@
         },
         {
           "$ref": "#/definitions/DictationFailedMessage"
+        },
+        {
+          "$ref": "#/definitions/LiveCaptionMessage"
         }
       ]
     },
@@ -1157,6 +1193,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "4186fe8d2d2d2d7595a4579227cfb9129d5bdd490ee2e8ca2f964506dea1200f",
-  "x-protocol-version": 1099366029
+  "x-protocol-hash": "00409f7ff49558ab5db767af5e79a8c7201a81ada82ffa19978a4fda4daa3f1a",
+  "x-protocol-version": 4235135
 }

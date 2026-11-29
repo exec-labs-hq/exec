@@ -31,6 +31,12 @@ const EVENT_IDS: Readonly<Record<string, string>> = {
   'native close retries exhausted': 'browser_close_retries_exhausted',
   'Mermaid diagram failed to render': 'mermaid_render_failed',
   'lazy surface crashed': 'lazy_surface_crashed',
+  'onboarding crashed': 'onboarding_crashed',
+  'onboarding agent check failed': 'onboarding_agent_check_failed',
+  'onboarding could not release the voice keys': 'onboarding_keys_not_released',
+  'onboarding completion could not be saved': 'onboarding_not_saved',
+  'personal bot could not be created': 'personal_bot_create_failed',
+  'voice lock could not be updated': 'voice_lock_update_failed',
 };
 
 const TOKEN = /^[A-Za-z0-9._-]{1,48}$/;

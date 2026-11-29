@@ -40,7 +40,7 @@ impl DelegationSources for Sources {
 
     fn eligibility(&self, _: &Audience) -> Result<EligibilityView, ServiceRefusal> {
         Ok(EligibilityView {
-            agents: ["opencode", "codex"]
+            agents: ["antigravity_cli", "opencode", "codex"]
                 .map(|id| AgentView {
                     id: id.into(),
                     mode: InterfaceMode::Managed,

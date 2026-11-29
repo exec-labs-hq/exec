@@ -25,15 +25,15 @@ Four semantic radius tokens. Use only these - never geometric Tailwind aliases.
 
 | Token | Value | Use |
 |---|---|---|
-| `rounded-card` | 12px (`--radius`) | Surface containers: modals, cards, dropdowns, popovers, bordered section panels |
-| `rounded-sm` | 9px (`--radius-small`) | Element controls: buttons, rows, pills, inputs, icon buttons, alerts |
-| `rounded-compact-control` | 5px (`--radius-compact-control-base`) | Dense micro controls and status labels where the standard element radius reads too soft |
+| `rounded-card` | 8px (`--radius`) | Surface containers: modals, cards, dropdowns, popovers, bordered section panels |
+| `rounded-sm` | 4px (`--radius-small`) | Element controls: buttons, rows, pills, inputs, icon buttons, alerts |
+| `rounded-compact-control` | 3px (`--radius-compact-control-base`) | Dense micro controls and status labels where the standard element radius reads too soft |
 | `rounded-pill` | 28px (`--radius-pill-base`) | Pill-shaped elements |
 
 **Forbidden aliases** (break the single-token contract - changing `--radius` won't cascade):
-- `rounded-xl` - same computed value as `rounded-card` but not token-linked
-- `rounded-lg` - 8px, close to `rounded-sm` but not the token value
-- `rounded-md` - 6px, used for controls but not aligned to `--radius-small`
+- `rounded-xl` - 12px, bypasses `rounded-card` (`8px`)
+- `rounded-lg` - 8px, same computed value as `rounded-card` (`--radius`) but not token-linked
+- `rounded-md` - 6px, used for controls but not aligned to `--radius-small` (`4px`)
 - `rounded-2xl` - 16px, only acceptable as an intentional design exception with a comment
 
 ## Shadow Tokens

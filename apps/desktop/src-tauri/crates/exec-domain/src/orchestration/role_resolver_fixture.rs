@@ -70,6 +70,7 @@ pub(super) fn case() -> Case {
         view: EligibilityView {
             agents: vec![
                 codex,
+                agent("antigravity_cli", InterfaceMode::Managed, true, None),
                 agent("opencode", InterfaceMode::Managed, true, None),
                 agent(
                     "claude_code",

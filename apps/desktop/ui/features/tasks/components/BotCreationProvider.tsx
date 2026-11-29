@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
-import { readLastChatAgent, useReadyHarnesses } from '../../agents/public.js';
 import type { PersonalBotIdentity } from '../../../platform/tauri/harness/personal-identity.js';
+import { useBotFallbackAgent } from '../runtime/useBotFallbackAgent.js';
 import { usePersonalBotCreation, type BotCreationOrigin, type BotCreationAgent, type BotCreationEffort } from '../runtime/usePersonalBotCreation.js';
 import { CreateBotDialog } from './CreateBotDialog.js';
 import { BotCreationEnginePicker } from './BotCreationEnginePicker.js';
@@ -15,16 +15,7 @@ export function BotCreationProvider({ accountId, agent, onCreated, children }: {
   onCreated: (identity: PersonalBotIdentity, origin: BotCreationOrigin) => void;
   children: ReactNode;
 }): React.JSX.Element {
-  const { items } = useReadyHarnesses();
-  const last = readLastChatAgent();
-  const remembered = last ? items.find(item => item.harnessId === last.harnessId) : undefined;
-  const chosen = remembered ?? items[0];
-  const rememberedModel = remembered && last?.modelId && (!remembered.models?.length || remembered.models.some(m => m.id === last.modelId))
-    ? last.modelId : undefined;
-  const fallback = chosen ? {
-    harnessId: chosen.harnessId,
-    modelId: rememberedModel ?? chosen.models?.find(model => model.isDefault)?.id ?? chosen.models?.[0]?.id ?? null,
-  } : null;
+  const { items, fallback } = useBotFallbackAgent();
   const creation = usePersonalBotCreation({ accountId, agent: agent ?? fallback, onCreated });
   const engineKey = JSON.stringify([accountId, creation.setupId, creation.agent]);
   const [engineStatus, setEngineStatus] = useState<{ key: string; ready: boolean; preference: BotCreationEffort | null } | null>(null);

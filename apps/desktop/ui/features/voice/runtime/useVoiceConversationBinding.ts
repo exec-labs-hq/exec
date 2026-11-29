@@ -3,6 +3,7 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { Thread } from '../../../entities/workspace/model/workspace.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
 import { bindVoiceConversation, releaseVoiceInput } from '../../../platform/tauri/voice.js';
+import { isOnboardingActive, useOnboardingActive } from '../../onboarding/public.js';
 import { conversationFailureDisposition, maySynchronizeConversation } from './conversation-recovery.js';
 import type { ServiceHealthPayload } from '../../../platform/tauri/event-contract.js';
 
@@ -42,10 +43,11 @@ export function useVoiceConversationBinding({
 }: UseVoiceConversationBindingOptions): void {
   // What was last bound, by every input that picks the destination. A call starting or ending is not
   // one of them, so a rebind postponed by a call happens once and nothing else is disturbed.
+  const onboarding = useOnboardingActive();
   const bound = useRef<string | null>(null);
   useEffect(() => {
-    if (!voiceInputEnabled || coreState !== 'healthy') {
-      bound.current = null; // The runtime may come back without its binding.
+    if (!voiceInputEnabled || coreState !== 'healthy' || onboarding) {
+      bound.current = null; // The runtime or onboarding may leave the host without its Console binding.
       return;
     }
     if (chatBindingOwned?.()) {
@@ -66,7 +68,7 @@ export function useVoiceConversationBinding({
     void (async () => {
       try {
         await releaseVoiceInput();
-        if (chatBindingOwned?.()) { bound.current = null; return; }
+        if (chatBindingOwned?.() || isOnboardingActive()) { bound.current = null; return; }
         if (cancelled) return;
         await bindVoiceConversation(named?.sessionId ?? null);
         if (!cancelled) {
@@ -84,5 +86,5 @@ export function useVoiceConversationBinding({
     })();
     return () => { cancelled = true; };
   }, [activeThread?.id, callActive, chatBindingOwned, composerOwnerTab?.id, composerOwnerTab?.kind === 'chat' ? composerOwnerTab.sessionId : null,
-    ownerInWindow, conversationRetry, coreState, refresh, voiceInputEnabled]);
+    onboarding, ownerInWindow, conversationRetry, coreState, refresh, voiceInputEnabled]);
 }

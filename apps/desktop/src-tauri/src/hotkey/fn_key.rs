@@ -145,8 +145,7 @@ mod imp {
         event
     }
 
-    /// Start the voice-key watcher and its worker. `config` is read on every key event, so a
-    /// change to the chosen keys applies at once without restarting the tap.
+    /// Start the voice-key watcher and its worker; `config` is read per event, so changes apply at once.
     pub fn spawn_fn_key_listener<PD, PU, HT, ES, DK>(
         config: Arc<HotkeyConfig>,
         on_ptt_down: PD,
@@ -162,14 +161,15 @@ mod imp {
         DK: Fn(Gesture) + Send + 'static,
     {
         let (tx, rx) = sync_channel::<Gesture>(GESTURE_QUEUE_DEPTH);
-
-        // The worker owns every slow operation: window calls, bridge calls, and
-        // async spawns. It is an ordinary Rust thread, so a panic here ends the
-        // worker rather than the process.
+        let worker_config = config.clone();
+        // The worker owns every slow operation (window, bridge, async spawns); a panic ends it, not the process.
         let worker = std::thread::Builder::new()
             .name("exec-voice-key-worker".into())
             .spawn(move || {
                 while let Ok(gesture) = rx.recv() {
+                    if !worker_config.admits(gesture) {
+                        continue;
+                    }
                     match gesture {
                         Gesture::PushToTalkDown => on_ptt_down(),
                         Gesture::PushToTalkUp => on_ptt_up(),
@@ -273,13 +273,15 @@ mod imp {
             }
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        include!("fn_key_tests.rs");
+    }
 }
 
 #[cfg(target_os = "macos")]
 pub use imp::spawn_fn_key_listener;
-
-// The raw modifier watcher is macOS-only today. The signature matches so
-// main.rs wires it unconditionally.
 
 /// No-op on non-macOS: there is no raw right-hand modifier watcher yet.
 #[cfg(not(target_os = "macos"))]
@@ -291,8 +293,4 @@ pub fn spawn_fn_key_listener(
     _on_escape: impl Fn() + Send + 'static,
     _on_dictate: impl Fn(super::chord::Gesture) + Send + 'static,
 ) {
-    #[cfg(test)]
-    mod tests {
-        include!("fn_key_tests.rs");
-    }
 }

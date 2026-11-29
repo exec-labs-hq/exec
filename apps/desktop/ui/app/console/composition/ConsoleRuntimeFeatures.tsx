@@ -7,6 +7,7 @@ import { useTerminalTabCommands } from '../../../features/terminal/public.js';
 import { MarkdownLinkProvider } from '../../../features/workspace/public.js';
 import { rememberLastChatAgent } from '../../../features/agents/public.js';
 import { rememberLastPersonalBot } from '../../../features/voice/public.js';
+import { OnboardingGate } from '../../../features/onboarding/public.js';
 import { showErrorToast } from '../../../components/toast.js';
 import { BotCreationProvider, CLOSED_PANEL_PRESENTATION, type TaskPanelPresentation } from '../../../features/tasks/public.js';
 import { ConsoleAppLayout } from './ConsoleAppLayout.js';
@@ -188,6 +189,12 @@ export function ConsoleRuntimeFeatures({ root, shell, workspace }: ConsoleRuntim
         onTitleBarMouseDown={handleTitleBarMouseDown}
       />
       {review.modal}
+      {/* The bot made during onboarding becomes where voice goes and shows in the sidebar, without opening its chat over the tour. */}
+      <OnboardingGate onBotCreated={(identity) => {
+        rememberLastPersonalBot(accountId, identity.conversationId);
+        void root.taskRuntimeState.refreshTasks(() => currentAccount.current === accountId);
+        composer.voiceDestination.chooseDestination({ kind: 'tasks', conversationId: identity.conversationId });
+      }} />
     </MarkdownLinkProvider>
     </BotCreationProvider>
   );

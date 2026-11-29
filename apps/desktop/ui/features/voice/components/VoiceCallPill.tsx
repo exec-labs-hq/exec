@@ -102,10 +102,10 @@ export function VoiceCallPill({
       title={hoverDetail}
       {...dragRegion(nativeDrag)}
       data-dragging={dragging}
-      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-sm border ${errorSummary ? 'border-danger/30' : 'border-border'} bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
+      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-dock border ${errorSummary ? 'border-danger/30' : 'border-border'} bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
-      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} title={hoverDetail ? `${hoverDetail} - Open Exec` : 'Open Exec'} radiusClassName="rounded-sm" /> : null}
-      <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-sm bg-muted px-2 ${quiet(movesWindow)}`}>
+      {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} title={hoverDetail ? `${hoverDetail} - Open Exec` : 'Open Exec'} radiusClassName="rounded-dock" /> : null}
+      <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-card bg-muted px-2 ${quiet(movesWindow)}`}>
         <VoiceStatusMark bars={bars} size="sm" arming={lines.arming && !errorSummary} locked={lines.locked && !errorSummary} unheard={lines.unheard && !errorSummary} error={Boolean(errorSummary)}
           botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined} />
         <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null && !errorSummary ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>

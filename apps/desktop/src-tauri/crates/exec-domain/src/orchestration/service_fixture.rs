@@ -56,6 +56,7 @@ impl DelegationSources for FakeSources {
         };
         Ok(EligibilityView {
             agents: vec![
+                agent("antigravity_cli", InterfaceMode::Managed, true),
                 agent("opencode", InterfaceMode::Managed, true),
                 agent("codex", InterfaceMode::Managed, true),
                 agent("droid", InterfaceMode::Terminal, false),

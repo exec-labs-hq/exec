@@ -1,31 +1,21 @@
 {
-  "_doc": "Resolving one delegate item to the role a worker will run as. Defaults: caller {depth 0, worktreeDepth 0, canDelegate true, mutation mutating}, policy {delegationEnabled true, rsiSwarmEnabled true}, the eight built-in roles (planner, implementer, reviewer, investigator, writer, analyst, designer, verifier) with their own agents (planner, implementer, writer, designer and verifier: opencode; reviewer, investigator and analyst, which are read-only: codex, claude_code, pi), and agents codex (managed, tools, ready), opencode (managed, tools, ready), claude_code (managed, tools, not_signed_in), droid (terminal, no tools, ready). item is {role | spec, agent?, isolation? (shared), baseCommitSha?}. expect is either a role (source, slug, mutation, isolation, canDelegate, baseCommitSha, agents: the candidate agent ids in order) where only the listed fields are compared, or a refusal (code, and field, valid, agent, or reason when the refusal carries them). Guards run in this order and the first failure wins: delegation off, isolation off, nested worktree, base commit shape, role xor spec, then the role or spec itself. A managed agent that cannot enforce read-only (opencode) is never eligible for read-only work: a role drops it, and a spec that names it is refused as agent_not_ready with reason cannot_enforce_read_only.",
+  "_doc": "Resolving one delegate item to the role a worker will run as. Defaults: caller {depth 0, worktreeDepth 0, canDelegate true, mutation mutating}, policy {delegationEnabled true, rsiSwarmEnabled true}, the eight built-in roles (planner, implementer, reviewer, investigator, writer, analyst, designer, verifier) with their own ordered candidate agents (planner, implementer, writer, designer and verifier, which are mutating: antigravity_cli, opencode, codex, claude_code, pi; reviewer, investigator and analyst, which are read-only: antigravity_cli, codex, claude_code, pi), and default machine agents codex (managed, tools, ready), opencode (managed, tools, ready), claude_code (managed, tools, not_signed_in), droid (terminal, no tools, ready), with antigravity_cli and pi absent unless a case supplies its own agents [{id, mode? (managed), hasTools?, notReady?}]. item is {role | spec, agent?, isolation? (shared), baseCommitSha?}. expect is either a role (source, slug, mutation, isolation, canDelegate, baseCommitSha, agents: the eligible candidate agent ids in role preference order) where only the listed fields are compared, or a refusal (code, and field, valid, agent, or reason when the refusal carries them). Guards run in this order and the first failure wins: delegation off, isolation off, nested worktree, base commit shape, role xor spec, then the role or spec itself. A managed agent that cannot enforce read-only (opencode) is never eligible for read-only work: a role drops it, and a spec that names it is refused as agent_not_ready with reason cannot_enforce_read_only.",
   "cases": [
     {
       "name": "an on-the-fly worker is read-only and shared by default",
-      "item": {
-        "spec": {
-          "instructions": "Check it.",
-          "agent": "codex"
-        }
-      },
+      "item": { "spec": { "instructions": "Check it.", "agent": "codex" } },
       "expect": {
         "source": "adhoc",
         "mutation": "read_only",
         "isolation": "shared",
         "canDelegate": false,
-        "agents": [
-          "codex"
-        ]
+        "agents": ["codex"]
       }
     },
     {
       "name": "an isolated worker defaults to writing and records its base",
       "item": {
-        "spec": {
-          "instructions": "Optimize.",
-          "agent": "codex"
-        },
+        "spec": { "instructions": "Optimize.", "agent": "codex" },
         "isolation": "worktree",
         "baseCommitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
       },
@@ -34,80 +24,45 @@
         "mutation": "mutating",
         "isolation": "worktree",
         "baseCommitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-        "agents": [
-          "codex"
-        ]
+        "agents": ["codex"]
       }
     },
     {
       "name": "a built-in role resolves by slug with its own agent",
-      "item": {
-        "role": "reviewer"
-      },
+      "item": { "role": "reviewer" },
       "expect": {
         "source": "builtin",
         "slug": "reviewer",
         "mutation": "read_only",
         "isolation": "shared",
-        "agents": [
-          "codex"
-        ]
+        "agents": ["codex"]
       }
     },
     {
       "name": "a role item may pick one of the role's own agents",
-      "item": {
-        "role": "reviewer",
-        "agent": "codex"
-      },
+      "item": { "role": "reviewer", "agent": "codex" },
       "expect": {
         "source": "builtin",
-        "agents": [
-          "codex"
-        ]
+        "agents": ["codex"]
       }
     },
     {
       "name": "delegation switched off refuses first",
-      "policy": {
-        "delegationEnabled": false,
-        "rsiSwarmEnabled": false
-      },
-      "item": {
-        "role": "nope",
-        "isolation": "worktree"
-      },
-      "expect": {
-        "code": "delegation_disabled"
-      }
+      "policy": { "delegationEnabled": false, "rsiSwarmEnabled": false },
+      "item": { "role": "nope", "isolation": "worktree" },
+      "expect": { "code": "delegation_disabled" }
     },
     {
       "name": "isolation switched off is refused before the spec is read",
-      "policy": {
-        "rsiSwarmEnabled": false
-      },
-      "item": {
-        "spec": {
-          "bogus": 1
-        },
-        "isolation": "worktree"
-      },
-      "expect": {
-        "code": "rsi_swarm_disabled"
-      }
+      "policy": { "rsiSwarmEnabled": false },
+      "item": { "spec": { "bogus": 1 }, "isolation": "worktree" },
+      "expect": { "code": "rsi_swarm_disabled" }
     },
     {
       "name": "a worker already in an isolated worktree cannot start another",
-      "caller": {
-        "worktreeDepth": 1
-      },
-      "item": {
-        "role": "implementer",
-        "isolation": "worktree"
-      },
-      "expect": {
-        "code": "nested_worktree_not_allowed"
-      }
+      "caller": { "worktreeDepth": 1 },
+      "item": { "role": "implementer", "isolation": "worktree" },
+      "expect": { "code": "nested_worktree_not_allowed" }
     },
     {
       "name": "a base commit belongs to isolation only",
@@ -115,112 +70,59 @@
         "role": "implementer",
         "baseCommitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
       },
-      "expect": {
-        "code": "invalid_arguments",
-        "field": "baseCommitSha"
-      }
+      "expect": { "code": "invalid_arguments", "field": "baseCommitSha" }
     },
     {
       "name": "exactly one of role and spec",
       "item": {
         "role": "reviewer",
-        "spec": {
-          "instructions": "x",
-          "agent": "codex"
-        }
+        "spec": { "instructions": "x", "agent": "codex" }
       },
-      "expect": {
-        "code": "invalid_arguments",
-        "field": "role"
-      }
+      "expect": { "code": "invalid_arguments", "field": "role" }
     },
     {
       "name": "neither role nor spec is refused too",
       "item": {},
-      "expect": {
-        "code": "invalid_arguments",
-        "field": "role"
-      }
+      "expect": { "code": "invalid_arguments", "field": "role" }
     },
     {
       "name": "an unknown role lists the valid ones",
-      "item": {
-        "role": "wizard"
-      },
+      "item": { "role": "wizard" },
       "expect": {
         "code": "unknown_role",
-        "valid": [
-          "planner",
-          "implementer",
-          "reviewer",
-          "investigator",
-          "writer",
-          "analyst",
-          "designer",
-          "verifier"
-        ]
+        "valid": ["planner", "implementer", "reviewer", "investigator", "writer", "analyst", "designer", "verifier"]
       }
     },
     {
       "name": "a read-only caller cannot start a writer",
-      "caller": {
-        "mutation": "read_only"
-      },
-      "item": {
-        "role": "implementer"
-      },
-      "expect": {
-        "code": "exceeds_parent"
-      }
+      "caller": { "mutation": "read_only" },
+      "item": { "role": "implementer" },
+      "expect": { "code": "exceeds_parent" }
     },
     {
       "name": "a read-only caller cannot start an isolated worktree",
-      "caller": {
-        "mutation": "read_only"
-      },
+      "caller": { "mutation": "read_only" },
       "item": {
-        "spec": {
-          "instructions": "x",
-          "agent": "codex"
-        },
+        "spec": { "instructions": "x", "agent": "codex" },
         "isolation": "worktree"
       },
-      "expect": {
-        "code": "exceeds_parent"
-      }
+      "expect": { "code": "exceeds_parent" }
     },
     {
       "name": "a lead that cannot delegate cannot start one",
-      "caller": {
-        "canDelegate": false
-      },
-      "item": {
-        "role": "planner"
-      },
-      "expect": {
-        "code": "exceeds_parent"
-      }
+      "caller": { "canDelegate": false },
+      "item": { "role": "planner" },
+      "expect": { "code": "exceeds_parent" }
     },
     {
       "name": "a coordinator needs room below it",
-      "caller": {
-        "depth": 3
-      },
-      "item": {
-        "role": "planner"
-      },
-      "expect": {
-        "code": "depth_exceeded"
-      }
+      "caller": { "depth": 3 },
+      "item": { "role": "planner" },
+      "expect": { "code": "depth_exceeded" }
     },
     {
       "name": "an agent that is not ready is named with its reason",
-      "item": {
-        "spec": {
-          "instructions": "x",
-          "agent": "claude_code"
-        }
-      },
+      "item": { "spec": { "instructions": "x", "agent": "claude_code" } },
       "expect": {
         "code": "agent_not_ready",
         "agent": "claude_code",
@@ -230,11 +132,7 @@
     {
       "name": "a read-only worker is refused an agent that cannot enforce read-only",
       "item": {
-        "spec": {
-          "instructions": "x",
-          "agent": "opencode",
-          "mutation": "read_only"
-        }
+        "spec": { "instructions": "x", "agent": "opencode", "mutation": "read_only" }
       },
       "expect": {
         "code": "agent_not_ready",
@@ -245,102 +143,121 @@
     {
       "name": "the same agent still takes work that may change files",
       "item": {
-        "spec": {
-          "instructions": "x",
-          "agent": "opencode",
-          "mutation": "mutating"
-        }
+        "spec": { "instructions": "x", "agent": "opencode", "mutation": "mutating" }
       },
       "expect": {
         "source": "adhoc",
         "mutation": "mutating",
-        "agents": [
-          "opencode"
-        ]
+        "agents": ["opencode"]
       }
     },
     {
       "name": "an agent the role does not offer is refused as not in the role",
-      "item": {
-        "role": "reviewer",
-        "agent": "opencode"
-      },
-      "expect": {
-        "code": "agent_not_in_role"
-      }
+      "item": { "role": "reviewer", "agent": "opencode" },
+      "expect": { "code": "agent_not_in_role" }
     },
     {
       "name": "a spec names its own agent, so an item level agent is refused",
       "item": {
-        "spec": {
-          "instructions": "x",
-          "agent": "codex"
-        },
+        "spec": { "instructions": "x", "agent": "codex" },
         "agent": "codex"
       },
-      "expect": {
-        "code": "invalid_arguments",
-        "field": "agent"
-      }
+      "expect": { "code": "invalid_arguments", "field": "agent" }
     },
     {
-      "name": "the built-in writer resolves with compatible access and its default agent",
-      "item": {
-        "role": "writer"
-      },
+      "name": "the built-in writer resolves with compatible access and its eligible mutating agents",
+      "item": { "role": "writer" },
       "expect": {
         "source": "builtin",
         "slug": "writer",
         "mutation": "mutating",
         "canDelegate": false,
-        "agents": [
-          "opencode"
-        ]
+        "agents": ["opencode", "codex"]
       }
     },
     {
-      "name": "the built-in analyst resolves with compatible access and its default agent",
-      "item": {
-        "role": "analyst"
-      },
+      "name": "the built-in analyst resolves with compatible access and its eligible read-only agents",
+      "item": { "role": "analyst" },
       "expect": {
         "source": "builtin",
         "slug": "analyst",
         "mutation": "read_only",
         "canDelegate": false,
-        "agents": [
-          "codex"
-        ]
+        "agents": ["codex"]
       }
     },
     {
-      "name": "the built-in designer resolves with compatible access and its default agent",
-      "item": {
-        "role": "designer"
-      },
+      "name": "the built-in designer resolves with compatible access and its eligible mutating agents",
+      "item": { "role": "designer" },
       "expect": {
         "source": "builtin",
         "slug": "designer",
         "mutation": "mutating",
         "canDelegate": false,
-        "agents": [
-          "opencode"
-        ]
+        "agents": ["opencode", "codex"]
       }
     },
     {
-      "name": "the built-in verifier resolves with compatible access and its default agent",
-      "item": {
-        "role": "verifier"
-      },
+      "name": "the built-in verifier resolves with compatible access and its eligible mutating agents",
+      "item": { "role": "verifier" },
       "expect": {
         "source": "builtin",
         "slug": "verifier",
         "mutation": "mutating",
         "canDelegate": false,
-        "agents": [
-          "opencode"
-        ]
+        "agents": ["opencode", "codex"]
+      }
+    },
+    {
+      "name": "the built-in implementer falls back to ready mutating agents in role order",
+      "item": { "role": "implementer" },
+      "expect": {
+        "source": "builtin",
+        "slug": "implementer",
+        "mutation": "mutating",
+        "canDelegate": false,
+        "agents": ["opencode", "codex"]
+      }
+    },
+    {
+      "name": "the built-in planner resolves as a delegating mutating coordinator",
+      "item": { "role": "planner" },
+      "expect": {
+        "source": "builtin",
+        "slug": "planner",
+        "mutation": "mutating",
+        "canDelegate": true,
+        "agents": ["opencode", "codex"]
+      }
+    },
+    {
+      "name": "a mutating built-in prefers antigravity_cli first when ready",
+      "agents": [
+        { "id": "codex" },
+        { "id": "opencode" },
+        { "id": "antigravity_cli" }
+      ],
+      "item": { "role": "implementer" },
+      "expect": {
+        "source": "builtin",
+        "slug": "implementer",
+        "mutation": "mutating",
+        "agents": ["antigravity_cli", "opencode", "codex"]
+      }
+    },
+    {
+      "name": "a read-only built-in prefers antigravity_cli first when ready and skips opencode",
+      "agents": [
+        { "id": "codex" },
+        { "id": "opencode" },
+        { "id": "antigravity_cli" }
+      ],
+      "item": { "role": "reviewer" },
+      "expect": {
+        "source": "builtin",
+        "slug": "reviewer",
+        "mutation": "read_only",
+        "agents": ["antigravity_cli", "codex"]
       }
     }
   ]

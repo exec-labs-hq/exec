@@ -2,7 +2,7 @@
 //!
 //! The webview is an untrusted caller. Settings commands are restricted to the
 //! Console primary webview, and `metric_record` accepts only primary webviews and
-//! the three renderer-origin metrics defined in the catalog.
+//! the four renderer-origin metrics defined in the catalog.
 
 use std::collections::BTreeMap;
 
@@ -23,6 +23,7 @@ const FORBIDDEN_SETTINGS_MESSAGE: &str = "Settings can only be changed from Exec
 const RENDERER_METRICS: &[&str] = &[
     exec_runtime_metrics::UI_FEATURE_USED_TOTAL,
     exec_runtime_metrics::UI_ERROR_TOASTS_TOTAL,
+    exec_runtime_metrics::UI_ONBOARDING_ENDED_TOTAL,
     exec_runtime_metrics::APP_IPC_TIMEOUTS_TOTAL,
 ];
 

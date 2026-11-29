@@ -128,6 +128,9 @@ const UIErrorToastsTotal Name = "exec_ui_error_toasts_total"
 // Console surfaces and workspace tab kinds opened.
 const UIFeatureUsedTotal Name = "exec_ui_feature_used_total"
 
+// First-run onboarding endings by how it ended and the step it ended on. A rising skip rate on one step means that step loses people.
+const UIOnboardingEndedTotal Name = "exec_ui_onboarding_ended_total"
+
 // Agent session create and resume requests by harness and outcome.
 const AgentSessionOperationsTotal Name = "exec_agent_session_operations_total"
 
@@ -204,6 +207,7 @@ var definitions = []Definition{
 	{Name: AgentTurnDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long agent turns ran, from admission to settlement.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}},
 	{Name: UIErrorToastsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Error toasts shown to the person.", Labels: []Label{}},
 	{Name: UIFeatureUsedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Console surfaces and workspace tab kinds opened.", Labels: []Label{{Name: "feature", Values: []string{"home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"}}}},
+	{Name: UIOnboardingEndedTotal, Kind: Counter, Origin: OriginDesktop, Help: "First-run onboarding endings by how it ended and the step it ended on. A rising skip rate on one step means that step loses people.", Labels: []Label{{Name: "outcome", Values: []string{"finished", "skipped"}}, {Name: "step", Values: []string{"welcome", "permissions", "agents", "bot", "dictation", "voice", "hands_free", "projects", "canvas", "video", "plans", "ready"}}}},
 	{Name: AgentSessionOperationsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent session create and resume requests by harness and outcome.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "operation", Values: []string{"create", "resume"}}, {Name: "outcome", Values: []string{"ready", "reused", "identity_conflict", "duplicate_create", "unknown_harness", "not_installed", "needs_sign_in", "incompatible_version", "unknown_session", "unsupported_capability", "invalid_request", "capacity_exhausted", "native_protocol_error", "timeout", "internal_error"}}}},
 	{Name: AgentSessionOperationDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time to bind an agent session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120}},
 	{Name: AgentUnknownVendorEventsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Vendor frames with no mapping. A rise after a vendor release means protocol drift.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}},

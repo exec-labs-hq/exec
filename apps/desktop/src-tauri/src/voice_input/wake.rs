@@ -58,6 +58,10 @@ pub(crate) async fn microphone_granted() -> bool {
 /// Tell the running voice host whether to listen, and record why when it is not allowed to. Returns
 /// true when listening is wanted but blocked on the microphone. Safe at any time: with no host
 /// there is nothing to tell, and a new host is told as it starts.
+pub(super) fn host_should_listen(settings: &VoiceSettingsState, microphone_granted: bool) -> bool {
+    settings.voice_unlocked() && should_listen(&settings.get(), microphone_granted)
+}
+
 pub(crate) fn apply(
     settings: &VoiceSettingsState,
     slot: &BridgeSlot,
@@ -72,7 +76,7 @@ pub(crate) fn apply(
         settings.set_wake_status(Some("off"));
     }
     if let Some(bridge) = slot.get("set_wake_listening") {
-        bridge.set_wake_listening(should_listen(&preferences, microphone_granted));
+        bridge.set_wake_listening(host_should_listen(settings, microphone_granted));
     }
     blocked
 }
@@ -124,7 +128,19 @@ pub(super) fn on_host_gone(app: &AppHandle) {
     }
 }
 
-pub(super) fn on_detected(app: &AppHandle) {
+/// Whether a heard wake phrase may reach the Console. While the app holds voice (first-run
+/// onboarding) it may not: the Console would start a hands-free call, and its pill, for a phrase
+/// said while the person is only being shown how voice works.
+pub(super) fn detection_admitted(settings: Option<&VoiceSettingsState>) -> bool {
+    settings.is_some_and(VoiceSettingsState::voice_unlocked)
+}
+
+pub(super) fn on_detected<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let settings = app.try_state::<Arc<VoiceSettingsState>>();
+    if !detection_admitted(settings.as_deref().map(|held| &**held)) {
+        tracing::debug!(target: "voice-input", "wake phrase ignored while voice is held");
+        return;
+    }
     let _ = app.emit_to("console", EV_VOICE_WAKE, ());
 }
 
@@ -137,122 +153,5 @@ fn publish(app: &AppHandle, name: &'static str) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::voice_input::protocol::decode_voice_input_line;
-    use crate::voice_input::protocol::VoiceInputToHost;
-
-    #[test]
-    fn every_status_has_the_name_the_console_expects() {
-        let line = |state: &str| format!(r#"{{"t":"wake_status","state":"{state}"}}"#);
-        for name in [
-            "unsupported",
-            "off",
-            "preparing",
-            "listening",
-            "unavailable",
-        ] {
-            let VoiceInputToHost::WakeStatusMessage(message) =
-                decode_voice_input_line(&line(name)).unwrap()
-            else {
-                panic!("not a wake status");
-            };
-            assert_eq!(status_name(&message.state), name);
-        }
-    }
-
-    #[test]
-    fn an_unknown_status_or_a_wake_with_extra_fields_is_not_misread() {
-        assert!(decode_voice_input_line(r#"{"t":"wake_status","state":"loud"}"#).is_err());
-        assert!(matches!(
-            decode_voice_input_line(r#"{"t":"wake_detected"}"#).unwrap(),
-            VoiceInputToHost::WakeDetectedMessage(_)
-        ));
-    }
-
-    #[test]
-    fn it_listens_only_when_wanted_voice_is_on_and_the_microphone_is_granted() {
-        let prefs = |enabled, wake_word| VoicePreferences {
-            enabled,
-            wake_word,
-            ..Default::default()
-        };
-        assert!(should_listen(&prefs(true, true), true));
-        // Wrong outcome: a "listening" setting on a microphone that only delivers silence.
-        assert!(!should_listen(&prefs(true, true), false));
-        assert!(!should_listen(&prefs(true, false), true));
-        assert!(!should_listen(&prefs(false, true), true));
-    }
-
-    fn state_with(wake_word: bool) -> VoiceSettingsState {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "exec-wake-apply-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let state = VoiceSettingsState::open(&root);
-        state
-            .set(VoicePreferences {
-                wake_word,
-                ..Default::default()
-            })
-            .unwrap();
-        state
-    }
-
-    #[test]
-    fn wanting_it_without_the_microphone_is_recorded_as_blocked_not_as_listening() {
-        let slot = BridgeSlot::new();
-        let state = state_with(true);
-        assert!(!apply(&state, &slot, true), "granted: nothing blocks it");
-        assert_eq!(
-            state.wake_status(),
-            None,
-            "the host, not this file, reports listening"
-        );
-        assert!(apply(&state, &slot, false));
-        assert_eq!(state.wake_status(), Some(NEEDS_MICROPHONE));
-    }
-
-    #[test]
-    fn turning_it_off_clears_a_blocked_status_even_with_no_host() {
-        let slot = BridgeSlot::new();
-        let state = state_with(true);
-        apply(&state, &slot, false);
-        assert_eq!(state.wake_status(), Some(NEEDS_MICROPHONE));
-        state
-            .set(VoicePreferences {
-                wake_word: false,
-                ..Default::default()
-            })
-            .unwrap();
-        apply(&state, &slot, false);
-        assert_eq!(state.wake_status(), Some("off"));
-    }
-
-    #[test]
-    fn not_wanting_it_is_never_reported_as_blocked() {
-        let state = state_with(false);
-        assert!(!apply(&state, &BridgeSlot::new(), false));
-        assert_eq!(state.wake_status(), None);
-    }
-
-    #[test]
-    fn a_dead_host_stops_what_was_listening_and_changes_nothing_else() {
-        assert_eq!(after_host_gone(Some("listening")), Some("unavailable"));
-        assert_eq!(after_host_gone(Some("preparing")), Some("unavailable"));
-        for kept in [Some("unsupported"), Some("off"), Some("unavailable"), None] {
-            assert_eq!(after_host_gone(kept), None);
-        }
-    }
-
-    #[test]
-    fn the_status_event_carries_only_its_name() {
-        let (event, payload) = status_event("listening");
-        assert_eq!(event, "voice:wake_status");
-        assert_eq!(payload, json!({ "state": "listening" }));
-    }
-}
+#[path = "wake_tests.rs"]
+mod tests;

@@ -35,6 +35,8 @@ mod dictation_commands;
 pub(super) use call_end::session_for;
 #[path = "live_events.rs"]
 mod live_events;
+#[path = "bridge/onboarding.rs"]
+mod onboarding;
 #[path = "process_watch.rs"]
 mod process_watch;
 #[path = "ptt_edge.rs"]
@@ -125,19 +127,9 @@ impl Shared {
         self.state_tx.send_replace(snapshot.clone());
         emit_all(&self.app, EV_STATE_CHANGED, snapshot);
     }
-
-    fn snoozed(&self, action: &str) -> bool {
-        let mut inner = self.inner.lock().unwrap();
-        if let Some(until) = inner.snoozed_until {
-            if Instant::now() < until {
-                tracing::warn!(target: "voice-input", action, "voice action ignored while snoozed");
-                return true;
-            }
-            inner.snoozed_until = None;
-        }
-        false
-    }
 }
+
+mod start_gate;
 
 fn frame(message: &HostToVoiceInput) -> OutboundFrame {
     OutboundFrame {
@@ -575,6 +567,7 @@ fn reader_main(
                 });
             }
             message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
+            | VoiceInputToHost::LiveCaptionMessage(_)
             | VoiceInputToHost::NarrationMessage(_)
             | VoiceInputToHost::ToolCallMessage(_)) => {
                 if let Some((event, payload)) =

@@ -11,6 +11,7 @@ import {
   type ComposerSendFailure,
 } from '../../conversations/composer/context/public.js';
 import type { SessionTargetRequest } from '../../conversations/session-target-public.js';
+import { isOnboardingActive } from '../../onboarding/public.js';
 import { drawingNote } from '../model/brief.js';
 import { useSpokenRequestControls, type SpokenEntry } from './useSpokenRequestControls.js';
 import type { TeachingPort } from './teaching-hold.js';
@@ -138,6 +139,14 @@ export function useVoiceTranscriptDelivery<Ready>({
 
   transcriptHandlerRef.current = ({ messageId, text, delegationId, drawing, conversationId }) => {
     if (!text.trim() || (pinnedSessionId && conversationId !== pinnedSessionId)) return;
+    if (isOnboardingActive() || conversationId === 'onboarding-voice') {
+      if (delegationId && markDelivered(messageId)) {
+        const sendReport = reportToVoice(delegationId);
+        sendReport('say', 'Setup is almost done - finish the last step and I can start right away.');
+        sendReport('done', '');
+      }
+      return;
+    }
 
     if (delegationId) {
       // A spoken request is not tied to the chat on screen: its destination decides where it goes.

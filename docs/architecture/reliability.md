@@ -279,6 +279,10 @@ This is a universal adapter contract, not a vendor-specific convention.
 Every adapter family must run the shared task-lifecycle conformance assertion, while each adapter keeps an explicit mapping from its own native protocol to the common boundary.
 At least one cross-process regression must exercise the Node Harness Host, Rust bridge, and SQLite ledger together because adapter-only tests cannot prove persistence ownership.
 
+### Default-Deny Voice Unlock Lease
+
+Voice starts locked (`paused: true`) at process boot: no voice surface, global hotkey, dictation shortcut, wake-word listener, tray start action, or corner companion runs before both sign-in and onboarding completion. An authenticated Console explicitly unlocks voice through a monotonic lease (`voice_keys_pause`) only after onboarding finishes (so stale leases from retired accounts cannot unlock or re-lock newer owners), and native state resets to locked on Console reload (`on_page_load`), sign-out, and unresponsive Console `FallbackHide`.
+
 **Every reliability fix requires a regression test.**
 The test must fail with the old code and pass with the fix.
 Do not claim a fix works without a proven fail-then-pass test.

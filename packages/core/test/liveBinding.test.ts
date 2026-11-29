@@ -205,3 +205,28 @@ test('a spoken call sends the selected Gemini voice on its start frame and recor
   const started = sent.find((m) => m.t === 'realtime_session_started');
   assert.equal(started?.t === 'realtime_session_started' ? started.voice : undefined, 'Kore');
 });
+
+test('live transcript deltas from both user and assistant stream as live_caption frames', async () => {
+  const engine = new FakeEngine();
+  const board = switchboard();
+  const sent: VoiceInputToHost[] = [];
+  const call = createLiveBinding({
+    conversationId: () => 'onboarding-voice', voice: 'Puck', substrate: engine, apiBaseUrl: 'http://api.test',
+    accessToken: async () => 'token', send: (m) => sent.push(m), newId: () => 'sess_cap',
+    onSpeaking: () => undefined, onCall: () => undefined, onUnavailable: () => undefined,
+    socketFactory: (url) => board.factory(url),
+  });
+  call.start();
+  open.push(call);
+  call.micOpened();
+  await tick(30);
+  const socket = board.sockets[0]!;
+  socket.emit({ type: 'session.input_transcript.delta', delta: 'Hey, hello', start_ms: 0, end_ms: 300 });
+  socket.emit({ type: 'session.output_transcript.delta', delta: 'Hey there!', start_ms: 350, end_ms: 700 });
+  await tick(20);
+  const captions = sent.filter((m) => m.t === 'live_caption');
+  assert.deepEqual(captions, [
+    { t: 'live_caption', realtime_session_id: 'sess_cap', role: 'user', delta: 'Hey, hello' },
+    { t: 'live_caption', realtime_session_id: 'sess_cap', role: 'assistant', delta: 'Hey there!' },
+  ]);
+});

@@ -74,6 +74,16 @@ export const voiceSettingsSet = (preferences: VoicePreferences): Promise<VoiceSe
   return Promise.resolve(remember(previewView));
 };
 
+/**
+ * Lock (`paused: true`) or unlock (`paused: false`) native voice and dictation shortcuts under a
+ * monotonic `lease`. Native starts default-deny (locked) until an authenticated, onboarded renderer
+ * owner unlocks it, and rejects stale leases from superseded owners. A no-op in a browser preview.
+ */
+export const voiceKeysPause = (paused: boolean, lease?: number): Promise<void> =>
+  isBrowserPreview
+    ? Promise.resolve()
+    : invokeFinite<void>('voice_keys_pause', { paused, ...(lease !== undefined ? { lease } : {}) });
+
 /** One short spoken sample, as base64 audio the page can decode. */
 export interface VoicePreview {
   mime: string;

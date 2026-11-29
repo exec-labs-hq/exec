@@ -55,6 +55,7 @@ The Tauri `rename_all = "snake_case"` attribute handles conversion.
 | `restart_core_service` | (internal) | Restart the core runtime |
 | `get_service_health` | `getServiceHealth` | Pull current health state |
 | `voice_settings_get` | `voiceSettingsGet` | Read this device's voice preferences and whether voice is running |
+| `voice_keys_pause` | `voiceKeysPause` | Hold the voice keys while onboarding teaches them; not saved |
 | `voice_settings_set` | `voiceSettingsSet` | Save the voice preferences (whole object, validated natively) |
 | `voice_delegation_update` | `voiceDelegationUpdate` | Report what became of a request the person spoke, so the voice can say it |
 | `voice_project_agent_get` | `voiceProjectAgentGet` | The agent saved for spoken work in one project (core operation) |

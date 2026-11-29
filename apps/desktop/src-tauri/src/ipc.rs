@@ -55,6 +55,10 @@ pub const EV_VOICE_TRANSCRIPT: &str = "voice:transcript";
 pub const EV_VOICE_NARRATION: &str = "voice:narration";
 /// The voice model called a function the Console owns (switch project, choose agent, open a screen...).
 pub const EV_VOICE_TOOL_CALL: &str = "voice:tool_call";
+/// Streaming live user or assistant caption delta during a voice call.
+pub const EV_VOICE_CAPTION: &str = "voice:caption";
+/// Final dictated phrase captured on the onboarding dictation step.
+pub const EV_DICTATION_ONBOARDING: &str = "dictation:onboarding";
 /// Native service rejected a near-expiry Clerk token and requests a fresh one.
 pub const EV_AUTH_REFRESH_REQUIRED: &str = "auth:refresh-required";
 pub const EV_AUTH_OAUTH_CALLBACK: &str = "auth:oauth-callback";
