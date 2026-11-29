@@ -236,7 +236,8 @@ test('native CI prepares the real Studio host, motion3d-v1 component, and exec-m
   assert.ok(stageMedia >= 0 && stageMedia < tests, 'stage exec-media.app before app-native cargo test on clean checkouts');
   assert.ok(swiftMediaTests >= 0, 'run Swift exec-media unit tests in desktop-rust CI');
   const config = JSON.parse(readFileSync(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
-  assert.match(config.build.beforeDevCommand, /^npm run prepare-execd-bundle && /u);
+  assert.equal(config.build.beforeDevCommand, 'npm run prepare-execd-dev && npm run dev');
+  assert.equal(config.build.beforeBuildCommand, 'npm run prepare-execd-bundle && npm run build');
   const studio = JSON.parse(readFileSync(new URL('../../packages/studio/package.json', import.meta.url), 'utf8'));
   assert.equal(studio.scripts.prehost, 'npm run bundle:host');
 });

@@ -6,23 +6,23 @@ impl SessionEffects for DaemonSessionEffects {
     }
 
     fn requirements(&self, user_id: &str, spec: &AgentStartSpec) -> Result<(), StartFailure> {
-        let enabled = self.store.enabled_harness_ids(user_id).map_err(internal)?;
-        if !enabled.contains(&spec.harness_id) || !supports_exec_mcp(&spec.harness_id) {
+        if !self.is_harness_allowed(user_id, spec)? {
             return Err(StartFailure::new(
                 PauseCode::AgentUnavailable,
                 format!("{} cannot run a Loop here", spec.harness_id),
             ));
         }
+        self.check_sandbox_requirements(spec)?;
         let installed = self.store.skill_installations().map_err(internal)?;
         for skill in spec
             .requires
             .iter()
             .filter_map(|need| need.strip_prefix("skill:"))
         {
-            let present = installed
+            if !installed
                 .iter()
-                .any(|entry| entry.skill_name == skill && entry.state == "installed");
-            if !present {
+                .any(|entry| entry.skill_name == skill && entry.state == "installed")
+            {
                 return Err(StartFailure::new(
                     PauseCode::SkillUnavailable,
                     format!("the {skill} skill is not installed"),
@@ -52,6 +52,9 @@ impl SessionEffects for DaemonSessionEffects {
         repository_id: &str,
         thread_id: &str,
     ) -> Result<Reservation, StartFailure> {
+        if let Some(reserved) = self.plan_sandbox_worktree(user_id, thread_id) {
+            return Ok(reserved);
+        }
         let repository = self.repository(user_id, repository_id)?;
         let path = allocate_worktree_path(&self.roots, &repository.name, &repository.id, thread_id);
         Ok(Reservation {
@@ -97,6 +100,9 @@ impl SessionEffects for DaemonSessionEffects {
         reservation: &Reservation,
         base_sha: &str,
     ) -> WorktreeCheck {
+        if let Some(checked) = self.verify_sandbox_worktree(reservation, base_sha) {
+            return checked;
+        }
         workspace::verify_worktree(
             Path::new(repository_path),
             reservation,
@@ -112,6 +118,11 @@ impl SessionEffects for DaemonSessionEffects {
         base_sha: &str,
         cancel: &CancelToken,
     ) -> Result<(), StartFailure> {
+        if let Some(created) =
+            self.create_sandbox_worktree(repository_path, reservation, base_sha, cancel)
+        {
+            return created;
+        }
         workspace::create_worktree(Path::new(repository_path), reservation, base_sha, cancel)
     }
 
@@ -176,6 +187,9 @@ impl SessionEffects for DaemonSessionEffects {
                     )
                 })?;
         }
+        if let Some(spawned) = self.try_spawn_sandbox(request) {
+            return spawned;
+        }
         self.runtime
             .block_on(create_thread_conversation_with_capability(
                 self.harness.clone(),
@@ -211,6 +225,9 @@ impl SessionEffects for DaemonSessionEffects {
         effort: Option<&str>,
         _cancel: &CancelToken,
     ) -> Result<(), StartFailure> {
+        if let Some(sent) = self.try_send_sandbox_prompt(user_id, conversation_id, text, effort) {
+            return sent;
+        }
         let send = send_conversation_text(
             self.harness.clone(),
             self.tasks.clone(),
@@ -226,7 +243,6 @@ impl SessionEffects for DaemonSessionEffects {
         {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => Err(host_failure(error, PauseCode::PromptUncertain)),
-            // The agent may have taken it: only the ledger can say, on the next look.
             Err(_) => Err(StartFailure::new(
                 PauseCode::PromptUncertain,
                 "the agent did not confirm the first message in time",
@@ -235,6 +251,9 @@ impl SessionEffects for DaemonSessionEffects {
     }
 
     fn close_conversation(&self, user_id: &str, conversation_id: &str) -> Result<(), StartFailure> {
+        if self.try_close_sandbox(user_id, conversation_id) {
+            return Ok(());
+        }
         if self
             .store
             .pending_owned_conversation_stop(user_id, conversation_id)

@@ -29,6 +29,7 @@ export function registerLoopsPlansAndReviewsHandlers(host: PlaywrightTauriHost):
         effort: settings.effort ?? 'high',
         planPolicy: settings.planPolicy ?? 'agent',
         deleteWorkspaceOnAchieved: settings.deleteWorkspaceOnAchieved ?? true,
+        isolationMode: settings.isolationMode ?? 'project_worktree',
         planRef: (args.plan_ref ?? null) as any,
         completedAtMs: null,
         pause: null as any,

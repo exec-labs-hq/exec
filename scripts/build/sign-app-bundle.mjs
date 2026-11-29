@@ -119,7 +119,9 @@ export async function signPackagedAppBundle(app, {
   const mainBin = path.join(macos, mainExecutable);
   const seenMacosInodes = new Set();
 
-  const stripStep = (targetPath) => run('/usr/bin/strip', ['-x', targetPath], { timeout: 60_000 });
+  const stripStep = (targetPath, flags = ['-x']) => run(
+    '/usr/bin/strip', [...flags, targetPath], { timeout: 60_000 },
+  );
   const signStep = (targetPath, identifier, extraArgs = []) => run(
     '/usr/bin/codesign',
     [
@@ -134,7 +136,7 @@ export async function signPackagedAppBundle(app, {
     { timeout: 60_000 },
   );
 
-  // Strip local/debug symbols (-x) before signing inside-out so dynamic tables and seals remain intact.
+  // Strip after dSYMs are archived and sign nested executables before the app.
   if (stripSymbols) await stripStep(engine);
   await signStep(engine, 'com.exec.app.exec-audiod');
   if (stripSymbols) await stripStep(nodeBin);
@@ -144,7 +146,8 @@ export async function signPackagedAppBundle(app, {
   for (const sidecar of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
     const sidecarPath = path.join(macos, sidecar);
     await assertSeparateRegularBinary(sidecarPath, seenMacosInodes);
-    if (stripSymbols) await stripStep(sidecarPath);
+    // execd loads dynamic libraries. Keep undefined and dynamically referenced symbols.
+    if (stripSymbols) await stripStep(sidecarPath, sidecar === 'execd' ? ['-u', '-r'] : ['-x']);
     await signStep(sidecarPath, `com.exec.app.${sidecar}`);
   }
   await assertSeparateRegularBinary(mainBin, seenMacosInodes);

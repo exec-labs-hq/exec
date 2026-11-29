@@ -13,11 +13,18 @@ use std::sync::{Arc, Condvar, Mutex};
 const MAX_PENDING_EVENTS: usize = 2048;
 
 #[derive(Clone, Debug)]
+pub(crate) struct EventOwner {
+    pub(crate) user_id: Arc<str>,
+    pub(crate) session_epoch: u64,
+}
+
+#[derive(Clone, Debug)]
 pub struct QueuedEvent {
     pub name: String,
     pub payload: serde_json::Value,
     pub cursor: u64,
     pub delivery: &'static str,
+    pub(crate) owner: Option<EventOwner>,
 }
 
 struct QueueState {
@@ -46,7 +53,13 @@ impl Subscriber {
         }
     }
 
-    fn enqueue(&self, name: String, payload: serde_json::Value, delivery: &'static str) {
+    fn enqueue(
+        &self,
+        name: String,
+        payload: serde_json::Value,
+        delivery: &'static str,
+        owner: Option<EventOwner>,
+    ) {
         let mut state = match self.state.lock() {
             Ok(state) => state,
             Err(_) => return,
@@ -65,6 +78,7 @@ impl Subscriber {
             payload,
             cursor,
             delivery,
+            owner,
         });
         drop(state);
         self.ready.notify_one();
@@ -163,7 +177,21 @@ impl SubscriberRegistry {
     ) {
         if let Ok(map) = self.subscribers.lock() {
             if let Some(subscriber) = map.get(id) {
-                subscriber.enqueue(name.to_owned(), payload, delivery);
+                subscriber.enqueue(name.to_owned(), payload, delivery, None);
+            }
+        }
+    }
+
+    pub(crate) fn enqueue_account_owner(
+        &self,
+        id: &str,
+        name: &str,
+        payload: serde_json::Value,
+        owner: EventOwner,
+    ) {
+        if let Ok(map) = self.subscribers.lock() {
+            if let Some(subscriber) = map.get(id) {
+                subscriber.enqueue(name.to_owned(), payload, "owner_stream", Some(owner));
             }
         }
     }
@@ -177,7 +205,7 @@ impl SubscriberRegistry {
     ) {
         if let Ok(map) = self.subscribers.lock() {
             for subscriber in map.values() {
-                subscriber.enqueue(name.to_owned(), payload.clone(), delivery);
+                subscriber.enqueue(name.to_owned(), payload.clone(), delivery, None);
             }
         }
     }

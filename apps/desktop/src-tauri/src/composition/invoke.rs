@@ -199,6 +199,15 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::system::get_process_resources,
             crate::keep_awake::keep_awake_supported,
             crate::keep_awake::set_keep_awake,
+            crate::ssh_hosts::commands::ssh_host_invoke,
+            crate::ssh_hosts::commands::ssh_hosts_browse_dir,
+            crate::ssh_hosts::commands::ssh_hosts_config_list,
+            crate::ssh_hosts::commands::ssh_hosts_connect,
+            crate::ssh_hosts::commands::ssh_hosts_disconnect,
+            crate::ssh_hosts::commands::ssh_hosts_list,
+            crate::ssh_hosts::commands::ssh_hosts_probe,
+            crate::ssh_hosts::commands::ssh_hosts_remove,
+            crate::ssh_hosts::commands::ssh_hosts_update,
         ]);
 
     Box::new(move |invoke| {

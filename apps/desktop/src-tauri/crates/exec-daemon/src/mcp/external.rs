@@ -64,6 +64,19 @@ impl ExternalAuthority {
                 now_ms: self.clock.now_millis(),
             })
             .ok()?;
+        if !crate::remote_tools::custom_mcp::permits_external_client(
+            &self.store,
+            &stored.user_id,
+            &stored.thread_id,
+            stored.run_id.as_deref(),
+            &stored.connection_id,
+            &stored.session_id,
+        ) {
+            let _ = self
+                .store
+                .close_external_session(&stored.session_id, self.clock.now_millis());
+            return None;
+        }
         Some(scope(stored))
     }
 
@@ -94,6 +107,16 @@ impl ExternalAuthority {
                         .is_some_and(|path| path.to_str() == Some(expected.workspace_path.as_str()))
             });
         if !checkout_valid {
+            return false;
+        }
+        if !crate::remote_tools::custom_mcp::permits_external_client(
+            &self.store,
+            &expected.user_id,
+            &expected.thread_id,
+            expected.run_id.as_deref(),
+            &expected.connection_id,
+            &expected.session_id,
+        ) {
             return false;
         }
         self.store

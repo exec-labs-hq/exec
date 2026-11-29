@@ -62,3 +62,31 @@ pub(super) fn record(
         .map(|done| done.ended)
         .map_err(|e| e.code.to_string())
 }
+
+/// Preserve the running attempt while scoped teardown still needs confirmation.
+pub(super) fn settle_sandbox_launch(
+    store: &exec_domain::store::Store,
+    attempt: &AdmittingAttempt,
+    now_ms: i64,
+) -> Result<(), String> {
+    use super::super::settle;
+    use exec_domain::orchestration::message::Outcome;
+    if let Some((run, path, parent, parent_path, _, _)) =
+        settle::active_worker_facts(store, &attempt.worker_id, attempt.generation)?
+    {
+        settle::insert_fallback_result(
+            store,
+            &run,
+            &attempt.worker_id,
+            attempt.generation,
+            &path,
+            &parent,
+            &parent_path,
+            Outcome::Failed,
+            "The sandbox worker could not start.",
+            now_ms,
+        )?;
+        settle::mark_worker_settling(store, &attempt.worker_id, now_ms)?;
+    }
+    Ok(())
+}

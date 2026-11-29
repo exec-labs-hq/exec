@@ -1,5 +1,6 @@
 import { McpSettingsPage } from '../mcp/public.js';
 import { AgentSettingsPage } from '../agents/public.js';
+import { HostsSettingsPage } from '../../hosts/public.js';
 import { ArchiveSettingsPage } from '../archive/ArchiveSettingsPage.js';
 import { GenerationSettingsPage } from '../generation/public.js';
 import { OrchestrationSettingsPage } from '../orchestration/public.js';
@@ -28,6 +29,7 @@ export function SettingsSectionContent({
   switch (activeTab) {
     case 'mcp': return <McpSettingsPage />;
     case 'agents': return <AgentSettingsPage />;
+    case 'hosts': return <HostsSettingsPage />;
     case 'generation': return <GenerationSettingsPage />;
     case 'archive': return <ArchiveSettingsPage />;
     case 'orchestration': return <OrchestrationSettingsPage />;

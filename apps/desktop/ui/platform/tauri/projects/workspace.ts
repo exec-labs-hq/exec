@@ -2,16 +2,25 @@ import type { Workspace } from '../../../entities/workspace/model/workspace.js';
 import { getMockWorkspace } from '../files/preview.js';
 import { invokeFinite } from '../client.js';
 import { isBrowserPreview } from '../runtime.js';
+import { invokeOnHost, isRemoteHostId, toVirtualRemotePath } from '../hosts.js';
 
 export interface RepositoryDefaults {
   repositoriesRoot: string;
 }
 
 /** The native host resolves this path so the WebView never guesses a platform home directory. */
-export const getRepositoryDefaults = (): Promise<RepositoryDefaults> =>
-  isBrowserPreview
-    ? Promise.resolve({ repositoriesRoot: '/mock/exec/repositories' })
+export const getRepositoryDefaults = (hostId?: string): Promise<RepositoryDefaults> => {
+  if (isBrowserPreview) {
+    return Promise.resolve({
+      repositoriesRoot: isRemoteHostId(hostId) && hostId
+        ? toVirtualRemotePath(hostId, '/home/user/exec/repositories')
+        : '/mock/exec/repositories',
+    });
+  }
+  return isRemoteHostId(hostId) && hostId
+    ? invokeOnHost<RepositoryDefaults>(hostId, 'get_repository_defaults', {})
     : invokeFinite<RepositoryDefaults>('get_repository_defaults');
+};
 
 /** Hydrate persisted repositories and active worktrees from native storage. */
 export const loadWorkspace = (): Promise<Workspace> =>

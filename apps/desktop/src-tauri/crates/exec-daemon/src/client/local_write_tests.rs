@@ -94,6 +94,7 @@ impl Peer {
         let peer = server.join().unwrap();
         let interrupt = match &client.writer {
             SharedWriter::Local(writer) => writer.stream.lock().unwrap().try_clone().unwrap(),
+            SharedWriter::Stdio(_) => unreachable!(),
             #[cfg(feature = "remote-test-harness")]
             SharedWriter::Remote(_) => unreachable!(),
         };
@@ -137,6 +138,7 @@ impl Peer {
         loop {
             let busy = match &self.client.writer {
                 SharedWriter::Local(writer) => writer.stream.try_lock().is_err(),
+                SharedWriter::Stdio(_) => unreachable!(),
                 #[cfg(feature = "remote-test-harness")]
                 SharedWriter::Remote(_) => unreachable!(),
             };

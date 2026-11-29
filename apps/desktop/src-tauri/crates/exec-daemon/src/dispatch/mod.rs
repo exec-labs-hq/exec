@@ -15,11 +15,13 @@ mod filesystem;
 pub(crate) use filesystem::finish_native_mcp_work;
 mod filesystem_effects;
 mod git;
+mod host_browse;
 mod loops;
 pub(crate) use loops::write_terminal_run_reports;
 mod harness;
 mod harness_effects;
 pub(crate) mod harness_stream;
+mod loops_mcp_grants;
 mod mcp_client_config;
 mod mcp_client_credentials;
 mod mcp_clients;
@@ -35,6 +37,7 @@ pub(crate) mod orchestration;
 mod plans;
 pub(crate) mod pty;
 mod pty_user_mcp;
+mod remote_tools;
 mod repository_navigation;
 mod repository_operations;
 mod reviews;
@@ -102,6 +105,9 @@ const AREAS: &[(AreaSupports, AreaDispatch)] = &[
     (filesystem_effects::supports, filesystem_effects::dispatch),
     (git::supports, git::dispatch),
     (loops::supports, loops::dispatch),
+    (host_browse::supports, host_browse::dispatch),
+    (loops_mcp_grants::supports, loops_mcp_grants::dispatch),
+    (remote_tools::supports, remote_tools::dispatch),
     (plans::supports, plans::dispatch),
     (reviews::supports, reviews::dispatch),
     (harness::supports, harness::dispatch),

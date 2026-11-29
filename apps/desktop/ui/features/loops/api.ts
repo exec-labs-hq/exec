@@ -1,7 +1,9 @@
-import type { LoopSchedule, LoopSettings, LoopState, LoopView } from './model/contracts.js';
+import { defaultLoopSettings, type LoopIsolationMode, type LoopSchedule, type LoopSettings, type LoopState, type LoopView } from './model/contracts.js';
 import { getPreviewLoops } from './preview.js';
+import { loopMcpGrantPayload } from './api/mcp-grants.js';
 import { invokeFinite } from '../../platform/tauri/client.js';
 import { isBrowserPreview } from '../../platform/tauri/runtime.js';
+import type { UserMcpServer } from '../../platform/tauri/user-mcp-servers.js';
 
 export interface LoopDefinitionInput {
   repositoryId: string;
@@ -20,7 +22,10 @@ export async function loopList(): Promise<LoopView[]> {
   return value.map(decodeScheduleDefinition);
 }
 
-export const loopCreate = async (definition: LoopDefinitionInput): Promise<{ id?: string }> => {
+export const loopCreate = async (
+  definition: LoopDefinitionInput,
+  initialGrants: readonly UserMcpServer[] = [],
+): Promise<{ id?: string }> => {
   const result = await invokeFinite<unknown>('loop_save', {
     action: 'create',
     repository_id: definition.repositoryId,
@@ -30,11 +35,12 @@ export const loopCreate = async (definition: LoopDefinitionInput): Promise<{ id?
     time_limit_seconds: definition.timeLimitSeconds,
     ...(definition.settings ? { settings: definition.settings } : {}),
     ...(definition.planRef !== undefined ? { plan_ref: definition.planRef } : {}),
+    ...(initialGrants.length > 0 ? { initial_mcp_grants: initialGrants.map(loopMcpGrantPayload) } : {}),
   });
-  const id = typeof result === 'object' && result !== null && 'loopId' in result && typeof result.loopId === 'string'
-    ? result.loopId
-    : undefined;
-  return id ? { id } : {};
+  if (!result || typeof result !== 'object') return {};
+  const response = result as { id?: unknown; loopId?: unknown };
+  const id = typeof response.id === 'string' && response.id ? response.id : response.loopId;
+  return typeof id === 'string' && id ? { id } : {};
 };
 
 export const loopUpdate = (
@@ -78,14 +84,28 @@ function decodeScheduleDefinition(value: unknown): LoopView {
     timeLimitSeconds: positiveNumber(definition.timeLimitSeconds, 'timeLimitSeconds'),
     nextDueAtMs: nullableNumber(definition.nextDueAtMs, 'nextDueAtMs'),
     version: positiveNumber(definition.version, 'version'),
-    ...(definition.planPolicy !== undefined ? {settings: {
-      harnessId: nullableString(definition.harnessId, 'harnessId'),
-      modelId: nullableString(definition.modelId, 'modelId'),
-      effort: nullableString(definition.effort, 'effort'),
-      planPolicy: enumValue(definition.planPolicy, ['none', 'agent'], 'planPolicy'),
-      deleteWorkspaceOnAchieved: booleanValue(definition.deleteWorkspaceOnAchieved),
-    }, planRef: nullableString(definition.planRef, 'planRef'), completedAtMs: nullableNumber(definition.completedAtMs, 'completedAtMs'),
-    pause: decodePause(definition.pause)} : {}),
+    ...((definition.planPolicy !== undefined || definition.isolationMode !== undefined) ? {
+      settings: {
+        ...(definition.planPolicy !== undefined ? {
+          harnessId: nullableString(definition.harnessId, 'harnessId'),
+          modelId: nullableString(definition.modelId, 'modelId'),
+          effort: nullableString(definition.effort, 'effort'),
+          planPolicy: enumValue(definition.planPolicy, ['none', 'agent'], 'planPolicy'),
+          deleteWorkspaceOnAchieved: booleanValue(definition.deleteWorkspaceOnAchieved),
+        } : defaultLoopSettings()),
+        ...(definition.isolationMode !== undefined ? {
+          isolationMode: enumValue(definition.isolationMode, ['project_worktree', 'sandbox_per_run'] as const satisfies readonly LoopIsolationMode[], 'isolationMode'),
+        } : {}),
+        ...(definition.sandboxProfile !== undefined ? {
+          sandboxProfile: nullableString(definition.sandboxProfile, 'sandboxProfile'),
+        } : {}),
+      },
+      ...(definition.planPolicy !== undefined ? {
+        planRef: nullableString(definition.planRef, 'planRef'),
+        completedAtMs: nullableNumber(definition.completedAtMs, 'completedAtMs'),
+        pause: decodePause(definition.pause),
+      } : {}),
+    } : {}),
   };
 }
 

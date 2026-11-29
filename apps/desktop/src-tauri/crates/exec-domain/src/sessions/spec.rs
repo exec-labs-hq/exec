@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::loops::settings::{is_valid_sandbox_profile, IsolationMode};
 pub const MAX_SPEC_BYTES: usize = 40_960;
 pub const MAX_MANAGED_PROMPT_BYTES: usize = 32 * 1024;
 pub const MAX_TERMINAL_PROMPT_BYTES: usize = 16 * 1024;
@@ -55,6 +56,16 @@ pub enum Workspace {
     },
 }
 
+/// Container or sandbox isolation frozen onto one Run launch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunIsolationSpec {
+    pub mode: IsolationMode,
+    pub profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
 /// What the agent starts with, and what the start needs to be true.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -67,9 +78,11 @@ pub struct AgentStartSpec {
     pub prompt: String,
     /// When set, a plan folder is written for this request before the prompt.
     pub planning_request: Option<String>,
-    /// Facts that must hold: `exec_mcp`, or `skill:<name>`.
+    /// Facts that must hold: `exec_mcp`, `sandbox`, `sandbox:<profile>`, or `skill:<name>`.
     pub requires: Vec<String>,
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<RunIsolationSpec>,
 }
 
 /// Why a specification is refused.
@@ -102,10 +115,18 @@ impl AgentStartSpec {
         let requires_ok = self.requires.len() <= MAX_REQUIRES
             && self.requires.iter().all(|entry| {
                 entry == "exec_mcp"
+                    || entry == "sandbox"
+                    || entry
+                        .strip_prefix("sandbox:")
+                        .is_some_and(is_valid_sandbox_profile)
                     || entry
                         .strip_prefix("skill:")
                         .is_some_and(|name| text_ok(name, 64))
             });
+        let isolation_ok = self.isolation.as_ref().is_none_or(|iso| {
+            is_valid_sandbox_profile(&iso.profile)
+                && iso.run_id.as_deref().is_none_or(|id| text_ok(id, 128))
+        });
         let tags_ok = self.tags.len() <= MAX_TAGS
             && self
                 .tags
@@ -124,6 +145,7 @@ impl AgentStartSpec {
                 .is_some_and(|request| !text_ok(request, MAX_PROMPT_BYTES))
             || !workspace_ok
             || !requires_ok
+            || !isolation_ok
             || !tags_ok
         {
             return Err(SpecError::Invalid);

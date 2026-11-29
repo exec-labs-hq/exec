@@ -10,4 +10,5 @@ pub mod settings;
 mod slug;
 pub mod verdict;
 
+pub use settings::{IsolationMode, DEFAULT_SANDBOX_PROFILE};
 pub use slug::{slug_base_from_name, title_from_objective, LoopSlug, SlugError};

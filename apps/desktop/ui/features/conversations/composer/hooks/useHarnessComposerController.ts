@@ -6,6 +6,8 @@ import { showsPromptDestinationPicker } from '../model/prompt-destination.js';
 import { matchesAttemptTarget } from '../model/target-fence.js';
 import { useModelEffort } from '../runtime/useModelEffort.js';
 import { buildHarnessComposerView } from './buildHarnessComposerView.js';
+import { resolveComposerPinnedHostId } from '../model/host-pin.js';
+import { usePinnedRemoteHost } from './usePinnedRemoteHost.js';
 import { useComposerAttachmentInput } from './useComposerAttachmentInput.js';
 import { useComposerAttemptFence, useComposerAuxiliaryWiring, useComposerSwarmPort } from './useComposerAttemptFence.js';
 import { useComposerCommands } from './useComposerCommands.js';
@@ -27,6 +29,8 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const homeBotSelected = onCaptureBot !== undefined;
   const captureMode = homeBotSelected || (props.onCapture !== undefined && selectedRepositoryId !== null);
   const scopedTarget = props.documentTarget;
+  const pinnedHostId = resolveComposerPinnedHostId(props);
+  const { offlineMessage: offlineHostNotice } = usePinnedRemoteHost(pinnedHostId);
   const { attachments, clearDraft, clearDraftIfUnchanged, setAttachments, setText, text } = useComposerDraftState({
     initialPastedTextAttachments: props.initialPastedTextAttachments ?? [],
     initialText: props.initialText,
@@ -84,7 +88,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
   const tools = useComposerTools({ addPaths: attachmentInput.addPaths, swarm, onError: setSendError });
   const hasPrompt = text.trim().length > 0 || attachments.length > 0;
   const unavailableTerminal = target.terminalUnavailable && !homeBotSelected;
-  const disabled = props.isSubmitDisabled === true || unavailableTerminal || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
+  const disabled = props.isSubmitDisabled === true || Boolean(offlineHostNotice) || unavailableTerminal || target.engineChanging || submitting || commands.preparing || presentation.conversationOpening
     || (props.isUnavailable && !target.terminalDestination)
     || scopedTarget?.busy === true
     || (!homeBotSelected && !target.harnessId && !target.terminalAgent && !target.terminalDestination);
@@ -130,7 +134,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
     attachmentInput, commands, mentionPalette, presentation, target, interrupt, tools, swarm,
     workspaceSelector, pickerDestination, selectedRepository, selectedRepositoryId,
     filteredRepositories, showWorkModeSelector, handleInputKeyDown, submit, homeBotSelected,
-    visibleSendError,
+    pinnedHostId, offlineHostNotice, visibleSendError,
     onRetry: async (retryText) => {
       if (sendError?.target && !matchesAttemptTarget(currentTargetRef.current, sendError.target)) {
         setSendError(null);

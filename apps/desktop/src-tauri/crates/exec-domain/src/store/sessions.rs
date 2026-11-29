@@ -21,5 +21,8 @@ pub const START_LEASE_MS: i64 = 90_000;
 #[path = "sessions/stop_tests.rs"]
 mod stop_tests;
 #[cfg(test)]
+#[path = "sessions/terminal_tests.rs"]
+mod terminal_tests;
+#[cfg(test)]
 #[path = "sessions/tests.rs"]
 mod tests;

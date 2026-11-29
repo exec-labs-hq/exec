@@ -31,19 +31,21 @@ pub(super) fn resolve(
     else {
         return Ok(None);
     };
-    let Ok(base) = services
+    let raw_path = PathBuf::from(workspace.path);
+    let path = raw_path
+        .canonicalize()
+        .map_err(|_| ServiceError::internal())?;
+    let in_rsi = services
         .visible_roots
         .worktrees
         .join(RSI_DIR)
         .canonicalize()
-    else {
-        return Ok(None);
-    };
-    let Ok(path) = PathBuf::from(&workspace.path).canonicalize() else {
-        return Ok(None);
-    };
-    if !path.starts_with(&base) || !path.is_dir() {
-        return Ok(None);
+        .is_ok_and(|base| path.starts_with(base));
+    let in_sandbox = services.sandbox.is_scratch_workspace(&raw_path)
+        && services.sandbox.is_scratch_workspace(&path)
+        && raw_path == path;
+    if !(in_rsi || in_sandbox) || !path.is_dir() {
+        return Err(ServiceError::internal());
     }
     let mut roots = vec![path.clone()];
     roots.extend(

@@ -5,6 +5,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { ClockGlyph, LoopGlyph, PriorityUrgentGlyph } from '../../../components/icons/index.js';
 import { on } from '../../../platform/tauri/events.js';
+import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
 import { loopGet } from '../api/runs.js';
 import type { LoopRun } from '../model/loop-run.js';
 import { filterRuns, groupRunsByDay, runNeedsYou, type RunTab } from '../model/run-history.js';
@@ -63,11 +64,13 @@ export function LoopRunsSection({
   useEffect(() => {
     loadedOlder.current = false; refreshQueued.current = false;
     ++generation.current; reading.current = false; setRuns([]); setCursor(null); void read();
-    const off = on('exec://loops-changed', () => void read());
+    const offLoops = on('exec://loops-changed', () => void read());
+    const offHosts = onSshHostsChanged(() => void read());
     const timer = window.setInterval(() => void read(), 5000);
     return () => {
       ++generation.current; reading.current = false; window.clearInterval(timer);
-      void off.then((unlisten) => unlisten()).catch(() => undefined);
+      void offLoops.then((unlisten) => unlisten()).catch(() => undefined);
+      void offHosts.then((unlisten) => unlisten()).catch(() => undefined);
     };
   }, [read]);
 

@@ -186,6 +186,7 @@ export async function buildAndStage(targets, {
   for (const target of selectedTargets) {
     await run('cargo', [
       'build',
+      '--config', 'profile.release.package.exec-daemon.opt-level="z"',
       '--manifest-path', path.join(root, 'apps', 'desktop', 'src-tauri', 'Cargo.toml'),
       '--target-dir', targetDir,
       '--locked',

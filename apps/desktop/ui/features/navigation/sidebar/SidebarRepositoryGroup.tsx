@@ -10,6 +10,12 @@ import {
   NewGlyph,
 } from '../../../components/icons/index.js';
 import type { Repository, Thread } from '../../../entities/workspace/model/workspace.js';
+import {
+  LOCAL_HOST_ID,
+  extractHostIdFromId,
+  isRemoteHostId,
+} from '../../../entities/ssh-host/public.js';
+import { HostStatusBadge } from '../../hosts/public.js';
 import { SidebarDevWorkspace } from './SidebarDevWorkspace.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 
@@ -37,6 +43,9 @@ export function SidebarRepositoryGroup({
 }): React.JSX.Element {
   const ownsActive = activeThreadId !== null && threads.some((thread) => thread.id === activeThreadId);
   const [collapsed, setCollapsed] = useState(!ownsActive);
+  const repositoryHostId = extractHostIdFromId(repository.id) !== LOCAL_HOST_ID
+    ? extractHostIdFromId(repository.id)
+    : extractHostIdFromId(repository.path);
   // Entering an owned worktree expands the group; a manual collapse holds until a different destination enters.
   useEffect(() => {
     if (ownsActive) setCollapsed(false);
@@ -58,6 +67,7 @@ export function SidebarRepositoryGroup({
             {repository.name}
           </span>
         </button>
+        {isRemoteHostId(repositoryHostId) && <HostStatusBadge hostId={repositoryHostId} />}
 
         <div className="flex items-center opacity-0 transition-opacity group-hover/repo:opacity-100 focus-within:opacity-100">
           <Tooltip content="Delete" hasHoverIndication={false}>

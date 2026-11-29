@@ -32,34 +32,39 @@ pub(crate) fn route_harness_stream_invoke(invoke: Invoke<Wry>) -> bool {
             return true;
         }
     };
-    let webview = invoke.message.webview();
-    let Some(supervisor) = webview.app_handle().try_state::<Arc<DaemonSupervisor>>() else {
+    let app = invoke.message.webview().app_handle().clone();
+    let Some(supervisor) = app.try_state::<Arc<DaemonSupervisor>>() else {
         invoke.resolver.reject(engine_unavailable());
         return true;
     };
     let supervisor = supervisor.inner().clone();
     invoke.resolver.respond_async(async move {
-        tauri::async_runtime::spawn_blocking(move || stream_call(&supervisor, command, payload))
-            .await
-            .map_err(|_| InvokeError::from(engine_unavailable()))?
-            .map_err(InvokeError::from)
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::ssh_hosts::route_stream_or_local(&app, &supervisor, command, payload)
+        })
+        .await
+        .map_err(|_| InvokeError::from(engine_unavailable()))?
+        .map_err(InvokeError::from)
     });
     true
 }
 
-fn stream_call(
-    supervisor: &Arc<DaemonSupervisor>,
-    operation: String,
-    payload: serde_json::Value,
-) -> Result<serde_json::Value, ServiceError> {
-    let client = supervisor.connected_client()?;
-    match client.stream_call(&operation, payload) {
-        Ok(value) => Ok(value),
-        Err(DaemonClientError::Operation(error)) => terminal_error(error),
-        Err(DaemonClientError::Transport(_)) => {
-            supervisor.clear_client();
-            supervisor.reconnect_in_background();
-            Err(engine_unavailable())
+impl DaemonSupervisor {
+    pub(crate) fn stream_call(
+        self: &Arc<Self>,
+        operation: String,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, ServiceError> {
+        let client = self.connected_client()?;
+        match client.stream_call(&operation, payload) {
+            Ok(value) => Ok(value),
+            Err(DaemonClientError::Operation(error)) => terminal_error(error),
+            Err(DaemonClientError::Timeout) => Err(super::routing::operation_timeout()),
+            Err(DaemonClientError::Transport(_)) => {
+                self.clear_client();
+                self.reconnect_in_background();
+                Err(engine_unavailable())
+            }
         }
     }
 }

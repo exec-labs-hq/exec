@@ -217,6 +217,7 @@ pub(super) fn fixture() -> (Fixture, Arc<AuditLoops>, String) {
         effort: Some("low".into()),
         plan_policy: PlanPolicy::None,
         delete_workspace_on_achieved: false,
+        ..LoopSettings::default()
     };
     store
         .save_loop_definition(&SaveDefinition {

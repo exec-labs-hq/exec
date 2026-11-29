@@ -33,6 +33,7 @@ impl Store {
             return Err("Loop schedule input is not valid.".to_string());
         }
         validate_schedule_duration(schedule, max_run_seconds)?;
+        let settings = settings.normalized();
         settings.validate().map_err(str::to_string)?;
         let schedule_json = schedule.to_json().map_err(|error| error.to_string())?;
         let next_due_at_ms = next_due_after_ms(schedule, state, now_ms)?;
@@ -51,6 +52,7 @@ impl Store {
                 "UPDATE loops SET name=?3,goal=?4,schedule_json=?5,schedule_state=?6,
                      time_limit_seconds=?7,next_due_at_ms=?8,schedule_cursor_ms=NULL,
                      harness_id=?11,model_id=?12,effort=?13,plan_policy=?14,delete_workspace_on_achieved=?15,
+                     isolation_mode=?16,sandbox_profile=?17,
                      pause_source=CASE WHEN ?6='paused' THEN COALESCE(pause_source,'user') END,
                      pause_reason=CASE WHEN ?6='paused' THEN pause_reason END,
                      paused_pursuit_id=CASE WHEN ?6='paused' THEN paused_pursuit_id END,
@@ -72,6 +74,8 @@ impl Store {
                     settings.effort,
                     settings.plan_policy.as_str(),
                     i64::from(settings.delete_workspace_on_achieved),
+                    settings.isolation_mode.as_str(),
+                    settings.sandbox_profile,
                 ],
             )
             .map_err(db_error)?;

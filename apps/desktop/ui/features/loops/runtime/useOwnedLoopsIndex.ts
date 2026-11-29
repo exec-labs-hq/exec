@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loopList } from '../api.js';
 import { on } from '../../../platform/tauri/events.js';
+import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
 import type { LoopsContextValue, LoopsStatus } from '../model/runtime.js';
 
 interface Owner {id: string | null; request: number; active: boolean}
@@ -36,6 +37,7 @@ export function useOwnedLoopsIndex(userId: string | null): LoopsContextValue {
     const listeners = [
       on('exec://loops-changed', hint),
       on('exec://loop-run-changed', hint),
+      onSshHostsChanged(hint),
       on('service:health', (payload) => {
         if (payload?.service === 'core' && payload.state === 'healthy') hint();
       }),

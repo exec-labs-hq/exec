@@ -41,6 +41,7 @@ pub(super) fn spec(workspace: Workspace, planning: bool) -> AgentStartSpec {
         planning_request: planning.then(|| "Keep CI green.".to_string()),
         requires: vec!["exec_mcp".into()],
         tags: vec!["loop:loop-1".into(), "run:run-1".into()],
+        isolation: None,
     }
 }
 

@@ -201,6 +201,7 @@ fn continuing_a_pursuit_keeps_the_admitted_agent_and_goal_after_editing() {
             "archive-achieved:false".into(),
             "scheduled:false".into(),
         ],
+        isolation: None,
     }
     .freeze()
     .unwrap();

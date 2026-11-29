@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use exec_domain::orchestration::eligibility::supports_exec_mcp;
+use exec_domain::orchestration::role_snapshot::SnapshotCandidate;
 use exec_domain::store::orchestration::Bind;
 use exec_domain::store::Store;
 
@@ -121,6 +122,12 @@ pub fn launch_attempt(
                 code: "unsupported_interface_mode",
             });
         }
+        if attempt.sandbox_per_run
+            && (candidate.mode == "terminal" || !executors.managed.supports_sandbox())
+        {
+            last_code = "sandbox_worker_unavailable";
+            continue;
+        }
         update_attempt_candidate(store, &attempt.worker_id, attempt.generation, candidate)?;
         let opening = build_opening_for_candidate(attempt, snapshot.as_ref(), candidate);
         if candidate.mode == "terminal" {
@@ -214,22 +221,7 @@ pub fn launch_attempt(
             let request_key =
                 managed_request_key(&attempt.worker_id, attempt.generation, candidate.position);
             let conversation_id = managed_conversation_id(&request_key);
-            let req = ManagedLaunchRequest {
-                user_id: attempt.user_id.clone(),
-                thread_id: attempt.thread_id.clone(),
-                run_id: attempt.run_id.clone(),
-                worker_id: attempt.worker_id.clone(),
-                generation: attempt.generation,
-                candidate_position: candidate.position,
-                agent_id: candidate.agent.clone(),
-                model_id: candidate.model.clone(),
-                effort: candidate.effort.clone(),
-                title: attempt.title.clone(),
-                mutating: attempt.mutation_capability == "mutating",
-                worktree_override: attempt.child_worktree_path.clone(),
-                request_key,
-                conversation_id,
-            };
+            let req = managed_launch_request(attempt, candidate, conversation_id);
             match executors.managed.create_session(&req, now_ms) {
                 Ok(created_id) => {
                     executors.breaker.record_success();
@@ -257,4 +249,32 @@ pub fn launch_attempt(
         }
     }
     Ok(LaunchOutcome::Failed { code: last_code })
+}
+
+pub(super) fn managed_launch_request(
+    attempt: &AdmittingAttempt,
+    candidate: &SnapshotCandidate,
+    conversation_id: String,
+) -> ManagedLaunchRequest {
+    ManagedLaunchRequest {
+        user_id: attempt.user_id.clone(),
+        thread_id: attempt.thread_id.clone(),
+        run_id: attempt.run_id.clone(),
+        worker_id: attempt.worker_id.clone(),
+        generation: attempt.generation,
+        candidate_position: candidate.position,
+        agent_id: candidate.agent.clone(),
+        model_id: candidate.model.clone(),
+        effort: candidate.effort.clone(),
+        title: attempt.title.clone(),
+        mutating: attempt.mutation_capability == "mutating",
+        sandbox_per_run: attempt.sandbox_per_run,
+        worktree_override: attempt.child_worktree_path.clone(),
+        request_key: managed_request_key(
+            &attempt.worker_id,
+            attempt.generation,
+            candidate.position,
+        ),
+        conversation_id,
+    }
 }

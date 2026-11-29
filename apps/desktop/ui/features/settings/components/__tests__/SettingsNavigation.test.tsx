@@ -27,36 +27,45 @@ afterEach(async () => {
   host.remove();
 });
 
-test('places Orchestration directly after Agents and supports the full keyboard tab contract', async () => {
+test('places Hosts directly after Agents, followed by Orchestration, and supports the full keyboard tab contract', async () => {
   const onTabChange = vi.fn();
   await act(async () => root.render(<SettingsNavigation activeTab="agents" onTabChange={onTabChange} />));
 
   const tabs = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const names = tabs.map((tab) => tab.textContent);
   const agentsIndex = names.indexOf('Agents');
+  const hostsIndex = names.indexOf('Hosts');
   const orchestrationIndex = names.indexOf('Orchestration');
   const mcpIndex = names.indexOf('MCP connections');
   const browserControlIndex = names.indexOf('Browser Control');
+  const hostsTab = tabs[hostsIndex];
   const orchestration = tabs[orchestrationIndex];
   const browserControl = tabs[browserControlIndex];
 
-  expect(orchestrationIndex).toBe(agentsIndex + 1);
+  expect(hostsIndex).toBe(agentsIndex + 1);
+  expect(orchestrationIndex).toBe(hostsIndex + 1);
   expect(mcpIndex).toBe(orchestrationIndex + 1);
+  expect(hostsTab?.id).toBe('settings-tab-hosts');
   expect(tabs[mcpIndex]?.id).toBe('settings-tab-mcp');
   expect(browserControlIndex).toBe(mcpIndex + 1);
   expect(orchestration?.id).toBe('settings-tab-orchestration');
   expect(browserControl?.id).toBe('settings-tab-browser');
-  expect(orchestration?.getAttribute('aria-selected')).toBe('false');
+  expect(hostsTab?.getAttribute('aria-selected')).toBe('false');
 
   const tablist = host.querySelector<HTMLElement>('[role="tablist"]');
+  await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+  expect(onTabChange).toHaveBeenLastCalledWith('hosts');
+  expect(document.activeElement).toBe(hostsTab);
+
+  await act(async () => root.render(<SettingsNavigation activeTab="hosts" onTabChange={onTabChange} />));
+  expect(hostsTab?.getAttribute('aria-selected')).toBe('true');
+  expect(tabs[agentsIndex]?.getAttribute('aria-selected')).toBe('false');
+
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
   expect(onTabChange).toHaveBeenLastCalledWith('orchestration');
   expect(document.activeElement).toBe(orchestration);
 
   await act(async () => root.render(<SettingsNavigation activeTab="orchestration" onTabChange={onTabChange} />));
-  expect(orchestration?.getAttribute('aria-selected')).toBe('true');
-  expect(tabs[agentsIndex]?.getAttribute('aria-selected')).toBe('false');
-
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
   expect(onTabChange).toHaveBeenLastCalledWith('mcp');
   expect(document.activeElement).toBe(tabs[mcpIndex]);
@@ -66,8 +75,8 @@ test('places Orchestration directly after Agents and supports the full keyboard 
 
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
   await act(async () => tablist?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })));
-  expect(onTabChange).toHaveBeenNthCalledWith(4, 'general');
-  expect(onTabChange).toHaveBeenNthCalledWith(5, 'permissions');
+  expect(onTabChange).toHaveBeenNthCalledWith(5, 'general');
+  expect(onTabChange).toHaveBeenNthCalledWith(6, 'permissions');
 });
 
 test('places Memory after Skills in the Settings rail', async () => {
@@ -101,10 +110,12 @@ test('the collapsed rail keeps every section as a Tooltip-backed icon-only tab w
   const onTabChange = vi.fn();
   await act(async () => root.render(<SettingsNavigation activeTab="agents" onTabChange={onTabChange} collapsed />));
   const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  expect(tabs).toHaveLength(14);
+  expect(tabs).toHaveLength(15);
   expect(tabs.every((tab) => Boolean(tab.getAttribute('aria-label')) && !tab.hasAttribute('title') && tab.textContent === '')).toBe(true);
   expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
   await act(async () => tabs[2]!.click());
+  expect(onTabChange).toHaveBeenCalledWith('hosts');
+  await act(async () => tabs[3]!.click());
   expect(onTabChange).toHaveBeenCalledWith('orchestration');
 });
 

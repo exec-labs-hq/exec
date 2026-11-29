@@ -25,8 +25,15 @@ impl ChannelToken {
     /// Mints a fresh token and writes it to a user-only file under the data
     /// root, replacing any stale token from a previous daemon.
     pub fn mint(data_root: &Path) -> io::Result<Self> {
+        Self::mint_file(data_root.join("execd.token"))
+    }
+
+    pub(crate) fn mint_ssh(data_root: &Path) -> io::Result<Self> {
+        Self::mint_file(data_root.join("ssh.token"))
+    }
+
+    fn mint_file(path: PathBuf) -> io::Result<Self> {
         let value = random_hex(TOKEN_BYTES)?;
-        let path = data_root.join("execd.token");
         write_user_only(&path, value.as_bytes())?;
         Ok(Self { value, path })
     }
@@ -43,8 +50,15 @@ impl ChannelToken {
     /// A supervisor never follows a symlink or accepts widened permissions,
     /// preventing another local account from substituting a channel secret.
     pub fn read(data_root: &Path) -> io::Result<String> {
-        let path = data_root.join("execd.token");
-        let metadata = fs::symlink_metadata(&path)?;
+        Self::read_file(&data_root.join("execd.token"))
+    }
+
+    pub(crate) fn read_ssh(data_root: &Path) -> io::Result<String> {
+        Self::read_file(&data_root.join("ssh.token"))
+    }
+
+    fn read_file(path: &Path) -> io::Result<String> {
+        let metadata = fs::symlink_metadata(path)?;
         if !metadata.file_type().is_file() || metadata.len() != TOKEN_BYTES as u64 * 2 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -66,9 +80,9 @@ impl ChannelToken {
         let mut file = fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
-            .open(&path)?;
+            .open(path)?;
         #[cfg(not(unix))]
-        let mut file = fs::File::open(&path)?;
+        let mut file = fs::File::open(path)?;
         file.read_to_string(&mut raw)?;
         if raw.len() != TOKEN_BYTES * 2 || !raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(io::Error::new(

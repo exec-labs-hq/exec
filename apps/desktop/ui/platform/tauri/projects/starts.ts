@@ -4,6 +4,7 @@ import type { OperationSnapshot } from '../operations.js';
 import { invokeFinite } from '../client.js';
 import { getMockWorkspace } from '../files/preview.js';
 import { isBrowserPreview } from '../runtime.js';
+import { invokeOnHost, isRemoteHostId, toVirtualRemotePath } from '../hosts.js';
 
 const registerMockRepository = async (path: string): Promise<Repository> => {
   const workspace = await getMockWorkspace();
@@ -24,11 +25,15 @@ const registerMockRepository = async (path: string): Promise<Repository> => {
   return repository;
 };
 
-export const startClone = (url: string, location: string): Promise<OperationSnapshot<Repository>> =>
-  isBrowserPreview
-    ? registerMockRepository(
-      `${location}/${url.replace(/\/$/, '').split('/').at(-1)?.replace(/\.git$/, '') ?? 'repo'}`,
-    ).then((repository) => ({
+export const startClone = (
+  url: string,
+  location: string,
+  hostId?: string,
+): Promise<OperationSnapshot<Repository>> => {
+  const resolvedLocation = isRemoteHostId(hostId) && hostId ? toVirtualRemotePath(hostId, location) : location;
+  const repoName = url.replace(/\/$/, '').split(/[/:]/).at(-1)?.replace(/\.git$/, '') ?? 'repo';
+  return isBrowserPreview
+    ? registerMockRepository(`${resolvedLocation}/${repoName}`).then((repository) => ({
       id: crypto.randomUUID(),
       kind: 'clone_repository',
       state: 'succeeded',
@@ -38,15 +43,20 @@ export const startClone = (url: string, location: string): Promise<OperationSnap
       lastProgressAtMs: Date.now(),
       result: repository,
     }))
-    : invokeFinite<OperationSnapshot<Repository>>('start_clone', { url, location });
+    : invokeFinite<OperationSnapshot<Repository>>('start_clone', { url, location: resolvedLocation });
+};
 
 export const checkScaffoldRequirements = (
   template: ScaffoldTemplate,
-): Promise<ScaffoldRequirements> =>
-  isBrowserPreview
-    ? Promise.resolve({ nodeAvailable: true, pythonAvailable: true, installer: 'homebrew' })
+  hostId?: string,
+): Promise<ScaffoldRequirements> => {
+  if (isBrowserPreview) {
+    return Promise.resolve({ nodeAvailable: true, pythonAvailable: true, installer: 'homebrew' });
+  }
+  return isRemoteHostId(hostId) && hostId
+    ? invokeOnHost<ScaffoldRequirements>(hostId, 'check_scaffold_requirements', { template })
     : invokeFinite<ScaffoldRequirements>('check_scaffold_requirements', { template });
-
+};
 export const startInstallScaffoldRequirement = (
   requirement: 'node' | 'python',
   installer: 'homebrew' | 'winget',
@@ -67,9 +77,11 @@ export const startScaffold = (
   name: string,
   parent: string,
   template: ScaffoldTemplate,
-): Promise<OperationSnapshot<Repository>> =>
-  isBrowserPreview
-    ? registerMockRepository(`${parent}/${name}`).then((repository) => ({
+  hostId?: string,
+): Promise<OperationSnapshot<Repository>> => {
+  const resolvedParent = isRemoteHostId(hostId) && hostId ? toVirtualRemotePath(hostId, parent) : parent;
+  return isBrowserPreview
+    ? registerMockRepository(`${resolvedParent}/${name}`).then((repository) => ({
       id: crypto.randomUUID(),
       kind: 'scaffold_repository',
       state: 'succeeded',
@@ -79,11 +91,16 @@ export const startScaffold = (
       lastProgressAtMs: Date.now(),
       result: repository,
     }))
-    : invokeFinite<OperationSnapshot<Repository>>('start_scaffold', { name, parent, template });
+    : invokeFinite<OperationSnapshot<Repository>>('start_scaffold', { name, parent: resolvedParent, template });
+};
 
-export const startRegisterRepository = (path: string): Promise<OperationSnapshot<Repository>> =>
-  isBrowserPreview
-    ? registerMockRepository(path).then((repository) => ({
+export const startRegisterRepository = (
+  path: string,
+  hostId?: string,
+): Promise<OperationSnapshot<Repository>> => {
+  const resolvedPath = isRemoteHostId(hostId) && hostId ? toVirtualRemotePath(hostId, path) : path;
+  return isBrowserPreview
+    ? registerMockRepository(resolvedPath).then((repository) => ({
       id: crypto.randomUUID(),
       kind: 'register_repository',
       state: 'succeeded',
@@ -93,7 +110,8 @@ export const startRegisterRepository = (path: string): Promise<OperationSnapshot
       lastProgressAtMs: Date.now(),
       result: repository,
     }))
-    : invokeFinite<OperationSnapshot<Repository>>('start_register_repository', { path });
+    : invokeFinite<OperationSnapshot<Repository>>('start_register_repository', { path: resolvedPath });
+};
 
 const createMockThreadWorktree = async (repositoryId: string, title: string): Promise<Thread> => {
   const workspace = await getMockWorkspace();

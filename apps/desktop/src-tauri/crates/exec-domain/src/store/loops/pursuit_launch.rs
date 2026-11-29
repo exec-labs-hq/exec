@@ -2,8 +2,8 @@ use super::super::runs::RunRecord;
 use super::pursuit::{workspace_title, FirstRun, StartableLoop};
 use super::run_insert::{insert_run, NewRun};
 use crate::loops::brief::{build_brief, BriefContext, GUIDE_SKILL};
-use crate::loops::settings::PlanPolicy;
-use crate::sessions::spec::{AgentStartSpec, FrozenSpec, Workspace};
+use crate::loops::settings::{IsolationMode, PlanPolicy, DEFAULT_SANDBOX_PROFILE};
+use crate::sessions::spec::{AgentStartSpec, FrozenSpec, RunIsolationSpec, Workspace};
 use rusqlite::Transaction;
 
 /// What every Run of a Loop is launched with, frozen so it can be replayed exactly.
@@ -13,6 +13,8 @@ pub(super) fn launch_spec(
     workspace: Workspace,
     planning_request: Option<String>,
     prompt: &str,
+    isolation_mode: IsolationMode,
+    sandbox_profile: Option<&str>,
 ) -> Result<FrozenSpec, String> {
     let harness_id = schedule
         .settings
@@ -32,6 +34,21 @@ pub(super) fn launch_spec(
     if let Some(folder) = &schedule.plan_ref {
         tags.push(format!("plan:{folder}"));
     }
+    let mut requires = vec!["exec_mcp".to_string(), format!("skill:{GUIDE_SKILL}")];
+    let isolation = match isolation_mode {
+        IsolationMode::ProjectWorktree => None,
+        IsolationMode::SandboxPerRun => {
+            let profile = sandbox_profile
+                .unwrap_or(DEFAULT_SANDBOX_PROFILE)
+                .to_string();
+            requires.push(format!("sandbox:{profile}"));
+            Some(RunIsolationSpec {
+                mode: IsolationMode::SandboxPerRun,
+                profile,
+                run_id: Some(run_id.to_string()),
+            })
+        }
+    };
     AgentStartSpec {
         repository_id: schedule.repository_id.clone(),
         workspace,
@@ -40,8 +57,9 @@ pub(super) fn launch_spec(
         effort: schedule.settings.effort.clone(),
         prompt: prompt.to_string(),
         planning_request,
-        requires: vec!["exec_mcp".to_string(), format!("skill:{GUIDE_SKILL}")],
+        requires,
         tags,
+        isolation,
     }
     .freeze()
     .map_err(|_| "Loop settings are not valid.".to_string())
@@ -84,8 +102,23 @@ pub(super) fn insert_first_run(
     if let Some(folder) = &schedule.plan_ref {
         brief.push_str(&format!("\nUse the existing plan at .exec/plans/{folder}/plan.md. Keep that plan current and verify its status is done before reporting achieved.\n"));
     }
+    let (isolation_mode, sandbox_profile) = match &request.resume {
+        Some(resume) => (resume.isolation_mode, resume.sandbox_profile),
+        None => (
+            schedule.settings.isolation_mode,
+            schedule.settings.effective_sandbox_profile(),
+        ),
+    };
     let run_id = format!("run_{}", uuid::Uuid::new_v4());
-    let spec = launch_spec(schedule, &run_id, workspace, planning, &brief)?;
+    let spec = launch_spec(
+        schedule,
+        &run_id,
+        workspace,
+        planning,
+        &brief,
+        isolation_mode,
+        sandbox_profile,
+    )?;
     insert_run(
         transaction,
         &NewRun {
@@ -105,6 +138,8 @@ pub(super) fn insert_first_run(
             pursuit_id: &run_id,
             resumes_pursuit_id: request.resume.as_ref().map(|r| r.pursuit_id),
             previous_run_id: request.resume.as_ref().map(|r| r.previous_run_id),
+            isolation_mode,
+            sandbox_profile,
             spec: &spec,
         },
     )

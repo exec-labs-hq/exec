@@ -1,7 +1,6 @@
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::super::runs::row_to_run;
-use super::super::runs::RunRecord;
+use super::super::runs::{row_to_run, RunRecord, RUN_COLUMNS};
 use super::super::{db_error, Store};
 
 fn claimed_job_is_owned(
@@ -27,12 +26,7 @@ fn read_run(
 ) -> Result<Option<RunRecord>, String> {
     transaction
         .query_row(
-            "SELECT id,loop_id,user_id,organization_id,repository_id,attempt_no,
-                    trigger,thread_id,parent_conversation_id,phase,outcome,
-                    brief_snapshot,max_run_seconds,report_timestamp_ms,
-                    created_at_ms,updated_at_ms,version,
-                    scheduled_for_ms,deadline_at_ms,started_at_ms,ended_at_ms,loop_version,reseat_count,pursuit_id,verdict,verdict_summary
-             FROM runs WHERE id=?1 AND user_id=?2",
+            &format!("SELECT {RUN_COLUMNS} FROM runs AS run WHERE run.id=?1 AND user_id=?2"),
             params![run_id, user_id],
             |row| row_to_run(row, 0).map(|run| run.expect("selected Run exists")),
         )

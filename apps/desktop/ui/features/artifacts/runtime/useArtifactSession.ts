@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ArtifactWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import { formatHostDisplayPath } from '../../../entities/ssh-host/public.js';
 import {
   artifactProjectCopyPath,
   artifactProjectReveal,
@@ -109,7 +110,7 @@ export function useArtifactSession(tab: ArtifactWorkspaceTab) {
   const copyPath = useCallback(async () => {
     try {
       const path = await artifactProjectCopyPath({ thread_id: tab.threadId, slug: tab.slug, draft: tab.draft });
-      await navigator.clipboard.writeText(path);
+      await navigator.clipboard.writeText(formatHostDisplayPath(path));
       showNotice('Artifact path copied.', true);
     } catch {
       showNotice('Could not copy the artifact path.');

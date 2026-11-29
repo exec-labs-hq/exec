@@ -4,7 +4,44 @@
 use serde::{Deserialize, Serialize};
 
 const MAX_ID_BYTES: usize = 128;
+const MAX_SANDBOX_PROFILE_BYTES: usize = 64;
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];
+pub const DEFAULT_SANDBOX_PROFILE: &str = "ubuntu-24.04-v1";
+
+/// Validate a sandbox profile identifier (`[a-zA-Z0-9._:-]{1,64}`).
+pub fn is_valid_sandbox_profile(profile: &str) -> bool {
+    !profile.is_empty()
+        && profile.len() <= MAX_SANDBOX_PROFILE_BYTES
+        && profile
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
+}
+
+/// How a Loop Run isolates its working environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IsolationMode {
+    #[default]
+    ProjectWorktree,
+    SandboxPerRun,
+}
+
+impl IsolationMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ProjectWorktree => "project_worktree",
+            Self::SandboxPerRun => "sandbox_per_run",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "project_worktree" => Some(Self::ProjectWorktree),
+            "sandbox_per_run" => Some(Self::SandboxPerRun),
+            _ => None,
+        }
+    }
+}
 
 /// Whether the agent writes a plan folder before working.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,14 +72,17 @@ impl PlanPolicy {
 ///
 /// `harness_id: None` means the person has not chosen an agent yet. Such a Loop
 /// can be saved but cannot start, and says so when it is asked to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoopSettings {
     pub harness_id: Option<String>,
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub plan_policy: PlanPolicy,
     pub delete_workspace_on_achieved: bool,
+    pub isolation_mode: IsolationMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sandbox_profile: Option<String>,
 }
 
 impl Default for LoopSettings {
@@ -53,7 +93,51 @@ impl Default for LoopSettings {
             effort: None,
             plan_policy: PlanPolicy::Agent,
             delete_workspace_on_achieved: true,
+            isolation_mode: IsolationMode::ProjectWorktree,
+            sandbox_profile: None,
         }
+    }
+}
+
+fn default_plan_policy() -> PlanPolicy {
+    PlanPolicy::Agent
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawLoopSettings {
+    #[serde(default)]
+    harness_id: Option<String>,
+    #[serde(default)]
+    model_id: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default = "default_plan_policy")]
+    plan_policy: PlanPolicy,
+    #[serde(default = "default_true")]
+    delete_workspace_on_achieved: bool,
+    #[serde(default)]
+    isolation_mode: IsolationMode,
+    #[serde(default)]
+    sandbox_profile: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for LoopSettings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawLoopSettings::deserialize(deserializer)?;
+        Ok(Self {
+            harness_id: raw.harness_id,
+            model_id: raw.model_id,
+            effort: raw.effort,
+            plan_policy: raw.plan_policy,
+            delete_workspace_on_achieved: raw.delete_workspace_on_achieved,
+            isolation_mode: raw.isolation_mode,
+            sandbox_profile: raw.sandbox_profile,
+        }
+        .normalized())
     }
 }
 
@@ -64,6 +148,27 @@ impl LoopSettings {
         Self {
             harness_id: Some("codex".into()),
             ..Self::default()
+        }
+    }
+
+    /// Fill the default sandbox profile when `SandboxPerRun` omits one.
+    pub fn normalized(&self) -> Self {
+        let mut copy = self.clone();
+        if copy.isolation_mode == IsolationMode::SandboxPerRun && copy.sandbox_profile.is_none() {
+            copy.sandbox_profile = Some(DEFAULT_SANDBOX_PROFILE.to_string());
+        }
+        copy
+    }
+
+    /// The sandbox profile active for a Run admitted from these settings.
+    pub fn effective_sandbox_profile(&self) -> Option<&str> {
+        match self.isolation_mode {
+            IsolationMode::ProjectWorktree => None,
+            IsolationMode::SandboxPerRun => Some(
+                self.sandbox_profile
+                    .as_deref()
+                    .unwrap_or(DEFAULT_SANDBOX_PROFILE),
+            ),
         }
     }
 
@@ -83,6 +188,13 @@ impl LoopSettings {
             .effort
             .as_deref()
             .is_some_and(|effort| !EFFORTS.contains(&effort))
+        {
+            return Err("Loop settings are not valid.");
+        }
+        if self
+            .sandbox_profile
+            .as_deref()
+            .is_some_and(|profile| !is_valid_sandbox_profile(profile))
         {
             return Err("Loop settings are not valid.");
         }
@@ -118,42 +230,5 @@ impl PauseSource {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn defaults_plan_and_clean_up_and_choose_no_agent() {
-        let settings = LoopSettings::default();
-        assert_eq!(settings.plan_policy, PlanPolicy::Agent);
-        assert!(settings.delete_workspace_on_achieved && settings.harness_id.is_none());
-        assert!(settings.validate().is_ok());
-    }
-
-    #[test]
-    fn a_model_needs_an_agent_and_ids_and_effort_are_bounded() {
-        let mut settings = LoopSettings {
-            model_id: Some("gpt".into()),
-            ..LoopSettings::default()
-        };
-        assert!(settings.validate().is_err(), "a model without an agent");
-        settings.harness_id = Some("codex".into());
-        assert!(settings.validate().is_ok());
-        settings.effort = Some("ludicrous".into());
-        assert!(settings.validate().is_err());
-        settings.effort = Some("high".into());
-        settings.harness_id = Some(" ".into());
-        assert!(settings.validate().is_err());
-        settings.harness_id = Some("x".repeat(129));
-        assert!(settings.validate().is_err());
-    }
-
-    #[test]
-    fn the_wire_form_is_strict_and_defaults_what_is_missing() {
-        let parsed: LoopSettings = serde_json::from_str(r#"{"harnessId":"codex"}"#).unwrap();
-        assert_eq!(parsed.harness_id.as_deref(), Some("codex"));
-        assert!(parsed.delete_workspace_on_achieved);
-        assert!(serde_json::from_str::<LoopSettings>(r#"{"surprise":1}"#).is_err());
-        assert_eq!(PlanPolicy::parse("agent"), Some(PlanPolicy::Agent));
-        assert_eq!(PauseSource::parse("robot"), None);
-    }
-}
+#[path = "settings_tests.rs"]
+mod tests;

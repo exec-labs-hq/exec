@@ -54,6 +54,8 @@ mod reseat;
 mod retry;
 mod run_lifecycle;
 mod run_read;
+mod sandbox_worker;
+pub use sandbox_worker::SandboxWorkerPlacement;
 mod runs;
 mod runtime_events;
 mod send;

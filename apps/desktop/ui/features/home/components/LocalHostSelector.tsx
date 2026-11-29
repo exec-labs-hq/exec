@@ -1,98 +1,149 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
-import { EmptyStateCard } from '../../../components/EmptyStateCard.js';
+import { Popover } from '@astryxdesign/core/Popover';
 
-import { LaptopGlyph, NewGlyph } from '../../../components/icons/index.js';
-import { getLocalHostname } from '../../../platform/tauri/app.js';
+import { CheckGlyph, LaptopGlyph, NewGlyph } from '../../../components/icons/index.js';
+import { LOCAL_HOST_ID, useSshHosts } from '../../../entities/ssh-host/public.js';
+import { metrics } from '../../../platform/metrics/index.js';
+import { ConnectSshHostModal } from '../../hosts/public.js';
+import { getSharedHomeHostId, setSharedHomeHostId, useSharedHomeHostId } from '../model/home-host-selection.js';
 
 export interface LocalHostSelectorProps {
   className?: string;
   defaultOpen?: boolean;
+  selectedHostId?: string;
+  onSelectHost?: (hostId: string) => void;
 }
 
-/**
- * Display for the local computer name with a popover to connect new hosts.
- * Renders in the composer toolbar on the Home canvas.
- */
+const ROW = 'flex min-h-7 w-full items-center gap-2 rounded-compact-control px-2 py-1.5 text-left type-caption text-foreground outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring';
+
 export function LocalHostSelector({
   className = '',
   defaultOpen = false,
+  selectedHostId,
+  onSelectHost,
 }: LocalHostSelectorProps): React.JSX.Element {
   const [open, setOpen] = useState(defaultOpen);
-  const [hostname, setHostname] = useState('Abduls-MacBook-Pro.local');
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const { localHostname, hosts, options, catalogStatus, refresh } = useSshHosts();
+  const sharedHostId = useSharedHomeHostId();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionsRef = useRef<HTMLDivElement | null>(null);
+  const awaitingCatalog = useRef<{ hostId: string; hosts: typeof hosts } | null>(null);
+
+  const selectedId = selectedHostId ?? sharedHostId;
+  const isLocal = selectedId === LOCAL_HOST_ID;
+  const activeOption = options.find(option => option.id === selectedId);
+  const missing = !isLocal && !activeOption;
 
   useEffect(() => {
-    let cancelled = false;
-    void getLocalHostname().then((name) => {
-      if (!cancelled && name) {
-        setHostname(name);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (catalogStatus !== 'ready') return;
+    const awaiting = awaitingCatalog.current;
+    if (awaiting?.hostId === selectedId && awaiting.hosts === hosts) return;
+    awaitingCatalog.current = null;
+    if (!missing) return;
 
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
+    if (selectedHostId === undefined) {
+      if (getSharedHomeHostId() !== selectedId) return;
+      setSharedHomeHostId(LOCAL_HOST_ID);
+    }
+    onSelectHost?.(LOCAL_HOST_ID);
+  }, [catalogStatus, hosts, missing, onSelectHost, selectedHostId, selectedId]);
+
+  const selectHost = (hostId: string): void => {
+    if (selectedHostId === undefined) setSharedHomeHostId(hostId);
+    onSelectHost?.(hostId);
+    if (hostId !== LOCAL_HOST_ID) metrics.inc('exec_ui_feature_used_total', { feature: 'hosts' });
+    setOpen(false);
+  };
+
+  const handleOpenChange = (next: boolean): void => {
+    setOpen(next);
+    const trigger = triggerRef.current;
+    if (!next && trigger && optionsRef.current?.contains(trigger.ownerDocument.activeElement)) {
+      trigger.focus();
+    }
+  };
+
+  const loading = catalogStatus === 'loading';
+  const connected = isLocal || activeOption?.connected;
+  const status = connected ? 'Connected' : missing ? (loading ? 'Loading' : 'Unavailable') : 'Offline';
+  const dot = connected ? 'bg-success' : missing && loading ? 'bg-act' : 'bg-muted-foreground/50';
+  const triggerLabel = isLocal
+    ? `Local computer: ${localHostname}`
+    : activeOption ? `SSH host: ${activeOption.label} (${status})` : `SSH host (${status})`;
+  const content = (
+    <div ref={optionsRef} className="p-1.5">
+      <p className="px-2 pb-1 pt-0.5 type-hint normal-case tracking-normal text-muted-foreground">Run on</p>
+      <div className="max-h-72 overflow-y-auto quiet-scrollbar">
+        {options.map(option => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => {
+              selectHost(option.id);
+              triggerRef.current?.focus();
+            }}
+            aria-current={option.id === selectedId ? 'true' : undefined}
+            className={`${ROW} ${option.id === selectedId ? 'bg-muted' : ''}`}
+          >
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${option.connected ? 'bg-success' : 'bg-muted-foreground/50'}`} />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate font-semibold">{option.label}</span>
+                {!option.connected && <span className="shrink-0 text-muted-foreground">Offline</span>}
+              </span>
+              <span className="block truncate text-muted-foreground">{option.detail}</span>
+            </span>
+            {option.id === selectedId && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
+          </button>
+        ))}
+      </div>
+      <div className="mt-1 border-t border-border pt-1">
+        <button type="button" onClick={() => { setOpen(false); setConnectOpen(true); }} className={ROW}>
+          <Icon icon={NewGlyph} size="xsm" color="inherit" />
+          Connect SSH host
+        </button>
+      </div>
+    </div>
+  );
 
   return (
-    <div ref={containerRef} className={`relative shrink-0 ${className}`}>
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        className="flex h-6 items-center gap-1.5 rounded-sm bg-card/90 px-1.5 border border-border-strong text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Local computer: ${hostname}`}
-        title={`This Mac - ${hostname}`}
+    <div className={`shrink-0 ${className}`}>
+      <Popover
+        label="Run on"
+        isOpen={open}
+        onOpenChange={handleOpenChange}
+        width={280}
+        content={content}
+        className="overflow-hidden rounded-card"
+        style={{ padding: 0 }}
       >
-        <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
-        <Icon icon={LaptopGlyph} size="xsm" color="inherit" />
-      </button>
-
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Host connection"
-          className="absolute top-[calc(100%+8px)] left-0 z-50 w-[232px] overflow-hidden rounded-card border border-border-strong bg-card/95 p-1.5 shadow-floating backdrop-blur-2xl"
-        >
-          <div className="px-1.5 pt-0.5 pb-1 text-[11px] font-medium text-muted-foreground">
-            Local
-          </div>
-          <div className="flex items-center gap-1.5 rounded-sm bg-muted/70 px-2 py-1.5 text-[12px] text-foreground">
-            <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
-            <span className="font-semibold text-foreground">This Mac</span>{' '}
-            <span className="text-muted-foreground/60">-</span>{' '}
-            <span className="min-w-0 flex-1 truncate text-muted-foreground">{hostname}</span>
-          </div>
-          <div className="-mx-1.5 my-1.5 border-t border-border" />
-          <EmptyStateCard
-            variant="slot"
-            icon={NewGlyph}
-            title="Connect new host"
-            description="Coming soon"
-            ariaLabel="Connect new host (coming soon)"
-          />
-        </div>
+        {(trigger) => (
+          <button
+            {...trigger}
+            ref={node => { trigger.ref(node); triggerRef.current = node; }}
+            type="button"
+            aria-label={triggerLabel}
+            title={triggerLabel}
+            className="flex h-6 items-center gap-1.5 rounded-compact-control border border-border-strong bg-card px-1.5 text-foreground outline-none interactive-surface focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dot}`} />
+            <Icon icon={LaptopGlyph} size="xsm" color="inherit" />
+            {!isLocal && <span className="max-w-28 truncate type-caption font-medium">{activeOption?.label ?? status}</span>}
+          </button>
+        )}
+      </Popover>
+      {connectOpen && (
+        <ConnectSshHostModal
+          open={connectOpen}
+          onClose={() => { setConnectOpen(false); triggerRef.current?.focus(); }}
+          onConnected={(host) => {
+            awaitingCatalog.current = { hostId: host.id, hosts };
+            void refresh();
+            selectHost(host.id);
+          }}
+        />
       )}
     </div>
   );

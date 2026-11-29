@@ -18,6 +18,9 @@ use crate::services::Services;
 mod create_args;
 use create_args::CreateArgs;
 
+#[path = "session_placement.rs"]
+mod placement;
+
 pub(super) fn dispatch(
     services: &Services,
     principal: VerifiedPrincipal,
@@ -35,12 +38,14 @@ pub(super) fn dispatch(
             conversation,
             native_caller.as_ref(),
         )?;
+        placement::require_native_placement(&services.store, &principal.user_id, conversation)?;
     }
     let runtime = services.harness.clone();
     let user_id = principal.user_id.clone();
     match name {
         "harness_session_create" => {
             let args: CreateArgs = decode(payload)?;
+            placement::require_native_placement(&services.store, &user_id, &args.conversation_id)?;
             to_json(
                 &services
                     .runtime

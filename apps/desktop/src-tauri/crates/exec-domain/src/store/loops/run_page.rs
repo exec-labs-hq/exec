@@ -2,97 +2,16 @@
 //! the person can do next, and whether they can do it.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+#[path = "run_page_types.rs"]
+mod run_page_types;
+pub use run_page_types::*;
 
 use super::super::runs::LoopRunSkipReason;
 use super::super::{db_error, Store};
 use super::pursuit::read_startable;
 use super::resume::{is_waiting_on_person, resume_gate, Gate, RESUMED_BY};
+use super::run_job_types::parse_run_isolation;
 use crate::loops::failure::{PauseCode, PauseFacts};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunPage {
-    #[serde(rename = "loop")]
-    pub loop_info: PageLoop,
-    pub run: PageRun,
-    pub pause: Option<PagePause>,
-    pub events: Vec<PageEvent>,
-    pub workspace: Option<PageWorkspace>,
-    pub resume: PageResume,
-    /// The agent's recap, continuation handoff, or blocked question.
-    pub summary: Option<String>,
-    pub report: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageLoop {
-    pub id: String,
-    pub name: String,
-    pub goal: String,
-    pub schedule_paused: bool,
-    pub pause_source: Option<String>,
-    pub pause_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageRun {
-    pub id: String,
-    pub number: i64,
-    pub pursuit_id: String,
-    pub phase: String,
-    pub outcome: Option<String>,
-    pub verdict: Option<String>,
-    pub started_at_ms: Option<i64>,
-    pub ended_at_ms: Option<i64>,
-    /// The Run that resumed this pursuit, when a person already did.
-    pub resumed_by: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PagePause {
-    pub code: String,
-    pub title: String,
-    pub happened: String,
-    pub issue: String,
-    pub next: String,
-    pub detail: Option<String>,
-    pub occurred_at_ms: Option<i64>,
-    pub awaiting_input: bool,
-    /// The agent's own question, when it asked one.
-    pub question: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageEvent {
-    pub at_ms: i64,
-    pub kind: String,
-    pub code: Option<String>,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageWorkspace {
-    pub thread_id: String,
-    pub conversation_id: Option<String>,
-    pub branch: String,
-    pub archived: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageResume {
-    pub allowed: bool,
-    /// `not_paused`, `loop_working`, `workspace_removed`, `too_close_to_next_time`,
-    /// `agent_not_chosen`, or `loop_unavailable`.
-    pub refusal: Option<&'static str>,
-    pub message_required: bool,
-}
 
 fn events(connection: &Connection, run_id: &str) -> Result<Vec<PageEvent>, String> {
     let mut statement = connection
@@ -128,25 +47,35 @@ impl Store {
                 &format!("SELECT lp.name,lp.goal,lp.schedule_state,lp.pause_source,lp.pause_reason,
                         run.attempt_no,run.pursuit_id,run.phase,run.outcome,run.started_at_ms,run.ended_at_ms,
                         run.pause_code,run.pause_summary,run.pause_detail,run.verdict_summary,run.thread_id,
-                        {RESUMED_BY},run.verdict
+                        {RESUMED_BY},run.verdict,lp.isolation_mode,lp.sandbox_profile,
+                        run.isolation_mode,run.sandbox_profile,run.sandbox_image_digest,
+                        run.sandbox_container_id,run.sandbox_export_state,run.sandbox_patch_path
                  FROM runs AS run JOIN loops AS lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
                  JOIN repositories AS repo ON repo.id=lp.repository_id AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
                  WHERE run.id=?1 AND run.loop_id=?2 AND run.user_id=?3 AND run.pursuit_id IS NOT NULL"),
                 params![run_id, loop_id, user_id],
                 |row| {
+                    let (lp_mode, lp_profile) = parse_run_isolation(row.get(18)?, row.get(19)?)?;
+                    let (run_mode, run_profile) = parse_run_isolation(row.get(20)?, row.get(21)?)?;
                     Ok((
                         (row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?,
-                         row.get::<_, Option<String>>(3)?, row.get::<_, Option<String>>(4)?),
+                         row.get::<_, Option<String>>(3)?, row.get::<_, Option<String>>(4)?, lp_mode, lp_profile),
                         PageRun {
                             id: run_id.to_string(),
                             number: row.get(5)?,
                             pursuit_id: row.get(6)?,
                             phase: row.get(7)?,
                             outcome: row.get(8)?,
+                            verdict: row.get(17)?,
+                            isolation_mode: run_mode,
+                            sandbox_profile: run_profile,
+                            sandbox_image_digest: row.get(22)?,
+                            sandbox_container_id: row.get(23)?,
+                            sandbox_export_state: row.get(24)?,
+                            sandbox_patch_path: row.get(25)?,
                             started_at_ms: row.get(9)?,
                             ended_at_ms: row.get(10)?,
                             resumed_by: row.get(16)?,
-                            verdict: row.get(17)?,
                         },
                         (row.get::<_, Option<String>>(11)?, row.get::<_, Option<String>>(12)?,
                          row.get::<_, Option<String>>(13)?, row.get::<_, Option<String>>(14)?,
@@ -157,7 +86,7 @@ impl Store {
             .optional()
             .map_err(db_error)?;
         let Some((
-            (name, goal, state, pause_source, pause_reason),
+            (name, goal, state, pause_source, pause_reason, isolation_mode, sandbox_profile),
             run,
             (code, summary, detail, verdict_summary, thread_id),
         )) = row
@@ -214,6 +143,8 @@ impl Store {
                 id: loop_id.to_string(),
                 name,
                 goal,
+                isolation_mode,
+                sandbox_profile,
                 schedule_paused: state.as_deref() == Some("paused"),
                 pause_source,
                 pause_reason,

@@ -24,7 +24,7 @@ impl DaemonSupervisor {
         match client.record_voice(owner, payload) {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
-            Err(DaemonClientError::Transport(_)) => {
+            Err(_) => {
                 self.clear_client();
                 self.reconnect_in_background();
                 Err(engine_unavailable())

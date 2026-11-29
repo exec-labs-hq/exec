@@ -3,7 +3,9 @@
  */
 
 import { invokeFinite } from '../../../platform/tauri/client.js';
+import { extractHostIdFromId, invokeOnHost, isRemoteHostId } from '../../../platform/tauri/hosts.js';
 import { checkedMemoryWrite } from './checkedWrite.js';
+import { aggregateRemoteMemoryProjects } from './projects.js';
 import type {
   AggregateSyncStatus,
   CandidateDetail,
@@ -35,7 +37,8 @@ import type { ProcessingStatus } from '../model/processing.js';
 export const fetchMemoryOverview = (): Promise<MemoryOverview> =>
   invokeFinite<MemoryOverview>('memory_overview', {});
 
-export const searchMemories = (args: {
+export const searchMemories = ({ hostId, ...args }: {
+  hostId?: string;
   query: string;
   task?: string | null;
   project_id?: string | null;
@@ -44,15 +47,20 @@ export const searchMemories = (args: {
   include_global?: boolean;
   limit?: number;
 }): Promise<MemorySearchPage> =>
-  invokeFinite<MemorySearchPage>('memory_search', args);
+  invokeOnHost<MemorySearchPage>(hostId ?? extractHostIdFromId(args.project_id), 'memory_search', args);
 
-export const getMemory = (memoryId: string, projectId?: string | null): Promise<MemoryDetail> =>
-  invokeFinite<MemoryDetail>(
-    'memory_get',
-    projectId ? { memory_id: memoryId, project_id: projectId } : { memory_id: memoryId },
-  );
+export const getMemory = (memoryId: string, projectId?: string | null): Promise<MemoryDetail> => {
+  const memoryHost = extractHostIdFromId(memoryId);
+  const projectHost = extractHostIdFromId(projectId);
+  const hostId = isRemoteHostId(memoryHost) ? memoryHost : projectHost;
+  return invokeOnHost<MemoryDetail>(hostId, 'memory_get', {
+    memory_id: memoryId,
+    ...(projectId && projectHost === hostId ? { project_id: projectId } : {}),
+  });
+};
 
-export const createMemory = (args: {
+export const createMemory = ({ hostId, ...args }: {
+  hostId?: string;
   operation_id: string;
   title: string;
   body: string;
@@ -62,7 +70,7 @@ export const createMemory = (args: {
   scope_kind: MemoryScopeKind;
   scope_id?: string | null;
 }): Promise<MemoryRecord> =>
-  checkedMemoryWrite<MemoryRecord>('memory_create', args);
+  checkedMemoryWrite<MemoryRecord>('memory_create', args, hostId ?? extractHostIdFromId(args.scope_id));
 
 export const updateMemory = (args: {
   memory_id: string;
@@ -76,7 +84,7 @@ export const updateMemory = (args: {
   scope_kind: MemoryScopeKind;
   scope_id?: string | null;
 }): Promise<MemoryRecord> =>
-  checkedMemoryWrite<MemoryRecord>('memory_update', args);
+  checkedMemoryWrite<MemoryRecord>('memory_update', args, extractHostIdFromId(args.memory_id));
 
 export const archiveMemory = (memoryId: string, readRef?: NoteReadRef | null, operationId?: string): Promise<MemoryRecord> =>
   checkedMemoryWrite<MemoryRecord>('memory_archive', { memory_id: memoryId,
@@ -88,19 +96,20 @@ export const restoreMemory = (memoryId: string, readRef?: NoteReadRef | null, op
     ...(readRef ? { read_ref: readRef } : {}), ...(operationId ? { operation_id: operationId } : {}),
   });
 
-export const resolveMemoryConflict = (args: {
-  operation_id: string; resolution_token: string; read_ref: NoteReadRef;
+export const resolveMemoryConflict = ({ hostId, ...args }: {
+  hostId?: string; operation_id: string; resolution_token: string; read_ref: NoteReadRef;
 }): Promise<{ resolved: boolean }> =>
-  checkedMemoryWrite('memory_conflict_resolve', args);
+  checkedMemoryWrite('memory_conflict_resolve', args, hostId);
 
-export const listMemories = (args?: {
+export const listMemories = ({ hostId, ...args }: {
+  hostId?: string;
   status?: MemoryStatus;
   query?: string | null;
   project_id?: string | null;
   limit?: number;
   cursor?: string | null;
-}): Promise<MemoryPage> =>
-  invokeFinite<MemoryPage>('memory_list', args ?? {});
+} = {}): Promise<MemoryPage> =>
+  invokeOnHost<MemoryPage>(hostId ?? extractHostIdFromId(args.project_id), 'memory_list', args);
 
 export const submitMemoryFeedback = (args: {
   memory_id: string;
@@ -117,8 +126,10 @@ export const listCandidates = (args?: {
 }): Promise<CandidatePage> =>
   invokeFinite<CandidatePage>('memory_candidate_list', args ?? {});
 
-export const listProjects = (): Promise<ProjectSummary[]> =>
-  invokeFinite<ProjectSummary[]>('memory_project_list', {});
+export const listProjects = async (): Promise<ProjectSummary[]> => {
+  const localProjects = await invokeFinite<ProjectSummary[]>('memory_project_list', {});
+  return aggregateRemoteMemoryProjects(localProjects);
+};
 
 export const getCandidate = (candidateId: string): Promise<CandidateDetail> =>
   invokeFinite<CandidateDetail>('memory_candidate_get', { candidate_id: candidateId });

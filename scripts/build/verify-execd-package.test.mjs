@@ -19,6 +19,8 @@ import {
   verifyStagedStudioRuntime,
 } from './verify-execd-package.mjs';
 
+import { selectStandaloneNode } from './standalone-node.mjs';
+
 const execFile = promisify(execFileCallback);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -198,7 +200,7 @@ test('Hardened Runtime signed Node executes WASM and Studio CanvasKit export in 
   const studioOut = path.join(root, 'studio');
   const entitlements = path.join(repositoryRoot, 'apps/desktop/src-tauri/entitlements/node.plist');
   try {
-    await copyFile(process.execPath, nodeCopy);
+    await copyFile(await selectStandaloneNode(), nodeCopy);
     await chmod(nodeCopy, 0o755);
     await execFile('/usr/bin/codesign', [
       '--force',

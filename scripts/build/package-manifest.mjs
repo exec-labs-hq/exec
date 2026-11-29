@@ -1,9 +1,11 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { verifyRecordedLinuxRunnerResources } from './package-linux-resources.mjs';
 import { MEDIA_WATERMARK_SOURCE, PACKAGING_LOCKFILES } from './fresh-package-plan.mjs';
 import { MAX_EXEC_MEDIA_LOGICAL_BYTES, assertZeroGrowthSizeLedger, compareBaselineSizeLedger } from './package-size-delta.mjs';
 import {
@@ -38,13 +40,14 @@ export async function hashFile(pathname) {
   if (!metadata.isFile() || metadata.isSymbolicLink()) {
     throw new Error(`Expected regular file for hashing: ${pathname}`);
   }
-  const bytes = await readFile(pathname);
+  const sha256 = createHash('sha256');
+  for await (const chunk of createReadStream(pathname)) sha256.update(chunk);
   const allocatedBytes = typeof metadata.blocks === 'number' && metadata.blocks > 0
     ? metadata.blocks * 512
-    : bytes.byteLength;
+    : metadata.size;
   return {
-    sha256: createHash('sha256').update(bytes).digest('hex'),
-    byteLength: bytes.byteLength,
+    sha256: sha256.digest('hex'),
+    byteLength: metadata.size,
     allocatedBytes,
   };
 }
@@ -235,6 +238,7 @@ export async function createPackageManifest({
 
 export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [], baselineManifest } = {}) {
   const contents = path.join(app, 'Contents');
+  await verifyRecordedLinuxRunnerResources(contents, manifest.inputs.linuxRunnerResources, hashDirectoryTree);
   const [packagedCoreDist, packagedStudio, packagedNotifyPlist, packagedMediaPlist, packagedMediaWatermark, packagedMediaTree] = await Promise.all([
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core', 'dist')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),

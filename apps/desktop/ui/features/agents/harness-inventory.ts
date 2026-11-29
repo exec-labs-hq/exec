@@ -24,9 +24,10 @@
  *
  * A failed read never clears a good answer. Unknown is not empty.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AvailableHarness as HarnessInventoryItem } from '../../entities/harness/model/inventory.js';
 import { getHarnessInventory } from '../../platform/tauri/harness/catalog.js';
+import { isRemoteHostId } from '../../platform/tauri/hosts.js';
 
 /**
  * `loading` - no answer worth showing yet.
@@ -48,6 +49,10 @@ export interface ReadyHarnesses {
 export const HARNESS_INVENTORY_RETRY_DELAYS_MS = [400, 1_000, 2_500];
 
 const NOTHING_YET: ReadyHarnesses = { items: [], status: 'loading' };
+const UNAVAILABLE: ReadyHarnesses = { items: [], status: 'unavailable' };
+const subscribeToNothing = () => () => {};
+const getNothingYet = () => NOTHING_YET;
+const getLocalSnapshot = () => snapshot;
 
 let snapshot: ReadyHarnesses = NOTHING_YET;
 let reading = false;
@@ -68,9 +73,9 @@ function cancelRetry(): void {
 }
 
 /** One read. `null` means the host did not answer, which is not an answer. */
-async function readOnce(): Promise<HarnessInventoryItem[] | null> {
+async function readOnce(hostId?: string): Promise<HarnessInventoryItem[] | null> {
   try {
-    const result = await getHarnessInventory();
+    const result = hostId ? await getHarnessInventory(undefined, hostId) : await getHarnessInventory();
     // An agent must be both installed and enabled by its owner. A ready but
     // disabled agent is "Installed, disabled" in settings and stays hidden.
     return result.items.filter((item) => item.readiness === 'ready' && item.enabled === true);
@@ -154,6 +159,42 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** The agents this surface may offer, kept fresh for as long as it is mounted. */
-export function useReadyHarnesses(): ReadyHarnesses {
-  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+export function useReadyHarnesses(hostId?: string, enabled = true): ReadyHarnesses {
+  const remoteHostId = isRemoteHostId(hostId) ? hostId : undefined;
+  const useLocalStore = !remoteHostId && enabled;
+  const readLocal = useLocalStore ? getLocalSnapshot : getNothingYet;
+  const local = useSyncExternalStore(useLocalStore ? subscribe : subscribeToNothing, readLocal, readLocal);
+  const [remote, setRemote] = useState<{ hostId: string; inventory: ReadyHarnesses } | null>(null);
+
+  useEffect(() => {
+    setRemote(null);
+    if (!remoteHostId || !enabled) return;
+    let generation = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const readRemote = async (request: number, attempt: number): Promise<void> => {
+      const items = await readOnce(remoteHostId);
+      if (request !== generation) return;
+      const delay = HARNESS_INVENTORY_RETRY_DELAYS_MS[attempt];
+      if (!items?.length && delay !== undefined) {
+        timer = setTimeout(() => void readRemote(request, attempt + 1), delay);
+        return;
+      }
+      setRemote({ hostId: remoteHostId, inventory: items?.length ? { items, status: 'ready' } : UNAVAILABLE });
+    };
+    const refresh = () => {
+      clearTimeout(timer);
+      void readRemote(++generation, 0);
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      generation += 1;
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [enabled, remoteHostId]);
+
+  if (!enabled) return UNAVAILABLE;
+  if (!remoteHostId) return local;
+  return remote?.hostId === remoteHostId ? remote.inventory : NOTHING_YET;
 }

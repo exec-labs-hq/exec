@@ -56,6 +56,9 @@ const APIMetricsIngestBatchesTotal Name = "exec_api_metrics_ingest_batches_total
 // Metric records refused for breaking the catalog contract. Non-zero means a producer is wrong.
 const MetricsRejectedTotal Name = "exec_metrics_rejected_total"
 
+// SSH runner enrollment, claim, renewal, and revocation requests by outcome.
+const APIRunnerEnrollmentsTotal Name = "exec_api_runner_enrollments_total"
+
 // Desktop app launches.
 const AppLaunchesTotal Name = "exec_app_launches_total"
 
@@ -122,6 +125,30 @@ const AgentSessionOperationDurationSeconds Name = "exec_agent_session_operation_
 // Vendor frames with no mapping. A rise after a vendor release means protocol drift.
 const AgentUnknownVendorEventsTotal Name = "exec_agent_unknown_vendor_events_total"
 
+// SSH host connection and reconnection attempts by outcome.
+const SshConnectionsTotal Name = "exec_ssh_connections_total"
+
+// Browser network connections refused by the SSH runner egress policy.
+const SshBrowserEgressRefusalsTotal Name = "exec_ssh_browser_egress_refusals_total"
+
+// Time spent collecting SSH host results for a desktop aggregate read.
+const SshAggregateDurationSeconds Name = "exec_ssh_aggregate_duration_seconds"
+
+// Desktop aggregate reads that fall back to available cached SSH host data.
+const SshAggregateFallbacksTotal Name = "exec_ssh_aggregate_fallbacks_total"
+
+// Active runner authorities fenced and their owned workloads retired, by reason.
+const SshRunnerRuntimeFencesTotal Name = "exec_ssh_runner_runtime_fences_total"
+
+// Cloud enrollment adoption and ownership checks for SSH runners.
+const SshRunnerEnrollmentsTotal Name = "exec_ssh_runner_enrollments_total"
+
+// Requests refused by the production SSH runner policy, by protocol lane.
+const SshRpcRefusalsTotal Name = "exec_ssh_rpc_refusals_total"
+
+// Sandboxed SSH Loop runs by settlement outcome.
+const SshSandboxRunsTotal Name = "exec_ssh_sandbox_runs_total"
+
 // definitions lists every metric, in catalog order.
 var definitions = []Definition{
 	{Name: APIHTTPRequestsTotal, Kind: Counter, Origin: OriginAPI, Help: "HTTP requests served, by route template and status class.", Labels: []Label{{Name: "route", Open: true, Limit: 128}, {Name: "status_class", Values: []string{"1xx", "2xx", "3xx", "4xx", "5xx"}}}},
@@ -141,6 +168,7 @@ var definitions = []Definition{
 	{Name: APIVoiceResponseLatencySeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from the person finishing speaking to the first audio of the answer, as the API sees it.", Labels: []Label{}, Buckets: []float64{0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8}},
 	{Name: APIMetricsIngestBatchesTotal, Kind: Counter, Origin: OriginAPI, Help: "Desktop metric batches received.", Labels: []Label{{Name: "result", Values: []string{"accepted", "rejected"}}}},
 	{Name: MetricsRejectedTotal, Kind: Counter, Origin: OriginAPI, Help: "Metric records refused for breaking the catalog contract. Non-zero means a producer is wrong.", Labels: []Label{{Name: "reason", Values: []string{"unknown_metric", "invalid_labels", "invalid_value", "bucket_mismatch", "series_limit", "batch_invalid"}}}},
+	{Name: APIRunnerEnrollmentsTotal, Kind: Counter, Origin: OriginAPI, Help: "SSH runner enrollment, claim, renewal, and revocation requests by outcome.", Labels: []Label{{Name: "action", Values: []string{"enroll", "claim", "renew", "revoke"}}, {Name: "outcome", Values: []string{"ok", "unauthorized", "expired", "revoked", "conflict", "invalid"}}}},
 	{Name: AppLaunchesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Desktop app launches.", Labels: []Label{}},
 	{Name: AppCloudRequestsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Desktop calls to the Exec API by outcome.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "client_error", "server_error", "unreachable"}}}},
 	{Name: AppCloudRequestDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Desktop to Exec API round-trip time.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "client_error", "server_error", "unreachable"}}}, Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}},
@@ -159,8 +187,16 @@ var definitions = []Definition{
 	{Name: AgentTurnsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent turns by how they ended. interrupted covers a stop by the person or a retired session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "outcome", Values: []string{"completed", "failed", "interrupted"}}}},
 	{Name: AgentTurnDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long agent turns ran, from admission to settlement.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}},
 	{Name: UIErrorToastsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Error toasts shown to the person.", Labels: []Label{}},
-	{Name: UIFeatureUsedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Console surfaces and workspace tab kinds opened.", Labels: []Label{{Name: "feature", Values: []string{"home", "live", "notifications", "settings", "plans", "library", "loops", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"}}}},
+	{Name: UIFeatureUsedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Console surfaces and workspace tab kinds opened.", Labels: []Label{{Name: "feature", Values: []string{"home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"}}}},
 	{Name: AgentSessionOperationsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent session create and resume requests by harness and outcome.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "operation", Values: []string{"create", "resume"}}, {Name: "outcome", Values: []string{"ready", "reused", "identity_conflict", "duplicate_create", "unknown_harness", "not_installed", "needs_sign_in", "incompatible_version", "unknown_session", "unsupported_capability", "invalid_request", "capacity_exhausted", "native_protocol_error", "timeout", "internal_error"}}}},
 	{Name: AgentSessionOperationDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time to bind an agent session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120}},
 	{Name: AgentUnknownVendorEventsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Vendor frames with no mapping. A rise after a vendor release means protocol drift.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}},
+	{Name: SshConnectionsTotal, Kind: Counter, Origin: OriginDesktop, Help: "SSH host connection and reconnection attempts by outcome.", Labels: []Label{{Name: "outcome", Values: []string{"connected", "reconnected", "fingerprint_mismatch", "auth_failed", "unreachable", "incompatible", "revoked", "failed"}}}},
+	{Name: SshBrowserEgressRefusalsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Browser network connections refused by the SSH runner egress policy.", Labels: []Label{}},
+	{Name: SshAggregateDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time spent collecting SSH host results for a desktop aggregate read.", Labels: []Label{}, Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 2}},
+	{Name: SshAggregateFallbacksTotal, Kind: Counter, Origin: OriginDesktop, Help: "Desktop aggregate reads that fall back to available cached SSH host data.", Labels: []Label{{Name: "reason", Values: []string{"capacity", "deadline", "remote_error"}}}},
+	{Name: SshRunnerRuntimeFencesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Active runner authorities fenced and their owned workloads retired, by reason.", Labels: []Label{{Name: "reason", Values: []string{"expired", "revoked", "replaced", "unavailable"}}}},
+	{Name: SshRunnerEnrollmentsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Cloud enrollment adoption and ownership checks for SSH runners.", Labels: []Label{{Name: "outcome", Values: []string{"adopted", "owner_conflict", "stale_write"}}}},
+	{Name: SshRpcRefusalsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Requests refused by the production SSH runner policy, by protocol lane.", Labels: []Label{{Name: "lane", Values: []string{"unary", "stream"}}}},
+	{Name: SshSandboxRunsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Sandboxed SSH Loop runs by settlement outcome.", Labels: []Label{{Name: "outcome", Values: []string{"completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"}}}},
 }

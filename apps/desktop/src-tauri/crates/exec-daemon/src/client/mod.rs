@@ -21,6 +21,7 @@ mod local_writer;
 mod pending;
 #[cfg(feature = "remote-test-harness")]
 mod remote;
+pub mod stdio;
 mod stream;
 mod teardown;
 mod tools;
@@ -108,12 +109,14 @@ pub trait ToolProvider: Send + Sync + 'static {
 #[derive(Clone)]
 pub(crate) enum SharedWriter {
     Local(Arc<local_writer::LocalWriter>),
+    Stdio(Arc<stdio::StdioWriter>),
     #[cfg(feature = "remote-test-harness")]
     Remote(Arc<Mutex<BufReader<RemoteTlsStream>>>),
 }
 
 pub(crate) enum SharedReader {
     Local(BufReader<local_reader::LocalReader>),
+    Stdio(stdio::StdioReader),
     #[cfg(feature = "remote-test-harness")]
     Remote(Arc<Mutex<BufReader<RemoteTlsStream>>>),
 }
@@ -183,11 +186,11 @@ impl DaemonClient {
     /// this connection. Reconnect replaces a client only after this close, so
     /// the daemon does not retain stale session authority or reader threads.
     pub fn close(&self) {
+        self.writer.close();
         self.pending.clear();
         self.stream_pending.clear();
         self.subscriptions.clear();
         self.teardown.run();
-        self.writer.close();
     }
 }
 
@@ -215,9 +218,10 @@ pub struct DaemonEvent {
 /// Why a call did not return a value.
 #[derive(Debug)]
 pub enum DaemonClientError {
-    /// The channel itself failed: not reachable, closed, or timed out. This is
-    /// never an application-level failure and never a false "crashed" claim.
+    /// The channel itself failed or could not be reached.
     Transport(String),
+    /// The request expired while waiting for a reply on a live channel.
+    Timeout,
     /// The daemon executed the operation and returned a terminal failure. The
     /// full domain error is preserved under `detail.service_error`.
     Operation(TerminalError),
@@ -227,12 +231,18 @@ impl DaemonClientError {
     pub(crate) fn transport(message: impl Into<String>) -> Self {
         Self::Transport(message.into())
     }
+
+    pub(crate) fn timeout() -> Self {
+        tracing::debug!(target: "daemon-client", code = "deadline_exceeded", "request timed out");
+        Self::Timeout
+    }
 }
 
 impl std::fmt::Display for DaemonClientError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Transport(message) => write!(formatter, "local channel error: {message}"),
+            Self::Timeout => formatter.write_str("the request did not finish in time"),
             Self::Operation(_) => write!(formatter, "the operation returned a terminal error"),
         }
     }
@@ -241,51 +251,4 @@ impl std::fmt::Display for DaemonClientError {
 impl std::error::Error for DaemonClientError {}
 
 #[cfg(test)]
-mod teardown_tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    use exec_mcp_protocol::tool::{ToolDescriptor, ToolOutcome};
-
-    use super::{ConnectionTeardown, ToolProvider};
-
-    #[derive(Default)]
-    struct RecordingProvider {
-        ended: AtomicUsize,
-    }
-
-    impl ToolProvider for RecordingProvider {
-        fn catalog(&self) -> Vec<ToolDescriptor> {
-            Vec::new()
-        }
-
-        fn instructions(&self) -> Option<String> {
-            None
-        }
-
-        fn call(
-            &self,
-            _session: &str,
-            _tool: &str,
-            _arguments: serde_json::Value,
-            _timeout: std::time::Duration,
-        ) -> ToolOutcome {
-            Ok(serde_json::Value::Null.into())
-        }
-
-        fn connection_ended(&self) {
-            self.ended.fetch_add(1, Ordering::AcqRel);
-        }
-    }
-
-    #[test]
-    fn terminal_connection_teardown_notifies_its_provider_once() {
-        let provider = Arc::new(RecordingProvider::default());
-        let teardown = ConnectionTeardown::new(Some(provider.clone()));
-
-        teardown.run();
-        teardown.run();
-
-        assert_eq!(provider.ended.load(Ordering::Acquire), 1);
-    }
-}
+mod teardown_tests;

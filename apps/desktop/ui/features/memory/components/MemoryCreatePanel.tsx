@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { extractHostIdFromId, isRemoteHostId } from '../../../platform/tauri/hosts.js';
 import { createMemory } from '../api/client.js';
 import {
   CREATE_MEMORY_SUBMIT_LABEL,
@@ -29,6 +30,7 @@ export function MemoryCreatePanel({
   onCreated,
 }: MemoryCreatePanelProps): React.JSX.Element {
   const operationId = useMemoryWriteIntent();
+  const [personalHostId] = useState(() => extractHostIdFromId(activeProjectId));
   const savingRef = useRef(false);
   const [draft, setDraft] = useState<MemoryFormDraft>(() => createInitialMemoryDraft(activeProjectId));
   const [isSaving, setIsSaving] = useState(false);
@@ -49,6 +51,7 @@ export function MemoryCreatePanel({
       const payload = buildMemoryDraftPayload(draft);
       created = await createMemory({
         ...payload,
+        ...(payload.scope_kind === 'user_global' && isRemoteHostId(personalHostId) ? { hostId: personalHostId } : {}),
         operation_id: operationId(payload),
       });
     } catch (cause) {

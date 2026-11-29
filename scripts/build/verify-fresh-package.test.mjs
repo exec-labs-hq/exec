@@ -277,13 +277,16 @@ test('verifySlice1BundleCeilings enforces Core and Studio file and byte ceilings
   const valid = {
     inputs: { studioRuntime: { fileCount: SLICE1_BUNDLE_CEILINGS.studioFileCount } },
     bundleMetrics: {
-      coreFileCount: SLICE1_BUNDLE_CEILINGS.coreFileCount,
-      coreLogicalBytes: 4_890_000,
+      // The four runnable entrypoints, the wake model, and package.json.
+      coreFileCount: 6,
+      coreLogicalBytes: 5_510_158,
       studioLogicalBytes: 18_280_211,
     },
   };
   assert.doesNotThrow(() => verifySlice1BundleCeilings(valid));
-  assert.throws(() => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreFileCount: 6 } }), /Core file count/);
+  for (const coreFileCount of [5, 7]) {
+    assert.throws(() => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreFileCount } }), /Core file count/);
+  }
   assert.throws(
     () => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreLogicalBytes: SLICE1_BUNDLE_CEILINGS.maxCoreLogicalBytes + 1 } }),
     /Core logical size/,

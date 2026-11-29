@@ -37,31 +37,33 @@ pub(super) fn handle(
         "stream_request" => enqueue_stream(frame, context, stream_ready)?,
         "subscribe" => handle_subscribe(frame, context.controls, subscription)?,
         "resume" => handle_resume(frame, context.controls, subscription)?,
-        "session_update" if context.supports_native_session => {
+        "session_update" if context.class.accepts_native_control() => {
             super::session_publication::handle(frame, context.services, context.connection_id)
         }
-        "shell_responder" if context.supports_native_session => {
+        "shell_responder" if context.class.accepts_native_control() => {
             super::session_publication::declare_responder(context.services, context.connection_id)
         }
-        "credential_response" if context.supports_native_session => {
+        "credential_response" if context.class.accepts_native_control() => {
             super::session_publication::credential_response(
                 frame,
                 context.services,
                 context.connection_id,
             )
         }
-        "shell_effect_response" if context.supports_native_session => {
+        "shell_effect_response" if context.class.accepts_native_control() => {
             super::session_publication::shell_effect_response(
                 frame,
                 context.services,
                 context.connection_id,
             )
         }
-        "voice_record" if context.supports_native_session => {
+        "voice_record" if context.class.accepts_native_control() => {
             super::voice_records::enqueue(frame, context)?
         }
-        "tool_catalog" if context.supports_native_session => handle_tool_catalog(frame, context),
-        "tool_result" if context.supports_native_session => {
+        "tool_catalog" if context.class.accepts_native_control() => {
+            handle_tool_catalog(frame, context)
+        }
+        "tool_result" if context.class.accepts_native_control() => {
             handle_tool_result(frame, context.services, context.connection_id)
         }
         "cancel" => handle_stream_cancel(frame, context.controls, context.stream_requests)?,

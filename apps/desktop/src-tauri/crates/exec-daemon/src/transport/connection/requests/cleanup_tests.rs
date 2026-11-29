@@ -108,7 +108,7 @@ fn call(fixture: &Fixture, connection: &str, operation: &str) -> exec_protocol::
         connection_id: connection.into(),
         subscriber_id: connection.into(),
         principal: PrincipalSource::LocalSession,
-        remote_test: false,
+        class: crate::transport::policy::ConnectionClass::LocalNative,
     };
     unary_response(&fixture.daemon.services, &job, &request)
 }

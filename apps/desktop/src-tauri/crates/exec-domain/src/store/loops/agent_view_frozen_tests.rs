@@ -40,6 +40,7 @@ fn fixture(policy: &str, attached: bool) -> (Store, tempfile::TempDir, String) {
         planning_request: None,
         requires: vec!["exec_mcp".into()],
         tags,
+        isolation: None,
     }
     .freeze()
     .unwrap();

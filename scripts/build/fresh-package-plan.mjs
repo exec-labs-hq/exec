@@ -1,7 +1,9 @@
 import { realpathSync } from 'node:fs';
+import { nativePackageLogicalBytes } from './package-linux-resources.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { SIDECAR_NAMES } from './build-execd-sidecars.mjs';
+import { REQUIRED_CORE_BUNDLED_ENTRYPOINTS } from './stage-execd-harness-runtime.mjs';
 
 const STRIPPED_LOCAL_APPLE_VARS = [
   'APPLE_ID',
@@ -29,8 +31,10 @@ export const PACKAGING_LOCKFILES = Object.freeze([
   'packages/engine/Cargo.lock',
 ]);
 export const MEDIA_WATERMARK_SOURCE = 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png';
+const CORE_BUNDLED_ASSETS = ['package.json', 'dist/voice-input/hey_exec.onnx'];
 export const SLICE1_BUNDLE_CEILINGS = Object.freeze({
-  coreFileCount: 5, maxCoreLogicalBytes: 10 * 1024 * 1024,
+  coreFileCount: REQUIRED_CORE_BUNDLED_ENTRYPOINTS.length + CORE_BUNDLED_ASSETS.length,
+  maxCoreLogicalBytes: 10 * 1024 * 1024,
   studioFileCount: 13, maxStudioLogicalBytes: 22 * 1024 * 1024,
 });
 export const SLICE2_BUNDLE_CEILINGS = Object.freeze({
@@ -100,7 +104,7 @@ export function verifySlice2BundleCeilings(manifest) {
     ['app-native', appNativeBytes, SLICE2_BUNDLE_CEILINGS.maxAppNativeLogicalBytes],
     ['MacOS binaries', bundleMetrics.macosBinariesLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxMacosBinariesLogicalBytes],
     ['exec-media', bundleMetrics.mediaLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxMediaLogicalBytes],
-    ['total bundle', bundleMetrics.totalLogicalBytes, SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes],
+    ['native bundle', nativePackageLogicalBytes(manifest), SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes],
   ];
   for (const [label, actual, limit] of checks) {
     if (typeof actual !== 'number' || !Number.isFinite(actual) || actual < 0 || actual > limit) {
@@ -271,9 +275,11 @@ export function freshPackagePlan(
           'resources/exec-harness': null,
           'resources/exec-notify.app': null,
           'resources/exec-media.app': null,
+          'resources/linux-runner': null,
           [path.join(resourcesDir, 'exec-harness')]: 'exec-harness',
           [notifyApp]: 'exec-notify.app',
           [mediaApp]: 'exec-media.app',
+          [path.join(resourcesDir, 'linux-runner')]: 'linux-runner',
         },
       },
     },

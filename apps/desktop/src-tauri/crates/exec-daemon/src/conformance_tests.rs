@@ -183,3 +183,36 @@ fn every_core_stream_operation_has_one_daemon_stream_router() {
         );
     }
 }
+
+#[test]
+fn ssh_host_and_remote_tool_operations_match_daemon_boundary() {
+    for core_op in [
+        "browse_host_dir",
+        "loop_mcp_grant_list",
+        "loop_mcp_grant_revoke",
+        "loop_mcp_grant_upsert",
+        "remote_tool_action",
+        "remote_tool_state",
+    ] {
+        assert!(
+            is_supported(core_op),
+            "core unary operation '{core_op}' must be served by execd"
+        );
+    }
+    for shell_op in [
+        "ssh_host_invoke",
+        "ssh_hosts_browse_dir",
+        "ssh_hosts_config_list",
+        "ssh_hosts_connect",
+        "ssh_hosts_disconnect",
+        "ssh_hosts_list",
+        "ssh_hosts_probe",
+        "ssh_hosts_remove",
+        "ssh_hosts_update",
+    ] {
+        assert!(
+            !is_supported(shell_op),
+            "shell operation '{shell_op}' must stay in the desktop process"
+        );
+    }
+}

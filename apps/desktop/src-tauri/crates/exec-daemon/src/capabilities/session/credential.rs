@@ -1,26 +1,36 @@
 //! Credential wait ownership is released on timeout, cancellation, and completion.
 use super::*;
+use crate::wire::WireCredential;
+use exec_domain::cloud_api::CloudApiClient;
 
 const MAX_PENDING_CREDENTIALS: usize = 64;
+
+pub(in crate::capabilities) struct SessionCredential {
+    pub(in crate::capabilities) bearer: String,
+    expires_at_ms: i64,
+    pub(in crate::capabilities) issuer: Option<Arc<CloudApiClient>>,
+}
 
 impl SessionAuthority {
     /// Requests a credential at the last responsible moment. The wait is
     /// bounded, response-correlated, and tied to both connection and account
     /// epoch. A token is returned only to the caller that immediately uses it.
-    pub(in crate::capabilities) async fn credential(&self) -> Result<WireCredential, ServiceError> {
+    pub(in crate::capabilities) async fn credential(
+        &self,
+    ) -> Result<SessionCredential, ServiceError> {
         self.credential_with_wait(CREDENTIAL_WAIT).await
     }
 
     pub(super) async fn credential_with_wait(
         &self,
         wait: Duration,
-    ) -> Result<WireCredential, ServiceError> {
+    ) -> Result<SessionCredential, ServiceError> {
         let request_id = format!(
             "credential-{}",
             self.next_request.fetch_add(1, Ordering::Relaxed)
         );
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        let (target, epoch) = {
+        let (target, epoch, controls) = {
             let mut state = lock(&self.state);
             let Some((target, controls, epoch)) = state.target() else {
                 return Err(signed_out());
@@ -36,17 +46,18 @@ impl SessionAuthority {
                     sender,
                 },
             );
-            if !controls.request_credential(request_id.clone(), epoch, MIN_CREDENTIAL_VALIDITY_MS) {
-                state.pending.remove(&request_id);
-                return Err(cloud_unavailable());
-            }
-            (target, epoch)
+            (target, epoch, controls)
         };
 
         let _pending = PendingCredential {
             authority: self,
-            request_id,
+            request_id: request_id.clone(),
         };
+        // A runner can answer synchronously. Invoke its control outside the
+        // connection-state lock so the correlated reply can reacquire it.
+        if !controls.request_credential(request_id, epoch, MIN_CREDENTIAL_VALIDITY_MS) {
+            return Err(cloud_unavailable());
+        }
         let reply = tokio::time::timeout(wait, receiver)
             .await
             .ok()
@@ -68,6 +79,68 @@ impl SessionAuthority {
             CredentialReply::Available(_) | CredentialReply::Unavailable => {
                 Err(cloud_unavailable())
             }
+        }
+    }
+
+    pub fn accept_credential(
+        &self,
+        connection_id: &str,
+        request_id: String,
+        session_epoch: u64,
+        credential: Option<WireCredential>,
+    ) {
+        self.accept_bound_credential(
+            connection_id,
+            request_id,
+            session_epoch,
+            credential.map(|wire| SessionCredential {
+                bearer: wire.bearer,
+                expires_at_ms: wire.expires_at_ms,
+                issuer: None,
+            }),
+        );
+    }
+
+    pub(crate) fn accept_runner_credential(
+        &self,
+        connection_id: &str,
+        request_id: String,
+        session_epoch: u64,
+        credential: WireCredential,
+        issuer: Arc<CloudApiClient>,
+    ) {
+        self.accept_bound_credential(
+            connection_id,
+            request_id,
+            session_epoch,
+            Some(SessionCredential {
+                bearer: credential.bearer,
+                expires_at_ms: credential.expires_at_ms,
+                issuer: Some(issuer),
+            }),
+        );
+    }
+
+    fn accept_bound_credential(
+        &self,
+        connection_id: &str,
+        request_id: String,
+        session_epoch: u64,
+        credential: Option<SessionCredential>,
+    ) {
+        let mut state = lock(&self.state);
+        let pinned = state
+            .pending
+            .get(&request_id)
+            .is_some_and(|p| p.connection_id == connection_id && p.epoch == session_epoch);
+        if !pinned || !state.is_current(connection_id, session_epoch) {
+            return;
+        }
+        if let Some(pending) = state.pending.remove(&request_id) {
+            let _ = pending.sender.send(match credential {
+                Some(credential) => CredentialReply::Available(credential),
+                None => CredentialReply::Unavailable,
+            });
         }
     }
 

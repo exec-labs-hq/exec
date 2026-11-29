@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { CheckGlyph, ChevronDownGlyph, FolderGlyph } from '../../../components/icons/index.js';
-import { projectLabels, projectLabelText } from '../model/project-labels.js';
+import { extractHostIdFromId, isRemoteHostId } from '../../../entities/ssh-host/public.js';
+import { HostStatusBadge } from '../../hosts/public.js';
+import { projectDisplayPath, projectLabels, projectLabelText } from '../model/project-labels.js';
 import type { ProjectSummary } from '../model/types.js';
 
 export interface ProjectSwitcherProps {
@@ -24,7 +26,8 @@ interface ProjectOption {
 }
 
 function matchesSearch(option: ProjectOption, query: string): boolean {
-  const haystack = [option.label, option.detail ?? '', option.value ?? ''].join(' ').toLocaleLowerCase();
+  const cleanValue = option.value ? (projectDisplayPath(option.value) ?? '') : '';
+  const haystack = [option.label, option.detail ?? '', cleanValue].join(' ').toLocaleLowerCase();
   return haystack.includes(query);
 }
 
@@ -68,7 +71,7 @@ export function ProjectSwitcher({
   const selectedOption = options.find((option) => option.value === selectedValue);
   const selectedLabel = selectedOption?.label ?? (allowAll ? 'All projects' : 'Choose a project');
   const selectedText = selectedOption ? projectLabelText(selectedOption) : selectedLabel;
-
+  const selectedHostId = extractHostIdFromId(selectedValue);
   useEffect(() => {
     if (!open) return;
     (showSearch ? searchRef.current : listboxRef.current)?.focus();
@@ -138,6 +141,7 @@ export function ProjectSwitcher({
         <Icon icon={FolderGlyph} size="xsm" color="inherit" />
         <span className="max-w-36 truncate sm:max-w-48">{selectedLabel}</span>
         {selectedOption?.detail && <span className="max-w-28 truncate font-normal text-muted-foreground">{selectedOption.detail}</span>}
+        {isRemoteHostId(selectedHostId) && <HostStatusBadge hostId={selectedHostId} />}
         <Icon icon={ChevronDownGlyph} size="xsm" color="secondary" />
       </button>
       {error && <ErrorNotice title="Projects unavailable" />}
@@ -170,24 +174,28 @@ export function ProjectSwitcher({
             tabIndex={showSearch ? -1 : 0}
             className="max-h-64 overflow-y-auto outline-none"
           >
-            {visibleOptions.map((option, index) => (
-              <div
-                key={option.value === null ? 'all-projects' : `project:${option.value}`}
-                id={`${listboxId}-option-${index}`}
-                role="option"
-                aria-selected={option.value === selectedValue}
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => choose(option.value)}
-                title={option.value ?? undefined}
-                className={`flex min-h-7 cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1 type-caption text-foreground ${index === activeIndex ? 'bg-muted' : 'interactive-surface'}`}
-              >
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="shrink-0 truncate">{option.label}</span>
-                  {option.detail && <span className="min-w-0 truncate type-hint normal-case tracking-normal text-muted-foreground">{option.detail}</span>}
-                </span>
-                {option.value === selectedValue && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
-              </div>
-            ))}
+            {visibleOptions.map((option, index) => {
+              const optionHostId = extractHostIdFromId(option.value);
+              return (
+                <div
+                  key={option.value === null ? 'all-projects' : `project:${option.value}`}
+                  id={`${listboxId}-option-${index}`}
+                  role="option"
+                  aria-selected={option.value === selectedValue}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => choose(option.value)}
+                  title={option.value ? (projectDisplayPath(option.value) ?? undefined) : undefined}
+                  className={`flex min-h-7 cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1 type-caption text-foreground ${index === activeIndex ? 'bg-muted' : 'interactive-surface'}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 truncate">{option.label}</span>
+                    {option.detail && <span className="min-w-0 truncate type-hint normal-case tracking-normal text-muted-foreground">{option.detail}</span>}
+                    {isRemoteHostId(optionHostId) && <HostStatusBadge hostId={optionHostId} />}
+                  </span>
+                  {option.value === selectedValue && <Icon icon={CheckGlyph} size="xsm" color="inherit" />}
+                </div>
+              );
+            })}
             {visibleOptions.length === 1 && search.trim() && <p className="px-2 py-1.5 type-caption text-muted-foreground">No matching projects</p>}
           </div>
           {error && (

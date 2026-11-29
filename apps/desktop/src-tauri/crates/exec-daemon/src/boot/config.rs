@@ -11,6 +11,7 @@ pub struct DaemonBootConfig {
     pub data_root: PathBuf,
     pub home_root: PathBuf,
     pub isolated_qa: bool,
+    pub headless_runner: bool,
 }
 
 impl DaemonBootConfig {
@@ -19,6 +20,7 @@ impl DaemonBootConfig {
             data_root,
             home_root,
             isolated_qa: false,
+            headless_runner: false,
         }
     }
 

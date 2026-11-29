@@ -51,6 +51,7 @@ export interface SidebarProps {
   onEditBot?: (conversationId: string) => void;
   onOpenLoopRun?: (loopId: string, runId: string) => void;
   onOpenOrchestrationConversation?: (threadId: string, conversationId: string) => void;
+  onWorkspaceRefresh?: (workspace: Workspace) => void;
 }
 
 export type RepositoryAction = 'open' | 'github' | 'quick-start';

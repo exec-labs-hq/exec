@@ -44,8 +44,8 @@ impl Store {
             .execute(
                 "INSERT INTO loops(
                    id,user_id,organization_id,repository_id,slug,name,goal,
-                   created_at_ms,updated_at_ms
-                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+                   isolation_mode,sandbox_profile,created_at_ms,updated_at_ms
+                 ) VALUES(?1,?2,?3,?4,?5,?6,?7,'project_worktree',NULL,?8,?8)",
                 params![
                     request.id,
                     request.user_id,

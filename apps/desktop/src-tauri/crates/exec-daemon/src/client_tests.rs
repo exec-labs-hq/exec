@@ -63,6 +63,7 @@ fn error_code(error: &DaemonClientError) -> String {
             .and_then(|value| value["code"].as_str().map(str::to_owned))
             .unwrap_or_default(),
         DaemonClientError::Transport(message) => format!("transport:{message}"),
+        DaemonClientError::Timeout => "deadline_exceeded".into(),
     }
 }
 

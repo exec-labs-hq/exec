@@ -68,6 +68,7 @@ impl DaemonSupervisor {
         match client.stream_call(operation, payload) {
             Ok(value) => Ok(value),
             Err(DaemonClientError::Operation(error)) => terminal_error(error),
+            Err(DaemonClientError::Timeout) => Err(super::routing::operation_timeout()),
             Err(DaemonClientError::Transport(_)) => {
                 self.clear_client();
                 self.reconnect_in_background();

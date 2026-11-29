@@ -154,6 +154,7 @@ printf '%s\\n' "\${TAURI_CONFIG:-unset}"
         'resources/exec-harness': null,
         'resources/exec-notify.app': null,
         'resources/exec-media.app': null,
+        'resources/linux-runner': null,
       },
     },
   });

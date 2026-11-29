@@ -3,6 +3,7 @@
 export { ClaudeCodeAdapter } from './adapter.js';
 export type { ClaudeCodeAdapterOptions } from './adapter.js';
 export { CLAUDE_CODE_CAPABILITIES } from './capabilities.js';
+export { claudeSdkEnvironment, validateClaudeBaseUrl } from './env.js';
 export { CLAUDE_CODE_ADAPTER_VERSION, CLAUDE_CODE_HARNESS_ID } from './protocol.js';
 export {
   claudeCodeConfigurationTargets,

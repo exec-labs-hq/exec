@@ -201,8 +201,8 @@ describe('MemorySearchScreen custom memory creation', () => {
     await settle();
 
     await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('New memory'))?.click());
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')?.click());
-    await act(async () => (Array.from(host.querySelectorAll('[role="option"]')).find((opt) => opt.textContent?.includes('Docs')) as HTMLElement | undefined)?.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Memory project: Vox"]')!.click());
+    await act(async () => Array.from(host.querySelectorAll<HTMLElement>('[role="option"]')).find((option) => option.textContent === 'Docs')!.click());
     await act(async () => {
       setFieldValue(host.querySelector<HTMLInputElement>('#edit-title')!, 'Docs note');
       setFieldValue(host.querySelector<HTMLTextAreaElement>('#edit-body')!, 'Keep docs concise.');

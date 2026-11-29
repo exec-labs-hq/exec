@@ -1,6 +1,7 @@
 import { ChevronDown, FileCode2, FolderOpen, History, Printer } from 'lucide-react';
 import { PopoverMenu, PopoverMenuRow } from '../../../components/menu/PopoverMenu.js';
 import { CopyGlyph, EditGlyph, FolderGlyph, RefreshGlyph } from '../../../components/icons/index.js';
+import { formatHostDisplayPath, isRemoteQualifiedPath } from '../../../entities/ssh-host/public.js';
 import { useAnchoredMenu } from '../runtime/useAnchoredMenu.js';
 import type { ArtifactVersionEntry } from '../model/contracts.js';
 import { isHistoricalVersion } from '../model/versions.js';
@@ -82,7 +83,7 @@ export function FilesMenu({ files, selectedFile, onInspect }: FilesMenuProps): R
             key={file}
             density="compact"
             icon={FileCode2}
-            label={file}
+            label={formatHostDisplayPath(file)}
             active={selectedFile === file}
             onClick={() => {
               menu.close();
@@ -101,6 +102,8 @@ interface ActionsMenuProps {
   isDraft: boolean;
   /** Native granted view-only access: Rename and Duplicate are not offered. */
   readOnly?: boolean;
+  folderPath?: string | null;
+  isRemote?: boolean;
   onRename: () => void;
   onOpenPicker?: () => void;
   onDuplicate?: () => void;
@@ -113,6 +116,7 @@ interface ActionsMenuProps {
 /** The chip's chevron menu: what you do with the artifact itself, as opposed to what it shows. */
 export function ActionsMenu(props: ActionsMenuProps): React.JSX.Element {
   const menu = useAnchoredMenu();
+  const remote = Boolean(props.isRemote || isRemoteQualifiedPath(props.folderPath));
   const run = (action: () => void) => () => {
     menu.close();
     action();
@@ -130,7 +134,9 @@ export function ActionsMenu(props: ActionsMenuProps): React.JSX.Element {
         {props.onDuplicate && !props.readOnly && (
           <PopoverMenuRow density="compact" icon={CopyGlyph} label="Duplicate artifact" disabled={!props.hasContent} onClick={run(props.onDuplicate)} />
         )}
-        <PopoverMenuRow density="compact" icon={FolderGlyph} label="Show in Finder" disabled={props.isDraft} onClick={run(props.onReveal)} />
+        {!remote && (
+          <PopoverMenuRow density="compact" icon={FolderGlyph} label="Show in Finder" disabled={props.isDraft} onClick={run(props.onReveal)} />
+        )}
         <PopoverMenuRow density="compact" icon={CopyGlyph} label="Copy path" disabled={props.isDraft} onClick={run(props.onCopyPath)} />
         <PopoverMenuRow density="compact" icon={RefreshGlyph} label="Reload" onClick={run(props.onReload)} />
         <PopoverMenuRow density="compact" icon={Printer} label="Print or save as PDF" disabled={!props.hasContent} onClick={run(props.onPrint)} />

@@ -23,6 +23,7 @@ remote-test-harness = ["dep:rcgen", "dep:rustls"]
 [dependencies]
 tracing = "0.1"
 exec-runtime-logging = { path = "../../../../../packages/runtime-logging" }
+exec-runtime-metrics = { path = "../../../../../packages/runtime-metrics" }
 exec-domain = { path = "../exec-domain" }
 exec-protocol = { path = "../exec-protocol" }
 exec-mcp-hub = { path = "../exec-mcp-hub" }
@@ -39,7 +40,10 @@ uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 libc = "0.2"
 tempfile = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "process", "fs", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+png = "0.18"
 rcgen = { version = "0.14", optional = true, default-features = false, features = ["ring"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 

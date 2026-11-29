@@ -91,8 +91,9 @@ function EditLoopRoute({
     <LoopConfigurationPage
       heading="Edit Loop"
       submitLabel="Save Loop"
-      draft={loopDraft}
+      loopId={loop.id}
       projects={projects}
+      draft={loopDraft}
       busy={controller.busy}
       error={null}
       editing

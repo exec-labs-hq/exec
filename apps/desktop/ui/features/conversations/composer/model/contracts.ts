@@ -172,6 +172,10 @@ export interface HarnessComposerProps {
   repositoryOptions?: RepositoryOption[];
   selectedRepositoryId?: string | null;
   onRepositoryChange?: (repositoryId: string | null) => void;
+  /** Explicit owning host ID for a docked conversation, or selected host ID on Home. */
+  hostId?: string | null;
+  selectedHostId?: string;
+  onHostChange?: (hostId: string) => void;
   /** Attached context, shown as chips above the input and sent ahead of the
    * typed message. Owned by the caller, because what is attached outlives any
    * one draft. */

@@ -98,6 +98,7 @@ test('unchanged executables are not restaged and cannot trigger repeated native 
     }
     const options = { root, environment: {}, run: async (command, args) => {
       assert.equal(command, 'cargo');
+      assert.deepEqual(args.slice(0, 3), ['build', '--config', 'profile.release.package.exec-daemon.opt-level="z"']);
       assert.equal(args[args.indexOf('--target-dir') + 1], path.join(root, 'apps/desktop/src-tauri/target'));
       return { stdout: '' };
     } };

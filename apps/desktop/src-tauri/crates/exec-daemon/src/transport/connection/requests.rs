@@ -16,7 +16,6 @@ use crate::transport::connection::model::{
     ConnectionJob, ConnectionRequest, FrameContext, OutboundFrame, PrincipalSource,
 };
 use crate::transport::connection::outbound::send_control;
-use crate::transport::policy;
 use crate::transport::stream::StreamRequests;
 
 const MAX_QUEUED_REQUESTS: usize = 32;
@@ -33,7 +32,7 @@ pub(super) fn enqueue_unary(
         connection_id: context.connection_id.to_owned(),
         subscriber_id: context.subscriber_id.to_owned(),
         principal: context.principal.clone(),
-        remote_test: context.remote_test,
+        class: context.class,
     };
     match context.jobs.try_send(job) {
         Ok(()) => Ok(()),
@@ -75,7 +74,7 @@ pub(super) fn enqueue_stream(
         connection_id: context.connection_id.to_owned(),
         subscriber_id: context.subscriber_id.to_owned(),
         principal: context.principal.clone(),
-        remote_test: context.remote_test,
+        class: context.class,
     };
     match context.jobs.try_send(job) {
         Ok(()) => Ok(()),
@@ -190,8 +189,8 @@ fn unary_response(
         );
     }
     let name = operation_wire_name(&request.operation.name);
-    if job.remote_test && !policy::allows_remote_unary(&name) {
-        return failure(correlation_id, &policy::local_only_error());
+    if let Some(error) = job.class.unary_refusal(&name) {
+        return failure(correlation_id, &error);
     }
     if name == "finish_mcp_work" {
         return match crate::dispatch::finish_native_mcp_work(
@@ -240,13 +239,13 @@ fn stream_response(
 ) -> Option<serde_json::Value> {
     let cancelled = stream_requests.begin(&request.request_id)?;
     let request_id = request.request_id.clone();
-    let outcome = if job.remote_test {
-        Err(policy::local_only_error())
+    let name = request.operation.to_string();
+    let outcome = if let Some(error) = job.class.stream_refusal(&name) {
+        Err(error)
     } else {
         resolve_principal(services, &job.principal, &job.connection_id)
             .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))
             .and_then(|principal| {
-                let name = request.operation.to_string();
                 let payload = protocol_to_json(&request.payload);
                 let context = RequestContext {
                     principal,

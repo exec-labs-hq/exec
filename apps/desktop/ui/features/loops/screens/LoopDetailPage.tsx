@@ -10,16 +10,24 @@ import {
   PlayGlyph,
   TargetGlyph,
 } from '../../../components/icons/index.js';
+import {
+  LOCAL_HOST_ID,
+  extractHostIdFromId,
+  isRemoteHostId,
+  useSshHosts,
+} from '../../../entities/ssh-host/public.js';
+import { HostStatusBadge } from '../../hosts/public.js';
 import { LoopDetailOverflowMenu } from '../components/LoopDetailOverflowMenu.js';
 import { LoopPlanFact } from '../components/LoopPlanFact.js';
 import { LoopRunsSection } from '../components/LoopRunsSection.js';
 import { COLUMN, LoopBackButton, LoopsHeader, LoopsScreen } from '../components/LoopSurfaceLayout.js';
 import { Fact, SECTION_LABEL, StatePill } from '../components/LoopSurfaceState.js';
+import { effectiveIsolationMode, isolationModeLabel } from '../model/contracts.js';
+import { loopHostStatus } from '../model/loop-configuration.js';
 import type { LoopDetailPageProps } from '../model/loop-detail.js';
 import { scheduleSummary } from '../model/loop-presentation.js';
 import { loopState } from '../model/loop-state.js';
 import { formatDuration, formatMoment } from '../model/loop-time-formatters.js';
-
 /** A Loop holds the recurring definition and displays its authoritative execution log. */
 export function LoopDetailPage({
   loop,
@@ -36,8 +44,14 @@ export function LoopDetailPage({
   startStatus,
   startError,
 }: LoopDetailPageProps): React.JSX.Element {
+  const { hostById, loading: hostsLoading } = useSshHosts();
+  const loopHost = extractHostIdFromId(loop.id);
+  const hostId = loopHost !== LOCAL_HOST_ID ? loopHost : extractHostIdFromId(loop.projectId);
+  const hostStatus = loopHostStatus(hostId, hostById(hostId), hostsLoading);
+  const isolationLabel = isolationModeLabel(effectiveIsolationMode(loop.settings));
   const schedule = loop.schedule;
   const state = loopState(loop);
+  const liveMutationsDisabled = busy || hostStatus.offline;
   const primaryLabel = onOpenWorkspace
     ? 'Open workspace'
     : busy && startStatus
@@ -45,7 +59,6 @@ export function LoopDetailPage({
       : !loop.schedule && loop.completedAtMs
         ? 'Run again'
         : 'Run now';
-
   return (
     <LoopsScreen>
       <div className={`${COLUMN} flex flex-col gap-4`}>
@@ -62,6 +75,12 @@ export function LoopDetailPage({
                 <Icon icon={FolderGlyph} size="xsm" color="inherit" />
                 <span>{loop.projectName}</span>
               </span>
+              {isRemoteHostId(hostId) && (
+                <>
+                  <span aria-hidden="true" className="opacity-40">/</span>
+                  <HostStatusBadge hostId={hostId} />
+                </>
+              )}
             </span>
           )}
           actions={(
@@ -71,7 +90,7 @@ export function LoopDetailPage({
                 variant="primary"
                 size="sm"
                 icon={<Icon icon={onOpenWorkspace ? OpenRefGlyph : PlayGlyph} size="xsm" color="inherit" />}
-                isDisabled={busy}
+                isDisabled={liveMutationsDisabled}
                 onClick={onOpenWorkspace ?? onRun}
               />
               <Button
@@ -82,11 +101,23 @@ export function LoopDetailPage({
                 isDisabled={busy}
                 onClick={onEdit}
               />
-              <LoopDetailOverflowMenu loop={loop} onTogglePause={onTogglePause} onDelete={onDelete} />
+              <LoopDetailOverflowMenu
+                loop={loop}
+                disabled={hostStatus.offline}
+                onTogglePause={onTogglePause}
+                onDelete={onDelete}
+              />
             </>
           )}
         />
 
+        {hostStatus.offlineNotice && (
+          <Banner
+            status="warning"
+            title={hostStatus.offlineNotice}
+            description="Saved settings and cached Run history remain visible. Reconnect the host to run or pause this Loop."
+          />
+        )}
         {state.label === 'Needs you' && (
           <Banner
             status="warning"
@@ -103,7 +134,7 @@ export function LoopDetailPage({
             ) : undefined}
           />
         )}
-        {startStatus && <p role="status" className="text-[12px] text-muted-foreground">{startStatus}</p>}
+        {startStatus && <p role="status" className="type-caption text-muted-foreground">{startStatus}</p>}
         {startError && <ErrorNotice title={startError} />}
 
         <section className="overflow-hidden rounded-card border border-border bg-card/60 shadow-inset-hairline divide-y divide-border">
@@ -114,12 +145,13 @@ export function LoopDetailPage({
             <h2 className={SECTION_LABEL}>Goal</h2>
           </div>
           <div className="px-4 py-3.5">
-            <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
               {loop.goal}
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-4 bg-muted/10 px-4 py-3.5 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 bg-muted/10 px-4 py-3.5 sm:grid-cols-6">
             <Fact label="Project">{loop.projectName}</Fact>
+            <Fact label="Isolation">{isolationLabel}</Fact>
             <Fact label="Schedule">{scheduleSummary(schedule)}</Fact>
             <Fact label="Next due">{loop.state === 'paused' ? 'Paused' : formatMoment(loop.nextDueAtMs)}</Fact>
             <Fact label="Plan"><LoopPlanFact loop={loop} threads={workspaceThreads} onOpenPlan={onOpenPlan} /></Fact>

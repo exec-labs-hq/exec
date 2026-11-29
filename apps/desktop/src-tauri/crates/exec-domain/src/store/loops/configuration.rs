@@ -2,6 +2,7 @@
 use super::super::{db_error, Store};
 use super::definition_materialization::materialize_loop_definition;
 use super::loop_rows::{read_loop, require_live_repository};
+use super::mcp_grants::{insert_initial_grants, InitialLoopMcpGrant, INVALID_GRANT};
 use super::schedule::{next_due_after_ms, settings_from_row, validate_schedule_duration};
 use super::schedule_definition::allocate_slug;
 use super::LoopRecord;
@@ -27,6 +28,17 @@ pub struct SaveDefinition<'a> {
 
 impl Store {
     pub fn save_loop_definition(&self, request: &SaveDefinition<'_>) -> Result<LoopRecord, String> {
+        self.save_loop_definition_with_initial_grants(request, &[])
+    }
+
+    pub fn save_loop_definition_with_initial_grants(
+        &self,
+        request: &SaveDefinition<'_>,
+        initial_grants: &[InitialLoopMcpGrant],
+    ) -> Result<LoopRecord, String> {
+        if request.expected_version.is_some() && !initial_grants.is_empty() {
+            return Err(INVALID_GRANT.into());
+        }
         if request.name.trim().is_empty()
             || request.name.len() > 200
             || request.goal.trim().is_empty()
@@ -76,8 +88,8 @@ impl Store {
                 return Err("This Loop changed since you loaded it. Reload and try again.".into());
             }
             let (settings,plan) = transaction.query_row(
-                "SELECT harness_id,model_id,effort,plan_policy,delete_workspace_on_achieved,plan_ref FROM loops WHERE id=?1 AND user_id=?2",
-                params![request.loop_id,request.user_id],|row|Ok((settings_from_row(row,0)?,row.get::<_,Option<String>>(5)?))).map_err(db_error)?;
+                "SELECT harness_id,model_id,effort,plan_policy,delete_workspace_on_achieved,isolation_mode,sandbox_profile,plan_ref FROM loops WHERE id=?1 AND user_id=?2",
+                params![request.loop_id,request.user_id],|row|Ok((settings_from_row(row,0)?,row.get::<_,Option<String>>(7)?))).map_err(db_error)?;
             (current.repository_id, current.slug, settings, plan)
         } else {
             if current.is_some() {
@@ -92,7 +104,7 @@ impl Store {
                 None,
             )
         };
-        let settings = request.settings.unwrap_or(&settings);
+        let settings = request.settings.unwrap_or(&settings).normalized();
         settings.validate().map_err(str::to_string)?;
         if settings
             .harness_id
@@ -114,6 +126,13 @@ impl Store {
         }
         if request.expected_version.is_none() {
             transaction.execute("INSERT INTO loops(id,user_id,organization_id,repository_id,slug,name,goal,created_at_ms,updated_at_ms) VALUES(?1,?2,'',?3,?4,?5,?6,?7,?7)",params![request.loop_id,request.user_id,repository_id,slug.as_str(),request.name.trim(),request.goal.trim(),request.now_ms]).map_err(db_error)?;
+            insert_initial_grants(
+                &transaction,
+                request.user_id,
+                request.loop_id,
+                initial_grants,
+                request.now_ms,
+            )?;
             materialize_loop_definition(
                 &transaction,
                 request.user_id,
@@ -125,12 +144,13 @@ impl Store {
         }
         transaction.execute(
             "UPDATE loops SET name=?3,goal=?4,schedule_json=?5,schedule_state=?6,time_limit_seconds=?7,next_due_at_ms=?8,schedule_cursor_ms=NULL,
-             harness_id=?9,model_id=?10,effort=?11,plan_policy=?12,delete_workspace_on_achieved=?13,plan_ref=?14,
+             harness_id=?9,model_id=?10,effort=?11,plan_policy=?12,delete_workspace_on_achieved=?13,isolation_mode=?14,sandbox_profile=?15,plan_ref=?16,
              pause_source=CASE WHEN ?6='paused' THEN COALESCE(pause_source,'user') END,
              pause_reason=CASE WHEN ?6='paused' THEN pause_reason END,paused_pursuit_id=CASE WHEN ?6='paused' THEN paused_pursuit_id END,
-             version=version+?15,updated_at_ms=?16 WHERE id=?1 AND user_id=?2",
+             version=version+?17,updated_at_ms=?18 WHERE id=?1 AND user_id=?2",
             params![request.loop_id,request.user_id,request.name.trim(),request.goal.trim(),schedule_json,state,request.time_limit_seconds,next_due,
-                settings.harness_id,settings.model_id,settings.effort,settings.plan_policy.as_str(),i64::from(settings.delete_workspace_on_achieved),plan,
+                settings.harness_id,settings.model_id,settings.effort,settings.plan_policy.as_str(),i64::from(settings.delete_workspace_on_achieved),
+                settings.isolation_mode.as_str(),settings.sandbox_profile,plan,
                 i64::from(request.expected_version.is_some()),request.now_ms]).map_err(db_error)?;
         transaction.commit().map_err(db_error)?;
         drop(connection);

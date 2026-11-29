@@ -5,7 +5,9 @@ use exec_domain::exec::plan::board::{
 };
 use exec_domain::exec::review::view::{ReviewDigest, ReviewFindingView, ReviewReportView};
 use exec_domain::loops::schedule::{Schedule, ScheduleState};
-use exec_domain::loops::settings::{LoopSettings, PauseSource, PlanPolicy, SchedulePause};
+use exec_domain::loops::settings::{
+    IsolationMode, LoopSettings, PauseSource, PlanPolicy, SchedulePause,
+};
 use exec_domain::orchestration::types::WorkerRole;
 use exec_domain::reliability::{ServiceError, SuggestedActionKind};
 use exec_domain::store::loops::LoopDefinition;
@@ -64,6 +66,8 @@ pub(super) fn core_domain_goldens() -> Value {
             effort: Some("high".into()),
             plan_policy: PlanPolicy::Agent,
             delete_workspace_on_achieved: true,
+            isolation_mode: IsolationMode::ProjectWorktree,
+            sandbox_profile: None,
         },
         plan_ref: Some("2026-10-16-audit-plan".into()),
         completed_at_ms: None,

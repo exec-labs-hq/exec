@@ -24,6 +24,10 @@ export interface OrchestrationMessagePayload {
 export interface LoopRunChangedPayload {
   runId: string;
 }
+export interface SshHostsChangedPayload {
+  revision?: number;
+  hostId?: string;
+}
 
 export type ServiceName = 'core' | 'audio' | 'auth' | 'editor';
 export type ServiceHealthState = 'healthy' | 'degraded' | 'recovering' | 'unavailable' | 'incompatible';

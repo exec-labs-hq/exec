@@ -4,7 +4,7 @@ import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
 import { planFileReadResponse, planReviewListResponse, WORKSPACE_SCHEMAS } from './workspace-schemas.js';
-import { array, boolean, object, record, type Validator } from './schema.js';
+import { array, boolean, count, id, integer, nullable, object, oneOf, record, text, type Validator } from './schema.js';
 import {
   validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
 } from './studio-validators.js';
@@ -37,6 +37,34 @@ export const DTO_SCHEMAS: Record<GoldenKey, Validator> = {
 export function validateGoldenShape(key: GoldenKey, value: unknown): void {
   DTO_SCHEMAS[key](value, key);
 }
+
+const sshHostCapabilities = object({
+  sandboxAvailable: boolean, computerUseOptIn: boolean, computerUseReady: boolean,
+  browserReady: boolean, studioReady: boolean, mediaReady: boolean,
+}, { sandboxProfile: nullable(text), computerUseConsentConfirmed: boolean });
+const sshHostSummary = object({
+  id, label: text, hostname: text, username: text, port: count,
+  authMethod: oneOf('agent', 'identity_file', 'ssh_config'),
+  state: oneOf('unverified', 'verifying', 'bootstrapping', 'connected', 'reconnecting', 'disconnected', 'fingerprint_changed', 'runner_revoked', 'runner_identity_changed', 'revoking', 'incompatible_version'),
+}, {
+  identityFile: nullable(text), sshConfigAlias: nullable(text), fingerprint: nullable(text),
+  fingerprintAlgorithm: nullable(text), runnerInstanceId: nullable(text), runnerVersion: nullable(text),
+  enrollmentId: nullable(text), defaultProjectsDir: nullable(text), statusMessage: nullable(text),
+  lastConnectedAtMs: nullable(integer), capabilities: sshHostCapabilities,
+  pendingConsentRevoke: boolean, revocationPendingAtMs: integer,
+});
+const sshHostsSnapshot = object({ revision: count, hosts: array(sshHostSummary) });
+const sshConfigList = object({
+  entries: array(object({ alias: id, hostname: text }, { username: nullable(text), port: nullable(count), identityFile: nullable(text) })),
+});
+const sshProbeResult = object({
+  hostname: text, resolvedHostname: text, port: count, username: text, fingerprint: text, algorithm: text,
+  knownHostStatus: oneOf('known', 'unknown', 'changed'),
+}, { previousFingerprint: nullable(text) });
+const hostBrowseResult = object({
+  path: text, parentPath: nullable(text), homePath: text,
+  entries: array(object({ name: text, path: text, isDir: boolean }, { isGitRepo: boolean })),
+}, { truncated: boolean });
 
 export function validateCommandResponse(command: string, result: unknown): void {
   switch (command) {
@@ -186,6 +214,23 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'metrics_enabled':
     case 'set_metrics_enabled':
       object({ enabled: boolean, lockedByEnvironment: boolean })(result, command);
+      return;
+    case 'ssh_hosts_list':
+    case 'ssh_hosts_connect':
+    case 'ssh_hosts_update':
+    case 'ssh_hosts_disconnect':
+    case 'ssh_hosts_remove':
+      sshHostsSnapshot(result, command);
+      return;
+    case 'ssh_hosts_config_list':
+      sshConfigList(result, command);
+      return;
+    case 'ssh_hosts_probe':
+      sshProbeResult(result, command);
+      return;
+    case 'ssh_hosts_browse_dir':
+    case 'browse_host_dir':
+      hostBrowseResult(result, command);
       return;
     default:
       return;

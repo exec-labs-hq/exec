@@ -42,6 +42,7 @@ fn a_real_codex_loop_launches_reports_and_settles() {
         store: services.store.clone(),
         accounts: services.accounts.clone(),
         harness: services.harness.clone(),
+        sandbox: services.sandbox.clone(),
         tasks: services.tasks.clone(),
         runtime: services.runtime.clone(),
         roots: services.visible_roots.clone(),

@@ -15,6 +15,7 @@ pub mod capabilities;
 pub mod client;
 pub mod dispatch;
 pub mod lifecycle;
+pub mod linux_media;
 pub mod lock;
 mod loop_engine;
 pub mod mcp;
@@ -22,6 +23,10 @@ pub mod memory;
 pub mod operations;
 pub mod orchestration_engine;
 pub mod protocol_io;
+pub mod remote_tools;
+pub mod runner;
+pub mod sandbox;
+pub mod secrets_file;
 pub mod services;
 pub mod subscribers;
 pub mod supervise;
@@ -72,22 +77,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Resolves explicit process roots. The production supervisor always supplies
 /// both flags. The isolated fallback remains solely for direct M6 smoke runs.
+pub fn try_run_cli_from_env() -> Option<i32> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    runner::try_dispatch_cli(&args)
+}
+
+/// Resolves explicit process roots. The production supervisor always supplies
+/// both flags. The isolated fallback remains solely for direct M6 smoke runs.
 fn boot_config_from_args() -> boot::DaemonBootConfig {
     let mut args = std::env::args().skip(1);
-    let mut data_root = None;
-    let mut home_root = None;
-    let mut isolated_qa = false;
+    let (mut data_root, mut home_root, mut isolated_qa, mut headless) = (None, None, false, false);
     while let Some(arg) = args.next() {
-        if arg == "--data-root" {
-            if let Some(path) = args.next() {
-                data_root = Some(PathBuf::from(path));
-            }
-        } else if arg == "--home-root" {
-            if let Some(path) = args.next() {
-                home_root = Some(PathBuf::from(path));
-            }
-        } else if arg == "--isolated-qa" {
-            isolated_qa = true;
+        match arg.as_str() {
+            "--data-root" => data_root = args.next().map(PathBuf::from),
+            "--home-root" => home_root = args.next().map(PathBuf::from),
+            "--isolated-qa" => isolated_qa = true,
+            "--headless" | "--runner" | "--runner-mode" => headless = true,
+            _ => {}
         }
     }
     let data_root = data_root
@@ -98,6 +104,7 @@ fn boot_config_from_args() -> boot::DaemonBootConfig {
         .unwrap_or_else(|| data_root.join("home"));
     let mut config = boot::DaemonBootConfig::new(data_root, home_root);
     config.isolated_qa = isolated_qa;
+    config.headless_runner = headless;
     config
 }
 

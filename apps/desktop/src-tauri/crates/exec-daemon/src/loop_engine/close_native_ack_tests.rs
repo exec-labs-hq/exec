@@ -18,7 +18,7 @@ use std::sync::Arc;
 struct ResponseOnly;
 impl EventObserver for ResponseOnly {
     fn observe(&self, _: HarnessEventEnvelope) -> Result<(), ObserveError> {
-        panic!("the close fixture emits responses only")
+        unreachable!()
     }
     fn reject(&self, reason: String) {
         panic!("invalid close fixture frame: {reason}")
@@ -29,7 +29,7 @@ impl EventObserver for ResponseOnly {
         _: Option<&str>,
         _: QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
-        panic!("the close fixture never quarantines")
+        unreachable!()
     }
     fn fail_turn(
         &self,
@@ -37,10 +37,10 @@ impl EventObserver for ResponseOnly {
         _: Option<&str>,
         _: QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
-        panic!("the close fixture never fails a turn")
+        unreachable!()
     }
     fn begin_reconcile_turn(&self, _: &str, _: &str) -> Result<bool, ObserveError> {
-        panic!("the close fixture never reconciles")
+        unreachable!()
     }
     fn finish_reconcile_turn(
         &self,
@@ -49,17 +49,17 @@ impl EventObserver for ResponseOnly {
         _: bool,
         _: QuarantineDiagnostic<'_>,
     ) -> Result<(), ObserveError> {
-        panic!("the close fixture never reconciles")
+        unreachable!()
     }
     fn disconnected(&self) {}
     fn epoch_failed(&self, _: Vec<(String, String)>, _: &'static str) {
-        panic!("the close fixture has no active turns")
+        unreachable!()
     }
     fn content_request(
         &self,
         _: HarnessContentRequest,
     ) -> Result<HarnessContentResponse, HarnessFailure> {
-        panic!("the close fixture never requests content")
+        unreachable!()
     }
 }
 
@@ -158,17 +158,12 @@ rl.on('line', line => {{
             .enable_all()
             .build()
             .unwrap();
-        let effects = Arc::new(DaemonSessionEffects {
-            accounts: crate::accounts::AccountAuthority::fixture(world.store.clone()),
-            store: world.store.clone(),
+        let effects = DaemonSessionEffects::for_test_fixture(
+            home.path(),
+            world.store.clone(),
             harness,
-            tasks: Arc::new(
-                exec_domain::tasks::TaskService::new(home.path().join("tasks")).unwrap(),
-            ),
-            runtime: runtime.handle().clone(),
-            roots: exec_domain::paths::VisibleRoots::from_home(home.path()),
-            clock: Arc::new(exec_domain::SystemClock),
-        });
+            runtime.handle().clone(),
+        );
         world.store.lock_connection().unwrap().execute_batch(
             "CREATE TRIGGER fail_conversation_close BEFORE UPDATE OF state ON conversations
              WHEN NEW.state='closed' BEGIN SELECT RAISE(ABORT,'fixture conversation failure'); END;"

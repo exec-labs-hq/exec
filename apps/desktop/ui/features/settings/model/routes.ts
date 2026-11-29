@@ -2,6 +2,7 @@
 export const SETTINGS_TAB_IDS = [
   'general',
   'agents',
+  'hosts',
   'orchestration',
   'mcp',
   'browser',
@@ -35,6 +36,7 @@ export function settingsTabForRoute(route: string): SettingsTab {
     case 'perms': return 'permissions';
     case 'skills': return 'skills';
     case 'settings': return 'general';
+    case 'hosts': return 'hosts';
     case 'browser': return 'browser';
     case 'browser-control': return 'browser';
     default: return 'general';

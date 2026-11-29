@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
 import type { FileNode } from '../../../entities/workspace/model/files.js';
+import { formatHostDisplayPath, isRemoteQualifiedPath } from '../../../entities/ssh-host/public.js';
 import {
   copyWorkspaceEntry,
   createWorkspaceEntry,
@@ -121,16 +122,18 @@ export function useWorkspaceEntryActions({
       case 'new-file': setNameDialog({ mode: 'file', target, parentPath }); return;
       case 'new-folder': setNameDialog({ mode: 'folder', target, parentPath }); return;
       case 'copy':
+        if (isRemoteQualifiedPath(target.path)) return;
         if (activeThread) {
           void copyWorkspaceEntry(activeThread.id, target.path).catch((error: unknown) => {
             setFileActionError(errorMessage(error, "Couldn't duplicate this item. Try again."));
           });
         }
         return;
-      case 'copy-path': copyText(target.path); return;
+      case 'copy-path': copyText(formatHostDisplayPath(target.path)); return;
       case 'copy-relative-path': if (rootPath) copyText(relativePath(rootPath, target.path)); return;
       case 'open-terminal': onOpenTerminal(parentPath); return;
       case 'reveal':
+        if (isRemoteQualifiedPath(target.path)) return;
         if (activeThread) {
           void revealWorkspaceEntry(activeThread.id, target.path).catch((error: unknown) => {
             setFileActionError(errorMessage(error, "Couldn't reveal this item in Finder. Try again."));

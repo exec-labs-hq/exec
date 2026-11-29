@@ -56,6 +56,7 @@ import {
   OpenCodeTranscriptMapper,
   type OpenCodeTranscriptState,
 } from './transcript.js';
+import { openCodeV1Environment } from './v2Environment.js';
 
 interface OpenCodeSession extends AdapterSession {
   nativeSessionId: string | null;
@@ -355,19 +356,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return target;
   }
 
-  private async openConnection(request: CreateSessionRequest, onClosed: () => void,
-    execMcp: ExecMcpServer | null | undefined,
+  private async openConnection(
+    request: CreateSessionRequest, onClosed: () => void, execMcp: ExecMcpServer | null | undefined,
   ): Promise<OpenCodeConnection> {
     if (this.options.connectionFactory) return this.options.connectionFactory(request, onClosed);
-    // No Exec capability enters this environment: every MCP child would inherit it. Exec's
-    // tools are attached to their own child through the private API instead.
-    const config = execMcp?.canvasOnly ? undefined : globalThis.process.env.OPENCODE_CONFIG_CONTENT;
+    // Exec tools attach per MCP child via the private API, never through server env.
     return OpenCodeServer.start({
       command: this.options.executablePath ?? 'opencode',
       cwd: request.worktreePath,
       env: {
+        ...openCodeV1Environment(globalThis.process.env, execMcp?.canvasOnly === true),
         ...sessionEnvironmentForChild(request.planningEnvironment),
-        ...(config ? { OPENCODE_CONFIG_CONTENT: config } : {}),
       },
       logTag: OPENCODE_HARNESS_ID,
       ...(request.customMcpConfig !== undefined ? { log: () => undefined } : {}),

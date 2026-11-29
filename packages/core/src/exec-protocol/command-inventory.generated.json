@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 456,
-  "core_command_count": 261,
-  "shell_command_count": 195,
+  "command_count": 471,
+  "core_command_count": 267,
+  "shell_command_count": 204,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -201,6 +201,12 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "browse_host_dir",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "browser_agent_capacity",
@@ -1157,6 +1163,24 @@
       "area": "loops"
     },
     {
+      "name": "loop_mcp_grant_list",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_mcp_grant_revoke",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
+      "name": "loop_mcp_grant_upsert",
+      "scope": "core",
+      "lane": "unary",
+      "area": "loops"
+    },
+    {
       "name": "loop_run_get",
       "scope": "core",
       "lane": "unary",
@@ -1889,6 +1913,18 @@
       "area": "shell"
     },
     {
+      "name": "remote_tool_action",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
+      "name": "remote_tool_state",
+      "scope": "core",
+      "lane": "unary",
+      "area": "store"
+    },
+    {
       "name": "rename_markdown_file",
       "scope": "core",
       "lane": "unary",
@@ -2064,6 +2100,60 @@
     },
     {
       "name": "snooze",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_host_invoke",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_browse_dir",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_config_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_connect",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_disconnect",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_probe",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_remove",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "ssh_hosts_update",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

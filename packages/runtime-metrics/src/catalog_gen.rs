@@ -71,6 +71,30 @@ pub const AGENT_SESSION_OPERATION_DURATION_SECONDS: &str = "exec_agent_session_o
 /// Vendor frames with no mapping. A rise after a vendor release means protocol drift.
 pub const AGENT_UNKNOWN_VENDOR_EVENTS_TOTAL: &str = "exec_agent_unknown_vendor_events_total";
 
+/// SSH host connection and reconnection attempts by outcome.
+pub const SSH_CONNECTIONS_TOTAL: &str = "exec_ssh_connections_total";
+
+/// Browser network connections refused by the SSH runner egress policy.
+pub const SSH_BROWSER_EGRESS_REFUSALS_TOTAL: &str = "exec_ssh_browser_egress_refusals_total";
+
+/// Time spent collecting SSH host results for a desktop aggregate read.
+pub const SSH_AGGREGATE_DURATION_SECONDS: &str = "exec_ssh_aggregate_duration_seconds";
+
+/// Desktop aggregate reads that fall back to available cached SSH host data.
+pub const SSH_AGGREGATE_FALLBACKS_TOTAL: &str = "exec_ssh_aggregate_fallbacks_total";
+
+/// Active runner authorities fenced and their owned workloads retired, by reason.
+pub const SSH_RUNNER_RUNTIME_FENCES_TOTAL: &str = "exec_ssh_runner_runtime_fences_total";
+
+/// Cloud enrollment adoption and ownership checks for SSH runners.
+pub const SSH_RUNNER_ENROLLMENTS_TOTAL: &str = "exec_ssh_runner_enrollments_total";
+
+/// Requests refused by the production SSH runner policy, by protocol lane.
+pub const SSH_RPC_REFUSALS_TOTAL: &str = "exec_ssh_rpc_refusals_total";
+
+/// Sandboxed SSH Loop runs by settlement outcome.
+pub const SSH_SANDBOX_RUNS_TOTAL: &str = "exec_ssh_sandbox_runs_total";
+
 /// Every desktop metric, in catalog order.
 pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_LAUNCHES_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
@@ -91,8 +115,16 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: AGENT_TURNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "outcome", values: &["completed", "failed", "interrupted"] }], buckets: &[] },
     Definition { name: AGENT_TURN_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },
     Definition { name: UI_ERROR_TOASTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
-    Definition { name: UI_FEATURE_USED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "feature", values: &["home", "live", "notifications", "settings", "plans", "library", "loops", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"] }], buckets: &[] },
+    Definition { name: UI_FEATURE_USED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "feature", values: &["home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"] }], buckets: &[] },
     Definition { name: AGENT_SESSION_OPERATIONS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "operation", values: &["create", "resume"] }, Label { name: "outcome", values: &["ready", "reused", "identity_conflict", "duplicate_create", "unknown_harness", "not_installed", "needs_sign_in", "incompatible_version", "unknown_session", "unsupported_capability", "invalid_request", "capacity_exhausted", "native_protocol_error", "timeout", "internal_error"] }], buckets: &[] },
     Definition { name: AGENT_SESSION_OPERATION_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0] },
     Definition { name: AGENT_UNKNOWN_VENDOR_EVENTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[] },
+    Definition { name: SSH_CONNECTIONS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["connected", "reconnected", "fingerprint_mismatch", "auth_failed", "unreachable", "incompatible", "revoked", "failed"] }], buckets: &[] },
+    Definition { name: SSH_BROWSER_EGRESS_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
+    Definition { name: SSH_AGGREGATE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 2.0] },
+    Definition { name: SSH_AGGREGATE_FALLBACKS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["capacity", "deadline", "remote_error"] }], buckets: &[] },
+    Definition { name: SSH_RUNNER_RUNTIME_FENCES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["expired", "revoked", "replaced", "unavailable"] }], buckets: &[] },
+    Definition { name: SSH_RUNNER_ENROLLMENTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["adopted", "owner_conflict", "stale_write"] }], buckets: &[] },
+    Definition { name: SSH_RPC_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "lane", values: &["unary", "stream"] }], buckets: &[] },
+    Definition { name: SSH_SANDBOX_RUNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: &[] },
 ];

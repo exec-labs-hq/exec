@@ -5,7 +5,7 @@ use super::super::super::db_error;
 use crate::exec::plan::scan::read_plan_file;
 use crate::exec::plan::{parse_folder_name, PlanDocument};
 use crate::loops::plan_progress::{read_progress, PlanProgress};
-use crate::loops::settings::{LoopSettings, PlanPolicy};
+use crate::loops::settings::{IsolationMode, LoopSettings, PlanPolicy};
 use crate::sessions::spec::{AgentStartSpec, FrozenSpec};
 use crate::store::loops::lineage::ROOT_PARENT_CONVERSATION;
 
@@ -38,7 +38,7 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
             &format!("SELECT run.repository_id,COALESCE(run.thread_id,(SELECT s.thread_id FROM agent_start_requests s WHERE s.idempotency_key=('loop-run:'||run.id||':'||run.start_attempt) AND s.user_id=run.user_id AND s.closed_at_ms IS NULL AND s.stop_requested_at_ms IS NULL AND s.state<>'failed')),{ROOT},
             first.start_spec_json,first.brief_snapshot,first.max_run_seconds,
             lp.goal,lp.time_limit_seconds,lp.harness_id,lp.model_id,lp.effort,
-            lp.plan_policy,lp.delete_workspace_on_achieved,lp.plan_ref
+            lp.plan_policy,lp.delete_workspace_on_achieved,lp.isolation_mode,lp.sandbox_profile,lp.plan_ref
          FROM runs run JOIN loops lp ON lp.id=run.loop_id AND lp.user_id=run.user_id
          JOIN repositories repo ON repo.id=run.repository_id AND repo.id=lp.repository_id
            AND repo.user_id=run.user_id AND repo.deleted_at IS NULL
@@ -58,7 +58,7 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
                     current_brief: row.get(6)?,
                     current_limit: row.get(7)?,
                     current_settings: super::super::schedule::settings_from_row(row, 8)?,
-                    current_plan: row.get(13)?,
+                    current_plan: row.get(15)?,
                 })
             },
         )
@@ -85,12 +85,18 @@ pub(super) fn view(db: &Connection, user: &str, run: &str) -> Result<View, Strin
                 Some("false") => false,
                 _ => return Err(UNREADABLE.into()),
             };
+            let (isolation_mode, sandbox_profile) = match &spec.isolation {
+                Some(iso) => (iso.mode, Some(iso.profile.clone())),
+                None => (IsolationMode::ProjectWorktree, None),
+            };
             let settings = LoopSettings {
                 harness_id: Some(spec.harness_id),
                 model_id: spec.model_id,
                 effort: spec.effort,
                 plan_policy: policy,
                 delete_workspace_on_achieved: cleanup,
+                isolation_mode,
+                sandbox_profile,
             };
             settings.validate().map_err(|_| UNREADABLE)?;
             // The brief is already the exact admitted goal and instructions. It

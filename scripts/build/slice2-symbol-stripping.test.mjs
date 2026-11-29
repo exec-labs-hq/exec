@@ -40,7 +40,7 @@ test('desktop and audio engine Cargo release profiles retain packed line-table d
   }
 });
 
-test('signPackagedAppBundle runs strip -x before codesign and preserves separate sidecar regular files (REV-003)', async (t) => {
+test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars before signing (REV-003)', async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'exec-slice2-sign-')));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -74,8 +74,10 @@ test('signPackagedAppBundle runs strip -x before codesign and preserves separate
 
   const stripCalls = events.filter(([cmd]) => cmd === '/usr/bin/strip');
   assert.equal(stripCalls.length, 7);
-  for (const [, flag, target] of stripCalls) {
-    assert.equal(flag, '-x', 'never invoke bare strip without -x');
+  for (const [, ...args] of stripCalls) {
+    const target = args.at(-1);
+    const flags = target === path.join(macos, 'execd') ? ['-u', '-r'] : ['-x'];
+    assert.deepEqual(args.slice(0, -1), flags);
     assert.equal(target.includes('exec-notify'), false, 'must not strip exec-notify');
     assert.equal(target.includes('exec-media'), false, 'must not strip exec-media');
   }
@@ -89,10 +91,10 @@ test('signPackagedAppBundle runs strip -x before codesign and preserves separate
     path.join(macos, 'exec-memory-ingest'),
     path.join(macos, 'app-native'),
   ]) {
-    const stripIdx = events.findIndex(([c, f, p]) => c === '/usr/bin/strip' && f === '-x' && p === target);
+    const stripIdx = events.findIndex(([cmd, ...args]) => cmd === '/usr/bin/strip' && args.at(-1) === target);
     const signTarget = target.endsWith('/app-native') ? app : target;
     const signIdx = events.findIndex(([c, ...a]) => c === '/usr/bin/codesign' && a.at(-1) === signTarget);
-    assert.ok(stripIdx >= 0 && signIdx > stripIdx, `strip -x must precede codesign for ${target}`);
+    assert.ok(stripIdx >= 0 && signIdx > stripIdx, `strip must precede codesign for ${target}`);
   }
 
   const inodes = new Set();

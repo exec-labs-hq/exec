@@ -1,0 +1,66 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      ffmpeg \
+      git \
+      iproute2 \
+      jq \
+      openssh-server \
+      procps \
+      python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && rm -f /etc/ssh/ssh_host_*
+
+RUN if id -u ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
+ && if getent group ubuntu >/dev/null 2>&1; then groupdel ubuntu; fi \
+ && groupadd -g 1000 execuser \
+ && useradd -m -u 1000 -g 1000 -s /bin/bash execuser \
+ && usermod -p '*' execuser \
+ && install -d -m 0700 -o execuser -g execuser /home/execuser/.ssh \
+ && install -d -m 0755 /run/sshd
+
+RUN cat <<'EOF' > /etc/ssh/sshd_config.d/99-exec-fixture.conf
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+AllowAgentForwarding no
+X11Forwarding no
+UsePAM yes
+Subsystem sftp /usr/lib/openssh/sftp-server
+EOF
+
+RUN cat <<'EOF' > /usr/local/bin/exec-sshd-entrypoint.sh
+#!/usr/bin/env sh
+set -eu
+
+install -d -m 0755 /run/sshd
+install -d -m 0700 -o execuser -g execuser /home/execuser/.ssh
+
+if [ ! -f /etc/ssh/ssh_host_ed25519_key ]; then
+  ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/ssh_host_ed25519_key
+  chmod 0600 /etc/ssh/ssh_host_ed25519_key
+  chmod 0644 /etc/ssh/ssh_host_ed25519_key.pub
+fi
+
+if [ -n "${EXEC_AUTHORIZED_KEY:-}" ]; then
+  printf '%s\n' "$EXEC_AUTHORIZED_KEY" > /home/execuser/.ssh/authorized_keys
+  chown execuser:execuser /home/execuser/.ssh/authorized_keys
+  chmod 0600 /home/execuser/.ssh/authorized_keys
+fi
+
+exec /usr/sbin/sshd -D -e "$@"
+EOF
+RUN chmod 0755 /usr/local/bin/exec-sshd-entrypoint.sh
+
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/exec-sshd-entrypoint.sh"]

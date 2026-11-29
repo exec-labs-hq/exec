@@ -2,7 +2,7 @@
 
 use super::{tag_value, Pass, Stop};
 use crate::loops::failure::PauseCode;
-use crate::sessions::effects::{Reservation, StartFailure, WorktreeCheck};
+use crate::sessions::effects::{PromptState, Reservation, StartFailure, WorktreeCheck};
 use crate::sessions::spec::Workspace;
 use crate::store::sessions::{StartPatch, StartState};
 
@@ -131,5 +131,33 @@ impl Pass<'_> {
             tag_value(&self.request.tags, "loop").as_deref(),
         )?;
         self.advance(StartState::WorkspaceReady, &StartPatch::default())
+    }
+
+    pub(super) fn prompt(&mut self) -> Result<StartState, Stop> {
+        let user = self.request.user_id.clone();
+        match self
+            .effects
+            .prompt_state(&user, &self.request.conversation_id)
+        {
+            PromptState::Delivered => {}
+            PromptState::Uncertain => {
+                return Err(StartFailure::new(
+                    PauseCode::PromptUncertain,
+                    "the conversation already has activity Exec did not start",
+                )
+                .into());
+            }
+            PromptState::NotSent => {
+                self.authorize()?;
+                self.effects.send_prompt(
+                    &user,
+                    &self.request.conversation_id,
+                    &self.spec.prompt,
+                    self.spec.effort.as_deref(),
+                    self.cancel,
+                )?;
+            }
+        }
+        self.advance(StartState::Prompted, &StartPatch::default())
     }
 }

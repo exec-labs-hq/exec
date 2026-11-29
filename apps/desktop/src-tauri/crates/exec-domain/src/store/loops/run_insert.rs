@@ -4,6 +4,7 @@ use rusqlite::{params, Transaction};
 
 use super::super::db_error;
 use super::super::runs::{row_to_run, RunRecord, RunTrigger, RUN_COLUMNS};
+use crate::loops::settings::IsolationMode;
 use crate::sessions::spec::FrozenSpec;
 
 /// Everything a Run is admitted with. The brief and the launch specification
@@ -25,6 +26,8 @@ pub(super) struct NewRun<'a> {
     pub pursuit_id: &'a str,
     pub resumes_pursuit_id: Option<&'a str>,
     pub previous_run_id: Option<&'a str>,
+    pub isolation_mode: IsolationMode,
+    pub sandbox_profile: Option<&'a str>,
     pub spec: &'a FrozenSpec,
 }
 
@@ -40,6 +43,7 @@ pub(super) fn insert_run(
         )
         .map_err(db_error)?;
     let remaining_seconds = ((run.deadline_at_ms - run.now_ms) / 1000).clamp(60, 2_592_000);
+    let export_state = (run.isolation_mode == IsolationMode::SandboxPerRun).then_some("pending");
     transaction
         .execute(
             "INSERT INTO runs(
@@ -47,9 +51,9 @@ pub(super) fn insert_run(
                activation_key,scheduled_for_ms,thread_id,parent_conversation_id,phase,brief_snapshot,
                max_run_seconds,report_timestamp_ms,created_at_ms,updated_at_ms,
                pursuit_id,pursuit_deadline_at_ms,resumes_pursuit_id,previous_run_id,
-               start_spec_json,start_spec_sha256
+               start_spec_json,start_spec_sha256,isolation_mode,sandbox_profile,sandbox_export_state
              ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,'queued',?12,?13,?14,?14,?14,
-                      ?15,?16,?17,?18,?19,?20)",
+                      ?15,?16,?17,?18,?19,?20,?21,?22,?23)",
             params![
                 run.run_id,
                 run.loop_id,
@@ -71,6 +75,9 @@ pub(super) fn insert_run(
                 run.previous_run_id,
                 run.spec.json,
                 run.spec.sha256,
+                run.isolation_mode.as_str(),
+                run.sandbox_profile,
+                export_state,
             ],
         )
         .map_err(db_error)?;

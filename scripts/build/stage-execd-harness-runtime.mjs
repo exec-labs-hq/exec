@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile as execFileCallback } from 'node:child_process';
+import { selectStandaloneNode } from './standalone-node.mjs';
 import { stageStudioRuntime, studioRuntimeBuildPlan } from './stage-studio-runtime.mjs';
 
 const execFile = promisify(execFileCallback);
@@ -281,7 +282,8 @@ export async function stageHarnessRuntime(target, {
 
 async function main() {
   const { target, ...options } = parseRuntimeCliArguments(process.argv.slice(2));
-  const destination = await stageHarnessRuntime(target, options);
+  const runtimePath = await selectStandaloneNode({ explicitPath: options.runtimePath, architecture: MACOS_TARGETS[target] });
+  const destination = await stageHarnessRuntime(target, { ...options, runtimePath });
   console.log(`Staged Core, Studio and exec-audiod runtime for ${target}: ${destination}`);
 }
 

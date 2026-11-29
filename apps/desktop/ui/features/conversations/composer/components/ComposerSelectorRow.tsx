@@ -10,6 +10,8 @@ import type { HomeWorkMode, RepositoryOption } from '../model/contracts.js';
 import { useCompactRow } from '../hooks/useCompactRow.js';
 import type { ComposerSelectorAccessory } from '../model/composer-ports.js';
 import { LocalHostSelector } from '../../../home/public.js';
+import { isRemoteHostId } from '../../../../entities/ssh-host/public.js';
+import { HostStatusBadge } from '../../../hosts/public.js';
 import { ComposerRepositoryPicker } from './ComposerRepositoryPicker.js';
 import { ComposerSwarmChip } from './ComposerSwarmChip.js';
 
@@ -57,6 +59,9 @@ interface ComposerSelectorRowProps {
   showWorkModeSelector: boolean;
   terminalAgents: readonly TerminalPromptAgent[];
   workModes: ReadonlyArray<ModeToggleItem<HomeWorkMode>>;
+  pinnedHostId?: string | null;
+  selectedHostId?: string;
+  onHostChange?: (hostId: string) => void;
 }
 
 /** View-only prompt selector row; state and every side effect remain in its caller. */
@@ -100,6 +105,9 @@ export function ComposerSelectorRow({
   showWorkModeSelector,
   terminalAgents,
   workModes,
+  pinnedHostId = null,
+  selectedHostId,
+  onHostChange,
 }: ComposerSelectorRowProps) {
   const compact = useCompactRow(selectorRef);
   return (
@@ -107,7 +115,8 @@ export function ComposerSelectorRow({
       ref={selectorRef}
       className={`flex w-full h-9 shrink-0 items-center min-w-0 ${compact ? 'gap-0.5' : 'gap-1.5'} ${layout === 'home' ? 'py-1' : 'border-b border-border/70 px-3'}`}
     >
-      {layout === 'home' && <LocalHostSelector />}
+      {layout === 'home' && <LocalHostSelector selectedHostId={selectedHostId} onSelectHost={onHostChange} />}
+      {layout !== 'home' && isRemoteHostId(pinnedHostId) && <HostStatusBadge hostId={pinnedHostId} />}
       {workspaceSelector?.({ open: picker === 'repository', onOpenChange: (open) => onPickerChange(open ? 'repository' : null), compact })}
       {!workspaceSelector && showRepositorySelector && (
         <ComposerRepositoryPicker

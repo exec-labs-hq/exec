@@ -7,6 +7,7 @@ import { ErrorNotice } from '../../../components/ErrorNotice.js';
 
 import type { RepositoryAction } from '../hooks/useRepositoryFlow.js';
 import { OpenGitHubModal } from './OpenGitHubModal.js';
+import { OpenRemoteProjectModal, type OpenRemoteProjectModalProps } from './OpenRemoteProjectModal.js';
 import { ProgressModal } from './ProgressModal.js';
 import { QuickStartModal } from './QuickStartModal.js';
 import type { OperationSnapshot } from '../../../platform/tauri/operations.js';
@@ -26,6 +27,7 @@ export interface ProjectFlowOverlaysProps {
   onCancelOperation: (operationId: string) => void;
   openGitHub: OpenGitHubModalProps;
   quickStart: QuickStartModalProps;
+  openProject?: Omit<OpenRemoteProjectModalProps, 'open'>;
   repositoryDeleteTargetId: string | null;
   repositories: readonly Repository[];
   onDeleteTargetChange: (repositoryId: string | null) => void;
@@ -48,6 +50,7 @@ export function ProjectFlowOverlays({
   onCancelOperation,
   openGitHub,
   quickStart,
+  openProject,
   repositoryDeleteTargetId,
   repositories,
   onDeleteTargetChange,
@@ -82,6 +85,15 @@ export function ProjectFlowOverlays({
       )}
       <OpenGitHubModal open={repositoryAction === 'github'} {...openGitHub} />
       <QuickStartModal open={repositoryAction === 'quick-start'} {...quickStart} />
+      <OpenRemoteProjectModal
+        open={repositoryAction === 'open'}
+        defaultLocation={openProject?.defaultLocation ?? openGitHub.defaultLocation}
+        onClose={openProject?.onClose ?? openGitHub.onClose}
+        onCompleted={openProject?.onCompleted ?? openGitHub.onCompleted}
+        completionOperation={openProject?.completionOperation ?? openGitHub.completionOperation}
+        onCancelCompletion={openProject?.onCancelCompletion ?? openGitHub.onCancelCompletion}
+        {...openProject}
+      />
       <ProjectDeletionDialog
         repository={repositories.find((repository) => repository.id === repositoryDeleteTargetId) ?? null}
         loops={loops}

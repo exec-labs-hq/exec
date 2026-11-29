@@ -14,6 +14,7 @@ mod markdown_restore;
 mod pinned;
 mod read;
 mod readable;
+mod scoped_files;
 mod task_files;
 mod types;
 mod workspace;
@@ -36,9 +37,13 @@ pub use markdown::{
 };
 pub use markdown_name::{create_rename_destination, markdown_file_name};
 pub use markdown_restore::restore_markdown_file_in_worktree;
-pub use pinned::{pin_regular_file, PinnedFile};
+pub use pinned::{pin_regular_file, try_pin_regular_file, PinnedFile};
 pub use read::{read_file_contents, read_file_range_contents, search_large_file_contents};
 pub(crate) use readable::{relative_file_is_readable, relative_regular_file};
+pub use scoped_files::{
+    scoped_directory_names, scoped_open_directory, scoped_remove_file, scoped_rename_directory,
+    scoped_write, scoped_write_with,
+};
 pub use task_files::{list_task_files, TaskFile, TaskFiles, TASK_FILES_MAX};
 pub use types::{
     ContentKind, FileChunk, FileContents, FileEntry, FileEntryKind, FileMetadata, FileMode,

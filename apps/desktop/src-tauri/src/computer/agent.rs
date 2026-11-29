@@ -33,7 +33,6 @@ use apps::is_refused_app;
 use turn::{at_capacity, await_turn, not_yours};
 
 type Outcome = Result<ToolOutput, ToolError>;
-
 fn failed(message: impl Into<String>) -> ToolError {
     ToolError::new(ErrorCode::ToolFailed, message)
 }
@@ -43,18 +42,18 @@ fn state(app: &AppHandle) -> Result<tauri::State<'_, ComputerState>, ToolError> 
         .ok_or_else(|| ToolError::new(ErrorCode::ProviderUnavailable, "Computer use is not ready."))
 }
 
-fn exclusively(app: &AppHandle, opening: bool, action: impl FnOnce(u64) -> Outcome) -> Outcome {
+fn exclusive(app: &AppHandle, open: Option<u64>, f: impl FnOnce(u64) -> Outcome) -> Outcome {
     let state = state(app)?;
-    let revision = state.revision();
+    let revision = open.unwrap_or_else(|| state.revision());
     let _turn = super::actions::lock().map_err(|reason| ToolError::new(ErrorCode::Busy, reason))?;
     if !state.is_current(revision) {
-        if opening && state.is_active() {
+        if open.is_some() && state.is_active() {
             return Err(at_capacity());
         }
         return Err(refused("Computer use changed while waiting."));
     }
     crate::mcp_effect::check().map_err(|error| refused(&error.message))?;
-    action(revision)
+    f(revision)
 }
 /// Launch `target_app`, show the mirror, and move the app onto the agent display.
 pub(super) fn open(app: &AppHandle, session: &str, target_app: &str) -> Outcome {
@@ -70,8 +69,8 @@ pub(super) fn open(app: &AppHandle, session: &str, target_app: &str) -> Outcome 
             format!("Computer use cannot operate {target_app}."),
         ));
     }
-    await_turn(&*state(app)?, session)?;
-    exclusively(app, true, |revision| {
+    let revision = await_turn(&*state(app)?, session)?;
+    exclusive(app, Some(revision), |revision| {
         let state = state(app)?;
         if state.is_active() {
             return Err(at_capacity());
@@ -114,7 +113,7 @@ pub(super) fn open(app: &AppHandle, session: &str, target_app: &str) -> Outcome 
 }
 /// Click at `(x, y)` in agent display points; `(0, 0)` is its top-left corner.
 pub(super) fn click(app: &AppHandle, session: &str, x: f64, y: f64) -> Outcome {
-    exclusively(app, false, |revision| {
+    exclusive(app, None, |revision| {
         let state = state(app)?;
         let geometry = ready_for_input(app, session)?;
         if !(x.is_finite() && y.is_finite())
@@ -143,7 +142,7 @@ pub(super) fn click(app: &AppHandle, session: &str, x: f64, y: f64) -> Outcome {
 /// Type `text` into the target application. Stops before the next character
 /// if the person takes over or the application loses focus.
 pub(super) fn type_text(app: &AppHandle, session: &str, text: &str) -> Outcome {
-    exclusively(app, false, |revision| {
+    exclusive(app, None, |revision| {
         let state = state(app)?;
         let geometry = ready_for_input(app, session)?;
         let target = focused_target(&state, revision)?;
@@ -178,7 +177,7 @@ pub(super) fn press_key(app: &AppHandle, session: &str, key: &str) -> Outcome {
             ),
         ));
     };
-    exclusively(app, false, |revision| {
+    exclusive(app, None, |revision| {
         let state = state(app)?;
         let geometry = ready_for_input(app, session)?;
         let target = focused_target(&state, revision)?;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onSshHostsChanged } from '../../../platform/tauri/hosts.js';
 import { listProjects } from '../api/client.js';
 import {
   canonicalProjectSelection,
@@ -41,15 +42,16 @@ export interface UseMemoryProjectResult {
   loading: boolean;
   error: string | null;
   selectProject: (projectId: string | null) => void;
+  registerProject: (project: ProjectSummary) => void;
   refresh: () => Promise<void>;
 }
-
 export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOptions): UseMemoryProjectResult {
   const storageKey = userId ? `${STORAGE_KEY}:${userId}` : null;
   const stored = useMemo(() => readPreference(storageKey), [storageKey]);
   const [chosen, setChosen] = useState<{ key: string | null; projectId: string | null } | null>(null);
   const remembered = chosen?.key === storageKey ? chosen.projectId : stored;
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [createdProjects, setCreatedProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loadedUserId, setLoadedUserId] = useState<string | null | undefined>();
@@ -77,6 +79,10 @@ export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOp
 
   useEffect(() => {
     void refresh();
+    const off = onSshHostsChanged(() => void refresh());
+    return () => {
+      void off.then((unlisten) => unlisten()).catch(() => undefined);
+    };
   }, [refresh]);
 
   const selectProject = useCallback((projectId: string | null) => {
@@ -84,8 +90,22 @@ export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOp
     writePreference(storageKey, projectId);
   }, [storageKey]);
 
+  const registerProject = useCallback((project: ProjectSummary) => {
+    setCreatedProjects((prev) => [
+      ...prev.filter((item) => item.project_id !== project.project_id),
+      project,
+    ]);
+    selectProject(project.project_id);
+    void refresh();
+  }, [refresh, selectProject]);
+
   const currentUser = loadedUserId === selectedUserId;
-  const visibleProjects = currentUser ? projects : [];
+  const visibleProjects = useMemo(() => {
+    if (!currentUser) return [];
+    const seen = new Set(projects.map((project) => project.project_id));
+    const extra = createdProjects.filter((project) => !seen.has(project.project_id));
+    return extra.length > 0 ? [...projects, ...extra] : projects;
+  }, [createdProjects, currentUser, projects]);
   const canonicalActive = canonicalProjectSelection(activeProjectId, visibleProjects);
   const canonicalRemembered = canonicalProjectSelection(remembered, visibleProjects);
   const validRemembered = canonicalRemembered && currentUser
@@ -100,6 +120,7 @@ export function useMemoryProject({ activeProjectId, userId }: UseMemoryProjectOp
     loading: loading || !currentUser,
     error: currentUser ? error : null,
     selectProject,
+    registerProject,
     refresh,
-  }), [canonicalActive, currentUser, error, loading, refresh, selectProject, validRemembered, visibleProjects]);
+  }), [canonicalActive, currentUser, error, loading, refresh, registerProject, selectProject, validRemembered, visibleProjects]);
 }

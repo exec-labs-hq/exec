@@ -13,6 +13,7 @@ pub mod delivery_pump;
 mod delivery_render;
 pub mod executor_harness;
 pub mod executor_managed;
+mod executor_sandbox;
 pub mod executor_select;
 pub mod executor_terminal;
 pub mod launch;
@@ -48,6 +49,8 @@ mod e2e_scheduled_loop_swarm_tests;
 #[cfg(test)]
 mod e2e_shared_swarm_tests;
 #[cfg(test)]
+mod executor_sandbox_tests;
+#[cfg(test)]
 mod executor_tests;
 #[cfg(test)]
 mod fake_terminal;
@@ -75,7 +78,6 @@ use exec_domain::pty::PtyManager;
 use exec_domain::store::orchestration::Reconciled;
 use exec_domain::store::Store;
 
-use executor_harness::HarnessManagedExecutor;
 use executor_managed::{StoreManagedExecutor, TurnEndOutcome};
 use executor_select::SwarmExecutors;
 use executor_terminal::PtyTerminalExecutor;
@@ -119,12 +121,7 @@ impl OrchestrationEngine {
     }
 
     pub fn from_services(services: &crate::services::Services) -> Arc<Self> {
-        let managed = HarnessManagedExecutor::new(
-            services.store.clone(),
-            services.harness.clone(),
-            services.tasks.clone(),
-            services.runtime.clone(),
-        );
+        let managed = executor_sandbox::managed_executor(services);
         let terminal = PtyTerminalExecutor::from_services(services);
         Self::new(
             services.store.clone(),

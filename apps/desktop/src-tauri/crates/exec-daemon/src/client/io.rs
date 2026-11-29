@@ -9,6 +9,7 @@ impl SharedWriter {
     pub(crate) fn write<T: serde::Serialize>(&self, value: &T) -> Result<(), DaemonClientError> {
         match self {
             Self::Local(writer) => writer.write(value),
+            Self::Stdio(writer) => writer.write(value),
             #[cfg(feature = "remote-test-harness")]
             Self::Remote(stream) => {
                 let mut stream = stream.lock().map_err(|_| {
@@ -23,6 +24,7 @@ impl SharedWriter {
     pub(super) fn close(&self) {
         match self {
             Self::Local(writer) => writer.close(),
+            Self::Stdio(writer) => writer.close(),
             #[cfg(feature = "remote-test-harness")]
             Self::Remote(stream) => {
                 if let Ok(mut stream) = stream.lock() {
@@ -38,6 +40,7 @@ impl SharedReader {
     pub(super) fn begin_session(&mut self) -> std::io::Result<()> {
         match self {
             Self::Local(reader) => reader.get_mut().begin_session(),
+            Self::Stdio(_) => Ok(()),
             #[cfg(feature = "remote-test-harness")]
             Self::Remote(_) => Ok(()),
         }
@@ -46,6 +49,7 @@ impl SharedReader {
     pub(crate) fn read(&mut self) -> std::io::Result<Option<serde_json::Value>> {
         match self {
             Self::Local(reader) => crate::transport::frame::read_frame(reader),
+            Self::Stdio(reader) => reader.read(),
             #[cfg(feature = "remote-test-harness")]
             Self::Remote(stream) => {
                 let mut stream = stream.lock().map_err(|_| {

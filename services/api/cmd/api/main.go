@@ -27,6 +27,7 @@ import (
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/organizations"
+	"github.com/exec/api/internal/runners"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
 	"github.com/exec/api/internal/voicelive"
@@ -129,6 +130,9 @@ func main() {
 		httpDeps.Orchestration = &handlers.Orchestration{
 			Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool)),
 		}
+		runnerService := runners.NewService(runners.NewRepository(dbHandles.Pool), logger)
+		httpDeps.Runners = runners.NewHandler(runnerService, registry)
+		httpDeps.AuthenticateInference = runners.AuthenticateInferenceOrClerk(httpDeps.Authenticate, runnerService)
 		if cfg.Inference.Gateway.Enabled() {
 			var err error
 			inferenceGateway, err = newInference(cfg.Inference.Gateway, transport, usageRepo, logger, registry)

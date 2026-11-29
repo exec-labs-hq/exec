@@ -116,6 +116,7 @@ test('Tauri maps the generated runtime, notification helper and media helper to 
     'resources/exec-harness': 'exec-harness',
     'resources/exec-notify.app': 'exec-notify.app',
     'resources/exec-media.app': 'exec-media.app',
+    'resources/linux-runner': 'linux-runner',
   });
 });
 

@@ -14,7 +14,7 @@ pub(super) use super::pursuit_launch::{insert_first_run, launch_spec};
 use super::schedule::settings_from_row;
 use super::LoopSchedule;
 use crate::loops::schedule::Schedule;
-use crate::loops::settings::LoopSettings;
+use crate::loops::settings::{IsolationMode, LoopSettings};
 
 /// Time kept free between the end of a pursuit and the next time.
 pub(super) const PURSUIT_MARGIN_MS: i64 = 10 * 60 * 1000;
@@ -67,7 +67,7 @@ pub(super) fn read_startable(
         .query_row(
             "SELECT lp.id,lp.user_id,lp.organization_id,lp.repository_id,lp.name,lp.goal,
                     lp.schedule_json,lp.time_limit_seconds,lp.version,
-                    lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,lp.plan_ref
+                    lp.harness_id,lp.model_id,lp.effort,lp.plan_policy,lp.delete_workspace_on_achieved,lp.isolation_mode,lp.sandbox_profile,lp.plan_ref
              FROM loops AS lp
              JOIN repositories AS repository
                ON repository.id=lp.repository_id AND repository.user_id=lp.user_id
@@ -100,7 +100,7 @@ pub(super) fn read_startable(
                         .unwrap_or(DEFAULT_TIME_LIMIT_SECONDS),
                     version: row.get(8)?,
                     settings: settings_from_row(row, 9)?,
-                    plan_ref: row.get(14)?,
+                    plan_ref: row.get(16)?,
                 })
             },
         )
@@ -127,6 +127,8 @@ pub(super) struct Resume<'a> {
     pub message: Option<&'a str>,
     /// The work tree the paused pursuit used, when it had one.
     pub thread_id: Option<&'a str>,
+    pub isolation_mode: IsolationMode,
+    pub sandbox_profile: Option<&'a str>,
 }
 
 pub(super) fn read_run_by_activation(

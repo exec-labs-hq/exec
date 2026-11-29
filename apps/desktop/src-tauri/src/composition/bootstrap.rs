@@ -2,7 +2,8 @@
 use crate::{
     artifacts, auth, browser, build_app_menu, computer, daemon_supervisor, doc,
     finish_application_setup, handle_app_menu_event, handle_window_event, install_fatal_panic_hook,
-    instance_lock, maybe_trigger_fatal_test, qa, studio, workspace_paths, AppStatus, BridgeSlot,
+    instance_lock, maybe_trigger_fatal_test, qa, ssh_hosts, studio, workspace_paths, AppStatus,
+    BridgeSlot,
 };
 use std::sync::Arc;
 use tauri::Manager;
@@ -113,6 +114,9 @@ pub(super) fn run() {
             if let tauri::RunEvent::Exit = event {
                 exec_domain::operation::process::ChildProcessRegistry::global()
                     .terminate_all(std::time::Duration::from_millis(500));
+                if let Some(ssh) = app_handle.try_state::<Arc<ssh_hosts::SshHostRouter>>() {
+                    ssh.shutdown();
+                }
                 if let Some(supervisor) =
                     app_handle.try_state::<Arc<daemon_supervisor::DaemonSupervisor>>()
                 {
@@ -197,6 +201,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
     supervisor.start_in_background();
+    let _ = ssh_hosts::install(app.handle(), auth_service.clone(), supervisor.clone())
+        .map_err(|_| std::io::Error::other("Exec could not prepare SSH hosts."))?;
     crate::usage_sync::install(app.handle().clone());
     crate::metrics::install(app.handle().clone());
 

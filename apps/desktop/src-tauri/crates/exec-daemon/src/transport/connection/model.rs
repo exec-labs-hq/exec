@@ -1,5 +1,6 @@
 //! Connection-neutral state shared by the local and test-remote listeners.
 
+use crate::transport::policy::ConnectionClass;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
@@ -29,7 +30,10 @@ pub(crate) trait ConnectionIo: Send {
 pub(super) enum OutboundFrame {
     Control(serde_json::Value),
     Unary(exec_protocol::UnaryResponse),
-    Event(crate::wire::WireEventFrame),
+    Event(
+        crate::wire::WireEventFrame,
+        Option<crate::subscribers::EventOwner>,
+    ),
 }
 
 pub(super) struct ConnectionControls {
@@ -118,16 +122,13 @@ pub(crate) struct AuthenticatedConnection {
     /// `subscriber_id`, which may survive a remote test reconnect.
     pub(crate) connection_id: String,
     pub(crate) principal: PrincipalSource,
-    pub(crate) initial_local_principal: Option<WirePrincipal>,
+    pub(crate) initial_principal: Option<WirePrincipal>,
     pub(crate) session_epoch: u64,
     /// Server-derived event-owner key. It is a random connection id locally
     /// and an opaque, bearer-bound lease in the test remote harness.
     pub(crate) subscriber_id: String,
-    /// Only the local native shell may publish Clerk changes or answer daemon
-    /// requests for native credentials/effects.
-    pub(crate) supports_native_session: bool,
-    /// Remote test credentials are deny-by-default for operation admission.
-    pub(crate) remote_test: bool,
+    /// Chosen by the listener, independent of the supplied authentication frame.
+    pub(crate) class: ConnectionClass,
 }
 
 pub(super) enum ConnectionRequest {
@@ -146,7 +147,7 @@ pub(super) struct ConnectionJob {
     pub(super) connection_id: String,
     pub(super) subscriber_id: String,
     pub(super) principal: PrincipalSource,
-    pub(super) remote_test: bool,
+    pub(super) class: ConnectionClass,
 }
 
 /// Immutable inputs used while receiving frames on one authenticated link.
@@ -159,8 +160,7 @@ pub(super) struct FrameContext<'a> {
     pub(super) connection_id: &'a str,
     pub(super) subscriber_id: &'a str,
     pub(super) principal: PrincipalSource,
-    pub(super) supports_native_session: bool,
-    pub(super) remote_test: bool,
+    pub(super) class: ConnectionClass,
     pub(super) shutdown: &'a Shutdown,
     pub(super) stream_requests: &'a StreamRequests,
 }

@@ -7,7 +7,7 @@ use crate::loops::schedule::{Schedule, ScheduleState};
 use crate::loops::settings::{PauseSource, SchedulePause};
 
 const SCHEDULE_DEFINITION_LIMIT: i64 = 200;
-const REPOSITORY_NAME_COLUMN: usize = 23;
+const REPOSITORY_NAME_COLUMN: usize = 25;
 
 impl Store {
     /// List the active recurrence definitions a local owner can edit.
@@ -64,14 +64,14 @@ fn definition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoopDefiniti
         })
         .transpose()?;
     let state: Option<String> = row.get(8)?;
-    let source: Option<String> = row.get(20)?;
+    let source: Option<String> = row.get(22)?;
     let pause = source
         .and_then(|s| PauseSource::parse(&s))
         .map(|source| -> rusqlite::Result<SchedulePause> {
             Ok(SchedulePause {
                 source,
-                reason: row.get(21)?,
-                pursuit_id: row.get(22)?,
+                reason: row.get(23)?,
+                pursuit_id: row.get(24)?,
             })
         })
         .transpose()?;
@@ -89,12 +89,12 @@ fn definition_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LoopDefiniti
         next_due_at_ms: row.get(10)?,
         version: row.get(12)?,
         settings: settings_from_row(row, 13)?,
-        plan_ref: row.get(18)?,
-        completed_at_ms: row.get(19)?,
+        plan_ref: row.get(20)?,
+        completed_at_ms: row.get(21)?,
         pause,
-        latest_run_id: row.get(24)?,
-        latest_run_phase: row.get(25)?,
-        latest_run_needs_human: row.get(26)?,
-        latest_run_verdict: row.get(27)?,
+        latest_run_id: row.get(26)?,
+        latest_run_phase: row.get(27)?,
+        latest_run_needs_human: row.get(28)?,
+        latest_run_verdict: row.get(29)?,
     })
 }

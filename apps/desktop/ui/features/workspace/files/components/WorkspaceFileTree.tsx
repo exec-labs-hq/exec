@@ -10,6 +10,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { ChevronDownGlyph, ChevronRightGlyph, FolderGlyph } from '../../../../components/icons/index.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
+import { formatHostDisplayPath } from '../../../../entities/ssh-host/public.js';
 import { workspaceTreePathKey, type WorkspaceFileTreeNode } from '../model/file-tree.js';
 
 export interface WorkspaceFileTreeProps {
@@ -58,7 +59,7 @@ export function WorkspaceFileTree({
     <div className="flex flex-col">
       <button
         type="button"
-        title={rootPath ?? rootLabel}
+        title={(rootPath ? formatHostDisplayPath(rootPath) : null) || rootLabel}
         onClick={onToggleRoot}
         onContextMenu={hasRootMenu ? onRootContextMenu : undefined}
         onKeyDown={hasRootMenu ? onRootKeyDown : undefined}

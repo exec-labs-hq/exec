@@ -142,19 +142,16 @@ fn a_worktree_outside_the_daemons_isolated_folder_is_never_granted() {
         .join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     isolated_worker(&fixture, &elsewhere);
-    let chat = fixture
-        ._guard
-        .path()
-        .canonicalize()
-        .unwrap()
-        .join("worktree");
-
-    let grant = ask(&fixture, Some("conv-iso"));
+    let grant = authorize(
+        &fixture,
+        &context("user-1"),
+        json!({ "thread_id": "thread-1", "conversation_id": "conv-iso" }),
+    );
 
     assert_eq!(
-        grant["worktree_path"],
-        json!(chat),
-        "a recorded path is not enough"
+        grant,
+        Err("internal".into()),
+        "an invalid isolation record must refuse the entire grant"
     );
 }
 

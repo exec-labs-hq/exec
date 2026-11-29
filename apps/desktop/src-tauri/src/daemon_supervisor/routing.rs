@@ -1,13 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use exec_daemon::wire::WirePrincipal;
 use exec_domain::reliability::ServiceError;
 use exec_protocol::generated::UnaryOperationName;
-use tauri::ipc::{Invoke, InvokeBody, InvokeError};
-use tauri::{Manager, Wry};
+use tauri::ipc::Invoke;
+use tauri::Wry;
 
-use super::DaemonSupervisor;
 use crate::auth::AuthService;
 
 pub(crate) fn handles_core_unary(name: &str) -> bool {
@@ -30,33 +28,8 @@ pub(crate) fn handles_core_unary(name: &str) -> bool {
 
 pub(crate) fn route_core_invoke(invoke: Invoke<Wry>) -> bool {
     let command = invoke.message.command().to_owned();
-    if !handles_core_unary(&command) {
-        return false;
-    }
-    let payload = match invoke.message.payload() {
-        InvokeBody::Json(payload) => payload.clone(),
-        InvokeBody::Raw(_) => {
-            invoke.resolver.reject(ServiceError::new(
-                "invalid_request",
-                "The request payload could not be read.",
-                false,
-            ));
-            return true;
-        }
-    };
-    let webview = invoke.message.webview();
-    let Some(supervisor) = webview.app_handle().try_state::<Arc<DaemonSupervisor>>() else {
-        invoke.resolver.reject(engine_unavailable());
-        return true;
-    };
-    let supervisor = supervisor.inner().clone();
-    invoke.resolver.respond_async(async move {
-        tauri::async_runtime::spawn_blocking(move || supervisor.call(command, payload))
-            .await
-            .map_err(|_| InvokeError::from(engine_unavailable()))?
-            .map_err(InvokeError::from)
-    });
-    true
+    handles_core_unary(&command)
+        && crate::ssh_hosts::dispatch_core_unary_invoke(command, invoke, engine_unavailable)
 }
 
 pub(super) fn current_principal(auth: &AuthService) -> Option<WirePrincipal> {
@@ -178,6 +151,14 @@ fn is_executable_regular_file(metadata: &std::fs::Metadata) -> bool {
     {
         true
     }
+}
+
+pub(super) fn operation_timeout() -> ServiceError {
+    ServiceError::new(
+        "timed_out",
+        "Exec did not receive a response in time.",
+        true,
+    )
 }
 
 pub(super) fn engine_unavailable() -> ServiceError {

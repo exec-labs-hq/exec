@@ -59,6 +59,10 @@ pub struct Services {
     /// The swarm: delegation, messaging, stops, leases, and promotion, over one ledger.
     pub swarm: exec_domain::orchestration::service::OrchestrationService,
     pub memory: Arc<crate::memory::MemorySupervisor>,
+    pub remote_tools: Arc<crate::remote_tools::RemoteToolManager>,
+    pub sandbox: Arc<crate::sandbox::SandboxManager>,
+    pub runner: Option<Arc<crate::runner::RunnerLeaseManager>>,
+    pub headless_runner: bool,
     pub(crate) backup_settings: Arc<crate::backup_settings::BackupSettings>,
     pub(crate) worktree_cleanup: Arc<crate::worktree_cleanup::WorktreeCleanup>,
     pub private_roots: PrivateRoots,
@@ -68,9 +72,6 @@ pub struct Services {
     pub events: Arc<DaemonEventSink>,
     pub subscribers: Arc<SubscriberRegistry>,
     pub clock: Arc<SystemClock>,
-    /// Dedicated daemon runtime for portable async domain work. Dispatch runs
-    /// on blocking connection workers and enters this runtime only for domain
-    /// futures, never on an OS or socket callback.
     pub runtime: tokio::runtime::Handle,
 }
 
