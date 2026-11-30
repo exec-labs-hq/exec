@@ -37,6 +37,26 @@ impl ConnectionClass {
         (!admitted).then(|| self.refusal("unary"))
     }
 
+    pub(crate) fn refuse_unary(
+        self,
+        name: &str,
+        payload: &serde_json::Value,
+    ) -> Option<ServiceError> {
+        if let Some(error) = self.unary_refusal(name) {
+            return Some(error);
+        }
+        if self == Self::SshRunner
+            && matches!(name, "read_agent_instructions" | "save_agent_instructions")
+            && payload
+                .as_object()
+                .and_then(|object| object.get("scope"))
+                .is_some_and(|scope| !scope.is_null())
+        {
+            return Some(self.refusal("unary"));
+        }
+        None
+    }
+
     pub(crate) fn stream_refusal(self, name: &str) -> Option<ServiceError> {
         let admitted = match self {
             Self::LocalNative => true,
@@ -229,6 +249,32 @@ mod tests {
         for name in REMOTE_SAFE_UNARY {
             assert!(crate::dispatch::is_supported(name));
             assert_eq!(scope_for_unary(name), RemoteOperationScope::TransportSafe);
+        }
+    }
+
+    #[test]
+    fn ssh_runner_allows_project_agent_instructions_and_refuses_studio_scopes() {
+        let ssh = ConnectionClass::SshRunner;
+        let local = ConnectionClass::LocalNative;
+        let scoped = serde_json::json!({
+            "thread_id": "thread-1",
+            "scope": {"surface": "canvas", "slug": "landing"},
+        });
+        for op in ["read_agent_instructions", "save_agent_instructions"] {
+            assert!(ssh
+                .refuse_unary(op, &serde_json::json!({"thread_id": "thread-1"}))
+                .is_none());
+            assert!(ssh
+                .refuse_unary(
+                    op,
+                    &serde_json::json!({"thread_id": "thread-1", "scope": null}),
+                )
+                .is_none());
+            let refused = ssh
+                .refuse_unary(op, &scoped)
+                .expect("SSH runner refuses Studio-scoped instructions");
+            assert_eq!(refused.code, "local_only");
+            assert!(local.refuse_unary(op, &scoped).is_none());
         }
     }
 }

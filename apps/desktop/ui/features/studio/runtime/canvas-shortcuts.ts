@@ -27,6 +27,8 @@ const tools: Readonly<Record<string, Tool>> = {
   l: 'LINE', p: 'PEN', t: 'TEXT', d: 'DRAW', a: 'ARROW', e: 'ERASER',
 };
 
+const MODAL_SURFACE = 'dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+
 /** Dispatches the existing Canvas shortcut branches using their current owners. */
 export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShortcutOptions): void {
   const { latest, togglePanelRef, workspaceRef, clipboardRef, importRef, editable,
@@ -36,7 +38,8 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
   const target = event.target;
   if (!editor || !current.isFocused()
     || event.defaultPrevented || event.isComposing
-    || (target && 'closest' in target && (target as HTMLElement).closest('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])'))) return;
+    // A modal traps focus, so a key pressed inside one belongs to it. Dialogs that are merely mounted elsewhere on the page do not count.
+    || (target && 'closest' in target && (target as HTMLElement).closest(`${MODAL_SURFACE},input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])`))) return;
   const command = event.metaKey || event.ctrlKey;
   if (event.altKey && !command && !event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
     event.preventDefault(); togglePanelRef.current(event.code === 'Digit1' ? 'left' : 'inspector');

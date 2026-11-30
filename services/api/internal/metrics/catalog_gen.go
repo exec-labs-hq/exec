@@ -86,6 +86,9 @@ const AppUncleanExitsTotal Name = "exec_app_unclean_exits_total"
 // Recoveries of a supervised local process after it was lost.
 const AppChildRestartsTotal Name = "exec_app_child_restarts_total"
 
+// Saves of agent instructions or a canvas or video style by what they belong to and how they ended. refused is a rule that stopped the save, failed is the disk or the app.
+const InstructionsSavesTotal Name = "exec_instructions_saves_total"
+
 // Editable video project folder saves by outcome.
 const VideoProjectPackagesTotal Name = "exec_video_project_packages_total"
 
@@ -193,6 +196,7 @@ var definitions = []Definition{
 	{Name: AppIPCTimeoutsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Finite desktop commands that hit the 45 second watchdog.", Labels: []Label{}},
 	{Name: AppUncleanExitsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.", Labels: []Label{}},
 	{Name: AppChildRestartsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Recoveries of a supervised local process after it was lost.", Labels: []Label{{Name: "child", Values: []string{"engine", "voice_input"}}}},
+	{Name: InstructionsSavesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Saves of agent instructions or a canvas or video style by what they belong to and how they ended. refused is a rule that stopped the save, failed is the disk or the app.", Labels: []Label{{Name: "target", Values: []string{"project", "canvas", "video"}}, {Name: "outcome", Values: []string{"saved", "refused", "failed"}}}},
 	{Name: VideoProjectPackagesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Editable video project folder saves by outcome.", Labels: []Label{{Name: "outcome", Values: []string{"done", "timeout", "refused", "failed"}}}},
 	{Name: VideoProjectPackageDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time taken to save an editable video project folder.", Labels: []Label{}, Buckets: []float64{0.25, 0.5, 1, 2, 5, 10, 20, 40, 60}},
 	{Name: VideoExportsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Video exports by how they ended.", Labels: []Label{{Name: "outcome", Values: []string{"done", "cancelled", "disk_full", "out_of_memory", "timeout", "bad_media", "refused", "failed"}}}},

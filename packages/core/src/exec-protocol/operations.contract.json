@@ -1821,6 +1821,12 @@
       "area": "shell"
     },
     {
+      "name": "read_agent_instructions",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "read_dir",
       "scope": "core",
       "lane": "unary",
@@ -2761,6 +2767,12 @@
       "scope": "shell",
       "lane": "shell",
       "area": "shell"
+    },
+    {
+      "name": "save_agent_instructions",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "write_file",

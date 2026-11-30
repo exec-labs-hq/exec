@@ -42,7 +42,6 @@ pub(super) fn apply(
     }
     Ok(request)
 }
-
 #[cfg(test)]
 #[path = "personal_prompt_tests.rs"]
 mod tests;

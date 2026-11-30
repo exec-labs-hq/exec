@@ -49,6 +49,13 @@ function sameClaim(a?: FakePersonalFile['claim'], b?: FakePersonalFile['claim'])
 }
 
 export function registerPersonalResourceHandlers(host: PlaywrightTauriHost): void {
+  // Agent instructions are files the browser host does not model: nothing is saved yet, and a save echoes back.
+  host.registerHandler('read_agent_instructions', () => ({ content: '', exists: false, sha256: null }));
+  host.registerHandler('save_agent_instructions', args => ({
+    content: String(args.content ?? '').trim(),
+    exists: String(args.content ?? '').trim() !== '',
+    sha256: null,
+  }));
   const store = new Map<string, FakePersonalChat>();
   chats.set(host, store);
   (host as unknown as { seedPersonalChat: (id: string, chat: FakePersonalChat) => void })

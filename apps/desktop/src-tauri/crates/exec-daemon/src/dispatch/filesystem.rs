@@ -17,10 +17,11 @@ use exec_domain::fs::{
 use exec_domain::reliability::ServiceError;
 use serde::Deserialize;
 
-use super::support::{decode, to_json, unsupported};
+use super::support::{decode, to_json};
 use crate::dispatch::RequestContext;
 use crate::services::Services;
 
+mod agent_instructions;
 mod isolated;
 mod library;
 mod library_preview;
@@ -58,6 +59,7 @@ pub(super) fn supports(name: &str) -> bool {
             | "rename_markdown_file"
             | "restore_markdown_file"
     ) || personal_resources::supports(name)
+        || agent_instructions::supports(name)
 }
 
 pub(super) fn dispatch(
@@ -194,7 +196,7 @@ pub(super) fn dispatch(
         other if personal_resources::supports(other) => {
             personal_resources::dispatch(services, context, other, payload)
         }
-        other => Err(unsupported(other)),
+        other => agent_instructions::dispatch(services, context, other, payload),
     }
 }
 

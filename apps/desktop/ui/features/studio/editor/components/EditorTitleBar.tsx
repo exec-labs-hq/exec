@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Palette } from 'lucide-react';
+import type { Editor } from '@exec-studio/core/editor';
 import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { SavedGlyph, SaveGlyph, VideoEditorGlyph } from '../../../../components/icons/index.js';
 import type { CanvasWorkspaceTab } from '../../../../entities/workspace-tab/model/types.js';
+import { styleScope } from '../../model/style-scope.js';
+import { StyleDialog } from '../../components/style/StyleDialog.js';
 import { CanvasNameHint } from '../../components/chrome/CanvasNameHint.js';
 import { ChromeButton } from '../../components/chrome/ChromeButton.js';
 import { usePendingCanvasTitles } from '../../runtime/usePendingCanvasTitles.js';
@@ -18,20 +22,30 @@ const RENAME_FAILED = 'This video could not be renamed. Try again.';
  * lives in drafts until it is saved; a save that needs a name asks for it right here, as the canvas does.
  * `children` is the row's trailing controls.
  */
-export function EditorTitleBar({ tab, canEdit, children }: { tab: CanvasWorkspaceTab; canEdit: () => boolean; children?: ReactNode }) {
+export function EditorTitleBar({ tab, canEdit, editable, editor, children }: {
+  tab: CanvasWorkspaceTab;
+  canEdit?: () => boolean;
+  editable?: boolean;
+  editor: Editor | null;
+  children?: ReactNode;
+}) {
   const owner = useStudioWorkspace();
   const pendingTitle = usePendingCanvasTitles().get(tab.id)?.title;
   const [error, setError] = useState<string | null>(null);
+  const [styleOpen, setStyleOpen] = useState(false);
+  const style = styleScope(tab);
+  const checkCanEdit = canEdit ?? (() => !tab.readOnly);
+  const canEditNow = (editable ?? checkCanEdit()) && !tab.readOnly;
   const rename = useRenameDraft((_id, value) => {
     const title = value.trim();
-    if (!title || title === tab.title || !canEdit()) return;
+    if (!title || title === tab.title || !checkCanEdit()) return;
     setError(null);
     owner.renameTab(tab.id, title).catch((error: unknown) => setError(error instanceof RenameBusyError ? error.message : RENAME_FAILED));
   });
   const request = useSyncExternalStore(owner.nameRequests.subscribe, () => owner.nameRequests.get(tab.id));
   const { begin, cancel } = rename;
   useEffect(() => {
-    if (request && canEdit()) begin(tab.id, tab.title);
+    if (request && checkCanEdit()) begin(tab.id, tab.title);
     // Only a new request starts editing; typing or a title change must not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.nonce]);
@@ -58,7 +72,7 @@ export function EditorTitleBar({ tab, canEdit, children }: { tab: CanvasWorkspac
             className={`h-7 w-48 rounded-sm bg-muted px-2 type-button text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring ${request ? 'ring-1 ring-ring' : ''}`} />
         ) : (
           <ChromeButton size="barText" tooltip="Rename" className="min-w-0 max-w-64 font-semibold"
-            onClick={() => !pendingTitle && canEdit() && rename.begin(tab.id, tab.title)}>
+            onClick={() => !pendingTitle && checkCanEdit() && rename.begin(tab.id, tab.title)}>
             <span className="truncate">{pendingTitle ?? tab.title}</span>
           </ChromeButton>
         )}
@@ -77,6 +91,12 @@ export function EditorTitleBar({ tab, canEdit, children }: { tab: CanvasWorkspac
           <Icon icon={SavedGlyph} size="xsm" color="inherit" />
         </ChromeButton>
       )}
+      <ChromeButton size="barIcon" aria-label="Video style" tooltip={style ? 'Style' : 'Save to set a style'}
+        disabled={!style || !editor || !canEditNow}
+        onClick={() => canEditNow && checkCanEdit() && setStyleOpen(true)}>
+        <Palette size={14} />
+      </ChromeButton>
+      {styleOpen && style && editor && <StyleDialog tab={tab} editor={editor} canEdit={() => canEditNow && checkCanEdit()} onClose={() => setStyleOpen(false)} />}
       {error && <ErrorNotice title={error} onDismiss={() => setError(null)} />}
       <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div>
     </header>

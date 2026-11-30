@@ -101,6 +101,9 @@ impl Scan<'_> {
             if is_internal_name(&text) {
                 continue;
             }
+            if depth == 0 && matches!(text.as_str(), "AGENTS.md" | "CLAUDE.md") {
+                continue;
+            }
             let path: PathBuf = relative.join(&name);
             if !directory.regular_or_directory(&name).unwrap_or(false) {
                 continue;
@@ -158,6 +161,8 @@ mod tests {
             "out/data.csv",
             "out/deep/run.py",
             "slides.pdf",
+            "AGENTS.md",
+            "CLAUDE.md",
             ".env",
             "server.pem",
             "credentials.json",

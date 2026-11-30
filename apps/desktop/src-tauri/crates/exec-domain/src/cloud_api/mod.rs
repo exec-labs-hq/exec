@@ -15,6 +15,8 @@ mod transcribe_transport;
 mod transport;
 
 #[cfg(test)]
+mod metrics_isolation;
+#[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
 mod test_server;

@@ -24,9 +24,12 @@ test('setup exposes name, description and a keyboard-selectable shape and color 
   const name = host.querySelector('input')!;
   const description = host.querySelector('textarea')!;
   expect(host.querySelector(`label[for="${name.id}"]`)?.textContent).toBe('Name');
-  expect(host.querySelector(`label[for="${description.id}"]`)?.textContent).toBe('Description');
+  expect(host.querySelector(`label[for="${description.id}"]`)?.textContent).toBe('Instructions');
   expect(description.value).toBe(initial.description);
   expect(host.textContent).not.toContain('Reset appearance');
+  const descriptionHelp = host.querySelector('[id$="-description-help"]');
+  expect(descriptionHelp?.textContent).toBe('Shared with the coding agent you choose, on every request.');
+  expect(descriptionHelp?.textContent).not.toContain('AGENTS.md');
   const icons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Bot shape"] [role="radio"]')];
   expect(icons).toHaveLength(18);
   expect(host.querySelectorAll('[aria-label="Bot color"] [role="radio"]')).toHaveLength(12);

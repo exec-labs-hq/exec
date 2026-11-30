@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CanvasWorkspaceTab } from "../../../../entities/workspace-tab/model/types.js";
 import type { StudioWorkspaceOwner } from "../../runtime/workspace-context.js";
 import { createNameRequests } from "../../runtime/name-requests.js";
+import type { Editor } from "@exec-studio/core/editor";
+import { fakeStore } from "../../__tests__/brand-store.js";
 import { EditorTitleBar } from "../components/EditorTitleBar.js";
 import { tab as base, workspace } from "../../__tests__/support/chrome-fixture.js";
 
@@ -15,9 +17,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
-const mount = (extra: Partial<StudioWorkspaceOwner>, current: CanvasWorkspaceTab = tab, canEdit = () => true) => {
+const mount = (
+  extra: Partial<StudioWorkspaceOwner>,
+  current: CanvasWorkspaceTab = tab,
+  canEdit = () => true,
+  editable = canEdit(),
+) => {
   const Provider = workspace({ session: null }, extra);
-  return act(async () => root.render(<Provider><EditorTitleBar tab={current} canEdit={canEdit} /></Provider>));
+  const props = { tab: current, canEdit, editable, editor: fakeStore().store as unknown as Editor };
+  return act(async () => root.render(<Provider><EditorTitleBar {...(props as Parameters<typeof EditorTitleBar>[0])} /></Provider>));
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
@@ -76,4 +84,21 @@ test("a save that needs a name opens the title with the hint, and the hint's dis
   expect(host.textContent).toContain("Name it to save");
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!.click());
   expect(nameRequests.get(tab.id)).toBeNull();
+});
+
+test("a saved video opens its style box for its own folder; an unsaved or view-only one cannot", async () => {
+  await mount({});
+  expect(button("Video style")!.disabled).toBe(false);
+  await act(async () => button("Video style")!.click());
+  expect(document.body.textContent).toContain("Style");
+  expect(document.body.querySelector("textarea")).not.toBeNull();
+  await mount({}, { ...tab, draft: true });
+  expect(button("Video style")!.disabled).toBe(true);
+  await mount({}, { ...tab, readOnly: true });
+  expect(button("Video style")!.disabled).toBe(true);
+});
+
+test("disables the Video style button when the video cannot be edited", async () => {
+  await mount({}, tab, () => false, false);
+  expect(button("Video style")!.disabled).toBe(true);
 });
