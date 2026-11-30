@@ -114,6 +114,7 @@ fn the_profile_applies_only_to_a_body_post_to_exactly_the_image_path() {
 
 #[tokio::test]
 async fn control_the_ordinary_client_still_follows_redirects() {
+    let _isolated = super::metrics_isolation::shared();
     let server = Server::start(|index, _| match index {
         0 => Reply::Raw(response("302 Found", "Location: /b\r\n", b"")),
         _ => Reply::Raw(response("200 OK", "", b"{\"ok\":true}")),
@@ -128,6 +129,7 @@ async fn control_the_ordinary_client_still_follows_redirects() {
 
 #[tokio::test]
 async fn an_image_post_is_sent_once_and_a_redirect_is_a_failed_response() {
+    let _isolated = super::metrics_isolation::shared();
     let server = Server::start(|index, _| match index {
         0 => Reply::Raw(response(
             "307 Temporary Redirect",
@@ -161,6 +163,7 @@ async fn an_image_post_is_sent_once_and_a_redirect_is_a_failed_response() {
 
 #[tokio::test]
 async fn declared_oversize_is_refused_before_any_body_for_success_and_failure() {
+    let _isolated = super::metrics_isolation::shared();
     let cap = profile(1).success_max_bytes();
     for (status, declared) in [
         ("200 OK", cap + 1),
@@ -177,6 +180,7 @@ async fn declared_oversize_is_refused_before_any_body_for_success_and_failure() 
 
 #[tokio::test]
 async fn failure_envelopes_keep_their_reviewed_error_and_larger_success_is_admitted() {
+    let _isolated = super::metrics_isolation::shared();
     let envelope =
         br#"{"error":{"code":"budget_exceeded","message":"Limit reached.","retryable":false}}"#;
     let server =
@@ -201,6 +205,7 @@ async fn failure_envelopes_keep_their_reviewed_error_and_larger_success_is_admit
 
 #[tokio::test]
 async fn control_the_ordinary_response_cap_is_unchanged() {
+    let _isolated = super::metrics_isolation::shared();
     let big = vec![b'a'; 3 * MIB];
     let server = Server::start(move |_, _| Reply::Raw(response("200 OK", "", &big)));
     let client = CloudApiClient::new(&server.base).unwrap();
@@ -212,6 +217,7 @@ async fn control_the_ordinary_response_cap_is_unchanged() {
 
 #[tokio::test]
 async fn a_refusing_dispatch_hook_sends_nothing() {
+    let _isolated = super::metrics_isolation::shared();
     let server = Server::start(|_, _| Reply::Raw(response("200 OK", "", b"{}")));
     let client = CloudApiClient::new(&server.base).unwrap();
     let error = send_authorized_checked(&client, "token", image_request(profile(1)), || {
@@ -230,6 +236,7 @@ async fn a_refusing_dispatch_hook_sends_nothing() {
 
 #[tokio::test]
 async fn the_dispatch_hook_runs_once_immediately_before_the_send() {
+    let _isolated = super::metrics_isolation::shared();
     let events: Arc<Mutex<Vec<&'static str>>> = Arc::default();
     let recorded = events.clone();
     let server = Server::start(move |_, _| {
@@ -249,6 +256,7 @@ async fn the_dispatch_hook_runs_once_immediately_before_the_send() {
 
 #[tokio::test]
 async fn the_remaining_deadline_bounds_a_silent_server_and_is_not_retried() {
+    let _isolated = super::metrics_isolation::shared();
     let server = Server::start(|_, _| Reply::Hold);
     let client = CloudApiClient::new(&server.base).unwrap();
     let short = ImageProfile::within(Duration::from_millis(150), 1).unwrap();

@@ -66,7 +66,7 @@ function dispatchFromTarget(
 }
 
 describe('dispatchCanvasShortcut modal guard', () => {
-  it('ignores Backspace, Cmd+Z, and Cmd+. while a native <dialog open> is mounted', () => {
+  it('ignores Backspace, Cmd+Z, and Cmd+. from inside a native <dialog open>', () => {
     const { editor, layerId, deleteSpy, undoSpy, setChromeHidden, options } = createHarness();
     const dialog = document.createElement('dialog');
     dialog.setAttribute('open', '');
@@ -87,7 +87,7 @@ describe('dispatchCanvasShortcut modal guard', () => {
     expect(setChromeHidden).not.toHaveBeenCalled();
   });
 
-  it('ignores Backspace, Cmd+Z, and Cmd+. while an aria-modal="true" surface is mounted', () => {
+  it('ignores Backspace, Cmd+Z, and Cmd+. from inside an aria-modal="true" surface', () => {
     const { editor, layerId, deleteSpy, undoSpy, setChromeHidden, options } = createHarness();
     const modal = document.createElement('div');
     modal.setAttribute('aria-modal', 'true');
@@ -106,5 +106,25 @@ describe('dispatchCanvasShortcut modal guard', () => {
     expect(editor.graph.getNode(layerId)).toBeDefined();
     expect(undoSpy).not.toHaveBeenCalled();
     expect(setChromeHidden).not.toHaveBeenCalled();
+  });
+
+  it('still handles shortcuts from the canvas while an unrelated dialog is mounted elsewhere on the page', () => {
+    const { editor, layerId, undoSpy, setChromeHidden, options } = createHarness();
+    const other = document.createElement('dialog');
+    other.setAttribute('open', '');
+    const popover = document.createElement('div');
+    popover.setAttribute('aria-modal', 'true');
+    const board = document.createElement('div');
+    board.tabIndex = 0;
+    document.body.append(other, popover, board);
+    mounted.push(other, popover, board);
+
+    dispatchFromTarget(board, { key: 'z', code: 'KeyZ', metaKey: true }, options);
+    dispatchFromTarget(board, { key: '.', code: 'Period', metaKey: true }, options);
+    dispatchFromTarget(board, { key: 'Backspace', code: 'Backspace' }, options);
+
+    expect(undoSpy).toHaveBeenCalledTimes(1);
+    expect(setChromeHidden).toHaveBeenCalledTimes(1);
+    expect(editor.graph.getNode(layerId)).toBeUndefined();
   });
 });

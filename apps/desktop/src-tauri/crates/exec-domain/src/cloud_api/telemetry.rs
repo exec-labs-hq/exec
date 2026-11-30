@@ -104,20 +104,15 @@ fn outcome(status: StatusCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, MutexGuard};
 
     use super::*;
     use crate::cloud_api::{send_authorized, CloudApiClient, Request};
 
-    static METRICS_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    struct MetricsGuard(#[allow(dead_code)] MutexGuard<'static, ()>);
+    struct MetricsGuard(#[allow(dead_code)] crate::cloud_api::metrics_isolation::Isolation);
 
     impl MetricsGuard {
         fn enable() -> Self {
-            let guard = METRICS_TEST_LOCK
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let guard = crate::cloud_api::metrics_isolation::exclusive();
             exec_runtime_metrics::set_enabled(true);
             let _ = exec_runtime_metrics::drain();
             Self(guard)

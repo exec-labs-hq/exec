@@ -8,7 +8,7 @@ test('keeps the same Bot conversation through setup edits, an agent change, and 
   await page.getByRole('button', { name: 'New bot', exact: true }).click();
   const setup = page.getByRole('dialog', { name: 'Create bot', exact: true });
   await setup.getByLabel('Name', { exact: true }).fill('Research Bot');
-  await setup.getByLabel('Description', { exact: true }).fill('Check primary sources.');
+  await setup.getByLabel('Instructions', { exact: true }).fill('Check primary sources.');
   await setup.getByRole('radiogroup', { name: 'Bot shape', exact: true }).getByRole('radio', { name: 'Pill', exact: true }).click();
   await setup.getByRole('radiogroup', { name: 'Bot color', exact: true }).getByRole('radio', { name: 'Mint', exact: true }).click();
   await setup.getByRole('button', { name: /^Model:/ }).click();
@@ -32,9 +32,9 @@ test('keeps the same Bot conversation through setup edits, an agent change, and 
 
   await page.getByRole('main').getByRole('button', { name: 'Edit Research Bot', exact: true }).click();
   const edit = page.getByRole('dialog', { name: 'Edit bot', exact: true });
-  await expect(edit.getByLabel('Description', { exact: true })).toHaveValue('Check primary sources.');
+  await expect(edit.getByLabel('Instructions', { exact: true })).toHaveValue('Check primary sources.');
   await expect(edit.getByRole('button', { name: 'Reasoning effort: Low' })).toBeVisible();
-  await edit.getByLabel('Description', { exact: true }).fill('Use primary sources and explain uncertainty.');
+  await edit.getByLabel('Instructions', { exact: true }).fill('Use primary sources and explain uncertainty.');
   await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(edit).toBeHidden();
   await expect(page.getByText('Use primary sources and explain uncertainty.', { exact: true })).toBeVisible();

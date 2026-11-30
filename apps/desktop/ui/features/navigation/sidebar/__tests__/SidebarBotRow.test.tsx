@@ -27,7 +27,7 @@ test('Needs you uses the worktree attention icon at the far right without a text
   expect([...(indicator?.children ?? [])].every((el) => el.tagName.toLowerCase() === 'svg' || el.classList.contains('sr-only'))).toBe(true);
   expect(row.lastElementChild?.contains(indicator)).toBe(true);
   expect(row.lastElementChild?.className).toContain('ml-auto');
-  expect(row.querySelector('button .sr-only')?.textContent).toBe('Needs you');
+  expect(row.querySelector('button .sr-only')?.textContent).toContain('Needs you');
 });
 
 test('idle bots show no status indicator and the active row is marked current', async () => {
@@ -83,4 +83,12 @@ test('running Copilot row keeps actions focusable without hover padding reflow, 
   expect(indicatorRail.querySelector('[role="status"]')).not.toBeNull();
   expect(indicatorRail.querySelector('[tabindex="0"]')).toBeNull();
   expect(indicatorRail.querySelector('img[src*="copilot"]')).not.toBeNull();
+});
+
+test('the row button is named by the title alone, with the date and state as its description', async () => {
+  await act(async () => root.render(<SidebarBotRow task={bot} active={false} onOpen={vi.fn()} />));
+  const button = host.querySelector('button')!;
+  const text = (ids: string | null) => (ids ?? '').split(' ').map((id) => host.querySelector(`[id="${id}"]`)?.textContent).join(' ');
+  expect(text(button.getAttribute('aria-labelledby'))).toBe('Research partner');
+  expect(text(button.getAttribute('aria-describedby'))).toContain('Needs you');
 });

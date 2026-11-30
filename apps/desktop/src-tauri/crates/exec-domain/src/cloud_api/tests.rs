@@ -89,6 +89,7 @@ fn server_envelopes_are_carried_through_and_unknown_bodies_are_not() {
 
 #[tokio::test]
 async fn every_request_carries_a_fresh_w3c_traceparent() {
+    let _isolated = super::metrics_isolation::shared();
     use super::test_server::{response, Reply, Server};
 
     let server = Server::start(|_, _| Reply::Raw(response("200 OK", "", b"{}")));

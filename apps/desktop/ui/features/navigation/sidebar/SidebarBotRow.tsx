@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { HarnessIcon, harnessIdForDisplayName } from '../../agents/public.js';
@@ -33,11 +34,18 @@ export function SidebarBotRow({
   const indicator = task.state === 'needs_attention' ? 'needs_you' : task.state === 'idle' ? null : 'working';
   const stamp = botActivityStamp(task.updatedAt);
   const harnessId = harnessIdForDisplayName(task.harnessDisplayName);
+  // The title names the row; the date and state describe it, so a name lookup stays the plain title.
+  const ids = useId();
+  const titleId = `${ids}-title`;
+  const detailId = `${ids}-detail`;
+  const stateId = `${ids}-state`;
   return (
     <div className={'group/task relative mb-0.5 flex w-full items-center rounded-sm ' + (active ? 'bg-accent' : 'interactive-surface')}>
       <button
         type="button"
         aria-current={active ? 'true' : undefined}
+        aria-labelledby={titleId}
+        aria-describedby={task.state !== 'idle' ? `${detailId} ${stateId}` : detailId}
         onClick={() => onOpen(task.conversationId)}
         className={
           'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-2.5 pr-14 text-left transition-colors duration-(--duration-fast) ' +
@@ -49,13 +57,11 @@ export function SidebarBotRow({
           : <Icon icon={TaskConversationGlyph} size="xsm" color="inherit" />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-4">{task.title}</span>
+            <span id={titleId} className="min-w-0 flex-1 truncate text-[13px] font-medium leading-4">{task.title}</span>
           </span>
-          <span className="truncate text-[11.5px] leading-4 tabular-nums text-muted-foreground">{stamp}</span>
+          <span id={detailId} className="truncate text-[11.5px] leading-4 tabular-nums text-muted-foreground">{stamp}</span>
         </span>
-        {task.state !== 'idle'
-          ? <span className="sr-only">{state}</span>
-          : null}
+        {task.state !== 'idle' ? <span id={stateId} className="sr-only">{state}</span> : null}
       </button>
       <div className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 transition-opacity duration-(--duration-fast) group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-focus-within/task:pointer-events-auto group-focus-within/task:opacity-100">
       {personal && onEdit && (
