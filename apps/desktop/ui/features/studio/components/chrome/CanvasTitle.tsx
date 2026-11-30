@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, CloudCheck, FileUp, ImagePlus, Layers, Save } from "lucide-react";
+import { ChevronDown, CloudCheck, FileUp, ImagePlus, Layers, Palette, Save } from "lucide-react";
 import type { CanvasChromeProps } from "../../model/chrome.js";
 import { ErrorNotice } from "../../../../components/ErrorNotice.js";
 import { PopoverMenu, PopoverMenuRow } from "../../../../components/menu/PopoverMenu.js";
@@ -11,6 +11,8 @@ import { useCanEdit } from "../../runtime/useLiveSession.js";
 import { useCanvasTitleActions } from "../../runtime/useCanvasTitleActions.js";
 import { useExportScope } from "../../runtime/export-scope.js";
 import { importFig } from "../../api/files.js";
+import { styleScope } from "../../model/style-scope.js";
+import { StyleDialog } from "../style/StyleDialog.js";
 import { ChromeButton } from "./ChromeButton.js";
 import { useCanvasPageActions } from "./CanvasPageActions.js";
 import { CanvasNameHint } from "./CanvasNameHint.js";
@@ -21,7 +23,7 @@ const renameError = (error: unknown) => error instanceof RenameBusyError ? error
 
 export function CanvasTitle(
   props: Pick<CanvasChromeProps, "tab" | "view" | "onClose" | "onSettle" | "panels" | "onTogglePanel"> &
-    Partial<Pick<CanvasChromeProps, "onImport">>,
+    Partial<Pick<CanvasChromeProps, "onImport" | "onCompose">>,
 ) {
   const owner = useStudioWorkspace();
   const pendingTitle = usePendingCanvasTitles().get(props.tab.id)?.title;
@@ -30,9 +32,11 @@ export function CanvasTitle(
   const page = useCanvasPageActions(props);
   const [target, setTarget] = useState<{ x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [styleOpen, setStyleOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // An unsaved canvas lives in the drafts cache until saved, so its folder actions have no folder to act on yet.
   const draft = props.tab.draft === true;
+  const style = styleScope(props.tab);
   const actions = useCanvasTitleActions(props.tab, props.view.clientId, props.onSettle, () => owner.publishNamed(props.tab.id));
   // Escape cancels; the blur that follows cannot commit (shared rename draft).
   const rename = useRenameDraft((_id, value) => {
@@ -136,6 +140,8 @@ export function CanvasTitle(
           <PopoverMenuRow label="Import Figma file" icon={FileUp} density="compact" disabled={!scope || !props.view.canEdit}
             onClick={() => { setTarget(null); importFigFile(); }} />
           {page.renderRows(() => setTarget(null))}
+          <PopoverMenuRow label="Style" icon={Palette} density="compact" disabled={!style || !props.view.canEdit || !props.view.editor}
+            onClick={() => { setTarget(null); if (getCanEdit()) setStyleOpen(true); }} />
           <PopoverMenuRow label={`Duplicate canvas`} icon={CopyGlyph} density="compact" disabled={draft || !props.view.canEdit}
             onClick={() => { setTarget(null); void actions.duplicate(); }} />
           <PopoverMenuRow label="Show in Finder" icon={FolderGlyph} density="compact" disabled={draft}
@@ -146,6 +152,7 @@ export function CanvasTitle(
         </div>
       </PopoverMenu>
       {page.actionDialog}
+      {styleOpen && props.view.editor && <StyleDialog tab={props.tab} editor={props.view.editor} canEdit={() => props.view.canEdit && getCanEdit()} onCompose={props.onCompose} onClose={() => setStyleOpen(false)} />}
       {page.exportError && <ErrorNotice title="This page could not be exported. Try again." />}
       {request && (
         <CanvasNameHint request={request} title={props.tab.title} onDismiss={() => { cancel(); owner.nameRequests.clear(props.tab.id); }} onUse={(name) => {

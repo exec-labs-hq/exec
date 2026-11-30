@@ -34,8 +34,12 @@ export function dispatchCanvasShortcut(event: KeyboardEvent, options: CanvasShor
   const { props: current, view: snapshot } = latest.current;
   const editor = snapshot.editor;
   const target = event.target;
+  const node = target && 'nodeType' in target ? (target as Node) : null;
+  const doc = (node?.nodeType === 9 ? (node as Document) : node?.ownerDocument)
+    ?? (typeof document !== 'undefined' ? document : null);
   if (!editor || !current.isFocused()
     || event.defaultPrevented || event.isComposing
+    || doc?.querySelector('dialog[open], [aria-modal="true"]')
     || (target && 'closest' in target && (target as HTMLElement).closest('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])'))) return;
   const command = event.metaKey || event.ctrlKey;
   if (event.altKey && !command && !event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {

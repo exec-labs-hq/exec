@@ -728,6 +728,7 @@
         "personal_resource_save",
         "plan_board_list",
         "plan_file_read",
+        "read_agent_instructions",
         "read_dir",
         "read_file",
         "read_file_range",
@@ -748,6 +749,7 @@
         "run_acknowledge",
         "run_list_workers",
         "run_resume_wakes",
+        "save_agent_instructions",
         "search_large_file",
         "start_archive_worktree",
         "start_clone",
@@ -893,6 +895,6 @@
     "lane_b"
   ],
   "type": "object",
-  "x-protocol-hash": "48fa19aa778caa780055fa295cd5bd00dc08adec29bff22ffcbec08920e3df4f",
-  "x-protocol-version": 1224350122
+  "x-protocol-hash": "2b4244866cb00a4b4864052d8b826c4cc56de14f97c11ff2ccb1b92c1ef91787",
+  "x-protocol-version": 725763206
 }

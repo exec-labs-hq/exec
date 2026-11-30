@@ -66,7 +66,7 @@ export function EditorView(props: EditorViewProps) {
       className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-canvas-floor"
       style={{ paddingBottom: props.bottomInset }} onPointerDownCapture={() => props.onActivate(tab.id)}>
       {dockView && (
-        <EditorTitleBar tab={tab} canEdit={editable}>
+        <EditorTitleBar tab={tab} canEdit={editable} editable={visible && dockView.canEdit} editor={dockView.editor}>
           {visible && !tab.readOnly && props.onOpenCanvas && <EditorOpenDraft tab={tab} openCanvas={props.onOpenCanvas} />}
           {visible && !tab.readOnly && dockView.canEdit && props.onOpenCanvas && (
             <EditorMotionImport key={`${tab.threadId}:${tab.projectId}`} tab={tab} openCanvas={props.onOpenCanvas} onCompose={props.onCompose} />

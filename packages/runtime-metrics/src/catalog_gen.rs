@@ -26,6 +26,9 @@ pub const APP_UNCLEAN_EXITS_TOTAL: &str = "exec_app_unclean_exits_total";
 /// Recoveries of a supervised local process after it was lost.
 pub const APP_CHILD_RESTARTS_TOTAL: &str = "exec_app_child_restarts_total";
 
+/// Saves of agent instructions or a canvas or video style by what they belong to and how they ended. refused is a rule that stopped the save, failed is the disk or the app.
+pub const INSTRUCTIONS_SAVES_TOTAL: &str = "exec_instructions_saves_total";
+
 /// Editable video project folder saves by outcome.
 pub const VIDEO_PROJECT_PACKAGES_TOTAL: &str = "exec_video_project_packages_total";
 
@@ -113,6 +116,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_IPC_TIMEOUTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_UNCLEAN_EXITS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input"] }], buckets: &[] },
+    Definition { name: INSTRUCTIONS_SAVES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["project", "canvas", "video"] }, Label { name: "outcome", values: &["saved", "refused", "failed"] }], buckets: &[] },
     Definition { name: VIDEO_PROJECT_PACKAGES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["done", "timeout", "refused", "failed"] }], buckets: &[] },
     Definition { name: VIDEO_PROJECT_PACKAGE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 60.0] },
     Definition { name: VIDEO_EXPORTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["done", "cancelled", "disk_full", "out_of_memory", "timeout", "bad_media", "refused", "failed"] }], buckets: &[] },

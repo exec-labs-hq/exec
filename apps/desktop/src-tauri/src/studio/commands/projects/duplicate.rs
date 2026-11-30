@@ -130,6 +130,7 @@ async fn duplicate(job: Arc<FileJob>, title: String) -> Result<Value, ServiceErr
             let _permit=permit;
             worker.check_effect()?;
             if manifest::read(stage.directory())?.id!=checked_id {return Err(errors::invalid());}
+            copy_style_notes(&worker.operation.grant,worker.project.root,&worker.project.slug,stage.directory(),&||worker.check_effect())?;
             stage.publish(&checked_slug)?;
             Ok::<_,ServiceError>(())
         }).await.map_err(|_|errors::unavailable())??;
@@ -185,6 +186,50 @@ fn choose_slug(
     Err(errors::busy())
 }
 
+pub(super) fn copy_style_notes(
+    grant: &authority::Grant,
+    source_root: files::Root,
+    source_slug: &str,
+    stage_dir: &std::path::Path,
+    before_commit: &dyn Fn() -> Result<(), ServiceError>,
+) -> Result<(), ServiceError> {
+    use exec_domain::fs::{
+        read_agent_instructions, save_agent_instructions_in, PinnedFolder, SaveInstructionsOptions,
+        MAX_STYLE_BYTES,
+    };
+    if source_root.is_draft() {
+        return Ok(());
+    }
+    let source_dir = files::project(grant, source_root, source_slug)?;
+    let content = match read_agent_instructions(&source_dir) {
+        Ok(read) if read.exists && read.content.len() <= MAX_STYLE_BYTES => read.content,
+        Ok(_) => return Ok(()),
+        Err(e)
+            if matches!(
+                e.code.as_str(),
+                "instructions_not_editable" | "file_too_large" | "exec_scaffold_conflict"
+            ) =>
+        {
+            tracing::warn!(target: "studio-style", code = %e.code, "style skipped during duplicate");
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let options = SaveInstructionsOptions {
+        expected_sha256: None,
+        check_expected_sha256: false,
+        write_claude_import: false,
+        max_bytes: MAX_STYLE_BYTES,
+    };
+    save_agent_instructions_in(
+        &PinnedFolder::open(stage_dir)?,
+        &content,
+        options,
+        before_commit,
+    )
+    .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,3 +281,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+#[path = "duplicate_style_tests.rs"]
+mod duplicate_style_tests;

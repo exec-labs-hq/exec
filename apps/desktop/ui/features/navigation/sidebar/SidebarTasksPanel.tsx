@@ -60,18 +60,16 @@ export function SidebarTasksPanel({
       onEdit={onEditBot}
     >
       {onArchiveTask && (
-        <div className={activeTaskConversationId === task.conversationId ? '' : 'opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100'}>
-          <Tooltip content="Archive" hasHoverIndication={false}>
-            <SidebarTaskArchiveButton
-              key={task.conversationId}
-              id={task.conversationId}
-              title={task.title}
-              personal={task.purpose === 'personal'}
-              onArchive={onArchiveTask}
-              stopsWork={() => archiveStopsWork(task, runs)}
-            />
-          </Tooltip>
-        </div>
+        <Tooltip content="Archive" hasHoverIndication={false}>
+          <SidebarTaskArchiveButton
+            key={task.conversationId}
+            id={task.conversationId}
+            title={task.title}
+            personal={task.purpose === 'personal'}
+            onArchive={onArchiveTask}
+            stopsWork={() => archiveStopsWork(task, runs)}
+          />
+        </Tooltip>
       )}
     </SidebarBotRow>
   );

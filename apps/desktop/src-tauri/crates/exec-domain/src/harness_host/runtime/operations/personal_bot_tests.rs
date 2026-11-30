@@ -11,7 +11,7 @@ fn fixture() -> Fixture {
     store.lock_connection().unwrap().execute_batch(
         "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('u','u@example.com',1,1),('other','o@example.com',1,1)"
     ).unwrap();
-    let tasks = Arc::new(TaskService::new(root.path().join("tasks")).unwrap());
+    let tasks = Arc::new(TaskService::new(root.path().join("work_scopes")).unwrap());
     let runtime = Arc::new(HarnessHostRuntime::new(
         store,
         root.path().join("artifacts"),
@@ -134,13 +134,43 @@ async fn invalid_setup_does_not_allocate_a_task_folder_or_conversation() {
         .await
         .unwrap();
     assert_eq!(result.code, Some(PersonalIdentityError::InvalidInput));
-    assert!(!f._root.path().join("tasks").join(&id).exists());
+    assert!(!f._root.path().join("work_scopes").join(&id).exists());
     assert!(f
         .runtime
         .store
         .conversation_binding("u", &id)
         .unwrap()
         .is_none());
+}
+
+#[tokio::test]
+async fn personal_bot_resources_never_expose_agents_or_claude_instruction_files() {
+    let f = fixture();
+    let id = Uuid::new_v4().to_string();
+    let created = create(f.runtime.clone(), f.tasks.clone(), "u".into(), request(&id))
+        .await
+        .unwrap();
+    let scope_id = created.identity.unwrap().scope_id;
+    let scope_dir = f._root.path().join("work_scopes").join(&scope_id);
+    std::fs::write(scope_dir.join("AGENTS.md"), "# Agent rules\n").unwrap();
+    std::fs::write(scope_dir.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+    let resources = f
+        .tasks
+        .list_personal_resources(&f.runtime.store, "u", &scope_id, 0, None, 10)
+        .unwrap();
+    assert!(resources.resources.is_empty());
+
+    std::fs::write(scope_dir.join("summary.md"), "Deliverable\n").unwrap();
+    let listed = f
+        .tasks
+        .list_personal_resources(&f.runtime.store, "u", &scope_id, 0, None, 10)
+        .unwrap();
+    let titles: Vec<&str> = listed
+        .resources
+        .iter()
+        .map(|item| item.title.as_str())
+        .collect();
+    assert_eq!(titles, vec!["summary.md"]);
 }
 
 #[test]

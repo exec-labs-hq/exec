@@ -10,7 +10,7 @@ export {
 } from './harness-inventory.js';
 export type { HarnessInventoryStatus, ReadyHarnesses } from './harness-inventory.js';
 export { agentStatusCopy } from './model/readiness.js';
-export { formatHarnessName } from './model/harness-name.js';
+export { formatHarnessName, harnessIdForDisplayName } from './model/harness-name.js';
 export { DEFAULT_AGENT_ID } from './model/default-agent.js';
 
 export { AgentModelConfigRow } from './components/AgentModelConfigRow.js';

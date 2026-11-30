@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   ChevronDownGlyph,
   ChevronRightGlyph,
+  DocumentGlyph,
   FolderGlyph,
   FolderOpenGlyph,
   ForgetGlyph,
@@ -16,6 +17,7 @@ import {
   isRemoteHostId,
 } from '../../../entities/ssh-host/public.js';
 import { HostStatusBadge } from '../../hosts/public.js';
+import { InstructionsDialog } from '../../instructions/public.js';
 import { SidebarDevWorkspace } from './SidebarDevWorkspace.js';
 import { SidebarEmptyActionSlot } from './SidebarEmptyActionSlot.js';
 
@@ -43,6 +45,17 @@ export function SidebarRepositoryGroup({
 }): React.JSX.Element {
   const ownsActive = activeThreadId !== null && threads.some((thread) => thread.id === activeThreadId);
   const [collapsed, setCollapsed] = useState(!ownsActive);
+  // The instructions live in a worktree, so they belong to the one the person is in, else the first. The choice is
+  // fixed when the box opens: a later change of active tab must not swap the file under a draft being typed.
+  const [instructionsFor, setInstructionsFor] = useState<Thread | null>(null);
+  const instructionsThread = threads.find((thread) => thread.id === activeThreadId) ?? threads[0];
+  const openInstructionsThread = instructionsFor && threads.some((thread) => thread.id === instructionsFor.id)
+    ? instructionsFor
+    : null;
+  const openBranch = openInstructionsThread?.branch.trim();
+  const instructionsSubject = openInstructionsThread
+    ? (openBranch ? `${repository.name} / ${openBranch}` : repository.name)
+    : '';
   const repositoryHostId = extractHostIdFromId(repository.id) !== LOCAL_HOST_ID
     ? extractHostIdFromId(repository.id)
     : extractHostIdFromId(repository.path);
@@ -50,7 +63,11 @@ export function SidebarRepositoryGroup({
   useEffect(() => {
     if (ownsActive) setCollapsed(false);
   }, [activeThreadId, ownsActive]);
-
+  useEffect(() => {
+    if (instructionsFor && !threads.some((thread) => thread.id === instructionsFor.id)) {
+      setInstructionsFor(null);
+    }
+  }, [instructionsFor, threads]);
   return (
     <div className="mb-0.5">
       <div className="group/repo flex items-center gap-1.5 rounded-sm pl-1.5 pr-1.5 py-1 text-muted-foreground transition-colors duration-(--duration-fast) interactive-surface has-[:focus-visible]:bg-overlay-hover hover:text-foreground">
@@ -70,6 +87,18 @@ export function SidebarRepositoryGroup({
         {isRemoteHostId(repositoryHostId) && <HostStatusBadge hostId={repositoryHostId} />}
 
         <div className="flex items-center opacity-0 transition-opacity group-hover/repo:opacity-100 focus-within:opacity-100">
+          {instructionsThread && (
+            <Tooltip content="Instructions" hasHoverIndication={false}>
+              <button
+                type="button"
+                className="flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground interactive-surface hover:text-foreground"
+                aria-label={`Instructions for ${repository.name}`}
+                onClick={() => setInstructionsFor(instructionsThread)}
+              >
+                <Icon icon={DocumentGlyph} size="xsm" color="inherit" />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip content="Delete" hasHoverIndication={false}>
             <button
               type="button"
@@ -93,6 +122,13 @@ export function SidebarRepositoryGroup({
         </div>
       </div>
 
+      {openInstructionsThread && (
+        <InstructionsDialog
+          threadId={openInstructionsThread.id}
+          subject={instructionsSubject}
+          onClose={() => setInstructionsFor(null)}
+        />
+      )}
       {!collapsed && threads.length === 0 && (
         <div className="mt-1 pl-1.5 pr-1">
           <SidebarEmptyActionSlot

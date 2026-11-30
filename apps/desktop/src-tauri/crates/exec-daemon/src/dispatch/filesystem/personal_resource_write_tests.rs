@@ -183,3 +183,6 @@ fn a_save_without_the_sha_proof_is_an_invalid_request() {
         "old"
     );
 }
+
+#[path = "agent_instructions_tests.rs"]
+mod agent_instructions;

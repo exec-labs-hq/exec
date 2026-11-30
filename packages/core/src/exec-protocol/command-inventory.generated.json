@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "command_count": 461,
-  "core_command_count": 252,
+  "command_count": 463,
+  "core_command_count": 254,
   "shell_command_count": 209,
   "commands": [
     {
@@ -1823,6 +1823,12 @@
       "area": "shell"
     },
     {
+      "name": "read_agent_instructions",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
+    },
+    {
       "name": "read_dir",
       "scope": "core",
       "lane": "unary",
@@ -1977,6 +1983,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "orchestration"
+    },
+    {
+      "name": "save_agent_instructions",
+      "scope": "core",
+      "lane": "unary",
+      "area": "filesystem"
     },
     {
       "name": "save_clerk_client_token",

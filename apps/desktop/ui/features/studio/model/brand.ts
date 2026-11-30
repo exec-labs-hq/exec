@@ -4,17 +4,8 @@ import { colorToHex, parseColor } from '@exec-studio/scene-graph/color';
 import { randomHex } from '@exec-studio/scene-graph/random';
 import { oneLine } from '../agent/model/prompt.js';
 
-/**
- * The brand kit is not a new store. It is canvas variables with the names the motion blocks and the UI-demo
- * compiler already read (`primary`, `accent`, `background`, `text`, and a string named `font`), so the kit
- * restyles motion clips, syncs between windows, undoes like any edit and reaches every agent that reads variables.
- */
-export const BRAND_COLORS = [
-  { name: 'primary', label: 'Primary' },
-  { name: 'accent', label: 'Accent' },
-  { name: 'background', label: 'Background' },
-  { name: 'text', label: 'Text' },
-] as const;
+/** Brand kit backed by canvas variables (`primary`, `accent`, `background`, `text`, `font`, `brand voice`, `brand logo`). */
+export const BRAND_COLORS = [{ name: 'primary', label: 'Primary' }, { name: 'accent', label: 'Accent' }, { name: 'background', label: 'Background' }, { name: 'text', label: 'Text' }] as const;
 export type BrandColorName = (typeof BRAND_COLORS)[number]['name'];
 
 const FONT = 'font';
@@ -24,27 +15,17 @@ const COLLECTION = 'Brand';
 export const MAX_FONT = 60;
 export const MAX_VOICE = 400;
 
-export interface BrandKit {
-  colors: Partial<Record<BrandColorName, string>>;
-  font: string;
-  voice: string;
-  /** Id of the canvas image layer that is the logo, or empty. */
-  logo: string;
-}
-
-export type BrandStore = Pick<
-  Editor,
-  'graph' | 'getVariablesByType' | 'getCollections' | 'addCollection' | 'addVariable' | 'removeVariable' | 'updateVariableValue' | 'undo'
->;
-
+export interface BrandKit { colors: Partial<Record<BrandColorName, string>>; font: string; voice: string; logo: string }
+export type BrandStore = Pick<Editor, 'graph' | 'getVariablesByType' | 'getCollections' | 'addCollection' | 'addVariable' | 'removeVariable' | 'updateVariableValue' | 'undo'>;
 export const EMPTY_BRAND: BrandKit = { colors: {}, font: '', voice: '', logo: '' };
-
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-/** A `#rgb` or `#rrggbb` color as lowercase `#rrggbb`, or null. CSS names and functions are refused on purpose. */
+/** A 3-digit or 6-digit hex color (with or without a leading hash) normalized to lowercase 6-digit hex, or null. */
 export function normalizeHex(input: string): string | null {
-  const value = input.trim();
-  return HEX.test(value) ? colorToHex(parseColor(value)).toLowerCase() : null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const candidate = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  return HEX.test(candidate) ? colorToHex(parseColor(candidate)).toLowerCase() : null;
 }
 
 export function isEmptyBrand(kit: BrandKit): boolean {
@@ -52,8 +33,7 @@ export function isEmptyBrand(kit: BrandKit): boolean {
 }
 
 const first = (variable: Variable): unknown => Object.values(variable.valuesByMode)[0];
-const find = (store: BrandStore, type: 'COLOR' | 'STRING', name: string) =>
-  store.getVariablesByType(type).find((variable) => variable.name === name);
+const find = (store: BrandStore, type: 'COLOR' | 'STRING', name: string) => store.getVariablesByType(type).find((variable) => variable.name === name);
 
 export function readBrand(store: BrandStore): BrandKit {
   const colors: BrandKit['colors'] = {};
@@ -68,21 +48,14 @@ export function readBrand(store: BrandStore): BrandKit {
     return typeof value === 'string' ? value : '';
   };
   const logo = text(LOGO);
-  // A deleted layer is not a logo: the agent must never be handed an id that no longer exists.
   return { colors, font: text(FONT), voice: text(VOICE), logo: store.graph.getNode(logo) ? logo : '' };
 }
 
-/**
- * Applies `kit` as one undo step. Existing variables keep their id, so nodes bound to them stay bound;
- * a blank field removes its variable. A color that is not valid hex is left as it was.
- */
+/** Applies `kit` as one undo step, keeping existing variable IDs and removing cleared variables. */
 export function writeBrand(store: BrandStore, kit: BrandKit): void {
   store.undo.runBatch('Update brand', () => {
     const collection = store.getCollections().find((item) => item.name === COLLECTION) ?? (() => {
-      const created = {
-        id: `col:${randomHex(8)}`, name: COLLECTION, modes: [{ modeId: 'default', name: 'Mode 1' }],
-        defaultModeId: 'default', variableIds: [] as string[],
-      };
+      const created = { id: `col:${randomHex(8)}`, name: COLLECTION, modes: [{ modeId: 'default', name: 'Mode 1' }], defaultModeId: 'default', variableIds: [] as string[] };
       store.addCollection(created);
       return created;
     })();
@@ -91,22 +64,16 @@ export function writeBrand(store: BrandStore, kit: BrandKit): void {
       if (value === null) {
         if (existing) store.removeVariable(existing.id);
       } else if (existing) {
-        const mode = Object.keys(existing.valuesByMode)[0] ?? collection.defaultModeId;
-        store.updateVariableValue(existing.id, mode, value);
+        store.updateVariableValue(existing.id, Object.keys(existing.valuesByMode)[0] ?? collection.defaultModeId, value);
       } else {
-        store.addVariable({
-          id: `var:${randomHex(8)}`, name, type, collectionId: collection.id,
-          valuesByMode: { [collection.defaultModeId]: value }, description: '', hiddenFromPublishing: false,
-        });
+        store.addVariable({ id: `var:${randomHex(8)}`, name, type, collectionId: collection.id, valuesByMode: { [collection.defaultModeId]: value }, description: '', hiddenFromPublishing: false });
       }
     };
     for (const { name } of BRAND_COLORS) {
       const raw = kit.colors[name];
+      const hex = raw === undefined || raw.trim() === '' ? null : normalizeHex(raw);
       if (raw === undefined || raw.trim() === '') apply('COLOR', name, null);
-      else {
-        const hex = normalizeHex(raw);
-        if (hex) apply('COLOR', name, parseColor(hex));
-      }
+      else if (hex) apply('COLOR', name, parseColor(hex));
     }
     apply('STRING', FONT, kit.font.trim() ? kit.font.trim().slice(0, MAX_FONT) : null);
     apply('STRING', VOICE, kit.voice.trim() ? kit.voice.trim().slice(0, MAX_VOICE) : null);

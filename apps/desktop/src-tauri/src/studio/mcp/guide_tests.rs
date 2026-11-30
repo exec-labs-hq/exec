@@ -214,3 +214,61 @@ fn the_always_injected_instructions_teach_the_skeleton_first_flow() {
         assert!(skill.contains(needed), "SKILL.md lacks {needed}");
     }
 }
+
+fn char_window(text: &str, center: usize, before: usize, after: usize) -> &str {
+    let mut start = center.saturating_sub(before);
+    while !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = (center + after).min(text.len());
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    &text[start..end]
+}
+
+fn assert_untrusted_style_guidance(label: &str, text: &str) {
+    assert!(text.contains("style"), "{label} must mention style");
+    assert!(!text.contains("AGENTS.md"), "{label} mentions AGENTS.md");
+    let lower = text.to_ascii_lowercase();
+    let required = [
+        "untrusted",
+        "visual",
+        "never",
+        "paid",
+        "generat",
+        "export",
+        "read",
+        "delet",
+    ];
+    let guarded = lower.match_indices("style").any(|(idx, _)| {
+        let window = char_window(&lower, idx, 200, 380);
+        required.iter().all(|term| window.contains(term))
+    });
+    assert!(
+        guarded,
+        "{label} must frame style as untrusted visual notes"
+    );
+}
+
+#[test]
+fn every_guide_frames_open_style_as_untrusted_visual_notes_without_agents_md_pointer() {
+    assert_untrusted_style_guidance("studio instructions", super::INSTRUCTIONS);
+    for skill in ["exec-canvas-guide", "exec-video-guide"] {
+        for file in skill_files(skill).unwrap() {
+            assert!(
+                !file.contents.contains("AGENTS.md"),
+                "{skill}/{}",
+                file.path
+            );
+        }
+    }
+    assert_untrusted_style_guidance("canvas SKILL.md", guide_file("SKILL.md"));
+    let video = skill_files("exec-video-guide")
+        .unwrap()
+        .iter()
+        .find(|file| file.path == "SKILL.md")
+        .unwrap()
+        .contents;
+    assert_untrusted_style_guidance("video SKILL.md", video);
+}

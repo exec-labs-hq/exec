@@ -2,6 +2,10 @@ use crate::reliability::ServiceError;
 
 const MARKDOWN_EXTENSION: &str = "md";
 
+mod agent_instructions;
+mod agent_instructions_format;
+mod agent_instructions_io;
+mod agent_instructions_scope;
 mod directory;
 mod entries;
 mod handle;
@@ -20,6 +24,14 @@ mod types;
 mod workspace;
 mod write;
 
+pub use agent_instructions::{
+    read_agent_instructions, read_agent_instructions_in, read_bounded_style_instructions,
+    save_agent_instructions, save_agent_instructions_in, AgentInstructions, BoundedStyleRead,
+    SaveInstructionsOptions, MAX_INSTRUCTIONS_BYTES,
+};
+pub use agent_instructions_scope::{
+    studio_folder, studio_folder_pinned, PinnedFolder, StudioSurface, MAX_STYLE_BYTES,
+};
 pub use directory::{ensure_registered_path, read_registered_directory};
 pub use entries::{
     create_workspace_entry_in_directory, has_windows_reserved_stem,

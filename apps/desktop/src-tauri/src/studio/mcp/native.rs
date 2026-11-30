@@ -249,6 +249,16 @@ async fn open(
     .await?;
     let root = project.root;
     let row = discovery::entry(state, &grant, &canvas, root, deadline).await?;
+    let style = if root.is_draft() {
+        None
+    } else {
+        let (checked, style_slug) = (grant.clone(), slug.clone());
+        state
+            .blocking(deadline, std::time::Duration::from_secs(5), move || {
+                Ok(super::open_style::read(&checked, root, &style_slug))
+            })
+            .await?
+    };
     recheck(deadline).await?; // authority still live before publication
     let mut event =
         json!({"projectId": canvas, "slug": slug, "threadId": authority_result.thread_id});
@@ -259,6 +269,9 @@ async fn open(
         "canvas": canvas, "title": row["title"], "folder": discovery::folder(&row, root),
         "worktree": grant.worktree.to_string_lossy(), "pages": discovery::pages(&row),
     });
+    if let Some(style) = style {
+        result["style"] = json!(style);
+    }
     if root.is_draft() {
         event["draft"] = json!(true);
         result["draft"] = json!(true);

@@ -309,6 +309,16 @@ An account or sign-in change during the call refuses the answer.
 A saved page is recreated only by an explicit `reopen`.
 Create verifies a writable Task and returns `{threadId, resourceId, tab}` for a new, blank person-owned Browser tab. Its webview opens on the first navigation. The tab has no saved address receipt and is excluded from panel restoration.
 
+Agent instructions use `read_agent_instructions` and `save_agent_instructions` (strict snake_case, no path input):
+- `read_agent_instructions({ thread_id, scope? }) -> { content: string, exists: boolean, sha256: string | null }`
+- `save_agent_instructions({ thread_id, scope?, content, expected_sha256: string | null }) -> { content: string, exists: boolean, sha256: string | null }`
+
+`scope` is optional `{ surface: "canvas" | "editor", slug }`:
+- `scope` omitted (`null` / `None`) targets only a registered repository worktree (`ThreadKind::Repository`), both locally and over SSH. It reads `AGENTS.md` up to 128,000 bytes (`EDITABLE_LIMIT`) and saves up to 64,000 bytes (`MAX_INSTRUCTIONS_BYTES`), preserving Exec's `<!-- BEGIN EXEC (managed) --> ... <!-- END EXEC (managed) -->` block, deleting or omitting `AGENTS.md` when the saved text is empty and no managed block is present, and creating or updating `CLAUDE.md` with `@AGENTS.md` (treating `@AGENTS.md` or `@./AGENTS.md` outside Markdown code fences as already present, leaving symlinks alone, and validating `CLAUDE.md` before modifying `AGENTS.md`). Personal bot threads with `scope` omitted are refused (`workspace_unavailable`); bot instructions live solely in SQLite (`conversations.bot_description`) and are injected through `<exec_bot_context>`.
+- `scope: { surface: "canvas" | "editor", slug }` targets `<base>/canvases/<slug>/AGENTS.md` or `<base>/editor/<slug>/AGENTS.md` for a saved Canvas or Video inside the repository worktree or an owned active personal Task folder. It is local-Studio-only (refused over SSH with `local_only`), refuses symlinks and any folder without its saved manifest (`style_unavailable`), reads up to 128,000 bytes, saves up to 8,000 bytes (`MAX_STYLE_BYTES`), and never creates or edits `CLAUDE.md`. Its saved text reaches the agent as `style` in local `canvas_open` and `video_open` results.
+
+Optimistic concurrency and refusals: `sha256` is the hex SHA-256 of the raw `AGENTS.md` file on disk (`null` when absent). `save_agent_instructions` checks `expected_sha256` against the current file before writing; a hash mismatch or unexpected file creation or deletion refuses with `conflict`. Refusal codes are `workspace_unavailable`, `style_unavailable`, `local_only`, `read_only`, `signed_out`, `conflict`, `instructions_not_editable`, `exec_scaffold_conflict`, `invalid_instructions`, `instructions_too_large`, and `file_too_large`.
+
 Bot chat results use `personal_resource_list`, `personal_resource_open` and `personal_resource_save`.
 Requests are strict snake_case: `{thread_id}`, `{thread_id, resource_id, claim?}` and `{thread_id, resource_id, claim?, content, expected_modified_at}`.
 `claim` is `{worker_id, generation, report_revision}`, required only for a file a worker declared.

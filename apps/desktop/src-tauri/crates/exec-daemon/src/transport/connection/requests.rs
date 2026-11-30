@@ -189,8 +189,8 @@ fn unary_response(
         );
     }
     let name = operation_wire_name(&request.operation.name);
-    if let Some(error) = job.class.unary_refusal(&name) {
-        return failure(correlation_id, &error);
+    if let Some(err) = job.class.refuse_unary(&name, &request.operation.payload) {
+        return failure(correlation_id, &err);
     }
     if name == "finish_mcp_work" {
         return match crate::dispatch::finish_native_mcp_work(

@@ -46,14 +46,14 @@ export function BotSetupForm({ draft, previewPreset, disabled = false, titleErro
         )}
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={`${id}-description`} className="type-caption font-medium text-foreground">Description</label>
+        <label htmlFor={`${id}-description`} className="type-caption font-medium text-foreground">Instructions</label>
         <textarea
           id={`${id}-description`}
           value={draft.description}
           maxLength={BOT_DESCRIPTION_MAX * 2}
           rows={4}
           disabled={disabled}
-          placeholder="Describe what this bot should do and how it should respond."
+          placeholder="What this bot should do and how it should respond. e.g. You triage my inbox. Keep replies short."
           aria-invalid={descriptionError ? true : undefined}
           aria-describedby={`${id}-description-help${descriptionError ? ` ${id}-description-error` : ''}`}
           onChange={event => onChange({ ...draft, description: event.target.value })}
