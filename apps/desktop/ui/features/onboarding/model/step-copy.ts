@@ -48,6 +48,11 @@ export const STEP_COPY: Readonly<Record<OnboardingStepId, StepCopy>> = {
     description: 'While holding the talk key, press Command beside it. Keep talking with no keys held, and press Escape to end.',
     points: [],
   },
+  screen_practice: {
+    title: 'Show Exec what you mean',
+    description: 'Hold the talk key and mark a detail in the preview. Ask “What is this?” and let go to hear Exec explain it.',
+    points: [],
+  },
   projects: {
     title: 'Build in a project',
     description: 'Open a project and chat with a coding agent. The browser, terminal, and files sit beside the chat as tabs.',

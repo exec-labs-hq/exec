@@ -1,4 +1,4 @@
-import type { DictateKey, TalkKeys } from '../../../platform/tauri/voice-settings.js';
+import type { DictateKey, TalkKeys, VoiceScreenTool } from '../../../platform/tauri/voice-settings.js';
 import type { KeyStepId } from './steps.js';
 
 /** One physical modifier key, as the keyboard picture and the practice both need it. */
@@ -14,6 +14,7 @@ export interface PracticeKey {
 export interface VoiceKeys {
   talkKeys: TalkKeys;
   dictateKey: DictateKey;
+  screenTool: VoiceScreenTool;
   /** False when voice is switched off in Settings, so the talk keys do nothing. */
   voiceOn: boolean;
   /** Dictation runs on voice, so it needs both switches on. */
@@ -21,7 +22,7 @@ export interface VoiceKeys {
 }
 
 export const DEFAULT_VOICE_KEYS: VoiceKeys = {
-  talkKeys: 'left_option', dictateKey: 'left_control', voiceOn: true, dictationOn: true,
+  talkKeys: 'left_option', dictateKey: 'left_control', screenTool: 'pencil', voiceOn: true, dictationOn: true,
 };
 
 const CONTROL = {

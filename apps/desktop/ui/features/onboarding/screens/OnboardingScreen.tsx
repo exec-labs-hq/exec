@@ -43,7 +43,10 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
   const direction = seen.direction;
   const voiceKeys = useVoiceKeys();
   const practiceKeys = useMemo(
-    () => (isKeyStep(flow.step) ? stepKeys(flow.step, voiceKeys) : NO_KEYS),
+    () => {
+      if (flow.step === 'screen_practice') return stepKeys('hands_free', voiceKeys);
+      return isKeyStep(flow.step) ? stepKeys(flow.step, voiceKeys) : NO_KEYS;
+    },
     [flow.step, voiceKeys],
   );
   const practice = useKeyPractice(practiceKeys, isKeyStep(flow.step) ? holdMs(flow.step) : 0);
@@ -52,11 +55,12 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
   const voice = useOnboardingVoice(voiceStep, voiceKeys.voiceOn, practiceKeys);
   const view = stepView({ step: flow.step, account, voiceKeys, practiceKeys, practice, dictation, voice, creation, agents });
   // The pictures show the bot as it is being named. It is only saved when setup finishes.
-  const { draft, engineId, engineName } = creation;
+  const { draft, engineId, engineName, engineModel } = creation;
   const hasDraftBot = draft.title.trim() !== '';
   const sceneBot = useMemo<SceneBot | null>(() => (hasDraftBot ? {
-    name: draft.title.trim(), appearance: draft.appearance === 'default' ? 'teal' : draft.appearance, harnessId: engineId, harnessName: engineName,
-  } : null), [hasDraftBot, draft.title, draft.appearance, engineId, engineName]);
+    name: draft.title.trim(), appearance: draft.appearance === 'default' ? 'teal' : draft.appearance,
+    harnessId: engineId, harnessName: engineName, model: engineModel,
+  } : null), [hasDraftBot, draft.title, draft.appearance, engineId, engineName, engineModel]);
 
   const dialogRef = useModalDialog();
   const headingId = useId();
@@ -117,56 +121,60 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
           backDisabled={creation.saving}
         />
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 px-3 pb-3 min-[960px]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-          <section className="quiet-scrollbar flex min-h-0 flex-col overflow-y-auto">
-            <form
-              aria-busy={creation.saving || undefined}
-              onSubmit={submit}
-              className="mx-auto my-auto flex w-full max-w-[460px] flex-col px-6 py-8"
-            >
+          <section className="flex min-h-0 flex-col">
+            <div className="shrink-0 px-6 pb-2 pt-2.5">
               <OnboardingProgress index={flow.index} total={flow.total} />
-              <div key={flow.step} className="onboarding-copy">
-                <h1
-                  ref={headingRef}
-                  id={headingId}
-                  tabIndex={-1}
-                  className="mt-7 type-display font-semibold tracking-tight text-foreground outline-none"
-                >
-                  {view.title}
-                </h1>
-                <p className="mt-1.5 type-caption text-muted-foreground">{view.description}</p>
-                <div className="mt-5">{view.body}</div>
-              </div>
-              <div className="mt-6 flex items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={view.primary.disabled}
-                  className="h-7 rounded-sm bg-primary px-3.5 type-button text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
-                >
-                  {view.primary.label}
-                </button>
-                {view.skip !== null && (
-                  <button
-                    type="button"
-                    disabled={creation.saving}
-                    onClick={flow.next}
-                    className="rounded-sm type-caption text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            </div>
+            <div className="quiet-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <form
+                aria-busy={creation.saving || undefined}
+                onSubmit={submit}
+                className="mx-auto my-auto flex w-full max-w-[460px] flex-col px-6 py-8"
+              >
+                <div key={flow.step} className="onboarding-copy">
+                  <h1
+                    ref={headingRef}
+                    id={headingId}
+                    tabIndex={-1}
+                    className="type-display font-semibold tracking-tight text-foreground outline-none"
                   >
-                    {view.skip}
+                    {view.title}
+                  </h1>
+                  <p className="mt-1.5 type-caption text-muted-foreground">{view.description}</p>
+                  <div className="mt-5">{view.body}</div>
+                </div>
+                <div className="mt-6 flex items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={view.primary.disabled}
+                    className="h-7 rounded-sm bg-primary px-3.5 type-button text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
+                  >
+                    {view.primary.label}
                   </button>
-                )}
-              </div>
-            </form>
+                  {view.skip !== null && (
+                    <button
+                      type="button"
+                      disabled={creation.saving}
+                      onClick={flow.next}
+                      className="rounded-sm type-caption text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      {view.skip}
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
           </section>
           <aside
             aria-hidden={view.interactiveScene ? undefined : 'true'}
             aria-label={view.interactiveScene ? view.title : undefined}
             inert={creation.saving || (!view.interactiveScene && !view.draggableScene)}
-            className={`min-h-0 overflow-hidden rounded-card border border-border bg-sidebar ${
-              view.interactiveScene ? 'block' : 'hidden min-[960px]:block'
+            className={`min-h-0 rounded-card border border-border bg-sidebar ${
+              view.interactiveScene ? 'quiet-scrollbar block overflow-y-auto' : 'hidden overflow-hidden min-[960px]:block'
             }`}
           >
             <SceneBotProvider value={sceneBot}>
-              <div key={flow.step} style={{ ["--onboarding-dir" as string]: direction }} className="onboarding-scene-in size-full p-5">
+              <div key={flow.step} style={{ ["--onboarding-dir" as string]: direction }} className={`onboarding-scene-in size-full ${view.interactiveScene ? '' : 'p-5'}`}>
                 {view.scene}
               </div>
             </SceneBotProvider>

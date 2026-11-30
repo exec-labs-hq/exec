@@ -6,11 +6,49 @@
 
 use super::{host, ptt_edge, Mode, VoiceInputBridge, WriteAcceptance};
 
+use crate::voice_input::onboarding::ONBOARDING_CONVERSATION_ID;
+
 impl VoiceInputBridge {
+    pub(super) fn admit_onboarding_start(snoozed: bool) -> Result<(), WriteAcceptance> {
+        if snoozed {
+            Err(WriteAcceptance::Rejected)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn bind_onboarding(&self, model: Option<String>, voice: Option<String>) -> WriteAcceptance {
+        // A rapid hands-free chord must never reach the host before its voice destination.
+        self.shared.write_priority(&host::bind_conversation(
+            Some(ONBOARDING_CONVERSATION_ID.into()),
+            model,
+            voice,
+            true,
+        ))
+    }
+
+    pub fn onboarding_screen_image(&self, image: String) -> WriteAcceptance {
+        let bound = self
+            .shared
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .bound_conversation_id
+            .as_deref()
+            == Some(ONBOARDING_CONVERSATION_ID);
+        if bound {
+            self.screen_image(image)
+        } else {
+            WriteAcceptance::Rejected
+        }
+    }
+
     /// Start push-to-talk capture for the active onboarding step while honoring timed snoozes.
     pub fn onboarding_ptt_start(&self) -> WriteAcceptance {
-        if self.shared.snoozed_only("onboarding push-to-talk") {
-            return WriteAcceptance::Accepted;
+        if let Err(res) =
+            Self::admit_onboarding_start(self.shared.snoozed_only("onboarding push-to-talk"))
+        {
+            return res;
         }
         let (state, mode) = {
             let current = self.shared.state_tx.borrow();
@@ -29,16 +67,33 @@ impl VoiceInputBridge {
         accepted
     }
 
-    /// Start hands-free capture directly for the active onboarding step when no PTT hold preceded it.
+    /// Lock capture even if the voice host has already auto-locked the held key.
     pub fn onboarding_lock_handsfree(&self) -> WriteAcceptance {
-        if self.shared.snoozed_only("onboarding hands-free capture") {
-            return WriteAcceptance::Accepted;
+        if let Err(res) =
+            Self::admit_onboarding_start(self.shared.snoozed_only("onboarding hands-free capture"))
+        {
+            return res;
         }
         self.shared
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .mode = Some(Mode::HandsFree);
-        self.shared.write_capture(&host::handsfree_start())
+        // A queued hold must never reach the host after the hands-free lock.
+        self.shared.cancel_call(&host::handsfree_start())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snoozed_onboarding_starts_return_rejected_instead_of_noop_accepted() {
+        assert_eq!(VoiceInputBridge::admit_onboarding_start(false), Ok(()));
+        assert_eq!(
+            VoiceInputBridge::admit_onboarding_start(true),
+            Err(WriteAcceptance::Rejected)
+        );
     }
 }

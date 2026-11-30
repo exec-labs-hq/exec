@@ -6,7 +6,7 @@ import type { VoicePreferences } from '../../../../platform/tauri/voice-settings
 import { VoiceShortcutsGroup } from '../components/VoiceShortcutsGroup.js';
 
 const base: VoicePreferences = {
-  enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false,
+  enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false,
   dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true,
 };
 
@@ -58,4 +58,24 @@ test('with dictation off, its key cannot be changed', async () => {
   await show({ ...base, dictation: false });
   expect(change(1).disabled).toBe(true);
   expect(change(0).disabled).toBe(false);
+});
+
+test('changing the screen tool saves the selection without changing the talk shortcut', async () => {
+  await show();
+  const area = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((item) => item.textContent === 'Select Area')!;
+  await act(async () => area.click());
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({ screenTool: 'area' });
+  await show({ ...base, screenTool: 'area' });
+  expect(area.getAttribute('aria-checked')).toBe('true');
+});
+
+test('screen tool fieldset disables with pointer-events-none and opacity-50 when voice or spokenReplies is off', async () => {
+  await show({ ...base, spokenReplies: false });
+  const fieldset = host.querySelector('fieldset')!;
+  expect(fieldset.disabled).toBe(true);
+  expect(fieldset.className).toContain('disabled:pointer-events-none');
+  expect(fieldset.className).toContain('disabled:opacity-50');
+
+  await show({ ...base, enabled: false, spokenReplies: true });
+  expect(host.querySelector('fieldset')!.disabled).toBe(true);
 });

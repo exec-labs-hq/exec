@@ -3,9 +3,10 @@ import type { ReactNode } from 'react';
 import { welcomeTitle } from '../model/account.js';
 import type { OnboardingAccount } from '../model/account.js';
 import { isKeyStep, STEP_COPY, type OnboardingStepId } from '../model/steps.js';
-import { stepKeys, type PracticeKey, type VoiceKeys } from '../model/voice-keys.js';
+import type { PracticeKey, VoiceKeys } from '../model/voice-keys.js';
 import type { KeyPractice } from '../runtime/useKeyPractice.js';
 import type { AgentSetup } from '../runtime/useAgentSetup.js';
+import { ShortcutKeys } from '../../settings/public.js';
 import { AgentsStepBody } from './AgentsStepBody.js';
 import type { OnboardingDictationState } from '../runtime/useOnboardingDictation.js';
 import type { OnboardingVoiceState } from '../runtime/useOnboardingVoice.js';
@@ -13,12 +14,15 @@ import { BotStepBody, type BotCreation } from './BotStepBody.js';
 import { KeyPracticeBody, type KeyPracticePhase } from './KeyPracticeBody.js';
 import { PermissionsBody } from './PermissionsBody.js';
 import { ReadyBody } from './ReadyBody.js';
+import { AgentSetupScene } from './scenes/AgentSetupScene.js';
 import { CanvasScene } from './scenes/CanvasScene.js';
 import { HomeScene } from './scenes/HomeScene.js';
 import { IdentityScene, type CardIdentity } from './scenes/IdentityScene.js';
+import { PermissionsScene } from './scenes/PermissionsScene.js';
 import { PlansScene } from './scenes/PlansScene.js';
 import { ProjectScene } from './scenes/ProjectScene.js';
 import { SceneStage } from './scenes/SceneStage.js';
+import { ScreenPracticeScene } from './scenes/ScreenPracticeScene.js';
 import { VideoScene } from './scenes/VideoScene.js';
 import { VoiceScene } from './scenes/VoiceScene.js';
 import { StepPoints } from './StepPoints.js';
@@ -59,16 +63,15 @@ export interface StepViewInput {
   agents: AgentSetup;
 }
 
-const NO_KEYS: ReadonlySet<string> = new Set();
 const staged = (scene: ReactNode): ReactNode => <SceneStage>{scene}</SceneStage>;
 
-const SCENES: Readonly<Record<'welcome' | 'projects' | 'canvas' | 'video' | 'plans', ReactNode>> = {
-  welcome: staged(<HomeScene />),
+const SCENES = {
+  welcome: <SceneStage width={800} height={700}><HomeScene /></SceneStage>,
   projects: staged(<ProjectScene />),
   canvas: staged(<CanvasScene />),
   video: staged(<VideoScene />),
   plans: staged(<PlansScene />),
-};
+} as const;
 
 /** The card shows the bot being named; once it has a name, the last step keeps it. Otherwise the person's own. */
 function cardFor(step: OnboardingStepId, account: OnboardingAccount, creation: BotCreation): CardIdentity {
@@ -162,11 +165,19 @@ export function stepView({ step, account, voiceKeys, practiceKeys, practice, dic
     };
   }
   if (step === 'permissions') {
-    // Every key the next steps teach, outlined, so the person sees what the access is for.
-    const keys = [...stepKeys('dictation', voiceKeys), ...stepKeys('hands_free', voiceKeys)];
-    return { ...base, body: <PermissionsBody />, scene: <VoiceScene targets={keys} practice={{ pressed: NO_KEYS, done: false }} /> };
+    return { ...base, interactiveScene: true, body: <PermissionsBody />, scene: <PermissionsScene /> };
   }
-  if (step === 'agents') return { ...base, body: <AgentsStepBody setup={agents} />, scene: SCENES.welcome };
+  if (step === 'agents') {
+    return { ...base, interactiveScene: true, body: <AgentsStepBody setup={agents} />, scene: <AgentSetupScene /> };
+  }
+  if (step === 'screen_practice') {
+    return {
+      ...base,
+      body: <ShortcutKeys keys={practiceKeys.slice(0, 1)} />,
+      interactiveScene: true,
+      scene: <ScreenPracticeScene available={voiceKeys.voiceOn} keys={practiceKeys} pressed={practice.pressed} screenTool={voiceKeys.screenTool} />,
+    };
+  }
   if (step === 'bot') return { ...base, draggableScene: true, body: <BotStepBody creation={creation} />, scene: <IdentityScene identity={cardFor(step, account, creation)} /> };
   if (step === 'ready') return { ...base, draggableScene: true, body: <ReadyBody error={creation.error} note={readyNote(creation)} />, scene: <IdentityScene identity={cardFor(step, account, creation)} /> };
   return { ...base, body: <StepPoints step={step} points={copy.points} />, scene: SCENES[step] };

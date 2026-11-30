@@ -7,7 +7,7 @@ import { DictationGroup } from '../components/DictationGroup.js';
 import { dictateKeycaps, languageOptions } from '../model/dictation.js';
 
 const base: VoicePreferences = {
-  enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false,
+  enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false,
   dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true,
 };
 

@@ -1,19 +1,10 @@
-//! When the drawing layer is up, and when a picture is taken. No clock, no window, no capture: it
-//! takes events and says what to do, so every rule here is a plain test.
-//!
-//! ```text
-//!   key down -> Held --300ms--> Armed --drag--> Drawing --lift--> Settling --300ms--> Capturing
-//!                 |               |   ^                            |                     |
-//!              key up          key up  +------- another drag -------+              picture sent
-//!                 v               v                                                       v
-//!                Idle           Idle                                              Armed, or Idle
-//! ```
-//!
-//! Drawing is optional: with no finished drag nothing is captured and nothing is sent. Releasing
-//! the key with a drawing in hand takes the picture at once and holds the release back
-//! (`Effect::Release`) until the picture has been sent, so the voice hears its question with it.
+//! Pure state for a held talk key and its screen annotation.
+//! A finished drag settles before capture. Releasing the key with a mark captures it immediately
+//! and delays the release until the image has been sent, so the voice receives both together.
 
 use super::stroke::{Ended, Ink, Point, Stroke};
+use super::ScreenTool;
+use crate::screen::display_rect::DisplayRect;
 
 /// How long the key is held before the layer appears, so a quick tap never covers the screen.
 pub const HOLD_MS: u64 = 300;
@@ -44,8 +35,9 @@ pub enum Pen {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    KeyDown,
+    KeyDown(ScreenTool),
     KeyUp,
+    ChooseTool(ScreenTool),
     /// Escape, or anything else that ends the gesture without a picture.
     Cancel,
     /// The layer could not be shown: no live call, or no Screen Recording permission.
@@ -75,6 +67,7 @@ pub enum Effect {
     Capture {
         epoch: u64,
         strokes: Vec<Stroke>,
+        area: Option<DisplayRect>,
     },
     /// The held-back key release may now be delivered.
     Release,
@@ -101,6 +94,10 @@ impl Machine {
         self.ink.strokes()
     }
 
+    pub(super) fn presentation(&self) -> (ScreenTool, Option<DisplayRect>) {
+        (self.ink.tool(), self.ink.visible_area())
+    }
+
     /// Whether the picture of `epoch` is still wanted: a cancel makes every earlier one stale.
     pub fn is_current(&self, epoch: u64) -> bool {
         epoch == self.epoch
@@ -109,15 +106,14 @@ impl Machine {
     pub fn handle(&mut self, event: Event, now_ms: u64) -> Vec<Effect> {
         let mut out = Vec::new();
         match event {
-            Event::KeyDown => self.key_down(&mut out),
+            Event::KeyDown(tool) => self.key_down(tool, &mut out),
             Event::KeyUp => self.key_up(now_ms, &mut out),
+            Event::ChooseTool(tool) => self.choose_tool(tool, &mut out),
             Event::Cancel => self.cancel(&mut out),
-            Event::Declined => {
-                if matches!(self.phase, Phase::Held | Phase::Armed) {
-                    self.phase = Phase::Idle;
-                    self.timer += 1;
-                    self.watchdog += 1;
-                }
+            Event::Declined if matches!(self.phase, Phase::Held | Phase::Armed) => {
+                self.phase = Phase::Idle;
+                self.timer += 1;
+                self.watchdog += 1;
             }
             Event::Pen(pen) => self.pen(pen, &mut out),
             Event::Timer(id) if id == self.timer => self.timer_elapsed(now_ms, &mut out),
@@ -125,7 +121,7 @@ impl Machine {
                 self.cancel(&mut out);
             }
             Event::CaptureDone(epoch) if epoch == self.epoch => self.capture_done(&mut out),
-            Event::Timer(_) | Event::Watchdog(_) | Event::CaptureDone(_) => {}
+            Event::Declined | Event::Timer(_) | Event::Watchdog(_) | Event::CaptureDone(_) => {}
         }
         out
     }
@@ -138,17 +134,16 @@ impl Machine {
         });
     }
 
-    fn key_down(&mut self, out: &mut Vec<Effect>) {
+    fn key_down(&mut self, tool: ScreenTool, out: &mut Vec<Effect>) {
         self.held = true;
         self.release_when_done = false; // the earlier release was delivered before this press
         self.epoch += 1;
+        self.ink.reset(tool);
         if self.phase == Phase::Idle {
-            self.ink.clear();
             self.phase = Phase::Held;
             self.start_timer(HOLD_MS, out);
         } else if self.phase != Phase::Held {
             self.timer += 1;
-            self.ink.clear();
             self.phase = Phase::Armed;
             self.watchdog += 1;
             out.extend([
@@ -177,6 +172,20 @@ impl Machine {
             Phase::Idle => out.push(Effect::Release),
             _ => self.stop(true, out),
         }
+    }
+
+    fn choose_tool(&mut self, tool: ScreenTool, out: &mut Vec<Effect>) {
+        if matches!(self.phase, Phase::Idle | Phase::Held) {
+            return;
+        }
+        if self.held && self.ink.tool() != tool {
+            self.ink.reset(tool);
+            if matches!(self.phase, Phase::Drawing | Phase::Settling) {
+                self.timer += 1; // Discard the old mark and its pending capture.
+                self.phase = Phase::Armed;
+            }
+        }
+        out.push(Effect::Repaint);
     }
 
     fn cancel(&mut self, out: &mut Vec<Effect>) {
@@ -265,6 +274,7 @@ impl Machine {
         out.push(Effect::Capture {
             epoch: self.epoch,
             strokes: self.ink.strokes().to_vec(),
+            area: self.ink.committed_area(),
         });
     }
 

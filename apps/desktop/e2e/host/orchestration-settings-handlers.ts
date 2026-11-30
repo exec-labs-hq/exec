@@ -217,6 +217,7 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     accessibility: 'granted' as const,
     screenRecording: 'granted' as const,
     microphone: 'granted' as const,
+    inputMonitoring: 'granted' as const,
   };
   host.registerHandler('permission_status', async () => permissions);
   host.registerHandler('request_permission_setup', async () => permissions);

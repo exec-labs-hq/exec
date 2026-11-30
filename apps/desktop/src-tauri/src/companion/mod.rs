@@ -56,3 +56,27 @@ pub fn clear(app: &tauri::AppHandle) {
         window::hide(app);
     }
 }
+
+/// Synchronize the companion window when corner dictation ownership changes.
+pub(crate) fn sync_dictation(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let Some(store) = app.try_state::<CompanionStore>() else {
+        return;
+    };
+    if store.state().is_some() {
+        return;
+    }
+    let _ = window::sync(app);
+}
+
+pub(crate) fn is_window_focused(app: &tauri::AppHandle, label: &str) -> bool {
+    use tauri::Manager;
+    let target = app.clone();
+    let name = label.to_owned();
+    window::on_main(app, move || {
+        Ok(target
+            .get_webview_window(&name)
+            .is_some_and(|window| window.is_focused().unwrap_or(false)))
+    })
+    .unwrap_or(false)
+}

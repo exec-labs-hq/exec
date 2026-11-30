@@ -38,9 +38,34 @@ test('after a failure the tab is a button that tries again', async () => {
   expect(dictationAct).toHaveBeenCalledWith('retry');
 });
 
+test('after the retry window expires the failure is still visible and can be dismissed', async () => {
+  await act(async () => root.render(<DictationTab pill="failed" corner="bottom-right" />));
+  await act(async () => root.render(<DictationTab pill="failed_expired" corner="bottom-right" />));
+  expect(host.querySelector('.voice-launcher')?.getAttribute('data-corner')).toBe('bottom-right');
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('Hold the dictation key to try again');
+  const dismiss = host.querySelector<HTMLButtonElement>('button[aria-label="Dismiss dictation error"]');
+  expect(dismiss).not.toBeNull();
+  await act(async () => dismiss?.click());
+  expect(dictationAct).toHaveBeenCalledExactlyOnceWith('dismiss');
+});
+
 test('a copied or pasted take is shown without a button', async () => {
   for (const pill of ['no_field', 'inserted', 'transcribing'] as const) {
     await act(async () => root.render(<DictationTab pill={pill} corner="bottom-right" />));
     expect(host.querySelector('button')).toBeNull();
+  }
+});
+
+test('failed states stretch the button across the full 40x32 tab with a single clean outline', async () => {
+  for (const pill of ['failed', 'failed_expired'] as const) {
+    await act(async () => root.render(<DictationTab pill={pill} corner="bottom-right" />));
+    const launcher = host.querySelector<HTMLElement>('.voice-launcher');
+    const btn = host.querySelector<HTMLButtonElement>('button');
+    expect(launcher?.className.split(/\s+/)).not.toContain('p-1');
+    expect(btn?.className).toContain('absolute');
+    expect(btn?.className).toContain('inset-0');
+    expect(btn?.className).toContain('p-1');
+    expect(btn?.className).toContain('outline-none');
+    expect(btn?.className).not.toContain('focus-visible:ring');
   }
 });

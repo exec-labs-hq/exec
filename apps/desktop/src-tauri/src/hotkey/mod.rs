@@ -19,7 +19,7 @@ mod tap_gate;
 #[cfg(target_os = "macos")]
 mod tap_state;
 
-pub(crate) use admission::VoiceKeyTracker;
+pub(crate) use admission::{VoiceKeyIntent, VoiceKeyTracker};
 pub use chord::{Gesture, HotkeyConfig, TalkKeys};
 pub use dictate::DictateKey;
 pub use fn_key::spawn_fn_key_listener;

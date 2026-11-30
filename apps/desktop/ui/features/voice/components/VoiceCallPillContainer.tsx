@@ -184,7 +184,11 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     ...(props.onExpandSidebar ? { onExpandSidebar: props.onExpandSidebar } : {}),
     onOpenConsole: props.onOpenConsole,
   });
-  const activeError = !live && !consoleVisible && props.error && props.error.kind !== 'voice_end_failed' && (
+  const nonCallError = props.error?.kind === 'voice_end_failed'
+    || props.error?.kind === 'dictation_failed'
+    || props.error?.kind === 'dictation_copy_failed'
+    || props.error?.kind === 'screen_context_failed';
+  const activeError = !live && !consoleVisible && props.error && !nonCallError && (
     sessionState === 'error'
     || props.error.kind === 'microphone_permission'
     || props.error.kind === 'voice_admission_failed'

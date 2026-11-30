@@ -119,7 +119,7 @@ impl Shared {
             .lock()
             .unwrap()
             .call_command(message, accepted, hands_free);
-        if cancels_ink_on_command(message) {
+        if cancels_ink_on_command(message, hands_free) {
             crate::screen::ink::cancel(&self.app);
         }
         accepted
@@ -127,26 +127,43 @@ impl Shared {
 }
 
 pub(super) fn clear_screen_surfaces(app: &tauri::AppHandle) {
-    crate::screen_grant::clear_all(app);
-    crate::screen::ink::cancel(app);
+    clear_call_surfaces(app, || {
+        crate::screen_grant::clear_all(app);
+        crate::screen::ink::cancel(app);
+    });
 }
 
-pub(super) fn cancels_ink_on_command(message: &HostToVoiceInput) -> bool {
+pub(super) fn clear_call_surfaces<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    clear_native: impl FnOnce(),
+) {
+    clear_native();
+    crate::voice_input::onboarding::clear_call_state(app);
+}
+
+pub(super) fn should_send_handsfree_toggle(
+    handsfree_active: bool,
+    is_snoozed: impl FnOnce() -> bool,
+) -> bool {
+    handsfree_active || !is_snoozed()
+}
+
+pub(super) fn cancels_ink_on_command(message: &HostToVoiceInput, hands_free: bool) -> bool {
     match message {
         HostToVoiceInput::AuthClearedMessage(_)
         | HostToVoiceInput::EndCallMessage(_)
         | HostToVoiceInput::ShutdownMessage(_)
         | HostToVoiceInput::ToggleCaptureMessage(_)
-        | HostToVoiceInput::HandsfreeToggleMessage(_)
-        | HostToVoiceInput::HandsfreeStartMessage(_) => true,
+        | HostToVoiceInput::HandsfreeStopMessage(_) => true,
+        HostToVoiceInput::HandsfreeToggleMessage(_) => hands_free,
         HostToVoiceInput::SetSpokenRepliesMessage(m) => !m.enabled,
         HostToVoiceInput::BindConversationMessage(m) => m.spoken_replies == Some(false),
         _ => false,
     }
 }
 
-pub(super) fn cancels_ink_on_snapshot(state: SessionState, mode: Option<Mode>) -> bool {
-    matches!(state, SessionState::Idle | SessionState::Error) || mode == Some(Mode::HandsFree)
+pub(super) fn cancels_ink_on_snapshot(state: SessionState) -> bool {
+    matches!(state, SessionState::Idle | SessionState::Error)
 }
 
 pub(in crate::voice_input) fn session_for(

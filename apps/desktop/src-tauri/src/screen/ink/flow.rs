@@ -11,17 +11,42 @@ use std::time::{Duration, Instant};
 use objc2::MainThreadMarker;
 use tauri::{AppHandle, Manager};
 
-use super::drawing::Drawing;
+use super::drawing::{Drawing, DrawingSlot};
 use super::hold::{Finish, ReleaseHold};
 use super::machine::{Effect, Event, Machine, Phase};
 use super::stroke::Stroke;
-use super::{deliver, overlay};
+use super::{deliver, overlay, ScreenTool};
 use crate::screen::display::{self, Target};
-use crate::BridgeSlot;
+use crate::screen::display_rect::DisplayRect;
 
-/// The longest a key release is held back for a picture. A slow capture sends its picture late
-/// rather than keeping the voice listening.
+/// The longest a key release is held back for a picture. Late captures are cancelled.
 const RELEASE_LIMIT_MS: u64 = 2_500;
+type OverlayMark = (ScreenTool, Vec<Stroke>, Option<DisplayRect>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ShowDecision {
+    Show,
+    DeclineQuietly,
+    DeclinePttNoPermission,
+    DeclineHandsFreeNoPermission,
+}
+
+pub(super) fn decide_show(
+    spoken_replies: bool,
+    snoozed: bool,
+    handsfree_active: bool,
+    has_screen_permission: bool,
+) -> ShowDecision {
+    if !spoken_replies || snoozed {
+        ShowDecision::DeclineQuietly
+    } else if has_screen_permission {
+        ShowDecision::Show
+    } else if handsfree_active {
+        ShowDecision::DeclineHandsFreeNoPermission
+    } else {
+        ShowDecision::DeclinePttNoPermission
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -33,7 +58,7 @@ pub(crate) struct Controller {
     target: Mutex<Option<Target>>,
     overlay_window: AtomicU32,
     release: ReleaseHold,
-    drawing: Mutex<Option<Drawing>>,
+    drawing: Mutex<DrawingSlot>,
     started: Instant,
 }
 
@@ -47,7 +72,7 @@ impl Controller {
                 target: Mutex::new(None),
                 overlay_window: AtomicU32::new(0),
                 release: ReleaseHold::default(),
-                drawing: Mutex::new(None),
+                drawing: Mutex::default(),
                 started: Instant::now(),
             }));
         }
@@ -76,34 +101,53 @@ impl Controller {
         self.overlay_window.load(Ordering::Relaxed)
     }
 
-    pub(super) fn target(&self) -> Option<Target> {
-        *lock(&self.target)
+    pub(super) fn capture_target(&self, epoch: u64) -> Option<(Target, u32)> {
+        let machine = lock(&self.machine);
+        if !machine.is_current(epoch) {
+            return None;
+        }
+        let target = (*lock(&self.target))?;
+        let window = self.overlay_window();
+        (window != 0).then_some((target, window))
     }
 
-    pub(super) fn set_drawing(&self, drawing: Option<Drawing>) {
-        *lock(&self.drawing) = drawing;
+    pub(super) fn with_current_capture<T>(
+        &self,
+        epoch: u64,
+        send: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let machine = lock(&self.machine);
+        machine.is_current(epoch).then(send)
+    }
+
+    pub(super) fn retire_replied_drawing(&self, cutoff: Instant) {
+        let evicted = lock(&self.drawing).retire_through(cutoff);
+        super::drawing::cleanup_orphan(evicted);
     }
 
     pub(super) fn take_drawing(&self) -> Option<Drawing> {
-        lock(&self.drawing).take()
+        let (kept, expired) = lock(&self.drawing).take_or_expire();
+        super::drawing::cleanup_orphan(expired);
+        kept
     }
 
     /// Feed one event to the machine and run what it asks for.
     pub(crate) fn dispatch(self: &Arc<Self>, event: Event) {
-        let (effects, strokes) = {
+        let (effects, mark) = {
             let mut machine = lock(&self.machine);
             let effects = machine.handle(event, self.now_ms());
-            let strokes = effects
-                .contains(&Effect::Repaint)
-                .then(|| machine.strokes().to_vec());
-            (effects, strokes)
+            let mark = effects.contains(&Effect::Repaint).then(|| {
+                let (tool, area) = machine.presentation();
+                (tool, machine.strokes().to_vec(), area)
+            });
+            (effects, mark)
         };
         for effect in effects {
-            self.apply(effect, strokes.clone());
+            self.apply(effect, mark.clone());
         }
     }
 
-    fn apply(self: &Arc<Self>, effect: Effect, strokes: Option<Vec<Stroke>>) {
+    fn apply(self: &Arc<Self>, effect: Effect, mark: Option<OverlayMark>) {
         match effect {
             Effect::Timer { id, after_ms } => {
                 self.later(after_ms, move |c| c.dispatch(Event::Timer(id)))
@@ -117,11 +161,15 @@ impl Controller {
                 self.on_main(move |_| this.finish_hide(overlay::hide));
             }
             Effect::Repaint => {
-                if let Some(strokes) = strokes {
-                    self.on_main(move |_| overlay::paint(strokes));
+                if let Some((tool, strokes, area)) = mark {
+                    self.on_main(move |_| overlay::paint(tool, strokes, area));
                 }
             }
-            Effect::Capture { epoch, strokes } => deliver::start(self.clone(), epoch, strokes),
+            Effect::Capture {
+                epoch,
+                strokes,
+                area,
+            } => deliver::start(self.clone(), epoch, strokes, area),
             Effect::Release => self.release.run(),
         }
     }
@@ -129,14 +177,7 @@ impl Controller {
     /// Show the layer, unless there is nothing for a picture to be shown to or no permission to
     /// take it. Then the press is plain push-to-talk, as it always was.
     fn show(self: &Arc<Self>) {
-        let call_up = self
-            .app
-            .as_ref()
-            .and_then(|app| app.try_state::<Arc<BridgeSlot>>())
-            .and_then(|slot| slot.get("ink"))
-            .is_some_and(|bridge| bridge.has_live_call());
-        if !call_up || !core_graphics::access::ScreenCaptureAccess.preflight() {
-            tracing::warn!(target: "ink", "drawing is off: no live call, or Screen Recording is not granted");
+        if !overlay::admit_show(self.app.as_ref()) {
             self.dispatch(Event::Declined);
             return;
         }
@@ -146,9 +187,10 @@ impl Controller {
         self.on_main(move |mtm| {
             this.finish_show(
                 || {
-                    overlay::show(mtm, target.rect, {
+                    let (tool, _) = lock(&this.machine).presentation();
+                    overlay::show(mtm, target.rect, tool, {
                         let this = this.clone();
-                        move || Box::new(move |pen| this.dispatch(Event::Pen(pen)))
+                        move || Box::new(move |event| this.dispatch(event))
                     })
                 },
                 overlay::hide,
@@ -184,9 +226,8 @@ impl Controller {
 
     /// A new press: the previous release goes out first, so it cannot cancel the new press, and
     /// the previous picture's note is forgotten, because it belonged to that question.
-    pub(crate) fn pressed(&self) {
-        self.release.run();
-        self.set_drawing(None);
+    pub(crate) fn pressed(self: &Arc<Self>) {
+        self.cancel();
     }
 
     /// The key came up. `finish` is the real release; it runs when the machine is done with the
@@ -196,37 +237,37 @@ impl Controller {
         let token = self.release.hold(finish);
         self.dispatch(Event::KeyUp);
         if self.release.waiting(token) {
-            self.later(RELEASE_LIMIT_MS, move |c| c.release.run_if(token));
+            self.later(RELEASE_LIMIT_MS, move |c| {
+                let effects = {
+                    let mut machine = lock(&c.machine);
+                    if !c.release.waiting(token) {
+                        return;
+                    }
+                    machine.handle(Event::Cancel, c.now_ms())
+                };
+                for effect in effects {
+                    if effect == Effect::Release {
+                        c.release.run_if(token);
+                    } else {
+                        c.apply(effect, None);
+                    }
+                }
+            });
         }
     }
-    #[cfg(test)]
-    pub(crate) fn for_test() -> Arc<Self> {
-        Arc::new(Self {
-            app: None,
-            machine: Mutex::new(Machine::default()),
-            target: Mutex::new(None),
-            overlay_window: AtomicU32::new(0),
-            release: ReleaseHold::default(),
-            drawing: Mutex::new(None),
-            started: Instant::now(),
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn phase(&self) -> super::machine::Phase {
-        lock(&self.machine).phase()
-    }
-
     pub(crate) fn cancel(self: &Arc<Self>) {
-        self.set_drawing(None);
         self.dispatch(Event::Cancel);
+        let evicted = lock(&self.drawing).clear();
+        super::drawing::cleanup_orphan(evicted);
     }
 
-    pub(super) fn set_drawing_for_epoch(&self, epoch: u64, drawing: Drawing) {
-        let machine = lock(&self.machine);
-        if machine.is_current(epoch) {
-            *lock(&self.drawing) = Some(drawing);
-        }
+    pub(super) fn set_drawing_for_epoch(&self, epoch: u64, captured: Instant, drawing: Drawing) {
+        let evicted = if lock(&self.machine).is_current(epoch) {
+            lock(&self.drawing).store(captured, drawing)
+        } else {
+            Some(drawing.path)
+        };
+        super::drawing::cleanup_orphan(evicted);
     }
 
     fn is_layer_up(&self) -> bool {

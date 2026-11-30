@@ -3,6 +3,7 @@
 //! the app underneath keeps the keyboard and stays in front.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
@@ -12,11 +13,16 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use super::machine::Pen;
+use super::flow::{decide_show, ShowDecision};
+use super::machine::Event;
 use super::stroke::Stroke;
+use super::tool_picker::ToolPicker;
 use super::view::InkView;
+use super::ScreenTool;
 use crate::screen::display_rect::DisplayRect;
-
+use crate::BridgeSlot;
+use std::sync::Arc;
+use tauri::{AppHandle, Manager};
 /// `NSPopUpMenuWindowLevel`: above the menu bar, the Dock and full-screen apps.
 const LEVEL: isize = 101;
 
@@ -48,6 +54,7 @@ define_class!(
 struct Overlay {
     panel: Retained<InkPanel>,
     view: Retained<InkView>,
+    picker: Retained<ToolPicker>,
 }
 
 thread_local! {
@@ -67,8 +74,16 @@ pub(super) fn frame_of(rect: DisplayRect) -> NSRect {
     )
 }
 
-fn build(mtm: MainThreadMarker, frame: NSRect, on_pen: Box<dyn Fn(Pen)>) -> Overlay {
-    let view = InkView::new(mtm, NSRect::new(NSPoint::ZERO, frame.size), on_pen);
+fn build(mtm: MainThreadMarker, frame: NSRect, on_event: Box<dyn Fn(Event)>) -> Overlay {
+    let on_event: Rc<dyn Fn(Event)> = on_event.into();
+    let on_pen = on_event.clone();
+    let view = InkView::new(
+        mtm,
+        NSRect::new(NSPoint::ZERO, frame.size),
+        Box::new(move |pen| on_pen(Event::Pen(pen))),
+    );
+    let picker = ToolPicker::new(mtm, Box::new(move |tool| on_event(Event::ChooseTool(tool))));
+    view.addSubview(&picker);
     let this = InkPanel::alloc(mtm).set_ivars(());
     let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
     // SAFETY: the designated initializer of NSPanel, on a freshly allocated instance.
@@ -91,22 +106,49 @@ fn build(mtm: MainThreadMarker, frame: NSRect, on_pen: Box<dyn Fn(Pen)>) -> Over
             | NSWindowCollectionBehavior::IgnoresCycle,
     );
     panel.setContentView(Some(&view));
-    Overlay { panel, view }
+    Overlay {
+        panel,
+        view,
+        picker,
+    }
 }
 
-/// Put the layer over `rect` and show it. `on_pen` is only used the first time, to build the view.
+fn menu_bar_inset_for(mtm: MainThreadMarker, frame: NSRect) -> f64 {
+    let cx = frame.origin.x + frame.size.width * 0.5;
+    let cy = frame.origin.y + frame.size.height * 0.5;
+    for screen in NSScreen::screens(mtm).iter() {
+        let sf = screen.frame();
+        if cx >= sf.origin.x
+            && cx < sf.origin.x + sf.size.width
+            && cy >= sf.origin.y
+            && cy < sf.origin.y + sf.size.height
+        {
+            let vf = screen.visibleFrame();
+            return (sf.size.height - vf.size.height - (vf.origin.y - sf.origin.y)).max(0.0);
+        }
+    }
+    0.0
+}
+/// Put the layer over `rect` and show it. The event handler is only created on the first use.
 /// Returns the layer's window number, so a capture can leave out just this window.
 pub(super) fn show(
     mtm: MainThreadMarker,
     rect: DisplayRect,
-    on_pen: impl FnOnce() -> Box<dyn Fn(Pen)>,
+    tool: ScreenTool,
+    on_event: impl FnOnce() -> Box<dyn Fn(Event)>,
 ) -> u32 {
     let frame = frame_of(rect);
     OVERLAY.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let overlay = slot.get_or_insert_with(|| build(mtm, frame, on_pen()));
-        overlay.view.set_strokes(Vec::new());
+        let overlay = slot.get_or_insert_with(|| build(mtm, frame, on_event()));
+        overlay.view.set_mark(Vec::new(), None);
         overlay.panel.setFrame_display(frame, true);
+        overlay.picker.place(
+            frame.size.width,
+            frame.size.height,
+            menu_bar_inset_for(mtm, frame),
+        );
+        overlay.picker.select_tool(tool);
         overlay.panel.orderFrontRegardless();
         u32::try_from(overlay.panel.windowNumber()).unwrap_or(0)
     })
@@ -116,17 +158,71 @@ pub(super) fn show(
 pub(super) fn hide() {
     OVERLAY.with(|slot| {
         if let Some(overlay) = slot.borrow().as_ref() {
-            overlay.view.set_strokes(Vec::new());
+            overlay.view.set_mark(Vec::new(), None);
             overlay.panel.orderOut(None);
         }
     });
 }
 
 /// Show `strokes` on the layer.
-pub(super) fn paint(strokes: Vec<Stroke>) {
+pub(super) fn paint(tool: ScreenTool, strokes: Vec<Stroke>, area: Option<DisplayRect>) {
     OVERLAY.with(|slot| {
         if let Some(overlay) = slot.borrow().as_ref() {
-            overlay.view.set_strokes(strokes);
+            overlay.picker.select_tool(tool);
+            overlay.view.set_mark(strokes, area);
         }
     });
+}
+
+pub(super) fn admit_show(app: Option<&AppHandle>) -> bool {
+    let (spoken_replies, snoozed, handsfree_active) = app
+        .and_then(|app| app.try_state::<Arc<BridgeSlot>>())
+        .and_then(|slot| slot.get("ink"))
+        .map_or((false, false, false), |b| {
+            (
+                b.spoken_replies(),
+                b.voice_is_snoozed(),
+                b.handsfree_active(),
+            )
+        });
+    let decision = decide_show(
+        spoken_replies,
+        snoozed,
+        handsfree_active,
+        core_graphics::access::ScreenCaptureAccess.preflight(),
+    );
+    if decision == ShowDecision::Show {
+        return true;
+    }
+    let _ = on_show_declined(app, decision);
+    false
+}
+
+pub(super) fn on_show_declined(
+    app: Option<&AppHandle>,
+    decision: ShowDecision,
+) -> Option<crate::ipc::ErrorEvent> {
+    match decision {
+        ShowDecision::DeclineHandsFreeNoPermission => {
+            tracing::warn!(target: "ink", reason = "screen_permission", "screen tool declined");
+            crate::voice_cues::play(crate::voice_cues::VoiceCue::Error);
+            let event = crate::ipc::ErrorEvent {
+                kind: "screen_context_failed".into(),
+                message:
+                    "Screen Recording access is not granted. Open Permissions to share your screen."
+                        .into(),
+                fix_deeplink: Some("perms".into()),
+                transient: false,
+            };
+            if let Some(app) = app {
+                crate::ipc::emit_all(app, crate::ipc::EV_ERROR, event.clone());
+            }
+            Some(event)
+        }
+        ShowDecision::DeclinePttNoPermission => {
+            tracing::debug!(target: "ink", reason = "screen_permission_ptt", "screen tool declined");
+            None
+        }
+        ShowDecision::DeclineQuietly | ShowDecision::Show => None,
+    }
 }

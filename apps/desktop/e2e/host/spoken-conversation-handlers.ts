@@ -53,71 +53,176 @@ export function registerSpokenConversationHandlers(host: PlaywrightTauriHost): v
   }));
   host.registerHandler('usage_outbox_next', async () => null);
   const voices = ['Puck', 'Achird', 'Zephyr', 'Aoede', 'Kore', 'Fenrir', 'Leda', 'Charon', 'Sulafat', 'Vindemiatrix'];
+  const TALK_KEYS: Readonly<Record<string, true>> = { left_option: true, right_option: true };
+  const DICTATE_KEYS: Readonly<Record<string, true>> = { left_control: true, right_control: true };
+  const SCREEN_TOOLS: Readonly<Record<string, true>> = { pencil: true, area: true };
+  const validLanguage = (tag: string): boolean => /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/.test(tag);
+  const isPracticeJpeg = (image: unknown): image is string => {
+    if (typeof image !== 'string' || image.length === 0 || image.length > 64_000 || image.length % 4 !== 0) return false;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image)) return false;
+    const bytes = Buffer.from(image, 'base64');
+    if (bytes.toString('base64') !== image || bytes.length < 4) return false;
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+  };
+  const invalidArguments = (message: string): Error =>
+    Object.assign(new Error(message), { code: 'invalid_arguments', retryable: false });
+  const consoleOnly = (label: string): void => {
+    if (label !== 'console') throw Object.assign(new Error('Not allowed'), { code: 'forbidden', retryable: false });
+  };
+
   let preferences = {
-    enabled: true, talkKeys: 'left_option', voice: null as string | null, spokenReplies: true,
+    enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null as string | null, spokenReplies: true,
     wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null as string | null, dictationSounds: true,
   };
-  const view = () => ({ preferences, active: preferences.enabled, voices, wakeStatus: 'off' as const });
-  host.registerHandler('voice_settings_get', async () => view());
-  host.registerHandler('voice_keys_pause', async (args) => {
+  const voiceActive = true;
+  const view = () => ({ preferences: { ...preferences }, active: voiceActive, voices, wakeStatus: 'off' as const });
+  host.registerHandler('voice_settings_get', async (_args, label) => {
+    consoleOnly(label);
+    return view();
+  });
+
+  const onboardingState = { holding: false, locked: false, bound: false, screenShared: false };
+  let dictationHolding = false;
+  let onboardingTakeSeq = 0;
+  let onboardingTurnSpoken = false;
+  const ONBOARDING_SESSION = 'onboarding-voice';
+
+  host.registerHandler('voice_keys_pause', async (args, label) => {
+    consoleOnly(label);
+    const paused = Boolean(args.paused);
     host.state.voiceKeysPause = {
-      paused: Boolean(args.paused),
+      paused,
       lease: typeof args.lease === 'number' ? args.lease : null,
     };
+    if (!paused) {
+      onboardingState.holding = false;
+      onboardingState.locked = false;
+      onboardingState.bound = false;
+      onboardingState.screenShared = false;
+      onboardingTurnSpoken = false;
+      dictationHolding = false;
+    }
   });
-  let onboardingTakeSeq = 0;
-  host.registerHandler('onboarding_dictation_gesture', async (args) => {
+
+  host.registerHandler('onboarding_dictation_gesture', async (args, label) => {
+    consoleOnly(label);
+    if (!host.state.fapi.signedIn) return { accepted: false, reason: 'signed_out' };
+    if (!host.state.voiceKeysPause.paused) return { accepted: false, reason: 'not_onboarding' };
     const gesture = String(args.gesture ?? '');
     if (gesture === 'down') {
+      if (!preferences.enabled || !preferences.dictation) return { accepted: false, reason: 'disabled' };
+      dictationHolding = true;
       await host.emit('dictation:pill', { pill: 'listening' });
       return { accepted: true };
     }
     if (gesture === 'up') {
+      if (!dictationHolding) return { accepted: true };
+      dictationHolding = false;
       const takeId = `onb-take-${++onboardingTakeSeq}`;
       await host.emit('dictation:pill', { pill: 'transcribing' });
       await host.emit('dictation:onboarding', { takeId, text: 'Hey, hello' });
       await host.emit('dictation:pill', { pill: 'inserted' });
       return { accepted: true };
     }
-    await host.emit('dictation:pill', { pill: null });
-    return { accepted: true };
+    if (gesture === 'abort' || gesture === 'cancel' || gesture === 'leave') {
+      dictationHolding = false;
+      await host.emit('dictation:pill', { pill: null });
+      return { accepted: true };
+    }
+    throw invalidArguments('Invalid onboarding dictation gesture.');
   });
-  let onboardingTurnSpoken = false;
-  host.registerHandler('onboarding_voice_gesture', async (args) => {
+
+  host.registerHandler('onboarding_voice_gesture', async (args, label) => {
+    consoleOnly(label);
+    if (!host.state.fapi.signedIn) return { accepted: false, reason: 'signed_out' };
+    if (!host.state.voiceKeysPause.paused) return { accepted: false, reason: 'not_onboarding' };
     const gesture = String(args.gesture ?? '');
     if (gesture === 'ptt_down' || gesture === 'handsfree_lock') {
+      if (!preferences.enabled) return { accepted: false, reason: 'disabled' };
       const handsFree = gesture === 'handsfree_lock';
+      if (onboardingState.locked || (!handsFree && onboardingState.holding)) return { accepted: true };
+      onboardingState.bound = true;
+      onboardingState.holding = !handsFree;
+      onboardingState.locked = handsFree;
+      onboardingState.screenShared = false;
       await host.emit('state:changed', {
         state: handsFree ? 'handsfree_locked' : 'ptt_capture',
         mode: handsFree ? 'hands_free' : 'push_to_talk',
-        session_id: 'onb-voice-1',
+        session_id: ONBOARDING_SESSION,
       });
-      if (!onboardingTurnSpoken) {
+      if (!handsFree && !onboardingTurnSpoken) {
         onboardingTurnSpoken = true;
-        await host.emit('voice:caption', { sessionId: 'onb-voice-1', role: 'user', delta: 'Hey, hello' });
-      }
-      if (handsFree) {
-        await host.emit('state:changed', { state: 'speaking', mode: 'hands_free', session_id: 'onb-voice-1' });
-        await host.emit('voice:caption', { sessionId: 'onb-voice-1', role: 'assistant', delta: 'Hey! Hands-free is working.' });
-        await host.emit('state:changed', { state: 'handsfree_locked', mode: 'hands_free', session_id: 'onb-voice-1' });
-        onboardingTurnSpoken = false;
+        await host.emit('voice:caption', { sessionId: ONBOARDING_SESSION, role: 'user', delta: 'Hey, hello' });
       }
       return { accepted: true };
+    }
+    if (gesture === 'screen_context') {
+      const activeBound = onboardingState.bound && (onboardingState.holding || onboardingState.locked) && onboardingState.locked;
+      if (!activeBound || !isPracticeJpeg(args.screen_image)) {
+        return { accepted: false, reason: 'unavailable' };
+      }
+      onboardingState.screenShared = true;
+      return { accepted: true, screenContextShared: true };
     }
     if (gesture === 'ptt_up') {
+      const hasImage = args.screen_image !== undefined && args.screen_image !== null;
+      const wasHolding = onboardingState.holding;
+      onboardingState.holding = false;
       onboardingTurnSpoken = false;
-      await host.emit('state:changed', { state: 'speaking', mode: 'push_to_talk', session_id: 'onb-voice-1' });
-      await host.emit('voice:caption', { sessionId: 'onb-voice-1', role: 'assistant', delta: 'Hey there, nice to meet you.' });
-      await host.emit('state:changed', { state: 'on_call', mode: 'push_to_talk', session_id: 'onb-voice-1' });
+      if (!wasHolding || onboardingState.locked) return { accepted: true };
+      if (hasImage && (!onboardingState.bound || !isPracticeJpeg(args.screen_image))) {
+        await host.emit('state:changed', { state: 'on_call', mode: null, session_id: ONBOARDING_SESSION });
+        return { accepted: false, reason: 'unavailable' };
+      }
+      if (hasImage) onboardingState.screenShared = true;
+      await host.emit('state:changed', { state: 'speaking', mode: null, session_id: ONBOARDING_SESSION });
+      await host.emit('voice:caption', {
+        sessionId: ONBOARDING_SESSION,
+        role: 'assistant',
+        delta: hasImage ? 'Layout shift measures how much the page moves.' : 'Hey there, nice to meet you.',
+      });
+      await host.emit('state:changed', { state: 'on_call', mode: null, session_id: ONBOARDING_SESSION });
+      return hasImage ? { accepted: true, screenContextShared: true } : { accepted: true };
+    }
+    if (gesture === 'end' || gesture === 'leave') {
+      onboardingState.holding = false;
+      onboardingState.locked = false;
+      onboardingState.screenShared = false;
+      if (gesture === 'leave') onboardingState.bound = false;
+      onboardingTurnSpoken = false;
+      await host.emit('state:changed', { state: 'idle', mode: null, session_id: null });
       return { accepted: true };
     }
-    onboardingTurnSpoken = false;
-    await host.emit('state:changed', { state: 'idle', mode: null, session_id: null });
-    return { accepted: true };
+    throw invalidArguments('Invalid onboarding voice gesture.');
   });
+
   host.registerHandler('voice_preview', async () => ({ mime: 'audio/mpeg', audio: '' }));
-  host.registerHandler('voice_settings_set', async (args) => {
-    preferences = { ...preferences, ...(args.preferences as typeof preferences) };
+  host.registerHandler('voice_settings_set', async (args, label) => {
+    consoleOnly(label);
+    const raw = args.preferences;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw invalidArguments('Invalid voice preferences.');
+    const next = { ...preferences, ...(raw as Record<string, unknown>) };
+    if (typeof next.enabled !== 'boolean' || typeof next.spokenReplies !== 'boolean'
+      || typeof next.wakeWord !== 'boolean' || typeof next.dictation !== 'boolean'
+      || typeof next.dictationSounds !== 'boolean') {
+      throw invalidArguments('Invalid voice preference flags.');
+    }
+    if (!TALK_KEYS[String(next.talkKeys)] || !DICTATE_KEYS[String(next.dictateKey)]
+      || String(next.talkKeys) === String(next.dictateKey)) {
+      throw invalidArguments('Talk keys and dictation key must use distinct valid modifiers.');
+    }
+    if (!SCREEN_TOOLS[String(next.screenTool)]) {
+      throw invalidArguments('That screen tool is not available.');
+    }
+    if (next.voice !== null && (typeof next.voice !== 'string' || !voices.includes(next.voice))) {
+      throw invalidArguments('That voice is not available.');
+    }
+    if (next.dictationLanguage !== null
+      && (typeof next.dictationLanguage !== 'string' || !validLanguage(next.dictationLanguage))) {
+      throw invalidArguments('That dictation language is not available.');
+    }
+    preferences = next as typeof preferences;
     return view();
   });
 }

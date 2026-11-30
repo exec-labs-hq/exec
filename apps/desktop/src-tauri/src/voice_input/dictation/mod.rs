@@ -6,6 +6,7 @@
 //! How it fits: `voice_keys` forwards the key gestures here; the bridge reports the host's
 //! answer through [`on_result`] and [`on_failed`]; the pill's buttons call [`dictation_action`].
 
+mod auth;
 mod copy_job;
 mod insert;
 mod machine;
@@ -21,12 +22,15 @@ use tauri::{AppHandle, Manager, State, Webview};
 
 use crate::hotkey::Gesture;
 use crate::state::SessionState;
-use crate::voice_input::protocol::{DictationFailure, VoiceInputToHost};
+use crate::voice_input::protocol::VoiceInputToHost;
 use crate::{AppStatus, BridgeSlot};
-use model::{Event, Reason, UserAction};
+#[cfg(test)]
+pub(crate) use auth::test_harness_app;
+#[cfg(test)]
+use auth::NOT_ALLOWED;
+use auth::{authorize_action, called_by_pill, reason_of, Sink};
+use model::{Event, UserAction};
 use overlay::{Overlay, View};
-
-const NOT_ALLOWED: &str = "That is not available here.";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnboardingDictationGesture {
@@ -39,18 +43,18 @@ pub enum OnboardingDictationGesture {
 
 /// The running dictation service, kept as app state.
 pub(crate) struct Dictation {
-    handle: runner::Handle,
+    handle: Sink,
     overlay: Arc<Overlay>,
 }
 
 /// Start the worker. Called once, with the voice key source.
 pub(crate) fn install(app: &AppHandle, slot: Arc<BridgeSlot>) {
     let overlay = Arc::new(Overlay::default());
-    let handle = runner::spawn(app.clone(), slot, overlay.clone());
+    let handle = Sink::Worker(runner::spawn(app.clone(), slot, overlay.clone()));
     app.manage(Dictation { handle, overlay });
 }
 
-fn service(app: &AppHandle) -> Option<runner::Handle> {
+fn service<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<Sink> {
     app.try_state::<Dictation>()
         .map(|service| service.handle.clone())
 }
@@ -64,7 +68,10 @@ fn voice_unlocked<R: tauri::Runtime>(app: &AppHandle<R>) -> bool {
 fn may_start(app: &AppHandle) -> bool {
     let enabled = app
         .try_state::<Arc<crate::voice_settings::VoiceSettingsState>>()
-        .is_some_and(|settings| settings.voice_unlocked() && settings.get().dictation);
+        .is_some_and(|s| {
+            let p = s.get();
+            s.voice_unlocked() && p.enabled && p.dictation
+        });
     let voice_idle = app
         .try_state::<Arc<AppStatus>>()
         .is_some_and(|status| voice_is_idle(&status));
@@ -104,8 +111,18 @@ pub(crate) fn copy_last(app: &AppHandle) {
     }
 }
 
+/// Whether a dictation pill currently owns the desktop corner window.
+pub(crate) fn corner_active(app: &AppHandle) -> bool {
+    app.try_state::<Dictation>()
+        .is_some_and(|s| s.overlay.corner_active())
+}
+
 /// Escape, a voice session starting, or anything else that ends a take from outside.
 pub(crate) fn cancel(app: &AppHandle) {
+    cancel_for_runtime(app);
+}
+
+pub(crate) fn cancel_for_runtime<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(handle) = service(app) {
         handle.send(Event::Escape);
     }
@@ -114,14 +131,16 @@ pub(crate) fn cancel(app: &AppHandle) {
 /// Cancel any active take and hide the dictation pill when voice locks.
 pub(crate) fn reset(app: &AppHandle) {
     reset_for_runtime(app);
+    crate::companion::sync_dictation(app);
 }
 
 pub(crate) fn clear_onboarding(app: &AppHandle) {
-    if let Some(d) = app.try_state::<Dictation>() {
-        if d.overlay.take_onboarding() {
-            d.handle.send(Event::Escape);
-            d.overlay.hide(app);
-        }
+    if let Some(d) = app
+        .try_state::<Dictation>()
+        .filter(|d| d.overlay.take_onboarding())
+    {
+        d.handle.send(Event::Escape);
+        d.overlay.hide(app);
     }
 }
 
@@ -129,7 +148,7 @@ pub(crate) fn reset_for_runtime<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(d) = app.try_state::<Dictation>() {
         d.overlay.set_onboarding(false);
         d.handle.send(Event::Escape);
-        d.overlay.hide(app);
+        d.overlay.hide_runtime(app);
     }
 }
 
@@ -139,16 +158,7 @@ pub(crate) fn on_onboarding_gesture<R: tauri::Runtime>(
     gesture: OnboardingDictationGesture,
 ) -> bool {
     let Some(service) = app.try_state::<Dictation>() else {
-        if matches!(
-            gesture,
-            OnboardingDictationGesture::Up
-                | OnboardingDictationGesture::Abort
-                | OnboardingDictationGesture::Cancel
-                | OnboardingDictationGesture::Leave
-        ) {
-            return true;
-        }
-        return false;
+        return !matches!(gesture, OnboardingDictationGesture::Down);
     };
     match gesture {
         OnboardingDictationGesture::Down => {
@@ -167,7 +177,7 @@ pub(crate) fn on_onboarding_gesture<R: tauri::Runtime>(
         OnboardingDictationGesture::Leave => {
             service.overlay.set_onboarding(false);
             service.handle.send(Event::Escape);
-            service.overlay.hide(app);
+            service.overlay.hide_runtime(app);
         }
     }
     true
@@ -191,27 +201,6 @@ pub(crate) fn on_host_message(app: &AppHandle, message: VoiceInputToHost) {
     }
 }
 
-fn reason_of(reason: DictationFailure) -> Reason {
-    match reason {
-        DictationFailure::Mic => Reason::Mic,
-        DictationFailure::Auth => Reason::Auth,
-        DictationFailure::Offline => Reason::Offline,
-        DictationFailure::Timeout => Reason::Timeout,
-        DictationFailure::Upstream => Reason::Upstream,
-    }
-}
-
-fn called_by_pill(webview: &Webview) -> Result<(), String> {
-    if webview.label() == crate::companion::COMPANION_LABEL
-        && crate::ui_webview::is_primary(webview)
-        || crate::ui_webview::is_console(webview)
-    {
-        Ok(())
-    } else {
-        Err(NOT_ALLOWED.into())
-    }
-}
-
 /// Pill or Console sidebar. What to draw now, for a page that opened after the last change.
 #[tauri::command(rename_all = "snake_case")]
 pub fn dictation_view(webview: Webview, service: State<'_, Dictation>) -> Result<View, String> {
@@ -222,7 +211,6 @@ pub fn dictation_view(webview: Webview, service: State<'_, Dictation>) -> Result
     Ok(service.overlay.current())
 }
 
-/// Pill or Console sidebar. A button: `copy`, `dismiss` or `retry`.
 #[tauri::command(rename_all = "snake_case")]
 pub fn dictation_action(
     webview: Webview,
@@ -230,21 +218,17 @@ pub fn dictation_action(
     action: String,
 ) -> Result<(), String> {
     called_by_pill(&webview)?;
-    let action = match action.as_str() {
-        "copy" => UserAction::Copy,
-        "dismiss" => UserAction::Dismiss,
-        "retry" => UserAction::Retry,
-        _ => return Err(NOT_ALLOWED.into()),
-    };
-    let onboarding_retry = action == UserAction::Retry
-        && crate::ui_webview::is_console(&webview)
-        && service.overlay.is_onboarding();
-    if matches!(action, UserAction::Copy | UserAction::Retry)
-        && !onboarding_retry
-        && !voice_unlocked(webview.app_handle())
-    {
-        return Err(NOT_ALLOWED.into());
-    }
+    let app = webview.app_handle();
+    let voice_idle = app
+        .try_state::<Arc<AppStatus>>()
+        .is_none_or(|s| voice_is_idle(&s));
+    let action = authorize_action(
+        action.as_str(),
+        crate::ui_webview::is_console(&webview),
+        service.overlay.is_onboarding(),
+        voice_unlocked(app),
+        voice_idle,
+    )?;
     service.handle.send(Event::Action(action));
     Ok(())
 }
@@ -256,5 +240,5 @@ fn voice_is_idle(status: &AppStatus) -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
-        .is_none_or(|snapshot| snapshot.state == SessionState::Idle)
+        .is_none_or(|s| s.state == SessionState::Idle)
 }

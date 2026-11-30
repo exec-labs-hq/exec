@@ -95,6 +95,12 @@ export function useOnboardingDictation(
       if (!current) stop();
       else stops.push(stop);
     });
+    void on('perms:changed', (perms) => {
+      if (!current) return;
+      if (perms.platform !== 'macos' || perms.microphone === 'granted') {
+        setRefusal((prev) => (prev === 'microphone_permission' ? null : prev));
+      }
+    }).then((stop) => { if (!current) stop(); else stops.push(stop); });
 
     return () => {
       current = false;
@@ -108,58 +114,57 @@ export function useOnboardingDictation(
     if (!active || !available || !code) return undefined;
     let mounted = true;
     let holding = false;
+    let pressGen = 0;
+    let stopKind: 'abort' | 'cancel' = 'cancel';
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        cancelledRef.current = true;
-        holding = false;
+        ++pressGen; stopKind = 'cancel'; cancelledRef.current = true; holding = false;
         void onboardingDictationGesture('cancel').catch(() => undefined);
         return;
       }
       if (event.code === code) {
         if (event.repeat || holding) return;
-        holding = true;
-        takeDeliveredRef.current = false;
-        cancelledRef.current = false;
-        setEmptyTake(false);
-        setRefusal(null);
+        const gen = ++pressGen;
+        stopKind = 'cancel'; holding = true; takeDeliveredRef.current = false; cancelledRef.current = false;
+        setEmptyTake(false); setRefusal(null);
         void onboardingDictationGesture('down')
           .then((result) => {
-            if (!mounted || result.accepted) return;
+            if (!mounted || pressGen !== gen) {
+              if (result.accepted && !holding) void onboardingDictationGesture(stopKind).catch(() => undefined);
+              else if (!result.accepted && mounted && !holding && !cancelledRef.current && result.reason === 'microphone_permission') {
+                setRefusal('microphone_permission');
+              }
+              return;
+            }
+            if (result.accepted) return;
             holding = false;
             setRefusal(result.reason ?? 'unavailable');
           })
-          .catch(() => {
-            if (!mounted) return;
-            holding = false;
-            setRefusal('unavailable');
-          });
+          .catch(() => { if (mounted && pressGen === gen) { holding = false; setRefusal('unavailable'); } });
         return;
       }
       if (holding) {
-        cancelledRef.current = true;
-        holding = false;
+        ++pressGen; stopKind = 'abort'; cancelledRef.current = true; holding = false;
         void onboardingDictationGesture('abort').catch(() => undefined);
       }
     };
 
     const onKeyUp = (event: KeyboardEvent): void => {
       if (event.code !== code || !holding) return;
-      holding = false;
+      ++pressGen; stopKind = 'cancel'; holding = false;
       void onboardingDictationGesture('up').catch(() => undefined);
     };
 
     const onPointerDown = (): void => {
       if (!holding) return;
-      cancelledRef.current = true;
-      holding = false;
+      ++pressGen; stopKind = 'abort'; cancelledRef.current = true; holding = false;
       void onboardingDictationGesture('abort').catch(() => undefined);
     };
 
     const onBlur = (): void => {
       if (!holding) return;
-      cancelledRef.current = true;
-      holding = false;
+      ++pressGen; stopKind = 'cancel'; cancelledRef.current = true; holding = false;
       void onboardingDictationGesture('cancel').catch(() => undefined);
     };
 
@@ -168,8 +173,7 @@ export function useOnboardingDictation(
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', onBlur);
     return () => {
-      mounted = false;
-      holding = false;
+      ++pressGen; stopKind = 'cancel'; mounted = false; holding = false;
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('pointerdown', onPointerDown, true);

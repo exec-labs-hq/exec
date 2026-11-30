@@ -19,7 +19,7 @@ fn capture_epoch(effects: &[Effect]) -> Option<u64> {
 
 fn armed() -> Machine {
     let mut m = Machine::default();
-    let hold = timer(&m.handle(Event::KeyDown, 0)).unwrap();
+    let hold = timer(&m.handle(Event::KeyDown(ScreenTool::Pencil), 0)).unwrap();
     assert_eq!(hold.1, HOLD_MS);
     assert!(m
         .handle(Event::Timer(hold.0), HOLD_MS)
@@ -37,7 +37,7 @@ fn draw(m: &mut Machine, now: u64) -> (u64, u64) {
 #[test]
 fn a_quick_tap_never_shows_the_layer() {
     let mut m = Machine::default();
-    let hold = timer(&m.handle(Event::KeyDown, 0)).unwrap();
+    let hold = timer(&m.handle(Event::KeyDown(ScreenTool::Pencil), 0)).unwrap();
     let up = m.handle(Event::KeyUp, 100);
     assert_eq!(up, vec![Effect::Release]);
     assert!(
@@ -173,7 +173,7 @@ fn cancel_drops_everything_and_a_late_picture_is_stale() {
 #[test]
 fn a_declined_layer_leaves_the_voice_key_alone() {
     let mut m = Machine::default();
-    let hold = timer(&m.handle(Event::KeyDown, 0)).unwrap();
+    let hold = timer(&m.handle(Event::KeyDown(ScreenTool::Pencil), 0)).unwrap();
     m.handle(Event::Declined, 10);
     assert!(m.handle(Event::Timer(hold.0), HOLD_MS).is_empty());
     assert_eq!(m.handle(Event::KeyUp, 500), vec![Effect::Release]);
@@ -182,7 +182,7 @@ fn a_declined_layer_leaves_the_voice_key_alone() {
 #[test]
 fn the_watchdog_frees_a_layer_whose_key_release_never_came() {
     let mut m = Machine::default();
-    let hold = timer(&m.handle(Event::KeyDown, 0)).unwrap();
+    let hold = timer(&m.handle(Event::KeyDown(ScreenTool::Pencil), 0)).unwrap();
     let shown = m.handle(Event::Timer(hold.0), HOLD_MS);
     let Some(Effect::Watchdog { id, .. }) = shown
         .into_iter()
@@ -202,7 +202,7 @@ fn a_new_press_while_a_picture_is_in_flight_does_not_inherit_the_old_release() {
     let settle = draw(&mut m, 500);
     let epoch = capture_epoch(&m.handle(Event::Timer(settle.0), 800)).unwrap();
     m.handle(Event::KeyUp, 850);
-    m.handle(Event::KeyDown, 870);
+    m.handle(Event::KeyDown(ScreenTool::Pencil), 870);
     let done = m.handle(Event::CaptureDone(epoch), 900);
     assert!(!done.contains(&Effect::Release));
     assert_eq!(m.phase(), Phase::Armed);
@@ -211,7 +211,7 @@ fn a_new_press_while_a_picture_is_in_flight_does_not_inherit_the_old_release() {
 #[test]
 fn declined_after_show_disarms_the_layer_and_captures_nothing() {
     let mut m = Machine::default();
-    let hold = timer(&m.handle(Event::KeyDown, 0)).unwrap();
+    let hold = timer(&m.handle(Event::KeyDown(ScreenTool::Pencil), 0)).unwrap();
     let shown = m.handle(Event::Timer(hold.0), HOLD_MS);
     assert!(shown.contains(&Effect::Show));
     let Some(Effect::Watchdog { id: wd, .. }) = shown
@@ -237,7 +237,7 @@ fn a_new_press_invalidates_an_in_flight_capture_epoch() {
     let epoch = capture_epoch(&m.handle(Event::Timer(settle.0), 800)).unwrap();
     assert!(m.is_current(epoch));
     m.handle(Event::KeyUp, 850);
-    m.handle(Event::KeyDown, 870);
+    m.handle(Event::KeyDown(ScreenTool::Pencil), 870);
     assert!(!m.is_current(epoch));
 }
 
@@ -283,7 +283,7 @@ fn cancel_or_new_press_during_release_gap_wait_aborts_pending_capture() {
     m2.handle(Event::CaptureDone(ep1), 700);
     draw(&mut m2, 900);
     let (gap_id2, _) = timer(&m2.handle(Event::KeyUp, 1_100)).expect("gap timer");
-    m2.handle(Event::KeyDown, 1_200);
+    m2.handle(Event::KeyDown(ScreenTool::Pencil), 1_200);
     assert!(
         m2.handle(Event::Timer(gap_id2), 1_800).is_empty(),
         "old press gap timer must not capture old strokes into the new press"

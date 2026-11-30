@@ -2,11 +2,15 @@
  * A screenshot the person drew on reaches the live voice in order with the audio, only while a call
  * is up, and a malformed or oversized one never gets past the host's front door.
  */
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { VoxAccessTokenHolder } from '../src/voice-input/accessToken.js';
+import { attachHostInput } from '../src/voice-input/hostInput.js';
 import { parseHostToVoiceInput } from '../src/voice-input/protocol.js';
 import { MAX_SCREEN_IMAGE_CHARS } from '../src/voice-input/screenImage.js';
 import { liveInstructions } from '../src/voice/live/instructions.js';
+import { PreBuffer } from '../src/voice/live/PreBuffer.js';
 import { controlFrames, pcm, setup, tick } from './support/liveHarness.js';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64');
@@ -50,11 +54,13 @@ test('a screen image with no call up is dropped, not held for the next call', as
   assert.deepEqual(controlFrames(socket).filter((f) => f.type === 'session.input_image.append'), []);
 });
 
-test('the voice is told when a drawn-on picture may be answered from, and that it expires with its question', () => {
+test('the voice can answer from a drawing or a selected crop for the current question', () => {
   const instructions = liveInstructions(null);
   assert.match(instructions, /draw on their screen/);
   assert.match(instructions, /belongs only to the question it came with/);
   assert.match(instructions, /glowing blue-purple drawing/);
+  assert.match(instructions, /Select Area sends only the selected rectangle/);
+  assert.match(instructions, /Answer from a current drawing or selected crop/);
   assert.doesNotMatch(instructions, /red drawing/);
 });
 
@@ -127,4 +133,78 @@ test('a screen image sent while connecting arrives in order before mute once the
   rig2.input.micOpened(false);
   await tick(30);
   assert.deepEqual(controlFrames(rig2.board.sockets.at(-1)!).filter((f) => f.type === 'session.input_image.append'), []);
+});
+
+test('repeated screen images before connect keep the latest bounded frame, and repeated images during an open session all arrive in order', async () => {
+  const first = `/9j/${'A'.repeat(16)}`;
+  const second = `/9j/${'B'.repeat(16)}`;
+  const pre = new PreBuffer();
+  pre.setImage(first);
+  pre.setImage(second);
+  assert.equal(pre.drainImage(), second);
+  assert.equal(pre.drainImage(), null);
+
+  // packages/core tsconfig targets es2022, where Promise.withResolvers is unavailable.
+  let authorize: (token: string) => void = () => undefined;
+  const rig = setup({ authorization: () => new Promise<string>((resolve) => { authorize = resolve; }) });
+  rig.input.micOpened(true);
+  rig.input.screenImage(first);
+  rig.input.screenImage(second);
+  authorize('exec-token');
+  await tick(30);
+  const socket = rig.board.sockets[0]!;
+  assert.deepEqual(
+    controlFrames(socket).filter((f) => f.type === 'session.input_image.append').map((f) => f.image),
+    [second],
+  );
+
+  const third = `/9j/${'C'.repeat(16)}`;
+  const fourth = `/9j/${'D'.repeat(16)}`;
+  rig.input.screenImage(third);
+  rig.input.screenImage(fourth);
+  await tick(20);
+  assert.deepEqual(
+    controlFrames(socket).filter((f) => f.type === 'session.input_image.append').map((f) => f.image),
+    [second, third, fourth],
+  );
+});
+
+test('attachHostInput drops oversized newline-terminated and multi-chunk unterminated frames above 128 KiB without buffering or leaking contents, then dispatches subsequent valid frames', async () => {
+
+  const source = new PassThrough();
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+  Object.defineProperty(process, 'stdin', { configurable: true, value: source });
+  const diags: string[] = [];
+  const delivered: unknown[] = [];
+  const active = {} as never;
+  try {
+    attachHostInput({
+      accessToken: new VoxAccessTokenHolder(() => undefined),
+      getRuntime: () => active,
+      dispatch: (_r, msg) => { delivered.push(msg); },
+      shutdown: async () => undefined,
+      clearAuthentication: async () => undefined,
+      fatal: (msg) => assert.fail(`unexpected fatal: ${msg}`),
+      diag: (msg) => { diags.push(msg); },
+    });
+
+    // 1) Single oversized newline-terminated frame (> 128 KiB) containing a marker that must never be logged.
+    const secret = 'SECRET_SCREEN_MARKER';
+    source.write(`{"t":"screen_image","mime_type":"image/jpeg","data":"${secret}${'A'.repeat(132 * 1024)}"}\n`);
+    // 2) Multi-chunk unterminated stream exceeding 128 KiB before newline arrives.
+    for (let i = 0; i < 6; i += 1) {
+      source.write(Buffer.alloc(32 * 1024, 0x58));
+    }
+    source.write('\n');
+    // 3) Valid frame immediately afterward must still be parsed and dispatched.
+    source.write('{"t":"ptt_start"}\n');
+    await tick(20);
+
+    assert.deepEqual(delivered, [{ t: 'ptt_start' }]);
+    assert.deepEqual(diags, ['dropped oversized frame', 'dropped oversized frame']);
+    for (const line of diags) assert.ok(!line.includes(secret));
+  } finally {
+    source.end();
+    Object.defineProperty(process, 'stdin', stdin);
+  }
 });

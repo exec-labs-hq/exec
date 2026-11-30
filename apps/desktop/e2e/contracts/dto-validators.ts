@@ -4,7 +4,7 @@ import dtoGoldens from './dto-goldens.json' with { type: 'json' };
 import { AUTH_EXEC_SCHEMAS } from './auth-exec-schemas.js';
 import { chatProcessing, MEMORY_SCHEMAS, processingStatus, trajectoryPage } from './memory-schemas.js';
 import { planFileReadResponse, planReviewListResponse, WORKSPACE_SCHEMAS } from './workspace-schemas.js';
-import { array, boolean, count, id, integer, nullable, object, oneOf, record, text, type Validator } from './schema.js';
+import { array, boolean, count, id, integer, invalid, nullable, object, oneOf, record, text, type Validator } from './schema.js';
 import {
   validateStudioHistoryResult, validateStudioOpenResult, validateStudioProjectEditResult,
 } from './studio-validators.js';
@@ -65,6 +65,40 @@ const hostBrowseResult = object({
   path: text, parentPath: nullable(text), homePath: text,
   entries: array(object({ name: text, path: text, isDir: boolean }, { isGitRepo: boolean })),
 }, { truncated: boolean });
+
+const VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede', 'Kore', 'Fenrir', 'Leda', 'Charon', 'Sulafat', 'Vindemiatrix'] as const;
+const permissionState = oneOf('granted', 'not_granted', 'unknown');
+const permissionSnapshot = object({
+  platform: oneOf('macos', 'unsupported', 'unknown'), accessibility: permissionState,
+  screenRecording: permissionState, microphone: permissionState, inputMonitoring: permissionState,
+});
+const bcp47Language: Validator = (v, p) => {
+  text(v, p);
+  if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/.test(v as string)) invalid(p, 'BCP-47 language tag');
+};
+const voiceSettingsView = object({
+  preferences: object({
+    enabled: boolean, talkKeys: oneOf('left_option', 'right_option'), screenTool: oneOf('pencil', 'area'),
+    voice: nullable(oneOf(...VOICES)), spokenReplies: boolean, wakeWord: boolean, dictation: boolean,
+    dictateKey: oneOf('left_control', 'right_control'), dictationLanguage: nullable(bcp47Language), dictationSounds: boolean,
+  }),
+  active: boolean, voices: array(oneOf(...VOICES)),
+  wakeStatus: nullable(oneOf('unsupported', 'off', 'preparing', 'listening', 'unavailable', 'needs_microphone')),
+});
+const onboardingRefusalReason = oneOf('signed_out', 'not_onboarding', 'disabled', 'microphone_permission', 'unavailable');
+const literalTrue: Validator = (v, p) => { if (v !== true) invalid(p, 'true'); };
+const onboardingGestureResult = (allowScreenContext: boolean): Validator => (v, p) => {
+  object(
+    { accepted: boolean },
+    { reason: onboardingRefusalReason, ...(allowScreenContext ? { screenContextShared: literalTrue } : {}) },
+  )(v, p);
+  const rec = record(v, p);
+  if (rec.accepted === true && Object.hasOwn(rec, 'reason')) invalid(`${p}.reason`, 'omitted when accepted is true');
+  if (rec.accepted === false && !Object.hasOwn(rec, 'reason')) invalid(`${p}.reason`, 'required when accepted is false');
+  if (rec.accepted === false && Object.hasOwn(rec, 'screenContextShared')) {
+    invalid(`${p}.screenContextShared`, 'omitted when accepted is false');
+  }
+};
 
 export function validateCommandResponse(command: string, result: unknown): void {
   switch (command) {
@@ -228,6 +262,20 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'ssh_hosts_browse_dir':
     case 'browse_host_dir':
       hostBrowseResult(result, command);
+      return;
+    case 'permission_status':
+    case 'request_permission_setup':
+      permissionSnapshot(result, command);
+      return;
+    case 'voice_settings_get':
+    case 'voice_settings_set':
+      voiceSettingsView(result, command);
+      return;
+    case 'onboarding_voice_gesture':
+      onboardingGestureResult(true)(result, command);
+      return;
+    case 'onboarding_dictation_gesture':
+      onboardingGestureResult(false)(result, command);
       return;
     default:
       return;

@@ -7,6 +7,7 @@ export const ONBOARDING_STEPS = [
   'dictation',
   'voice',
   'hands_free',
+  'screen_practice',
   'projects',
   'canvas',
   'video',

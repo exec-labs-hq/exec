@@ -187,42 +187,82 @@ fn dictation_press_with_call_id_and_ptt_capture_is_not_a_live_call() {
 }
 
 #[test]
-fn call_end_auth_clear_and_handsfree_transitions_cancel_ink() {
+fn end_and_auth_changes_cancel_ink_but_entering_handsfree_keeps_it() {
     for cmd in [
         host::auth_cleared(),
         host::end_call(),
         host::shutdown(),
         host::toggle_capture(),
-        host::handsfree_toggle(),
-        host::handsfree_start(),
+        host::handsfree_stop(),
         host::set_spoken_replies(false),
         host::bind_conversation(Some("chat-1".into()), None, None, false),
     ] {
         assert!(
-            call_end::cancels_ink_on_command(&cmd),
+            call_end::cancels_ink_on_command(&cmd, false),
             "expected ink cancel for {:?}",
             cmd.safe_label()
         );
     }
-    assert!(!call_end::cancels_ink_on_command(&host::ptt_start()));
-    assert!(!call_end::cancels_ink_on_command(
-        &host::set_spoken_replies(true)
+    assert!(call_end::cancels_ink_on_command(
+        &host::handsfree_toggle(),
+        true
     ));
-    assert!(!call_end::cancels_ink_on_command(&host::bind_conversation(
-        Some("chat-1".into()),
-        None,
-        None,
-        true,
-    )));
-
-    assert!(call_end::cancels_ink_on_snapshot(SessionState::Idle, None));
-    assert!(call_end::cancels_ink_on_snapshot(SessionState::Error, None));
-    assert!(call_end::cancels_ink_on_snapshot(
-        SessionState::HandsfreeLocked,
-        Some(Mode::HandsFree),
-    ));
+    for cmd in [
+        host::ptt_start(),
+        host::handsfree_toggle(),
+        host::handsfree_start(),
+        host::set_spoken_replies(true),
+        host::bind_conversation(Some("chat-1".into()), None, None, true),
+    ] {
+        assert!(!call_end::cancels_ink_on_command(&cmd, false));
+    }
+    assert!(call_end::cancels_ink_on_snapshot(SessionState::Idle));
+    assert!(call_end::cancels_ink_on_snapshot(SessionState::Error));
     assert!(!call_end::cancels_ink_on_snapshot(
-        SessionState::PttCapture,
-        Some(Mode::PushToTalk),
+        SessionState::HandsfreeLocked
     ));
+    assert!(!call_end::cancels_ink_on_snapshot(SessionState::PttCapture));
+}
+
+#[test]
+fn snoozed_handsfree_toggle_blocks_start_but_allows_hangup() {
+    assert!(!call_end::should_send_handsfree_toggle(false, || true));
+    assert!(call_end::should_send_handsfree_toggle(false, || false));
+    assert!(call_end::should_send_handsfree_toggle(true, || {
+        panic!("active hands-free hangup must not consult snooze gate")
+    }));
+}
+
+#[test]
+fn clear_call_surfaces_resets_onboarding_voice_state_after_host_hangup_or_auto_lock() {
+    use crate::voice_input::onboarding::{OnboardingVoiceState, StartVerdict};
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    use tauri::Manager;
+
+    let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+    app.manage(OnboardingVoiceState::default());
+    let state = app.state::<OnboardingVoiceState>();
+
+    // 1. After HandsfreeLock + host call end:
+    let token = state.reserve_start();
+    assert_eq!(
+        state.start(token, true, || true, |_| true),
+        StartVerdict::Started
+    );
+    call_end::clear_call_surfaces(app.handle(), || {});
+    let next = state.reserve_start();
+    assert_eq!(
+        state.start(next, false, || true, |_| true),
+        StartVerdict::Started,
+        "the very next onboarding press after host-driven call end must start cleanly"
+    );
+
+    // 2. After 10s auto-lock hold (holding = true, no PttUp sent) + host call end:
+    call_end::clear_call_surfaces(app.handle(), || {});
+    let after_auto_lock = state.reserve_start();
+    assert_eq!(
+        state.start(after_auto_lock, false, || true, |_| true),
+        StartVerdict::Started,
+        "first press after host-ended 10s hold must start cleanly"
+    );
 }

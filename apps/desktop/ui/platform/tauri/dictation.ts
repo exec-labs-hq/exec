@@ -5,15 +5,15 @@ import { invokeFinite } from './client.js';
 import { isBrowserPreview } from './runtime.js';
 
 /** What the dictation pill shows. It carries no words: the person sees state, not text. */
-export type DictationPillName = 'listening' | 'warning' | 'transcribing' | 'inserted' | 'no_field' | 'failed';
+export type DictationPillName = 'listening' | 'warning' | 'transcribing' | 'inserted' | 'no_field' | 'failed' | 'failed_expired';
 
 /** The state to draw. `pill` is `null` while nothing is shown. Mirrors `dictation::overlay::View`. */
 export interface DictationView {
   pill: DictationPillName | null;
 }
 
-/** A button on the failed state. Mirrors `dictation::dictation_action`. */
-export type DictationAction = 'dismiss' | 'retry';
+/** A button on a kept or failed state. Mirrors `dictation::dictation_action`. */
+export type DictationAction = 'copy' | 'dismiss' | 'retry';
 
 const HIDDEN: DictationView = { pill: null };
 

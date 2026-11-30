@@ -26,14 +26,18 @@ pub fn describe(target: &Target) -> Context {
         .find(|w| w.pid == pid && !w.title.trim().is_empty())
         .map(|w| w.title)
         .unwrap_or_default();
+    Context {
+        app: clean(&app, MAX_NAME_CHARS),
+        window: clean(&window, MAX_NAME_CHARS),
+        display: describe_display(target),
+    }
+}
+
+pub(super) fn describe_display(target: &Target) -> String {
     let displays = display::all();
     let index = displays
         .iter()
         .position(|d| d.id == target.id)
         .map_or(1, |i| i + 1);
-    Context {
-        app: clean(&app, MAX_NAME_CHARS),
-        window: clean(&window, MAX_NAME_CHARS),
-        display: display_label(index, displays.len().max(1)),
-    }
+    display_label(index, displays.len().max(1))
 }

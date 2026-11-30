@@ -1,17 +1,8 @@
-//! Draw on the screen while asking about it, so the voice sees what is meant.
-//!
-//! ```text
-//!   hold the voice key -> (0.3s) -> a clear layer appears over the display under the pointer
-//!   drag on it         -> a glowing line in the app's primary color
-//!   lift (or release)  -> the whole display, with the line on it, goes to the live voice,
-//!                         a copy is saved under ~/exec/overlay-drawings for the coding agent, the line goes
-//!   no drag            -> nothing is captured and nothing is sent
-//! ```
-//!
-//! Hands-free calls do not draw. The layer is only up while the key is held, and the key release
-//! that follows a drawing waits until its picture has been sent, so the voice has the picture
-//! before it is told the question is over.
+//! Attach what the person marks on the screen to a voice question.
+//! A held talk key arms the overlay. Magic Pencil marks the display, while Select Area
+//! captures only the dragged rectangle. Releasing the key waits briefly for image delivery.
 
+mod area;
 pub mod drawing;
 pub mod machine;
 pub mod store;
@@ -33,9 +24,20 @@ mod paint;
 #[cfg(target_os = "macos")]
 pub(super) mod render;
 #[cfg(target_os = "macos")]
+mod tool_picker;
+#[cfg(target_os = "macos")]
 mod view;
 
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenTool {
+    #[default]
+    Pencil,
+    Area,
+}
 
 pub use drawing::Drawing;
 
@@ -50,11 +52,11 @@ pub fn on_ptt_down(app: &AppHandle) {
 }
 
 /// Push-to-talk really started, so a drawing may follow if the key stays down.
-pub fn on_ptt_started(app: &AppHandle) {
+pub fn on_ptt_started(app: &AppHandle, tool: ScreenTool) {
     #[cfg(target_os = "macos")]
-    flow::Controller::of(app).dispatch(machine::Event::KeyDown);
+    flow::Controller::of(app).dispatch(machine::Event::KeyDown(tool));
     #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    let _ = (app, tool);
 }
 
 /// The voice key came up. `finish` is the release itself: it runs at once, or after the picture of
@@ -77,6 +79,16 @@ pub fn cancel(app: &AppHandle) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;
+}
+
+/// A hands-free reply retired this and earlier pictures. A newer gesture stays available.
+pub fn retire_replied_drawing(app: &AppHandle, cutoff: std::time::Instant) {
+    #[cfg(target_os = "macos")]
+    if let Some(controller) = flow::Controller::existing(app) {
+        controller.retire_replied_drawing(cutoff);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, cutoff);
 }
 
 /// The picture drawn on for the question now being handed to the coding agent, once.

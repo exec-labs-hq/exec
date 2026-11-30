@@ -1,6 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+const dictationAct = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../../../platform/tauri/dictation.js', () => ({ dictationAct }));
 import { VoiceErrorGate } from '../VoiceErrorGate.js';
 
 let host: HTMLDivElement;
@@ -75,4 +77,45 @@ test('a refused voice start shows the local recovery copy while idle', async () 
   expect(host.innerHTML).toBe('');
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(message);
   expect(button('Try again')).toBeUndefined();
+});
+
+test('screen_context_failed surfaces during live call states without offering onRetryVoice', async () => {
+  for (const state of ['on_call', 'ptt_capture', 'handsfree_locked', 'thinking', 'speaking', 'idle'] as const) {
+    await act(async () => root.render(<VoiceErrorGate sessionState={state} voiceUnavailable={false}
+      error={{ kind: 'screen_context_failed', message: "Exec couldn't share your screen. Try again.", transient: true }}
+      onRetryVoice={retry} onOpenSettings={settings} />));
+    expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain("Exec couldn't share your screen. Try again.");
+    expect(button('Try again')).toBeUndefined();
+  }
+  await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false}
+    error={{ kind: 'screen_context_failed', message: 'Allow Screen Recording in Permissions.', fix_deeplink: 'perms', transient: false }}
+    onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(button('Try again')).toBeUndefined();
+  await act(async () => button('Open Permissions')?.click());
+  expect(settings).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
+});
+
+test('dictation_copy_failed offers clipboard retry and dictation_failed only toasts when fix_deeplink is set', async () => {
+  await act(async () => root.render(<VoiceErrorGate sessionState="on_call" voiceUnavailable={false}
+    error={{ kind: 'dictation_copy_failed', message: "Exec couldn't copy that. Try again.", transient: true }}
+    onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(document.body.textContent).toContain('Dictation needs attention');
+  await act(async () => button('Try again')?.click());
+  expect(dictationAct).toHaveBeenCalledExactlyOnceWith('copy');
+  expect(retry).not.toHaveBeenCalled();
+
+  for (const state of ['idle', 'error', 'on_call'] as const) {
+    await act(async () => root.render(<VoiceErrorGate sessionState={state} voiceUnavailable={false}
+      error={{ kind: 'dictation_failed', message: 'Dictation took too long. Try again.', transient: true }}
+      onRetryVoice={retry} onOpenSettings={settings} />));
+    expect(document.body.querySelector('[data-exec-toast]')).toBeNull();
+  }
+
+  await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
+    error={{ kind: 'dictation_failed', message: "Exec couldn't use your microphone. Check it in Settings, then try again.", fix_deeplink: 'perms', transient: true }}
+    onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(button('Try again')).toBeUndefined();
+  await act(async () => button('Open Permissions')?.click());
+  expect(settings).toHaveBeenCalledOnce();
 });

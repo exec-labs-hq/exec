@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn screen_tool_defaults_for_old_settings_and_round_trips_select_area() {
+    use crate::screen::ink::ScreenTool;
+    let defaults: VoicePreferences = serde_json::from_str("{}").unwrap();
+    assert_eq!(defaults.screen_tool, ScreenTool::Pencil);
+    let area: VoicePreferences = serde_json::from_str(r#"{"screenTool":"area"}"#).unwrap();
+    assert_eq!(area.screen_tool, ScreenTool::Area);
+    assert_eq!(serde_json::to_value(area).unwrap()["screenTool"], "area");
+}
+
+#[test]
 fn voice_is_enabled_by_default_with_valid_preferences() {
     let defaults = VoicePreferences::default();
     assert!(defaults.enabled, "voice is available on the first launch");
@@ -62,6 +72,7 @@ fn wire_names_are_camel_case_and_stable() {
             "dictationLanguage",
             "dictationSounds",
             "enabled",
+            "screenTool",
             "spokenReplies",
             "talkKeys",
             "voice",

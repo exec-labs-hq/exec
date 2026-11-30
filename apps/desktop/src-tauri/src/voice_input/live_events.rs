@@ -78,6 +78,7 @@ mod tests {
             app: "Cursor".into(),
             window: "auth.ts".into(),
             display: "display 1 of 2".into(),
+            tool: Some(crate::screen::ink::ScreenTool::Pencil),
         }
     }
 
@@ -91,6 +92,7 @@ mod tests {
             "/Users/me/exec/overlay-drawings/drawing-1.jpg"
         );
         assert_eq!(payload["drawing"]["display"], "display 1 of 2");
+        assert_eq!(payload["drawing"]["tool"], "pencil");
     }
 
     // Wrong outcome: dictation or a plain reply using up the picture meant for the next request.

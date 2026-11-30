@@ -10,7 +10,7 @@ import {
 } from '../model/preferences.js';
 
 const view = (enabled: boolean, active: boolean): VoiceSettingsView => ({
-  preferences: { enabled, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true },
+  preferences: { enabled, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true },
   active,
   voices: ['Puck'],
   wakeStatus: null,

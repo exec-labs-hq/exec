@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { DictateKey, TalkKeys, VoicePreferences } from '../../../../platform/tauri/voice-settings.js';
+import type { DictateKey, TalkKeys, VoicePreferences, VoiceScreenTool } from '../../../../platform/tauri/voice-settings.js';
 import { SettingsButton, SettingsGroup, SettingsRow, SettingsSegmented } from '../../primitives/public.js';
 import { DICTATE_KEY_OPTIONS, dictateKeycaps } from '../model/dictation.js';
 import { handsFreeKeycaps, TALK_KEYS_OPTIONS, talkKeycaps } from '../model/preferences.js';
@@ -51,6 +51,19 @@ export function VoiceShortcutsGroup({ preferences, onChange }: {
           </div>
         )}
       />
+      <SettingsRow
+        title="Screen tool"
+        description="Choose the default tool. Hold the talk key to switch tools at the top of the screen before you drag."
+      >
+        <fieldset className="m-0 flex min-w-0 border-0 p-0 disabled:pointer-events-none disabled:opacity-50" disabled={!preferences.enabled || !preferences.spokenReplies}>
+          <SettingsSegmented<VoiceScreenTool>
+            ariaLabel="Screen tool"
+            value={preferences.screenTool}
+            options={[{ value: 'pencil', label: 'Magic Pencil' }, { value: 'area', label: 'Select Area' }]}
+            onChange={(screenTool) => { if (screenTool !== preferences.screenTool) onChange({ screenTool }); }}
+          />
+        </fieldset>
+      </SettingsRow>
       <SettingsRow
         title="Dictation"
         description="Hold to dictate into the app you are in. Pressing any other key or a mouse button with it held cancels, so shortcuts keep working."

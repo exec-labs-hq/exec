@@ -93,3 +93,17 @@ fn base64_length_is_exact() {
         assert_eq!(base64_len(bytes), encoded.len());
     }
 }
+
+#[test]
+fn select_area_encodes_only_the_clipped_retina_crop() {
+    let selection = DisplayRect {
+        x: -20.0,
+        y: 12.0,
+        width: 180.0,
+        height: 76.0,
+    };
+    let picture = render_area(capture_of(3200, 1800), DISPLAY, selection, LIMIT).unwrap();
+    assert_eq!((picture.width, picture.height), (320, 152));
+    assert_eq!(&picture.jpeg[..3], &[0xFF, 0xD8, 0xFF]);
+    assert!(base64_len(picture.jpeg.len()) <= LIMIT);
+}

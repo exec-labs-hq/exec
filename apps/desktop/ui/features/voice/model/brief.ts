@@ -42,6 +42,10 @@ export function drawingNote(drawing: VoiceDrawingPayload | null | undefined): st
   const window = cleanMeta(drawing.window);
   const display = cleanMeta(drawing.display);
   const where = [app, window ? `"${window}"` : '', display].filter(Boolean).join(', ');
+  if (drawing.tool === 'area') {
+    return `[While asking, the person selected an area of their screen. Open this cropped screenshot of the selected region to see what they pointed at: ${drawing.path}`
+      + `${where ? ` (taken in ${where})` : ''}. The cropped region shows what they mean by "this".]`;
+  }
   return `[While asking, the person drew on their screen. Open this screenshot, which has their drawing on it, to see what they pointed at: ${drawing.path}`
     + `${where ? ` (taken in ${where})` : ''}. The drawing marks what they mean by "this".]`;
 }

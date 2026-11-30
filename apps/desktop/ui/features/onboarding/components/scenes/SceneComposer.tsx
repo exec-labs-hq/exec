@@ -88,6 +88,7 @@ export function SceneComposer({
           rows={1}
           value={text}
           readOnly={!editable}
+          tabIndex={editable ? undefined : -1}
           onChange={(event) => { if (editable) onTextChange(event.target.value); }}
           placeholder={placeholder}
           aria-label={ariaLabel ?? placeholder}

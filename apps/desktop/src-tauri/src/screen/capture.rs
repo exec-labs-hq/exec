@@ -101,8 +101,8 @@ pub fn capture_leaving(target: &Target, leave: Leave) -> Result<Image, String> {
     let config = unsafe { SCStreamConfiguration::new() };
     // SAFETY: setters on a configuration we own.
     unsafe {
-        config.setWidth((target.rect.width * target.scale) as usize);
-        config.setHeight((target.rect.height * target.scale) as usize);
+        config.setWidth(((target.rect.width * target.scale) as usize).max(1));
+        config.setHeight(((target.rect.height * target.scale) as usize).max(1));
         config.setShowsCursor(false);
     }
     let (tx, rx) = mpsc::channel();

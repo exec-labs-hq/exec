@@ -4,6 +4,7 @@
 //! shortcuts stay isolated. Only the Console's onboarding screen may drive these scoped gestures,
 //! and leaving a step or locking voice tears any active capture down immediately.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -12,13 +13,18 @@ use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use super::bridge::WriteAcceptance;
 use super::dictation::{self, OnboardingDictationGesture};
 use super::guard::console_only;
-use crate::permissions::{self, PermissionState};
-use crate::voice_settings::VoiceSettingsState;
+use crate::voice_settings::{VoicePreferences, VoiceSettingsState};
 use crate::BridgeSlot;
 
 #[path = "onboarding_state.rs"]
 mod state;
 pub use state::OnboardingVoiceState;
+pub(in crate::voice_input) use state::{Start, StartVerdict};
+#[path = "onboarding_context.rs"]
+mod context;
+use context::refuse;
+pub use context::BoundedPracticeImage;
+use context::{check_start_gate, live_model_override, send_practice_image};
 pub(crate) const ONBOARDING_CONVERSATION_ID: &str = "onboarding-voice";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -27,6 +33,7 @@ pub enum OnboardingVoiceGesture {
     PttDown,
     PttUp,
     HandsfreeLock,
+    ScreenContext,
     End,
     Leave,
 }
@@ -37,6 +44,8 @@ pub struct OnboardingGestureResult {
     pub accepted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_context_shared: Option<bool>,
 }
 
 impl OnboardingGestureResult {
@@ -44,6 +53,7 @@ impl OnboardingGestureResult {
         Self {
             accepted: true,
             reason: None,
+            screen_context_shared: None,
         }
     }
 
@@ -51,7 +61,14 @@ impl OnboardingGestureResult {
         Self {
             accepted: false,
             reason: Some(reason),
+            screen_context_shared: None,
         }
+    }
+}
+
+pub(crate) fn clear_call_state<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<OnboardingVoiceState>() {
+        state.clear_call();
     }
 }
 
@@ -91,64 +108,29 @@ pub(crate) async fn reset_async<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn signed_in<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<Arc<crate::auth::AuthService>>()
-        .is_some_and(|auth| auth.current_user_id().is_some())
-}
-
-async fn microphone_granted() -> bool {
-    tauri::async_runtime::spawn_blocking(permissions::microphone_state)
-        .await
-        .unwrap_or(PermissionState::Unknown)
-        == PermissionState::Granted
-}
-
-fn live_model_override() -> Option<String> {
-    std::env::var("EXEC_LIVE_MODEL")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
-async fn check_start_gate<R: Runtime>(
-    app: &AppHandle<R>,
-    voice_settings: &VoiceSettingsState,
-    require_dictation: bool,
-) -> Result<crate::voice_settings::VoicePreferences, OnboardingGestureResult> {
-    if !signed_in(app) {
-        return Err(OnboardingGestureResult::refused("signed_out"));
-    }
-    if !voice_settings.keys_paused() {
-        return Err(OnboardingGestureResult::refused("not_onboarding"));
-    }
-    let prefs = voice_settings.get();
-    if !prefs.enabled || (require_dictation && !prefs.dictation) {
-        return Err(OnboardingGestureResult::refused("disabled"));
-    }
-    if !microphone_granted().await {
-        return Err(OnboardingGestureResult::refused("microphone_permission"));
-    }
-    if !signed_in(app) {
-        return Err(OnboardingGestureResult::refused("signed_out"));
-    }
-    if !voice_settings.keys_paused() {
-        return Err(OnboardingGestureResult::refused("not_onboarding"));
-    }
-    Ok(prefs)
-}
-
-fn ensure_onboarding_binding(
-    bridge: &super::bridge::VoiceInputBridge,
-    voice: Option<String>,
-    needs_bind: bool,
-) {
-    if needs_bind {
-        let _ = bridge.bind_conversation(
-            Some(ONBOARDING_CONVERSATION_ID.into()),
-            live_model_override(),
-            voice,
-            true,
-        );
+pub(super) async fn run_dictation_gesture<F, Fut>(
+    state: &OnboardingVoiceState,
+    gesture: OnboardingDictationGesture,
+    gate: F,
+    send: impl FnOnce(OnboardingDictationGesture) -> bool,
+) -> OnboardingGestureResult
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<VoicePreferences, OnboardingGestureResult>>,
+{
+    let epoch = state.reserve_dictation();
+    let down_epoch = if matches!(gesture, OnboardingDictationGesture::Down) {
+        if let Err(refused) = gate().await {
+            return refused;
+        }
+        Some(epoch)
+    } else {
+        None
+    };
+    match state.dispatch_dictation(down_epoch, || send(gesture)) {
+        Ok(true) => OnboardingGestureResult::ok(),
+        Ok(false) => refuse(gesture, "unavailable", "unavailable"),
+        Err(()) => refuse(gesture, "unavailable", "superseded"),
     }
 }
 
@@ -156,19 +138,39 @@ fn ensure_onboarding_binding(
 pub async fn onboarding_dictation_gesture<R: Runtime>(
     webview: Webview<R>,
     voice_settings: State<'_, Arc<VoiceSettingsState>>,
+    state: State<'_, OnboardingVoiceState>,
     gesture: OnboardingDictationGesture,
 ) -> Result<OnboardingGestureResult, String> {
     console_only(&webview)?;
     let app = webview.app_handle();
-    if matches!(gesture, OnboardingDictationGesture::Down) {
-        if let Err(refused) = check_start_gate(app, &voice_settings, true).await {
-            return Ok(refused);
-        }
-    }
-    if dictation::on_onboarding_gesture(app, gesture) {
-        Ok(OnboardingGestureResult::ok())
-    } else {
-        Ok(OnboardingGestureResult::refused("unavailable"))
+    Ok(run_dictation_gesture(
+        &state,
+        gesture,
+        || check_start_gate(app, &voice_settings, true, gesture),
+        |g| dictation::on_onboarding_gesture(app, g),
+    )
+    .await)
+}
+
+pub(super) async fn run_voice_start_gesture<F, Fut>(
+    state: &OnboardingVoiceState,
+    gesture: OnboardingVoiceGesture,
+    gate: F,
+    bind_and_start: impl FnOnce(VoicePreferences, &OnboardingVoiceState, u64) -> StartVerdict,
+) -> OnboardingGestureResult
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<VoicePreferences, OnboardingGestureResult>>,
+{
+    let token = state.reserve_start();
+    let prefs = match gate().await {
+        Ok(prefs) => prefs,
+        Err(refused) => return refused,
+    };
+    match bind_and_start(prefs, state, token) {
+        StartVerdict::Started | StartVerdict::Absorbed => OnboardingGestureResult::ok(),
+        StartVerdict::Superseded => refuse(gesture, "unavailable", "superseded"),
+        StartVerdict::Unavailable => refuse(gesture, "unavailable", "unavailable"),
     }
 }
 
@@ -179,52 +181,82 @@ pub async fn onboarding_voice_gesture<R: Runtime>(
     voice_settings: State<'_, Arc<VoiceSettingsState>>,
     state: State<'_, OnboardingVoiceState>,
     gesture: OnboardingVoiceGesture,
+    screen_image: Option<BoundedPracticeImage>,
 ) -> Result<OnboardingGestureResult, String> {
     console_only(&webview)?;
     let app = webview.app_handle();
     match gesture {
         OnboardingVoiceGesture::PttDown | OnboardingVoiceGesture::HandsfreeLock => {
-            let epoch = state.epoch();
-            let prefs = match check_start_gate(app, &voice_settings, false).await {
-                Ok(prefs) => prefs,
-                Err(refused) => return Ok(refused),
-            };
-            let Some(bridge) = slot.get("onboarding voice") else {
-                return Ok(OnboardingGestureResult::refused("unavailable"));
-            };
-            dictation::reset_for_runtime(app);
-            let accepted = if gesture == OnboardingVoiceGesture::PttDown {
-                let (admitted, needs_bind) = state.begin_hold(epoch);
-                if !admitted {
-                    return Ok(OnboardingGestureResult::ok());
-                }
-                ensure_onboarding_binding(&bridge, prefs.voice, needs_bind);
-                bridge.onboarding_ptt_start()
-            } else {
-                let (admitted, from_hold, needs_bind) = state.lock_handsfree(epoch);
-                if !admitted {
-                    return Ok(OnboardingGestureResult::ok());
-                }
-                ensure_onboarding_binding(&bridge, prefs.voice, needs_bind);
-                if from_hold {
-                    bridge.toggle_handsfree()
-                } else {
-                    bridge.onboarding_lock_handsfree()
-                }
-            };
-            if accepted == WriteAcceptance::Rejected {
-                state.clear_call();
-                return Ok(OnboardingGestureResult::refused("unavailable"));
-            }
-            Ok(OnboardingGestureResult::ok())
+            Ok(run_voice_start_gesture(
+                &state,
+                gesture,
+                || check_start_gate(app, &voice_settings, false, gesture),
+                |prefs, state, token| {
+                    let Some(bridge) = slot.get("onboarding voice") else {
+                        return StartVerdict::Unavailable;
+                    };
+                    dictation::reset_for_runtime(app);
+                    state.start(
+                        token,
+                        gesture == OnboardingVoiceGesture::HandsfreeLock,
+                        || {
+                            bridge.bind_onboarding(live_model_override(), prefs.voice)
+                                != WriteAcceptance::Rejected
+                        },
+                        |kind| {
+                            let accepted = match kind {
+                                Start::Hold => bridge.onboarding_ptt_start(),
+                                Start::HandsFree | Start::Upgrade => {
+                                    bridge.onboarding_lock_handsfree()
+                                }
+                            };
+                            if accepted == WriteAcceptance::Rejected && kind == Start::Upgrade {
+                                let _ = bridge.ptt_stop();
+                            }
+                            accepted != WriteAcceptance::Rejected
+                        },
+                    )
+                },
+            )
+            .await)
         }
         OnboardingVoiceGesture::PttUp => {
-            if state.release_hold() {
-                if let Some(bridge) = slot.get("onboarding voice release") {
-                    let _ = bridge.ptt_stop();
+            let has_image = screen_image.is_some();
+            let outcome = state.finish_hold(|| {
+                let Some(bridge) = slot.ready_voice() else {
+                    return Err("unavailable");
+                };
+                let img_res = if has_image {
+                    send_practice_image(app, &voice_settings, &bridge, screen_image)
+                } else {
+                    Ok(())
+                };
+                if bridge.ptt_stop() == WriteAcceptance::Rejected {
+                    return Err("unavailable");
                 }
-            }
-            Ok(OnboardingGestureResult::ok())
+                img_res
+            });
+            Ok(match (has_image, outcome) {
+                (true, Some(Ok(()))) => OnboardingGestureResult {
+                    screen_context_shared: Some(true),
+                    ..OnboardingGestureResult::ok()
+                },
+                (true, Some(Err(code))) => refuse(gesture, "unavailable", code),
+                _ => OnboardingGestureResult::ok(),
+            })
+        }
+        OnboardingVoiceGesture::ScreenContext => {
+            let outcome = state.with_active_call(|| {
+                let Some(bridge) = slot.ready_voice().filter(|b| b.handsfree_active()) else {
+                    return Err("unavailable");
+                };
+                send_practice_image(app, &voice_settings, &bridge, screen_image)
+            });
+            Ok(match outcome {
+                Some(Ok(())) => OnboardingGestureResult::ok(),
+                Some(Err(code)) => refuse(gesture, "unavailable", code),
+                None => refuse(gesture, "unavailable", "unavailable"),
+            })
         }
         OnboardingVoiceGesture::End => {
             state.clear_call();
@@ -234,8 +266,7 @@ pub async fn onboarding_voice_gesture<R: Runtime>(
             Ok(OnboardingGestureResult::ok())
         }
         OnboardingVoiceGesture::Leave => {
-            let was_bound = state.reset();
-            if was_bound {
+            if state.reset() {
                 if let Some(bridge) = slot.ready_voice() {
                     let _ = bridge.end_session().await;
                     let _ = bridge
@@ -247,3 +278,7 @@ pub async fn onboarding_voice_gesture<R: Runtime>(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "onboarding_tests.rs"]
+mod tests;

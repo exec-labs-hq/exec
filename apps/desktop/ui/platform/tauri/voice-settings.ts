@@ -2,6 +2,8 @@ import { invokeFinite } from './client.js';
 import type { WakeStatus } from './event-contract.js';
 import { isBrowserPreview } from './runtime.js';
 
+export type VoiceScreenTool = 'pencil' | 'area';
+
 /** The Option key held to talk. Mirrors `hotkey::TalkKeys` in the native shell. */
 export type TalkKeys = 'left_option' | 'right_option';
 
@@ -12,6 +14,7 @@ export type DictateKey = 'left_control' | 'right_control';
 export interface VoicePreferences {
   enabled: boolean;
   talkKeys: TalkKeys;
+  screenTool: VoiceScreenTool;
   /** `null` follows the voice Exec chooses. */
   voice: string | null;
   /** Exec answers out loud. When off, voice only turns speech into text for the chat. */
@@ -40,7 +43,7 @@ export interface VoiceSettingsView {
 const PREVIEW_VOICES = ['Puck', 'Achird', 'Zephyr', 'Aoede'] as const;
 let previewView: VoiceSettingsView = {
   preferences: {
-    enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false,
+    enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false,
     dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true,
   },
   active: true,

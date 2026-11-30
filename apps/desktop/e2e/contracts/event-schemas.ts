@@ -1,8 +1,8 @@
 import { serviceError } from './auth-exec-schemas.js';
 import { harnessEvent } from './protocol-schemas.js';
 import {
-  array, boolean as b, count, id, integer, json, nullable, number,
-  object, oneOf, text as s, type Validator,
+  array, boolean as b, count, id, integer, invalid, json, nullable, number,
+  object, oneOf, record, text as s, type Validator,
 } from './schema.js';
 import {
   validateStudioConflictEvent, validateStudioHistoryEvent, validateStudioSyncEvent,
@@ -17,6 +17,30 @@ const operation = object({
   state: oneOf('starting', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'timed_out'),
   phase: s, message: s, startedAtMs: integer, lastProgressAtMs: integer,
 }, { percent: number, terminalError: serviceError, result: json });
+const voiceDrawing = object(
+  { path: id, app: s, window: s, display: s },
+  { tool: oneOf('pencil', 'area') },
+);
+const stateChanged: Validator = (v, p) => {
+  object({
+    state: oneOf(
+      'idle', 'listening', 'ptt_capture', 'ptt_arming', 'handsfree_locked',
+      'on_call', 'thinking', 'speaking', 'acting', 'background', 'error',
+    ),
+    mode: nullable(oneOf('push_to_talk', 'hands_free')),
+    session_id: nullable(s),
+  })(v, p);
+  const { state, mode } = record(v, p);
+  if ((state === 'idle' || state === 'error') && mode !== null) {
+    invalid(`${p}.mode`, `null when state is ${String(state)}`);
+  }
+  if (state === 'handsfree_locked' && mode !== 'hands_free') {
+    invalid(`${p}.mode`, 'hands_free when state is handsfree_locked');
+  }
+  if ((state === 'speaking' || state === 'thinking' || state === 'on_call') && mode === 'push_to_talk') {
+    invalid(`${p}.mode`, `null or hands_free when state is ${String(state)}`);
+  }
+};
 
 export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   'harness:event': harnessEvent,
@@ -31,19 +55,16 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   }),
   'voice:transcript': object(
     { messageId: id, text: s, createdAt: integer },
-    { conversationId: nullable(id), delegationId: nullable(id) },
+    { conversationId: nullable(id), delegationId: nullable(id), drawing: nullable(voiceDrawing) },
   ),
   'voice:narration': object({ id, phase: oneOf('started', 'ended', 'interrupted', 'skipped') }),
   'voice:tool_call': object({ callId: id, name: s, arguments: s }),
   'voice:muted': object({ muted: b }),
   'voice:caption': object({ sessionId: id, role: oneOf('user', 'assistant'), delta: s }),
   'dictation:onboarding': object({ takeId: id, text: s }),
-  'dictation:pill': object({ pill: nullable(oneOf('listening', 'warning', 'transcribing', 'inserted', 'no_field', 'failed')) }),
+  'dictation:pill': object({ pill: nullable(oneOf('listening', 'warning', 'transcribing', 'inserted', 'no_field', 'failed', 'failed_expired')) }),
   'audio:level': object({ rms: number, peaks: array(number) }),
-  'state:changed': object({
-    state: oneOf('idle', 'listening', 'ptt_capture', 'handsfree_locked', 'on_call', 'thinking', 'speaking', 'acting', 'background', 'error'),
-    mode: nullable(oneOf('push_to_talk', 'hands_free')), session_id: nullable(s),
-  }),
+  'state:changed': stateChanged,
   'auth:oauth-callback': s,
   'auth:session-changed': empty,
   'auth:refresh-required': empty,

@@ -1,9 +1,13 @@
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { GENERIC_FAILURE_MESSAGE } from '../../../platform/tauri/operations.js';
+import { dictationAct } from '../../../platform/tauri/dictation.js';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { sanitizeVoiceError } from '../model/voice-error-copy.js';
 
 const END_FAILED_COPY = "Couldn't end the call. Try again.";
+const COPY_FAILED_COPY = "Exec couldn't copy that. Try again.";
+const SCREEN_FAILED_COPY = "Exec couldn't share your screen. Try again.";
+const DICTATION_MIC_COPY = "Exec couldn't use your microphone. Check it in Settings, then try again.";
 
 export interface VoiceErrorGateProps {
   sessionState: SessionState;
@@ -28,10 +32,45 @@ export function VoiceErrorGate({
   onOpenSettings,
   onDismiss,
 }: VoiceErrorGateProps): React.JSX.Element | null {
-  const micPermission = error?.kind === 'microphone_permission' && (sessionState === 'idle' || sessionState === 'error');
-  const admissionFailed = error?.kind === 'voice_admission_failed' && (sessionState === 'idle' || sessionState === 'error');
-  const startFailed = error?.kind === 'voice_start_failed' && (sessionState === 'idle' || sessionState === 'error');
-  if (!error || (!endFailed && !micPermission && !admissionFailed && !startFailed && sessionState !== 'error')) return null;
+  if (!error) return null;
+  if (error.kind === 'dictation_failed') {
+    if (!error.fix_deeplink) return null;
+    return (
+      <ErrorNotice
+        persistent={error.transient === false}
+        title="Dictation needs attention"
+        description={sanitizeVoiceError(error.message, DICTATION_MIC_COPY)}
+        onDismiss={onDismiss}
+        action={{ label: 'Open Permissions', onClick: onOpenSettings }}
+      />
+    );
+  }
+  if (error.kind === 'dictation_copy_failed') {
+    return (
+      <ErrorNotice
+        persistent={error.transient === false}
+        title="Dictation needs attention"
+        description={sanitizeVoiceError(error.message, COPY_FAILED_COPY)}
+        onDismiss={onDismiss}
+        action={{ label: 'Try again', onClick: () => dictationAct('copy'), failureMessage: COPY_FAILED_COPY }}
+      />
+    );
+  }
+  if (error.kind === 'screen_context_failed') {
+    return (
+      <ErrorNotice
+        persistent={error.transient === false}
+        title="Voice needs attention"
+        description={sanitizeVoiceError(error.message, SCREEN_FAILED_COPY)}
+        onDismiss={onDismiss}
+        action={error.fix_deeplink ? { label: 'Open Permissions', onClick: onOpenSettings } : undefined}
+      />
+    );
+  }
+  const micPermission = error.kind === 'microphone_permission' && (sessionState === 'idle' || sessionState === 'error');
+  const admissionFailed = error.kind === 'voice_admission_failed' && (sessionState === 'idle' || sessionState === 'error');
+  const startFailed = error.kind === 'voice_start_failed' && (sessionState === 'idle' || sessionState === 'error');
+  if (!endFailed && !micPermission && !admissionFailed && !startFailed && sessionState !== 'error') return null;
   const retryEnd = endFailed && onEnd !== undefined;
   const description = retryEnd
     ? END_FAILED_COPY

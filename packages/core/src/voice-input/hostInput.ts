@@ -1,9 +1,10 @@
 /** Stdin framing and the early-message/close handoff have one owner. */
-import { createInterface } from 'node:readline';
 import { VOICE_INPUT_PROTOCOL_VERSION, parseHostToVoiceInput, type HostToVoiceInput } from './protocol.js';
 import type { Runtime } from './hostTypes.js';
 import type { VoxAccessTokenHolder } from './accessToken.js';
 
+/** Strict pre-allocation cap on a single NDJSON stdin line (comfortably above 64,000-char screen_image frames). */
+export const MAX_FRAME_BYTES = 128 * 1024;
 interface InputPorts {
   accessToken: VoxAccessTokenHolder;
   getRuntime(): Runtime | null;
@@ -26,9 +27,7 @@ export function attachHostInput(ports: InputPorts): { ready(active: Runtime): vo
     if (!active || retiring || failed) return;
     for (const message of pending.splice(0)) ports.dispatch(active, message);
   };
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
-
-  input.on('line', (raw) => {
+  const onLine = (raw: string): void => {
     const line = raw.trim();
     if (line.length === 0) return;
 
@@ -88,16 +87,85 @@ export function attachHostInput(ports: InputPorts): { ready(active: Runtime): vo
       return;
     }
     ports.dispatch(ports.getRuntime()!, message);
-  });
+  };
 
-  input.on('close', () => {
+  const stdin = process.stdin;
+  const chunks: Buffer[] = [];
+  let bufferedBytes = 0;
+  let discardingOversized = false;
+  let closed = false;
+
+  const dropOversized = (): void => {
+    chunks.length = 0;
+    bufferedBytes = 0;
+    ports.diag('dropped oversized frame');
+  };
+
+  const onData = (chunk: Buffer | string): void => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
+    let offset = 0;
+    while (offset < buf.length) {
+      const nl = buf.indexOf(0x0a, offset);
+      if (discardingOversized) {
+        if (nl === -1) return;
+        discardingOversized = false;
+        offset = nl + 1;
+        continue;
+      }
+      if (nl === -1) {
+        const rem = buf.length - offset;
+        if (bufferedBytes + rem > MAX_FRAME_BYTES) {
+          discardingOversized = true;
+          dropOversized();
+          return;
+        }
+        chunks.push(offset === 0 ? buf : buf.subarray(offset));
+        bufferedBytes += rem;
+        return;
+      }
+      const segLen = nl - offset;
+      const lineEnd = nl;
+      const lineStart = offset;
+      offset = nl + 1;
+      if (bufferedBytes + segLen > MAX_FRAME_BYTES) {
+        dropOversized();
+        continue;
+      }
+      const raw = chunks.length === 0
+        ? buf.toString('utf8', lineStart, lineEnd)
+        : Buffer.concat([...chunks, buf.subarray(lineStart, lineEnd)], bufferedBytes + segLen).toString('utf8');
+      chunks.length = 0;
+      bufferedBytes = 0;
+      onLine(raw);
+    }
+  };
+
+  const finishClose = (): void => {
+    if (closed) return;
+    closed = true;
+    stdin.off('data', onData);
+    stdin.off('end', onEnd);
+    stdin.off('close', finishClose);
     if (!ports.getRuntime()) {
       stdinClosedEarly = true;
       return;
     }
     void ports.shutdown(ports.getRuntime()!);
-  });
+  };
 
+  const onEnd = (): void => {
+    if (!discardingOversized && bufferedBytes > 0) {
+      const raw = Buffer.concat(chunks, bufferedBytes).toString('utf8');
+      chunks.length = 0;
+      bufferedBytes = 0;
+      onLine(raw);
+    }
+    finishClose();
+  };
+
+  stdin.on('data', onData);
+  stdin.on('end', onEnd);
+  stdin.on('close', finishClose);
   return { ready(active) {
     flush();
     if (stdinClosedEarly) void ports.shutdown(active);

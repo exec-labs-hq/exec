@@ -20,6 +20,7 @@ export function useVoiceKeys(): VoiceKeys {
         setKeys({
           talkKeys: preferences.talkKeys,
           dictateKey: preferences.dictateKey,
+          screenTool: preferences.screenTool,
           // `active` is whether voice runs now; a changed switch waits for a restart.
           voiceOn: active,
           dictationOn: active && preferences.dictation,

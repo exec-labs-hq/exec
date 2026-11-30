@@ -22,6 +22,11 @@ export class PreBuffer {
     while (this.bytes > limit && this.chunks.length > 1) this.bytes -= (this.chunks.shift() as Buffer).length;
   }
 
+  /**
+   * Keep the latest bounded screen image (`1` frame, `<= 64_000` base64 JPEG chars enforced at
+   * protocol ingress) captured before the session finishes connecting; repeated gestures before
+   * connect replace the prior frame so pre-connect memory stays strictly bounded.
+   */
   setImage(base64Jpeg: string): void { this.image = base64Jpeg; }
   drainImage(): string | null { const kept = this.image; this.image = null; return kept; }
   clearImage(): void { this.image = null; }

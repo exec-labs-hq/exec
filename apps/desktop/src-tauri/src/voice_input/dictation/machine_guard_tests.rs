@@ -16,9 +16,15 @@ fn a_new_press_replaces_what_the_last_take_left_on_screen() {
         take: "t1".into(),
         reason: Reason::Upstream,
     });
+    let arming = machine.handle(down("t2"));
+    let started = fire(
+        &mut machine,
+        Timer::Threshold,
+        armed(&arming, Timer::Threshold),
+    );
     assert_eq!(
-        machine.handle(down("t2"))[..2],
-        [Effect::HostCancel, Effect::Hide]
+        started[..2],
+        [Effect::HostCancel, Effect::HostStart("t2".into())]
     );
 }
 
@@ -167,4 +173,71 @@ fn native_copy_availability_tracks_only_kept_text_and_rechecks_stale_clicks() {
     assert_eq!(machine.handle(Event::Action(UserAction::Copy)), []);
     machine.handle(down("next"));
     assert!(!machine.can_copy());
+}
+
+#[test]
+fn a_failure_stays_visible_after_the_retry_deadline() {
+    let (mut machine, _) = listening("t1");
+    machine.handle(Event::KeyUp);
+    let failed = machine.handle(Event::Failed {
+        take: "t1".into(),
+        reason: Reason::Timeout,
+    });
+    let epoch = armed(&failed, Timer::RetryExpiry);
+    assert_eq!(
+        fire(&mut machine, Timer::RetryExpiry, epoch),
+        [Effect::HostCancel, Effect::Show(Pill::FailedExpired)]
+    );
+    assert!(!machine.is_idle());
+    assert!(fire(&mut machine, Timer::RetryExpiry, epoch).is_empty());
+    assert!(machine.handle(Event::Action(UserAction::Retry)).is_empty());
+    assert_eq!(
+        machine.handle(Event::Action(UserAction::Dismiss)),
+        [Effect::Hide]
+    );
+    assert!(machine.is_idle());
+}
+
+#[test]
+fn a_new_take_works_after_a_failure_outlives_its_retry_audio() {
+    let (mut machine, _) = listening("t1");
+    let failed = machine.handle(Event::Failed {
+        take: "t1".into(),
+        reason: Reason::Upstream,
+    });
+    let arming = machine.handle(down("t2"));
+    fire(
+        &mut machine,
+        Timer::RetryExpiry,
+        armed(&failed, Timer::RetryExpiry),
+    );
+    assert_eq!(
+        arming.len(),
+        1,
+        "the warning stays visible while the new take arms"
+    );
+    let started = fire(
+        &mut machine,
+        Timer::Threshold,
+        armed(&arming, Timer::Threshold),
+    );
+    assert_eq!(started[0], Effect::HostStart("t2".into()));
+    assert!(started.contains(&Effect::Show(Pill::Listening)));
+}
+
+#[test]
+fn a_control_tap_or_shortcut_does_not_dismiss_a_failure() {
+    for cancel in [Event::KeyUp, Event::Abort] {
+        let (mut machine, _) = listening("t1");
+        machine.handle(Event::Failed {
+            take: "t1".into(),
+            reason: Reason::Offline,
+        });
+        assert!(!machine.handle(down("shortcut")).contains(&Effect::Hide));
+        assert_eq!(machine.handle(cancel), [Effect::Disarm(Timer::Threshold)]);
+        assert_eq!(
+            machine.handle(Event::Action(UserAction::Retry))[0],
+            Effect::HostRetry("t1".into())
+        );
+    }
 }
