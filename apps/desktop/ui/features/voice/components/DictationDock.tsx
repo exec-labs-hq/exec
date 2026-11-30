@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
@@ -15,6 +16,7 @@ const BARS: Record<DictationPillName, BarsState> = {
   inserted: 'resting',
   no_field: 'resting',
   failed: 'resting',
+  failed_expired: 'resting',
 };
 
 const focusRing = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent';
@@ -25,6 +27,7 @@ interface Control { action: DictationAction; label: string; icon: IconType }
 /** Only a take that can still change offers buttons; Escape does the same as Cancel. */
 function controlsFor(pill: DictationPillName): readonly Control[] {
   if (pill === 'failed') return [{ action: 'retry', label: 'Try again', icon: RefreshGlyph }, { action: 'dismiss', label: 'Dismiss', icon: XGlyph }];
+  if (pill === 'failed_expired') return [{ action: 'dismiss', label: 'Dismiss', icon: XGlyph }];
   if (pill === 'transcribing') return [{ action: 'dismiss', label: 'Cancel', icon: XGlyph }];
   return [];
 }
@@ -39,11 +42,42 @@ export function DictationDock({ pill, collapsed, onAction }: {
   collapsed: boolean;
   onAction: (action: DictationAction) => void;
 }): React.JSX.Element {
-  const mark = { bars: BARS[pill], unheard: pill === 'warning', error: pill === 'failed' };
+  const retryFocusedRef = useRef(false);
+  const retryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dismissBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevPillRef = useRef(pill);
+  useLayoutEffect(() => {
+    const prev = prevPillRef.current;
+    prevPillRef.current = pill;
+    if (prev === 'failed' && pill === 'failed_expired' && retryFocusedRef.current) {
+      retryFocusedRef.current = false;
+      dismissBtnRef.current?.focus();
+    } else if (pill !== 'failed') {
+      retryFocusedRef.current = false;
+    }
+  }, [pill]);
+  const mark = { bars: BARS[pill], unheard: pill === 'warning', error: pill === 'failed' || pill === 'failed_expired' };
   const controls = controlsFor(pill);
   const renderControls = (placement?: 'end'): React.JSX.Element[] => controls.map(({ action, label, icon }) => (
     <Tooltip key={action} content={label} {...(placement ? { placement } : {})} hasHoverIndication={false}>
-      <button type="button" aria-label={label} onClick={() => onAction(action)} className={`${round} ${placement ? 'size-8' : 'size-7'}`}>
+      <button
+        ref={action === 'retry'
+          ? (node) => {
+            if (node === null && retryBtnRef.current && retryBtnRef.current.ownerDocument.activeElement === retryBtnRef.current) {
+              retryFocusedRef.current = true;
+            }
+            retryBtnRef.current = node;
+          }
+          : action === 'dismiss'
+            ? dismissBtnRef
+            : undefined}
+        type="button"
+        aria-label={label}
+        onFocus={action === 'retry' ? () => { retryFocusedRef.current = true; } : undefined}
+        onBlur={action === 'retry' ? (event) => { if (event.currentTarget.isConnected) retryFocusedRef.current = false; } : undefined}
+        onClick={() => onAction(action)}
+        className={`${round} ${placement ? 'size-8' : 'size-7'}`}
+      >
         <Icon icon={icon} size="sm" color="inherit" />
       </button>
     </Tooltip>
@@ -68,7 +102,7 @@ export function DictationDock({ pill, collapsed, onAction }: {
         {controls.length > 0 ? <div className="flex shrink-0 items-center gap-1">{renderControls()}</div> : null}
       </div>
       <span className="truncate type-micro text-muted-foreground">{DICTATION_DETAIL[pill]}</span>
-      <span className="sr-only">{DICTATION_SPOKEN[pill]}</span>
+      <span className="sr-only" role="status">{DICTATION_SPOKEN[pill]}</span>
     </div>
   );
 }

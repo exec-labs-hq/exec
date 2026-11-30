@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { characterName, DEFAULT_VOICE, VOICE_CHARACTERS, VOICE_IDENTITY } from '../src/voice/characters.js';
 import { liveInstructions } from '../src/voice/live/instructions.js';
+import { LIVE_TOOLS, START_TASK } from '../src/voice/live/tools.js';
 
 /** Under two thirds of the relay's 16 KiB limit (`maxInstructionBytes`), so the list can grow. Was 8 KiB until the general-knowledge tier was added. */
 const MAX_BYTES = 10 << 10;
@@ -61,7 +62,7 @@ test('general knowledge is answered by the voice, while project-specific and cur
   assert.match(text, /what a word, holiday, or idea means/);
   assert.match(text, /If you are not sure of an answer, or it could have changed recently, hand it over instead of guessing/);
   assert.match(text, /says "my", "our", or "this" about their work, is never general knowledge: hand it over/);
-  assert.match(text, /Never answer anything that needs their computer or current information yourself/);
+  assert.match(text, /For requests that need their computer or current information beyond a shared image, get the answer from the coding agent/);
   assert.doesNotMatch(text, /\bfacts, current information/, 'plain facts are no longer on the hand-over list');
 });
 
@@ -88,4 +89,22 @@ test('the instructions fit what the relay accepts, with room to grow', () => {
   for (const voice of [...Object.keys(VOICE_CHARACTERS), null]) {
     assert.ok(Buffer.byteLength(liveInstructions(voice)) <= MAX_BYTES, String(voice));
   }
+});
+
+test('START_TASK schema and live instructions agree on answering shared current-turn screen images directly while delegating unshared screen or coding requests', () => {
+  const startTask = LIVE_TOOLS.find((tool) => tool.name === START_TASK);
+  assert.ok(startTask, 'start_task tool exists');
+  const desc = startTask.description;
+  const text = liveInstructions(DEFAULT_VOICE);
+
+  assert.doesNotMatch(
+    desc,
+    /the agent can look at the screen, you cannot/i,
+    'START_TASK must not contradict instructions by claiming the voice can never see a shared image',
+  );
+  assert.match(desc, /Magic Pencil|Select Area|included an image in this turn/i);
+  assert.match(desc, /without calling start_task/i);
+  assert.match(desc, /without a current-turn image|no new image/i);
+  assert.match(text, /Answer from a current drawing or selected crop yourself/);
+  assert.match(text, /question about their screen, a window, an image, or the UI with no current image/);
 });

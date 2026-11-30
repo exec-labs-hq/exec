@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { CheckGlyph, KeyboardGlyph } from '../../../components/icons/index.js';
@@ -65,7 +66,15 @@ export function KeyPracticeBody({
 }: KeyPracticeBodyProps): React.JSX.Element {
   const grants = usePermissionGrants();
   const micState = grants.permissions?.platform === 'macos' ? grants.permissions.microphone : 'granted';
-  const needsMic = available && (micState === 'not_granted' || micState === 'unknown' || refusal === 'microphone_permission');
+  const [prevMicState, setPrevMicState] = useState(micState);
+  const [clearedRefusal, setClearedRefusal] = useState(false);
+  if (refusal !== 'microphone_permission' && clearedRefusal) setClearedRefusal(false);
+  if (prevMicState !== micState) {
+    setPrevMicState(micState);
+    if (micState === 'granted' && refusal === 'microphone_permission') setClearedRefusal(true);
+  }
+  const activeMicRefusal = refusal === 'microphone_permission' && !clearedRefusal;
+  const needsMic = available && (micState === 'not_granted' || micState === 'unknown' || activeMicRefusal);
   const completed = available && !needsMic && done;
   const showCheck = completed && (step === 'hands_free' || (phase !== 'listening' && phase !== 'transcribing'));
 

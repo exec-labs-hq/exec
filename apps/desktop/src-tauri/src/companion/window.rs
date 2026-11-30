@@ -1,6 +1,6 @@
 //! One non-activating window for the idle launcher and the live call pill.
 
-use std::time::Duration;
+use std::time::Instant;
 
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WindowEvent};
@@ -13,9 +13,11 @@ use super::{COMPANION_LABEL, STATE_EVENT};
 use super::menu_dispatch as dispatch;
 #[path = "launcher_placement.rs"]
 pub(super) mod launcher_placement;
-
-/// Let the live pill finish its 180ms fade before shrinking its native window.
-const EXIT: Duration = Duration::from_millis(220);
+#[path = "window_plan.rs"]
+mod window_plan;
+#[cfg(test)]
+use window_plan::EXIT;
+use window_plan::{decide_exit, plan_idle, settle_size, should_hide_now, ExitDecision, IdlePlan};
 /// The 234 x 104 card plus its 8pt transparent inset on each side.
 pub(super) const WIDTH: f64 = 250.0;
 pub(super) const HEIGHT: f64 = 120.0;
@@ -118,10 +120,10 @@ pub(super) fn settle(app: &AppHandle, infer_corner: bool) -> Result<bool, String
             return Ok(false);
         }
         let (state, launcher) = store.presentation();
-        if state.is_none() && !launcher {
+        let corner = crate::voice_input::dictation::corner_active(&target);
+        let Some(size) = settle_size(state.is_some(), launcher, corner) else {
             return Ok(false);
-        }
-        let size = if state.is_some() { FULL } else { LAUNCHER };
+        };
         if infer_corner {
             super::corner_window::remember_current(&window, &store)?;
         }
@@ -204,7 +206,8 @@ pub(super) fn hide(app: &AppHandle) {
         super::drag::finish(&target, &store, store.drag_feedback().revision);
         let _ = target.emit_to(COMPANION_LABEL, STATE_EVENT, Option::<CompanionState>::None);
         let (state, launcher) = store.presentation();
-        if state.is_none() && !launcher {
+        let corner = crate::voice_input::dictation::corner_active(&target);
+        if should_hide_now(state.is_some(), launcher, corner) {
             let _ = window.hide();
         }
         Ok(())
@@ -214,43 +217,61 @@ pub(super) fn hide(app: &AppHandle) {
 
 fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool, String> {
     let turn = store.next_shown();
-    let window = match app.get_webview_window(COMPANION_LABEL) {
-        Some(window) => window,
-        None if launcher => build(app)?,
-        None => return Ok(false),
+    let corner = crate::voice_input::dictation::corner_active(app);
+    let existing = app.get_webview_window(COMPANION_LABEL);
+    let (visible, width) = match &existing {
+        Some(w) => {
+            let scale = w.scale_factor().map_err(|e| e.to_string())?;
+            let width = w
+                .inner_size()
+                .map_err(|e| e.to_string())?
+                .to_logical::<i32>(scale)
+                .width;
+            (w.is_visible().unwrap_or(false), width)
+        }
+        None => (false, 0),
+    };
+    let plan = plan_idle(existing.is_some(), visible, width, launcher, corner);
+    let window = match (existing, plan) {
+        (_, IdlePlan::Absent) => return Ok(false),
+        (Some(window), _) => window,
+        (None, _) => build(app)?,
     };
     if store.menu_open() {
         super::menu::resize(app, store, 0)?;
     }
     app.emit_to(COMPANION_LABEL, STATE_EVENT, Option::<CompanionState>::None)
-        .map_err(|error| error.to_string())?;
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let width = window
-        .inner_size()
-        .map_err(|error| error.to_string())?
-        .to_logical::<i32>(scale)
-        .width;
-    if launcher && (!window.is_visible().unwrap_or(false) || width == LAUNCHER.0) {
+        .map_err(|e| e.to_string())?;
+    let IdlePlan::WaitExit { deadline_after } = plan else {
         display(app, &window, store, LAUNCHER)?;
         return Ok(true);
-    }
+    };
+    let deadline = Instant::now() + deadline_after;
     let target = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(EXIT).await;
+        tokio::time::sleep(deadline_after).await;
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let native = target.clone();
             let _ = present(&target, move || {
                 let store = native.state::<CompanionStore>();
                 let (state, launcher) = store.presentation();
-                if store.latest_shown() != turn || state.is_some() {
-                    return Ok(false);
-                }
-                if launcher {
-                    display(&native, &window, &store, LAUNCHER)?;
-                    Ok(true)
-                } else {
-                    window.hide().map_err(|error| error.to_string())?;
-                    Ok(false)
+                let corner = crate::voice_input::dictation::corner_active(&native);
+                match decide_exit(
+                    Instant::now(),
+                    deadline,
+                    turn,
+                    store.latest_shown(),
+                    state.is_some(),
+                    launcher,
+                    corner,
+                ) {
+                    ExitDecision::ShowLauncher => {
+                        display(&native, &window, &store, LAUNCHER).map(|()| true)
+                    }
+                    ExitDecision::HideWindow => {
+                        window.hide().map(|()| false).map_err(|e| e.to_string())
+                    }
+                    ExitDecision::Pending(_) | ExitDecision::Stale => Ok(false),
                 }
             });
         })
@@ -258,3 +279,7 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
     });
     Ok(false)
 }
+
+#[cfg(test)]
+#[path = "window_dictation_tests.rs"]
+mod window_dictation_tests;

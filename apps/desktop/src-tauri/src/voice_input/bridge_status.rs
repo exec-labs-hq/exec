@@ -24,6 +24,10 @@ impl VoiceInputBridge {
         self.shared.inner.lock().unwrap().spoken_replies
     }
 
+    pub(crate) fn handsfree_active(&self) -> bool {
+        self.shared.state_tx.borrow().mode == Some(crate::state::Mode::HandsFree)
+    }
+
     pub fn has_live_call(&self) -> bool {
         let state = self.shared.state_tx.borrow().state;
         self.shared.inner.lock().unwrap().has_live_call(state)

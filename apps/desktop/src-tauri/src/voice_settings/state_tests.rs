@@ -32,6 +32,7 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
     let next = VoicePreferences {
         enabled: false,
         talk_keys: TalkKeys::RightOption,
+        screen_tool: crate::screen::ink::ScreenTool::Area,
         voice: Some("Puck".into()),
         spoken_replies: false,
         wake_word: true,
@@ -43,6 +44,7 @@ fn set_saves_applies_the_hotkey_and_survives_a_relaunch() {
     assert_eq!(state.set(next.clone()).unwrap(), next);
     // The handle the tap thread already holds sees the change at once.
     assert_eq!(hotkey.keys(), TalkKeys::RightOption);
+    assert_eq!(state.screen_tool(), crate::screen::ink::ScreenTool::Area);
     // A relaunch reads the same values back, hotkey included.
     let relaunched = VoiceSettingsState::open(&root);
     assert_eq!(relaunched.get(), next);
@@ -197,6 +199,27 @@ fn turning_dictation_on_or_off_reaches_the_key_tap_at_once() {
         })
         .unwrap();
     assert!(hotkey.dictate().is_none());
+}
+
+#[test]
+fn disabling_dictation_or_voice_cancels_sticky_failed_or_expired_dictation() {
+    for disabled in [
+        VoicePreferences {
+            dictation: false,
+            ..Default::default()
+        },
+        VoicePreferences {
+            enabled: false,
+            ..Default::default()
+        },
+    ] {
+        let (app, rx) = crate::voice_input::dictation::test_harness_app();
+        cancel_dictation_if_disabled(app.handle(), &disabled);
+        assert!(
+            rx.try_recv().is_ok(),
+            "disabling dictation or voice must send cancel immediately"
+        );
+    }
 }
 
 #[test]

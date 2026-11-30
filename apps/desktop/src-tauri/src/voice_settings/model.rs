@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::{DictateKey, TalkKeys};
+use crate::screen::ink::ScreenTool;
 
 /// Gemini Live voices offered by Settings. Keep in sync with the shared voice catalog.
 pub const VOICES: [&str; 10] = [
@@ -34,6 +35,8 @@ pub struct VoicePreferences {
     /// The two right-hand modifiers held together to talk. A file from an older build that
     /// stored a single key has no such field, so the default applies.
     pub talk_keys: TalkKeys,
+    /// The marking tool used when the talk key is held.
+    pub screen_tool: ScreenTool,
     /// The spoken voice, or `None` for the one Exec chooses. Kept optional so a person who
     /// never picks one keeps following Exec's default as it changes.
     pub voice: Option<String>,
@@ -64,6 +67,7 @@ impl Default for VoicePreferences {
         Self {
             enabled: true,
             talk_keys: TalkKeys::default(),
+            screen_tool: ScreenTool::default(),
             voice: None,
             spoken_replies: true,
             wake_word: false,

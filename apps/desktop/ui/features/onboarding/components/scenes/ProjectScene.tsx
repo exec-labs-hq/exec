@@ -3,19 +3,13 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { BrowserGlyph, ToolGlyph } from '../../../../components/icons/index.js';
 import { HarnessIcon } from '../../../agents/public.js';
 import { ThreadActivityTrace, ThreadAssistantMessage, TranscriptItem } from '../../../conversations/transcript/scenes-public.js';
-import { BrowserChrome } from '../../../workspace/browser/public.js';
 import { WorkspaceTabItem, WorkspaceTabListFrame, WorkspaceTabStripFrame } from '../../../workspace/tabs/public.js';
 import { userMessage } from './ledger.js';
+import { SceneBrowserChrome } from './SceneBrowserChrome.js';
 import { SceneComposer } from './SceneComposer.js';
 import { SceneWindow } from './SceneWindow.js';
 
 const noop = (): void => undefined;
-const BROWSER_STATE = { url: 'http://localhost:5173/checkout', title: 'Checkout', loading: false, canGoBack: true, canGoForward: false };
-const PROFILES = {
-  profiles: null, active: null, pending: null, error: null, lastSync: null,
-  switchTo: () => Promise.resolve(false), create: () => Promise.resolve(false),
-  sync: () => Promise.resolve(false), remove: () => Promise.resolve(false),
-};
 const USER_MESSAGE = userMessage('onboarding-project', 'Add a one-page checkout and check it in the browser');
 const ACTIVITY = [
   { id: 'a', label: 'Edited', detail: 'src/pages/Checkout.tsx', status: 'completed' },
@@ -48,11 +42,7 @@ export function ProjectScene(): React.JSX.Element {
           <div className="mt-auto"><SceneComposer text="" layout="docked" /></div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <BrowserChrome
-            state={BROWSER_STATE} onNavigate={noop} onBack={noop} onForward={noop} onReload={noop}
-            inspectorActive={false} onToggleInspector={noop} onOpenDevTools={noop} onOpenSettings={noop}
-            viewportPreset="responsive" onSelectViewportPreset={noop} profiles={PROFILES}
-          />
+          <SceneBrowserChrome url="http://localhost:5173/checkout" title="Checkout" canGoBack />
           <div className="flex flex-1 flex-col gap-2 bg-card p-4">
             <span className="h-3 w-1/3 rounded-sm bg-muted" />
             <span className="h-16 rounded-card border border-border bg-muted/50" />

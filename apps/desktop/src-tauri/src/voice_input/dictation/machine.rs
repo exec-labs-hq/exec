@@ -6,9 +6,6 @@
 //! returned as an [`Effect`] for `runner.rs` to carry out, strictly in order.
 //! How it fits: `runner` feeds [`Event`]s from the hotkey worker, timers, the voice host and the
 //! overlay buttons, and executes what comes back.
-//!
-//! Plain English: hold the key and a take starts after a moment, release and the words are typed,
-//! and if nothing can take them they wait on a Copy button. This file only knows that story.
 
 pub use super::model::*;
 
@@ -25,7 +22,11 @@ pub(super) enum Phase {
     },
     Inserted,
     Kept(String),
-    Failed(String),
+    Failed {
+        /// `None` keeps the failure visible after its retry audio has been released.
+        retry: Option<String>,
+        pending: Option<String>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -112,15 +113,23 @@ impl Machine {
             | Phase::Transcribing(_)
             | Phase::Delivering { .. }) => busy,
             _ if !allowed => phase,
-            previous => {
-                // A new take replaces whatever the last one left on screen.
-                if matches!(previous, Phase::Failed(_)) {
-                    out.push(Effect::HostCancel);
+            Phase::Failed {
+                retry,
+                pending: None,
+            } => {
+                out.push(Effect::Arm {
+                    timer: Timer::Threshold,
+                    ms: THRESHOLD_MS,
+                    epoch: self.epoch,
+                });
+                Phase::Failed {
+                    retry,
+                    pending: Some(take),
                 }
-                if matches!(
-                    previous,
-                    Phase::Kept(_) | Phase::Failed(_) | Phase::Inserted
-                ) {
+            }
+            Phase::Failed { .. } => phase,
+            previous => {
+                if matches!(previous, Phase::Kept(_) | Phase::Inserted) {
                     out.push(Effect::Hide);
                 }
                 self.enter(
@@ -134,6 +143,16 @@ impl Machine {
 
     fn on_key_up(&mut self, phase: Phase, out: &mut Vec<Effect>) -> Phase {
         match phase {
+            Phase::Failed {
+                retry,
+                pending: Some(_),
+            } => {
+                out.push(Effect::Disarm(Timer::Threshold));
+                Phase::Failed {
+                    retry,
+                    pending: None,
+                }
+            }
             Phase::Arming(_) => {
                 out.push(Effect::Hide);
                 self.enter(Phase::Idle, &[], out)
@@ -145,6 +164,7 @@ impl Machine {
 
     fn on_abort(&mut self, phase: Phase, out: &mut Vec<Effect>) -> Phase {
         match phase {
+            Phase::Failed { .. } => self.on_key_up(phase, out),
             Phase::Arming(_) | Phase::Listening(_) => self.on_cancel(phase, out),
             other => other,
         }
@@ -165,11 +185,11 @@ impl Machine {
                 ]);
                 self.enter(Phase::Idle, &[], out)
             }
-            Phase::Kept(_) => {
+            Phase::Kept(_) | Phase::Failed { retry: None, .. } => {
                 out.push(Effect::Hide);
                 self.enter(Phase::Idle, &[], out)
             }
-            Phase::Failed(_) => {
+            Phase::Failed { retry: Some(_), .. } => {
                 out.extend([Effect::HostCancel, Effect::Hide]);
                 self.enter(Phase::Idle, &[], out)
             }
@@ -178,17 +198,18 @@ impl Machine {
 
     fn on_timer(&mut self, phase: Phase, timer: Timer, out: &mut Vec<Effect>) -> Phase {
         match (phase, timer) {
-            (Phase::Arming(take), Timer::Threshold) => {
-                out.extend([
-                    Effect::HostStart(take.clone()),
-                    Effect::Cue(Cue::Start),
-                    Effect::Show(Pill::Listening),
-                ]);
-                self.enter(
-                    Phase::Listening(take),
-                    &[(Timer::Warn, WARN_MS), (Timer::Cap, CAP_MS)],
-                    out,
-                )
+            (Phase::Arming(take), Timer::Threshold) => self.start_listening(take, out),
+            (
+                Phase::Failed {
+                    retry,
+                    pending: Some(take),
+                },
+                Timer::Threshold,
+            ) => {
+                if retry.is_some() {
+                    out.push(Effect::HostCancel);
+                }
+                self.start_listening(take, out)
             }
             (phase @ Phase::Listening(_), Timer::Warn) => {
                 out.extend([Effect::Cue(Cue::Warn), Effect::Show(Pill::Warning)]);
@@ -211,12 +232,35 @@ impl Machine {
                 out.push(Effect::Hide);
                 self.enter(Phase::Idle, &[], out)
             }
-            (Phase::Failed(_), Timer::Linger) => {
-                out.extend([Effect::HostCancel, Effect::Hide]);
-                self.enter(Phase::Idle, &[], out)
+            (
+                Phase::Failed {
+                    retry: Some(_),
+                    pending,
+                },
+                Timer::RetryExpiry,
+            ) => {
+                out.extend([Effect::HostCancel, Effect::Show(Pill::FailedExpired)]);
+                // A new hold can be arming at the same time. Keep its threshold in this epoch.
+                Phase::Failed {
+                    retry: None,
+                    pending,
+                }
             }
             (phase, _) => phase,
         }
+    }
+
+    fn start_listening(&mut self, take: String, out: &mut Vec<Effect>) -> Phase {
+        out.extend([
+            Effect::HostStart(take.clone()),
+            Effect::Cue(Cue::Start),
+            Effect::Show(Pill::Listening),
+        ]);
+        self.enter(
+            Phase::Listening(take),
+            &[(Timer::Warn, WARN_MS), (Timer::Cap, CAP_MS)],
+            out,
+        )
     }
 
     /// The key was released or the cap was reached: the same ending, whichever came first.

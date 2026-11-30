@@ -19,7 +19,7 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Files** | `fs_*` | `src-tauri/src/fs/` | `ui/platform/tauri/files/` |
 | **Git** | `git_*` | `src-tauri/src/git/` | `ui/platform/tauri/git/` |
 | **Auth** | `auth_*` | `src-tauri/src/auth/` | `ui/platform/tauri/auth.ts` |
-| **Voice** | `voice_*` | `src-tauri/src/voice_input/` | `ui/platform/tauri/voice.ts` |
+| **Voice** | `voice_*`, `onboarding_*` | `src-tauri/src/voice_input/`, `src-tauri/src/voice_settings/` | `ui/platform/tauri/voice.ts`, `ui/platform/tauri/voice-settings.ts`, `ui/platform/tauri/onboarding-voice.ts` |
 | **Companion** | `companion_*` | `src-tauri/src/companion/` | `ui/platform/tauri/companion.ts` |
 | **Metrics** | `metric_record`, `metrics_enabled`, `set_metrics_enabled` | `src-tauri/src/metrics/` | `ui/platform/metrics/`, `ui/platform/tauri/privacy.ts` |
 
@@ -75,13 +75,68 @@ The Console sends the text to the bound conversation like typed text, follows th
 `bind_conversation` carries `spoken_replies`, and `voice_settings_set` switches it on the open conversation without rebinding.
 Without `delegationId` a transcript is plain dictation and nothing is reported back.
 
-Overlay drawing: while the push-to-talk key is held (never in a hands-free call), a transparent layer over the display under the pointer takes a drag as a glowing line in the app's primary color.
-Lifting the pointer, or releasing the key, captures that whole display with the line painted on it, and sends it to the voice host as `screen_image {mime_type: "image/jpeg", data}` (base64, at most 360,000 characters; the host drops it when no call is up).
+Voice settings are read and saved by the Console through `voice_settings_get {}` and `voice_settings_set {preferences: VoicePreferences}`.
+Both commands return `VoiceSettingsView`:
+```ts
+type VoiceScreenTool = 'pencil' | 'area';
+type TalkKeys = 'left_option' | 'right_option';
+type DictateKey = 'left_control' | 'right_control';
+type WakeStatus = 'unsupported' | 'off' | 'preparing' | 'listening' | 'unavailable' | 'needs_microphone';
+
+interface VoicePreferences {
+  enabled: boolean;
+  talkKeys: TalkKeys;
+  screenTool: VoiceScreenTool; // defaults to 'pencil'
+  voice: string | null; // null or a catalog voice name
+  spokenReplies: boolean;
+  wakeWord: boolean;
+  dictation: boolean;
+  dictateKey: DictateKey;
+  dictationLanguage: string | null; // null or a validated BCP-47 tag
+  dictationSounds: boolean;
+}
+
+interface VoiceSettingsView {
+  preferences: VoicePreferences;
+  active: boolean;
+  voices: string[];
+  wakeStatus: WakeStatus | null;
+}
+```
+Holding the configured Option key arms a transparent layer over the display under the pointer during push-to-talk or an active hands-free call.
+The native selector at the top of the display switches tools (`Magic Pencil` first, `Select Area` second) for the current hold; each new hold starts with the saved `screenTool` (`'pencil'` by default).
+Magic Pencil attaches the display with the stroke painted on it. Select Area captures only the pixels within the dragged rectangle. Both use the `screen_image {mime_type: "image/jpeg", data}` host message (base64, at most 360,000 characters).
 The key release that follows a drawing is held back, for at most 2.5 seconds, until the picture has been written, so the voice has it before its question ends.
-A click or a drag shorter than 12 points is not a drawing, and with no drawing nothing is captured or sent.
+A pencil drag must travel at least 12 points. An area selection must be at least four points wide and tall. A click captures nothing.
 The same picture is saved as `~/exec/overlay-drawings/drawing-<ms>.jpg` (owner-only, newest 50, at most 7 days).
-The `voice:transcript` of a request handed to the coding agent then carries `drawing {path, app, window, display}` once, and only if the person drew during that press; the Console adds one line to the hidden brief (never the chat) naming the file for the agent to open.
+The `voice:transcript` event (`{messageId, text, createdAt, conversationId?, delegationId?, drawing?}`) of a request handed to the coding agent carries `drawing: VoiceDrawingPayload | null` once, when the person shared a picture for that question:
+```ts
+interface VoiceDrawingPayload {
+  path: string;
+  app: string;
+  window: string;
+  display: string;
+  tool?: 'pencil' | 'area';
+}
+```
+The Console adds one line to the hidden brief (never the chat) naming the file and whether it came from a Magic Pencil mark or a Select Area crop.
 Escape cancels a drawing.
+
+During first-run setup, global voice shortcuts stay locked via `voice_keys_pause {paused: true, lease?}` and only the Console may drive onboarding practice commands:
+```ts
+type OnboardingDictationGesture = 'down' | 'up' | 'abort' | 'cancel' | 'leave';
+type OnboardingVoiceGesture = 'ptt_down' | 'ptt_up' | 'handsfree_lock' | 'screen_context' | 'end' | 'leave';
+type OnboardingRefusalReason = 'signed_out' | 'not_onboarding' | 'disabled' | 'microphone_permission' | 'unavailable';
+
+interface OnboardingGestureResult {
+  accepted: boolean;
+  reason?: OnboardingRefusalReason; // present only when accepted is false
+  screenContextShared?: true; // present only when screen context was accepted
+}
+```
+- `onboarding_dictation_gesture {gesture: OnboardingDictationGesture} -> OnboardingGestureResult`: emits `dictation:pill {pill}` and `dictation:onboarding {takeId, text}`.
+- `onboarding_voice_gesture {gesture: OnboardingVoiceGesture, screen_image?: BoundedPracticeImage} -> OnboardingGestureResult`: emits `state:changed {state, mode, session_id}` (`session_id: "onboarding-voice"`, with `mode: null` on post-release `speaking` and `on_call` transitions) and `voice:caption {sessionId, role, delta}`.
+- `BoundedPracticeImage` enforces a strict `64,000`-character serde deserialization bound before allocating a heap string and validates canonical base64 JPEG framing (`0xFF 0xD8 0xFF` SOI through `0xFF 0xD9` EOI). `screen_image` is admitted only on `ptt_up` during an active hold or on `screen_context` while hands-free is locked and `voice_keys_pause` is active; practice uses only the in-memory sample report image.
 
 ### Voice destination
 
@@ -1776,6 +1831,7 @@ A hold under 150 ms is ignored, and pressing any other key, a mouse button or sc
 Escape cancels a take, and a spoken session starting takes the microphone from it.
 Releasing the key sends `dictation_stop` to the Voice Input Host, which answers with `dictation_result{take_id,text}` or `dictation_failed{take_id,reason}`.
 `dictation_retry` re-sends the audio of a failed take, and `dictation_cancel` drops it.
+After 20 seconds the failed take's audio is dropped. The pill stays visible as `failed_expired` and offers dismissal until another take starts or dictation is cleared.
 The pill uses the shell operations `dictation_view` and `dictation_action`.
 Both require the primary dictation webview as caller; other windows and child pages
 cannot read its state or invoke its recovery actions.

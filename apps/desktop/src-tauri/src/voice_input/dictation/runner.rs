@@ -135,6 +135,7 @@ impl Worker {
                     epoch,
                 });
             }
+            Effect::Disarm(timer) => self.timers.retain(|armed| armed.timer != timer),
             Effect::HostStart(take) => self.host_start(take),
             Effect::HostStop(take) => self.host(|bridge| bridge.dictation_stop(take)),
             Effect::HostCancel => self.host(|bridge| bridge.dictation_cancel()),

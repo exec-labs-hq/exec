@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { SessionState } from '../../../platform/tauri/event-contract.js';
+import type { SessionState, StateChangedPayload } from '../../../platform/tauri/event-contract.js';
 import { on } from '../../../platform/tauri/events.js';
 import {
   onboardingVoiceGesture,
@@ -8,6 +8,8 @@ import {
 } from '../../../platform/tauri/onboarding-voice.js';
 import { getState } from '../../../platform/tauri/state.js';
 import { setVoiceMuted } from '../../../platform/tauri/voice.js';
+import { useOnboardingVoiceKeys } from './useOnboardingVoiceKeys.js';
+import { useScreenVoiceContext, type ScreenVoiceContext } from './useScreenVoiceContext.js';
 import type { PracticeKey } from '../model/voice-keys.js';
 const LIVE_STATES: Partial<Record<SessionState, true>> = {
   listening: true, ptt_capture: true, ptt_arming: true, handsfree_locked: true,
@@ -22,6 +24,7 @@ export interface OnboardingVoiceState {
   unheard: boolean;
   handsFreeLocked: boolean;
   lockedOnce: boolean;
+  screenContextShared: boolean;
   draftText: string;
   userText: string;
   replyText: string;
@@ -38,9 +41,11 @@ export interface OnboardingVoiceState {
  * during onboarding, streaming user words into the input box and Exec's spoken reply into the chat.
  */
 export function useOnboardingVoice(
-  step: 'voice' | 'hands_free' | null,
+  step: 'voice' | 'hands_free' | 'screen_practice' | null,
   available: boolean,
   targets: readonly PracticeKey[],
+  screenContext?: ScreenVoiceContext,
+  readReleaseContext?: () => ScreenVoiceContext | undefined,
 ): OnboardingVoiceState {
   const [sessionState, setSessionState] = useState<SessionState>('idle');
   const [muted, setMuted] = useState(false);
@@ -53,6 +58,7 @@ export function useOnboardingVoice(
   const [spoke, setSpoke] = useState(false);
   const [endedAfterSpeech, setEndedAfterSpeech] = useState(false);
   const [refusal, setRefusal] = useState<OnboardingRefusalReason | null>(null);
+  const [pttShared, setPttShared] = useState(false);
 
   const draftRef = useRef('');
   const phaseRef = useRef<'idle' | 'user' | 'reply'>('idle');
@@ -61,6 +67,9 @@ export function useOnboardingVoice(
   const holdingRef = useRef(false);
   const lockedRef = useRef(false);
   const activeTurnRef = useRef(false);
+  const { contextRef, resetContext, screenContextShared: hfShared } = useScreenVoiceContext(
+    screenContext, handsFreeLocked, setRefusal, readReleaseContext,
+  );
   const commitDraft = useCallback((): void => {
     const trimmed = draftRef.current.trim();
     if (trimmed === '') return;
@@ -69,40 +78,45 @@ export function useOnboardingVoice(
     setUserText(trimmed);
   }, []);
 
+  const screenImage = screenContext?.image;
+  useEffect(() => {
+    if (screenImage && phaseRef.current === 'reply') { phaseRef.current = 'idle'; setReplyText(''); }
+  }, [screenImage]);
+
   useEffect(() => {
     draftRef.current = ''; phaseRef.current = 'idle'; spokeRef.current = false; stateRef.current = 'idle';
     holdingRef.current = false; lockedRef.current = false; activeTurnRef.current = false;
     setSessionState('idle'); setMuted(false); setUnheard(false); setHandsFreeLocked(false); setLockedOnce(false);
-    setDraftText(''); setUserText(''); setReplyText(''); setSpoke(false); setEndedAfterSpeech(false); setRefusal(null);
-
+    setDraftText(''); setUserText(''); setReplyText(''); setSpoke(false); setEndedAfterSpeech(false);
+    setRefusal(null); setPttShared(false); resetContext();
     if (step === null) return undefined;
 
     let current = true;
     let heardState = false;
     const stops: Array<() => void> = [];
-
-    const applySessionState = (next: SessionState): void => {
-      stateRef.current = next;
-      setSessionState(next);
-      if (next === 'handsfree_locked') {
-        lockedRef.current = true;
-        setHandsFreeLocked(true);
-        setLockedOnce(true);
-      } else if (next === 'idle' || next === 'error') {
-        lockedRef.current = false;
-        holdingRef.current = false;
-        setHandsFreeLocked(false);
-      }
-      if (next === 'thinking' || next === 'speaking') {
-        commitDraft();
-      }
+    const register = (p: Promise<() => void>): void => {
+      void p.then((stop) => { if (!current) stop(); else stops.push(stop); });
     };
 
-    void on('state:changed', ({ state }) => {
-      if (!current) return;
-      if (!activeTurnRef.current && state !== 'idle') return;
+    const applySessionState = ({ state: next, mode }: StateChangedPayload): void => {
+      stateRef.current = next;
+      setSessionState(next);
+      const ended = next === 'idle' || next === 'error';
+      const handsFree = !ended && mode === 'hands_free';
+      setHandsFreeLocked(handsFree);
+      if (ended) {
+        resetContext(); setPttShared(false); lockedRef.current = false; holdingRef.current = false;
+      } else if (handsFree) {
+        lockedRef.current = true; holdingRef.current = false; setLockedOnce(true);
+      }
+      if (next === 'ptt_arming' || next === 'ptt_capture') { phaseRef.current = 'idle'; setReplyText(''); }
+      if (next === 'thinking' || next === 'speaking') commitDraft();
+    };
+
+    void on('state:changed', (snapshot) => {
+      if (!current || (!activeTurnRef.current && snapshot.state !== 'idle')) return;
       heardState = true;
-      applySessionState(state);
+      applySessionState(snapshot);
     }).then((stop) => {
       if (!current) { stop(); return; }
       stops.push(stop);
@@ -110,157 +124,74 @@ export function useOnboardingVoice(
     }).then((initial) => {
       if (!current || !initial || heardState) return;
       setMuted(initial.muted);
-      if (initial.state && (activeTurnRef.current || initial.state.state === 'idle')) {
-        applySessionState(initial.state.state);
-      }
+      if (initial.state && (activeTurnRef.current || initial.state.state === 'idle')) applySessionState(initial.state);
     });
 
-    void on('voice:muted', ({ muted: nextMuted }) => {
-      if (current) setMuted(nextMuted);
-    }).then((stop) => { if (!current) stop(); else stops.push(stop); });
-
-    void on('voice:unheard', () => {
-      if (current) setUnheard(true);
-    }).then((stop) => { if (!current) stop(); else stops.push(stop); });
-
-    void on('voice:caption', ({ role, delta }) => {
+    register(on('voice:muted', ({ muted: nextMuted }) => { if (current) setMuted(nextMuted); }));
+    register(on('voice:unheard', () => { if (current) setUnheard(true); }));
+    register(on('voice:caption', ({ role, delta }) => {
       if (!current || !activeTurnRef.current || !delta) return;
       if (role === 'user') {
-        if (phaseRef.current === 'reply') {
-          setReplyText('');
-          draftRef.current = '';
-        }
+        if (phaseRef.current === 'reply') { setReplyText(''); draftRef.current = ''; }
         phaseRef.current = 'user';
         const next = `${draftRef.current}${delta}`.replace(/\s+/g, ' ').trimStart();
         draftRef.current = next;
         setDraftText(next);
-        if (next.trim() !== '') {
-          spokeRef.current = true;
-          setSpoke(true);
-          setUnheard(false);
-        }
+        if (next.trim() !== '') { spokeRef.current = true; setSpoke(true); setUnheard(false); }
         return;
       }
       commitDraft();
       phaseRef.current = 'reply';
+      setPttShared(false);
       setReplyText((prev) => `${prev}${delta}`.trimStart());
-    }).then((stop) => { if (!current) stop(); else stops.push(stop); });
-
-    void on('voice:transcript', ({ conversationId, text }) => {
-      if (!current || conversationId !== 'onboarding-voice') return;
+    }));
+    register(on('voice:transcript', ({ conversationId, text }) => {
+      if (!current || !activeTurnRef.current || conversationId !== 'onboarding-voice') return;
       const trimmed = text.trim();
       if (trimmed === '') return;
-      draftRef.current = '';
-      setDraftText('');
-      setUserText(trimmed);
-      spokeRef.current = true;
-      setSpoke(true);
-    }).then((stop) => { if (!current) stop(); else stops.push(stop); });
+      draftRef.current = ''; setDraftText(''); setUserText(trimmed); spokeRef.current = true; setSpoke(true);
+    }));
+    register(on('perms:changed', (perms) => {
+      if (current && (perms.platform !== 'macos' || perms.microphone === 'granted')) {
+        setRefusal((prev) => (prev === 'microphone_permission' ? null : prev));
+      }
+    }));
 
     return () => {
       current = false;
       for (const stop of stops) stop();
       void onboardingVoiceGesture('leave').catch(() => undefined);
     };
-  }, [step, commitDraft]);
+  }, [step, commitDraft, resetContext]);
 
   const endCall = useCallback((): void => {
     commitDraft();
     if (spokeRef.current && step === 'hands_free') setEndedAfterSpeech(true);
-    holdingRef.current = false;
-    lockedRef.current = false;
-    setHandsFreeLocked(false);
+    holdingRef.current = false; lockedRef.current = false;
+    setHandsFreeLocked(false); setPttShared(false); resetContext();
     void onboardingVoiceGesture('end').catch(() => undefined);
-  }, [commitDraft, step]);
+  }, [commitDraft, step, resetContext]);
 
   const toggleMute = useCallback((nextMuted: boolean): void => {
     setMuted(nextMuted);
     void setVoiceMuted(nextMuted).catch(() => undefined);
   }, []);
 
-  const talkCode = targets[0]?.code ?? null;
-  const commandCode = step === 'hands_free' ? targets[1]?.code ?? null : null;
+  const onTurnStart = useCallback((): void => {
+    setRefusal(null); setUnheard(false); setPttShared(false); phaseRef.current = 'idle'; setReplyText('');
+  }, []);
 
-  useEffect(() => {
-    if (step === null || !available || talkCode === null) return undefined;
-    let mounted = true;
-    const down = new Set<string>();
+  useOnboardingVoiceKeys({
+    step, available, targets, isLive: isOnboardingVoiceLive,
+    stateRef, holdingRef, lockedRef, activeTurnRef, contextRef,
+    commitDraft, endCall, onTurnStart, setPttShared, setRefusal, setHandsFreeLocked,
+  });
 
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        down.clear();
-        if (lockedRef.current || holdingRef.current || isOnboardingVoiceLive(stateRef.current)) {
-          endCall();
-        }
-        return;
-      }
-      if (event.code !== talkCode && event.code !== commandCode) {
-        if (holdingRef.current && !lockedRef.current) {
-          holdingRef.current = false;
-          void onboardingVoiceGesture('end').catch(() => undefined);
-        }
-        return;
-      }
-      if (event.repeat || down.has(event.code)) return;
-      down.add(event.code);
-
-      const fail = (reason: OnboardingRefusalReason, resetLock: boolean): void => {
-        if (!mounted) return;
-        if (resetLock) { lockedRef.current = false; setHandsFreeLocked(false); } else holdingRef.current = false;
-        setRefusal(reason);
-      };
-      if (step === 'hands_free' && commandCode !== null && down.has(talkCode) && down.has(commandCode)) {
-        if (lockedRef.current) return;
-        activeTurnRef.current = true; lockedRef.current = true; holdingRef.current = false;
-        setHandsFreeLocked(true); setLockedOnce(true); setRefusal(null); setUnheard(false);
-        void onboardingVoiceGesture('handsfree_lock')
-          .then((res) => { if (!res.accepted) fail(res.reason ?? 'unavailable', true); })
-          .catch(() => fail('unavailable', true));
-        return;
-      }
-      if (event.code === talkCode && !lockedRef.current && !holdingRef.current) {
-        activeTurnRef.current = true; holdingRef.current = true; setRefusal(null); setUnheard(false);
-        void onboardingVoiceGesture('ptt_down')
-          .then((res) => { if (!res.accepted) fail(res.reason ?? 'unavailable', false); })
-          .catch(() => fail('unavailable', false));
-      }
-    };
-
-    const onKeyUp = (event: KeyboardEvent): void => {
-      down.delete(event.code);
-      if (event.code !== talkCode || !holdingRef.current) return;
-      holdingRef.current = false;
-      if (!lockedRef.current) {
-        commitDraft();
-        void onboardingVoiceGesture('ptt_up').catch(() => undefined);
-      }
-    };
-
-    const onBlur = (): void => {
-      down.clear();
-      if (holdingRef.current && !lockedRef.current) {
-        holdingRef.current = false;
-        commitDraft();
-        void onboardingVoiceGesture('ptt_up').catch(() => undefined);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      mounted = false;
-      down.clear();
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, [step, available, talkCode, commandCode, commitDraft, endCall]);
-
-  const completed = step === 'hands_free' ? lockedOnce && spoke : spoke;
   return {
     sessionState, muted, unheard, handsFreeLocked, lockedOnce,
-    draftText, userText, replyText, spoke, endedAfterSpeech, completed, refusal,
-    toggleMute, endCall,
+    screenContextShared: hfShared || pttShared,
+    draftText, userText, replyText, spoke, endedAfterSpeech,
+    completed: step === 'hands_free' ? lockedOnce && spoke : spoke,
+    refusal, toggleMute, endCall,
   };
 }

@@ -13,7 +13,7 @@ import { splitDestinationLabel } from '../model/destination.js';
 import type { PillAgent } from '../model/agent-identity.js';
 import { pillErrorSummary } from '../model/voice-error-copy.js';
 import { VoiceAgentIcons, type VoiceAgentIconsProps } from './VoiceAgentIcons.js';
-import { VoiceModelLabel, VoiceModelTrigger, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
+import { VoiceModelEffortMark, VoiceModelLabel, VoiceModelTrigger, type VoiceModelEffort, type VoiceModelTriggerProps } from './VoiceModelTrigger.js';
 import { barsStateFor, type BarsState } from './VoiceBars.js';
 import { VoicePillOpenButton } from './VoicePillOpenButton.js';
 import { VoiceStatusLine, VoiceStatusMark } from './VoiceStatusMark.js';
@@ -46,6 +46,8 @@ export interface VoiceCallPillProps {
   agentPicker?: VoiceAgentIconsProps['picker'];
   /** The model and effort can be changed: a button beside the agent opens the effort popover. */
   modelPicker?: VoiceModelTriggerProps | null;
+  /** Show the model's effort bars when this call offers no model picker. */
+  modelEffort?: VoiceModelEffort;
   onStopLesson?: () => void;
   /** Available in the floating window, where the Console is one click away. */
   onOpenConsole?: () => void;
@@ -76,7 +78,7 @@ const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow 
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
  */
 export function VoiceCallPill({
-  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, callError, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, onStopLesson, onOpenConsole, onWindowDrag, onRetryVoice, onDismissError, onMuteChange, onEnd,
+  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, callError, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, modelEffort, onStopLesson, onOpenConsole, onWindowDrag, onRetryVoice, onDismissError, onMuteChange, onEnd,
 }: VoiceCallPillProps): React.JSX.Element {
   const errorSummary = callError ? pillErrorSummary(callError) : null;
   const teaching = lesson !== null && !muted && errorSummary === null;
@@ -90,6 +92,10 @@ export function VoiceCallPill({
   const showDestination = errorSummary === null && (picker !== null || !(place === 'Tasks' && agentLabel === null));
   const showWaveform = !errorSummary && !teaching && !endFailed && !feedback && !lines.arming && !lines.unheard;
   const canStopLesson = errorSummary === null && lesson !== null && onStopLesson !== undefined;
+  const hasAgent = agent !== null || agentPicker !== null;
+  const hasModel = modelPicker !== null || modelEffort !== undefined || Boolean(agent?.modelName);
+  // Use one share of the row per visible control, matching the two or three call actions.
+  const configLayout = hasAgent && hasModel ? 'flex flex-2' : hasAgent || hasModel ? 'flex flex-1' : 'hidden';
   const opensConsole = movesWindow && onOpenConsole !== undefined;
   const nativeDrag = movesWindow && !opensConsole;
   const controls = opensConsole ? 'relative pointer-events-none [&_button]:pointer-events-auto' : '';
@@ -107,7 +113,7 @@ export function VoiceCallPill({
       {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} title={hoverDetail ? `${hoverDetail} - Open Exec` : 'Open Exec'} radiusClassName="rounded-dock" /> : null}
       <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-card bg-muted px-2 ${quiet(movesWindow)}`}>
         <VoiceStatusMark bars={bars} size="sm" arming={lines.arming && !errorSummary} locked={lines.locked && !errorSummary} unheard={lines.unheard && !errorSummary} error={Boolean(errorSummary)}
-          botPreset={destinationKind(destinationChoice) === 'bot' ? destinationChoice?.appearance ?? 'slate' : undefined} />
+          botPreset={destinationChoice && destinationKind(destinationChoice) === 'bot' ? destinationChoice.appearance ?? 'slate' : undefined} />
         <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null && !errorSummary ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
           <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
             <VoiceStatusLine text={text} arming={lines.arming && !errorSummary && !endFailed && !feedback} className={errorSummary || endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
@@ -167,10 +173,11 @@ export function VoiceCallPill({
           </div>
         ) : (
           <>
-            <div className={`flex min-w-0 flex-2 items-center ${controls}`} data-testid="pill-tools">
+            <div className={`min-w-0 items-center ${configLayout} ${controls}`} data-testid="pill-tools">
               <div className="flex min-w-0 flex-1 items-center justify-around empty:hidden" data-testid="pill-config">
                 <VoiceAgentIcons agent={agent} movesWindow={movesWindow} picker={agentPicker} />
                 {modelPicker !== null ? <VoiceModelTrigger {...modelPicker} movesWindow={movesWindow} />
+                  : modelEffort !== undefined ? <VoiceModelEffortMark info={modelEffort} />
                   : agent?.modelName ? <VoiceModelLabel modelName={agent.modelName} movesWindow={movesWindow} /> : null}
               </div>
             </div>

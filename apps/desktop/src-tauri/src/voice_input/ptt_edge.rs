@@ -116,6 +116,15 @@ mod tests {
     }
 
     #[test]
+    fn ptt_edges_explicit_hands_free_lock_retires_a_queued_hold() {
+        let commands = commands(|writer| {
+            write(writer, true);
+            cancel(writer, &host::handsfree_start());
+        });
+        assert_eq!(commands, ["busy", "handsfree_start"]);
+    }
+
+    #[test]
     fn ptt_edges_end_and_release_discard_queued_starts_but_preserve_normal_work() {
         for (stop, expected) in [
             (host::end_call(), "end_call"),

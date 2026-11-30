@@ -64,7 +64,6 @@ export function usePersonalBotCreation(options: Options) {
     const request: PersonalBotCreateRequest = { ...payload, conversation_id: attempt.current.id };
     const ticket = {};
     pending.current = ticket;
-    if (!state.agent) setState({ ...state, agent });
     setSaving(true); setError(null);
     const current = () => mounted.current && epoch.current === owner && pending.current === ticket;
     try {
@@ -84,6 +83,7 @@ export function usePersonalBotCreation(options: Options) {
       return true;
     } catch (error) {
       if (current()) {
+        if (!state.agent) setState((cur) => (cur ? { ...cur, agent } : null));
         log.warn('personal bot could not be created', { error, code: 'unavailable' });
         setError("Couldn't confirm this bot was created. Try again to check the same request.");
       }

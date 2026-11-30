@@ -56,7 +56,14 @@ impl Machine {
             Effect::Notify(reason),
             Effect::Ended(EndReason::Error),
         ]);
-        self.enter(Phase::Failed(take), &[(Timer::Linger, FAILED_MS)], out)
+        self.enter(
+            Phase::Failed {
+                retry: Some(take),
+                pending: None,
+            },
+            &[(Timer::RetryExpiry, RETRY_AUDIO_MS)],
+            out,
+        )
     }
 
     pub(super) fn on_delivered(
@@ -101,10 +108,15 @@ impl Machine {
                 phase
             }
             (
-                phase @ (Phase::Transcribing(_) | Phase::Kept(_) | Phase::Failed(_)),
+                phase @ (Phase::Transcribing(_) | Phase::Kept(_) | Phase::Failed { .. }),
                 UserAction::Dismiss,
             ) => self.on_cancel(phase, out),
-            (Phase::Failed(take), UserAction::Retry) => {
+            (
+                Phase::Failed {
+                    retry: Some(take), ..
+                },
+                UserAction::Retry,
+            ) => {
                 out.extend([
                     Effect::HostRetry(take.clone()),
                     Effect::Show(Pill::Transcribing),

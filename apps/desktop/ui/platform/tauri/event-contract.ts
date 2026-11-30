@@ -117,6 +117,7 @@ export interface VoiceDrawingPayload {
   app: string;
   window: string;
   display: string;
+  tool?: 'pencil' | 'area';
 }
 export interface VoiceTranscriptPayload {
   messageId: string;

@@ -57,6 +57,7 @@ extern "C" {
     fn CGContextDrawImage(context: *mut c_void, rect: CGRect, image: *mut c_void);
     fn CGContextSetRGBFillColor(context: *mut c_void, r: f64, g: f64, b: f64, a: f64);
     fn CGContextFillRect(context: *mut c_void, rect: CGRect);
+    fn CGImageCreateWithImageInRect(image: *mut c_void, rect: CGRect) -> *mut c_void;
     fn CGImageGetWidth(image: *mut c_void) -> usize;
     fn CGImageGetHeight(image: *mut c_void) -> usize;
     fn CGImageRetain(image: *mut c_void) -> *mut c_void;
@@ -78,6 +79,14 @@ extern "C" {
 
 /// An owned CGImage reference, released on drop.
 pub(in crate::screen) struct Img(pub(in crate::screen) *mut c_void);
+
+impl Img {
+    pub(in crate::screen) fn crop(&self, rect: CGRect) -> Option<Self> {
+        // SAFETY: self owns the live source and CoreGraphics returns a new owned image.
+        let cropped = unsafe { CGImageCreateWithImageInRect(self.0, rect) };
+        (!cropped.is_null()).then(|| Self(cropped))
+    }
+}
 
 impl Drop for Img {
     fn drop(&mut self) {

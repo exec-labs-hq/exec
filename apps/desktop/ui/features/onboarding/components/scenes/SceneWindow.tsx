@@ -62,13 +62,13 @@ export function SceneWindow({ route, dock, tabs, children }: SceneWindowProps): 
   );
 }
 
-/** macOS window buttons, drawn quiet as they look in a window that is not in front. */
-function WindowControls(): React.JSX.Element {
+/** Decorative macOS window controls for onboarding scenes. */
+export function WindowControls({ active = false }: { active?: boolean }): React.JSX.Element {
   return (
-    <div className="flex h-9 shrink-0 items-center gap-2 px-3.5">
-      <span className="size-3 rounded-full bg-border-strong" />
-      <span className="size-3 rounded-full bg-border-strong" />
-      <span className="size-3 rounded-full bg-border-strong" />
+    <div aria-hidden="true" className="flex h-9 shrink-0 items-center gap-2 px-3.5">
+      <span className={`size-3 rounded-full ${active ? 'bg-danger' : 'bg-border-strong'}`} />
+      <span className={`size-3 rounded-full ${active ? 'bg-warning' : 'bg-border-strong'}`} />
+      <span className={`size-3 rounded-full ${active ? 'bg-success' : 'bg-border-strong'}`} />
     </div>
   );
 }
@@ -87,7 +87,7 @@ function SceneRail({ route, dock }: { route: SceneRoute; dock: ReactNode }): Rea
         {bot ? (
           <>
             <p className="mt-3 px-2 type-hint normal-case tracking-normal text-muted-foreground">Bots</p>
-            <span className="flex items-center gap-2 rounded-sm bg-overlay-hover px-2 py-1">
+            <span className="flex items-center gap-2 rounded-sm bg-muted px-2 py-1">
               <BotAvatar preset={bot.appearance} size="xs" lively={false} />
               <span className="truncate text-[13px] font-medium text-foreground">{bot.name}</span>
             </span>

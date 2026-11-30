@@ -48,7 +48,7 @@ impl VoiceSettingsState {
         let path = data_root.join(FILE_NAME);
         let current = file::load(&path);
         let hotkey = Arc::new(HotkeyConfig::new(current.talk_keys));
-        hotkey.set_dictate(current.dictation.then_some(current.dictate_key));
+        hotkey.set_dictate((current.enabled && current.dictation).then_some(current.dictate_key));
         Self {
             path,
             current: Mutex::new(current),
@@ -60,6 +60,10 @@ impl VoiceSettingsState {
     }
     pub fn get(&self) -> VoicePreferences {
         self.lock().clone()
+    }
+
+    pub(crate) fn screen_tool(&self) -> crate::screen::ink::ScreenTool {
+        self.lock().screen_tool
     }
 
     /// The live hotkey choice. The tap thread holds this and sees a change on the next key event.
@@ -81,7 +85,7 @@ impl VoiceSettingsState {
         })?;
         self.hotkey.set(next.talk_keys);
         self.hotkey
-            .set_dictate(next.dictation.then_some(next.dictate_key));
+            .set_dictate((next.enabled && next.dictation).then_some(next.dictate_key));
         *current = next.clone();
         Ok(next)
     }
@@ -126,6 +130,15 @@ fn view(preferences: VoicePreferences, wake_status: Option<&'static str>) -> Voi
 
 fn forbidden(message: String) -> ServiceError {
     ServiceError::new("forbidden", message, false)
+}
+
+fn cancel_dictation_if_disabled<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    saved: &VoicePreferences,
+) {
+    if !saved.dictation || !saved.enabled {
+        crate::voice_input::dictation::cancel_for_runtime(app);
+    }
 }
 
 /// The saved voice preferences.
@@ -180,6 +193,7 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
     let saved = tauri::async_runtime::spawn_blocking(move || writer.set(preferences))
         .await
         .map_err(|_| ServiceError::internal())??;
+    cancel_dictation_if_disabled(webview.app_handle(), &saved);
     if let Some(bridge) = slot.get("set_spoken_replies") {
         bridge.set_spoken_replies(saved.spoken_replies);
     }

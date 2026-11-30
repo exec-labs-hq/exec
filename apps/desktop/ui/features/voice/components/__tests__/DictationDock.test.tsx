@@ -62,3 +62,22 @@ test('collapsed, the mark stands alone with its buttons stacked under it', async
   await act(async () => button('Try again')?.click());
   expect(onAction).toHaveBeenCalledWith('retry');
 });
+
+test('expanded, expiring retry announces the new spoken recovery instruction and transfers focus from Try again to Dismiss', async () => {
+  await render('failed', false);
+  const statuses = () => [...host.querySelectorAll('[role="status"]')].map((node) => node.textContent);
+  expect(statuses()[0]).toBe("Didn't work");
+  expect(statuses()).toContain("Dictation didn't work. Try again, or dismiss it.");
+
+  const retryBtn = button('Try again');
+  expect(retryBtn).not.toBeNull();
+  retryBtn!.focus();
+  expect(document.activeElement).toBe(retryBtn);
+
+  await render('failed_expired', false);
+  expect(statuses()[0]).toBe("Didn't work");
+  expect(statuses()).toContain("Dictation didn't work. Hold the dictation key to try again.");
+  const dismissBtn = button('Dismiss');
+  expect(dismissBtn).not.toBeNull();
+  expect(document.activeElement).toBe(dismissBtn);
+});

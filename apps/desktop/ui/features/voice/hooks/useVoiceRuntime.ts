@@ -11,6 +11,7 @@ import {
 } from '../../../platform/tauri/voice.js';
 import { getState } from '../../../platform/tauri/state.js';
 import { voiceSettingsGet } from '../../../platform/tauri/voice-settings.js';
+import { onDictationView } from '../../../platform/tauri/dictation.js';
 import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
 import { showErrorToast } from '../../../components/toast.js';
@@ -110,13 +111,33 @@ export function useVoiceRuntime({
     && error.kind !== 'voice_input_boot'
     && error.kind !== 'microphone_permission'
     && error.kind !== START_FAILED.kind
-    && error.kind !== END_FAILED.kind;
+    && error.kind !== END_FAILED.kind
+    && error.kind !== 'dictation_failed'
+    && error.kind !== 'dictation_copy_failed'
+    && error.kind !== 'screen_context_failed';
 
   useCoreEvent('error', setError);
   useCoreEvent('voice:muted', ({ muted: nextMuted }) => setMutedState(nextMuted));
-  useCoreEvent('perms:changed', ({ microphone }) => {
-    if (microphone === 'granted') setError((current) => (current?.kind === 'microphone_permission' ? null : current));
+  useCoreEvent('perms:changed', ({ microphone, screenRecording }) => {
+    setError((current) => {
+      if (!current) return null;
+      if (microphone === 'granted' && (current.kind === 'microphone_permission' || (current.kind === 'dictation_failed' && current.fix_deeplink === 'perms'))) return null;
+      if (screenRecording === 'granted' && current.kind === 'screen_context_failed' && current.fix_deeplink === 'perms') return null;
+      return current;
+    });
   });
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void onDictationView(({ pill }) => {
+      if (!active || pill === 'failed' || pill === 'failed_expired') return;
+      setError((current) => (current?.kind === 'dictation_failed' ? null : current));
+    }).then((stop) => {
+      if (active) unlisten = stop;
+      else stop();
+    }).catch(() => undefined);
+    return () => { active = false; unlisten?.(); };
+  }, []);
 
   useEffect(() => {
     void voiceSettingsGet().catch(() => undefined);
@@ -142,7 +163,7 @@ export function useVoiceRuntime({
     if ((payload.state === 'idle' || payload.state === 'error') && (liveIdRef.current !== null || !startPending.current)) {
       setTarget(null);
     }
-    if (live) setError((current) => (current?.kind === 'microphone_permission' ? null : current));
+    if (live) setError((current) => (current?.kind === 'microphone_permission' || current?.kind === 'dictation_failed' ? null : current));
     if (live && payload.session_id !== liveIdRef.current) {
       liveIdRef.current = payload.session_id;
       setLiveSessionId(payload.session_id);

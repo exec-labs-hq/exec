@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 
-use crate::hotkey::{self, VoiceKeyTracker};
+use crate::hotkey::{self, VoiceKeyIntent, VoiceKeyTracker};
 use crate::ipc::{self, ErrorEvent};
 use crate::permissions;
 use crate::voice_cues;
@@ -54,16 +54,27 @@ pub(crate) fn spawn_voice_key_source(
             }
         }
     };
+    let hotkey_config = app
+        .state::<Arc<voice_settings::VoiceSettingsState>>()
+        .hotkey();
     let toggle = {
         let slot = slot.clone();
         let tracker = tracker.clone();
+        let app = app.clone();
+        let hotkey = hotkey_config.clone();
         move || {
             tracing::debug!(target: "hotkey", "hands-free toggle");
             if let Some(session) = slot.get("voice key hands-free") {
-                // Only a hold that was admitted can switch; anything else is a stray Command press.
-                if tracker.lock().unwrap().lock_in_hold() {
-                    session.toggle_handsfree();
-                }
+                VoiceKeyTracker::toggle_in_hold(
+                    &tracker,
+                    hotkey.is_paused(),
+                    session.handsfree_active(),
+                    session.voice_is_snoozed(),
+                    || {
+                        session.toggle_handsfree();
+                    },
+                    || crate::screen::ink::cancel(&app),
+                );
             }
         }
     };
@@ -82,10 +93,6 @@ pub(crate) fn spawn_voice_key_source(
             crate::screen::ink::cancel(&escape_app);
         }
     };
-    // The person's key choice is shared with the tap, so a Settings change needs no restart.
-    let hotkey_config = app
-        .state::<Arc<voice_settings::VoiceSettingsState>>()
-        .hotkey();
     voice_cues::warm_up();
     crate::voice_input::dictation::install(&app, slot_for_dictation);
     let dictate_app = app.clone();
@@ -98,8 +105,6 @@ fn on_ptt_down(
     session: &Arc<VoiceInputBridge>,
     tracker: &Arc<Mutex<VoiceKeyTracker>>,
 ) {
-    // Before anything of this press is written, so a release held back for the last picture cannot cancel it.
-    crate::screen::ink::on_ptt_down(app);
     let focused = crate::context::current_focused_app();
     let press = {
         let mut tracker = tracker.lock().unwrap();
@@ -108,6 +113,8 @@ fn on_ptt_down(
         };
         press
     };
+    // Retire any older capture before writing this admitted press.
+    crate::screen::ink::on_ptt_down(app);
     activate(app, session, tracker, press);
 }
 
@@ -120,17 +127,35 @@ fn activate(
     let app = app.clone();
     let s = session.clone();
     let tracker = tracker.clone();
+    let settings = app.state::<Arc<voice_settings::VoiceSettingsState>>();
+    let tool = settings.screen_tool();
+    let hotkey = settings.hotkey();
     tauri::async_runtime::spawn(async move {
         let permission = voice_microphone_state().await;
-        let Some(acceptance) = admit_press(
+        let sensitive =
+            crate::context::is_sensitive_context(&crate::context::current_focused_app());
+        let was_handsfree = s.handsfree_active();
+        let snoozed = !was_handsfree && s.voice_is_snoozed();
+        let Some(acceptance) = VoiceKeyTracker::admit_press(
             &tracker,
             press,
             permission == permissions::PermissionState::Granted,
-            || s.ptt_start(),
+            || hotkey.is_paused() || sensitive,
+            was_handsfree,
+            snoozed,
+            |intent| {
+                if intent != VoiceKeyIntent::Hold {
+                    s.toggle_handsfree()
+                } else if was_handsfree && !snoozed {
+                    WriteAcceptance::Accepted
+                } else {
+                    s.ptt_start()
+                }
+            },
             || {},
             || {
-                if s.spoken_replies() {
-                    crate::screen::ink::on_ptt_started(&app);
+                if s.spoken_replies() && !s.voice_is_snoozed() {
+                    crate::screen::ink::on_ptt_started(&app, tool);
                 }
             },
         ) else {
@@ -174,7 +199,7 @@ fn on_ptt_up(
     // drawing is being sent, so the voice has the picture before its question ends.
     let stopper = session.clone();
     crate::screen::ink::on_ptt_released(app, move || {
-        if stop {
+        if stop && !stopper.handsfree_active() {
             stopper.ptt_stop();
         }
     });
@@ -232,35 +257,6 @@ fn report_microphone_permission(app: &AppHandle, state: permissions::PermissionS
             false
         }
     }
-}
-
-fn admit_press(
-    tracker: &Mutex<VoiceKeyTracker>,
-    press: u64,
-    granted: bool,
-    start: impl FnOnce() -> WriteAcceptance,
-    after_lock: impl FnOnce(),
-    start_ink: impl FnOnce(),
-) -> Option<Option<WriteAcceptance>> {
-    let acceptance = {
-        let mut tracker = tracker.lock().unwrap();
-        if !tracker.is_pending(press) {
-            return None;
-        }
-        if tracker.complete(press, granted) {
-            let acceptance = start();
-            if acceptance == WriteAcceptance::Rejected {
-                tracker.release();
-            } else {
-                start_ink();
-            }
-            Some(acceptance)
-        } else {
-            None
-        }
-    };
-    after_lock();
-    Some(acceptance)
 }
 
 #[cfg(test)]

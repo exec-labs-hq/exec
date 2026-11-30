@@ -27,7 +27,7 @@ function makeSettingsView(
   return {
     preferences: {
       enabled: true,
-      talkKeys: 'left_option',
+      talkKeys: 'left_option', screenTool: 'pencil',
       voice: null,
       spokenReplies: true,
       wakeWord: false,
@@ -87,23 +87,24 @@ test('useVoiceKeys starts with defaults, hydrates from voiceSettingsGet, and kee
   expect(latestKeys).toEqual({
     talkKeys: 'left_option',
     dictateKey: 'left_control',
+    screenTool: 'pencil',
     voiceOn: true,
     dictationOn: true,
   });
 
   await act(async () => {
     deferred.resolve(
-      makeSettingsView({ talkKeys: 'right_option', dictateKey: 'right_control', dictation: false }, true),
+      makeSettingsView({ talkKeys: 'right_option', dictateKey: 'right_control', screenTool: 'area', dictation: false }, true),
     );
     await deferred.promise;
   });
   expect(latestKeys).toEqual({
     talkKeys: 'right_option',
     dictateKey: 'right_control',
+    screenTool: 'area',
     voiceOn: true,
     dictationOn: false,
   });
-
   // Remount with rejection: keeps DEFAULT_VOICE_KEYS without throwing.
   await act(async () => {
     root.unmount();

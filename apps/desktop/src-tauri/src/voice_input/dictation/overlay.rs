@@ -6,13 +6,11 @@
 //! How it fits: `runner` calls [`Overlay::show`] and [`Overlay::hide`]; the pages ask
 //! [`Overlay::current`] when they open late and listen to [`PILL_EVENT`] after that.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-
-use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::model::Pill;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
 
 /// The Console's own page. While it has focus the take shows in its sidebar, not over it.
 const CONSOLE: &str = "console";
@@ -33,6 +31,7 @@ pub enum Name {
     Inserted,
     NoField,
     Failed,
+    FailedExpired,
 }
 
 impl From<Pill> for Name {
@@ -44,112 +43,190 @@ impl From<Pill> for Name {
             Pill::Inserted => Self::Inserted,
             Pill::NoField => Self::NoField,
             Pill::Failed => Self::Failed,
+            Pill::FailedExpired => Self::FailedExpired,
         }
     }
 }
 
-pub struct Overlay {
-    view: Mutex<View>,
+#[derive(Debug, Clone, Copy)]
+struct OverlayState {
+    view: View,
     /// The take is showing in the Console's sidebar rather than in the corner tab.
-    docked: Arc<AtomicBool>,
+    docked: bool,
     /// Onboarding owns the take, so the pill stays inside the Console and never opens the corner window.
-    onboarding: Arc<AtomicBool>,
+    onboarding: bool,
+    /// Monotonic counter fencing queued main-thread emissions against newer shows or hides.
+    generation: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ShowPlan {
+    generation: u64,
+    console_view: View,
+    companion_view: View,
+    #[cfg(test)]
+    corner_active: bool,
+    emit_console: bool,
+}
+
+pub struct Overlay {
+    state: Arc<Mutex<OverlayState>>,
 }
 
 impl Default for Overlay {
     fn default() -> Self {
         Self {
-            view: Mutex::new(View { pill: None }),
-            docked: Arc::new(AtomicBool::new(false)),
-            onboarding: Arc::new(AtomicBool::new(false)),
+            state: Arc::new(Mutex::new(OverlayState {
+                view: View { pill: None },
+                docked: false,
+                onboarding: false,
+                generation: 0,
+            })),
         }
     }
 }
 
+fn lock_state(state: &Mutex<OverlayState>) -> MutexGuard<'_, OverlayState> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl Overlay {
     pub fn set_onboarding(&self, enabled: bool) {
-        self.onboarding.store(enabled, Ordering::Release);
+        lock_state(&self.state).onboarding = enabled;
     }
 
     pub fn is_onboarding(&self) -> bool {
-        self.onboarding.load(Ordering::Acquire)
+        lock_state(&self.state).onboarding
     }
 
     /// Atomically clear onboarding ownership, returning whether an onboarding take was active.
     pub fn take_onboarding(&self) -> bool {
-        self.onboarding.swap(false, Ordering::AcqRel)
+        std::mem::replace(&mut lock_state(&self.state).onboarding, false)
     }
 
-    /// What the corner tab draws: the pill only while the take is not docked in the sidebar.
+    /// True iff a dictation pill currently owns the desktop corner window.
+    pub fn corner_active(&self) -> bool {
+        let state = lock_state(&self.state);
+        state.view.pill.is_some() && !state.docked && !state.onboarding
+    }
+
+    #[cfg(test)]
+    pub fn generation_is(&self, generation: u64) -> bool {
+        lock_state(&self.state).generation == generation
+    }
+
+    fn show_plan(&self, pill: Pill, console_is_focused: bool) -> ShowPlan {
+        let mut state = lock_state(&self.state);
+        let was_docked = state.docked;
+        let was_failed = matches!(state.view.pill, Some(Name::Failed | Name::FailedExpired));
+        state.generation += 1;
+        // Inside Exec (or during onboarding) the Console carries the take; elsewhere the corner tab does.
+        let docked = if pill == Pill::FailedExpired {
+            state.docked
+        } else {
+            state.onboarding || console_is_focused
+        };
+        let view = View {
+            pill: Some(Name::from(pill)),
+        };
+        let none = View { pill: None };
+        state.view = view;
+        state.docked = docked;
+        let is_failed = matches!(view.pill, Some(Name::Failed | Name::FailedExpired));
+        ShowPlan {
+            generation: state.generation,
+            console_view: if docked { view } else { none },
+            companion_view: if docked { none } else { view },
+            #[cfg(test)]
+            corner_active: !docked && !state.onboarding,
+            emit_console: docked || was_docked || (was_failed && !is_failed),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn apply_show(&self, pill: Pill, console_is_focused: bool) -> (u64, View, View, bool) {
+        let plan = self.show_plan(pill, console_is_focused);
+        (
+            plan.generation,
+            plan.console_view,
+            plan.companion_view,
+            plan.corner_active,
+        )
+    }
+
+    pub fn apply_hide(&self) -> u64 {
+        let mut state = lock_state(&self.state);
+        state.generation += 1;
+        state.view = View { pill: None };
+        state.docked = false;
+        state.generation
+    }
+
+    /// What the corner tab draws: the pill only while the take is not docked or in onboarding.
     pub fn current(&self) -> View {
-        let view = self.view();
-        if self.docked.load(Ordering::Acquire) {
+        let state = lock_state(&self.state);
+        if state.docked || state.onboarding {
             View { pill: None }
         } else {
-            view
+            state.view
         }
     }
 
     /// What the Console's sidebar draws: the pill only while the take is docked there.
     pub fn current_for_console(&self) -> View {
-        let view = self.view();
-        if self.docked.load(Ordering::Acquire) {
-            view
+        let state = lock_state(&self.state);
+        if state.docked {
+            state.view
         } else {
             View { pill: None }
         }
     }
 
-    fn view(&self) -> View {
-        *self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     pub fn show(&self, app: &AppHandle, pill: Pill) {
-        let view = View {
-            pill: Some(Name::from(pill)),
+        let focused = if pill == Pill::FailedExpired || self.is_onboarding() {
+            false
+        } else {
+            crate::companion::is_window_focused(app, CONSOLE)
         };
-        *self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = view;
+        let plan = self.show_plan(pill, focused);
+        crate::companion::sync_dictation(app);
+        let state = self.state.clone();
         let handle = app.clone();
-        let docked_flag = self.docked.clone();
-        let force_console = self.onboarding.clone();
         let _ = app.run_on_main_thread(move || {
-            // Inside Exec (or during onboarding) the Console carries the take; elsewhere the corner tab does.
-            let docked = force_console.load(Ordering::Acquire) || console_focused(&handle);
-            docked_flag.store(docked, Ordering::Release);
-            let none = View { pill: None };
-            let _ = handle.emit_to(CONSOLE, PILL_EVENT, if docked { view } else { none });
+            if lock_state(&state).generation != plan.generation {
+                return;
+            }
+            if plan.emit_console {
+                let _ = handle.emit_to(CONSOLE, PILL_EVENT, plan.console_view);
+            }
             let _ = handle.emit_to(
                 crate::companion::COMPANION_LABEL,
                 PILL_EVENT,
-                if docked { none } else { view },
+                plan.companion_view,
             );
         });
     }
 
-    pub fn hide<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
-        let view = View { pill: None };
-        *self
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = view;
-        self.docked.store(false, Ordering::Release);
+    pub fn hide(&self, app: &AppHandle) {
+        self.hide_runtime(app);
+        crate::companion::sync_dictation(app);
+    }
+
+    pub fn hide_runtime<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
+        let generation = self.apply_hide();
+        let state = self.state.clone();
         let handle = app.clone();
+        let view = View { pill: None };
         let _ = app.run_on_main_thread(move || {
+            if lock_state(&state).generation != generation {
+                return;
+            }
             let _ = handle.emit_to(CONSOLE, PILL_EVENT, view);
             let _ = handle.emit_to(crate::companion::COMPANION_LABEL, PILL_EVENT, view);
         });
     }
-}
-
-fn console_focused(app: &AppHandle) -> bool {
-    app.get_webview_window(CONSOLE)
-        .is_some_and(|window| window.is_focused().unwrap_or(false))
 }
 
 #[cfg(test)]

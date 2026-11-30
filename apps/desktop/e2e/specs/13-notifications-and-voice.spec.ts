@@ -125,6 +125,47 @@ test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Sett
     expect(tauriHost.getInvocations('end_session')).toHaveLength(1);
   });
 
+  test('the desktop corner keeps a dictation failure visible after retry expires with Console mounted', async ({ page, tauriHost }) => {
+    let state: unknown = null;
+    const syncLaunchers: boolean[] = [];
+    tauriHost.overrideCommand('companion_state', async () => state);
+    tauriHost.overrideCommand('companion_sync', async ({ state: next, launcher }) => {
+      state = next;
+      syncLaunchers.push(Boolean(launcher));
+      await tauriHost.emitTo('companion', 'companion://state', state);
+    });
+    tauriHost.overrideCommand('dictation_action', async ({ action }) => {
+      if (action === 'dismiss') {
+        await tauriHost.emitTo('console', 'dictation:pill', { pill: null });
+        await tauriHost.emitTo('companion', 'dictation:pill', { pill: null });
+      }
+    });
+    await openRecoveryChat(page);
+    await tauriHost.emit('dock:changed', { docked: false });
+    const companion = await page.context().newPage();
+    await companion.setViewportSize({ width: 40, height: 32 });
+    await companion.goto('/companion/?browser_label=companion');
+    await expect(companion.getByRole('button', { name: 'Start voice', exact: true })).toBeVisible();
+
+    await tauriHost.emitTo('companion', 'dictation:pill', { pill: 'transcribing' });
+    await expect(companion.getByRole('status')).toHaveText('Writing what you said');
+    await tauriHost.emitTo('companion', 'dictation:pill', { pill: 'failed' });
+    await tauriHost.emit('error', { kind: 'dictation_failed', message: 'Dictation took too long. Try again.', transient: true });
+    await expect(companion.getByRole('button', { name: 'Try dictation again' })).toBeVisible();
+    await expect(toasts(page).locator('[data-exec-toast]')).toHaveCount(0);
+    expect(syncLaunchers.at(-1)).toBe(true);
+
+    await tauriHost.emitTo('companion', 'dictation:pill', { pill: 'failed_expired' });
+    await tauriHost.emitTo('companion', 'companion://state', null);
+    const dismiss = companion.getByRole('button', { name: 'Dismiss dictation error' });
+    await expect(dismiss).toBeVisible();
+    await expect(companion.getByRole('button', { name: 'Start voice', exact: true })).toHaveCount(0);
+    await dismiss.click();
+    expect(tauriHost.getInvocations('dictation_action').at(-1)?.args).toEqual({ action: 'dismiss' });
+    await expect(companion.getByRole('button', { name: 'Start voice', exact: true })).toBeVisible();
+    await companion.close();
+  });
+
   test('clicking the desktop corner overlay starts Voice and opens VoiceCallPill while Console is unfocused', async ({ page, tauriHost }) => {
     await openRecoveryChat(page);
     await tauriHost.emit('dock:changed', { docked: false });

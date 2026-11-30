@@ -28,7 +28,7 @@ vi.mock('../../../../components/hooks/index.js', () => ({
   useCoreEvent: (name: string, fn: (payload: unknown) => void) => { mocks.events.set(name, fn); },
 }));
 
-const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true };
+const base: VoicePreferences = { enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true };
 const viewOf = (preferences: VoicePreferences, active = true, wakeStatus: VoiceSettingsView['wakeStatus'] = 'unsupported'): VoiceSettingsView => ({
   preferences,
   active,

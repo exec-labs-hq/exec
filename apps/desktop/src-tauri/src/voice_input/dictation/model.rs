@@ -16,8 +16,8 @@ pub const DELIVERY_MS: u64 = 3_000;
 pub const FADE_MS: u64 = 900;
 /// Text with nowhere to go is copied at once and the "copied" pill stays this long.
 pub const KEPT_MS: u64 = 3_000;
-/// A failure waits this long for the person to try again.
-pub const FAILED_MS: u64 = 20_000;
+/// How long a failed take's audio remains available to retry.
+pub const RETRY_AUDIO_MS: u64 = 20_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Timer {
@@ -27,6 +27,7 @@ pub enum Timer {
     Backstop,
     Fade,
     Linger,
+    RetryExpiry,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,7 @@ pub enum Pill {
     Inserted,
     NoField,
     Failed,
+    FailedExpired,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +129,7 @@ pub enum Effect {
         ms: u64,
         epoch: u64,
     },
+    Disarm(Timer),
     Deliver {
         take: String,
         text: String,

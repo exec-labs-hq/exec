@@ -53,7 +53,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       )}
       <VoiceErrorGate
         sessionState={voice.status.sessionState}
-        error={onboarding && voice.status.error?.kind === 'microphone_permission' ? null : voice.status.error}
+        error={onboarding && (voice.status.error?.kind === 'microphone_permission' || voice.status.error?.kind === 'dictation_failed') ? null : voice.status.error}
         endFailed={voice.status.error?.kind === 'voice_end_failed'}
         onEnd={voice.actions.end}
         voiceUnavailable={voice.status.unavailable}

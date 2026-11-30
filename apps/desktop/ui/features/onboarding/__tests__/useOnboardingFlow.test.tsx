@@ -62,12 +62,13 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-test('walks all 12 steps from welcome to ready, records completion metric and storage flag, and closes once', async () => {
+test('walks from welcome through screen practice to ready, records completion metric and storage flag, and closes once', async () => {
   await mount('acct-maya');
   expect(flow.step).toBe('welcome');
   expect(flow.index).toBe(0);
-  expect(flow.total).toBe(12);
-  expect(ONBOARDING_STEPS).toHaveLength(12);
+  expect(flow.total).toBe(ONBOARDING_STEPS.length);
+  expect(ONBOARDING_STEPS).toHaveLength(13);
+  expect(ONBOARDING_STEPS[ONBOARDING_STEPS.indexOf('hands_free') + 1]).toBe('screen_practice');
 
   for (let expectedIndex = 1; expectedIndex < ONBOARDING_STEPS.length; expectedIndex += 1) {
     act(() => {

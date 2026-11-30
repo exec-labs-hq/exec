@@ -64,3 +64,30 @@ test('the note comes after the brief and before the words, and without one the r
   expect(withBrief('fix this')).toBe(`${VOICE_BRIEF}\n\nfix this`);
   expect(withBrief('fix this', '[note]')).toBe(`${VOICE_BRIEF}\n\n[note]\n\nfix this`);
 });
+
+test('drawingNote uses cropped selection wording for Select Area and drawing wording for Magic Pencil or legacy payloads', () => {
+  const areaNote = drawingNote({
+    path: '/Users/me/exec/overlay-drawings/drawing-2.jpg',
+    app: '',
+    window: '',
+    display: 'display 1 of 2',
+    tool: 'area',
+  });
+  expect(areaNote).toBe(
+    '[While asking, the person selected an area of their screen. Open this cropped screenshot of the selected region to see what they pointed at: /Users/me/exec/overlay-drawings/drawing-2.jpg (taken in display 1 of 2). The cropped region shows what they mean by "this".]',
+  );
+
+  const areaNoWhere = drawingNote({
+    path: '/Users/me/exec/overlay-drawings/drawing-3.jpg',
+    app: '',
+    window: '',
+    display: '',
+    tool: 'area',
+  });
+  expect(areaNoWhere).toBe(
+    '[While asking, the person selected an area of their screen. Open this cropped screenshot of the selected region to see what they pointed at: /Users/me/exec/overlay-drawings/drawing-3.jpg. The cropped region shows what they mean by "this".]',
+  );
+
+  const pencilNote = drawingNote({ ...drawing, tool: 'pencil' });
+  expect(pencilNote).toBe(drawingNote(drawing));
+});

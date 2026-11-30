@@ -4,28 +4,26 @@
 //! approval API.  Harness Host owns those responsibilities.  Voice Input Host
 //! owns only audio capture and final user transcripts.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::io::Write;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use exec_fatal_record::FatalRecorder;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, watch};
 
-use crate::ipc::{emit_all, ErrorEvent, EV_ERROR, EV_STATE_CHANGED};
+use crate::ipc::{emit_all, EV_STATE_CHANGED};
 pub use crate::ndjson::WriteAcceptance;
 use crate::ndjson::{NdjsonWriter, OutboundFrame, WriterLimits};
 use crate::state::{AppState, Mode, SessionState};
 
-use super::call_record::{self, CallRecorder};
+use super::call_record::CallRecorder;
 use super::protocol::host;
 use super::protocol::*;
 use super::runtime_paths::resolve_voice_input_launch;
 use super::shutdown::{kill_process_tree, wait_or_kill_child};
-use super::{dictation, talk_cues, task_status, wake};
-
 #[path = "auth_admission.rs"]
 mod auth_admission;
 #[path = "call_end.rs"]
@@ -41,6 +39,8 @@ mod onboarding;
 mod process_watch;
 #[path = "ptt_edge.rs"]
 mod ptt_edge;
+mod reader;
+use reader::emit_voice_runtime_failure;
 #[path = "bridge_status.rs"]
 mod status;
 
@@ -211,7 +211,7 @@ impl VoiceInputBridge {
         let (ready_tx, ready_rx) = oneshot::channel();
         {
             let shared = shared.clone();
-            std::thread::spawn(move || reader_main(&shared, stdout, ready_tx));
+            std::thread::spawn(move || reader::reader_main(&shared, stdout, ready_tx));
         }
         let verdict = tokio::time::timeout(HANDSHAKE_TIMEOUT, ready_rx).await;
         let failure = match verdict {
@@ -290,6 +290,11 @@ impl VoiceInputBridge {
     }
 
     pub fn toggle_handsfree(&self) -> WriteAcceptance {
+        if !call_end::should_send_handsfree_toggle(self.handsfree_active(), || {
+            self.shared.snoozed("hands-free toggle")
+        }) {
+            return WriteAcceptance::Accepted;
+        }
         self.shared.cancel_call(&host::handsfree_toggle())
     }
 
@@ -350,7 +355,8 @@ impl VoiceInputBridge {
     /// with the key release that follows it, so the voice has the picture before its question ends.
     pub fn screen_image(&self, jpeg_base64: String) -> WriteAcceptance {
         match host::screen_image(jpeg_base64) {
-            Some(message) => self.shared.write_priority(&message),
+            // Enqueue only. The screen capture caller holds its epoch lock while sending.
+            Some(message) => self.shared.writer.priority(frame(&message)),
             None => WriteAcceptance::Rejected,
         }
     }
@@ -447,201 +453,6 @@ impl Drop for VoiceInputBridge {
     fn drop(&mut self) {
         self.shutdown();
     }
-}
-
-#[derive(Default)]
-struct ReaderState {
-    last_muted: Option<bool>,
-    last_error: Option<String>,
-    saw_fatal: bool,
-}
-
-fn reader_main(
-    shared: &Arc<Shared>,
-    stdout: ChildStdout,
-    ready_tx: oneshot::Sender<Result<(), String>>,
-) {
-    let mut ready_tx = Some(ready_tx);
-    let mut state = ReaderState::default();
-    for line in BufReader::new(stdout).lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let message = match decode_voice_input_line(&line) {
-            Ok(message) => message,
-            Err(_error) => {
-                // Length only: a frame can carry the person's speech or transcript.
-                tracing::warn!(target: "voice-input", bytes = line.len(), "dropped invalid frame");
-                continue;
-            }
-        };
-        match message {
-            VoiceInputToHost::ReadyMessage(message) => {
-                let Some(tx) = ready_tx.take() else {
-                    tracing::warn!(target: "voice-input", "duplicate ready ignored");
-                    continue;
-                };
-                if message.v != i64::from(VOICE_INPUT_PROTOCOL_VERSION) {
-                    let _ = tx.send(Err(format!(
-                        "Voice Input Host protocol version mismatch: host {VOICE_INPUT_PROTOCOL_VERSION}, child {}",
-                        message.v
-                    )));
-                    return;
-                }
-                let _ = shared.ready.set(ReadyInfo {
-                    voice_ok: message.voice_ok,
-                    engine_ok: message.engine_ok,
-                    realtime_model: message.realtime_model,
-                });
-                let _ = tx.send(Ok(()));
-            }
-            VoiceInputToHost::FatalMessage(message) => {
-                state.saw_fatal = true;
-                if let Some(tx) = ready_tx.take() {
-                    let _ = tx.send(Err(message.message));
-                    return;
-                }
-                shared.writer.mark_unhealthy();
-                emit_voice_runtime_failure(&shared.app);
-            }
-            _ if ready_tx.is_some() => {
-                tracing::warn!(target: "voice-input", "ignored pre-ready frame");
-            }
-            VoiceInputToHost::AuthTokenRequiredMessage(message) => {
-                let Some(service) = shared.app.try_state::<Arc<crate::auth::AuthService>>() else {
-                    continue;
-                };
-                let service = service.inner().clone();
-                let shared = shared.clone();
-                tauri::async_runtime::spawn(async move {
-                    match crate::auth::ensure_or_request_refresh(
-                        &shared.app,
-                        &service,
-                        message.min_validity_seconds.max(0),
-                    )
-                    .await
-                    {
-                        Ok(Some(session)) => {
-                            let _ = service.publish_current_voice_session(&session, || {
-                                shared.publish_auth(session.token.clone(), session.expires_at);
-                            });
-                        }
-                        Ok(None) => auth_admission::clear_auth(&shared.writer),
-                        Err(_error) => {
-                            tracing::warn!(target: "voice-input", "auth token request failed");
-                        }
-                    }
-                });
-            }
-            VoiceInputToHost::VoiceSnapshotMessage(message) => {
-                apply_snapshot(shared, message, &mut state)
-            }
-            VoiceInputToHost::LevelMessage(message) => {
-                live_events::emit_level(&shared.app, message.v)
-            }
-            VoiceInputToHost::RealtimeSessionStartedMessage(message) => {
-                shared
-                    .inner
-                    .lock()
-                    .unwrap()
-                    .call_started(message.realtime_session_id.clone());
-                shared.records.record(call_record::started(&message));
-            }
-            VoiceInputToHost::RealtimeSessionEndedMessage(message) => {
-                call_end::clear_screen_surfaces(&shared.app);
-                shared
-                    .inner
-                    .lock()
-                    .unwrap()
-                    .call_ended(&message.realtime_session_id, &message.reason);
-                shared.records.record(call_record::ended(&message));
-            }
-            // Status is read by the app from its own record: no Console page in the path, so it is
-            // instant and the Console being busy, closed or slow cannot delay what the person hears.
-            VoiceInputToHost::ToolCallMessage(message) if task_status::handles(&message.name) => {
-                let shared = shared.clone();
-                tauri::async_runtime::spawn(async move {
-                    let output = task_status::answer(&shared.app, &message.arguments).await;
-                    shared.write_normal(&host::tool_result(message.call_id, output));
-                });
-            }
-            message @ (VoiceInputToHost::RealtimeTranscriptMessage(_)
-            | VoiceInputToHost::LiveCaptionMessage(_)
-            | VoiceInputToHost::NarrationMessage(_)
-            | VoiceInputToHost::ToolCallMessage(_)) => {
-                if let Some((event, payload)) =
-                    live_events::event(message, || crate::screen::ink::take_drawing(&shared.app))
-                {
-                    let _ = shared.app.emit_to("console", event, payload);
-                }
-            }
-            VoiceInputToHost::RealtimeUsageMessage(message) => {
-                shared.records.record(call_record::usage(&message));
-            }
-            VoiceInputToHost::WakeStatusMessage(message) => {
-                wake::on_status(&shared.app, &message.state)
-            }
-            VoiceInputToHost::WakeDetectedMessage(_) => wake::on_detected(&shared.app),
-            VoiceInputToHost::UnheardSpeechMessage(_) => talk_cues::unheard(&shared.app),
-            VoiceInputToHost::AwaitingReplyMessage(_) => talk_cues::awaiting_reply(),
-            message @ (VoiceInputToHost::DictationResultMessage(_)
-            | VoiceInputToHost::DictationFailedMessage(_)) => {
-                dictation::on_host_message(&shared.app, message)
-            }
-        }
-    }
-    if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {
-        shared.writer.mark_unhealthy();
-        emit_voice_runtime_failure(&shared.app);
-    }
-}
-
-fn apply_snapshot(shared: &Arc<Shared>, message: VoiceSnapshotMessage, reader: &mut ReaderState) {
-    shared.inner.lock().unwrap().muted = message.muted;
-    if reader.last_muted != Some(message.muted) {
-        reader.last_muted = Some(message.muted);
-        emit_all(
-            &shared.app,
-            crate::ipc::EV_VOICE_MUTED,
-            crate::ipc::VoiceMuted {
-                muted: message.muted,
-            },
-        );
-    }
-    let fresh_error = reader.last_error != message.error && message.error.is_some();
-    if let (true, Some(error)) = (fresh_error, &message.error) {
-        let payload = ErrorEvent {
-            kind: "voice".into(),
-            message: error.clone(),
-            fix_deeplink: None,
-            transient: true,
-        };
-        emit_all(&shared.app, EV_ERROR, payload);
-    }
-    reader.last_error.clone_from(&message.error);
-    let (state, mode) = session_for(message.state, message.hands_free);
-    if matches!(state, SessionState::Idle | SessionState::Error) {
-        call_end::clear_screen_surfaces(&shared.app);
-    } else if call_end::cancels_ink_on_snapshot(state, mode) {
-        crate::screen::ink::cancel(&shared.app);
-    }
-    let (was_state, was_hf) = {
-        let cur = shared.state_tx.borrow();
-        (cur.state, cur.mode == Some(Mode::HandsFree))
-    };
-    let is_hf = mode == Some(Mode::HandsFree);
-    talk_cues::snapshot_cues(was_state, state, was_hf, is_hf, fresh_error);
-    let conv_id = (state != SessionState::Idle)
-        .then_some(message.conversation_id)
-        .flatten();
-    shared.broadcast(state, mode, conv_id);
-}
-
-fn emit_voice_runtime_failure(app: &AppHandle) {
-    call_end::clear_screen_surfaces(app);
-    wake::on_host_gone(app);
-    let _ = app.emit("exec:voice-input-runtime-failed", ());
 }
 
 #[cfg(test)]

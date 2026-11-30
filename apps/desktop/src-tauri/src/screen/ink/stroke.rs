@@ -3,6 +3,10 @@
 //! Why: the same points paint the live overlay and the screenshot, so the picture always shows
 //! what the person saw. A click is not a drawing, so a drag shorter than `MIN_LENGTH` is dropped.
 
+use super::area::Selection;
+use super::ScreenTool;
+use crate::screen::display_rect::DisplayRect;
+
 /// A place on the display, in logical points from its top-left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
@@ -36,6 +40,8 @@ pub struct Ink {
     strokes: Vec<Stroke>,
     points: usize,
     open: bool,
+    tool: ScreenTool,
+    selection: Selection,
 }
 
 fn length(stroke: &[Point]) -> f64 {
@@ -46,6 +52,10 @@ fn length(stroke: &[Point]) -> f64 {
 }
 
 impl Ink {
+    pub(super) fn tool(&self) -> ScreenTool {
+        self.tool
+    }
+
     /// Every line, including the one still being drawn.
     pub fn strokes(&self) -> &[Stroke] {
         &self.strokes
@@ -53,15 +63,33 @@ impl Ink {
 
     /// Whether a finished line exists. A drag in progress is not yet a drawing.
     pub fn has_drawing(&self) -> bool {
-        self.strokes.len() > usize::from(self.open)
+        self.selection.committed().is_some() || self.strokes.len() > usize::from(self.open)
     }
 
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.reset(self.tool);
+    }
+
+    pub(super) fn reset(&mut self, tool: ScreenTool) {
+        *self = Self {
+            tool,
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn visible_area(&self) -> Option<DisplayRect> {
+        self.selection.visible()
+    }
+
+    pub(super) fn committed_area(&self) -> Option<DisplayRect> {
+        self.selection.committed()
     }
 
     /// Start a line at `at`. False when the point is unusable or the bounds are reached.
     pub fn begin(&mut self, at: Point) -> bool {
+        if self.tool == ScreenTool::Area {
+            return self.selection.begin(at);
+        }
         self.end();
         if !at.x.is_finite()
             || !at.y.is_finite()
@@ -78,6 +106,9 @@ impl Ink {
 
     /// Extend the line in progress. True when something visible was added.
     pub fn extend(&mut self, to: Point) -> bool {
+        if self.tool == ScreenTool::Area {
+            return self.selection.extend(to);
+        }
         if !self.open || !to.x.is_finite() || !to.y.is_finite() || self.points >= MAX_POINTS {
             return false;
         }
@@ -95,6 +126,13 @@ impl Ink {
 
     /// Finish the line in progress, dropping it if it was a click.
     pub fn end(&mut self) -> Ended {
+        if self.tool == ScreenTool::Area {
+            return match self.selection.end() {
+                Some(true) => Ended::Kept,
+                Some(false) => Ended::Dropped,
+                None => Ended::Nothing,
+            };
+        }
         if !self.open {
             return Ended::Nothing;
         }

@@ -6,7 +6,7 @@ const ROW: ReadonlyArray<{ id: string; symbol: string; name: string; code: strin
   { id: 'cl', symbol: '⌃', name: 'control', code: 'ControlLeft', grow: 1 },
   { id: 'ol', symbol: '⌥', name: 'option', code: 'AltLeft', grow: 1 },
   { id: 'ml', symbol: '⌘', name: 'command', code: 'MetaLeft', grow: 1.3 },
-  { id: 'space', symbol: '', name: '', code: null, grow: 5 },
+  { id: 'space', symbol: '', name: '', code: null, grow: 3 },
   { id: 'mr', symbol: '⌘', name: 'command', code: 'MetaRight', grow: 1.3 },
   { id: 'or', symbol: '⌥', name: 'option', code: 'AltRight', grow: 1 },
   { id: 'cr', symbol: '⌃', name: 'control', code: 'ControlRight', grow: 1 },
@@ -23,7 +23,7 @@ export interface KeyboardSceneProps {
 export function KeyboardScene({ targets, pressed }: KeyboardSceneProps): React.JSX.Element {
   const wanted = new Set<string>(targets.map((key) => key.code));
   return (
-    <div aria-hidden="true" className="flex w-full max-w-[520px] select-none gap-1 rounded-card border border-border bg-card/60 p-1 shadow-inset-hairline">
+    <div aria-hidden="true" data-testid="practice-keyboard" className="flex w-full max-w-[520px] select-none gap-1 rounded-card border border-border bg-card/60 p-1 shadow-inset-hairline">
       {ROW.map((key) => {
         const isDown = key.code !== null && pressed.has(key.code);
         const isTarget = key.code !== null && wanted.has(key.code);
@@ -35,11 +35,13 @@ export function KeyboardScene({ targets, pressed }: KeyboardSceneProps): React.J
         return (
           <span
             key={key.id}
+            data-key={key.code ?? undefined}
+            data-pressed={isDown}
             style={{ flexGrow: key.grow }}
-            className={`flex h-9 basis-0 flex-col justify-between rounded-sm border px-1.5 py-0.5 type-micro transition-[background-color,border-color,color,transform] duration-(--duration-fast) ${tone}`}
+            className={`flex h-9 min-w-0 basis-0 flex-col justify-between rounded-sm border px-1 py-0.5 type-micro transition-[background-color,border-color,color,transform] duration-(--duration-fast) motion-reduce:transition-none ${tone}`}
           >
             <span className="text-right">{key.symbol}</span>
-            <span>{key.name}</span>
+            <span className="truncate">{key.name}</span>
           </span>
         );
       })}

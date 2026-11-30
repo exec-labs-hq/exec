@@ -49,7 +49,7 @@ test('the default session sends one named voice with natural results and truthfu
   assert.match(instructions, /without[^.]*attributing each answer to another speaker/i);
   assert.match(instructions, /truthful about who performed the work when specifically asked/i);
   assert.match(instructions, /needed to explain task status or a failure/i);
-  assert.match(instructions, /Never imply that you personally saw, ran, or changed anything/i);
+  assert.match(instructions, /Never imply you saw anything beyond the image they shared, or that you ran or changed anything/i);
 });
 
 test('the default wire policy preserves tools, exact requests, status, lessons and observed results', async () => {
@@ -62,7 +62,7 @@ test('the default wire policy preserves tools, exact requests, status, lessons a
   assert.match(listOptions?.description ?? '', /\bbots\b/i, 'list_options schema must advertise bots alongside projects');
   assert.match(instructions, /every request, and every question that needs their computer or current information/i);
   assert.match(instructions, /with their exact words/i);
-  assert.match(instructions, /Never answer anything that needs their computer or current information yourself, from memory, or by guessing/i);
+  assert.match(instructions, /For requests that need their computer or current information beyond a shared image, get the answer from the coding agent and never guess/i);
   assert.match(instructions, /call task_status/i);
   assert.match(instructions, /Never start a new task for that/i);
   assert.match(instructions, /current information such as the latest version of something[^.]*and how something works in their own project/i, 'current and project-specific questions are handed over');

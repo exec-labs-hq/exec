@@ -172,7 +172,7 @@ core-graphics = { version = "0.24", features = ["elcapitan"] }
 core-foundation = "0.10"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSSound", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSControl", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSSegmentedControl", "NSSound", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-graphics"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSHTTPCookie", "NSString", "NSURL", "NSUUID", "objc2-core-foundation"] }
 # Built-in browser (src/browser/passwords/page.rs): each tab gets a WebKit
 # configuration carrying the saved-password script in an isolated script world,

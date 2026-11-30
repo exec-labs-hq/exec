@@ -170,16 +170,18 @@ export function Section({
 export function UnifiedDiffView({
   patch,
   emptyLabel = 'No text changes to display.',
+  scrollable = true,
 }: {
   patch: string;
   emptyLabel?: string;
+  scrollable?: boolean;
 }): React.JSX.Element {
   if (!patch.trim()) {
     return <p className="px-2 py-2 text-xs text-muted-foreground">{emptyLabel}</p>;
   }
   const lines = reviewPatchLines(patch);
   return (
-    <div className="quiet-scrollbar max-h-64 overflow-auto py-1 font-mono type-mono">
+    <div className={`${scrollable ? 'quiet-scrollbar max-h-64 overflow-auto ' : ''}py-1 font-mono type-mono`}>
       {lines.map((line) => {
         const lineNo = line.newLine ?? line.oldLine;
         const added = line.text.startsWith('+') && line.side === 'RIGHT';
