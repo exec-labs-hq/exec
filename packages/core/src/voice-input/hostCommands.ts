@@ -31,14 +31,6 @@ function startUnmutedWhenIdle(state: VoiceHostState): void {
   }
 }
 
-function lockHandsFree(state: VoiceHostState): void {
-  // An open push-to-talk gate has no new microphone edge for the capture gate to publish.
-  const switchingOpenHold = state.pttHeld && !state.voiceMuted;
-  state.pttHeld = false;
-  state.handsfreeLocked = true;
-  if (switchingOpenHold) state.liveInput?.micOpened(false);
-}
-
 export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, message: HostToVoiceInput, ops: CommandPorts): void {
   switch (message.t) {
     case 'bind_conversation':
@@ -91,30 +83,36 @@ export function dispatchVoiceCommand(state: VoiceHostState, active: Runtime, mes
       ops.applyCaptureGate(active);
       ops.talkKeys.released();
       return;
-    case 'handsfree_start':
+    case 'handsfree_start': {
       ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       ops.talkKeys.reset();
-      lockHandsFree(state);
+      // An open push-to-talk hold keeps the gate open, so tell the live turn directly that it locked hands-free.
+      const heldTurn = state.pttHeld && !state.voiceMuted;
+      state.pttHeld = false;
+      state.handsfreeLocked = true;
+      if (heldTurn) state.liveInput?.micOpened(false);
       ops.applyCaptureGate(active);
       return;
+    }
     case 'handsfree_stop':
       state.handsfreeLocked = false;
       ops.applyCaptureGate(active);
       return;
-    case 'handsfree_toggle':
+    case 'handsfree_toggle': {
       ops.clearFailure?.();
       startUnmutedWhenIdle(state);
       ops.talkKeys.reset();
-      if (state.handsfreeLocked) {
-        state.pttHeld = false;
-        state.handsfreeLocked = false;
-        void state.liveInput?.endCall();
-      } else {
-        lockHandsFree(state);
-      }
+      // A hold switched to hands-free keeps the gate open, so the gate reports no change: the voice is
+      // told here, as hold-to-lock does, or it stays in push-to-talk and never answers on its own.
+      const heldTurn = state.pttHeld && !state.voiceMuted;
+      state.pttHeld = false;
+      state.handsfreeLocked = !state.handsfreeLocked;
+      if (heldTurn && state.handsfreeLocked) state.liveInput?.micOpened(false);
+      if (!state.handsfreeLocked) void state.liveInput?.endCall();
       ops.applyCaptureGate(active);
       return;
+    }
     case 'barge_in':
       state.voiceSession?.bargeIn();
       state.liveInput?.bargeIn();
