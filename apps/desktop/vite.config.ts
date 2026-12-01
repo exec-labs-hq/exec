@@ -6,7 +6,7 @@
  * How it fits: `npm run tauri dev` starts this server; tauri.conf.json points
  * its devUrl at http://localhost:5173 and each window at /<page>/.
  */
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { canvasQaBuildOptions } from './config/vite/canvas-performance-qa.js';
 import react from '@vitejs/plugin-react';
 import { devAllowedFsRoots, devDependencyRevalidation } from './config/vite/dev-dependency-cache.js';
@@ -160,12 +160,22 @@ const host = process.env.TAURI_DEV_HOST;
 // to the relative paths in the built dist/, so Tauri's
 // window URLs never change between dev and release. outDir is ../dist relative
 // to that root, i.e. apps/desktop/dist at the repo level.
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   const qa = canvasQaBuildOptions(process.env, command);
+  const env = mode === 'test' ? {} : loadEnv(mode, repoRoot, '');
+  // One switch configures every layer: `EXEC_OSS_MODE=true` reaches this bundle, the Rust shell, the
+  // daemon and the Go API alike. An explicit VITE_EXEC_OSS_MODE (process, then .env) wins for the bundle only.
+  const rawOssMode = mode === 'test'
+    ? (process.env.VITE_EXEC_OSS_MODE ?? '')
+    : (process.env.VITE_EXEC_OSS_MODE ?? process.env.EXEC_OSS_MODE ?? env.VITE_EXEC_OSS_MODE ?? env.EXEC_OSS_MODE ?? '');
+  const ossMode = /^(1|true)$/i.test(rawOssMode.trim());
   const outputRoot = qa.frontendOutDir ?? fileURLToPath(new URL('dist', import.meta.url));
   return {
   root: 'ui',
-  define: { __EXEC_CANVAS_PERFORMANCE_QA__: JSON.stringify(qa.enabled) },
+  define: {
+    __EXEC_CANVAS_PERFORMANCE_QA__: JSON.stringify(qa.enabled),
+    __EXEC_OSS_MODE__: JSON.stringify(ossMode),
+  },
   // Load the repo-root .env. The root file is the single local-development env
   // source for the local hosts, desktop UI, and OAuth starter config. Only
   // VITE_-prefixed keys reach the browser bundle (envPrefix below).

@@ -11,6 +11,7 @@
     "test:ui": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:e2e:oss": "EXEC_E2E_OSS=1 playwright test e2e/specs/16-oss-mode.spec.ts --project=chromium",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",

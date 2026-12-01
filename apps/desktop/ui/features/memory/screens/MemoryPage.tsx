@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 import { extractHostIdFromId } from '../../../platform/tauri/hosts.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { useOssProviders } from '../../../platform/oss/useOssProviders.js';
 import type { MemoryTab } from '../model/routes.js';
 import {
   memoryRouteForDetail,
@@ -8,6 +10,10 @@ import {
 } from '../model/routes.js';
 import { MemoryHeader } from '../components/MemoryHeader.js';
 import { MemoryTabBar } from '../components/MemoryTabBar.js';
+import {
+  MemoryOssLoadingState,
+  MemoryOssUnconfiguredState,
+} from '../components/MemoryOssUnconfiguredState.js';
 import type { ReviewView } from '../components/ReviewViewSwitch.js';
 import { ProjectSwitcher } from '../components/ProjectSwitcher.js';
 import { useCandidateReview } from '../runtime/useCandidateReview.js';
@@ -33,7 +39,7 @@ export interface MemoryPageProps {
   onNavigate: (route: string) => void;
 }
 
-export function MemoryPage({
+function ConfiguredMemoryPage({
   route,
   userId,
   userImageUrl,
@@ -244,4 +250,25 @@ export function MemoryPage({
       </main>
     </div>
   );
+}
+
+function OssMemoryPage(props: MemoryPageProps): React.JSX.Element {
+  const { status, loading } = useOssProviders();
+
+  if (loading && status === null) {
+    return <MemoryOssLoadingState />;
+  }
+
+  if (!status?.openrouter.configured) {
+    return <MemoryOssUnconfiguredState onConfigure={() => props.onNavigate('settings')} />;
+  }
+
+  return <ConfiguredMemoryPage {...props} />;
+}
+
+export function MemoryPage(props: MemoryPageProps): React.JSX.Element {
+  if (!isOssMode()) {
+    return <ConfiguredMemoryPage {...props} />;
+  }
+  return <OssMemoryPage {...props} />;
 }

@@ -1,8 +1,9 @@
-import { useUser } from '@clerk/react';
 import { useRef, useState } from 'react';
 
 import type { HarnessConversationSnapshot } from '../../../../entities/harness/model/conversation.js';
+import { useAppUser } from '../../../../platform/auth/useAppUser.js';
 import { useClerkAccountProfile } from '../../../../platform/clerk/clerk-account-ui.js';
+import { useLatchedOssMode } from '../../../../platform/oss/oss-mode.js';
 import type { createHarnessSession } from '../../../../platform/tauri/harness/sessions.js';
 import { spokenRepliesEnabled } from '../../../../platform/tauri/voice-settings.js';
 import { useVoiceRuntime } from '../../../../features/voice/public.js';
@@ -16,13 +17,18 @@ import { getInitialWorkspace } from '../../model/workspace.js';
 import { PAGES } from '../../model/pages.js';
 import { selectConsoleRoute } from '../../model/route.js';
 
+const NOOP_OPEN_USER_PROFILE = async (): Promise<void> => undefined;
+
 /** Root-only state is kept as small assembly ports; feature hooks remain owners. */
 export function useConsoleRootState() {
-  const { openUserProfile } = useClerkAccountProfile();
-  const { user: currentUser } = useUser();
+  // Latched: the Clerk profile hook is called on every render of this instance or on none of them.
+  const oss = useLatchedOssMode();
+  const { openUserProfile } = oss ? { openUserProfile: NOOP_OPEN_USER_PROFILE } : useClerkAccountProfile();
+  const { user: currentUser } = useAppUser();
   const { mode: themeMode, toggle: toggleTheme } = useThemeMode();
   const [route, setRouteDirect] = useState('home');
   const routeState = selectConsoleRoute(route, PAGES);
+
   const [workspace, setWorkspace] = useState(getInitialWorkspace);
   const [repositoryDeleteTargetId, setRepositoryDeleteTargetId] = useState<string | null>(null);
   const [changesVersion, setChangesVersion] = useState(0);

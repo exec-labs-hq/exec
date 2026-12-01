@@ -173,6 +173,12 @@ const SshRpcRefusalsTotal Name = "exec_ssh_rpc_refusals_total"
 // Sandboxed SSH Loop runs by settlement outcome.
 const SshSandboxRunsTotal Name = "exec_ssh_sandbox_runs_total"
 
+// Open-Source Mode actions refused because the provider API key is not configured, by surface.
+const OssUnconfiguredRefusalsTotal Name = "exec_oss_unconfigured_refusals_total"
+
+// Open-Source Mode provider key pushes that failed after every retry, by target.
+const OssProviderSyncFailuresTotal Name = "exec_oss_provider_sync_failures_total"
+
 // definitions lists every metric, in catalog order.
 var definitions = []Definition{
 	{Name: APIHTTPRequestsTotal, Kind: Counter, Origin: OriginAPI, Help: "HTTP requests served, by route template and status class.", Labels: []Label{{Name: "route", Open: true, Limit: 128}, {Name: "status_class", Values: []string{"1xx", "2xx", "3xx", "4xx", "5xx"}}}},
@@ -231,4 +237,6 @@ var definitions = []Definition{
 	{Name: SshRunnerEnrollmentsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Cloud enrollment adoption and ownership checks for SSH runners.", Labels: []Label{{Name: "outcome", Values: []string{"adopted", "owner_conflict", "stale_write"}}}},
 	{Name: SshRpcRefusalsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Requests refused by the production SSH runner policy, by protocol lane.", Labels: []Label{{Name: "lane", Values: []string{"unary", "stream"}}}},
 	{Name: SshSandboxRunsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Sandboxed SSH Loop runs by settlement outcome.", Labels: []Label{{Name: "outcome", Values: []string{"completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"}}}},
+	{Name: OssUnconfiguredRefusalsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Open-Source Mode actions refused because the provider API key is not configured, by surface.", Labels: []Label{{Name: "surface", Values: []string{"voice", "dictation", "memory", "generation"}}}},
+	{Name: OssProviderSyncFailuresTotal, Kind: Counter, Origin: OriginDesktop, Help: "Open-Source Mode provider key pushes that failed after every retry, by target.", Labels: []Label{{Name: "target", Values: []string{"go_api", "daemon"}}}},
 }

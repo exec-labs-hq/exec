@@ -80,6 +80,8 @@ export interface CompanionState {
   endFailed?: boolean;
   /** Plain text explaining a failed call or summon when `sessionState === 'error'`. */
   callError?: string;
+  /** Why the call failed, when the pill must treat it differently from a generic failure. */
+  callErrorKind?: 'voice_not_configured';
   /** The current conversation's agent/model is being changed; retain its last known identity. */
   configurationPending?: boolean;
   /** Control-free switch failure detail, at most 240 Unicode code points. */
@@ -103,7 +105,7 @@ export interface CompanionState {
 }
 
 /** A control used on the floating pill. Mirrors `companion::CompanionAction`. */
-export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'open_bots' | 'stop_lesson' | 'start_voice' | 'retry_voice' | 'dismiss_error';
+export type CompanionAction = 'mute' | 'unmute' | 'end' | 'open_console' | 'open_bots' | 'stop_lesson' | 'start_voice' | 'retry_voice' | 'dismiss_error' | 'hold_error' | 'release_error';
 
 /** Console only. Show the floating pill with this state, or hide it with `null`. */
 export function companionSync(state: CompanionState | null, launcher = false): Promise<void> {

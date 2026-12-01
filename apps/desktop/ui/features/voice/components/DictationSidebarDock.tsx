@@ -5,6 +5,7 @@ import { dictationAct } from '../../../platform/tauri/dictation.js';
 import { useOnboardingActive } from '../../onboarding/public.js';
 import { useDictationView } from '../runtime/useDictationView.js';
 import { DictationDock } from './DictationDock.js';
+import { NoticeHold } from './NoticeHold.js';
 
 const DOCK_SLOT_ID = 'sidebar-voice-dock';
 
@@ -22,12 +23,16 @@ export function DictationSidebarDock({ sidebarOpen }: { sidebarOpen: boolean }):
   // The expanded and collapsed sidebars each own a slot, so look again when the sidebar changes.
   useLayoutEffect(() => { setSlot(findSlot()); }, [sidebarOpen, pill]);
   if (onboarding || pill === null || slot === null || !slot.isConnected) return null;
+  const act = (action: Parameters<typeof dictationAct>[0]): void => void dictationAct(action).catch(() => undefined);
   return createPortal(
-    <DictationDock
-      pill={pill}
-      collapsed={!sidebarOpen}
-      onAction={(action) => void dictationAct(action).catch(() => undefined)}
-    />,
+    // Only the unconfigured notice times itself out, so only it needs to wait for the reader.
+    <NoticeHold
+      active={pill === 'not_configured'}
+      onHeldChange={(held) => act(held ? 'hold' : 'release')}
+      onEscape={() => act('dismiss')}
+    >
+      <DictationDock pill={pill} collapsed={!sidebarOpen} onAction={act} />
+    </NoticeHold>,
     slot,
   );
 }

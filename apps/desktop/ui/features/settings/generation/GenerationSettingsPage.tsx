@@ -3,6 +3,8 @@ import { ImageFileGlyph } from '../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import type { StudioImageModel } from '../../../platform/tauri/studio/image-models.js';
 import type { MediaCatalogKind } from '../../../platform/tauri/studio/media-models.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { useOssProviders } from '../../../platform/oss/useOssProviders.js';
 import {
   SettingsButton,
   SettingsEmpty,
@@ -14,6 +16,7 @@ import {
   type SettingsTabOption,
 } from '../primitives/public.js';
 import { GenerationKindSection } from './components/GenerationKindSection.js';
+import { GenerationOssUnconfiguredCard } from './components/GenerationOssUnconfiguredCard.js';
 import { GenerationModelRow } from './components/GenerationModelRow.js';
 import { partitionModels } from './model/image-models.js';
 import { KIND_GLYPH } from './model/kind-glyph.js';
@@ -29,10 +32,88 @@ const KIND_TABS: readonly SettingsTabOption<MediaCatalogKind>[] = [
 
 const countNote = (count: number): string => `${count} ${count === 1 ? 'model' : 'models'}`;
 
+export interface GenerationSettingsPageProps {
+  onOpenGeneral?: (() => void) | undefined;
+}
+
 /** Which models Exec uses to create media across image, music, voice, sound effects, and captions. */
-export function GenerationSettingsPage(): React.JSX.Element {
+export function GenerationSettingsPage({ onOpenGeneral }: GenerationSettingsPageProps): React.JSX.Element {
   const [activeKind, setActiveKind] = useState<MediaCatalogKind>('image');
   const [query, setQuery] = useState('');
+  const ossMode = isOssMode();
+  const oss = useOssProviders();
+
+  if (ossMode && oss.loading) {
+    return (
+      <>
+        <SettingsHeader
+          id="generation-heading"
+          title="Generation"
+          description="Choose the default model for new canvases on this device. Existing canvases keep their model."
+          icon={ImageFileGlyph}
+        />
+        <div className="mt-4">
+          <SettingsTabs
+            value={activeKind}
+            options={KIND_TABS}
+            onChange={(kind) => { setActiveKind(kind); setQuery(''); }}
+            ariaLabel="Generation media kinds"
+            idPrefix="generation"
+          />
+        </div>
+        <SettingsGroup title="Models" labelledBy="generation-oss-loading">
+          <SettingsRowSkeleton count={3} hasAvatar={true} />
+        </SettingsGroup>
+      </>
+    );
+  }
+
+  if (ossMode && !oss.status?.openrouter.configured) {
+    return (
+      <>
+        <SettingsHeader
+          id="generation-heading"
+          title="Generation"
+          description="Choose the default model for new canvases on this device. Existing canvases keep their model."
+          icon={ImageFileGlyph}
+        />
+        <div className="mt-4">
+          <SettingsTabs
+            value={activeKind}
+            options={KIND_TABS}
+            onChange={(kind) => { setActiveKind(kind); setQuery(''); }}
+            ariaLabel="Generation media kinds"
+            idPrefix="generation"
+          />
+        </div>
+        <div role="tabpanel" id="generation-panel" aria-labelledby={`generation-tab-${activeKind}`}>
+          <GenerationOssUnconfiguredCard kind={activeKind} onOpenGeneral={onOpenGeneral} />
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <ConfiguredGenerationSettings
+      activeKind={activeKind}
+      onChangeKind={(kind) => { setActiveKind(kind); setQuery(''); }}
+      query={query}
+      onChangeQuery={setQuery}
+    />
+  );
+}
+
+function ConfiguredGenerationSettings({
+  activeKind,
+  onChangeKind,
+  query,
+  onChangeQuery,
+}: {
+  activeKind: MediaCatalogKind;
+  onChangeKind: (kind: MediaCatalogKind) => void;
+  query: string;
+  onChangeQuery: (query: string) => void;
+}): React.JSX.Element {
   const {
     state,
     selected,
@@ -45,7 +126,6 @@ export function GenerationSettingsPage(): React.JSX.Element {
     choose,
     retry,
   } = useGenerationSettings();
-
   const renderRows = (models: readonly StudioImageModel[]) =>
     models.map((model) => (
       <GenerationModelRow
@@ -83,10 +163,7 @@ export function GenerationSettingsPage(): React.JSX.Element {
         <SettingsTabs
           value={activeKind}
           options={KIND_TABS}
-          onChange={(kind) => {
-            setActiveKind(kind);
-            setQuery('');
-          }}
+          onChange={onChangeKind}
           ariaLabel="Generation media kinds"
           idPrefix="generation"
         />
@@ -139,7 +216,7 @@ export function GenerationSettingsPage(): React.JSX.Element {
                         id="generation-model-filter"
                         type="search"
                         value={query}
-                        onChange={setQuery}
+                        onChange={onChangeQuery}
                         placeholder="Filter models by name or maker"
                       />
                     </div>

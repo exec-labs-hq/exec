@@ -121,7 +121,8 @@ pub(super) fn settle(app: &AppHandle, infer_corner: bool) -> Result<bool, String
         }
         let (state, launcher) = store.presentation();
         let corner = crate::voice_input::dictation::corner_active(&target);
-        let Some(size) = settle_size(state.is_some(), launcher, corner) else {
+        let full = crate::voice_input::dictation::corner_full(&target);
+        let Some(size) = settle_size(state.is_some(), launcher, corner, full) else {
             return Ok(false);
         };
         if infer_corner {
@@ -207,7 +208,8 @@ pub(super) fn hide(app: &AppHandle) {
         let _ = target.emit_to(COMPANION_LABEL, STATE_EVENT, Option::<CompanionState>::None);
         let (state, launcher) = store.presentation();
         let corner = crate::voice_input::dictation::corner_active(&target);
-        if should_hide_now(state.is_some(), launcher, corner) {
+        let full = crate::voice_input::dictation::corner_full(&target);
+        if should_hide_now(state.is_some(), launcher, corner, full) {
             let _ = window.hide();
         }
         Ok(())
@@ -218,6 +220,7 @@ pub(super) fn hide(app: &AppHandle) {
 fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool, String> {
     let turn = store.next_shown();
     let corner = crate::voice_input::dictation::corner_active(app);
+    let full = crate::voice_input::dictation::corner_full(app);
     let existing = app.get_webview_window(COMPANION_LABEL);
     let (visible, width) = match &existing {
         Some(w) => {
@@ -231,7 +234,7 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
         }
         None => (false, 0),
     };
-    let plan = plan_idle(existing.is_some(), visible, width, launcher, corner);
+    let plan = plan_idle(existing.is_some(), visible, width, launcher, corner, full);
     let window = match (existing, plan) {
         (_, IdlePlan::Absent) => return Ok(false),
         (Some(window), _) => window,
@@ -243,7 +246,12 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
     app.emit_to(COMPANION_LABEL, STATE_EVENT, Option::<CompanionState>::None)
         .map_err(|e| e.to_string())?;
     let IdlePlan::WaitExit { deadline_after } = plan else {
-        display(app, &window, store, LAUNCHER)?;
+        let size = if matches!(plan, IdlePlan::ShowFull { .. }) {
+            FULL
+        } else {
+            LAUNCHER
+        };
+        display(app, &window, store, size)?;
         return Ok(true);
     };
     let deadline = Instant::now() + deadline_after;
@@ -256,6 +264,7 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
                 let store = native.state::<CompanionStore>();
                 let (state, launcher) = store.presentation();
                 let corner = crate::voice_input::dictation::corner_active(&native);
+                let full = crate::voice_input::dictation::corner_full(&native);
                 match decide_exit(
                     Instant::now(),
                     deadline,
@@ -264,6 +273,7 @@ fn idle(app: &AppHandle, store: &CompanionStore, launcher: bool) -> Result<bool,
                     state.is_some(),
                     launcher,
                     corner,
+                    full,
                 ) {
                     ExitDecision::ShowLauncher => {
                         display(&native, &window, &store, LAUNCHER).map(|()| true)

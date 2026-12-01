@@ -83,3 +83,72 @@ func TestMetricsAddressMustBeHostAndPort(t *testing.T) {
 		}
 	}
 }
+
+func TestOSSModeConfigurationAndValidation(t *testing.T) {
+	t.Setenv("ADDR", "")
+	t.Setenv("PORT", "")
+	for _, raw := range []string{"", "0", "false", "FALSE", "  false ", "no", "random"} {
+		t.Setenv("EXEC_OSS_MODE", raw)
+		cfg := Load()
+		if cfg.OSSMode {
+			t.Fatalf("EXEC_OSS_MODE=%q enabled OSSMode unexpectedly", raw)
+		}
+		if cfg.Addr != ":8080" {
+			t.Fatalf("commercial default Addr = %q, want :8080", cfg.Addr)
+		}
+	}
+	for _, raw := range []string{"1", "true", "TRUE", "  True \n", "\t1 "} {
+		t.Setenv("EXEC_OSS_MODE", raw)
+		cfg := Load()
+		if !cfg.OSSMode {
+			t.Fatalf("EXEC_OSS_MODE=%q did not enable OSSMode", raw)
+		}
+		if cfg.Addr != "127.0.0.1:8080" {
+			t.Fatalf("OSS default Addr = %q, want 127.0.0.1:8080", cfg.Addr)
+		}
+		if cfg.AuthConfigured() {
+			t.Fatal("AuthConfigured must remain tied to ClerkSecretKey")
+		}
+	}
+	t.Setenv("EXEC_OSS_MODE", "true")
+	t.Setenv("PORT", "9091")
+	if got := Load().Addr; got != "127.0.0.1:9091" {
+		t.Fatalf("OSS PORT Addr = %q, want 127.0.0.1:9091", got)
+	}
+	t.Setenv("EXEC_OSS_MODE", "false")
+	if got := Load().Addr; got != ":9091" {
+		t.Fatalf("commercial PORT Addr = %q, want :9091", got)
+	}
+	t.Setenv("EXEC_OSS_MODE", "true")
+	t.Setenv("ADDR", "0.0.0.0:8085")
+	if got := Load().Addr; got != "0.0.0.0:8085" {
+		t.Fatalf("explicit ADDR override = %q, want 0.0.0.0:8085", got)
+	}
+	t.Setenv("ADDR", "")
+	t.Setenv("PORT", "")
+
+	prodCommercial := Config{Env: "production", OSSMode: false}
+	if err := prodCommercial.Validate(); err == nil {
+		t.Fatal("commercial production without CLERK_SECRET_KEY must fail validation")
+	}
+
+	prodOSS := Config{Env: "production", OSSMode: true}
+	if err := prodOSS.Validate(); err != nil {
+		t.Fatalf("OSS production without Clerk keys rejected: %v", err)
+	}
+
+	t.Setenv("EXEC_OSS_MODE", "true")
+	t.Setenv("EXEC_INFERENCE_ALIASES", "broken")
+	if err := Load().Validate(); err == nil {
+		t.Fatal("OSSMode must still reject malformed inference aliases")
+	}
+	t.Setenv("EXEC_INFERENCE_ALIASES", "")
+	t.Setenv("EXEC_INFERENCE_DAILY_BUDGET_USD", "not-a-number")
+	if err := Load().Validate(); err == nil {
+		t.Fatal("OSSMode must still reject malformed inference budgets")
+	}
+	t.Setenv("EXEC_INFERENCE_DAILY_BUDGET_USD", "")
+	if err := (Config{Env: "production", OSSMode: true, MetricsAddr: "bad-addr"}).Validate(); err == nil {
+		t.Fatal("OSSMode must still reject malformed EXEC_METRICS_ADDR")
+	}
+}

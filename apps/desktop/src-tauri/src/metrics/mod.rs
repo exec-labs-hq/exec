@@ -59,7 +59,8 @@ impl State {
                 locked_by_environment: state.blocked,
             },
             None => {
-                let blocked = settings::blocked_by_environment(|name| std::env::var(name).ok());
+                let blocked = crate::oss::is_oss_mode()
+                    || settings::blocked_by_environment(|name| std::env::var(name).ok());
                 MetricsConsentState {
                     enabled: exec_runtime_metrics::is_enabled() && !blocked,
                     locked_by_environment: blocked,
@@ -70,7 +71,8 @@ impl State {
 
     pub(crate) fn set_global_consent(allowed: bool) -> Result<MetricsConsentState, ServiceError> {
         let Some(state) = Self::get() else {
-            let blocked = settings::blocked_by_environment(|name| std::env::var(name).ok());
+            let blocked = crate::oss::is_oss_mode()
+                || settings::blocked_by_environment(|name| std::env::var(name).ok());
             if blocked {
                 return Ok(MetricsConsentState {
                     enabled: false,
@@ -211,7 +213,8 @@ pub(crate) fn install(app: AppHandle) {
     register_dirty_wake();
 
     let paths = Paths::new(base);
-    let blocked = settings::blocked_by_environment(|name| std::env::var(name).ok());
+    let blocked = crate::oss::is_oss_mode()
+        || settings::blocked_by_environment(|name| std::env::var(name).ok());
     let on = settings::enabled(&paths, blocked);
     let _ = STATE.set(State::new(Some(app), paths, blocked));
     let Some(state) = State::get() else {

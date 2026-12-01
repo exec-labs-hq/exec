@@ -130,7 +130,13 @@ export function useVoiceRuntime({
     let active = true;
     let unlisten: (() => void) | undefined;
     void onDictationView(({ pill }) => {
-      if (!active || pill === 'failed' || pill === 'failed_expired') return;
+      if (!active) return;
+      // The two "needs a Gemini key" notices never stack: the newer one replaces the older.
+      if (pill === 'not_configured') {
+        setError((current) => (current?.kind === 'voice_not_configured' ? null : current));
+        return;
+      }
+      if (pill === 'failed' || pill === 'failed_expired') return;
       setError((current) => (current?.kind === 'dictation_failed' ? null : current));
     }).then((stop) => {
       if (active) unlisten = stop;
@@ -264,8 +270,8 @@ export function useVoiceRuntime({
         await activate();
       }
     } catch {
-      setError((current) => current?.kind === 'microphone_permission' || sessionState === 'error'
-        ? current ?? START_FAILED : START_FAILED);
+      setError((current) => (current?.kind === 'microphone_permission' || current?.kind === 'voice_not_configured' || sessionState === 'error'
+        ? current ?? START_FAILED : START_FAILED));
     }
   }, [activate, end, live, sessionState, startCall]);
 

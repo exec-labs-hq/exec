@@ -79,6 +79,26 @@ impl DaemonSupervisor {
         result
     }
 
+    pub(crate) fn publish_oss_memory(
+        self: &std::sync::Arc<Self>,
+        openrouter_configured: bool,
+    ) -> Result<(), ServiceError> {
+        let send_result = {
+            let _session = self.session.lock().map_err(|_| engine_unavailable())?;
+            self.client().map(|client| {
+                client
+                    .update_oss_memory(openrouter_configured)
+                    .map_err(|_| engine_unavailable())
+            })
+        };
+        if let Some(Err(error)) = send_result {
+            self.clear_client();
+            self.reconnect_in_background();
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(super) fn invoke_with_session_replay(
         self: &std::sync::Arc<Self>,
         client: &exec_daemon::client::DaemonClient,

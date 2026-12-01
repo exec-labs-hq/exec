@@ -39,6 +39,9 @@ fn record_batch(outcome: &str) {
 
 /// Start once after native auth is registered. Returning to an account drains its retained rows.
 pub(crate) fn install(app: AppHandle) {
+    if crate::oss::is_oss_mode() {
+        return;
+    }
     let Some(auth) = app.try_state::<Arc<crate::auth::AuthService>>() else {
         return;
     };
@@ -57,6 +60,9 @@ pub(crate) fn install(app: AppHandle) {
 }
 
 pub fn schedule(app: AppHandle) {
+    if crate::oss::is_oss_mode() {
+        return;
+    }
     PENDING.store(true, Ordering::Release);
     if RUNNING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

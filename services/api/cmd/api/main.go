@@ -26,6 +26,7 @@ import (
 	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/orchestration"
+	"github.com/exec/api/internal/ossruntime"
 	"github.com/exec/api/internal/runners"
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/users"
@@ -94,12 +95,38 @@ func main() {
 		ResponseHeaderTimeout: 10 * time.Second, ExpectContinueTimeout: time.Second,
 		ForceAttemptHTTP2: true,
 	}
-	if !cfg.AuthConfigured() {
+	if !cfg.OSSMode && !cfg.AuthConfigured() {
 		logger.Warn("auth is not configured; only unauthenticated routes are served", "env", cfg.Env)
 	}
 	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics, Metrics: registry}
 	var inferenceGateway *inference.Gateway
-	if cfg.AuthConfigured() {
+	var ossRuntime *ossruntime.Runtime
+	if cfg.OSSMode {
+		ossTokens := mustPrepareOSS(&cfg, logger)
+		var userMirror authmw.ClerkUserMirror
+		if dbHandles.Pool != nil {
+			userMirror = users.NewRepository(dbHandles.Pool)
+		}
+		usageRepo := usage.NewRepository(dbHandles.Pool)
+		runnerService := runners.NewService(runners.NewRepository(dbHandles.Pool), logger)
+		ossRuntime, err = ossruntime.New(ossruntime.Config{
+			Inference: cfg.Inference, Transport: transport, Usage: usageRepo,
+			Logger: logger, Metrics: registry, DrainGrace: inferenceDrainGrace, Tokens: ossTokens,
+		})
+		if err != nil {
+			logger.Error("oss runtime configuration failed", "error", err)
+			os.Exit(1)
+		}
+		httpDeps.Authenticate = authmw.RequireOSSUser(userMirror, ossTokens)
+		httpDeps.AuthenticateInference = runners.AuthenticateInferenceOrClerk(httpDeps.Authenticate, runnerService)
+		httpDeps.MetricsIngest = &handlers.MetricsIngest{Metrics: registry, Activity: appactivity.NewRepository(dbHandles.Pool)}
+		httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
+		httpDeps.Orchestration = &handlers.Orchestration{Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool))}
+		httpDeps.Runners = runners.NewHandler(runnerService, registry)
+		httpDeps.Inference, httpDeps.Media = ossRuntime.Inference(), ossRuntime.Media()
+		httpDeps.VoiceLive, httpDeps.Dictation, httpDeps.VoicePreview = ossRuntime.VoiceLive(), ossRuntime.Dictation(), ossRuntime.VoicePreview()
+		httpDeps.OSSProviders = ossRuntime.Providers()
+	} else if cfg.AuthConfigured() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
 		httpDeps.Authenticate = authmw.RequireClerkFor(cfg.Auth.ClerkAuthorizedParties, userRepo)
@@ -187,7 +214,9 @@ func main() {
 		WriteTimeout: 0,
 	}
 
-	if inferenceGateway != nil {
+	if ossRuntime != nil {
+		server.RegisterOnShutdown(func() { ossRuntime.Shutdown(inferenceDrainGrace) })
+	} else if inferenceGateway != nil {
 		// Streams run for minutes; without a drain they would outlive the
 		// shutdown timeout and be killed with their usage still pending.
 		server.RegisterOnShutdown(func() {
@@ -198,7 +227,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting exec api", "addr", cfg.Addr, "auth_configured", cfg.AuthConfigured(),
+		logger.Info("starting exec api", "addr", cfg.Addr, "oss_mode", cfg.OSSMode, "auth_configured", cfg.AuthConfigured(),
 			"inference_enabled", cfg.Inference.Gateway.Enabled(), "diagnostics_dir_set", cfg.DiagnosticsDirectory != "")
 		errCh <- server.ListenAndServe()
 	}()

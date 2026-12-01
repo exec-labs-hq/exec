@@ -123,6 +123,9 @@ fn build_if_missing<E: ToString>(
 /// Build the window hidden if it does not exist. Idempotent, and safe against a boot-time build.
 /// Worker threads only: the build waits on the main thread while this holds `LIFETIME`.
 pub(crate) fn ensure(app: &AppHandle) -> Result<(), String> {
+    if crate::oss::is_oss_mode() {
+        return Ok(());
+    }
     let _guard = LIFETIME
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -133,6 +136,9 @@ pub(crate) fn ensure(app: &AppHandle) -> Result<(), String> {
 /// on a worker that is itself waiting for the main thread to finish a build. Boot runs before any
 /// worker can retire the window, and a lost build race still resolves to success.
 pub(crate) fn ensure_on_main_thread(app: &AppHandle) -> Result<(), String> {
+    if crate::oss::is_oss_mode() {
+        return Ok(());
+    }
     ensure_unlocked(app)
 }
 
@@ -145,6 +151,9 @@ fn ensure_unlocked(app: &AppHandle) -> Result<(), String> {
 
 /// Show and focus an existing window. Safe on any thread, including the main thread.
 pub(crate) fn show(app: &AppHandle) -> bool {
+    if crate::oss::is_oss_mode() {
+        return false;
+    }
     let Some(win) = app.get_window(LABEL) else {
         tracing::warn!(target: "auth", "returning-user window missing");
         return false;
@@ -168,6 +177,9 @@ pub(crate) fn reveal_signed_out_for_epoch(
     expected_epoch: u64,
     hide_console: bool,
 ) -> RevealOutcome {
+    if crate::oss::is_oss_mode() {
+        return RevealOutcome::Superseded;
+    }
     let _guard = LIFETIME
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -198,7 +210,7 @@ pub(crate) fn reveal_signed_out_for_epoch(
 
 /// Bring an existing or rebuilt window forward without changing the app activation policy.
 pub(crate) fn foreground(app: &AppHandle) {
-    if crate::qa::isolated() || ensure(app).is_err() {
+    if crate::oss::is_oss_mode() || crate::qa::isolated() || ensure(app).is_err() {
         return;
     }
     if let Some(win) = app.get_window(LABEL) {
@@ -253,7 +265,10 @@ pub async fn ensure_and_reveal_auth_window(
         ));
     }
     let expected_epoch = service.transition_epoch();
-    if crate::qa::isolated() || !console_may_reveal(lazy(), service.current_user_id().is_some()) {
+    if crate::oss::is_oss_mode()
+        || crate::qa::isolated()
+        || !console_may_reveal(lazy(), service.current_user_id().is_some())
+    {
         return Ok(());
     }
     let worker = app.clone();

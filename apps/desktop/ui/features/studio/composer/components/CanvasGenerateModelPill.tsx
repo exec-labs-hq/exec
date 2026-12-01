@@ -92,6 +92,7 @@ export function CanvasGenerateModelPill({
             onChangeImageChip={mediaState.setImageChip}
             audioCatalogs={mediaState.audioCatalogs}
             audioCatalogRetries={mediaState.audioCatalogRetries}
+            audioCatalogUnconfigured={mediaState.audioCatalogUnconfigured}
             selectedAudioModels={mediaState.selectedAudioModels}
             audioChips={mediaState.audioChips}
             savedAudio={mediaState.savedAudio}

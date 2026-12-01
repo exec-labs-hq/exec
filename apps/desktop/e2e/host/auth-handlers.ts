@@ -140,4 +140,62 @@ export function registerAuthHandlers(host: PlaywrightTauriHost): void {
   });
   host.registerHandler('reveal_auth_window', async () => undefined);
   host.registerHandler('ensure_and_reveal_auth_window', async () => undefined);
+  let ossGemini: string | null = null;
+  let ossOpenrouter: string | null = null;
+  // Mirrors the native `masked_hint`: no plaintext below 16 characters.
+  const mask = (v: string | null) =>
+    v === null ? null : [...v].length >= 16 ? `****${[...v].slice(-4).join('')}` : '********';
+  const ossStatus = () => ({
+    ossMode: host.state.ossMode,
+    gemini: { configured: ossGemini !== null, maskedHint: mask(ossGemini), source: ossGemini !== null ? 'saved' : 'none' },
+    openrouter: { configured: ossOpenrouter !== null, maskedHint: mask(ossOpenrouter), source: ossOpenrouter !== null ? 'saved' : 'none' },
+  });
+  host.registerHandler('oss_providers_get', async (_args, webviewLabel) => {
+    if (webviewLabel !== 'console') {
+      throw { code: 'forbidden', message: 'This action is unavailable here.', retryable: false } satisfies ServiceError;
+    }
+    return ossStatus();
+  });
+  host.registerHandler('oss_providers_save', async (args, webviewLabel) => {
+    if (webviewLabel !== 'console') {
+      throw { code: 'forbidden', message: 'This action is unavailable here.', retryable: false } satisfies ServiceError;
+    }
+    const patch = typeof args.patch === 'object' && args.patch !== null ? args.patch : {};
+    if ('geminiApiKey' in patch) {
+      ossGemini = typeof patch.geminiApiKey === 'string' && patch.geminiApiKey.trim() ? patch.geminiApiKey.trim() : null;
+    }
+    if ('openrouterApiKey' in patch) {
+      ossOpenrouter = typeof patch.openrouterApiKey === 'string' && patch.openrouterApiKey.trim() ? patch.openrouterApiKey.trim() : null;
+    }
+    const next = ossStatus();
+    await host.emit('oss:providers_changed', next);
+    return next;
+  });
+  host.registerHandler('sync_oss_session', async (_args, webviewLabel) => {
+    if (webviewLabel !== 'console') {
+      throw { code: 'forbidden', message: 'This action is unavailable here.', retryable: false } satisfies ServiceError;
+    }
+    // A shell that is not self-hosted refuses the local session, exactly like the native command.
+    if (!host.state.ossMode) {
+      throw { code: 'forbidden', message: 'This action is unavailable here.', retryable: false } satisfies ServiceError;
+    }
+    const becameSignedIn = auth.session === null;
+    const generation = (auth.session?.generation ?? 0) + 1;
+    auth.session = {
+      // The per-user local credential: 64 lower-case hex characters, never a published constant.
+      token: 'a'.repeat(64),
+      expiresAt: 4_102_444_800,
+      generation,
+      user: {
+        id: 'user_osslocal',
+        email: '',
+        email_verified: false,
+        display_name: 'Local workspace',
+        given_name: 'Local',
+        family_name: '',
+        avatar_url: '',
+      },
+    };
+    return { authEpoch: auth.transitionGeneration, becameSignedIn };
+  });
 }

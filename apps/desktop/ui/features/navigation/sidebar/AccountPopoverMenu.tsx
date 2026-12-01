@@ -1,6 +1,7 @@
-import { useUser } from '@clerk/react';
 import { useRef } from 'react';
 
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { MenuDivider, PopoverMenu, type MenuPosition } from '../../../components/menu/PopoverMenu.js';
 import { ResourceSummary } from '../../resources/public.js';
 import type { SidebarShortcuts } from './model.js';
@@ -24,11 +25,15 @@ export function AccountPopoverMenu({
   onOpenSettings?: () => void;
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element | null {
-  const { user } = useUser();
+  const { user } = useAppUser();
+  const oss = isOssMode();
   const resourcePanelRef = useRef<HTMLElement | null>(null);
-  const name = user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account';
-  const email = user?.primaryEmailAddress?.emailAddress ?? null;
-
+  const name = oss
+    ? (user?.fullName ?? 'Local workspace')
+    : (user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account');
+  const subtitle = oss
+    ? 'Open-source mode'
+    : (user?.primaryEmailAddress?.emailAddress ?? null);
   const actions = buildAccountActions({ shortcuts, onOpenSettings });
 
   return (
@@ -43,7 +48,7 @@ export function AccountPopoverMenu({
       header={
         <div className="px-2 pb-2 pt-1.5">
           <p className="truncate text-[13px] font-medium text-foreground">{name}</p>
-          {email && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{email}</p>}
+          {subtitle && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{subtitle}</p>}
         </div>
       }
       footer={

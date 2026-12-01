@@ -113,6 +113,12 @@ pub const SSH_RPC_REFUSALS_TOTAL: &str = "exec_ssh_rpc_refusals_total";
 /// Sandboxed SSH Loop runs by settlement outcome.
 pub const SSH_SANDBOX_RUNS_TOTAL: &str = "exec_ssh_sandbox_runs_total";
 
+/// Open-Source Mode actions refused because the provider API key is not configured, by surface.
+pub const OSS_UNCONFIGURED_REFUSALS_TOTAL: &str = "exec_oss_unconfigured_refusals_total";
+
+/// Open-Source Mode provider key pushes that failed after every retry, by target.
+pub const OSS_PROVIDER_SYNC_FAILURES_TOTAL: &str = "exec_oss_provider_sync_failures_total";
+
 /// Every desktop metric, in catalog order.
 pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_LAUNCHES_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
@@ -151,4 +157,6 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: SSH_RUNNER_ENROLLMENTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["adopted", "owner_conflict", "stale_write"] }], buckets: &[] },
     Definition { name: SSH_RPC_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "lane", values: &["unary", "stream"] }], buckets: &[] },
     Definition { name: SSH_SANDBOX_RUNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: &[] },
+    Definition { name: OSS_UNCONFIGURED_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "surface", values: &["voice", "dictation", "memory", "generation"] }], buckets: &[] },
+    Definition { name: OSS_PROVIDER_SYNC_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["go_api", "daemon"] }], buckets: &[] },
 ];

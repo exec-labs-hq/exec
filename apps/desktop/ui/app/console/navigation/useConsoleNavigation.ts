@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { loadStoredWorkspaceTabs, saveStoredWorkspaceTabs } from '../../../entities/workspace-tab/model/browser-storage.js';
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
 import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { onOssOpenSettings } from '../../../platform/oss/oss-providers.js';
 import { parseConsoleRoute, routeKeyFor, selectConsoleRoute, type ConsoleRoute } from '../model/route.js';
 import { appendNavigationHistory, canGoBack, canGoForward, createNavigationHistory, nextNavigationHistory, previousNavigationHistory, type NavView } from './history.js';
 
@@ -200,6 +202,22 @@ export function useConsoleNavigation({
   }, [applyView, navigateNow, withLeaveGuard]);
 
   useCoreEvent('console:navigate', (payload) => navigate(payload.page));
+  const oss = isOssMode();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  useEffect(() => {
+    if (!oss) return undefined;
+    let active = true;
+    const off = onOssOpenSettings((payload) => {
+      if (!active) return;
+      const section = typeof payload?.section === 'string' ? payload.section.trim() : '';
+      navigateRef.current(section && section !== 'general' ? `settings:${section}` : 'settings');
+    });
+    return () => {
+      active = false;
+      void off.then((unlisten) => unlisten()).catch(() => undefined);
+    };
+  }, [oss]);
 
   return { canBack, canForward, closeSettings, goBack, goForward, goHomeForNewWork, navigate, navigateAfterLeaveConfirmed, withLeaveGuard };
 }

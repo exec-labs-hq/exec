@@ -18,12 +18,28 @@ pub(crate) fn spawn_voice_key_source(
     tracker: Arc<Mutex<VoiceKeyTracker>>,
 ) {
     let slot_for_dictation = slot.clone();
+    let hotkey_config = app
+        .state::<Arc<voice_settings::VoiceSettingsState>>()
+        .hotkey();
     let ptt_down = {
         let app = app.clone();
         let slot = slot.clone();
         let tracker = tracker.clone();
+        let hotkey = hotkey_config.clone();
         move || {
             tracing::debug!(target: "hotkey", "ptt down");
+            if crate::oss::is_gemini_unconfigured(&app) {
+                if hotkey.is_paused()
+                    || slot.get("voice key").is_some_and(|s| s.voice_is_snoozed())
+                    || crate::context::is_sensitive_context(&crate::context::current_focused_app())
+                {
+                    return;
+                }
+                crate::voice_input::dictation::cancel(&app);
+                voice_cues::play(voice_cues::VoiceCue::Error);
+                crate::oss::notify_voice_not_configured(&app);
+                return;
+            }
             // The microphone is the voice session's from here on; a take in flight is dropped.
             crate::voice_input::dictation::cancel(&app);
             if let Some(session) = slot.get("voice key") {
@@ -54,9 +70,6 @@ pub(crate) fn spawn_voice_key_source(
             }
         }
     };
-    let hotkey_config = app
-        .state::<Arc<voice_settings::VoiceSettingsState>>()
-        .hotkey();
     let toggle = {
         let slot = slot.clone();
         let tracker = tracker.clone();
@@ -64,6 +77,19 @@ pub(crate) fn spawn_voice_key_source(
         let hotkey = hotkey_config.clone();
         move || {
             tracing::debug!(target: "hotkey", "hands-free toggle");
+            if crate::oss::is_gemini_unconfigured(&app) {
+                if hotkey.is_paused()
+                    || slot
+                        .get("voice key hands-free")
+                        .is_some_and(|s| s.voice_is_snoozed())
+                    || crate::context::is_sensitive_context(&crate::context::current_focused_app())
+                {
+                    return;
+                }
+                voice_cues::play(voice_cues::VoiceCue::Error);
+                crate::oss::notify_voice_not_configured(&app);
+                return;
+            }
             if let Some(session) = slot.get("voice key hands-free") {
                 VoiceKeyTracker::toggle_in_hold(
                     &tracker,

@@ -34,7 +34,7 @@ struct Attachment {
 }
 
 impl SubscriptionState {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(None),
         })

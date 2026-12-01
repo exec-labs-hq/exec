@@ -41,6 +41,7 @@ try {
       desktopRoot, repoRoot, ownerDir, token, requestedDist,
       clerkKey: process.env.VITE_CLERK_PUBLISHABLE_KEY || 'pk_test_Y2xlcmsuZXhlYy50ZXN0JA==',
       force: process.env.EXEC_E2E_FORCE_BUILD === '1', prebuilt: process.env.EXEC_E2E_PREBUILT === '1',
+      ossMode: process.env.EXEC_E2E_OSS === '1',
     }),
   ], { stdio: ['pipe', 'inherit', 'inherit'] });
   worker.stdin.on('error', () => {}); // The completed worker may close before cancellation reaches this pipe.

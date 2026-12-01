@@ -76,6 +76,13 @@ pub(crate) async fn begin_and_spawn(
             return Ok(replay);
         }
     }
+    // Refuse before taking an admission slot or a headless host lease: an unconfigured OSS call must not
+    // occupy either, even briefly. A retry has no kind until its record is read, so it gets the neutral copy.
+    if crate::oss::is_openrouter_unconfigured(&state.app) {
+        return Err(crate::oss::generation_not_configured_for_kind(
+            start.requested_kind(),
+        ));
+    }
     let slot = state.generations.admit(&user, &project)?;
     let host_lease = state.host.owned_lease();
     let live = LiveReads {

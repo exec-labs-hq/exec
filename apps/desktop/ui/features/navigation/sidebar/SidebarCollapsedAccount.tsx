@@ -1,7 +1,8 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { useUser } from '@clerk/react';
 import { useRef, useState } from 'react';
+
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
 
 import { ProfileGlyph } from '../../../components/icons/index.js';
 import type { MenuPosition } from '../../../components/menu/PopoverMenu.js';
@@ -16,7 +17,7 @@ export function SidebarCollapsedAccount({
   onOpenSettings?: () => void;
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element {
-  const { user } = useUser();
+  const { user } = useAppUser();
   const [target, setTarget] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const open = target !== null;

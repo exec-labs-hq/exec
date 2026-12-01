@@ -7,6 +7,7 @@ fn state(session: &str, destination: &str) -> CompanionState {
         destination: destination.into(),
         end_failed: false,
         call_error: None,
+        call_error_kind: None,
         configuration_pending: false,
         configuration_error: None,
         agent: None,
@@ -52,7 +53,7 @@ fn unknown_fields_are_refused_on_the_wire() {
 }
 
 #[test]
-fn only_the_five_pill_controls_are_actions() {
+fn only_the_pill_controls_are_actions() {
     for name in [
         "mute",
         "unmute",
@@ -61,6 +62,8 @@ fn only_the_five_pill_controls_are_actions() {
         "stop_lesson",
         "retry_voice",
         "dismiss_error",
+        "hold_error",
+        "release_error",
     ] {
         assert!(serde_json::from_str::<CompanionAction>(&format!("\"{name}\"")).is_ok());
     }
@@ -265,4 +268,24 @@ fn agent_unknown_fields_and_bad_text_are_refused() {
     half.model_id = Some("m".into());
     s.agent = Some(half);
     assert!(s.validate().is_err());
+}
+
+#[test]
+fn a_call_error_kind_needs_a_call_error_and_unknown_kinds_are_refused() {
+    let mut s = state("error", "Tasks");
+    s.call_error = Some("Voice has not been configured yet.".into());
+    s.call_error_kind = Some(CallErrorKind::VoiceNotConfigured);
+    assert!(s.validate().is_ok());
+    let wire = serde_json::to_value(&s).unwrap();
+    assert_eq!(wire["callErrorKind"], "voice_not_configured");
+
+    let mut orphan = state("listening", "Tasks");
+    orphan.call_error_kind = Some(CallErrorKind::VoiceNotConfigured);
+    assert!(
+        orphan.validate().is_err(),
+        "a kind without an error is refused"
+    );
+
+    let bad = r#"{"sessionState":"error","muted":false,"destination":"Tasks","callError":"x","callErrorKind":"anything_else"}"#;
+    assert!(serde_json::from_str::<CompanionState>(bad).is_err());
 }

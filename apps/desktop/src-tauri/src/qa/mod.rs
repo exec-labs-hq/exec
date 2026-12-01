@@ -99,7 +99,13 @@ pub(crate) fn home_root(app: &AppHandle) -> tauri::Result<PathBuf> {
 pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
     // Tauri's show() makes a key window on macOS even without set_focus().
     // Auth refreshes may show either window after isolated startup finishes.
-    for label in ["console", "auth"] {
+    let oss_mode = crate::oss::is_oss_mode();
+    let labels: &[&str] = if oss_mode {
+        &["console"]
+    } else {
+        &["console", "auth"]
+    };
+    for &label in labels {
         if label == crate::auth::window::LABEL {
             crate::auth::window::ensure_on_main_thread(app)?;
         }
@@ -114,14 +120,17 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), String> {
             let display = crate::computer::lifecycle::acquire_display(&handle)
                 .ok_or("QA virtual display did not become ready")?;
             native::place(&handle, "console", display.display_id, false)?;
-            native::place(&handle, "auth", display.display_id, false)?;
+            if !oss_mode {
+                native::place(&handle, "auth", display.display_id, false)?;
+            }
             DISPLAY_ID.store(display.display_id, Ordering::Release);
             WINDOWS_READY.store(true, Ordering::Release);
-            let target = if dev_attach_enabled()
-                && handle
-                    .try_state::<std::sync::Arc<crate::auth::AuthService>>()
-                    .and_then(|service| service.current_user_id())
-                    .is_some()
+            let target = if oss_mode
+                || (dev_attach_enabled()
+                    && handle
+                        .try_state::<std::sync::Arc<crate::auth::AuthService>>()
+                        .and_then(|service| service.current_user_id())
+                        .is_some())
             {
                 "console"
             } else {

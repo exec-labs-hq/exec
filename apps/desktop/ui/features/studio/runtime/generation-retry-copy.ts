@@ -9,6 +9,7 @@ const BY_CODE: Readonly<Record<string, string>> = {
   budget_exceeded: "The image budget is used up.",
   concurrency_limited: "Too many images are generating. Try again soon.",
   media_generation_unavailable: "Media generation is unavailable right now. Try again later.",
+  generation_not_configured: "Add your OpenRouter API key in Settings > General to generate images.",
   provider_unavailable: "Image generation is unavailable right now.",
   provider_rejected: "The image provider declined this request.",
 };

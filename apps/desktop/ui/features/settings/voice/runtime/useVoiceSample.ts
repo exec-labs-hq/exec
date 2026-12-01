@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { voicePreview } from '../../../../platform/tauri/voice-settings.js';
 
-type SampleState = { voice: string | null; phase: 'idle' | 'loading' | 'playing' | 'failed' };
+type SampleState = {
+  voice: string | null;
+  phase: 'idle' | 'loading' | 'playing' | 'failed';
+  reason?: 'not_configured' | 'generic';
+};
 
 export const MAX_CACHED_VOICE_SAMPLES = 4;
 export const VOICE_SAMPLE_CONTEXT_IDLE_MS = 30_000;
@@ -135,9 +139,15 @@ export function useVoiceSample(): {
         source.current = node;
         node.start();
         setState({ voice, phase: 'playing' });
-      } catch {
+      } catch (err: unknown) {
         if (turn.current === mine) {
-          setState({ voice, phase: 'failed' });
+          const notConfigured =
+            typeof err === 'object' && err !== null && 'code' in err && err.code === 'voice_not_configured';
+          setState({
+            voice,
+            phase: 'failed',
+            reason: notConfigured ? 'not_configured' : 'generic',
+          });
           scheduleIdleClose();
         }
       }

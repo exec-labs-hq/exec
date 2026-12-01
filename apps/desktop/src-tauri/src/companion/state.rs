@@ -11,10 +11,14 @@ use super::destinations::{self, PlaceChoice};
 use super::models::{self, ModelChoice};
 use super::{corner::Corner, saved::Saved};
 
+#[path = "agent_identity.rs"]
+mod agent_identity;
 #[path = "launcher.rs"]
 mod launcher;
 #[path = "position.rs"]
 mod position;
+
+pub use agent_identity::AgentIdentity;
 
 /// Longest destination text accepted. It is shown on one truncated line.
 const MAX_DESTINATION_CHARS: usize = 80;
@@ -41,6 +45,14 @@ const SESSION_STATES: &[&str] = &[
     "background",
 ];
 
+/// The only call error causes the pill treats differently from a generic failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallErrorKind {
+    /// Open-Source Mode without a Gemini API key.
+    VoiceNotConfigured,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CompanionState {
@@ -54,6 +66,9 @@ pub struct CompanionState {
     /// Plain text explaining a failed call or voice summon when `session_state == "error"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_error: Option<String>,
+    /// A typed cause for the call error, so the floating pill never has to guess from its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_error_kind: Option<CallErrorKind>,
     /// The current conversation's engine is changing; its last identity remains visible.
     #[serde(default, skip_serializing_if = "is_false")]
     pub configuration_pending: bool,
@@ -90,39 +105,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// The coding agent and model doing the work. A model name never exists without its id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AgentIdentity {
-    pub harness_id: String,
-    pub harness_name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_name: Option<String>,
-}
-
-fn valid_agent_text(text: &str) -> bool {
-    !text.trim().is_empty()
-        && text.chars().count() <= MAX_AGENT_CHARS
-        && !text.chars().any(char::is_control)
-}
-
-impl AgentIdentity {
-    fn validate(&self) -> Result<(), String> {
-        let model_ok = match (&self.model_id, &self.model_name) {
-            (None, None) => true,
-            (Some(id), Some(name)) => valid_agent_text(id) && valid_agent_text(name),
-            _ => false,
-        };
-        if valid_agent_text(&self.harness_id) && valid_agent_text(&self.harness_name) && model_ok {
-            Ok(())
-        } else {
-            Err("That agent is not valid.".into())
-        }
-    }
-}
-
 /// Which step of a lesson is playing, out of how many are known so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,6 +139,9 @@ impl CompanionState {
         }
         if !is_error_state && self.call_error.is_some() {
             return Err("Only an error call state may include a call error.".into());
+        }
+        if self.call_error_kind.is_some() && self.call_error.is_none() {
+            return Err("A call error kind needs a call error.".into());
         }
         if let Some(error) = &self.call_error {
             if error.trim().is_empty()
@@ -206,6 +191,9 @@ pub enum CompanionAction {
     StartVoice,
     RetryVoice,
     DismissError,
+    /// The pointer or focus is on the floating error, so the Console pauses its timeout.
+    HoldError,
+    ReleaseError,
     Mute,
     Unmute,
     End,

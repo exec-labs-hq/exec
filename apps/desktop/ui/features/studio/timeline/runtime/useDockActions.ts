@@ -117,25 +117,36 @@ export function useDockActions(args: UseDockActionsArgs) {
   }, [effectiveMode, onFocusPrompt, playhead.frame, projectId, setMode]);
 
   const handleTranscribeClip = useCallback((clip: Clip) => {
-    void studioMediaTranscribe({ project_id: projectId, client_id: clientId, request: { kind: 'transcribe', clip: clip.id, to_captions: true } }).catch(() => {
-      showErrorToast("Couldn't start caption transcription. Try again.", 'timeline:transcribe');
+    void studioMediaTranscribe({ project_id: projectId, client_id: clientId, request: { kind: 'transcribe', clip: clip.id, to_captions: true } }).catch((err: unknown) => {
+      const unconfigured = typeof err === 'object' && err !== null && 'code' in err && err.code === 'generation_not_configured';
+      showErrorToast(
+        unconfigured
+          ? 'Caption transcription requires an OpenRouter API key. Configure it in Settings > General.'
+          : "Couldn't start caption transcription. Try again.",
+        'timeline:transcribe',
+      );
     });
   }, [clientId, projectId]);
 
   const handleRetryAudioClip = useCallback((clip: Clip) => {
     const plan = resolveFailedAudioRetry(project, timeline, clip);
     if (!plan) return;
+    const notifyFailure = (err: unknown) => {
+      const unconfigured = typeof err === 'object' && err !== null && 'code' in err && err.code === 'generation_not_configured';
+      showErrorToast(
+        unconfigured
+          ? 'Audio generation requires an OpenRouter API key. Configure it in Settings > General.'
+          : "Couldn't restart audio generation. Try again.",
+        'timeline:retry-audio',
+      );
+    };
     if ('retryOf' in plan) {
-      void studioGenerateAudio({ project_id: projectId, client_id: clientId, retry_of: plan.retryOf }).catch(() => {
-        showErrorToast("Couldn't restart audio generation. Try again.", 'timeline:retry-audio');
-      });
+      void studioGenerateAudio({ project_id: projectId, client_id: clientId, retry_of: plan.retryOf }).catch(notifyFailure);
       return;
     }
     void dispatchOps([{ op: 'remove', id: plan.cleanupClipId, ripple: false }]).then(() =>
       studioGenerateAudio({ project_id: projectId, client_id: clientId, request: plan.request }),
-    ).catch(() => {
-      showErrorToast("Couldn't restart audio generation. Try again.", 'timeline:retry-audio');
-    });
+    ).catch(notifyFailure);
   }, [clientId, dispatchOps, project, projectId, timeline]);
 
   const onSectionDoubleClick = useCallback((event: ReactMouseEvent<HTMLElement>) => {

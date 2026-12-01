@@ -29,6 +29,13 @@ pub async fn voice_preview<R: tauri::Runtime>(
     voice: String,
 ) -> Result<VoicePreview, ServiceError> {
     console_only(&webview).map_err(|message| ServiceError::new("forbidden", message, false))?;
+    if crate::oss::is_gemini_unconfigured(&app) {
+        return Err(ServiceError::new(
+            "voice_not_configured",
+            "Add your Gemini API key in General settings to preview voices.",
+            false,
+        ));
+    }
     if !VOICES.contains(&voice.as_str()) {
         return Err(ServiceError::new(
             "invalid_request",

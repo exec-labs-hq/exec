@@ -4,7 +4,14 @@ use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
 
+use exec_domain::event_sink::EventSink;
+use exec_domain::harness_host::runtime::{
+    HarnessHostRuntime, HarnessRuntimeCapabilities, HarnessSecrets,
+};
+use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::store::Store;
+
+use crate::capabilities::{DaemonHarnessSecrets, DaemonRequestDiagnostics, QaHarnessSecrets};
 
 use crate::services::Services;
 /// Isolated worktrees a crash left behind: those of workers that ended, and folders no worker owns.
@@ -52,6 +59,43 @@ pub(super) fn harness_diagnostics_directory(data_root: &Path, channel: &str) -> 
 
 pub(super) fn boxed(message: String) -> Box<dyn std::error::Error> {
     Box::<dyn std::error::Error>::from(message)
+}
+
+pub(super) fn build_harness_runtime(
+    config: &super::DaemonBootConfig,
+    store: Arc<Store>,
+    artifact_root: PathBuf,
+    events: Arc<dyn EventSink>,
+    canvas_grants: Arc<crate::mcp::CanvasGrants>,
+) -> (Arc<dyn HarnessSecrets>, Arc<HarnessHostRuntime>) {
+    let channel = diagnostic_channel();
+    let secrets: Arc<dyn HarnessSecrets> = if config.isolated_qa {
+        Arc::new(QaHarnessSecrets)
+    } else {
+        Arc::new(DaemonHarnessSecrets::new(&config.data_root))
+    };
+    let harness = Arc::new(HarnessHostRuntime::with_capabilities(
+        store,
+        artifact_root,
+        Some(harness_diagnostics_directory(&config.data_root, channel)),
+        channel.to_owned(),
+        HarnessRuntimeCapabilities {
+            events,
+            secrets: secrets.clone(),
+            request_diagnostics: Arc::new(DaemonRequestDiagnostics),
+            canvas_mcp: canvas_grants.clone(),
+        },
+    ));
+    let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
+    (secrets, harness)
+}
+
+pub(super) fn publish_home_skills(store: &Store, home: &Path, now: i64) {
+    if let Err(error) = std::fs::create_dir_all(home) {
+        tracing::warn!(target: "execd", kind = ?error.kind(), "skill publication home skipped");
+    } else {
+        publish_first_use(store, home, now);
+    }
 }
 
 pub(super) fn open_preflighted_store(

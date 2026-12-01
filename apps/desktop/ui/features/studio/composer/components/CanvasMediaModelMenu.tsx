@@ -22,6 +22,7 @@ export interface CanvasMediaModelMenuProps {
   onChangeImageChip?: (key: string, value: ChipSetting) => void;
   audioCatalogs: Partial<Record<AudioGenerationKind, StudioMediaCatalog | null>>;
   audioCatalogRetries?: Partial<Record<AudioGenerationKind, () => void>> | undefined;
+  audioCatalogUnconfigured?: Partial<Record<AudioGenerationKind, boolean>> | undefined;
   selectedAudioModels: Record<AudioGenerationKind, string | null>;
   audioChips: Record<AudioGenerationKind, PersonChipMap>;
   savedAudio: Record<AudioGenerationKind, MediaSettings>;
@@ -114,6 +115,7 @@ export function CanvasMediaModelMenu(props: CanvasMediaModelMenuProps): React.JS
           onClearAudioTarget={props.onClearAudioTarget}
           audioCatalogs={props.audioCatalogs}
           audioCatalogRetries={props.audioCatalogRetries}
+          audioCatalogUnconfigured={props.audioCatalogUnconfigured}
           selectedAudioModels={props.selectedAudioModels}
           audioChips={props.audioChips}
           savedAudio={props.savedAudio}

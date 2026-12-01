@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
 
-import { RefreshGlyph, XGlyph } from '../../../components/icons/index.js';
+import { RefreshGlyph, SettingsGlyph, XGlyph } from '../../../components/icons/index.js';
 import type { DictationAction, DictationPillName } from '../../../platform/tauri/dictation.js';
 import { DICTATION_DETAIL, DICTATION_SPOKEN, DICTATION_WORDS } from '../model/dictation-copy.js';
 import type { BarsState } from './VoiceBars.js';
@@ -17,15 +17,27 @@ const BARS: Record<DictationPillName, BarsState> = {
   no_field: 'resting',
   failed: 'resting',
   failed_expired: 'resting',
+  not_configured: 'resting',
 };
 
 const focusRing = 'outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agent';
 const round = `flex shrink-0 items-center justify-center rounded-pill bg-muted text-foreground transition-colors duration-(--duration-fast) hover:bg-border-strong motion-reduce:transition-none ${focusRing}`;
 
-interface Control { action: DictationAction; label: string; icon: IconType }
+interface Control {
+  action: DictationAction;
+  label: string;
+  icon: IconType;
+  pillText?: string;
+}
 
 /** Only a take that can still change offers buttons; Escape does the same as Cancel. */
 function controlsFor(pill: DictationPillName): readonly Control[] {
+  if (pill === 'not_configured') {
+    return [
+      { action: 'open_settings', label: 'Open Settings to configure dictation', icon: SettingsGlyph, pillText: 'Set up' },
+      { action: 'dismiss', label: 'Dismiss', icon: XGlyph },
+    ];
+  }
   if (pill === 'failed') return [{ action: 'retry', label: 'Try again', icon: RefreshGlyph }, { action: 'dismiss', label: 'Dismiss', icon: XGlyph }];
   if (pill === 'failed_expired') return [{ action: 'dismiss', label: 'Dismiss', icon: XGlyph }];
   if (pill === 'transcribing') return [{ action: 'dismiss', label: 'Cancel', icon: XGlyph }];
@@ -58,30 +70,51 @@ export function DictationDock({ pill, collapsed, onAction }: {
   }, [pill]);
   const mark = { bars: BARS[pill], unheard: pill === 'warning', error: pill === 'failed' || pill === 'failed_expired' };
   const controls = controlsFor(pill);
-  const renderControls = (placement?: 'end'): React.JSX.Element[] => controls.map(({ action, label, icon }) => (
-    <Tooltip key={action} content={label} {...(placement ? { placement } : {})} hasHoverIndication={false}>
-      <button
-        ref={action === 'retry'
-          ? (node) => {
-            if (node === null && retryBtnRef.current && retryBtnRef.current.ownerDocument.activeElement === retryBtnRef.current) {
-              retryFocusedRef.current = true;
+  const renderControls = (placement?: 'end'): React.JSX.Element[] => controls.map(({ action, label, icon, pillText }) => {
+    if (pillText && !placement) {
+      return (
+        <Tooltip key={action} content={label} hasHoverIndication={false}>
+          <button
+            type="button"
+            aria-label={label}
+            onClick={() => onAction(action)}
+            className={`inline-flex h-6 shrink-0 items-center justify-center rounded-pill bg-primary px-2.5 type-micro font-medium text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 motion-reduce:transition-none ${focusRing}`}
+          >
+            {pillText}
+          </button>
+        </Tooltip>
+      );
+    }
+    const primaryCollapsed = Boolean(pillText && placement);
+    const sizeClass = placement ? 'size-8' : pill === 'not_configured' ? 'size-6' : 'size-7';
+    const buttonClass = primaryCollapsed
+      ? `flex size-8 shrink-0 items-center justify-center rounded-pill bg-primary text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 motion-reduce:transition-none ${focusRing}`
+      : `${round} ${sizeClass}`;
+    return (
+      <Tooltip key={action} content={label} {...(placement ? { placement } : {})} hasHoverIndication={false}>
+        <button
+          ref={action === 'retry'
+            ? (node) => {
+              if (node === null && retryBtnRef.current && retryBtnRef.current.ownerDocument.activeElement === retryBtnRef.current) {
+                retryFocusedRef.current = true;
+              }
+              retryBtnRef.current = node;
             }
-            retryBtnRef.current = node;
-          }
-          : action === 'dismiss'
-            ? dismissBtnRef
-            : undefined}
-        type="button"
-        aria-label={label}
-        onFocus={action === 'retry' ? () => { retryFocusedRef.current = true; } : undefined}
-        onBlur={action === 'retry' ? (event) => { if (event.currentTarget.isConnected) retryFocusedRef.current = false; } : undefined}
-        onClick={() => onAction(action)}
-        className={`${round} ${placement ? 'size-8' : 'size-7'}`}
-      >
-        <Icon icon={icon} size="sm" color="inherit" />
-      </button>
-    </Tooltip>
-  ));
+            : action === 'dismiss'
+              ? dismissBtnRef
+              : undefined}
+          type="button"
+          aria-label={label}
+          onFocus={action === 'retry' ? () => { retryFocusedRef.current = true; } : undefined}
+          onBlur={action === 'retry' ? (event) => { if (event.currentTarget.isConnected) retryFocusedRef.current = false; } : undefined}
+          onClick={() => onAction(action)}
+          className={buttonClass}
+        >
+          <Icon icon={icon} size="sm" color="inherit" />
+        </button>
+      </Tooltip>
+    );
+  });
 
   if (collapsed) {
     return (

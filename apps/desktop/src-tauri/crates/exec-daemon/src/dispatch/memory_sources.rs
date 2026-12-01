@@ -6,14 +6,16 @@ use serde_json::json;
 
 use super::memory_args::*;
 use super::support::{decode, to_json, unsupported};
-use crate::memory::MemoryManager;
+use crate::memory::{MemoryManager, OssMemoryGate};
 
 pub(super) fn dispatch_source_sync(
     mgr: &MemoryManager,
     rt: &tokio::runtime::Handle,
+    gate: &OssMemoryGate,
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    super::oss::ensure_memory_op_allowed(gate, name)?;
     match name {
         "memory_source_list" => match rt.block_on(mgr.query(MemoryOp::ListSources))? {
             MemoryResult::ListSources(s) => to_json(&s),

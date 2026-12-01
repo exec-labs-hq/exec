@@ -40,6 +40,8 @@ export interface E2eSeedOptions {
   signedIn?: boolean;
   emptyWorkspace?: boolean;
   onboardingCompleted?: boolean;
+  /** Self-hosted mode: the native shell reports `ossMode: true` and publishes the local principal. Needs an OSS bundle. */
+  ossMode?: boolean;
 }
 
 export function createSeedState(options: E2eSeedOptions = {}) {
@@ -212,6 +214,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     },
     usage: structuredClone(dtoGoldens.UsageReport),
     onboardingCompleted: options.onboardingCompleted ?? true,
+    ossMode: options.ossMode ?? false,
     voiceKeysPause: {
       paused: true,
       lease: null as number | null,

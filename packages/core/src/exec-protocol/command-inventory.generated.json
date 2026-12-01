@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 463,
+  "command_count": 466,
   "core_command_count": 254,
-  "shell_command_count": 209,
+  "shell_command_count": 212,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -1703,6 +1703,18 @@
       "area": "orchestration"
     },
     {
+      "name": "oss_providers_get",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "oss_providers_save",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "permission_status",
       "scope": "shell",
       "lane": "shell",
@@ -2586,6 +2598,12 @@
     },
     {
       "name": "sync_clerk_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "sync_oss_session",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

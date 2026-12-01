@@ -22,8 +22,9 @@ const TOOLS = [
   { value: 'area', label: 'Select Area', glyph: SelectionGlyph },
 ] as const;
 
-export function ScreenPracticeScene({ available, keys, pressed, screenTool = 'pencil' }: {
+export function ScreenPracticeScene({ available, ossKeyPending = false, keys, pressed, screenTool = 'pencil' }: {
   available: boolean;
+  ossKeyPending?: boolean;
   keys: readonly PracticeKey[];
   pressed: ReadonlySet<string>;
   screenTool?: ScreenTool;
@@ -37,7 +38,7 @@ export function ScreenPracticeScene({ available, keys, pressed, screenTool = 'pe
   const talkKey = keysLabel(talkKeys);
   const talkHeld = keys[0] !== undefined && pressed.has(keys[0].code);
   const context = useMemo(() => voiceContext(practice.tool, practice.selection), [practice.tool, practice.selection]);
-  const voice = useOnboardingVoice('screen_practice', available, keys, context, () => {
+  const voice = useOnboardingVoice('screen_practice', available && !ossKeyPending, keys, context, () => {
     const draft = practice.finishCurrentDrag();
     return draft === null ? context : voiceContext(practice.tool, draft);
   });
@@ -71,6 +72,10 @@ export function ScreenPracticeScene({ available, keys, pressed, screenTool = 'pe
   let hint = `Hold ${talkKey} and ${mark}.`;
   if (!available) {
     hint = 'Turn on Voice in Settings to ask about a selection.';
+  } else if (ossKeyPending) {
+    hint = (talkHeld || practice.drawing || Boolean(context))
+      ? 'Shortcut practiced - live speech turns on once you add your Gemini key.'
+      : `Hold ${talkKey} and ${mark}. Go back to Connect your API keys, or add your Gemini API key in Settings > General, to turn on live speech.`;
   } else if (voice.handsFreeLocked && context) {
     hint = voice.screenContextShared ? 'Selection shared. Ask “What is this?”' : 'Sharing selection…';
   } else if (voice.handsFreeLocked) {

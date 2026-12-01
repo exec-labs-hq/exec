@@ -7,3 +7,9 @@
  * runtime output.
  */
 /// <reference types="vite/client" />
+
+declare const __EXEC_OSS_MODE__: boolean;
+
+interface ImportMetaEnv {
+  readonly VITE_EXEC_OSS_MODE?: string;
+}

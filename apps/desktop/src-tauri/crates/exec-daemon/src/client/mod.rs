@@ -182,6 +182,21 @@ impl DaemonClient {
         )
     }
 
+    /// Updates the daemon's OSS memory runtime gate on this native channel.
+    pub fn update_oss_memory(&self, openrouter_configured: bool) -> Result<(), DaemonClientError> {
+        if !self.supports_native_session {
+            return Err(DaemonClientError::transport(
+                "this connection cannot publish OSS memory state",
+            ));
+        }
+        connect::write_locked(
+            &self.writer,
+            &crate::wire::ClientTransportFrame::OssMemoryUpdate {
+                openrouter_configured,
+            },
+        )
+    }
+
     /// Closes both directions of the channel and wakes every caller waiting on
     /// this connection. Reconnect replaces a client only after this close, so
     /// the daemon does not retain stale session authority or reader threads.

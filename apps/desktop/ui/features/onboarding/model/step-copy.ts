@@ -89,5 +89,10 @@ export const STEP_COPY: Readonly<Record<OnboardingStepId, StepCopy>> = {
       'Read reviews before you ship',
     ],
   },
+  oss_keys: {
+    title: 'Connect your API keys',
+    description: 'Open-source mode runs with your own model keys. Add them now so live voice and dictation work during setup, or skip and configure them anytime in Settings > General.',
+    points: [],
+  },
   ready: { title: 'You are all set', description: 'Here is everything in Exec. Try them one by one, in any order.', points: [] },
 };

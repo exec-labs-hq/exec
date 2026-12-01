@@ -1,6 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
-import { CheckGlyph, CopyGlyph, WarningGlyph } from '../../../components/icons/index.js';
+import { CheckGlyph, CopyGlyph, SettingsGlyph, WarningGlyph } from '../../../components/icons/index.js';
 import { dictationAct, type DictationPillName } from '../../../platform/tauri/dictation.js';
 import type { CompanionCorner } from '../../../platform/tauri/companion.js';
 import { DICTATION_SPOKEN } from '../model/dictation-copy.js';
@@ -13,7 +13,7 @@ function TabFace({ pill }: { pill: DictationPillName }): React.JSX.Element {
   if (pill === 'transcribing') {
     return <span className="flex items-center gap-[3px]">{[0, 1, 2].map((index) => <span key={index} className="dictation-tab-dot" />)}</span>;
   }
-  const glyph = pill === 'inserted' ? CheckGlyph : pill === 'no_field' ? CopyGlyph : WarningGlyph;
+  const glyph = pill === 'inserted' ? CheckGlyph : pill === 'no_field' ? CopyGlyph : pill === 'not_configured' ? SettingsGlyph : WarningGlyph;
   const settling = pill === 'inserted' || pill === 'no_field';
   return <span key={pill} className={settling ? 'dictation-tab-settle flex' : 'flex'}><Icon icon={glyph} size="xsm" color="inherit" /></span>;
 }
@@ -24,8 +24,8 @@ function TabFace({ pill }: { pill: DictationPillName }): React.JSX.Element {
  * audio is available, then dismisses the warning once the retry window has passed.
  */
 export function DictationTab({ pill, corner }: { pill: DictationPillName; corner: CompanionCorner }): React.JSX.Element {
-  const action = pill === 'failed' ? 'retry' : pill === 'failed_expired' ? 'dismiss' : null;
-  const label = action === 'retry' ? 'Try dictation again' : 'Dismiss dictation error';
+  const action = pill === 'failed' ? 'retry' : pill === 'failed_expired' ? 'dismiss' : pill === 'not_configured' ? 'open_settings' : null;
+  const label = action === 'retry' ? 'Try dictation again' : action === 'open_settings' ? 'Open Settings to configure dictation' : 'Dismiss dictation error';
   const face = (
     <span aria-hidden="true" className={`dictation-tab-face flex size-full items-center justify-center ${pill === 'warning' ? 'text-warning' : 'text-launcher-foreground'}`}>
       <TabFace pill={pill} />

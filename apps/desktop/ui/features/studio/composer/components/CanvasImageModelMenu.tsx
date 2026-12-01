@@ -3,6 +3,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { CheckGlyph, ChevronDownGlyph, ChevronRightGlyph, SearchGlyph } from '../../../../components/icons/index.js';
 import { PickerMenuSkeleton } from '../../../../components/skeletons/index.js';
+import { openOssGeneralSettings } from '../../../../platform/oss/oss-providers.js';
 import type { StudioImageModel } from '../../../../platform/tauri/studio/image-models.js';
 import { useFloatingPosition } from '../../../conversations/composer/components/useFloatingPosition.js';
 import { catalogSections } from '../model/image-catalog.js';
@@ -109,19 +110,44 @@ export function CanvasImageModelMenu({ state, onPick, onClose, onSetDefault, emb
       )}
       <div className="quiet-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
         {!sections && catalog.status === 'error' ? (
-          <>
-            <ErrorNotice title="Couldn't load models" action={{ label: 'Try again', onClick: catalog.retry }} />
-            <div className="flex items-center justify-between gap-2 px-2 py-2">
-              <span className="type-caption text-muted-foreground">Models unavailable</span>
-              <button
-                type="button"
-                onClick={catalog.retry}
-                className="h-6 rounded-compact-control px-2 type-caption font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Try again
-              </button>
+          catalog.unconfigured ? (
+            <div role="status" className="flex flex-col gap-2 px-2.5 py-2.5">
+              <div className="space-y-0.5">
+                <p className="type-caption font-medium text-foreground">
+                  OpenRouter API key required
+                </p>
+                <p className="type-hint normal-case tracking-normal text-muted-foreground">
+                  Configure your OpenRouter key in Settings to generate images.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    openOssGeneralSettings();
+                  }}
+                  className="h-6 rounded-compact-control bg-primary px-2.5 type-caption font-medium text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Open Settings
+                </button>
+              </div>
             </div>
-          </>
+          ) : (
+            <>
+              <ErrorNotice title="Couldn't load models" action={{ label: 'Try again', onClick: catalog.retry }} />
+              <div className="flex items-center justify-between gap-2 px-2 py-2">
+                <span className="type-caption text-muted-foreground">Models unavailable</span>
+                <button
+                  type="button"
+                  onClick={catalog.retry}
+                  className="h-6 rounded-compact-control px-2 type-caption font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Try again
+                </button>
+              </div>
+            </>
+          )
         ) : !sections ? (
           <PickerMenuSkeleton count={4} />
         ) : (

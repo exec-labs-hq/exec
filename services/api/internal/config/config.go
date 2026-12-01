@@ -75,17 +75,24 @@ type Config struct {
 	// MetricsAddr is the internal address serving /metrics for Prometheus. Empty
 	// serves none. The endpoint is unauthenticated: bind a private interface.
 	MetricsAddr string
-	Auth        Auth
-	Inference   Inference
+	// OSSMode bypasses Clerk authentication and enables local runtime provider configuration.
+	OSSMode   bool
+	Auth      Auth
+	Inference Inference
 }
 
 func Load() Config {
+	ossMode := boolFlag("EXEC_OSS_MODE")
 	addr := os.Getenv("ADDR")
 	if addr == "" {
-		if p := os.Getenv("PORT"); p != "" {
-			addr = ":" + p
+		port := os.Getenv("PORT")
+		if port == "" {
+			port = "8080"
+		}
+		if ossMode {
+			addr = "127.0.0.1:" + port
 		} else {
-			addr = ":8080"
+			addr = ":" + port
 		}
 	}
 	env := os.Getenv("ENV")
@@ -97,6 +104,7 @@ func Load() Config {
 		DiagnosticsLevel:     stringValue("EXEC_DIAGNOSTIC_LEVEL", "info"),
 		LogLevel:             stringValue("EXEC_LOG_LEVEL", "info"),
 		MetricsAddr:          os.Getenv("EXEC_METRICS_ADDR"),
+		OSSMode:              ossMode,
 		Inference: Inference{
 			GeminiAPIKey:      stringValue("GOOGLE_GEMINI_API_KEY", stringValue("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))),
 			LiveModel:         os.Getenv("EXEC_LIVE_MODEL"),
@@ -174,6 +182,15 @@ func stringValue(key, fallback string) string {
 	return fallback
 }
 
+func boolFlag(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true":
+		return true
+	default:
+		return false
+	}
+}
+
 func csvValue(key, fallback string) []string {
 	value := stringValue(key, fallback)
 	parts := strings.Split(value, ",")
@@ -199,6 +216,9 @@ func (c Config) Validate() error {
 	}
 	if errs := c.Inference.Gateway.limitErrors; len(errs) > 0 {
 		return errors.New("inference limits are malformed (use non-negative numbers): " + strings.Join(errs, ", "))
+	}
+	if c.OSSMode {
+		return nil
 	}
 	if c.Env != "development" && !c.AuthConfigured() {
 		return errors.New("authentication configuration is required")

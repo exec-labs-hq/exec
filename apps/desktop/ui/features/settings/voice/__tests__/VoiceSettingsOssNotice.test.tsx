@@ -1,0 +1,92 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setOssModeForTests } from '../../../../platform/oss/oss-mode.js';
+import { VoiceSettingsPage } from '../VoiceSettingsPage.js';
+
+const mocks = vi.hoisted(() => ({
+  ossProviders: { status: null as unknown },
+  get: vi.fn(),
+}));
+vi.mock('../../../../platform/tauri/voice-settings.js', () => ({
+  voiceSettingsGet: mocks.get,
+  voiceSettingsSet: vi.fn(),
+  voicePreview: vi.fn(),
+}));
+vi.mock('../../../../platform/tauri/permissions.js', () => ({
+  permissionStatus: vi.fn(async () => ({ platform: 'macos', accessibility: 'granted', screenRecording: 'granted', microphone: 'granted', inputMonitoring: 'not_granted' })),
+  requestPermissionSetup: vi.fn(),
+}));
+vi.mock('../../../../platform/oss/useOssProviders.js', () => ({ useOssProviders: () => ({ status: mocks.ossProviders.status, loading: false, saving: false, error: null, refresh: vi.fn(), save: vi.fn() }) }));
+vi.mock('../../../../platform/tauri/app.js', () => ({ restartExec: vi.fn(async () => undefined) }));
+vi.mock('../../../../components/hooks/index.js', () => ({ useCoreEvent: () => undefined }));
+
+const prefs = { enabled: true, talkKeys: 'left_option', screenTool: 'pencil', voice: null, spokenReplies: true, wakeWord: false, dictation: true, dictateKey: 'left_control', dictationLanguage: null, dictationSounds: true };
+
+let host: HTMLDivElement;
+let root: Root;
+const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const click = (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click(); });
+const text = () => host.textContent ?? '';
+
+beforeEach(() => {
+  window.localStorage.clear();
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  mocks.get.mockResolvedValue({ preferences: prefs, active: true, voices: ['Puck'], wakeStatus: 'unsupported' });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.clearAllMocks();
+});
+async function open() {
+  await act(async () => root.render(<VoiceSettingsPage />));
+  await settle();
+}
+
+test('self-hosted without a Gemini key explains which features need which provider key', async () => {
+  setOssModeForTests(true);
+  mocks.ossProviders.status = {
+    ossMode: true,
+    gemini: { configured: false, maskedHint: null, source: 'none' },
+    openrouter: { configured: true, maskedHint: '****9911', source: 'saved' },
+  };
+  const openGeneral = vi.fn();
+  try {
+    await act(async () => root.render(<VoiceSettingsPage onOpenGeneral={openGeneral} />));
+    await settle();
+    expect(text()).toContain('Gemini API key required');
+    expect(text()).toContain('Live voice calls, dictation, and voice previews use your Gemini API key.');
+    expect(text()).toContain('Studio narration and generated audio use your OpenRouter key instead.');
+    const configure = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Configure in General');
+    await click(configure);
+    expect(openGeneral).toHaveBeenCalledOnce();
+  } finally {
+    setOssModeForTests(null);
+    mocks.ossProviders.status = null;
+  }
+});
+
+test('with a Gemini key, or in the commercial build, the key notice is absent', async () => {
+  setOssModeForTests(true);
+  mocks.ossProviders.status = {
+    ossMode: true,
+    gemini: { configured: true, maskedHint: '****7f9a', source: 'saved' },
+    openrouter: { configured: false, maskedHint: null, source: 'none' },
+  };
+  try {
+    await open();
+    expect(text()).not.toContain('Gemini API key required');
+    setOssModeForTests(false);
+    mocks.ossProviders.status = { ossMode: false, gemini: { configured: false, maskedHint: null, source: 'none' }, openrouter: { configured: false, maskedHint: null, source: 'none' } };
+    await act(async () => root.render(<VoiceSettingsPage />));
+    await settle();
+    expect(text()).not.toContain('Gemini API key required');
+  } finally {
+    setOssModeForTests(null);
+    mocks.ossProviders.status = null;
+  }
+});

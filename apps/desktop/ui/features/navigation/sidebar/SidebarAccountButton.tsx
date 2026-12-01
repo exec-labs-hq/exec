@@ -1,6 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
-import { useUser } from '@clerk/react';
 import { useRef, useState } from 'react';
+
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
 
 import { ChevronDownGlyph, ProfileGlyph } from '../../../components/icons/index.js';
 import type { MenuPosition } from '../../../components/menu/PopoverMenu.js';
@@ -15,7 +16,7 @@ export function SidebarAccountButton({
   onOpenSettings?: () => void;
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element {
-  const { user } = useUser();
+  const { user } = useAppUser();
   const [target, setTarget] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const name = user?.fullName ?? user?.username ?? user?.primaryEmailAddress?.emailAddress ?? 'Account';

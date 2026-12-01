@@ -4,6 +4,7 @@ import { ErrorNotice } from '../../../../components/ErrorNotice.js';
 import { IconAction } from '../../../../components/IconAction.js';
 import { LoadingIndicator } from '../../../../components/LoadingIndicator.js';
 import { TuneGlyph, XGlyph } from '../../../../components/icons/index.js';
+import { openOssGeneralSettings } from '../../../../platform/oss/oss-providers.js';
 import type { StudioAudioRequest } from '../../../../platform/tauri/studio/generation.js';
 import type {
   AudioGenerationKind,
@@ -26,6 +27,12 @@ const AUDIO_KINDS: readonly { kind: AudioGenerationKind; label: string }[] = [
   { kind: 'sfx', label: 'SFX' },
 ];
 
+const UNCONFIGURED_TITLES: Record<AudioGenerationKind, string> = {
+  music: 'Music generation requires an OpenRouter key',
+  voice: 'Voice generation requires an OpenRouter key',
+  sfx: 'Sound effects require an OpenRouter key',
+};
+
 export interface CanvasAudioModelTabProps {
   audioKind: AudioGenerationKind;
   onAudioKindChange: (kind: AudioGenerationKind) => void;
@@ -33,6 +40,7 @@ export interface CanvasAudioModelTabProps {
   onClearAudioTarget?: (() => void) | undefined;
   audioCatalogs: Partial<Record<AudioGenerationKind, StudioMediaCatalog | null>>;
   audioCatalogRetries?: Partial<Record<AudioGenerationKind, () => void>> | undefined;
+  audioCatalogUnconfigured?: Partial<Record<AudioGenerationKind, boolean>> | undefined;
   selectedAudioModels: Record<AudioGenerationKind, string | null>;
   audioChips: Record<AudioGenerationKind, PersonChipMap>;
   savedAudio: Record<AudioGenerationKind, MediaSettings>;
@@ -56,6 +64,7 @@ export function CanvasAudioModelTab(props: CanvasAudioModelTabProps): React.JSX.
     null;
   const activeModel = catalog?.models.find((m) => m.ref === selectedRef) ?? catalog?.models[0] ?? null;
   const retryCatalog = props.audioCatalogRetries?.[audioKind];
+  const isUnconfigured = props.audioCatalogUnconfigured?.[audioKind] === true;
   const showSettings = settingsOpen && !!activeModel;
 
   const submitAudio = async (input: string): Promise<boolean> => {
@@ -149,29 +158,54 @@ export function CanvasAudioModelTab(props: CanvasAudioModelTabProps): React.JSX.
       />
 
       {!activeModel && (
-        <>
-          {retryCatalog && (
-            <ErrorNotice title="Couldn't load audio models" action={{ label: 'Try again', onClick: retryCatalog }} />
-          )}
-          <div className="flex items-center justify-between gap-2 px-3 pb-3 type-hint normal-case tracking-normal text-muted-foreground">
-            {!retryCatalog && !catalog ? (
-              <LoadingIndicator size="sm" label="Loading audio models…" />
-            ) : (
-              <span role="status">
-                {retryCatalog ? 'Audio models unavailable.' : 'No audio models available.'}
-              </span>
-            )}
-            {retryCatalog && (
+        isUnconfigured ? (
+          <div role="status" className="flex flex-col gap-2 border-t border-border px-3 pb-3 pt-2.5">
+            <div className="space-y-0.5">
+              <p className="type-caption font-medium text-foreground">
+                {UNCONFIGURED_TITLES[audioKind]}
+              </p>
+              <p className="type-hint normal-case tracking-normal text-muted-foreground">
+                Add your OpenRouter API key in General settings.
+              </p>
+            </div>
+            <div>
               <button
                 type="button"
-                onClick={retryCatalog}
-                className="h-6 shrink-0 rounded-compact-control px-2 type-caption font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  props.onClose();
+                  openOssGeneralSettings();
+                }}
+                className="h-6 rounded-compact-control bg-primary px-2.5 type-caption font-medium text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Try again
+                Open Settings
               </button>
-            )}
+            </div>
           </div>
-        </>
+        ) : (
+          <>
+            {retryCatalog && (
+              <ErrorNotice title="Couldn't load audio models" action={{ label: 'Try again', onClick: retryCatalog }} />
+            )}
+            <div className="flex items-center justify-between gap-2 px-3 pb-3 type-hint normal-case tracking-normal text-muted-foreground">
+              {!retryCatalog && !catalog ? (
+                <LoadingIndicator size="sm" label="Loading audio models…" />
+              ) : (
+                <span role="status">
+                  {retryCatalog ? 'Audio models unavailable.' : 'No audio models available.'}
+                </span>
+              )}
+              {retryCatalog && (
+                <button
+                  type="button"
+                  onClick={retryCatalog}
+                  className="h-6 shrink-0 rounded-compact-control px-2 type-caption font-medium text-foreground transition-colors duration-(--duration-fast) interactive-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          </>
+        )
       )}
       <div id={`${id}-settings`} hidden={!showSettings} className="border-t border-border">
         {showSettings && catalog && (

@@ -26,9 +26,7 @@ use crate::voice_input::protocol::VoiceInputToHost;
 use crate::{AppStatus, BridgeSlot};
 #[cfg(test)]
 pub(crate) use auth::test_harness_app;
-#[cfg(test)]
-use auth::NOT_ALLOWED;
-use auth::{authorize_action, called_by_pill, reason_of, Sink};
+use auth::{authorize_action, called_by_pill, reason_of, Sink, NOT_ALLOWED};
 use model::{Event, UserAction};
 use overlay::{Overlay, View};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -88,6 +86,10 @@ pub(crate) fn on_gesture(app: &AppHandle, gesture: Gesture) {
             let allowed = may_start(app);
             if allowed {
                 service.overlay.set_onboarding(false);
+                if crate::oss::is_gemini_unconfigured(app) {
+                    service.overlay.show_not_configured(app);
+                    return;
+                }
             }
             Event::KeyDown {
                 take: uuid::Uuid::new_v4().to_string(),
@@ -117,8 +119,24 @@ pub(crate) fn corner_active(app: &AppHandle) -> bool {
         .is_some_and(|s| s.overlay.corner_active())
 }
 
+/// Whether the unconfigured dictation notice needs the full-width companion window.
+pub(crate) fn corner_full(app: &AppHandle) -> bool {
+    app.try_state::<Dictation>()
+        .is_some_and(|s| s.overlay.corner_full())
+}
+
+/// Hides the unconfigured dictation notice so it never stacks with the voice one.
+pub(crate) fn dismiss_not_configured(app: &AppHandle) {
+    if let Some(d) = app.try_state::<Dictation>() {
+        if d.overlay.is_not_configured() {
+            d.overlay.hide(app);
+        }
+    }
+}
+
 /// Escape, a voice session starting, or anything else that ends a take from outside.
 pub(crate) fn cancel(app: &AppHandle) {
+    dismiss_not_configured(app);
     cancel_for_runtime(app);
 }
 
@@ -219,6 +237,34 @@ pub fn dictation_action(
 ) -> Result<(), String> {
     called_by_pill(&webview)?;
     let app = webview.app_handle();
+    if action == "open_settings" {
+        let oss_mode = app
+            .try_state::<Arc<crate::oss::OssState>>()
+            .map_or_else(crate::oss::is_oss_mode, |oss| oss.is_oss_mode());
+        if !oss_mode {
+            return Err(NOT_ALLOWED.into());
+        }
+        reset(app);
+        crate::show_exec_console_window(app, None, true);
+        // The one navigation request. A second `console:navigate` would run the Console's leave
+        // guard and history push twice for a single click.
+        let _ = tauri::Emitter::emit_to(
+            app,
+            "console",
+            crate::oss::EV_OSS_OPEN_SETTINGS,
+            serde_json::json!({ "section": "general" }),
+        );
+        return Ok(());
+    }
+    // The unconfigured notice has no take behind it, so its buttons act on the overlay directly.
+    if matches!(action.as_str(), "hold" | "release") {
+        service.overlay.hold_not_configured(app, action == "hold");
+        return Ok(());
+    }
+    if action == "dismiss" && service.overlay.is_not_configured() {
+        service.overlay.hide(app);
+        return Ok(());
+    }
     let voice_idle = app
         .try_state::<Arc<AppStatus>>()
         .is_none_or(|s| voice_is_idle(&s));
@@ -229,6 +275,9 @@ pub fn dictation_action(
         voice_unlocked(app),
         voice_idle,
     )?;
+    if action == UserAction::Dismiss && service.overlay.is_not_configured() {
+        service.overlay.hide(app);
+    }
     service.handle.send(Event::Action(action));
     Ok(())
 }

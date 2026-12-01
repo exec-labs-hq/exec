@@ -40,12 +40,13 @@ export function studioFingerprint(root) {
   ]);
 }
 
-export function desktopFingerprint(root, clerkKey) {
+/** `ossMode` is part of the identity: a self-hosted bundle must never be served as the cloud one. */
+export function desktopFingerprint(root, clerkKey, ossMode = false) {
   return fingerprint(root, [
     'apps/desktop/ui/', 'apps/desktop/config/vite/', 'apps/desktop/public/',
     'apps/desktop/index.html', 'apps/desktop/console.html', 'apps/desktop/auth.html',
     'apps/desktop/vite.config.ts', 'apps/desktop/package.json', 'apps/desktop/package-lock.json',
     'packages/core/src/', 'packages/editor/vendor/', 'packages/editor/vendor.lock.json',
     'packages/editor/licenses/', 'packages/editor/UPSTREAM.md', 'assets/harnesses/',
-  ], `${clerkKey}\0${studioFingerprint(root)}`);
+  ], `${clerkKey}\0${studioFingerprint(root)}${ossMode ? '\0oss-mode' : ''}`);
 }

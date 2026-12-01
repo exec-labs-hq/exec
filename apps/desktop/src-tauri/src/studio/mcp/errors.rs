@@ -92,6 +92,35 @@ pub(super) fn tool(error: &ServiceError) -> ToolError {
             };
             ToolError::new(ErrorCode::InvalidArguments, copy)
         }
+        "generation_not_configured" => {
+            let copy = match infer_gen_kind(&error.message) {
+                GenKind::Image => {
+                    "Image generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Voice => {
+                    "Voice generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Music => {
+                    "Music generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Sfx => {
+                    "Sound effects generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Audio => {
+                    "Audio generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Transcribe => {
+                    "Caption transcription requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+                GenKind::Neutral => {
+                    "Media generation requires an OpenRouter API key. Configure OPENROUTER_API_KEY in Settings > General."
+                }
+            };
+            // Not retryable: waiting never adds a key, so an agent must stop and tell the person
+            // instead of looping on a provider-unavailable (retryable) code. Memory does the same.
+            ToolError::new(ErrorCode::NotAllowed, copy)
+                .with_details(json!({"reason": "generation_not_configured"}))
+        }
         "agent_busy" => ToolError::new(ErrorCode::Busy, "The agent is still editing the timeline.")
             .with_details(json!({"reason": "agent_busy"})),
         "busy" | "concurrency_limited" => {
@@ -207,3 +236,7 @@ where
 #[cfg(test)]
 #[path = "errors_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "errors_oss_tests.rs"]
+mod oss_tests;

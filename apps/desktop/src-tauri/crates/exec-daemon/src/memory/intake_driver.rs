@@ -16,6 +16,7 @@ impl MemoryProvider {
         op: MemoryOp,
         call: &exec_mcp_hub::ToolCall,
     ) -> Result<RememberOutcome, ToolError> {
+        self.ensure_oss_enabled()?;
         let context = match &op {
             MemoryOp::IntakePrepare { context, .. } => context.clone(),
             _ => None,
@@ -27,6 +28,7 @@ impl MemoryProvider {
                 IntakeStep::Done { outcome } => return Ok(outcome),
                 IntakeStep::NeedsJudge { state, request } => {
                     self.recheck(call)?;
+                    self.ensure_oss_enabled()?;
                     if self
                         .external_policy(call)
                         .is_some_and(|policy| !policy.allow_external)

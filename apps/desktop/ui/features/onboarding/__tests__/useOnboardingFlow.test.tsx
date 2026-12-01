@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { setLogTransportForTests, type ForwardedEvent } from '../../../platform/logging/transport.js';
 import { setMetricTransportForTests } from '../../../platform/metrics/index.js';
+import { setOssModeForTests } from '../../../platform/oss/oss-mode.js';
 import { ONBOARDING_STEPS } from '../model/steps.js';
 import { useOnboardingFlow, type OnboardingFlow } from '../runtime/useOnboardingFlow.js';
 
@@ -156,4 +157,41 @@ test('logs a warning and still calls onClose when localStorage.setItem throws Qu
     message: 'onboarding completion could not be saved',
   });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test('goToStep jumps straight to a step of the current mode and ignores one that is not in it', async () => {
+  setOssModeForTests(true);
+  try {
+    await mount();
+    for (let i = 0; i < 6; i += 1) await act(async () => { flow.next(); });
+    expect(flow.step).toBe('voice');
+    await act(async () => { flow.goToStep('oss_keys'); });
+    expect(flow.step).toBe('oss_keys');
+    expect(flow.index).toBe(1);
+    await act(async () => { flow.goToStep('ready'); });
+    expect(flow.step).toBe('ready');
+  } finally {
+    setOssModeForTests(null);
+  }
+});
+
+test('goToStep ignores the keys step in the commercial list', async () => {
+  await mount();
+  await act(async () => { flow.goToStep('oss_keys'); });
+  expect(flow.step).toBe('welcome');
+  await act(async () => { flow.goToStep('hands_free'); });
+  expect(flow.step).toBe('hands_free');
+});
+
+test('onboarding that ends in OSS mode reports the ready step, the only step it can end on', async () => {
+  setOssModeForTests(true);
+  try {
+    await mount();
+    for (let i = 0; i < 14; i += 1) await act(async () => { flow.next(); });
+    const ended = recordedMetrics.filter((metric) => metric.name === 'exec_ui_onboarding_ended_total');
+    expect(ended).toHaveLength(1);
+    expect(ended[0]?.labels).toEqual({ outcome: 'finished', step: 'ready' });
+  } finally {
+    setOssModeForTests(null);
+  }
 });

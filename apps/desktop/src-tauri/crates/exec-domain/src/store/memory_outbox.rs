@@ -69,6 +69,33 @@ impl Store {
         Ok(())
     }
 
+    /// Pauses (`enabled == false`) or resumes capture into the memory ingest outbox for this store.
+    ///
+    /// While paused, every insert into `memory_ingest_outbox` is silently skipped, whichever code path
+    /// makes it, so a deployment that cannot consume the outbox (Open-Source Mode without a provider
+    /// key) does not grow its database without bound. Rows already queued stay and drain on resume;
+    /// events that arrive while paused are not replayed. The switch is a per-connection TEMP trigger, so
+    /// it never touches the persistent schema, is scoped to this store, and a store that never calls
+    /// this keeps the default (capture on) with no trigger at all.
+    pub fn set_memory_outbox_capture(&self, enabled: bool) -> Result<(), LedgerError> {
+        let guard = self.lock_connection().map_err(LedgerError::Database)?;
+        guard.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS memory_outbox_capture(paused INTEGER NOT NULL);
+             CREATE TEMP TRIGGER IF NOT EXISTS memory_outbox_capture_pause
+             BEFORE INSERT ON main.memory_ingest_outbox
+             WHEN EXISTS (SELECT 1 FROM temp.memory_outbox_capture WHERE paused = 1)
+             BEGIN SELECT RAISE(IGNORE); END;
+             DELETE FROM temp.memory_outbox_capture;",
+        )?;
+        if !enabled {
+            guard.execute(
+                "INSERT INTO temp.memory_outbox_capture(paused) VALUES (1)",
+                [],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Fetches a batch of pending outbox records ordered by enqueued timestamp.
     pub fn fetch_memory_outbox(
         &self,
@@ -121,6 +148,54 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample(id: &str) -> MemoryOutboxRecord {
+        MemoryOutboxRecord {
+            id: id.to_string(),
+            harness_id: "claude_code".to_string(),
+            native_session_id: "session-123".to_string(),
+            project_id: None,
+            event_kind: "message".to_string(),
+            payload_json: "{}".to_string(),
+            enqueued_at: 1000,
+            status: "pending".to_string(),
+        }
+    }
+
+    #[test]
+    fn paused_capture_skips_inserts_without_error_and_resume_restores_them() {
+        let store = Store::open_in_memory().unwrap();
+        store.enqueue_memory_outbox(&sample("before")).unwrap();
+
+        store.set_memory_outbox_capture(false).unwrap();
+        for index in 0..100 {
+            store
+                .enqueue_memory_outbox(&sample(&format!("while-paused-{index}")))
+                .unwrap();
+        }
+        let pending = store.fetch_memory_outbox(500).unwrap();
+        assert_eq!(pending.len(), 1, "no rows accumulate while paused");
+        assert_eq!(pending[0].id, "before", "already queued rows are kept");
+
+        // Pausing twice and resuming are idempotent.
+        store.set_memory_outbox_capture(false).unwrap();
+        store.set_memory_outbox_capture(true).unwrap();
+        store.enqueue_memory_outbox(&sample("after")).unwrap();
+        let ids: Vec<_> = store
+            .fetch_memory_outbox(500)
+            .unwrap()
+            .into_iter()
+            .map(|record| record.id)
+            .collect();
+        assert_eq!(ids, ["before", "after"]);
+    }
+
+    #[test]
+    fn a_store_that_never_pauses_captures_by_default() {
+        let store = Store::open_in_memory().unwrap();
+        store.enqueue_memory_outbox(&sample("one")).unwrap();
+        assert_eq!(store.fetch_memory_outbox(10).unwrap().len(), 1);
+    }
 
     #[test]
     fn outbox_enqueue_fetch_and_acknowledge() {
