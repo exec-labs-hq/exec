@@ -10,6 +10,7 @@ use exec_domain::store::{MemoryOutboxRecord, Store, MEMORY_OUTBOX_COMPLETION_HIN
 use exec_memory_protocol::{MemoryOp, RawIngestEvent};
 
 use super::client::MemoryManager;
+use super::oss_gate::OssMemoryGate;
 
 const COMPLETION_HINT_TIMEOUT: Duration = Duration::from_secs(2);
 const COMPLETION_HINT_MAX_PER_PASS: usize = 8;
@@ -33,6 +34,15 @@ pub async fn run_outbox_forwarder(
     manager: MemoryManager,
     shutdown: Arc<AtomicBool>,
 ) {
+    run_outbox_forwarder_gated(store, manager, shutdown, OssMemoryGate::enabled_always()).await;
+}
+
+pub async fn run_outbox_forwarder_gated(
+    store: Arc<Store>,
+    manager: MemoryManager,
+    shutdown: Arc<AtomicBool>,
+    gate: Arc<OssMemoryGate>,
+) {
     let idle_delay = Duration::from_secs(2);
     let work_delay = Duration::from_millis(50);
     let mut repository_paths = HashMap::new();
@@ -40,6 +50,10 @@ pub async fn run_outbox_forwarder(
     let mut scopes_loaded = false;
 
     while !shutdown.load(Ordering::Relaxed) {
+        gate.wait_until_enabled().await;
+        if shutdown.load(Ordering::Relaxed) {
+            break;
+        }
         if !scopes_loaded {
             if let Ok(repositories) = store.memory_repository_scopes() {
                 for repository in repositories {
@@ -151,7 +165,8 @@ pub async fn run_outbox_forwarder(
         let mut had_success = false;
         let mut batch_failed = false;
         for (key, batch) in batches {
-            if shutdown.load(Ordering::Relaxed) {
+            if shutdown.load(Ordering::Relaxed) || !gate.is_enabled() {
+                batch_failed = true;
                 break;
             }
             let op = MemoryOp::SubmitBatch {
@@ -183,7 +198,7 @@ pub async fn run_outbox_forwarder(
                 .into_iter()
                 .take(COMPLETION_HINT_MAX_PER_PASS)
             {
-                if shutdown.load(Ordering::Relaxed) {
+                if shutdown.load(Ordering::Relaxed) || !gate.is_enabled() {
                     break;
                 }
                 if tokio::time::timeout(

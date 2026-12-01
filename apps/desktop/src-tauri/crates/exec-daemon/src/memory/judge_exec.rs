@@ -30,6 +30,10 @@ pub struct JudgeExecutor {
     pub(super) deadline: Duration,
     pub(super) alias: AliasCache,
     pub(super) pacer: Pacer,
+    /// Open-Source Mode: a gateway with no provider key answers `inference_unavailable` as a permanent
+    /// state, which parks curation until a key arrives. Commercial mode keeps the strict mapping, where
+    /// only a retryable answer parks and a permanent one fails the job visibly.
+    pub(super) oss_mode: bool,
 }
 
 impl JudgeExecutor {
@@ -54,6 +58,7 @@ impl JudgeExecutor {
             deadline,
             alias: AliasCache::new(alias_ttl),
             pacer: Pacer::new(Duration::ZERO, Duration::ZERO),
+            oss_mode: false,
         })
     }
 
@@ -64,8 +69,12 @@ impl JudgeExecutor {
             return Ok(model);
         }
         let request = Request::get(&["v1", "inference", "models"]);
-        let response =
-            within_deadline(self.deadline, send::<WireModels>(&*self.gateway, request)).await?;
+        let response = within_deadline(
+            self.deadline,
+            self.oss_mode,
+            send::<WireModels>(&*self.gateway, request),
+        )
+        .await?;
         let model = response
             .aliases
             .get(DECIDE_ALIAS)
@@ -92,6 +101,7 @@ impl JudgeExecutor {
             .with_headers(&headers);
         let response = within_deadline(
             self.deadline,
+            self.oss_mode,
             send::<WireDecisions>(&*self.gateway, request),
         )
         .await?;
@@ -113,11 +123,12 @@ fn idempotency_key(body: &Value) -> Result<String, JudgeError> {
 
 async fn within_deadline<T>(
     deadline: Duration,
+    oss_mode: bool,
     future: impl std::future::Future<Output = Result<T, ServiceError>>,
 ) -> Result<T, JudgeError> {
     match tokio::time::timeout(deadline, future).await {
         Err(_) => Err(JudgeError::Timeout),
-        Ok(Err(error)) => Err(map_service_error(error)),
+        Ok(Err(error)) => Err(map_service_error(error, oss_mode)),
         Ok(Ok(value)) => Ok(value),
     }
 }
@@ -156,13 +167,15 @@ fn questions_wire(questions: &[(String, QuestionSpec)]) -> Result<Map<String, Va
     Ok(out)
 }
 
-fn map_service_error(error: ServiceError) -> JudgeError {
+fn map_service_error(error: ServiceError, oss_mode: bool) -> JudgeError {
     match error.code.as_str() {
         "signed_out" | "unauthorized" | "no_session" => JudgeError::SignedOut,
         "rate_limited" | "usage_limit_reached" => JudgeError::RateLimited,
         // Another attempt for this same decision is still running; waiting and
         // trying again replays its answer.
         "idempotency_in_progress" => JudgeError::Unavailable,
+        // OSS only: no provider key yet is a state to wait out, not a failed job.
+        "inference_unavailable" if oss_mode => JudgeError::Unavailable,
         "inference_timeout" | "timeout" => JudgeError::Timeout,
         "invalid_request"
         | "model_not_allowed"
@@ -252,46 +265,5 @@ fn valid_optional(value: Option<f64>) -> Result<(), JudgeError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn service_errors_use_stable_judge_categories() {
-        assert_eq!(
-            map_service_error(ServiceError::new("signed_out", "", false)),
-            JudgeError::SignedOut
-        );
-        assert_eq!(
-            map_service_error(ServiceError::new("rate_limited", "", true)),
-            JudgeError::RateLimited
-        );
-        assert_eq!(
-            map_service_error(ServiceError::new("inference_unavailable", "", true)),
-            JudgeError::Unavailable
-        );
-        assert_eq!(
-            map_service_error(ServiceError::new("idempotency_in_progress", "", true)),
-            JudgeError::Unavailable,
-            "an attempt still running is retried later, never treated as a failure"
-        );
-        assert_eq!(
-            map_service_error(ServiceError::new("idempotency_key_reuse", "", false)),
-            JudgeError::Invalid("idempotency_key_reuse".into())
-        );
-        // Whatever the retryable flag says, an unknown outcome is never retried.
-        for retryable in [false, true] {
-            assert_eq!(
-                map_service_error(ServiceError::new(
-                    "idempotency_outcome_unknown",
-                    "",
-                    retryable
-                )),
-                JudgeError::Invalid("idempotency_outcome_unknown".into())
-            );
-        }
-        assert_eq!(
-            map_service_error(ServiceError::new("invalid_request", "", false)),
-            JudgeError::Invalid("invalid_request".into())
-        );
-    }
-}
+#[path = "judge_exec_tests.rs"]
+mod tests;

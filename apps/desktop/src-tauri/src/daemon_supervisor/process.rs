@@ -137,17 +137,26 @@ impl DaemonSupervisor {
         self.start_event_pump(&client);
         // Publication may have changed while connecting. Replay and installation
         // share its lock so a late connection cannot restore a prior account.
-        let session = self
-            .session
-            .lock()
-            .map_err(|_| ConnectionFailure::Unavailable)?;
-        client
-            .update_session(session.epoch, session.principal.clone())
-            .map_err(classify_connection_error)?;
-        *self
-            .client
-            .lock()
-            .map_err(|_| ConnectionFailure::Unavailable)? = Some(client);
+        {
+            let session = self
+                .session
+                .lock()
+                .map_err(|_| ConnectionFailure::Unavailable)?;
+            client
+                .update_session(session.epoch, session.principal.clone())
+                .map_err(classify_connection_error)?;
+            if let Some(oss) = self.app.try_state::<Arc<crate::oss::OssState>>() {
+                if oss.is_oss_mode() {
+                    client
+                        .update_oss_memory(oss.resolved_keys().openrouter.is_some())
+                        .map_err(classify_connection_error)?;
+                }
+            }
+            *self
+                .client
+                .lock()
+                .map_err(|_| ConnectionFailure::Unavailable)? = Some(client);
+        }
         Ok(())
     }
 

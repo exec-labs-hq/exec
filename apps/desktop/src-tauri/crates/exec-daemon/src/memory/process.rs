@@ -20,7 +20,9 @@ pub struct MemorySupervisor {
     manager: MemoryManager,
     readiness_timeout: Duration,
     monitor_started: AtomicBool,
+    monitor_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     stop_requested: AtomicBool,
+    managed_lifecycle: AtomicBool,
 }
 
 impl MemorySupervisor {
@@ -61,11 +63,31 @@ impl MemorySupervisor {
             owner_token: Mutex::new(None),
             readiness_timeout,
             monitor_started: AtomicBool::new(false),
+            monitor_task: Mutex::new(None),
             stop_requested: AtomicBool::new(false),
+            managed_lifecycle: AtomicBool::new(false),
         })
     }
     pub fn manager(&self) -> &MemoryManager {
         &self.manager
+    }
+
+    pub fn set_managed_lifecycle(&self, enabled: bool) {
+        self.managed_lifecycle.store(enabled, Ordering::Release);
+    }
+
+    pub fn is_managed_lifecycle(&self) -> bool {
+        self.managed_lifecycle.load(Ordering::Acquire)
+    }
+
+    pub fn is_monitor_active(&self) -> bool {
+        self.monitor_started.load(Ordering::Acquire)
+            && self
+                .monitor_task
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|handle| !handle.is_finished())
     }
 
     pub fn is_child_running(&self) -> bool {
@@ -102,7 +124,9 @@ impl MemorySupervisor {
     pub async fn start(self: &Arc<Self>) -> Result<(), ServiceError> {
         self.stop_requested.store(false, Ordering::Release);
         let result = self.start_once().await;
-        self.ensure_background_monitor();
+        if !self.stop_requested() {
+            self.ensure_background_monitor();
+        }
         result
     }
 
@@ -110,13 +134,15 @@ impl MemorySupervisor {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        if self
-            .monitor_started
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            super::process_monitor::spawn(&runtime, Arc::downgrade(self));
+        let mut guard = self.monitor_task.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stop_requested() || guard.as_ref().is_some_and(|handle| !handle.is_finished()) {
+            return;
         }
+        self.monitor_started.store(true, Ordering::Release);
+        *guard = Some(super::process_monitor::spawn(
+            &runtime,
+            Arc::downgrade(self),
+        ));
     }
 
     /// Spawns the child service and health-gates readiness once.
@@ -237,11 +263,24 @@ impl MemorySupervisor {
     /// Bounded graceful shutdown of the child process.
     pub fn stop(&self) {
         self.stop_requested.store(true, Ordering::Release);
+        if let Some(handle) = self
+            .monitor_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            handle.abort();
+        }
+        self.monitor_started.store(false, Ordering::Release);
         self.stop_child();
     }
 
     pub(super) fn stop_requested(&self) -> bool {
         self.stop_requested.load(Ordering::Acquire)
+    }
+
+    pub(super) fn clear_monitor_started(&self) {
+        self.monitor_started.store(false, Ordering::Release);
     }
 
     fn stop_child(&self) {

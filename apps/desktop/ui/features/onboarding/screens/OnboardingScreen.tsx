@@ -8,6 +8,7 @@ import { SceneBotProvider, type SceneBot } from '../components/scenes/bot-contex
 import { stepView } from '../components/step-view.js';
 import type { OnboardingAccount } from '../model/account.js';
 import { isKeyStep } from '../model/steps.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import type { PersonalBotIdentity } from '../../../platform/tauri/harness/personal-identity.js';
 import { useInlineBotCreation } from '../../tasks/public.js';
 import { holdMs, stepKeys, type PracticeKey } from '../model/voice-keys.js';
@@ -16,6 +17,7 @@ import { useKeyPractice } from '../runtime/useKeyPractice.js';
 import { useModalDialog } from '../runtime/useModalDialog.js';
 import { useOnboardingDictation } from '../runtime/useOnboardingDictation.js';
 import { useOnboardingFlow } from '../runtime/useOnboardingFlow.js';
+import { useOnboardingOssKeys } from '../runtime/useOnboardingOssKeys.js';
 import { useOnboardingVoice } from '../runtime/useOnboardingVoice.js';
 import { useVoiceKeys } from '../runtime/useVoiceKeys.js';
 
@@ -37,6 +39,8 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
   const flow = useOnboardingFlow(account.id, onClose);
   const creation = useInlineBotCreation(account.id, onBotCreated);
   const agents = useAgentSetup(flow.step === 'agents');
+  const ossKeys = useOnboardingOssKeys();
+  const ossKeyPending = isOssMode() && !ossKeys.status?.gemini.configured;
   // Which way the person moved, so the picture enters from that side. Derived during render, not in an effect.
   const [seen, setSeen] = useState({ index: flow.index, direction: 1 });
   if (seen.index !== flow.index) setSeen({ index: flow.index, direction: flow.index > seen.index ? 1 : -1 });
@@ -49,11 +53,29 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
     },
     [flow.step, voiceKeys],
   );
-  const practice = useKeyPractice(practiceKeys, isKeyStep(flow.step) ? holdMs(flow.step) : 0);
-  const dictation = useOnboardingDictation(flow.step === 'dictation', voiceKeys.dictationOn, practiceKeys[0]);
+  const targetPracticeKeys = useMemo(
+    () => (flow.step === 'screen_practice' ? practiceKeys.slice(0, 1) : practiceKeys),
+    [flow.step, practiceKeys],
+  );
+  const practiceHoldMs = flow.step === 'screen_practice' ? holdMs('voice') : isKeyStep(flow.step) ? holdMs(flow.step) : 0;
+  const practice = useKeyPractice(targetPracticeKeys, practiceHoldMs);
+  const dictation = useOnboardingDictation(flow.step === 'dictation', voiceKeys.dictationOn && !ossKeyPending, practiceKeys[0]);
   const voiceStep = flow.step === 'voice' || flow.step === 'hands_free' ? flow.step : null;
-  const voice = useOnboardingVoice(voiceStep, voiceKeys.voiceOn, practiceKeys);
-  const view = stepView({ step: flow.step, account, voiceKeys, practiceKeys, practice, dictation, voice, creation, agents });
+  const voice = useOnboardingVoice(voiceStep, voiceKeys.voiceOn && !ossKeyPending, practiceKeys);
+  const view = stepView({
+    step: flow.step,
+    account,
+    voiceKeys,
+    practiceKeys,
+    practice,
+    dictation,
+    voice,
+    creation,
+    agents,
+    ossKeys,
+    ossKeyPending,
+    ...(isOssMode() ? { onGoToKeys: () => flow.goToStep('oss_keys') } : {}),
+  });
   // The pictures show the bot as it is being named. It is only saved when setup finishes.
   const { draft, engineId, engineName, engineModel } = creation;
   const hasDraftBot = draft.title.trim() !== '';
@@ -81,9 +103,29 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
     }
   }, [creation.error]);
 
+  const busySaving = creation.saving || ossKeys.saving;
+
+  const handleSkip = (): void => {
+    if (busySaving) return;
+    if (flow.step === 'oss_keys') {
+      ossKeys.clearDrafts();
+    }
+    flow.next();
+  };
+
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (view.primary.disabled || creation.saving) return;
+    if (view.primary.disabled || busySaving) return;
+    if (flow.step === 'oss_keys') {
+      if (!ossKeys.hasDrafts) {
+        flow.next();
+        return;
+      }
+      void ossKeys.saveDrafts().then((saved) => {
+        if (saved) flow.next();
+      });
+      return;
+    }
     const skipSave = creation.created !== null || (creation.blocker === 'no_agent' && !hasDraftBot);
     if (flow.step !== 'ready' || skipSave) { flow.next(); return; }
     if (creation.blocker === 'no_agent' && hasDraftBot) {
@@ -118,7 +160,7 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
         <OnboardingHeader
           account={account}
           onBack={flow.index > 0 ? flow.back : undefined}
-          backDisabled={creation.saving}
+          backDisabled={busySaving}
         />
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 px-3 pb-3 min-[960px]:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
           <section className="flex min-h-0 flex-col">
@@ -127,7 +169,7 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
             </div>
             <div className="quiet-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
               <form
-                aria-busy={creation.saving || undefined}
+                aria-busy={busySaving || undefined}
                 onSubmit={submit}
                 className="mx-auto my-auto flex w-full max-w-[460px] flex-col px-6 py-8"
               >
@@ -154,8 +196,8 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
                   {view.skip !== null && (
                     <button
                       type="button"
-                      disabled={creation.saving}
-                      onClick={flow.next}
+                      disabled={busySaving}
+                      onClick={handleSkip}
                       className="rounded-sm type-caption text-muted-foreground outline-none transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                     >
                       {view.skip}
@@ -168,7 +210,7 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
           <aside
             aria-hidden={view.interactiveScene ? undefined : 'true'}
             aria-label={view.interactiveScene ? view.title : undefined}
-            inert={creation.saving || (!view.interactiveScene && !view.draggableScene)}
+            inert={busySaving || (!view.interactiveScene && !view.draggableScene)}
             className={`min-h-0 rounded-card border border-border bg-sidebar ${
               view.interactiveScene ? 'quiet-scrollbar block overflow-y-auto' : 'hidden overflow-hidden min-[960px]:block'
             }`}

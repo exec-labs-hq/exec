@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { VoiceCallPill } from '../features/voice/components/VoiceCallPill.js';
 import { DictationTab } from '../features/voice/components/DictationTab.js';
+import { NoticeHold } from '../features/voice/components/NoticeHold.js';
+import { DictationNotConfiguredPill } from '../features/voice/components/DictationNotConfiguredPill.js';
 import { VoiceLauncherPill } from '../features/voice/components/VoiceLauncherPill.js';
 import { VoiceDestinationMenu } from '../features/voice/components/VoiceDestinationMenu.js';
 import { VoiceMenuSlot } from '../features/voice/components/VoiceMenuSlot.js';
@@ -65,6 +67,10 @@ export function CompanionApp(): React.JSX.Element | null {
 
   // The pill fades out when the call ends instead of cutting, so it is drawn a moment past its state.
   const { value: state, leaving } = useLingering(sent, PILL_EXIT_MS);
+  const { value: dictationNotConfigured, leaving: dictationNotConfiguredLeaving } = useLingering(
+    dictation.pill === 'not_configured' ? true : null,
+    PILL_EXIT_MS,
+  );
   const talk = useTalkKeyCues();
   const choices = state?.choices ?? [];
   const agents = state?.agents ?? [];
@@ -96,6 +102,17 @@ export function CompanionApp(): React.JSX.Element | null {
   }, [agentMenuOpen, close]);
   // The shell puts the window back with the call, so a menu left open goes with it.
   useEffect(() => { if (sent === null) reset(); }, [sent, reset]);
+  if (state === null && dictationNotConfigured && (dictation.pill === null || dictation.pill === 'not_configured')) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-start p-2">
+        <div className="relative w-full">
+          <div className={dictationNotConfiguredLeaving ? 'pill-out' : undefined}>
+            <DictationNotConfiguredPill dragging={dragging} />
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (state === null && dictation.pill !== null && corner !== null) return <DictationTab pill={dictation.pill} corner={corner} />;
   if (state === null) return corner === null ? null : <VoiceLauncherPill corner={corner} dragging={dragging} resetSignal={idleReset} onStart={() => companionAct('start_voice')} />;
 
@@ -116,6 +133,7 @@ export function CompanionApp(): React.JSX.Element | null {
       lesson={state.lesson ?? null}
       endFailed={state.endFailed === true}
       callError={state.callError}
+      errorKind={state.callErrorKind}
       configurationPending={state.configurationPending === true}
       configurationError={state.configurationError}
       talk={talk}
@@ -161,7 +179,14 @@ export function CompanionApp(): React.JSX.Element | null {
     <div className={`flex h-screen w-screen flex-col items-center p-2 ${place}`}>
       <div className="relative w-full">
         {/* Call controls must paint immediately even while a background WebKit animation clock pauses. */}
-        <div className={leaving ? 'pill-out' : undefined}>{pill}</div>
+        <div className={leaving ? 'pill-out' : undefined}>
+          {hasCallError ? (
+            // The Console times this error out; it waits while the pointer or focus is on the pill.
+            <NoticeHold active onHeldChange={(held) => act(held ? 'hold_error' : 'release_error')()} onEscape={act('dismiss_error')}>
+              {pill}
+            </NoticeHold>
+          ) : pill}
+        </div>
         {open === null ? null : (
           <VoiceMenuSlot key={open.view} open={open} align={open.kind === 'place' ? 'start' : 'end'} onMeasure={menu.measure}>
             {content(open.view)}

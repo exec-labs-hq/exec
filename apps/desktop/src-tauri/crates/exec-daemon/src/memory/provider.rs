@@ -9,6 +9,10 @@ use tokio::runtime::Handle;
 
 use super::client::MemoryManager;
 use super::judge_exec::JudgeExecutor;
+use super::oss_gate::OssMemoryGate;
+
+const MEMORY_NOT_CONFIGURED_MESSAGE: &str =
+    "Memory is not configured. Add an OpenRouter API key in Settings > General.";
 
 #[derive(Default)]
 pub(super) struct SessionWriteState {
@@ -21,6 +25,7 @@ pub struct MemoryProvider {
     pub(super) manager: MemoryManager,
     pub(super) runtime: Handle,
     pub(super) judge: Option<Arc<JudgeExecutor>>,
+    pub(super) gate: Arc<OssMemoryGate>,
     pub(super) session_checkouts: RwLock<HashMap<String, exec_memory_protocol::CheckoutContext>>,
     pub(super) session_projects: RwLock<HashMap<String, String>>,
     pub(super) session_harnesses: RwLock<HashMap<String, String>>,
@@ -33,16 +38,36 @@ impl MemoryProvider {
         runtime: Handle,
         judge: Option<Arc<JudgeExecutor>>,
     ) -> Arc<Self> {
+        Self::new_gated(manager, runtime, judge, OssMemoryGate::enabled_always())
+    }
+
+    pub fn new_gated(
+        manager: MemoryManager,
+        runtime: Handle,
+        judge: Option<Arc<JudgeExecutor>>,
+        gate: Arc<OssMemoryGate>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             authority: RwLock::new(None),
             manager,
             runtime,
             judge,
+            gate,
             session_checkouts: RwLock::new(HashMap::new()),
             session_projects: RwLock::new(HashMap::new()),
             session_harnesses: RwLock::new(HashMap::new()),
             session_writes: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub(super) fn ensure_oss_enabled(&self) -> Result<(), ToolError> {
+        if !self.gate.is_enabled() {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                MEMORY_NOT_CONFIGURED_MESSAGE,
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn bind_authority(&self, hub: &Arc<exec_mcp_hub::Hub>) {
@@ -172,9 +197,18 @@ impl Provider for MemoryProvider {
         self.recheck(&call)?;
         let retained = call.clone();
         let result = match call.tool.as_str() {
-            "memory_retrieve" => self.handle_retrieve(call),
-            "memory_overview" => self.handle_overview(call),
-            "memory_remember" => self.handle_remember(call),
+            "memory_retrieve" => {
+                self.ensure_oss_enabled()?;
+                self.handle_retrieve(call)
+            }
+            "memory_overview" => {
+                self.ensure_oss_enabled()?;
+                self.handle_overview(call)
+            }
+            "memory_remember" => {
+                self.ensure_oss_enabled()?;
+                self.handle_remember(call)
+            }
             other => Err(ToolError::new(
                 ErrorCode::NotFound,
                 format!("Unknown tool: {other}"),
@@ -215,18 +249,21 @@ impl Provider for MemoryProvider {
                 }
             }
             self.set_session_project(session, &pid);
-            let display_name = exec_memoryd::projects::display_name_from_workspace(workspace_path);
-            let manager = self.manager.clone();
-            self.runtime.spawn(async move {
-                let _ = manager
-                    .query(exec_memory_protocol::MemoryOp::ObserveProject {
-                        project_id: pid,
-                        display_name,
-                        legacy_scope_id: None,
-                        root_path,
-                    })
-                    .await;
-            });
+            if self.gate.is_enabled() {
+                let display_name =
+                    exec_memoryd::projects::display_name_from_workspace(workspace_path);
+                let manager = self.manager.clone();
+                self.runtime.spawn(async move {
+                    let _ = manager
+                        .query(exec_memory_protocol::MemoryOp::ObserveProject {
+                            project_id: pid,
+                            display_name,
+                            legacy_scope_id: None,
+                            root_path,
+                        })
+                        .await;
+                });
+            }
         }
         if let Some(harness_id) = harness_id.filter(|id| !id.is_empty()) {
             if let Ok(mut harnesses) = self.session_harnesses.write() {

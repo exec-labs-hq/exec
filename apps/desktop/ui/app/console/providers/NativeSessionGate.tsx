@@ -1,4 +1,4 @@
-import { useUser } from '@clerk/react';
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
 import type { ReactNode } from 'react';
 
 /**
@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
  * that is the person Clerk shows, and again only after any change of account.
  */
 export function NativeSessionGate({ publishedUserId, children }: { publishedUserId: string | null; children: ReactNode }): React.JSX.Element | null {
-  const { user } = useUser();
+  const { user } = useAppUser();
   if (!user || publishedUserId !== user.id) return null;
   return <>{children}</>;
 }

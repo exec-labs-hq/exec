@@ -3,10 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use exec_memory_protocol::{CurationStep, MemoryOp, MemoryResult, StageResult};
+use exec_memory_protocol::{
+    CurationStep, JudgeError, MemoryOp, MemoryResult, Stage, StageResult, WriterError,
+    WriterUnavailable,
+};
 
 use super::client::MemoryManager;
 use super::judge_exec::JudgeExecutor;
+use super::oss_gate::OssMemoryGate;
 use super::writer_exec::WriterExecutor;
 
 const IDLE_FLOOR: Duration = Duration::from_millis(250);
@@ -19,7 +23,17 @@ pub async fn run_curation_driver(
     judge: Arc<JudgeExecutor>,
     writer: Arc<WriterExecutor>,
 ) {
+    run_curation_driver_gated(manager, judge, writer, OssMemoryGate::enabled_always()).await;
+}
+
+pub async fn run_curation_driver_gated(
+    manager: MemoryManager,
+    judge: Arc<JudgeExecutor>,
+    writer: Arc<WriterExecutor>,
+    gate: Arc<OssMemoryGate>,
+) {
     loop {
+        gate.wait_until_enabled().await;
         let has_curation_work = match manager.query(MemoryOp::HasCurationWork).await {
             Ok(MemoryResult::CurationWorkAvailable(available)) => available,
             _ => {
@@ -31,7 +45,13 @@ pub async fn run_curation_driver(
             tokio::time::sleep(Duration::from_secs(2)).await;
             continue;
         }
+        if !gate.is_enabled() {
+            continue;
+        }
         let judge_model = judge.resolved_model().await.ok();
+        if !gate.is_enabled() {
+            continue;
+        }
         let step = manager.query(MemoryOp::CurationNext { judge_model }).await;
         match step {
             Ok(MemoryResult::CurationStep(CurationStep::Judge {
@@ -40,6 +60,19 @@ pub async fn run_curation_driver(
                 report_token,
                 request,
             })) => {
+                if !gate.is_enabled() {
+                    report_step(
+                        &manager,
+                        MemoryOp::CurationReport {
+                            job_id,
+                            stage,
+                            report_token,
+                            result: StageResult::Judge(Err(JudgeError::Unavailable)),
+                        },
+                    )
+                    .await;
+                    continue;
+                }
                 let heartbeat = start_heartbeat(manager.clone(), job_id.clone());
                 let result = judge.run(request).await;
                 report_step(
@@ -59,13 +92,28 @@ pub async fn run_curation_driver(
                 report_token,
                 request,
             })) => {
+                if !gate.is_enabled() {
+                    report_step(
+                        &manager,
+                        MemoryOp::CurationReport {
+                            job_id,
+                            stage: Stage::L4,
+                            report_token,
+                            result: StageResult::Write(Err(WriterError::Unavailable(
+                                WriterUnavailable::default(),
+                            ))),
+                        },
+                    )
+                    .await;
+                    continue;
+                }
                 let heartbeat = start_heartbeat(manager.clone(), job_id.clone());
                 let result = writer.run(request).await;
                 report_step(
                     &manager,
                     MemoryOp::CurationReport {
                         job_id,
-                        stage: exec_memory_protocol::Stage::L4,
+                        stage: Stage::L4,
                         report_token,
                         result: StageResult::Write(result),
                     },
@@ -124,3 +172,7 @@ fn start_heartbeat(manager: MemoryManager, job_id: String) -> HeartbeatGuard {
         }
     }))
 }
+
+#[cfg(test)]
+#[path = "curation_driver_tests.rs"]
+mod tests;

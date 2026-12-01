@@ -89,6 +89,19 @@ pub(crate) fn invalid_request() -> ServiceError {
 }
 
 impl Start {
+    /// The media kind a fresh request names, for refusal copy only. Anything unknown, and every retry
+    /// (whose kind lives in a stored record), yields `""`, which selects the neutral wording.
+    pub(crate) fn requested_kind(&self) -> &str {
+        match self {
+            Self::Fresh(request) => request
+                .get("kind")
+                .and_then(Value::as_str)
+                .filter(|kind| super::catalog::valid_catalog_kind(kind))
+                .unwrap_or(""),
+            Self::Retry(_) => "",
+        }
+    }
+
     pub(crate) fn from_parts(
         request: Option<Value>,
         retry_of: Option<String>,
@@ -266,3 +279,7 @@ pub(in crate::studio) fn retry_error_for_kind(error: ServiceError, kind: JobKind
     }
     error
 }
+
+#[cfg(test)]
+#[path = "request_kind_tests.rs"]
+mod requested_kind_tests;

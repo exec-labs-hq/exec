@@ -48,6 +48,8 @@ export const SHELL_EVENT_NAMES: ReadonlySet<string> = new Set([
   'companion://action',
   'companion://choose',
   'tauri://resize',
+  'oss:providers_changed',
+  'oss:open_settings',
 ]);
 
 const DYNAMIC_EVENT_PATTERNS: readonly RegExp[] = [

@@ -80,7 +80,14 @@ export function VoicePicker({ voices, value, disabled, onChange }: {
         })}
       </div>
       {state.phase === 'failed' && (
-        <ErrorNotice title="Couldn't play that sample" description="Check your connection and try again." />
+        state.reason === 'not_configured' ? (
+          <ErrorNotice
+            title="Gemini API key required"
+            description="Add your Gemini API key in General settings to preview voices."
+          />
+        ) : (
+          <ErrorNotice title="Couldn't play that sample" description="Check your connection and try again." />
+        )
       )}
     </div>
   );

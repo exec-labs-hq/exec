@@ -67,6 +67,9 @@ pub enum ClientTransportFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         principal: Option<WirePrincipal>,
     },
+    /// Synchronizes whether OSS mode currently has an OpenRouter key configured
+    /// so `execd` starts or stops `exec-memoryd` on the trusted local pipe.
+    OssMemoryUpdate { openrouter_configured: bool },
     /// Historical voice accounting from a native-verified call owner. It cannot execute work.
     VoiceRecord {
         correlation_id: String,

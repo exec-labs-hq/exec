@@ -63,6 +63,8 @@
     { "name": "exec_ssh_runner_runtime_fences_total", "type": "counter", "origin": "desktop", "help": "Active runner authorities fenced and their owned workloads retired, by reason.", "labels": [{ "name": "reason", "values": ["expired", "revoked", "replaced", "unavailable"] }] },
     { "name": "exec_ssh_runner_enrollments_total", "type": "counter", "origin": "desktop", "help": "Cloud enrollment adoption and ownership checks for SSH runners.", "labels": [{ "name": "outcome", "values": ["adopted", "owner_conflict", "stale_write"] }] },
     { "name": "exec_ssh_rpc_refusals_total", "type": "counter", "origin": "desktop", "help": "Requests refused by the production SSH runner policy, by protocol lane.", "labels": [{ "name": "lane", "values": ["unary", "stream"] }] },
-    { "name": "exec_ssh_sandbox_runs_total", "type": "counter", "origin": "desktop", "help": "Sandboxed SSH Loop runs by settlement outcome.", "labels": [{ "name": "outcome", "values": ["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }] }
+    { "name": "exec_ssh_sandbox_runs_total", "type": "counter", "origin": "desktop", "help": "Sandboxed SSH Loop runs by settlement outcome.", "labels": [{ "name": "outcome", "values": ["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }] },
+    { "name": "exec_oss_unconfigured_refusals_total", "type": "counter", "origin": "desktop", "help": "Open-Source Mode actions refused because the provider API key is not configured, by surface.", "labels": [{ "name": "surface", "values": ["voice", "dictation", "memory", "generation"] }] },
+    { "name": "exec_oss_provider_sync_failures_total", "type": "counter", "origin": "desktop", "help": "Open-Source Mode provider key pushes that failed after every retry, by target.", "labels": [{ "name": "target", "values": ["go_api", "daemon"] }] }
   ]
 }

@@ -1,4 +1,4 @@
-import { useUser } from '@clerk/react';
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { bumpLazyRetryEpoch, lazyWithRetry } from '../../../components/LazySurface.js';
@@ -19,7 +19,7 @@ const OnboardingScreen = lazyWithRetry<OnboardingScreenProps>(async () => ({
  * and owns the single renderer voice-unlock lease across signed-out, onboarding, and account switches.
  */
 export function OnboardingGate({ onBotCreated }: { onBotCreated: (identity: PersonalBotIdentity) => void }): React.JSX.Element | null {
-  const { user } = useUser();
+  const { user } = useAppUser();
   const account = useMemo<OnboardingAccount | null>(() => {
     if (!user) return null;
     const email = user.primaryEmailAddress?.emailAddress ?? null;

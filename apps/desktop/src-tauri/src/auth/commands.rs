@@ -54,10 +54,23 @@ pub async fn sync_clerk_session(
             false,
         ));
     }
-    let service = service.inner().clone();
-    let bridge_slot = bridge_slot.inner().clone();
-    let initiator = webview.label().to_string();
-    // The sign-in window retires after the transition lock is released and the Console is visible.
+    sync_session_for_initiator(
+        app,
+        webview.label().to_string(),
+        service.inner().clone(),
+        bridge_slot.inner().clone(),
+        session,
+    )
+    .await
+}
+
+pub(crate) async fn sync_session_for_initiator(
+    app: AppHandle,
+    initiator: String,
+    service: Arc<AuthService>,
+    bridge_slot: Arc<crate::BridgeSlot>,
+    session: ClerkSessionSync,
+) -> Result<ClerkSessionReceipt, crate::reliability::ServiceError> {
     let retire_auth = Arc::new(AtomicBool::new(false));
     let retire_flag = retire_auth.clone();
     let retire_app = app.clone();

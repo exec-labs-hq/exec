@@ -33,6 +33,8 @@ mod memory_sources;
 mod notifications;
 mod operation;
 pub(crate) mod orchestration;
+mod oss;
+pub(crate) use oss::apply_oss_memory_enabled;
 mod plans;
 pub(crate) mod pty;
 mod pty_user_mcp;

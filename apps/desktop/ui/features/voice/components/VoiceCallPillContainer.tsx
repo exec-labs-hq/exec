@@ -26,11 +26,13 @@ import { useVoiceDockMode } from '../runtime/useVoiceDockMode.js';
 import { useTalkKeyCues } from '../runtime/useTalkKeyCues.js';
 import { useVoiceLauncherPreference } from '../runtime/useVoiceLauncherPreference.js';
 import { VoiceHuddleDock } from './VoiceHuddleDock.js';
+import { VoiceUnconfiguredDock } from './VoiceUnconfiguredDock.js';
 import { usePersonalDestinations } from '../runtime/usePersonalDestinations.js';
 import { useVoiceEngineChange } from '../runtime/useVoiceEngineChange.js';
-import { pillErrorSummary, sanitizeVoiceError } from '../model/voice-error-copy.js';
+import { pillErrorSummary, resolvePillCallError } from '../model/voice-error-copy.js';
 
-const PILL_TRANSIENT_ERROR_MS = 6_000;
+/** Long enough to read the message and reach its button; it also waits while the notice is held. */
+const PILL_TRANSIENT_ERROR_MS = 8_000;
 
 export interface VoiceCallPillContainerProps {
   accountId?: string | null;
@@ -62,6 +64,7 @@ export interface VoiceCallPillContainerProps {
   onRetryVoice?: () => void;
   onDismissError?: () => void;
   onOpenPermissions?: () => void;
+  onOpenGeneralSettings?: () => void;
   /** Whether the Console's left sidebar is currently expanded. */
   sidebarOpen?: boolean;
   /** Expands the Console's left sidebar when a call starts or the collapsed dock is clicked. */
@@ -184,30 +187,38 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
     ...(props.onExpandSidebar ? { onExpandSidebar: props.onExpandSidebar } : {}),
     onOpenConsole: props.onOpenConsole,
   });
-  const nonCallError = props.error?.kind === 'voice_end_failed'
-    || props.error?.kind === 'dictation_failed'
-    || props.error?.kind === 'dictation_copy_failed'
-    || props.error?.kind === 'screen_context_failed';
-  const activeError = !live && !consoleVisible && props.error && !nonCallError && (
-    sessionState === 'error'
-    || props.error.kind === 'microphone_permission'
-    || props.error.kind === 'voice_admission_failed'
-  ) ? props.error : null;
-  const callError = activeError ? sanitizeVoiceError(activeError.message) : null;
-  const { onDismissError, onRetryVoice, onOpenPermissions } = props;
+  const pillError = resolvePillCallError(props.error, sessionState, live);
+  const callError = !consoleVisible && pillError ? pillError.message : null;
+  const dockedUnconfigured = consoleVisible && pillError?.kind === 'voice_not_configured' && portalTarget !== null;
+  const visibleError = (!consoleVisible && pillError) || (dockedUnconfigured ? pillError : null);
+  const { onDismissError, onRetryVoice, onOpenPermissions, onOpenGeneralSettings } = props;
+  // The pointer or focus is on the notice (docked here, or floating in the companion window).
+  const [errorHeld, setErrorHeld] = useState(false);
   useEffect(() => {
-    if (!activeError?.transient || !onDismissError) return undefined;
+    if (!visibleError?.transient || !onDismissError || errorHeld) return undefined;
     const timer = setTimeout(() => onDismissError(), PILL_TRANSIENT_ERROR_MS);
     return () => clearTimeout(timer);
-  }, [activeError, onDismissError]);
+  }, [visibleError, onDismissError, errorHeld]);
+  useEffect(() => { if (!visibleError) setErrorHeld(false); }, [visibleError]);
   const handlePillRetry = useCallback((): void => {
-    if (callError && pillErrorSummary(callError, activeError?.kind).opensPermissions && onOpenPermissions) {
-      handleOpenConsole();
-      onOpenPermissions();
-      return;
+    if (visibleError) {
+      const summary = pillErrorSummary(visibleError.message, visibleError.kind);
+      if (summary.opensSettings) {
+        if (onOpenGeneralSettings) onOpenGeneralSettings();
+        else {
+          handleOpenConsole();
+          onOpenPermissions?.();
+        }
+        return;
+      }
+      if (summary.opensPermissions && onOpenPermissions) {
+        handleOpenConsole();
+        onOpenPermissions();
+        return;
+      }
     }
     onRetryVoice?.();
-  }, [callError, activeError?.kind, onOpenPermissions, handleOpenConsole, onRetryVoice]);
+  }, [visibleError, onOpenGeneralSettings, onOpenPermissions, handleOpenConsole, onRetryVoice]);
   useCompanionPill(
     active && live && !docked
       ? {
@@ -219,20 +230,23 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         ...(offer ?? {}),
       }
       : active && callError !== null
-        ? { sessionState: 'error', muted: props.muted, destination: label, callError }
+        ? {
+          sessionState: 'error', muted: props.muted, destination: label, callError,
+          ...(pillError?.kind === 'voice_not_configured' ? { callErrorKind: 'voice_not_configured' as const } : {}),
+        }
         : null,
     {
       onMuteChange: props.onMuteChange, onEnd: props.onEnd, onStopLesson: props.onStopLesson,
       onOpenConsole: handleOpenConsole, onChoose,
       onRetryVoice: handlePillRetry,
+      onHoldError: setErrorHeld,
       ...(onDismissError ? { onDismissError } : {}),
       ...(props.onCreateBot ? { onOpenBots: props.onCreateBot } : {}),
       ...(props.onStart ? { onStart: props.onStart } : {}),
     },
-    active && !live && callError === null && props.launcherAvailable === true && launcher.enabled,
+    active && !live && callError === null && !dockedUnconfigured && props.launcherAvailable === true && launcher.enabled,
     models.waiting,
   );
-
   if (docked && portalTarget !== null) {
     return createPortal(
       <VoiceHuddleDock
@@ -258,6 +272,20 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
         onStopLesson={props.onStopLesson}
         onMuteChange={props.onMuteChange}
         onEnd={props.onEnd}
+      />,
+      portalTarget,
+    );
+  }
+  if (dockedUnconfigured && pillError !== null) {
+    return createPortal(
+      <VoiceUnconfiguredDock
+        sidebarOpen={props.sidebarOpen !== false}
+        destinationLabel={label}
+        message={pillError.message}
+        onOpenSettings={handlePillRetry}
+        onDismiss={onDismissError ?? props.onEnd}
+        onHeldChange={setErrorHeld}
+        onMuteChange={props.onMuteChange}
       />,
       portalTarget,
     );

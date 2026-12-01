@@ -1,5 +1,5 @@
-import { useUser } from '@clerk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAppUser } from '../../../platform/auth/useAppUser.js';
 import { openCount, useNotifications } from '../../notifications/public.js';
 import { useMemoryOverview } from '../../memory/public.js';
 import { useOnboardingActive } from '../../onboarding/public.js';
@@ -45,7 +45,7 @@ export function useSidebarController({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [repositoryMenuOpen, setRepositoryMenuOpen] = useState(false);
   const repositoryMenuAnchor = useRef<HTMLButtonElement>(null);
-  const { user } = useUser();
+  const { user } = useAppUser();
   const panelStorageKey = `exec.rail.panels.${user?.id ?? 'anonymous'}`;
   const [panels, setPanels] = useState(DEFAULT_PANELS);
   const onWorkspaceRefreshRef = useRef(onWorkspaceRefresh);

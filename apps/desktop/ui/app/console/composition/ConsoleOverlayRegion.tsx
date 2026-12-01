@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
 import { SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
@@ -6,6 +6,8 @@ import { DictationSidebarDock, VoiceCallPillContainer, VoiceErrorGate, readEffec
 import { useBotCreation } from '../../../features/tasks/public.js';
 import { useOnboardingActive, useVoiceUnlocked } from '../../../features/onboarding/public.js';
 import { restartExec } from '../../../platform/tauri/app.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { ossProvidersGet } from '../../../platform/oss/oss-providers.js';
 import { errorMessage } from '../../../platform/tauri/operations.js';
 import { openExecConsole } from '../../../platform/tauri/voice.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
@@ -24,12 +26,24 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
     dismissVoiceError();
     shell.navigate('perms');
   }, [dismissVoiceError, shell.navigate]);
+  const openGeneralSettings = useCallback(() => {
+    dismissVoiceError();
+    void openExecConsole().catch(() => undefined);
+    shell.navigate('settings');
+  }, [dismissVoiceError, shell.navigate]);
   const startVoice = voice.actions.start;
+  const errorKindRef = useRef<string | null>(voice.status.error?.kind ?? null);
+  errorKindRef.current = voice.status.error?.kind ?? null;
   const startFromLauncher = useCallback(async () => {
     try {
       return await startVoice();
     } catch (reason) {
-      void openExecConsole().catch(() => undefined);
+      const unconfigured =
+        errorKindRef.current === 'voice_not_configured'
+        || (isOssMode() && (await ossProvidersGet().catch(() => null))?.gemini.configured === false);
+      if (!unconfigured) {
+        void openExecConsole().catch(() => undefined);
+      }
       throw reason;
     }
   }, [startVoice]);
@@ -77,6 +91,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         onRetryVoice={() => void voice.actions.retryCall()}
         onDismissError={voice.actions.dismissError}
         onOpenPermissions={openVoiceSettings}
+        onOpenGeneralSettings={openGeneralSettings}
         destination={ports.composer.voiceDestination.destination}
         sessionAgent={ports.composer.voiceDestination.sessionAgent}
         projects={ports.composer.voiceDestination.projects}

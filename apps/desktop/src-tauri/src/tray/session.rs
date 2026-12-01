@@ -69,6 +69,10 @@ async fn execute(app: &AppHandle, tray: &VoiceTray, action: Action) {
                 .is_some_and(|latest| Arc::ptr_eq(&latest, &bridge))
     };
     let result = if action.starts_capture() {
+        if crate::oss::is_gemini_unconfigured(app) {
+            crate::oss::notify_voice_not_configured(app);
+            return;
+        }
         let Some((auth, epoch, expected)) = allow_start(app).await else {
             return;
         };

@@ -54,10 +54,11 @@ pub(super) fn start_background_loops(
     ));
     let outbox_store = services.store.clone();
     let outbox_mgr = services.memory.manager().clone();
-    runtime.spawn(crate::memory::run_outbox_forwarder(
+    runtime.spawn(crate::memory::run_outbox_forwarder_gated(
         outbox_store,
         outbox_mgr,
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        services.oss_memory_gate.clone(),
     ));
     let lesson_writer = Arc::new(
         crate::memory::writer_exec::WriterExecutor::new(
@@ -71,14 +72,16 @@ pub(super) fn start_background_loops(
         )),
     );
     let curation_memory = services.memory.manager().clone();
+    let curation_gate = services.oss_memory_gate.clone();
     // The sweep finishes before the driver can start a run, so it can never
     // remove the directory of a run that is in progress.
     runtime.spawn(async move {
         lesson_writer.remove_abandoned_runs().await;
-        crate::memory::curation_driver::run_curation_driver(
+        crate::memory::curation_driver::run_curation_driver_gated(
             curation_memory,
             judge_executor,
             lesson_writer,
+            curation_gate,
         )
         .await
     });

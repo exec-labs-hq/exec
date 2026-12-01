@@ -9,6 +9,7 @@ pub mod hints;
 mod intake_driver;
 pub mod judge_exec;
 mod judge_pace;
+pub mod oss_gate;
 pub mod outbox;
 pub mod process;
 mod process_binary;
@@ -35,7 +36,8 @@ mod writer_prompt;
 mod writer_route;
 
 pub use client::MemoryManager;
-pub use outbox::run_outbox_forwarder;
+pub use oss_gate::OssMemoryGate;
+pub use outbox::{run_outbox_forwarder, run_outbox_forwarder_gated};
 pub use process::MemorySupervisor;
 #[doc(hidden)]
 pub use process_binary::resolve_workspace_binary;

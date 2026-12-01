@@ -7,6 +7,8 @@ import { useCoreEvent } from '../../../components/hooks/index.js';
 import { showErrorToast } from '../../../components/toast.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import type { WakeStatus } from '../../../platform/tauri/event-contract.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { useOssProviders } from '../../../platform/oss/useOssProviders.js';
 import { useVoiceLauncherPreference } from '../../voice/public.js';
 import {
   SettingsButton,
@@ -14,6 +16,7 @@ import {
   SettingsGroup,
   SettingsHeader,
   SettingsRow,
+  SettingsStatus,
 } from '../primitives/public.js';
 import { KeysAccessRow } from './components/KeysAccessRow.js';
 import { DictationGroup } from './components/DictationGroup.js';
@@ -25,8 +28,14 @@ import { needsRestart } from './model/preferences.js';
 import { wakeOffered } from './model/wake.js';
 import { useVoiceSettings } from './useVoiceSettings.js';
 
+export interface VoiceSettingsPageProps {
+  onOpenGeneral?: (() => void) | undefined;
+}
+
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
-export function VoiceSettingsPage(): React.JSX.Element {
+export function VoiceSettingsPage({ onOpenGeneral }: VoiceSettingsPageProps): React.JSX.Element {
+  const ossMode = isOssMode();
+  const oss = useOssProviders();
   const { view, error, update, dismissError } = useVoiceSettings();
   const launcher = useVoiceLauncherPreference();
   const [heardWake, setHeardWake] = useState<{ state: WakeStatus; base: typeof view } | null>(null);
@@ -44,6 +53,26 @@ export function VoiceSettingsPage(): React.JSX.Element {
       />
       {error && <SettingsError title="Voice settings" message={error} onDismiss={dismissError} />}
 
+      {ossMode && oss.status !== null && !oss.status.gemini.configured && (
+        <SettingsGroup title="API key" labelledBy="voice-oss-key-heading">
+          <SettingsRow
+            title="Gemini API key required"
+            description="Live voice calls, dictation, and voice previews use your Gemini API key. Add it in General settings. Studio narration and generated audio use your OpenRouter key instead."
+            control={(
+              <div className="flex flex-wrap items-center gap-2">
+                <SettingsStatus label="Not configured" tone="neutral" />
+                {onOpenGeneral && (
+                  <SettingsButton
+                    label="Configure in General"
+                    variant="primary"
+                    onClick={onOpenGeneral}
+                  />
+                )}
+              </div>
+            )}
+          />
+        </SettingsGroup>
+      )}
       {!view ? (
         error ? (
           <p className="py-8 text-center type-caption text-muted-foreground">Voice settings unavailable.</p>

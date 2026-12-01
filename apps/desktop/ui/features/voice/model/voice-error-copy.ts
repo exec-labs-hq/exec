@@ -1,12 +1,15 @@
 export interface PillErrorPresentation {
   headline: string;
   detail: string;
-  actionLabel: 'Permissions' | 'Try again';
+  actionLabel: 'Permissions' | 'Open Settings' | 'Try again';
   opensPermissions: boolean;
+  opensSettings?: boolean;
+  calm?: boolean;
 }
 
 const DEFAULT_VOICE_ERROR = "Voice isn't available right now. You can keep using text.";
 const MAX_VOICE_ERROR_CHARS = 240;
+export const VOICE_NOT_CONFIGURED_MESSAGE = 'Voice has not been configured yet. Add your Gemini API key in Settings.';
 
 /** Normalizes a voice error string into bounded, control-free, plain-dash copy. */
 export function sanitizeVoiceError(message: string | null | undefined, fallback = DEFAULT_VOICE_ERROR): string {
@@ -24,6 +27,18 @@ export function sanitizeVoiceError(message: string | null | undefined, fallback 
 /** Concise two-line pill presentation so someone looking at another app sees what broke and what to press. */
 export function pillErrorSummary(message: string, errorKind?: string | null): PillErrorPresentation {
   const lower = message.toLowerCase();
+  // The typed kind only. Matching free text would turn any commercial server message that happens to
+  // mention a key or a configuration into a self-hosted setup prompt.
+  if (errorKind === 'voice_not_configured') {
+    return {
+      headline: 'Voice not configured',
+      detail: 'Add your Gemini key in Settings',
+      actionLabel: 'Open Settings',
+      opensPermissions: false,
+      opensSettings: true,
+      calm: true,
+    };
+  }
   if (errorKind === 'microphone_permission' || lower.includes('microphone access') || lower.includes('open permissions')) {
     return {
       headline: 'Mic access off',
@@ -93,5 +108,42 @@ export function pillErrorSummary(message: string, errorKind?: string | null): Pi
     detail: 'Try again or keep using text',
     actionLabel: 'Try again',
     opensPermissions: false,
+  };
+}
+
+export interface ResolvedPillError {
+  kind: string | null;
+  message: string;
+  transient: boolean;
+}
+
+/** Filters and normalizes voice errors that belong on the pill rather than a window toast. */
+export function resolvePillCallError(
+  error: { kind?: string; message: string; transient?: boolean } | null | undefined,
+  sessionState: string,
+  live: boolean,
+): ResolvedPillError | null {
+  if (live || !error) return null;
+  if (
+    error.kind === 'voice_end_failed'
+    || error.kind === 'dictation_failed'
+    || error.kind === 'dictation_copy_failed'
+    || error.kind === 'screen_context_failed'
+  ) {
+    return null;
+  }
+  if (
+    sessionState !== 'error'
+    && error.kind !== 'microphone_permission'
+    && error.kind !== 'voice_admission_failed'
+    && error.kind !== 'voice_not_configured'
+  ) {
+    return null;
+  }
+  const fallback = error.kind === 'voice_not_configured' ? VOICE_NOT_CONFIGURED_MESSAGE : undefined;
+  return {
+    kind: error.kind ?? null,
+    message: sanitizeVoiceError(error.message, fallback),
+    transient: error.transient === true,
   };
 }

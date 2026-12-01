@@ -100,7 +100,7 @@ export function SettingsOverlay({
               aria-labelledby={`settings-tab-${activeTab}`}
               className="mx-auto w-full max-w-[880px] px-8 pb-10 pt-5 has-[[data-settings-fill]]:flex has-[[data-settings-fill]]:h-full has-[[data-settings-fill]]:max-w-none has-[[data-settings-fill]]:flex-col has-[[data-settings-fill]]:pb-6"
             >
-              <SettingsSectionContent activeTab={activeTab} route={route} onOpenNotification={handleOpenNotification} />
+              <SettingsSectionContent activeTab={activeTab} route={route} onNavigate={onNavigate} onOpenNotification={handleOpenNotification} />
             </div>
           </div>
         </div>

@@ -201,6 +201,9 @@ pub(crate) async fn catalog_for_kind_picker_refresh(
         .auth
         .verified_user_id()
         .ok_or_else(|| ServiceError::new("signed_out", "Sign in to continue.", false))?;
+    if crate::oss::is_openrouter_unconfigured(&state.app) {
+        return Err(crate::oss::generation_not_configured_for_kind(kind));
+    }
     let base = state
         .app
         .path()

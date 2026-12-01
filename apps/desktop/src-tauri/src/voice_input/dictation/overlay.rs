@@ -32,6 +32,7 @@ pub enum Name {
     NoField,
     Failed,
     FailedExpired,
+    NotConfigured,
 }
 
 impl From<Pill> for Name {
@@ -57,6 +58,10 @@ struct OverlayState {
     onboarding: bool,
     /// Monotonic counter fencing queued main-thread emissions against newer shows or hides.
     generation: u64,
+    /// The pointer or keyboard focus is on the unconfigured notice, so it must not time out under the person.
+    held: bool,
+    /// Fences dwell timers: every hold, release or show invalidates the timers armed before it.
+    dwell: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -81,6 +86,8 @@ impl Default for Overlay {
                 docked: false,
                 onboarding: false,
                 generation: 0,
+                held: false,
+                dwell: 0,
             })),
         }
     }
@@ -112,25 +119,35 @@ impl Overlay {
         state.view.pill.is_some() && !state.docked && !state.onboarding
     }
 
+    /// True iff the corner window is showing the full-width unconfigured dictation notice.
+    pub fn corner_full(&self) -> bool {
+        let state = lock_state(&self.state);
+        state.view.pill == Some(Name::NotConfigured) && !state.docked && !state.onboarding
+    }
+
+    pub fn is_not_configured(&self) -> bool {
+        lock_state(&self.state).view.pill == Some(Name::NotConfigured)
+    }
+
     #[cfg(test)]
     pub fn generation_is(&self, generation: u64) -> bool {
         lock_state(&self.state).generation == generation
     }
 
-    fn show_plan(&self, pill: Pill, console_is_focused: bool) -> ShowPlan {
+    fn show_plan(&self, name: Name, console_is_focused: bool) -> ShowPlan {
         let mut state = lock_state(&self.state);
         let was_docked = state.docked;
         let was_failed = matches!(state.view.pill, Some(Name::Failed | Name::FailedExpired));
         state.generation += 1;
+        state.held = false;
+        state.dwell += 1;
         // Inside Exec (or during onboarding) the Console carries the take; elsewhere the corner tab does.
-        let docked = if pill == Pill::FailedExpired {
+        let docked = if name == Name::FailedExpired {
             state.docked
         } else {
             state.onboarding || console_is_focused
         };
-        let view = View {
-            pill: Some(Name::from(pill)),
-        };
+        let view = View { pill: Some(name) };
         let none = View { pill: None };
         state.view = view;
         state.docked = docked;
@@ -147,7 +164,12 @@ impl Overlay {
 
     #[cfg(test)]
     pub fn apply_show(&self, pill: Pill, console_is_focused: bool) -> (u64, View, View, bool) {
-        let plan = self.show_plan(pill, console_is_focused);
+        self.apply_show_name(Name::from(pill), console_is_focused)
+    }
+
+    #[cfg(test)]
+    pub fn apply_show_name(&self, name: Name, console_is_focused: bool) -> (u64, View, View, bool) {
+        let plan = self.show_plan(name, console_is_focused);
         (
             plan.generation,
             plan.console_view,
@@ -162,6 +184,11 @@ impl Overlay {
         state.view = View { pill: None };
         state.docked = false;
         state.generation
+    }
+
+    #[cfg(test)]
+    pub fn apply_hide_if_generation(&self, expected: u64) -> Option<u64> {
+        self.hide_if(expected, None)
     }
 
     /// What the corner tab draws: the pill only while the take is not docked or in onboarding.
@@ -185,12 +212,16 @@ impl Overlay {
     }
 
     pub fn show(&self, app: &AppHandle, pill: Pill) {
-        let focused = if pill == Pill::FailedExpired || self.is_onboarding() {
+        let _ = self.show_name(app, Name::from(pill));
+    }
+
+    fn show_name(&self, app: &AppHandle, name: Name) -> u64 {
+        let focused = if name == Name::FailedExpired || self.is_onboarding() {
             false
         } else {
             crate::companion::is_window_focused(app, CONSOLE)
         };
-        let plan = self.show_plan(pill, focused);
+        let plan = self.show_plan(name, focused);
         crate::companion::sync_dictation(app);
         let state = self.state.clone();
         let handle = app.clone();
@@ -207,6 +238,7 @@ impl Overlay {
                 plan.companion_view,
             );
         });
+        plan.generation
     }
 
     pub fn hide(&self, app: &AppHandle) {
@@ -216,6 +248,10 @@ impl Overlay {
 
     pub fn hide_runtime<R: tauri::Runtime>(&self, app: &AppHandle<R>) {
         let generation = self.apply_hide();
+        self.emit_hide(app, generation);
+    }
+
+    fn emit_hide<R: tauri::Runtime>(&self, app: &AppHandle<R>, generation: u64) {
         let state = self.state.clone();
         let handle = app.clone();
         let view = View { pill: None };
@@ -228,6 +264,9 @@ impl Overlay {
         });
     }
 }
+
+#[path = "overlay_dwell.rs"]
+mod dwell;
 
 #[cfg(test)]
 #[path = "overlay_tests.rs"]

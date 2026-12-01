@@ -97,6 +97,7 @@ dependencies = [
  "exec-runtime-metrics",
  "foreign-types",
  "gethostname",
+ "getrandom 0.2.17",
  "keyring",
  "libc",
  "notify",

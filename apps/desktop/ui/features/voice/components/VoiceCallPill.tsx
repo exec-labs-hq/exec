@@ -36,6 +36,7 @@ export interface VoiceCallPillProps {
   endFailed?: boolean;
   /** The call or summon failed (e.g. offline internet or API unreachable). */
   callError?: string;
+  errorKind?: string | null;
   configurationPending?: boolean;
   configurationError?: string;
   /** Hands-free is locked, or what was just said was not heard. */
@@ -78,17 +79,18 @@ const dragRegion = (movesWindow: boolean): Record<string, true> => (movesWindow 
  * is always shown when offered; a passive destination is shown only when it differs from Tasks.
  */
 export function VoiceCallPill({
-  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, callError, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, modelEffort, onStopLesson, onOpenConsole, onWindowDrag, onRetryVoice, onDismissError, onMuteChange, onEnd,
+  state, muted, destinationLabel, destinationChoice, movesWindow = false, dragging = false, agent = null, lesson = null, endFailed = false, callError, errorKind, configurationPending = false, configurationError, talk = NO_CUES, picker = null, agentPicker = null, modelPicker = null, modelEffort, onStopLesson, onOpenConsole, onWindowDrag, onRetryVoice, onDismissError, onMuteChange, onEnd,
 }: VoiceCallPillProps): React.JSX.Element {
-  const errorSummary = callError ? pillErrorSummary(callError) : null;
+  const errorSummary = callError ? pillErrorSummary(callError, errorKind) : null;
+  const calmError = errorSummary?.calm === true;
   const teaching = lesson !== null && !muted && errorSummary === null;
   const lines = talkKeyLines(state, muted, talk, talkKeysLabel());
   const feedback = configurationPending ? 'Changing agent...' : configurationError ? `Couldn't change agent. ${configurationError}` : '';
   const text = errorSummary ? errorSummary.headline : endFailed ? 'End failed' : configurationPending ? 'Changing agent...' : configurationError ? "Couldn't change agent" : teaching ? `Teaching ${lesson.step} of ${lesson.total}` : lines.status ?? callStateText(state, muted);
-  const endLabel = errorSummary ? 'Dismiss voice error' : endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
+  const endLabel = calmError ? 'Dismiss' : errorSummary ? 'Dismiss voice error' : endFailed ? "Retry ending call. Couldn't end the call." : 'End call';
   const { place, agent: agentLabel } = destinationChoice && destinationKind(destinationChoice) !== 'project'
     ? { place: destinationLabel, agent: null } : splitDestinationLabel(destinationLabel);
-  const bars: BarsState = teaching ? 'speaking' : barsStateFor(state, muted);
+  const bars: BarsState = calmError ? 'resting' : teaching ? 'speaking' : barsStateFor(state, muted);
   const showDestination = errorSummary === null && (picker !== null || !(place === 'Tasks' && agentLabel === null));
   const showWaveform = !errorSummary && !teaching && !endFailed && !feedback && !lines.arming && !lines.unheard;
   const canStopLesson = errorSummary === null && lesson !== null && onStopLesson !== undefined;
@@ -108,15 +110,15 @@ export function VoiceCallPill({
       title={hoverDetail}
       {...dragRegion(nativeDrag)}
       data-dragging={dragging}
-      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-dock border ${errorSummary ? 'border-danger/30' : 'border-border'} bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
+      className={`voice-call-pill relative flex h-26 max-w-full select-none flex-col gap-2.5 rounded-dock border ${errorSummary ? (calmError ? 'border-border-strong' : 'border-danger/30') : 'border-border'} bg-floating-panel p-2 shadow-floating ${movesWindow ? 'w-full' : 'shrink-0'}`}
     >
       {opensConsole ? <VoicePillOpenButton onOpen={onOpenConsole} onDrag={onWindowDrag} dragging={dragging} title={hoverDetail ? `${hoverDetail} - Open Exec` : 'Open Exec'} radiusClassName="rounded-dock" /> : null}
       <div className={`flex min-h-0 flex-1 items-center gap-2 rounded-card bg-muted px-2 ${quiet(movesWindow)}`}>
-        <VoiceStatusMark bars={bars} size="sm" arming={lines.arming && !errorSummary} locked={lines.locked && !errorSummary} unheard={lines.unheard && !errorSummary} error={Boolean(errorSummary)}
+        <VoiceStatusMark bars={bars} size="sm" arming={lines.arming && !errorSummary} locked={lines.locked && !errorSummary} unheard={lines.unheard && !errorSummary} error={Boolean(errorSummary) && !calmError}
           botPreset={destinationChoice && destinationKind(destinationChoice) === 'bot' ? destinationChoice.appearance ?? 'slate' : undefined} />
         <div className={`relative flex min-w-0 flex-1 flex-col justify-center overflow-hidden ${picker !== null && !errorSummary ? '-ml-1.5 pl-1.5' : ''} ${quiet(movesWindow)}`}>
           <div className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-            <VoiceStatusLine text={text} arming={lines.arming && !errorSummary && !endFailed && !feedback} className={errorSummary || endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
+            <VoiceStatusLine text={text} arming={lines.arming && !errorSummary && !endFailed && !feedback} className={(errorSummary && !calmError) || endFailed || (configurationError && !configurationPending) ? 'text-danger' : 'text-foreground'} />
           </div>
           <div className="flex min-w-0 items-center whitespace-nowrap type-micro text-muted-foreground">
             {errorSummary ? (
@@ -160,7 +162,9 @@ export function VoiceCallPill({
               <button
                 type="button"
                 onClick={onRetryVoice}
-                className={`${base} h-8 bg-muted px-3 type-button text-foreground hover:bg-border-strong`}
+                className={calmError
+                  ? `${base} h-8 bg-primary px-3.5 type-button text-primary-foreground transition-opacity duration-(--duration-fast) hover:opacity-90 motion-reduce:transition-none`
+                  : `${base} h-8 bg-muted px-3 type-button text-foreground hover:bg-border-strong`}
               >
                 {errorSummary.actionLabel}
               </button>

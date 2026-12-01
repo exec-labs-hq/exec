@@ -31,6 +31,15 @@ pub(super) fn handle(frame: serde_json::Value, services: &Services, connection_i
     }
 }
 
+pub(super) fn oss_memory_update(frame: serde_json::Value, services: &Services) {
+    if let Ok(ClientTransportFrame::OssMemoryUpdate {
+        openrouter_configured,
+    }) = serde_json::from_value(frame)
+    {
+        crate::dispatch::apply_oss_memory_enabled(services, openrouter_configured);
+    }
+}
+
 /// The channel offers credential and shell-effect answers, so it is the shell.
 pub(super) fn declare_responder(services: &Services, connection_id: &str) {
     services.session.mark_responder(connection_id);

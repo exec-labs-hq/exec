@@ -64,6 +64,7 @@ use exec_domain::lifecycle_switch;
 #[cfg(test)]
 mod integration_tests;
 mod metrics;
+mod oss;
 mod permissions;
 mod qa;
 pub mod reliability;
@@ -101,9 +102,9 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use hotkey::VoiceKeyTracker;
 use ipc::ErrorEvent;
 use reliability::ServiceError;
-use state::{AppState, Mode, SessionState};
+use state::{AppState, SessionState};
 use voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
-use voice_keys::{spawn_voice_key_source, voice_microphone_granted};
+use voice_keys::spawn_voice_key_source;
 use voice_settings::voice_input_enabled;
 
 // --- tuning constants ----------------------------------------------------------
@@ -520,7 +521,9 @@ fn finish_application_setup(
     slot: Arc<BridgeSlot>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     create_configured_window(app, "console")?;
-    if !auth::window::defer_at_boot(auth::window::lazy(), auth::window::returning_hint(app)) {
+    if !oss::is_oss_mode()
+        && !auth::window::defer_at_boot(auth::window::lazy(), auth::window::returning_hint(app))
+    {
         create_configured_window(app, auth::window::LABEL)?;
     }
     if qa::enabled() {
@@ -770,6 +773,9 @@ fn boot_failed(app: &AppHandle, _cause: &str) {
 /// window never appears before it knows which screen it will show.
 #[tauri::command]
 fn reveal_auth_window(app: AppHandle) {
+    if oss::is_oss_mode() {
+        return;
+    }
     voice_settings::lock_voice_for_app(&app);
     if !qa::isolated() {
         auth::window::show(&app);
@@ -976,35 +982,6 @@ fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
 // return immediate accepted/coalesced/rejected transport status; completion
 // still arrives through domain events.
 
-/// Legacy UI/tray wake command. Physical hotkeys use explicit PTT
-/// down/up handlers; this remains for click-based surfaces that cannot be
-/// held.
-#[tauri::command(rename_all = "snake_case")]
-async fn wake(
-    app: AppHandle,
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-    mode: Option<Mode>,
-) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("wake") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    Ok(match mode {
-        None => WriteAcceptance::Accepted, // undecided key-down; the resolved gesture follows
-        Some(Mode::PushToTalk) if voice_microphone_granted(&app).await => session.wake_tap(),
-        Some(Mode::HandsFree) if voice_microphone_granted(&app).await => session.lock_handsfree(),
-        Some(_) => WriteAcceptance::Rejected,
-    })
-}
-
-/// Legacy UI send command: stop toggle-based capture and run the turn.
-#[tauri::command(rename_all = "snake_case")]
-async fn send(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("send") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    Ok(session.wake_tap())
-}
-
 /// Abort whatever is in flight.
 /// Routing: stop microphone capture and return Voice Input Host to idle.
 /// Boot-failed special case: with no bridge there is nothing to interrupt, so
@@ -1021,43 +998,6 @@ async fn cancel(
         return Ok(WriteAcceptance::Accepted);
     };
     Ok(session.cancel_capture().await)
-}
-
-/// Enter Mode 2 directly (click-based surfaces: the tray and the in-app voice button).
-/// Routing: Voice Input Host `handsfree_start`, 1:1.
-#[tauri::command(rename_all = "snake_case")]
-async fn lock_handsfree(
-    app: AppHandle,
-    slot: tauri::State<'_, Arc<BridgeSlot>>,
-) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("lock_handsfree") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    if !voice_microphone_granted(&app).await {
-        return Ok(WriteAcceptance::Rejected);
-    }
-    Ok(session.lock_handsfree())
-}
-
-/// Tear the whole session down and park at warm idle.
-/// Routing: Voice Input Host `barge_in` + `handsfree_stop`.
-#[tauri::command(rename_all = "snake_case")]
-async fn end_session(slot: tauri::State<'_, Arc<BridgeSlot>>) -> Result<WriteAcceptance, String> {
-    let Some(session) = slot.get("end_session") else {
-        return Ok(WriteAcceptance::Rejected);
-    };
-    Ok(session.end_session().await)
-}
-
-/// "Not now": suppress wakes for `mins` minutes and silence anything running.
-/// Routing: bridge-local snooze flag + `interrupt`/`lock_stop`.
-#[tauri::command(rename_all = "snake_case")]
-async fn snooze(slot: tauri::State<'_, Arc<BridgeSlot>>, mins: u64) -> Result<(), String> {
-    let Some(session) = slot.get("snooze") else {
-        return Ok(());
-    };
-    session.snooze(mins).await;
-    Ok(())
 }
 
 /// Open the console window and steer it to `page` — one of the console's route keys

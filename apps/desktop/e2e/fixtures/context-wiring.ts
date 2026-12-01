@@ -13,7 +13,9 @@ export async function wireContextToTauriHost(
 ): Promise<void> {
   await context.addInitScript({
     content: createTauriInitScript({
-      onboardingUserId: host.state.onboardingCompleted ? host.state.fapi.userId : null,
+      onboardingUserId: host.state.onboardingCompleted
+        ? (host.state.ossMode ? 'user_osslocal' : host.state.fapi.userId)
+        : null,
     }),
   });
 

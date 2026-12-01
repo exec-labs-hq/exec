@@ -20,21 +20,23 @@ import type { SettingsTab } from '../model/routes.js';
 export function SettingsSectionContent({
   activeTab,
   route,
+  onNavigate,
   onOpenNotification,
 }: {
   activeTab: SettingsTab;
   route?: string;
+  onNavigate?: (route: string) => void;
   onOpenNotification: (view: NotificationView) => void;
 }): React.JSX.Element {
   switch (activeTab) {
     case 'mcp': return <McpSettingsPage />;
     case 'agents': return <AgentSettingsPage />;
     case 'hosts': return <HostsSettingsPage />;
-    case 'generation': return <GenerationSettingsPage />;
+    case 'generation': return <GenerationSettingsPage onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
     case 'archive': return <ArchiveSettingsPage />;
     case 'orchestration': return <OrchestrationSettingsPage />;
     case 'skills': return <SkillsSettingsPage />;
-    case 'memory': return <MemorySettingsPage />;
+    case 'memory': return <MemorySettingsPage onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
     case 'usage': return <UsagePage />;
     case 'permissions': return <PermissionsSettingsPage />;
     case 'browser':
@@ -51,7 +53,7 @@ export function SettingsSectionContent({
         />
       );
     case 'notifications': return <NotificationsPage onOpen={onOpenNotification} embedded />;
-    case 'voice': return <VoiceSettingsPage />;
+    case 'voice': return <VoiceSettingsPage onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
     case 'privacy': return <PrivacyDataSettingsPage />;
     case 'general': return <GeneralSettingsPage />;
   }

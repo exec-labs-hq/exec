@@ -217,6 +217,7 @@ mod tests {
     fn native_accounting_settlement_is_not_forwarded_from_a_webview() {
         assert!(!handles_core_unary("usage_outbox_next"));
         assert!(!handles_core_unary("usage_outbox_settle"));
+        assert!(!handles_core_unary("oss_memory_set_enabled"));
     }
 
     #[test]

@@ -32,7 +32,7 @@ export function VoiceErrorGate({
   onOpenSettings,
   onDismiss,
 }: VoiceErrorGateProps): React.JSX.Element | null {
-  if (!error) return null;
+  if (!error || error.kind === 'voice_not_configured' || error.kind === 'dictation_not_configured') return null;
   if (error.kind === 'dictation_failed') {
     if (!error.fix_deeplink) return null;
     return (

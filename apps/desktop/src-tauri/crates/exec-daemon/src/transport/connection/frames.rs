@@ -40,6 +40,9 @@ pub(super) fn handle(
         "session_update" if context.class.accepts_native_control() => {
             super::session_publication::handle(frame, context.services, context.connection_id)
         }
+        "oss_memory_update" if context.class.accepts_native_control() => {
+            super::session_publication::oss_memory_update(frame, context.services)
+        }
         "shell_responder" if context.class.accepts_native_control() => {
             super::session_publication::declare_responder(context.services, context.connection_id)
         }

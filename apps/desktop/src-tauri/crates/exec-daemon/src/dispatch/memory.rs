@@ -59,6 +59,7 @@ pub(super) fn dispatch(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    super::oss::ensure_memory_op_allowed(&services.oss_memory_gate, name)?;
     let mgr = services.memory.manager();
     let rt = &services.runtime;
 
@@ -76,7 +77,13 @@ pub(super) fn dispatch(
         || name.starts_with("memory_import_")
         || name == "memory_reindex_start"
     {
-        return super::memory_sources::dispatch_source_sync(mgr, rt, name, payload);
+        return super::memory_sources::dispatch_source_sync(
+            mgr,
+            rt,
+            &services.oss_memory_gate,
+            name,
+            payload,
+        );
     }
 
     match name {

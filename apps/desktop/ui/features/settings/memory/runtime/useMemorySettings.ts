@@ -14,11 +14,16 @@ export interface MemorySettingsState {
 }
 
 /** Owns bounded reads and partial writes for the local Memory settings document. */
-export function useMemorySettings(): MemorySettingsState {
+export function useMemorySettings({ enabled = true }: { enabled?: boolean } = {}): MemorySettingsState {
   const [settings, setSettings] = useState<MemorySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setSettings(null);
+      setError(null);
+      return undefined;
+    }
     let live = true;
     getMemorySettings()
       .then((value) => {
@@ -30,7 +35,7 @@ export function useMemorySettings(): MemorySettingsState {
     return () => {
       live = false;
     };
-  }, []);
+  }, [enabled]);
 
   const save = async (patch: MemorySettingsPatch): Promise<void> => {
     try {

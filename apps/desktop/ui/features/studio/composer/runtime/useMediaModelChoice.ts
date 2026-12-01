@@ -36,6 +36,7 @@ type KindChipsTable = Partial<Record<MediaCatalogKind, Record<string, ChipSettin
 export interface MediaComposerState {
   audioCatalogs: Record<AudioGenerationKind, StudioMediaCatalog | null>;
   audioCatalogRetries?: Partial<Record<AudioGenerationKind, () => void>>;
+  audioCatalogUnconfigured?: Partial<Record<AudioGenerationKind, boolean>>;
   selectedAudioModels: Record<AudioGenerationKind, string | null>;
   savedAudio: Record<AudioGenerationKind, MediaSettings>;
   imageChips: PersonChipMap;
@@ -155,6 +156,11 @@ export function useMediaModelChoice(tab: CanvasWorkspaceTab | null): MediaCompos
       ...(musicCat.status === 'error' ? { music: musicCat.retry } : {}),
       ...(voiceCat.status === 'error' ? { voice: voiceCat.retry } : {}),
       ...(sfxCat.status === 'error' ? { sfx: sfxCat.retry } : {}),
+    },
+    audioCatalogUnconfigured: {
+      ...(musicCat.unconfigured ? { music: true } : {}),
+      ...(voiceCat.unconfigured ? { voice: true } : {}),
+      ...(sfxCat.unconfigured ? { sfx: true } : {}),
     },
     selectedAudioModels: { music: tabAudioModels.music ?? null, voice: tabAudioModels.voice ?? null, sfx: tabAudioModels.sfx ?? null },
     savedAudio,

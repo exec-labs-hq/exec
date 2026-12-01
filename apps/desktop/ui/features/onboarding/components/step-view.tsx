@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
 
 import { welcomeTitle } from '../model/account.js';
 import type { OnboardingAccount } from '../model/account.js';
@@ -12,12 +13,15 @@ import type { OnboardingDictationState } from '../runtime/useOnboardingDictation
 import type { OnboardingVoiceState } from '../runtime/useOnboardingVoice.js';
 import { BotStepBody, type BotCreation } from './BotStepBody.js';
 import { KeyPracticeBody, type KeyPracticePhase } from './KeyPracticeBody.js';
+import type { OnboardingOssKeysState } from '../runtime/useOnboardingOssKeys.js';
+import { OssKeysStepBody } from './OssKeysStepBody.js';
 import { PermissionsBody } from './PermissionsBody.js';
 import { ReadyBody } from './ReadyBody.js';
 import { AgentSetupScene } from './scenes/AgentSetupScene.js';
 import { CanvasScene } from './scenes/CanvasScene.js';
 import { HomeScene } from './scenes/HomeScene.js';
 import { IdentityScene, type CardIdentity } from './scenes/IdentityScene.js';
+import { OssKeysScene } from './scenes/OssKeysScene.js';
 import { PermissionsScene } from './scenes/PermissionsScene.js';
 import { PlansScene } from './scenes/PlansScene.js';
 import { ProjectScene } from './scenes/ProjectScene.js';
@@ -61,6 +65,10 @@ export interface StepViewInput {
   voice: OnboardingVoiceState;
   creation: BotCreation;
   agents: AgentSetup;
+  ossKeys?: OnboardingOssKeysState;
+  ossKeyPending?: boolean;
+  /** Jumps to the API keys step; set only in Open-Source Mode. */
+  onGoToKeys?: () => void;
 }
 
 const staged = (scene: ReactNode): ReactNode => <SceneStage>{scene}</SceneStage>;
@@ -83,14 +91,25 @@ function cardFor(step: OnboardingStepId, account: OnboardingAccount, creation: B
       owner: account.displayName, engine: creation.engineName,
     };
   }
-  return { name: account.displayName, line: 'Exec member', appearance: 'slate', seed: account.id, owner: account.displayName, engine: null };
+  return { name: account.displayName, line: isOssMode() ? 'Open-source mode' : 'Exec member', appearance: 'slate', seed: account.id, owner: account.displayName, engine: null };
 }
 
-function primaryFor(step: OnboardingStepId, creation: BotCreation, agents: AgentSetup): PrimaryAction {
+function primaryFor(
+  step: OnboardingStepId,
+  creation: BotCreation,
+  agents: AgentSetup,
+  ossKeys?: OnboardingOssKeysState,
+): PrimaryAction {
   if (step === 'welcome') return { label: 'Get started', disabled: false };
   if (step === 'ready') return finishFor(creation);
   if (step === 'agents') return { label: 'Continue', disabled: !agents.loaded || !agents.satisfied };
   if (step === 'bot') return { label: 'Continue', disabled: creation.blocker !== null };
+  if (step === 'oss_keys') {
+    if (ossKeys?.hasDrafts) {
+      return { label: ossKeys.saving ? 'Saving keys...' : 'Save & continue', disabled: ossKeys.saving };
+    }
+    return { label: 'Continue', disabled: Boolean(ossKeys?.saving) };
+  }
   return { label: 'Continue', disabled: false };
 }
 
@@ -101,8 +120,16 @@ function finishFor(creation: BotCreation): PrimaryAction {
   return { label: 'Start using Exec', disabled: unsavable && !creation.created };
 }
 
-function skipFor(step: OnboardingStepId, creation: BotCreation, agents: AgentSetup): string | null {
-  if (step === 'agents' && agents.failed && !agents.satisfied) return 'Continue anyway';
+function skipFor(
+  step: OnboardingStepId,
+  creation: BotCreation,
+  agents: AgentSetup,
+  ossKeys?: OnboardingOssKeysState,
+): string | null {
+  if (step === 'oss_keys') return ossKeys?.hasDrafts ? 'Skip for now' : null;
+  if (step === 'agents' && !agents.satisfied && (agents.failed || (isOssMode() && agents.loaded))) {
+    return agents.failed ? 'Continue anyway' : 'Skip for now';
+  }
   if (step === 'bot' && creation.blocker === 'no_agent') return 'Continue without a bot';
   if (step === 'ready' && !creation.created && !creation.saving) {
     const hasDraftBot = creation.draft.title.trim() !== '';
@@ -144,23 +171,48 @@ function phaseForKeyStep(
 }
 
 /** Everything one step shows: its words, its body on the left, and its picture on the right. */
-export function stepView({ step, account, voiceKeys, practiceKeys, practice, dictation, voice, creation, agents }: StepViewInput): StepView {
+export function stepView({
+  step,
+  account,
+  voiceKeys,
+  practiceKeys,
+  practice,
+  dictation,
+  voice,
+  creation,
+  agents,
+  ossKeys,
+  ossKeyPending = false,
+  onGoToKeys,
+}: StepViewInput): StepView {
   const copy = STEP_COPY[step];
   const base = {
     title: step === 'welcome' ? welcomeTitle(copy.title, account.firstName) : copy.title,
     description: copy.description,
-    primary: primaryFor(step, creation, agents),
-    skip: skipFor(step, creation, agents),
+    primary: primaryFor(step, creation, agents, ossKeys),
+    skip: skipFor(step, creation, agents, ossKeys),
   };
   if (isKeyStep(step)) {
-    const available = step === 'dictation' ? voiceKeys.dictationOn : voiceKeys.voiceOn;
-    const done = step === 'dictation' ? dictation.dictated : voice.completed;
+    const settingOn = step === 'dictation' ? voiceKeys.dictationOn : voiceKeys.voiceOn;
+    const keyPending = settingOn && ossKeyPending;
+    const done = keyPending ? practice.done : (step === 'dictation' ? dictation.dictated : voice.completed);
     const refusal = step === 'dictation' ? dictation.refusal : voice.refusal;
     const phase = phaseForKeyStep(step, dictation, voice);
     return {
       ...base,
       interactiveScene: true,
-      body: <KeyPracticeBody step={step} keys={practiceKeys} done={done} available={available} phase={phase} refusal={refusal} />,
+      body: (
+        <KeyPracticeBody
+          step={step}
+          keys={practiceKeys}
+          done={done}
+          available={settingOn && !keyPending}
+          ossKeyPending={keyPending}
+          onGoToKeys={onGoToKeys}
+          phase={phase}
+          refusal={refusal}
+        />
+      ),
       scene: <VoiceScene step={step} targets={practiceKeys} practice={practice} dictation={dictation} voice={voice} />,
     };
   }
@@ -171,11 +223,46 @@ export function stepView({ step, account, voiceKeys, practiceKeys, practice, dic
     return { ...base, interactiveScene: true, body: <AgentsStepBody setup={agents} />, scene: <AgentSetupScene /> };
   }
   if (step === 'screen_practice') {
+    const keyPending = voiceKeys.voiceOn && ossKeyPending;
     return {
       ...base,
-      body: <ShortcutKeys keys={practiceKeys.slice(0, 1)} />,
+      body: keyPending ? (
+        <KeyPracticeBody
+          step="voice"
+          keys={practiceKeys.slice(0, 1)}
+          done={practice.done}
+          available={false}
+          ossKeyPending
+          onGoToKeys={onGoToKeys}
+        />
+      ) : (
+        <ShortcutKeys keys={practiceKeys.slice(0, 1)} />
+      ),
       interactiveScene: true,
-      scene: <ScreenPracticeScene available={voiceKeys.voiceOn} keys={practiceKeys} pressed={practice.pressed} screenTool={voiceKeys.screenTool} />,
+      scene: (
+        <ScreenPracticeScene
+          available={voiceKeys.voiceOn}
+          ossKeyPending={keyPending}
+          keys={practiceKeys}
+          pressed={practice.pressed}
+          screenTool={voiceKeys.screenTool}
+        />
+      ),
+    };
+  }
+  if (step === 'oss_keys') {
+    return {
+      ...base,
+      body: ossKeys ? <OssKeysStepBody ossKeys={ossKeys} /> : null,
+      scene: (
+        <OssKeysScene
+          geminiConfigured={Boolean(ossKeys?.status?.gemini.configured)}
+          openrouterConfigured={Boolean(ossKeys?.status?.openrouter.configured)}
+          geminiDrafted={Boolean(ossKeys?.geminiDraft.trim())}
+          openrouterDrafted={Boolean(ossKeys?.openrouterDraft.trim())}
+          focusedProvider={ossKeys?.focusedProvider ?? null}
+        />
+      ),
     };
   }
   if (step === 'bot') return { ...base, draggableScene: true, body: <BotStepBody creation={creation} />, scene: <IdentityScene identity={cardFor(step, account, creation)} /> };

@@ -25,6 +25,10 @@ export interface KeyPracticeBodyProps {
   available: boolean;
   phase?: KeyPracticePhase;
   refusal?: OnboardingRefusalReason | null;
+  /** True in Open-Source Mode before a Google Gemini API key has been configured. */
+  ossKeyPending?: boolean;
+  /** Jumps back to the step where API keys are entered. Offered for as long as the key is missing. */
+  onGoToKeys?: (() => void) | undefined;
 }
 
 function guidance(step: KeyStepId, keys: readonly PracticeKey[], phase: KeyPracticePhase, completed: boolean): string {
@@ -55,6 +59,11 @@ const OFF: Readonly<Record<KeyStepId, string>> = {
   hands_free: 'Voice is off. Turn it on in Settings, under Voice.',
 };
 
+const OSS_KEY_PENDING_HINT =
+  'Try holding the key to feel the shortcut. Add your Gemini API key to turn on live speech.';
+const OSS_KEY_PRACTICED_HINT =
+  'Shortcut practiced - live speech turns on once you add your Gemini key.';
+
 /** The keys for a step, live voice guidance, and an inline Microphone grant action when needed. */
 export function KeyPracticeBody({
   step,
@@ -63,6 +72,8 @@ export function KeyPracticeBody({
   available,
   phase = 'idle',
   refusal = null,
+  ossKeyPending = false,
+  onGoToKeys,
 }: KeyPracticeBodyProps): React.JSX.Element {
   const grants = usePermissionGrants();
   const micState = grants.permissions?.platform === 'macos' ? grants.permissions.microphone : 'granted';
@@ -74,18 +85,21 @@ export function KeyPracticeBody({
     if (micState === 'granted' && refusal === 'microphone_permission') setClearedRefusal(true);
   }
   const activeMicRefusal = refusal === 'microphone_permission' && !clearedRefusal;
-  const needsMic = available && (micState === 'not_granted' || micState === 'unknown' || activeMicRefusal);
-  const completed = available && !needsMic && done;
-  const showCheck = completed && (step === 'hands_free' || (phase !== 'listening' && phase !== 'transcribing'));
+  const needsMic = !ossKeyPending && available && (micState === 'not_granted' || micState === 'unknown' || activeMicRefusal);
+  const completed = ossKeyPending ? done : (available && !needsMic && done);
+  const showCheck = ossKeyPending
+    ? done
+    : (completed && (step === 'hands_free' || (phase !== 'listening' && phase !== 'transcribing')));
 
-  const line = !available
-    ? OFF[step]
-    : needsMic
-      ? 'Microphone access is off. Allow Microphone to try speaking here, or continue setup.'
-      : refusal === 'unavailable'
-        ? 'Voice is still getting ready. Try holding the key again in a moment, or continue setup.'
-        : guidance(step, keys, phase, completed);
-
+  const line = ossKeyPending
+    ? (done ? OSS_KEY_PRACTICED_HINT : OSS_KEY_PENDING_HINT)
+    : !available
+      ? OFF[step]
+      : needsMic
+        ? 'Microphone access is off. Allow Microphone to try speaking here, or continue setup.'
+        : refusal === 'unavailable'
+          ? 'Voice is still getting ready. Try holding the key again in a moment, or continue setup.'
+          : guidance(step, keys, phase, completed);
   return (
     <div className="flex flex-col gap-3">
       <ShortcutKeys keys={keys.map(({ symbol, name }) => ({ symbol, name }))} />
@@ -99,6 +113,11 @@ export function KeyPracticeBody({
         </span>
         <span>{line}</span>
       </p>
+      {ossKeyPending && onGoToKeys && (
+        <div>
+          <SettingsButton label="Connect your API keys" onClick={onGoToKeys} />
+        </div>
+      )}
       {needsMic && (
         <div>
           <SettingsButton

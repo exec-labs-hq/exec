@@ -8,6 +8,7 @@ pub(super) const EXIT: Duration = Duration::from_millis(220);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum IdlePlan {
     Absent,
+    ShowFull { build: bool },
     ShowLauncher { build: bool },
     WaitExit { deadline_after: Duration },
 }
@@ -24,8 +25,9 @@ pub(super) fn settle_size(
     has_state: bool,
     launcher: bool,
     dictation_corner: bool,
+    dictation_full: bool,
 ) -> Option<(i32, i32)> {
-    if has_state {
+    if has_state || dictation_full {
         Some(FULL)
     } else if launcher || dictation_corner {
         Some(LAUNCHER)
@@ -34,8 +36,13 @@ pub(super) fn settle_size(
     }
 }
 
-pub(super) fn should_hide_now(has_state: bool, launcher: bool, dictation_corner: bool) -> bool {
-    !has_state && !launcher && !dictation_corner
+pub(super) fn should_hide_now(
+    has_state: bool,
+    launcher: bool,
+    dictation_corner: bool,
+    dictation_full: bool,
+) -> bool {
+    !has_state && !launcher && !dictation_corner && !dictation_full
 }
 
 pub(super) fn plan_idle(
@@ -44,7 +51,13 @@ pub(super) fn plan_idle(
     width: i32,
     launcher: bool,
     dictation_corner: bool,
+    dictation_full: bool,
 ) -> IdlePlan {
+    if dictation_full {
+        return IdlePlan::ShowFull {
+            build: !window_exists,
+        };
+    }
     let wanted = launcher || dictation_corner;
     if !window_exists {
         return if wanted {
@@ -62,6 +75,7 @@ pub(super) fn plan_idle(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn decide_exit(
     now: Instant,
     deadline: Instant,
@@ -70,11 +84,12 @@ pub(super) fn decide_exit(
     has_state: bool,
     launcher: bool,
     dictation_corner: bool,
+    dictation_full: bool,
 ) -> ExitDecision {
     if now < deadline {
         return ExitDecision::Pending(deadline.saturating_duration_since(now));
     }
-    if armed_turn != latest_turn || has_state {
+    if armed_turn != latest_turn || has_state || dictation_full {
         return ExitDecision::Stale;
     }
     if launcher || dictation_corner {

@@ -6,12 +6,14 @@
 
 use std::sync::Arc;
 
-use tauri::{Runtime, Webview};
+use tauri::{AppHandle, Manager, Runtime, Webview};
 
 use super::bridge::WriteAcceptance;
 use super::guard::console_only;
 use super::tool_output;
-use crate::BridgeSlot;
+use crate::state::Mode;
+use crate::voice_keys::voice_microphone_granted;
+use crate::{oss, BridgeSlot};
 
 /// The longest report forwarded. The host speaks a short version of it anyway; the cap keeps a
 /// runaway reply from exceeding the wire's frame limit.
@@ -47,7 +49,12 @@ pub async fn voice_narrate<R: Runtime>(
     id: String,
     text: String,
 ) -> Result<WriteAcceptance, String> {
+    // Authorize first: a webview that may not narrate must learn nothing and trigger no broadcast.
     console_only(&webview)?;
+    if crate::oss::is_gemini_unconfigured(webview.app_handle()) {
+        crate::oss::emit_voice_not_configured(webview.app_handle());
+        return Ok(WriteAcceptance::Rejected);
+    }
     let Some(bridge) = slot.get("voice_narrate") else {
         return Ok(WriteAcceptance::Rejected);
     };
@@ -85,6 +92,88 @@ pub async fn voice_tool_result<R: Runtime>(
     Ok(bridge.tool_result(call_id, output).await)
 }
 
+/// Legacy UI/tray wake command. Physical hotkeys use explicit PTT
+/// down/up handlers; this remains for click-based surfaces that cannot be
+/// held.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn wake(
+    app: AppHandle,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+    mode: Option<Mode>,
+) -> Result<WriteAcceptance, String> {
+    if oss::is_gemini_unconfigured(&app) {
+        oss::notify_voice_not_configured(&app);
+        return Ok(WriteAcceptance::Rejected);
+    }
+    let Some(session) = slot.get("wake") else {
+        return Ok(WriteAcceptance::Rejected);
+    };
+    Ok(match mode {
+        None => WriteAcceptance::Accepted,
+        Some(Mode::PushToTalk) if voice_microphone_granted(&app).await => session.wake_tap(),
+        Some(Mode::HandsFree) if voice_microphone_granted(&app).await => session.lock_handsfree(),
+        Some(_) => WriteAcceptance::Rejected,
+    })
+}
+
+/// Legacy UI send command: stop toggle-based capture and run the turn.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn send(
+    app: AppHandle,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Result<WriteAcceptance, String> {
+    if oss::is_gemini_unconfigured(&app) {
+        oss::notify_voice_not_configured(&app);
+        return Ok(WriteAcceptance::Rejected);
+    }
+    let Some(session) = slot.get("send") else {
+        return Ok(WriteAcceptance::Rejected);
+    };
+    Ok(session.wake_tap())
+}
+
+/// Enter Mode 2 directly (click-based surfaces: the tray and the in-app voice button).
+/// Routing: Voice Input Host `handsfree_start`, 1:1.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn lock_handsfree(
+    app: AppHandle,
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Result<WriteAcceptance, String> {
+    if oss::is_gemini_unconfigured(&app) {
+        oss::notify_voice_not_configured(&app);
+        return Ok(WriteAcceptance::Rejected);
+    }
+    let Some(session) = slot.get("lock_handsfree") else {
+        return Ok(WriteAcceptance::Rejected);
+    };
+    if !voice_microphone_granted(&app).await {
+        return Ok(WriteAcceptance::Rejected);
+    }
+    Ok(session.lock_handsfree())
+}
+
+/// Tear the whole session down and park at warm idle.
+/// Routing: Voice Input Host `barge_in` + `handsfree_stop`.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn end_session(
+    slot: tauri::State<'_, Arc<BridgeSlot>>,
+) -> Result<WriteAcceptance, String> {
+    let Some(session) = slot.get("end_session") else {
+        return Ok(WriteAcceptance::Rejected);
+    };
+    Ok(session.end_session().await)
+}
+
+/// "Not now": suppress wakes for `mins` minutes and silence anything running.
+/// Routing: bridge-local snooze flag + `interrupt`/`lock_stop`.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn snooze(slot: tauri::State<'_, Arc<BridgeSlot>>, mins: u64) -> Result<(), String> {
+    let Some(session) = slot.get("snooze") else {
+        return Ok(());
+    };
+    session.snooze(mins).await;
+    Ok(())
+}
 /// Cut at a character boundary, never inside a multi-byte character.
 fn clip(text: String) -> String {
     match text.char_indices().nth(MAX_UPDATE_CHARS) {

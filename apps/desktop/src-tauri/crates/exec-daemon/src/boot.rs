@@ -11,9 +11,7 @@ mod helpers;
 pub use config::DaemonBootConfig;
 mod scheduler_health;
 pub(crate) mod shutdown_owner;
-use crate::capabilities::{
-    DaemonCloudGateway, DaemonHarnessSecrets, DaemonRequestDiagnostics, SessionAuthority,
-};
+use crate::capabilities::{DaemonCloudGateway, SessionAuthority};
 use crate::lock::DataRootLock;
 use crate::operations::DaemonOperationRegistry;
 use crate::runner::RunnerWorkloads;
@@ -25,17 +23,15 @@ use crate::wire_sink::DaemonEventSink;
 use background::start_background_loops;
 use exec_domain::agent_sessions::{AgentSessionService, CodingHarnessUsageService};
 use exec_domain::event_sink::EventSink;
-use exec_domain::harness_host::runtime::{HarnessHostRuntime, HarnessRuntimeCapabilities};
 use exec_domain::loops::schedule::runtime::LoopScheduleRuntime;
-use exec_domain::orchestration::skills::publish_first_use;
 use exec_domain::paths::{PrivateRoots, VisibleRoots};
 use exec_domain::pty::PtyManager;
 use exec_domain::tasks::TaskService;
 use exec_domain::terminal_agents::TerminalAgentService;
 use exec_domain::{Clock, SystemClock};
 use helpers::{
-    boxed, build_background_runtime, diagnostic_channel, harness_diagnostics_directory,
-    open_preflighted_store, remove_stray_worktrees,
+    boxed, build_background_runtime, build_harness_runtime, open_preflighted_store,
+    publish_home_skills, remove_stray_worktrees,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -102,33 +98,15 @@ fn boot_configured(
     if tasks.reconcile_orphans(&store).is_err() {
         tracing::warn!(target: "execd", "task orphan reconciliation skipped");
     }
-    let artifact_root = private.conversations.clone();
-    let channel = diagnostic_channel();
     let canvas_grants = crate::mcp::CanvasGrants::new(accounts.clone(), clock.clone());
-    let secrets: Arc<dyn exec_domain::harness_host::runtime::HarnessSecrets> = if config.isolated_qa
-    {
-        Arc::new(crate::capabilities::QaHarnessSecrets)
-    } else {
-        Arc::new(DaemonHarnessSecrets::new(&config.data_root))
-    };
-    let harness = Arc::new(HarnessHostRuntime::with_capabilities(
+    let (secrets, harness) = build_harness_runtime(
+        config,
         store.clone(),
-        artifact_root,
-        Some(harness_diagnostics_directory(&config.data_root, channel)),
-        channel.to_owned(),
-        HarnessRuntimeCapabilities {
-            events: events.clone() as Arc<dyn EventSink>,
-            secrets: secrets.clone(),
-            request_diagnostics: Arc::new(DaemonRequestDiagnostics),
-            canvas_mcp: canvas_grants.clone(),
-        },
-    ));
-    let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
-    if let Err(error) = std::fs::create_dir_all(home) {
-        tracing::warn!(target: "execd", kind = ?error.kind(), "skill publication home skipped");
-    } else {
-        publish_first_use(&store, home, now);
-    }
+        private.conversations.clone(),
+        events.clone() as Arc<dyn EventSink>,
+        canvas_grants.clone(),
+    );
+    publish_home_skills(&store, home, now);
 
     let terminal_agents = TerminalAgentService::new();
     let agent_sessions = AgentSessionService::new();
@@ -138,6 +116,13 @@ fn boot_configured(
     let visible = VisibleRoots::from_home(home);
     let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
+    let oss_memory_gate = crate::memory::OssMemoryGate::from_data_root(data_root);
+    if !oss_memory_gate.is_enabled() {
+        // OSS mode with no provider key at launch: nothing will drain the outbox, so do not fill it.
+        if let Err(error) = store.set_memory_outbox_capture(false) {
+            tracing::warn!(target: "memory", code = %error, "could not pause memory outbox capture");
+        }
+    }
     let memory = Arc::new(
         crate::memory::MemorySupervisor::with_home(&private.root, home)
             .map_err(|e| boxed(e.message))?,
@@ -158,20 +143,30 @@ fn boot_configured(
                 .spawn_blocking(crate::sandbox::podman::sweep_stale_containers),
         );
         harness.spawn_idle_retirement(background.handle());
-        if let Err(error) = background.block_on(memory.start()) {
-            tracing::warn!(target: "execd", code = %error.code, "memory service startup deferred");
+        memory.set_managed_lifecycle(true);
+        if oss_memory_gate.is_enabled() {
+            if let Err(error) = background.block_on(memory.start()) {
+                tracing::warn!(target: "execd", code = %error.code, "memory service startup deferred");
+            }
         }
         let completion_hints = {
             let _runtime = background.enter();
-            crate::memory::hints::MemoryCompletionHints::start(memory.manager().clone())
+            crate::memory::hints::MemoryCompletionHints::start_gated(
+                memory.manager().clone(),
+                oss_memory_gate.clone(),
+            )
         };
         ptys.set_memory_completion_sink(completion_hints);
     }
-    let judge_executor = crate::memory::judge_exec::JudgeExecutor::paced(cloud.clone());
-    let memory_provider = crate::memory::MemoryProvider::new(
+    let judge_executor = crate::memory::judge_exec::JudgeExecutor::paced_in_mode(
+        cloud.clone(),
+        oss_memory_gate.is_oss_mode(),
+    );
+    let memory_provider = crate::memory::MemoryProvider::new_gated(
         memory.manager().clone(),
         background.handle().clone(),
         Some(judge_executor.clone()),
+        oss_memory_gate.clone(),
     );
     memory_provider.bind_authority(&mcp);
     mcp.registry().register(memory_provider).map_err(boxed)?;
@@ -249,6 +244,7 @@ fn boot_configured(
         swarm: swarm.service.clone(),
         mcp,
         memory,
+        oss_memory_gate,
         remote_tools,
         sandbox,
         runner,

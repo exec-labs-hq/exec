@@ -5,26 +5,55 @@ import (
 	nethttp "net/http"
 
 	"github.com/exec/api/internal/http/handlers"
-	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/runners"
-	"github.com/exec/api/internal/voicepreview"
 	"github.com/go-chi/chi/v5"
 )
+
+type VoiceLiveHandler interface {
+	Connect(nethttp.ResponseWriter, *nethttp.Request)
+}
+
+type DictationHandler interface {
+	Connect(nethttp.ResponseWriter, *nethttp.Request)
+}
+
+type VoicePreviewHandler interface {
+	Preview(nethttp.ResponseWriter, *nethttp.Request)
+}
+
+type InferenceHandler interface {
+	Decide(nethttp.ResponseWriter, *nethttp.Request)
+	Models(nethttp.ResponseWriter, *nethttp.Request)
+	Chat(nethttp.ResponseWriter, *nethttp.Request)
+}
+
+type MediaHandler interface {
+	Models(nethttp.ResponseWriter, *nethttp.Request)
+	Images(nethttp.ResponseWriter, *nethttp.Request)
+	Audio(nethttp.ResponseWriter, *nethttp.Request)
+	Transcribe(nethttp.ResponseWriter, *nethttp.Request)
+}
+
+type OSSProvidersHandler interface {
+	Get(nethttp.ResponseWriter, *nethttp.Request)
+	Put(nethttp.ResponseWriter, *nethttp.Request)
+}
 
 type Dependencies struct {
 	Authenticate          func(nethttp.Handler) nethttp.Handler
 	AuthenticateInference func(nethttp.Handler) nethttp.Handler
 	Webhook               *handlers.ClerkWebhook
 	Usage                 *handlers.Usage
-	VoiceLive             *handlers.VoiceLive
-	Dictation             *handlers.Dictation
-	VoicePreview          *voicepreview.Handler
+	VoiceLive             VoiceLiveHandler
+	Dictation             DictationHandler
+	VoicePreview          VoicePreviewHandler
 	Orchestration         *handlers.Orchestration
 	Runners               *runners.Handler
-	Inference             *handlers.Inference
-	Media                 *media.Handler
+	Inference             InferenceHandler
+	Media                 MediaHandler
+	OSSProviders          OSSProvidersHandler
 	Diagnostics           *observability.Recorder
 	// Metrics records request metrics; MetricsIngest accepts desktop metric batches.
 	Metrics       *metrics.Registry
@@ -54,6 +83,10 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	d := o[0]
 	if d.Webhook != nil {
 		r.With(finiteRequest).Post("/v1/webhooks/clerk", d.Webhook.Handle)
+	}
+	if d.OSSProviders != nil {
+		r.With(finiteRequest).Get("/v1/oss/providers", d.OSSProviders.Get)
+		r.With(finiteRequest).Put("/v1/oss/providers", d.OSSProviders.Put)
 	}
 	if d.Runners != nil {
 		r.Group(func(runner chi.Router) {

@@ -59,6 +59,7 @@ pub struct Services {
     /// The swarm: delegation, messaging, stops, leases, and promotion, over one ledger.
     pub swarm: exec_domain::orchestration::service::OrchestrationService,
     pub memory: Arc<crate::memory::MemorySupervisor>,
+    pub oss_memory_gate: Arc<crate::memory::OssMemoryGate>,
     pub remote_tools: Arc<crate::remote_tools::RemoteToolManager>,
     pub sandbox: Arc<crate::sandbox::SandboxManager>,
     pub runner: Option<Arc<crate::runner::RunnerLeaseManager>>,

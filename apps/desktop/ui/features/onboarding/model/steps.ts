@@ -15,7 +15,27 @@ export const ONBOARDING_STEPS = [
   'ready',
 ] as const;
 
-export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
+export const OSS_ONBOARDING_STEPS = [
+  'welcome',
+  'oss_keys',
+  'permissions',
+  'agents',
+  'bot',
+  'dictation',
+  'voice',
+  'hands_free',
+  'screen_practice',
+  'projects',
+  'canvas',
+  'video',
+  'plans',
+  'ready',
+] as const;
+
+export type OnboardingStepId = (typeof OSS_ONBOARDING_STEPS)[number];
+
+export const onboardingStepsForMode = (ossMode: boolean): readonly OnboardingStepId[] =>
+  ossMode ? OSS_ONBOARDING_STEPS : ONBOARDING_STEPS;
 
 /** The three steps that teach a held key. */
 export type KeyStepId = Extract<OnboardingStepId, 'dictation' | 'voice' | 'hands_free'>;

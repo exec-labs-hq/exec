@@ -185,6 +185,7 @@ async fn explicit_stop_does_not_restart_the_memory_child() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
+    assert!(supervisor.is_monitor_active());
     supervisor.stop();
     tokio::time::sleep(Duration::from_millis(350)).await;
 
@@ -194,6 +195,10 @@ async fn explicit_stop_does_not_restart_the_memory_child() {
         "an explicit shutdown must not be treated as a crash to restart"
     );
     assert!(!supervisor.is_child_running());
+    assert!(
+        !supervisor.is_monitor_active(),
+        "explicit stop must exit the 100ms recovery monitor loop"
+    );
     shutdown.shutdown();
 }
 
@@ -217,8 +222,10 @@ async fn explicit_restart_restores_post_boot_crash_recovery() {
     supervisor.start().await.unwrap();
     wait_for_launches(tmp.path(), 1).await;
     supervisor.stop();
+    assert!(!supervisor.is_monitor_active());
     tokio::time::sleep(Duration::from_millis(250)).await;
     supervisor.start().await.unwrap();
+    assert!(supervisor.is_monitor_active());
     wait_for_launches(tmp.path(), 3).await;
     shutdown.shutdown();
 }

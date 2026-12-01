@@ -89,6 +89,12 @@ pub(crate) fn sync_listening(app: &AppHandle, microphone_granted: bool) {
     ) else {
         return;
     };
+    if crate::oss::is_gemini_unconfigured(app) {
+        if let Some(bridge) = slot.get("set_wake_listening") {
+            bridge.set_wake_listening(false);
+        }
+        return;
+    }
     let was_blocked = settings.wake_status() == Some(NEEDS_MICROPHONE);
     if apply(&settings, &slot, microphone_granted) {
         let (event, payload) = status_event(NEEDS_MICROPHONE);

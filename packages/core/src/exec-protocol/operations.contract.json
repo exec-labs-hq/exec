@@ -1701,6 +1701,18 @@
       "area": "orchestration"
     },
     {
+      "name": "oss_providers_get",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "oss_providers_save",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "permission_status",
       "scope": "shell",
       "lane": "shell",
@@ -2578,6 +2590,12 @@
     },
     {
       "name": "sync_clerk_session",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "sync_oss_session",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

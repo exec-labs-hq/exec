@@ -39,10 +39,12 @@ export interface MetricLabels {
   readonly exec_ssh_runner_enrollments_total: { outcome: "adopted" | "owner_conflict" | "stale_write" };
   readonly exec_ssh_rpc_refusals_total: { lane: "unary" | "stream" };
   readonly exec_ssh_sandbox_runs_total: { outcome: "completed" | "cancelled" | "timeout" | "export_failed" | "unavailable" | "failed" };
+  readonly exec_oss_unconfigured_refusals_total: { surface: "voice" | "dictation" | "memory" | "generation" };
+  readonly exec_oss_provider_sync_failures_total: { target: "go_api" | "daemon" };
 }
 
 export type MetricName = keyof MetricLabels;
-export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_instructions_saves_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_dictation_ended_total" | "exec_dictation_delivery_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_ui_onboarding_ended_total" | "exec_app_voice_screen_context_total" | "exec_ui_onboarding_screen_practice_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total";
+export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_instructions_saves_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_dictation_ended_total" | "exec_dictation_delivery_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_ui_onboarding_ended_total" | "exec_app_voice_screen_context_total" | "exec_ui_onboarding_screen_practice_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total" | "exec_oss_unconfigured_refusals_total" | "exec_oss_provider_sync_failures_total";
 export type HistogramName = "exec_app_cloud_request_duration_seconds" | "exec_video_project_package_duration_seconds" | "exec_video_export_duration_seconds" | "exec_video_motion3d_scrub_duration_seconds" | "exec_video_motion3d_stage_duration_seconds" | "exec_agent_turn_duration_seconds" | "exec_agent_session_operation_duration_seconds" | "exec_ssh_aggregate_duration_seconds";
 
 export interface MetricDefinition {
@@ -89,4 +91,6 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   { name: "exec_ssh_runner_enrollments_total", type: "counter", labels: [{ name: "outcome", values: ["adopted", "owner_conflict", "stale_write"] }], buckets: [] },
   { name: "exec_ssh_rpc_refusals_total", type: "counter", labels: [{ name: "lane", values: ["unary", "stream"] }], buckets: [] },
   { name: "exec_ssh_sandbox_runs_total", type: "counter", labels: [{ name: "outcome", values: ["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: [] },
+  { name: "exec_oss_unconfigured_refusals_total", type: "counter", labels: [{ name: "surface", values: ["voice", "dictation", "memory", "generation"] }], buckets: [] },
+  { name: "exec_oss_provider_sync_failures_total", type: "counter", labels: [{ name: "target", values: ["go_api", "daemon"] }], buckets: [] },
 ];

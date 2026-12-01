@@ -38,6 +38,7 @@ load_environment() {
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  export EXEC_ENV_FILE="$ENV_FILE"
 
   # Resolve the versioned direct-pricing catalog relative to services/api for
   # local API processes.
@@ -48,6 +49,9 @@ load_environment() {
   export DIRECT_PRICING_FILE
 
   local required=(DATABASE_URL CLERK_SECRET_KEY VITE_CLERK_PUBLISHABLE_KEY)
+  if [[ "$(printf '%s' "${EXEC_OSS_MODE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" =~ ^(1|true)$ ]]; then
+    required=(DATABASE_URL)
+  fi
   local missing=()
   local name
   for name in "${required[@]}"; do

@@ -62,7 +62,7 @@ export const EVENT_SCHEMAS: Readonly<Record<string, Validator>> = {
   'voice:muted': object({ muted: b }),
   'voice:caption': object({ sessionId: id, role: oneOf('user', 'assistant'), delta: s }),
   'dictation:onboarding': object({ takeId: id, text: s }),
-  'dictation:pill': object({ pill: nullable(oneOf('listening', 'warning', 'transcribing', 'inserted', 'no_field', 'failed', 'failed_expired')) }),
+  'dictation:pill': object({ pill: nullable(oneOf('listening', 'warning', 'transcribing', 'inserted', 'no_field', 'failed', 'failed_expired', 'not_configured')) }),
   'audio:level': object({ rms: number, peaks: array(number) }),
   'state:changed': stateChanged,
   'auth:oauth-callback': s,

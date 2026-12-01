@@ -26,7 +26,7 @@ process.stdin.once('end', cancel);
 try {
   if (!(await isOwnedDirectory(config.ownerDir, config.token))) throw new Error('E2E snapshot ownership is missing');
   await writeFile(join(config.ownerDir, '.build-started'), String(process.pid));
-  const fingerprint = desktopFingerprint(config.repoRoot, config.clerkKey);
+  const fingerprint = desktopFingerprint(config.repoRoot, config.clerkKey, Boolean(config.ossMode));
   let input = config.requestedDist;
   let cached;
   try { cached = JSON.parse(await readFile(join(input, '.e2e-build-stamp.json'), 'utf8')).fingerprint; } catch { /* Rebuild. */ }
@@ -37,7 +37,8 @@ try {
     // Vite asset plugins also write here. Every build and snapshot runs under the canonical kernel lock.
     builder = spawn(process.execPath, ['--max-old-space-size=6144', join(config.desktopRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
       cwd: config.desktopRoot, stdio: ['ignore', 'inherit', 'inherit'],
-      env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey },
+      // The bundle's mode is explicit: a developer's own EXEC_OSS_MODE must never leak into a cloud E2E build.
+      env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey, VITE_EXEC_OSS_MODE: config.ossMode ? 'true' : 'false' },
     });
     const timeout = setTimeout(() => builder.kill('SIGKILL'), 240_000);
     const settled = new Promise((resolve, reject) => {
@@ -46,7 +47,7 @@ try {
     });
     try { await settled; } finally { clearTimeout(timeout); builder = null; }
     input = join(config.desktopRoot, 'dist');
-    if (desktopFingerprint(config.repoRoot, config.clerkKey) !== fingerprint) throw new Error('E2E inputs changed during the build');
+    if (desktopFingerprint(config.repoRoot, config.clerkKey, Boolean(config.ossMode)) !== fingerprint) throw new Error('E2E inputs changed during the build');
     await writeFile(join(input, '.e2e-build-stamp.json'), JSON.stringify({ fingerprint }));
   }
   if (cancelled) throw new Error('E2E build was cancelled');

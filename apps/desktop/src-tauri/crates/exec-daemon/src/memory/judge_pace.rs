@@ -61,11 +61,17 @@ impl JudgeExecutor {
     /// For the app's own background work: decisions are spaced so they leave part of the
     /// person's per-minute inference allowance free for chat and voice.
     pub fn paced(gateway: Arc<dyn CloudGateway>) -> Arc<Self> {
+        Self::paced_in_mode(gateway, false)
+    }
+
+    /// As [`Self::paced`], with Open-Source Mode's parking of a gateway that has no provider key.
+    pub fn paced_in_mode(gateway: Arc<dyn CloudGateway>, oss_mode: bool) -> Arc<Self> {
         Arc::new(Self {
             gateway,
             deadline: super::judge_exec::DECISION_TIMEOUT,
             alias: AliasCache::new(alias_cache::DEFAULT_TTL),
             pacer: Pacer::new(BACKGROUND_INTERVAL, MAX_WAIT),
+            oss_mode,
         })
     }
 }

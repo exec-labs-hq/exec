@@ -112,6 +112,7 @@ export function validateCommandResponse(command: string, result: unknown): void 
       validateGoldenShape('UserMcpServersSnapshot', result);
       return;
     case 'sync_clerk_session':
+    case 'sync_oss_session':
       validateGoldenShape('ClerkSessionReceipt', result);
       return;
     case 'clerk_fapi_request':

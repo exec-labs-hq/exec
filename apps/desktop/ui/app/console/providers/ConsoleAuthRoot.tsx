@@ -7,12 +7,16 @@ import { AccountLoopsBoundary } from './AccountLoopsBoundary.js';
 import { ClerkSessionBridge } from '../../providers/ClerkSessionBridge.js';
 import { TauriClerkProvider } from '../../providers/TauriClerkProvider.js';
 import { NativeSessionGate } from './NativeSessionGate.js';
+import { OssSessionBootstrap } from './OssSessionBootstrap.js';
+import { OssStartupNotice } from './OssStartupNotice.js';
+import { useRustOssModeProbe } from './useRustOssModeProbe.js';
 import { ReloadOnAuthSessionChange } from './ReloadOnAuthSessionChange.js';
 import { ConsoleSignOutBoundary } from './ConsoleSignOutBoundary.js';
 import { RevealAuthWindow } from './RevealAuthWindow.js';
+import { OSS_LOCAL_USER, OssUserProvider } from '../../../platform/auth/useAppUser.js';
+import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { companionSync } from '../../../platform/tauri/companion.js';
 import { createLogger } from '../../../platform/logging/index.js';
-
 const log = createLogger('auth');
 
 function SignedOutConsoleNotice(): React.JSX.Element {
@@ -25,6 +29,26 @@ function SignedOutConsoleNotice(): React.JSX.Element {
 /** Gates the Console application composition behind the native Clerk session. */
 export function ConsoleAuthRoot({ children }: { children: ReactNode }): React.JSX.Element {
   const [publishedUserId, setPublishedUserId] = useState<string | null>(null);
+  const ossWindow = isOssMode();
+  // A window built for the cloud next to a self-hosted shell can never sign in: say so.
+  const shellIsOss = useRustOssModeProbe(!ossWindow);
+  if (shellIsOss) return <OssStartupNotice failure="mode_mismatch" />;
+  if (ossWindow) {
+    return (
+      <OssUserProvider value={OSS_LOCAL_USER}>
+        <OssSessionBootstrap onPublished={setPublishedUserId} />
+        <NativeSessionGate publishedUserId={publishedUserId}>
+          <AccountLoopsBoundary>
+            <OrchestrationProvider>
+              <NotificationProvider>
+                {children}
+              </NotificationProvider>
+            </OrchestrationProvider>
+          </AccountLoopsBoundary>
+        </NativeSessionGate>
+      </OssUserProvider>
+    );
+  }
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!publishableKey) {
     log.error('VITE_CLERK_PUBLISHABLE_KEY is not configured');
