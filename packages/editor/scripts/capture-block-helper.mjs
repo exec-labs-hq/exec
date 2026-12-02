@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EXEC_MEDIA_BUILD_TIMEOUT_MS } from '../../../scripts/build/build-exec-media.mjs';
 
 export const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 export const VIDEO_ROOT = join(SCRIPT_DIR, '..');
@@ -32,6 +33,7 @@ export const MAX_BACKGROUND_PREVIEW_BYTES = 64 * 1024;
 export const previewBudget = (meta) => (meta.family === 'background' ? MAX_BACKGROUND_PREVIEW_BYTES : MAX_PREVIEW_BYTES);
 export const previewProgress = (id) => (id === 'transition-wipe-bar' ? 0.35 : id === 'ui-demo' ? 0.42 : 0.5);
 const BLOCK_SOURCE_HASH = '7777777777777777777777777777777777777777';
+export const EXEC_MEDIA_FALLBACK_BUILD_TIMEOUT_MS = EXEC_MEDIA_BUILD_TIMEOUT_MS + 30_000;
 
 export function runTscBuild() {
   execFileSync(process.execPath, [TSC_BIN, '-b', 'tsconfig.build.json'], {
@@ -71,11 +73,16 @@ export function resolveExecMediaBinary() {
   const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), 'exec-media-previews-bin-')));
   const appPath = join(tempRoot, 'exec-media.app');
   const buildScript = join(REPO_ROOT, 'scripts', 'build', 'build-exec-media.mjs');
-  execFileSync(process.execPath, [buildScript, '--output', appPath, '--development'], {
-    cwd: REPO_ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 120_000,
-  });
+  try {
+    execFileSync(process.execPath, [buildScript, '--output', appPath, '--development'], {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: EXEC_MEDIA_FALLBACK_BUILD_TIMEOUT_MS,
+    });
+  } catch (error) {
+    rmSync(tempRoot, { recursive: true, force: true });
+    throw error;
+  }
   return {
     binPath: join(appPath, 'Contents', 'MacOS', 'exec-media'),
     cleanup: () => rmSync(tempRoot, { recursive: true, force: true }),

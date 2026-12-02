@@ -253,6 +253,9 @@ test('desktop-ui CI installs packages/editor dependencies and runs Editor lint, 
   const jobSteps = workflows['desktop-ui'].jobs['desktop-ui'].steps;
   const install = jobSteps.find((step) => String(step.run ?? '').includes('npm --prefix ../../packages/editor ci'));
   assert.ok(install, 'desktop-ui must install packages/editor dependencies');
+  const stageMedia = jobSteps.findIndex((step) => step.run === 'node scripts/build/stage-exec-media.mjs' && step['working-directory'] === '.');
+  const editorTests = jobSteps.findIndex((step) => step['working-directory'] === 'packages/editor' && step.run === 'npm test');
+  assert.ok(stageMedia >= 0 && stageMedia < editorTests, 'desktop-ui must stage exec-media.app before Editor unit tests');
   for (const expected of ['npm run lint', 'npm run typecheck', 'npm run vendor:check', 'npm test']) {
     assert.ok(
       jobSteps.some((step) => step['working-directory'] === 'packages/editor' && step.run === expected),

@@ -12,6 +12,10 @@ export const FRAMEWORKS = Object.freeze([
   'AVFoundation', 'CoreMedia', 'CoreVideo', 'CoreImage',
   'VideoToolbox', 'WebKit', 'AppKit', 'Accelerate',
 ]);
+export const SWIFTC_TIMEOUT_MS = 240_000;
+export const STRIP_TIMEOUT_MS = 30_000;
+export const CODESIGN_TIMEOUT_MS = 60_000;
+export const EXEC_MEDIA_BUILD_TIMEOUT_MS = SWIFTC_TIMEOUT_MS + STRIP_TIMEOUT_MS + CODESIGN_TIMEOUT_MS;
 
 export function parseArguments(args) {
   const options = { architecture: process.arch === 'arm64' ? 'arm64' : 'x86_64', development: false };
@@ -46,9 +50,10 @@ export async function prepareMediaBundle(output) {
   return macos;
 }
 
-export async function build(options) {
+export async function build(options, { signal } = {}) {
   const moduleCache = await mkdtemp(path.join(os.tmpdir(), 'exec-media-module-cache-'));
   try {
+    signal?.throwIfAborted();
     const macos = await prepareMediaBundle(options.output);
     const files = (await readdir(path.join(mediaSource, 'Sources')))
       .filter((file) => file.endsWith('.swift'))
@@ -62,15 +67,15 @@ export async function build(options) {
       '-module-cache-path', moduleCache,
       '-target', `${options.architecture}-apple-macosx12.0`,
       ...files, ...frameworkArgs, '-o', executable,
-    ], { cwd: root, timeout: 240_000, maxBuffer: 2 * 1024 * 1024 });
-    await run('/usr/bin/strip', ['-x', executable], { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    ], { cwd: root, timeout: SWIFTC_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024, signal });
+    await run('/usr/bin/strip', ['-x', executable], { timeout: STRIP_TIMEOUT_MS, maxBuffer: 1024 * 1024, signal });
     await chmod(executable, 0o755);
     await run('/usr/bin/codesign', [
       '--force', '--sign', options.identity ?? '-',
       '--identifier', 'com.exec.app.exec-media',
       ...(options.development ? [] : ['--options', 'runtime', '--timestamp']),
       options.output,
-    ], { timeout: 60_000, maxBuffer: 1024 * 1024 });
+    ], { timeout: CODESIGN_TIMEOUT_MS, maxBuffer: 1024 * 1024, signal });
     console.log(options.development ? 'Development media helper built.' : 'Signed media helper built.');
   } finally {
     await rm(moduleCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -78,6 +83,14 @@ export async function build(options) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { await build(parseArguments(process.argv.slice(2))); }
+  const controller = new AbortController();
+  const abortOnSignal = (sig) => controller.abort(new Error(`Interrupted by ${sig}`));
+  process.on('SIGTERM', abortOnSignal);
+  process.on('SIGINT', abortOnSignal);
+  try { await build(parseArguments(process.argv.slice(2)), { signal: controller.signal }); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
+  finally {
+    process.off('SIGTERM', abortOnSignal);
+    process.off('SIGINT', abortOnSignal);
+  }
 }

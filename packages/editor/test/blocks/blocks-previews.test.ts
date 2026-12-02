@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, test } from 'node:test';
 import * as video from '../../src/index.js';
 import { EXPECTED_BLOCKS } from './blocks-fixtures.js';
 import {
@@ -17,16 +17,23 @@ import { decodePngRgba, diffRgbaRatio, encodePngRgba } from './png-rgba.js';
 const PREVIEW_HEIGHT = 180;
 const MAX_PREVIEW_DIFF_RATIO = 0.005;
 
-let darwinExecMediaBin = '';
+let darwinExecMediaBin: string | null = null;
+let darwinExecMediaError: unknown = null;
 let cleanupExecMediaBin: () => void = () => {};
 
-before(() => {
-  if (process.platform === 'darwin') {
+function getDarwinExecMediaBin(): string {
+  if (darwinExecMediaError !== null) throw darwinExecMediaError;
+  if (darwinExecMediaBin !== null) return darwinExecMediaBin;
+  try {
     const resolved = resolveExecMediaBinary();
     darwinExecMediaBin = resolved.binPath;
     cleanupExecMediaBin = resolved.cleanup;
+    return darwinExecMediaBin;
+  } catch (error) {
+    darwinExecMediaError = error;
+    throw error;
   }
-});
+}
 
 after(() => {
   cleanupExecMediaBin();
@@ -112,7 +119,7 @@ for (const spec of EXPECTED_BLOCKS) {
     () => {
       const meta = video.getBlock(spec.id)!;
       const progress = previewProgress(spec.id);
-      const frames = captureBlockFrames(video, darwinExecMediaBin, meta, [0, progress, 1], {
+      const frames = captureBlockFrames(video, getDarwinExecMediaBin(), meta, [0, progress, 1], {
         previewBackdrop: meta.scope === 'overlay',
       }).map(decodePngRgba);
       for (const frame of frames) {

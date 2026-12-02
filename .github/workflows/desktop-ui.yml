@@ -55,6 +55,10 @@ jobs:
         working-directory: packages/editor
         run: npm run vendor:check
 
+      - name: Stage native media helper (exec-media.app)
+        working-directory: .
+        run: node scripts/build/stage-exec-media.mjs
+
       - name: Run Editor package unit tests
         working-directory: packages/editor
         run: npm test
