@@ -140,7 +140,7 @@ pub(super) fn open(
         .with_webview_configuration(configuration)
         .initialization_script(DIAGNOSTICS_JS)
         // Right-click > Inspect Element, for the person and for debugging a page.
-        .devtools(true)
+        .devtools(cfg!(any(debug_assertions, feature = "isolated-release-qa")))
         .on_navigation(move |url| navigation(url, &nav_key) == Navigation::Stay)
         // Only the isolated trusted-click channel can open an external link.
         .on_new_window(|_, _| NewWindowResponse::Deny)

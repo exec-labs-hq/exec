@@ -1,4 +1,7 @@
-use super::{harness_install_agent, install_plan_for_harness, InstallPlan};
+use super::{
+    harness_install_agent, harness_install_agent_with, install_plan_for_harness,
+    resolve_npm_in_paths, InstallPlan,
+};
 
 #[test]
 fn npm_channels_match_official_packages_and_always_request_latest() {
@@ -91,4 +94,83 @@ async fn an_in_flight_launch_is_refused_instead_of_queued() {
         result.expect_err("launch already in progress").code,
         "harness_install_busy"
     );
+}
+
+#[tokio::test]
+async fn npm_install_plan_returns_npm_missing_without_opening_terminal_while_script_still_runs() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let terminal_launches = Arc::new(AtomicUsize::new(0));
+    let script_launches = Arc::new(AtomicUsize::new(0));
+
+    let empty_dir = tempfile::tempdir().unwrap();
+    let empty_paths = vec![empty_dir.path().to_path_buf()];
+
+    let launches = terminal_launches.clone();
+    let scripts = script_launches.clone();
+    let paths = empty_paths.clone();
+    let err = harness_install_agent_with(
+        "codex",
+        move || async move { resolve_npm_in_paths(&paths) },
+        move |_| {
+            let launches = launches.clone();
+            async move {
+                launches.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        },
+        move |_, _| {
+            let scripts = scripts.clone();
+            async move {
+                scripts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        },
+    )
+    .await
+    .expect_err("missing npm must refuse before opening Terminal");
+    assert_eq!(err.code, "harness_install_npm_missing");
+    assert!(!err.retryable);
+    assert_eq!(terminal_launches.load(Ordering::SeqCst), 0);
+    assert_eq!(script_launches.load(Ordering::SeqCst), 0);
+
+    // Script-based Antigravity install still succeeds without npm present.
+    let launches = terminal_launches.clone();
+    let scripts = script_launches.clone();
+    let paths = empty_paths;
+    harness_install_agent_with(
+        "antigravity_cli",
+        move || async move { resolve_npm_in_paths(&paths) },
+        move |_| {
+            let launches = launches.clone();
+            async move {
+                launches.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        },
+        move |url, interpreter| {
+            let scripts = scripts.clone();
+            async move {
+                assert_eq!(url, "https://antigravity.google/cli/install.sh");
+                assert_eq!(interpreter, "/bin/bash");
+                scripts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        },
+    )
+    .await
+    .expect("script installer does not require npm");
+    assert_eq!(terminal_launches.load(Ordering::SeqCst), 0);
+    assert_eq!(script_launches.load(Ordering::SeqCst), 1);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let npm = empty_dir.path().join("npm");
+        std::fs::write(&npm, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let paths_with_npm = vec![empty_dir.path().to_path_buf()];
+        assert_eq!(resolve_npm_in_paths(&paths_with_npm), Some(npm));
+    }
 }

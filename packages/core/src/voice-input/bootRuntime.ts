@@ -9,6 +9,7 @@ import { EngineSubstrate } from '../voice/realtime/engineSubstrate.js';
 import { noiseReductionForOutputDevice, type NoiseReduction } from '../voice/realtime/sessionConfig.js';
 import type { VoxAccessTokenHolder } from './accessToken.js';
 import type { Runtime } from './hostTypes.js';
+import { resolveVoiceApiBaseUrl } from './ossEndpoint.js';
 import { VOICE_INPUT_PROTOCOL_VERSION, type VoiceInputToHost } from './protocol.js';
 
 interface BootPorts {
@@ -71,15 +72,18 @@ export async function createHostRuntime(ports: BootPorts): Promise<Runtime> {
     ports.send({ t: 'level', v: frameRms(pcm) });
   }));
 
-  const apiBaseUrl = process.env.EXEC_API_BASE_URL ?? 'http://127.0.0.1:8080';
+  const resolveApiBaseUrl = () => resolveVoiceApiBaseUrl(process.env);
   const ensureEngineStarted = createLazyEngineStarter(engine, ports, (ok) => { active.engineOk = ok; });
   const active: Runtime = {
     cfg,
-    apiBaseUrl,
+    get apiBaseUrl(): string {
+      return resolveVoiceApiBaseUrl(process.env);
+    },
+    resolveApiBaseUrl,
     engine,
     substrate: new EngineSubstrate(engine, 'pcm24k', ensureEngineStarted),
     voiceAdapter: createGeminiVoiceAdapter({
-      apiBaseUrl,
+      apiBaseUrl: resolveApiBaseUrl,
       accessToken: () => ports.accessToken.require(30),
     }),
     engineOk: engine.available,

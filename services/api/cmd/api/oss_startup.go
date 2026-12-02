@@ -2,11 +2,22 @@ package main
 
 import (
 	"log/slog"
+	"net/http"
 	"os"
 
+	"github.com/exec/api/internal/appactivity"
 	"github.com/exec/api/internal/config"
+	"github.com/exec/api/internal/db"
+	apihttp "github.com/exec/api/internal/http"
+	"github.com/exec/api/internal/http/handlers"
+	authmw "github.com/exec/api/internal/http/middleware"
+	"github.com/exec/api/internal/metrics"
+	"github.com/exec/api/internal/orchestration"
 	"github.com/exec/api/internal/ossruntime"
 	"github.com/exec/api/internal/osstoken"
+	"github.com/exec/api/internal/runners"
+	"github.com/exec/api/internal/usage"
+	"github.com/exec/api/internal/users"
 )
 
 // prepareOSS readies Open-Source Mode before the runtime is built. It opens (or mints) the per-user
@@ -39,4 +50,39 @@ func mustPrepareOSS(cfg *config.Config, logger *slog.Logger) *osstoken.Verifier 
 		os.Exit(1)
 	}
 	return verifier
+}
+
+func mustWireOSSDependencies(
+	cfg *config.Config,
+	dbHandles *db.Handles,
+	transport *http.Transport,
+	registry *metrics.Registry,
+	logger *slog.Logger,
+	httpDeps *apihttp.Dependencies,
+) *ossruntime.Runtime {
+	ossTokens := mustPrepareOSS(cfg, logger)
+	var userMirror authmw.ClerkUserMirror
+	if dbHandles.Pool != nil {
+		userMirror = users.NewRepository(dbHandles.Pool)
+	}
+	usageRepo := usage.NewRepository(dbHandles.Pool)
+	runnerService := runners.NewService(runners.NewRepository(dbHandles.Pool), logger)
+	ossRuntime, err := ossruntime.New(ossruntime.Config{
+		Inference: cfg.Inference, Transport: transport, Usage: usageRepo,
+		Logger: logger, Metrics: registry, DrainGrace: inferenceDrainGrace, Tokens: ossTokens,
+	})
+	if err != nil {
+		logger.Error("oss runtime configuration failed", "error", err)
+		os.Exit(1)
+	}
+	httpDeps.Authenticate = authmw.RequireOSSUser(userMirror, ossTokens)
+	httpDeps.AuthenticateInference = runners.AuthenticateInferenceOrClerk(httpDeps.Authenticate, runnerService)
+	httpDeps.MetricsIngest = &handlers.MetricsIngest{Metrics: registry, Activity: appactivity.NewRepository(dbHandles.Pool)}
+	httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
+	httpDeps.Orchestration = &handlers.Orchestration{Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool))}
+	httpDeps.Runners = runners.NewHandler(runnerService, registry)
+	httpDeps.Inference, httpDeps.Media = ossRuntime.Inference(), ossRuntime.Media()
+	httpDeps.VoiceLive, httpDeps.Dictation, httpDeps.VoicePreview = ossRuntime.VoiceLive(), ossRuntime.Dictation(), ossRuntime.VoicePreview()
+	httpDeps.OSSProviders = ossRuntime.Providers()
+	return ossRuntime
 }

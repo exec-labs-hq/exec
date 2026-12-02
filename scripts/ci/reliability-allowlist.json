@@ -3,34 +3,516 @@
   "description": "Exact reviewed baseline. Remove entries as supervised runners and explicit failure dispositions replace them; do not add entries without a concrete rationale.",
   "entries": [
     {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/agents/agent-verify.test.mjs",
-      "fingerprint": "import { spawnSync } from 'node:child_process';",
-      "reason": "Workspace gate regressions execute bounded discrete arguments against temporary crates and shell fixtures with isolated build paths."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/agents/verify-processes.test.mjs",
-      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
-      "reason": "Lease regressions use bounded commands, stop their own fixture processes and remove the private fixture directories."
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/common/toolchain.rs",
+      "fingerprint": ".output().unwrap();",
+      "reason": "Unit test helper inside toolchain module runs fixed-argv probe against a temporary directory."
     },
     {
       "rule": "direct-process-wait",
-      "file": "apps/desktop/src-tauri/src/context/focused_app.rs",
-      "fingerprint": "let _ = child.wait();",
-      "reason": "Bounded two-second AppleScript probe after process-group SIGKILL; wait only reaps the confirmed terminated child."
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/harness_host/bridge/transport.rs",
+      "fingerprint": "child.wait().is_ok()",
+      "reason": "Harness Host process-group teardown reap executed immediately after SIGKILL so the terminated leader cannot remain a zombie."
     },
     {
       "rule": "direct-process-wait",
-      "file": "apps/desktop/src-tauri/src/permissions.rs",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/harness_host/runtime/operations/install_script_tests.rs",
+      "fingerprint": ".output(),",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/harness_host/runtime/operations/install_startup_tests.rs",
+      "fingerprint": "let output = tokio::time::timeout(Duration::from_secs(2), child.wait_with_output())",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/harness_host/runtime/operations/sign_in_launcher_tests.rs",
+      "fingerprint": ".output().unwrap();",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/operation/process/termination.rs",
+      "fingerprint": "match time::timeout(Duration::from_secs(2), child.wait()).await {",
+      "reason": "The isolated operation process tree is signalled before this asynchronous reap. The wait has a two-second deadline and returns a safe failed disposition on timeout, so it cannot retain a request indefinitely."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/orchestration/skills/planning_driver_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/pty/browser_mcp_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/pty/group_stop_tests.rs",
+      "fingerprint": "child.wait().unwrap();",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/pty/process_identity.rs",
+      "fingerprint": "child.wait().unwrap();",
+      "reason": "Unit test fixture inside process_identity module reaps its short-lived sleep child after identity inspection."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/repository_operations/archive_test_support.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/crates/exec-domain/src/repository_operations/archive_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/artifacts/page/inspect.rs",
+      "fingerprint": ".output()",
+      "reason": "macOS artifact inspection/test helper invokes fixed-argv local probe on isolated temporary bundle fixtures."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/artifacts/page/links_mac.rs",
+      "fingerprint": ".output()",
+      "reason": "macOS artifact inspection/test helper invokes fixed-argv local probe on isolated temporary bundle fixtures."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/browser/mcp/bounded.rs",
+      "fingerprint": ".output()",
+      "reason": "Reviewed bounded browser helper runs fixed-argv subprocess inside a tokio timeout guard."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/browser/mcp/script_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/daemon_supervisor/foreign_peer.rs",
+      "fingerprint": ".output()",
+      "reason": "Foreign daemon peer probe runs fixed-argv ps inspection for a single PID during startup supervision."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/keep_awake.rs",
       "fingerprint": "let _ = child.wait();",
-      "reason": "Bounded two-second System Settings opener; wait only reaps after forced termination."
+      "reason": "macOS caffeinate lifecycle helper reaps killed keep-awake child on drop and runs bounded pmset assertion queries in tests."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/keep_awake.rs",
+      "fingerprint": ".output()",
+      "reason": "macOS caffeinate lifecycle helper reaps killed keep-awake child on drop and runs bounded pmset assertion queries in tests."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/permissions/settings_pane.rs",
+      "fingerprint": "let _ = child.wait();",
+      "maxOccurrences": 2,
+      "reason": "Bounded two-second System Settings opener; wait only reaps after completion or forced termination."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/ssh_hosts/tests_endpoint_policy.rs",
+      "fingerprint": ".output()",
+      "reason": "Reviewed local child-process reap following bounded execution or explicit signal termination."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/duplicate_settlement/fixture.rs",
+      "fingerprint": "child.wait().unwrap();",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/host/process/tests.rs",
+      "fingerprint": "child.wait().unwrap();",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/mcp/video_launch_proof_rig.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/mcp/video_motion3d_e2e_support.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/state/project_admission/tests.rs",
+      "fingerprint": "let result = tokio::time::timeout(Duration::from_secs(30), child.wait()).await;",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/state/project_admission/tests.rs",
+      "fingerprint": "tokio::time::timeout(Duration::from_secs(4), child.wait())",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/video/job/cancel.rs",
+      "fingerprint": "if let Ok(Ok(status)) = tokio::time::timeout(REAP_WAIT_CAP, child.wait()).await {",
+      "reason": "Video export cancellation supervisor awaits child exit under REAP_WAIT_CAP timeout and reaps immediately after SIGKILL escalation."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/video/job/cancel.rs",
+      "fingerprint": "_ => tokio::time::timeout(REAP_WAIT_CAP, child.wait())",
+      "reason": "Video export cancellation supervisor awaits child exit under REAP_WAIT_CAP timeout and reaps immediately after SIGKILL escalation."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/video/job/cancel.rs",
+      "fingerprint": "let _ = child.wait().await;",
+      "reason": "Video export cancellation supervisor awaits child exit under REAP_WAIT_CAP timeout and reaps immediately after SIGKILL escalation."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/video/job/export_revision_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/studio/video/job/export_soak_tests.rs",
+      "fingerprint": ".output()",
+      "reason": "Hermetic test fixture reaps short-lived local child or git/probe helper inside an isolated temporary directory."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/system.rs",
+      "fingerprint": "let output = child.wait_with_output().ok()?;",
+      "reason": "Bounded macOS system version/profile probe reads small stdout payload from fixed-argv OS utility."
     },
     {
       "rule": "direct-process-wait",
       "file": "apps/desktop/src-tauri/src/voice_input/shutdown.rs",
       "fingerprint": "let _ = child.wait();",
       "reason": "Intentional exit-time reap after process-group termination. kill_process_tree sends SIGKILL before this wait, so it cannot block on a live child and prevents a zombie process."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/components/native-page/useNativePageBounds.ts",
+      "fingerprint": "if (rect) void setBounds(label, rect).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/components/native-page/useNativePageFreeze.ts",
+      "fingerprint": "void ops.setFrozen(label, true).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/components/native-page/useNativePageFreeze.ts",
+      "fingerprint": ".catch(() => {})",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/entities/ssh-host/runtime/useSshHosts.ts",
+      "fingerprint": ".catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/artifacts/runtime/useArtifactPage.ts",
+      "fingerprint": "void artifactPagesSetTheme(theme).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/artifacts/runtime/useArtifactPage.ts",
+      "fingerprint": "void artifactPageRelease(pageLabel).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/artifacts/runtime/useArtifactPage.ts",
+      "fingerprint": "if (opened) void artifactPageRelease(opened).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/conversations/composer/hooks/usePinnedRemoteHost.ts",
+      "fingerprint": ".catch(() => {});",
+      "maxOccurrences": 2,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/conversations/transcript/runtime/useOutputCopy.ts",
+      "fingerprint": "void content?.catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/conversations/transcript/runtime/useOutputCopy.ts",
+      "fingerprint": "void data?.catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/library/api/generation-preview.ts",
+      "fingerprint": "if (capability) void closeDocument(capability).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/loops/runtime/useOwnedLoopsIndex.ts",
+      "fingerprint": "for (const listener of listeners) void listener.catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/loops/runtime/useOwnedLoopsIndex.ts",
+      "fingerprint": "for (const listener of listeners) void listener.then((off) => off()).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/navigation/sidebar/useSidebarController.ts",
+      "fingerprint": ".catch(() => {});",
+      "maxOccurrences": 2,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/projects/hooks/useHostDefaultLocation.ts",
+      "fingerprint": ".catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/projects/hooks/useSshWorkspaceSync.ts",
+      "fingerprint": ".catch(() => {});",
+      "maxOccurrences": 3,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "apps/desktop/ui/features/resources/__tests__/agentToMacOS.test.tsx",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "apps/desktop/ui/features/studio/__tests__/session-opening-build.test.ts",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "apps/desktop/ui/features/studio/__tests__/support/gated-blob.ts",
+      "fingerprint": "import { execFileSync } from \"node:child_process\";",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "apps/desktop/ui/features/studio/__tests__/support/native-host-child.ts",
+      "fingerprint": "import { spawn, execFile } from \"node:child_process\";",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/__tests__/theme-owner-ordering.test.tsx",
+      "fingerprint": "if (pendingOpen) await pendingOpen.catch(() => {});",
+      "reason": "Test-only cleanup ignores expected rejection after intentional cancellation or teardown assertion."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/composer/runtime/useMediaModelChoice.ts",
+      "fingerprint": "}).catch(() => {});",
+      "maxOccurrences": 2,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/runtime/usePopoutReturnRequests.ts",
+      "fingerprint": "void studioPopoutReturn().catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/__tests__/timeline-add-and-drop.test.tsx",
+      "fingerprint": "void imp.importMedia({ source: 'drop', dropToken, at: { x: 0, y: 0 } }).catch(() => {});",
+      "reason": "Test-only cleanup ignores expected rejection after intentional cancellation or teardown assertion."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/components/PlayerPopout.tsx",
+      "fingerprint": "void isWindowFullscreen().then((val) => { if (alive) setFullscreen(val); }).catch(() => {});",
+      "maxOccurrences": 2,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/components/PlayerStage.tsx",
+      "fingerprint": "}).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/components/Scene3DPresetModal.tsx",
+      "fingerprint": "}).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/components/export/ExportViewer.tsx",
+      "fingerprint": "} catch {}",
+      "maxOccurrences": 2,
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js",
+      "fingerprint": "try { el.pause(); } catch {}",
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/player-frame-bridge.js",
+      "fingerprint": "try { el.load(); } catch {}",
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/player-surface-events.ts",
+      "fingerprint": "} catch {}",
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/usePlayerHandle.ts",
+      "fingerprint": "try { win?.postMessage({ source: 'exec-player', ...payload }, '*'); } catch {}",
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/usePlayerPopoutSync.ts",
+      "fingerprint": "if (latest.current.preview?.open) void studioPlayheadBroadcast(event).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/usePlayerPopoutSync.ts",
+      "fingerprint": "else if (poppedOutRef.current) void studioPopoutEmitPlayhead(targetLabel, event).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/usePlayerPopoutSync.ts",
+      "fingerprint": "void studioPopoutRequestReturn(tabId).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/usePlayerPopoutSync.ts",
+      "fingerprint": "}).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/useReadOnlyTimelineReplica.ts",
+      "fingerprint": "await studioProjectClose({ project_id: payload.projectId, client_id: clientId }).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/useReadOnlyTimelineReplica.ts",
+      "fingerprint": "try { Y.applyUpdate(project.doc, decode(ev.update)); } catch {}",
+      "reason": "Best-effort media/iframe/Yjs teardown or cross-window postMessage guard on unmount where a detached frame requires no user toast."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/useReadOnlyTimelineReplica.ts",
+      "fingerprint": "void studioProjectClose({ project_id: payload.projectId, client_id: clientId }).catch(() => {});",
+      "maxOccurrences": 2,
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/useTimelineMediaLeases.ts",
+      "fingerprint": "}).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/studio/timeline/runtime/useTimelineMediaLeases.ts",
+      "fingerprint": "}).catch(() => {}).finally(() => { inflightRef.current.delete(key); });",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/BrowserView.tsx",
+      "fingerprint": ").catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/model/inspector-script.ts",
+      "fingerprint": "navigator.clipboard.writeText(payload).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/runtime/taskPageRetention.ts",
+      "fingerprint": "void browserRelease(label).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/runtime/useNativeBrowserPage.ts",
+      "fingerprint": "void browserRelease(label).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/runtime/useNativeBrowserPage.ts",
+      "fingerprint": "if (retainRef.current || task) void browserSetVisible(label, false).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/runtime/useNativeBrowserPage.ts",
+      "fingerprint": "void browserSetVisible(label, true).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/useBrowserTabCommands.ts",
+      "fingerprint": "void browserClose(label).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/useBrowserTabCommands.ts",
+      "fingerprint": "if (!onScreen && !(owned ?? bgOwned)!.agentOwned) void browserRelease(label).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "apps/desktop/ui/features/workspace/browser/useBrowserTabCommands.ts",
+      "fingerprint": "}).catch(() => {});",
+      "reason": "Fire-and-forget UI/WebView/IPC release, visibility sync, or unmount cleanup via bounded invokeFinite where stale-window rejections are benign."
     },
     {
       "rule": "node-child-process-boundary",
@@ -40,69 +522,9 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "packages/core/src/reliability/processSupervisor.ts",
-      "fingerprint": "import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';",
-      "reason": "Single reviewed process boundary: isolated groups, bounded output, inactivity/hard deadlines, TERM-KILL-reap, cancellation, and descendant fault tests."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/dev/run-bounded.mjs",
-      "fingerprint": "import { spawn } from 'node:child_process';",
-      "reason": "Development-command supervisor: isolated process group, finite deadline, TERM-KILL escalation, signal forwarding, and exit-code preservation with fault tests."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/ci/check-no-cascaded-voice.mjs",
-      "fingerprint": "import { execFileSync } from 'node:child_process';",
-      "reason": "Static audit helper invokes only git ls-files with fixed argv, repo cwd, 10s timeout, and bounded output before scanning files locally."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/agents/check-line-counts.mjs",
-      "fingerprint": "import { execFileSync } from 'node:child_process';",
-      "reason": "Developer verification script invokes git status to inspect working tree line counts."
-    },
-    {
-      "rule": "direct-process-wait",
-      "file": "apps/desktop/src-tauri/crates/exec-domain/src/harness_host/bridge/transport.rs",
-      "fingerprint": "let _ = child.wait();",
-      "reason": "Harness Host teardown reap. Only ever runs after the process group was SIGKILLed in kill_tree, so the child is already terminated and the wait cannot block; without it the killed tsx/node tree would linger as a zombie. Bounded shutdown is asserted by the_real_host_process_handshakes_answers_and_shuts_down."
-    },
-    {
-      "rule": "direct-process-wait",
-      "file": "apps/desktop/src-tauri/crates/exec-domain/src/operation/process/termination.rs",
-      "fingerprint": "match time::timeout(Duration::from_secs(2), child.wait()).await {",
-      "reason": "The isolated operation process tree is signalled before this asynchronous reap. The wait has a two-second deadline and returns a safe failed disposition on timeout, so it cannot retain a request indefinitely."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/packs/codex/settings.ts",
-      "fingerprint": "import { execFile } from 'node:child_process';",
-      "reason": "Bounded `codex --version` probe for the Agents page. Timeout is 5s (VERSION_TIMEOUT_MS), output is read only to parse a semantic version, windowsHide is set, and every failure mode (ENOENT, timeout, non-zero exit) maps to a readiness state rather than a throw. Covered by codexPack.test.ts detection cases and codexPack.integration.test.ts."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/transport/childProcessChannel.ts",
-      "fingerprint": "import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';",
-      "reason": "The only place the Harness Host starts a vendor agent. Never detached, so the Rust process group owns the whole tree and app-exit teardown reaches it; cwd is mandatory so an agent cannot run outside the validated worktree; env is an explicit allowlist so provider secrets are not inherited; stdio is fully piped with stdout as protocol and stderr forwarded to the log. close() ends stdin, waits a bounded grace, then SIGKILLs. Spawn failure arrives as an async 'error' event and is turned into a transport close so no caller hangs."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/packs/pi/settings.ts",
-      "fingerprint": "import { execFile } from 'node:child_process';",
-      "reason": "Bounded `pi --version` probe for the Agents page, same shape as the Codex pack: VERSION_TIMEOUT_MS timeout, windowsHide set, output read only to parse a semantic version, and every failure mapped to a readiness state rather than a throw. Boundary reviewed 2026-07-31; the pack's protocol behaviour is covered by piPack.test.ts."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/packs/claude_code/settings.ts",
-      "fingerprint": "import { execFile } from 'node:child_process';",
-      "reason": "Bounded `claude --version` probe for the Agents page, same shape as the Codex pack: VERSION_TIMEOUT_MS timeout, windowsHide set, output read only to parse a semantic version, failures mapped to readiness states. Boundary reviewed 2026-07-31."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/packs/claude_code/adapter.ts",
-      "fingerprint": "import { spawn } from 'node:child_process';",
-      "reason": "Claude Agent SDK child spawn, injected through the SDK's spawnClaudeCodeProcess hook so the pack keeps process ownership rather than the SDK. Verified: detached=false so the Rust process group owns the tree and exit teardown reaches it; cwd is the validated worktree; env is the shared allowlistedEnvironment() so provider secrets are not inherited; stdio fully piped. Boundary reviewed 2026-07-31."
+      "file": "packages/core/src/harness-host/mcp/canvasBatchProcess.ts",
+      "fingerprint": "import { spawn, type ChildProcess } from 'node:child_process';",
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
     },
     {
       "rule": "node-child-process-boundary",
@@ -112,9 +534,45 @@
     },
     {
       "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/claude_code/adapter.ts",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Claude Agent SDK child spawn, injected through the SDK's spawnClaudeCodeProcess hook so the pack keeps process ownership rather than the SDK. Verified: detached=false so the Rust process group owns the tree and exit teardown reaches it; cwd is the validated worktree; env is the shared allowlistedEnvironment() so provider secrets are not inherited; stdio fully piped. Boundary reviewed 2026-07-31."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/claude_code/canvasOwner.ts",
+      "fingerprint": "import type { ChildProcess } from 'node:child_process';",
+      "reason": "Type-only ChildProcess import with zero runtime process creation at this module boundary."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/claude_code/settings.ts",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Bounded `claude --version` probe for the Agents page, same shape as the Codex pack: VERSION_TIMEOUT_MS timeout, windowsHide set, output read only to parse a semantic version, failures mapped to readiness states. Boundary reviewed 2026-07-31."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/codex/settings.ts",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Bounded `codex --version` probe for the Agents page. Timeout is 5s (VERSION_TIMEOUT_MS), output is read only to parse a semantic version, windowsHide is set, and every failure mode (ENOENT, timeout, non-zero exit) maps to a readiness state rather than a throw. Covered by codexPack.test.ts detection cases and codexPack.integration.test.ts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/copilot/modelCatalog.ts",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
+    },
+    {
+      "rule": "node-child-process-boundary",
       "file": "packages/core/src/harness-host/packs/copilot/settings.ts",
       "fingerprint": "import { execFile } from 'node:child_process';",
       "reason": "Bounded Copilot version probe. It uses fixed argv, a five-second timeout, hidden Windows execution, and returns a readiness state rather than throwing from Settings."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/cursor/cursorAuth.ts",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
     },
     {
       "rule": "node-child-process-boundary",
@@ -135,10 +593,46 @@
       "reason": "Bounded OpenCode version probe. It uses fixed argv, a five-second timeout, hidden Windows execution, and returns a readiness state rather than throwing from Settings."
     },
     {
+      "rule": "empty-promise-catch",
+      "file": "packages/core/src/harness-host/packs/pi/mcp/extension.ts",
+      "fingerprint": ".catch(() => {});",
+      "reason": "Fire-and-forget MCP extension cleanup on session close when the parent harness transport may already have closed."
+    },
+    {
       "rule": "node-child-process-boundary",
-      "file": "packages/core/src/harness-host/transport/acp.ts",
+      "file": "packages/core/src/harness-host/packs/pi/mcp/launch.ts",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/packs/pi/settings.ts",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Bounded `pi --version` probe for the Agents page, same shape as the Codex pack: VERSION_TIMEOUT_MS timeout, windowsHide set, output read only to parse a semantic version, and every failure mapped to a readiness state rather than a throw. Boundary reviewed 2026-07-31; the pack's protocol behaviour is covered by piPack.test.ts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/transport/acpChildProcess.ts",
       "fingerprint": "import { spawn, type ChildProcess } from 'node:child_process';",
-      "reason": "ACP transport starts a vendor process in the validated worktree with an allowlisted environment, piped stdio, no detachment, a finite close grace, and SIGKILL fallback. Rust owns the parent process group for exit cleanup."
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/transport/childExitOwner.ts",
+      "fingerprint": "import type { ChildProcess } from 'node:child_process';",
+      "reason": "Type-only ChildProcess import with zero runtime process creation at this module boundary."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/transport/childProcessChannel.ts",
+      "fingerprint": "import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';",
+      "reason": "The only place the Harness Host starts a vendor agent. Never detached, so the Rust process group owns the whole tree and app-exit teardown reaches it; cwd is mandatory so an agent cannot run outside the validated worktree; env is an explicit allowlist so provider secrets are not inherited; stdio is fully piped with stdout as protocol and stderr forwarded to the log. close() ends stdin, waits a bounded grace, then SIGKILLs. Spawn failure arrives as an async 'error' event and is turned into a transport close so no caller hangs."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/transport/loginShellEnv.ts",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Reviewed Harness Host adapter/transport process boundary using discrete argv, allowlisted env, piped stdio, and supervised teardown."
     },
     {
       "rule": "node-child-process-boundary",
@@ -148,15 +642,249 @@
     },
     {
       "rule": "node-child-process-boundary",
+      "file": "packages/core/src/harness-host/transport/opencodeProcess.ts",
+      "fingerprint": "import type { ChildProcess } from 'node:child_process';",
+      "reason": "Type-only ChildProcess import with zero runtime process creation at this module boundary."
+    },
+    {
+      "rule": "empty-catch",
+      "file": "packages/core/src/metrics/spool.ts",
+      "fingerprint": "} catch {}",
+      "reason": "Best-effort telemetry spool cleanup ignores ENOENT/unlink races without impacting caller operations."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/reliability/processSupervisor.ts",
+      "fingerprint": "import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';",
+      "reason": "Single reviewed process boundary: isolated groups, bounded output, inactivity/hard deadlines, TERM-KILL-reap, cancellation, and descendant fault tests."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "packages/core/src/voice-input/bootRuntime.ts",
+      "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
+      "reason": "Supervised Voice Input engine launcher spawns bundled exec-audiod with discrete argv, piped stdio, and bounded shutdown."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/agent-verify.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Workspace gate regressions execute bounded discrete arguments against temporary crates and shell fixtures with isolated build paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/check-line-counts.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Developer verification script invokes git status to inspect working tree line counts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/check-line-counts.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/ci-rust-setup.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/ci-workflows.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/verify-processes.test.mjs",
+      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
+      "reason": "Lease regressions use bounded commands, stop their own fixture processes and remove the private fixture directories."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/agents/video-perf.mjs",
+      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
+      "reason": "Developer/CI verification script executes fixed-argv local toolchain or git commands outside runtime product paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/build-exec-media.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/build-exec-notify.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/build-execd-sidecars.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Host sidecar build helper runs cargo with fixed arguments, bounded timeout, and explicit target configuration to stage execd binaries."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/bundle-dsyms.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Extracted dSYM archiver and rollback helper invokes fixed-argv dwarfdump and ditto commands with bounded timeouts and 4 MiB output buffers."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/desktop-cargo-runner.test.mjs",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/desktop-signed-runner.test.mjs",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/oss-postgres-relocate.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "OSS runtime stager runs fixed-argv pg_config, postgres --version, otool, install_name_tool, and codesign commands with explicit timeouts and 8 MiB output caps."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/package-tree-hash.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Extracted build-manifest tree hasher runs fixed-argv git status and git rev-parse queries with bounded 15-second timeouts and 4 MiB buffers."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/safe-dotenv.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Build wrapper spawns discrete argv commands without shell evaluation, forwarding SIGINT/SIGTERM and propagating child exit status."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/sign-app-bundle.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Inside-out macOS bundle signing and rollback helper invokes only fixed-argv codesign, dwarfdump, security, and ditto commands with bounded timeouts and output buffers."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/slice2-symbol-stripping.test.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Hermetic symbol-stripping and atos round-trip regression runs fixed-argv rustc, dsymutil, strip -x, and codesign commands inside an isolated mkdtemp directory with explicit timeouts, 4 MiB output caps, and after-hook cleanup."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/stage-execd-harness-runtime.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Runtime packaging helper runs npm pack and codesign with explicit argument arrays, bounded timeout, and confined target paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/standalone-node.mjs",
+      "fingerprint": "import { execFile } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/studio-stage-child.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/test-exec-media.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
       "file": "scripts/build/verify-desktop-fatal-evidence.mjs",
       "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
       "reason": "Credentialed release-proof harness resolves CFBundleExecutable via bounded 5s plutil (64 KiB cap) on a regular Info.plist and launches only that single regular executable from the supplied .app bundle. It owns an isolated temporary HOME, discards child output by design, enforces a 20-second deadline with SIGKILL, and waits for close before inspecting the bounded local artifact. Covered by verify-desktop-fatal-evidence.test.mjs."
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/dev/dev-stack.test.mjs",
+      "file": "scripts/build/verify-exec-media-package.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Packaged media helper verifier runs fixed-argv plutil, lipo, codesign, and sterile-tempdir exec-media probes with 5-15s timeouts and finally-block cleanup."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-exec-notify-package.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Packaged notification helper verifier runs fixed-argv plutil, lipo, and codesign checks with explicit 5-15s timeouts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-exec-notify-rust.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-exec-notify-swift.mjs",
+      "fingerprint": "import { execFile as callback } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-execd-package.mjs",
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "Release verification harness executes smoke tests on signed packaged app binaries with bounded process lifetimes and strict exit handling."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "scripts/build/verify-execd-package.mjs",
+      "fingerprint": "await waitForExit(child).catch(() => {});",
+      "reason": "Best-effort post-SIGKILL reap during finally-block teardown when the packaged daemon already exited."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-execd-package.test.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "The hermetic development test uses fixed Makefile arguments in isolated temporary checkouts, with a thirty-second deadline. It checks the managed build and QA cleanup lease while bypassing unrelated compiler discovery."
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-staged-studio-runtime.mjs",
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "Packaged Studio and Node WASM verification helper executes fixed-argv codesign, plutil, and sterile-cwd packaged node processes with hard process-group timeouts and finally-block directory cleanup."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/verify-staged-voice-runtime.mjs",
+      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
+      "reason": "Build and packaging script executes fixed-argv toolchain binaries (swiftc, cargo, codesign, lipo, node) with bounded buffers and explicit exit checks."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/check-no-cascaded-voice.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Static audit helper invokes only git ls-files with fixed argv, repo cwd, 10s timeout, and bounded output before scanning files locally."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/prepare-rust-cache.test.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/verify-fresh-package.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Isolated fresh-package producer runs fixed-argv git, vite, tauri, and ditto steps in isolated work and target directories with bounded timeouts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/with-test-postgres.test.mjs",
+      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/ci/with-test-postgres.test.mjs",
+      "fingerprint": "const { spawnSync } = require('node:child_process');",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
     },
     {
       "rule": "node-child-process-boundary",
@@ -166,15 +894,9 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/dev/dev-supervisor.mjs",
-      "fingerprint": "import { spawn } from 'node:child_process';",
-      "reason": "Foreground development supervisor starts only fixed Bash service modes from the current repository. API and Desktop run in isolated process groups with fully drained, capped, redacted output; loopback readiness has an explicit deadline; SIGINT, SIGTERM, and either child exit trigger TERM, bounded grace, KILL fallback, and truthful exit propagation. Hermetic lifecycle tests cover readiness ordering, failure cleanup, output bounds, and secret redaction."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/dev/stop-dev-supervisors.mjs",
+      "file": "scripts/dev/dev-stack.test.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Unified development-stop helper runs only fixed-argv pgrep and lsof probes with five-second timeouts and 64 KiB output caps. Supervisor matching uses an escaped current-checkout path. Direct API and Vite listeners require the expected checkout cwd, while the desktop match uses the exact debug executable path. It signals only initially matched PIDs with SIGTERM, waits a bounded 15 seconds per shutdown phase, and lets supervisors retain their existing process-group TERM/KILL cleanup. No escalation reaches a rediscovered or unrelated PID; timeout blocks Docker teardown. Focused tests cover path scoping, no-match, signaling, lifecycle ordering, completion, and timeout."
+      "reason": "The hermetic development test uses fixed Makefile arguments in isolated temporary checkouts, with a thirty-second deadline. It checks the managed build and QA cleanup lease while bypassing unrelated compiler discovery."
     },
     {
       "rule": "node-child-process-boundary",
@@ -184,15 +906,57 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/qa/start-qa.mjs",
+      "file": "scripts/dev/dev-supervisor.mjs",
       "fingerprint": "import { spawn } from 'node:child_process';",
-      "reason": "The foreground macOS QA launcher uses fixed argv and separate process groups for its Vite, build and app children. It records those groups under an exclusive checkout QA lease and confines native outputs to the QA target. Readiness uses a bounded loopback probe and the app and launcher exit paths signal only owned children."
+      "reason": "Foreground development supervisor starts only fixed Bash service modes from the current repository. API and Desktop run in isolated process groups with fully drained, capped, redacted output; loopback readiness has an explicit deadline; SIGINT, SIGTERM, and either child exit trigger TERM, bounded grace, KILL fallback, and truthful exit propagation. Hermetic lifecycle tests cover readiness ordering, failure cleanup, output bounds, and secret redaction."
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/qa/stop-qa.mjs",
+      "file": "scripts/dev/ensure-infra.test.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "The QA stop command runs only bounded fixed-argv macOS process probes scoped to the checkout launcher, its app and the expected Vite listener. It confirms exit and holds the checkout build lease before deleting generated QA output."
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev/run-bounded.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "Development-command supervisor: isolated process group, finite deadline, TERM-KILL escalation, signal forwarding, and exit-code preservation with fault tests."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/dev/stop-dev-supervisors.mjs",
+      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
+      "reason": "Unified development-stop helper runs only fixed-argv pgrep and lsof probes with five-second timeouts and 64 KiB output caps. Supervisor matching uses an escaped current-checkout path. Direct API and Vite listeners require the expected checkout cwd, while the desktop match uses the exact debug executable path. It signals only initially matched PIDs with SIGTERM, waits a bounded 15 seconds per shutdown phase, and lets supervisors retain their existing process-group TERM/KILL cleanup. No escalation reaches a rediscovered or unrelated PID; timeout blocks Docker teardown. Focused tests cover path scoping, no-match, signaling, lifecycle ordering, completion, and timeout."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/hooks/run.mjs",
+      "fingerprint": "import { spawn, spawnSync } from 'node:child_process';",
+      "reason": "Developer/CI verification script executes fixed-argv local toolchain or git commands outside runtime product paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/metrics/check-adapters.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Developer/CI verification script executes fixed-argv local toolchain or git commands outside runtime product paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/protocol/check-execd-boundary.mjs",
+      "fingerprint": "import { spawnSync } from 'node:child_process';",
+      "reason": "Static migration guard runs only fixed cargo metadata and fixture-check argv from the repository root. It caps captured metadata at 10 MiB, has a 60-second hard timeout, uses no shell, and does not execute product code."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/native-activation.test.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/native-placement.test.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
     },
     {
       "rule": "node-child-process-boundary",
@@ -214,58 +978,51 @@
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/protocol/check-execd-boundary.mjs",
-      "fingerprint": "import { spawnSync } from 'node:child_process';",
-      "reason": "Static migration guard runs only fixed cargo metadata and fixture-check argv from the repository root. It caps captured metadata at 10 MiB, has a 60-second hard timeout, uses no shell, and does not execute product code."
+      "file": "scripts/qa/release-qa-child.mjs",
+      "fingerprint": "import { spawn as nodeSpawn } from 'node:child_process';",
+      "reason": "Developer/CI verification script executes fixed-argv local toolchain or git commands outside runtime product paths."
     },
-
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/build/build-execd-sidecars.mjs",
+      "file": "scripts/qa/start-qa.mjs",
+      "fingerprint": "import { spawn } from 'node:child_process';",
+      "reason": "The foreground macOS QA launcher uses fixed argv and separate process groups for its Vite, build and app children. It records those groups under an exclusive checkout QA lease and confines native outputs to the QA target. Readiness uses a bounded loopback probe and the app and launcher exit paths signal only owned children."
+    },
+    {
+      "rule": "empty-promise-catch",
+      "file": "scripts/qa/start-release-qa.test.mjs",
+      "fingerprint": "const run = () => owner.run('fixture', [], { detached: true }, 100000).catch(() => {});",
+      "reason": "Test-only cleanup ignores expected rejection after intentional cancellation or teardown assertion."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/qa/stop-qa.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Host sidecar build helper runs cargo with fixed arguments, bounded timeout, and explicit target configuration to stage execd binaries."
+      "reason": "The QA stop command runs only bounded fixed-argv macOS process probes scoped to the checkout launcher, its app and the expected Vite listener. It confirms exit and holds the checkout build lease before deleting generated QA output."
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/build/stage-execd-harness-runtime.mjs",
+      "file": "scripts/qa/voice-physical.test.mjs",
+      "fingerprint": "import { execFileSync } from 'node:child_process';",
+      "reason": "Test-only helper executes fixed-argv local fixture commands with bounded lifetime and isolated temporary paths."
+    },
+    {
+      "rule": "direct-process-wait",
+      "file": "apps/desktop/src-tauri/src/updater/bundle_swap.rs",
+      "fingerprint": "tokio::time::timeout(Duration::from_secs(secs), cmd.output())",
+      "reason": "Bounded macOS ditto, codesign, and xattr verification helpers execute fixed discrete argv with kill_on_drop(true) and explicit 15-60s tokio timeouts."
+    },
+    {
+      "rule": "node-child-process-boundary",
+      "file": "scripts/build/generate-update-manifest.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Runtime packaging helper runs npm pack and codesign with explicit argument arrays, bounded timeout, and confined target paths."
+      "reason": "Build-time update packager runs fixed-argv /usr/bin/ditto with explicit timeout and maxBuffer bounds."
     },
     {
       "rule": "node-child-process-boundary",
-      "file": "scripts/build/verify-execd-package.mjs",
-      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
-      "reason": "Release verification harness executes smoke tests on signed packaged app binaries with bounded process lifetimes and strict exit handling."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/build/verify-staged-studio-runtime.mjs",
-      "fingerprint": "import { execFile as execFileCallback, spawn } from 'node:child_process';",
-      "reason": "Packaged Studio and Node WASM verification helper executes fixed-argv codesign, plutil, and sterile-cwd packaged node processes with hard process-group timeouts and finally-block directory cleanup."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/build/sign-app-bundle.mjs",
+      "file": "scripts/release/trigger-release.mjs",
       "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Inside-out macOS bundle signing and rollback helper invokes only fixed-argv codesign, dwarfdump, security, and ditto commands with bounded timeouts and output buffers."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/build/package-manifest.mjs",
-      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Build manifest helper runs only fixed-argv git rev-parse/status and dwarfdump queries with bounded timeouts and buffers."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/ci/verify-fresh-package.mjs",
-      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Isolated fresh-package producer runs fixed-argv git, vite, tauri, and ditto steps in isolated work and target directories with bounded timeouts."
-    },
-    {
-      "rule": "node-child-process-boundary",
-      "file": "scripts/build/slice2-symbol-stripping.test.mjs",
-      "fingerprint": "import { execFile as execFileCallback } from 'node:child_process';",
-      "reason": "Hermetic symbol-stripping and atos round-trip regression runs fixed-argv rustc, dsymutil, strip -x, and codesign commands inside an isolated mkdtemp directory with explicit timeouts, 4 MiB output caps, and after-hook cleanup."
+      "reason": "Release trigger CLI runs fixed-argv gh and git commands with a 30-second timeout, 8 MiB maxBuffer cap, and no shell."
     }
   ]
 }

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { MAX_EXEC_MEDIA_LOGICAL_BYTES } from './package-size-delta.mjs';
+import { MACOS_DAEMON_FILENAME } from './sign-app-bundle.mjs';
 
 const run = promisify(callback);
 
@@ -36,7 +37,7 @@ export function packagePaths(app) {
     plist: path.join(helper, 'Contents/Info.plist'),
     resources,
     watermark: path.join(resources, 'exec-export-watermark.png'),
-    daemon: path.join(contents, 'MacOS/execd'),
+    daemon: path.join(contents, 'MacOS', MACOS_DAEMON_FILENAME),
   };
 }
 

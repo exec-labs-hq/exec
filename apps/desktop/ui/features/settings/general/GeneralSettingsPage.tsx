@@ -3,6 +3,7 @@ import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { SettingsHeader } from '../primitives/public.js';
 import { AccountSettingsGroup } from './components/AccountSettingsGroup.js';
 import { AppearanceSettingsGroup } from './components/AppearanceSettingsGroup.js';
+import { AppUpdatesSettingsGroup } from './components/AppUpdatesSettingsGroup.js';
 import { OssProvidersSettingsGroup } from './components/OssProvidersSettingsGroup.js';
 
 /** General Settings page composition with each stateful group independently bounded. */
@@ -18,6 +19,7 @@ export function GeneralSettingsPage(): React.JSX.Element {
         />
         <OssProvidersSettingsGroup />
         <AppearanceSettingsGroup />
+        <AppUpdatesSettingsGroup />
       </>
     );
   }
@@ -31,6 +33,7 @@ export function GeneralSettingsPage(): React.JSX.Element {
       />
       <AccountSettingsGroup />
       <AppearanceSettingsGroup />
+      <AppUpdatesSettingsGroup />
     </>
   );
 }

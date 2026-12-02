@@ -19,6 +19,7 @@ import {
   VoiceModeGlyph,
 } from '../../../components/icons/index.js';
 import { RailButton } from '../../../components/layout/RailButton.js';
+import { useAppUpdateBadge } from '../../../platform/tauri/updater.js';
 import { badgeLabel, useNotifications } from '../../notifications/public.js';
 import type { SettingsTab } from '../model/routes.js';
 
@@ -54,6 +55,8 @@ export function SettingsNavigation({
   const { summary } = useNotifications();
   const unread = badgeLabel(summary.unread);
   const unreadId = useId();
+  const hasUpdate = useAppUpdateBadge();
+  const updateId = useId();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -96,7 +99,13 @@ export function SettingsNavigation({
         onKeyDown={onKeyDown}
       >
         {TABS.map((tab, index) => {
+          const isGeneral = tab.id === 'general';
           const isNotifications = tab.id === 'notifications';
+          const describedBy = isGeneral && hasUpdate
+            ? updateId
+            : isNotifications && summary.unread > 0
+              ? unreadId
+              : undefined;
           return (
             <RailButton
               key={tab.id}
@@ -104,11 +113,18 @@ export function SettingsNavigation({
               id={`settings-tab-${tab.id}`}
               role="tab"
               ariaControls="settings-tabpanel"
-              ariaDescribedBy={isNotifications && summary.unread > 0 ? unreadId : undefined}
+              ariaDescribedBy={describedBy}
               active={tab.id === activeTab}
               collapsed={collapsed}
-              hasAttention={isNotifications && summary.unread > 0}
-              badge={isNotifications && unread ? (
+              hasAttention={(isGeneral && hasUpdate) || (isNotifications && summary.unread > 0)}
+              badge={isGeneral && hasUpdate ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-auto flex h-4 items-center justify-center rounded-pill bg-primary px-1.5 text-[10px] font-medium text-primary-foreground"
+                >
+                  Update
+                </span>
+              ) : isNotifications && unread ? (
                 <span
                   aria-hidden="true"
                   className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-pill bg-primary px-1 text-[10px] font-medium tabular-nums text-primary-foreground"
@@ -125,6 +141,9 @@ export function SettingsNavigation({
       </div>
       <span id={unreadId} role="status" aria-live="polite" className="sr-only">
         {summary.unread > 0 ? `${summary.unread} unread` : ''}
+      </span>
+      <span id={updateId} role="status" aria-live="polite" className="sr-only">
+        {hasUpdate ? 'Update available' : ''}
       </span>
     </>
   );

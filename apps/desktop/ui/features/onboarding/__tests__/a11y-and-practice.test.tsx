@@ -9,6 +9,8 @@ import {
 } from '../../../entities/harness/model/personal-appearance.js';
 import { BotLookPicker } from '../components/BotLookPicker.js';
 import { KeyPracticeBody } from '../components/KeyPracticeBody.js';
+import { StepPoints } from '../components/StepPoints.js';
+import { STEP_COPY } from '../model/step-copy.js';
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
 
@@ -24,6 +26,16 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   host.remove();
+});
+
+test('the welcome coding agents point uses the same decorative terminal icon as Agents settings', async () => {
+  await act(async () => {
+    root.render(<StepPoints step="welcome" points={STEP_COPY.welcome.points} />);
+  });
+
+  const agentsPoint = host.querySelectorAll('li')[1];
+  expect(agentsPoint?.textContent).toBe(STEP_COPY.welcome.points[1]);
+  expect(agentsPoint?.querySelector('svg.lucide-terminal[aria-hidden="true"]')).not.toBeNull();
 });
 
 test('BotLookPicker enforces roving tabIndex across shape and color radiogroups and selects the next shape on ArrowRight', async () => {

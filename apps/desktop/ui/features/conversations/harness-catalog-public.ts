@@ -6,5 +6,7 @@
 export {
   rememberHarnessModels,
   rememberedHarnessModels,
+  setHarnessModelCacheAccountScope,
+  useHarnessModelCacheAccountScope,
   useRememberedCatalogs,
 } from './composer/runtime/harness-model-cache.js';

@@ -50,6 +50,8 @@ fn check_admission(mutating: bool, expected_agent: &str, expected_position: i64)
         can_delegate: false,
         skill_id: None,
         candidates,
+        route_customized: false,
+        route_degraded: false,
     });
     let mut worker = item("reader", "Inspect the worktree");
     worker.role = Some("opencode-policy".into());

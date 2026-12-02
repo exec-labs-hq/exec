@@ -28,8 +28,8 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  mocks.orchestrationGetSettings.mockResolvedValue({ delegationEnabled: true, openTabsInBackground: false });
-  mocks.orchestrationUpdateSettings.mockResolvedValue({ delegationEnabled: false, openTabsInBackground: false });
+  mocks.orchestrationGetSettings.mockResolvedValue({ delegationEnabled: true, openTabsInBackground: false, rsiSwarmEnabled: false });
+  mocks.orchestrationUpdateSettings.mockResolvedValue({ delegationEnabled: false, openTabsInBackground: false, rsiSwarmEnabled: false });
   mocks.orchestrationBuiltinRoles.mockResolvedValue([{
     id: 'builtin_planner', builtIn: true, slug: 'planner', name: 'Planner', summary: 'Plans a bounded task.', instructions: '',
     mutationCapability: 'read_only', plannerCapability: true, skillId: null,
@@ -63,5 +63,23 @@ test('keeps delegation controls and built-in and workspace worker roles together
 
   const off = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((button) => button.textContent === 'Off');
   await act(async () => off?.click());
-  expect(mocks.orchestrationUpdateSettings).toHaveBeenCalledWith({ delegationEnabled: false, openTabsInBackground: false });
+  expect(mocks.orchestrationUpdateSettings).toHaveBeenCalledWith({ delegationEnabled: false, openTabsInBackground: false, rsiSwarmEnabled: false });
+});
+
+test('retrying after an API outage also restores saved worker roles', async () => {
+  const unavailable = { code: 'cloud_unavailable', message: 'Connection failed', retryable: true };
+  mocks.orchestrationGetSettings.mockRejectedValueOnce(unavailable);
+  mocks.orchestrationListRoles.mockRejectedValueOnce(unavailable);
+  mocks.orchestrationListSkills.mockRejectedValueOnce(unavailable);
+
+  await act(async () => root.render(<OrchestrationSettingsPage />));
+  expect(host.textContent).toContain('Planner');
+  expect(host.textContent).not.toContain('Reviewer');
+  const retry = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Try again');
+  expect(retry).toBeDefined();
+  await act(async () => retry!.click());
+
+  expect(host.textContent).toContain('Let a chat delegate work');
+  expect(host.textContent).toContain('Reviewer');
+  expect(mocks.orchestrationListSkills).toHaveBeenCalledTimes(2);
 });

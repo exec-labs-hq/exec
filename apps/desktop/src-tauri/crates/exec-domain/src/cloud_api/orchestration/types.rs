@@ -47,6 +47,10 @@ pub struct Role {
     pub skill_id: Option<String>,
     #[serde(default, deserialize_with = "deserialize_null_default")]
     pub candidates: Vec<RoleCandidate>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub route_customized: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub route_degraded: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

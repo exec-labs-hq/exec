@@ -20,6 +20,9 @@ pub const APP_USAGE_SYNC_BATCHES_TOTAL: &str = "exec_app_usage_sync_batches_tota
 /// Finite desktop commands that hit the 45 second watchdog.
 pub const APP_IPC_TIMEOUTS_TOTAL: &str = "exec_app_ipc_timeouts_total";
 
+/// Requests to reveal the running app when Accessibility setup needs manual recovery.
+pub const APP_ACCESSIBILITY_RECOVERY_TOTAL: &str = "exec_app_accessibility_recovery_total";
+
 /// Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.
 pub const APP_UNCLEAN_EXITS_TOTAL: &str = "exec_app_unclean_exits_total";
 
@@ -119,6 +122,12 @@ pub const OSS_UNCONFIGURED_REFUSALS_TOTAL: &str = "exec_oss_unconfigured_refusal
 /// Open-Source Mode provider key pushes that failed after every retry, by target.
 pub const OSS_PROVIDER_SYNC_FAILURES_TOTAL: &str = "exec_oss_provider_sync_failures_total";
 
+/// In-app update manifest checks by outcome.
+pub const APP_UPDATE_CHECKS_TOTAL: &str = "exec_app_update_checks_total";
+
+/// In-app update install attempts by terminal or handoff outcome.
+pub const APP_UPDATE_INSTALLS_TOTAL: &str = "exec_app_update_installs_total";
+
 /// Every desktop metric, in catalog order.
 pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_LAUNCHES_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
@@ -126,6 +135,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_CLOUD_REQUEST_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "outcome", values: &["ok", "client_error", "server_error", "unreachable"] }], buckets: &[0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0] },
     Definition { name: APP_USAGE_SYNC_BATCHES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["synced", "retry", "retired"] }], buckets: &[] },
     Definition { name: APP_IPC_TIMEOUTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
+    Definition { name: APP_ACCESSIBILITY_RECOVERY_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["requested", "refused", "failed"] }], buckets: &[] },
     Definition { name: APP_UNCLEAN_EXITS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input"] }], buckets: &[] },
     Definition { name: INSTRUCTIONS_SAVES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["project", "canvas", "video"] }, Label { name: "outcome", values: &["saved", "refused", "failed"] }], buckets: &[] },
@@ -159,4 +169,6 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: SSH_SANDBOX_RUNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: &[] },
     Definition { name: OSS_UNCONFIGURED_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "surface", values: &["voice", "dictation", "memory", "generation"] }], buckets: &[] },
     Definition { name: OSS_PROVIDER_SYNC_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["go_api", "daemon"] }], buckets: &[] },
+    Definition { name: APP_UPDATE_CHECKS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["up_to_date", "available", "unconfigured", "unreachable", "invalid_manifest"] }], buckets: &[] },
+    Definition { name: APP_UPDATE_INSTALLS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["restarting", "cancelled", "blocked_location", "download_failed", "verification_failed", "swap_failed"] }], buckets: &[] },
 ];

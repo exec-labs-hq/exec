@@ -12,6 +12,6 @@
     "**/*.tsbuildinfo",
     "**/.DS_Store",
     "**/._*",
-    "apps/desktop/release/**"
+    "desktop-build/**"
   ]
 }

@@ -183,7 +183,7 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
   assert.ok(producerSrc.indexOf('await archiveBundleDsyms(') < producerSrc.indexOf('await signPackagedAppBundle('));
 
   const fakeUuidFor = (target) => {
-    const raw = path.basename(target).replace(/\.dSYM$/, '').replace(/-[0-9a-f]+$/, '').replaceAll('_', '-');
+    const raw = path.basename(target).replace(/^Exec$/, 'execd').replace(/\.dSYM$/, '').replace(/-[0-9a-f]+$/, '').replaceAll('_', '-');
     const hex = Buffer.from(raw.padEnd(16, 'x').slice(0, 16)).toString('hex').toUpperCase();
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
   };
@@ -210,6 +210,7 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
   assert.ok(manifest.lockfiles['packages/editor/package-lock.json']);
   assert.ok(manifest.lockfiles['packages/editor/vendor.lock.json']);
   assert.ok(manifest.inputs.mediaApp.watermarkSha256 && manifest.inputs.mediaApp.treeSha256);
+  assert.deepEqual(manifest.binaries.find(({ relativePath }) => relativePath === 'Contents/MacOS/Exec')?.dsymUuids, { arm64: fakeUuidFor('execd.dSYM') });
   await verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels: ['/assets/console-stale.js'] });
   const smallerBaseline = structuredClone(manifest);
   smallerBaseline.bundleMetrics.totalLogicalBytes -= 1;

@@ -38,6 +38,7 @@ pub(crate) fn dispatch_stream(
     name: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, ServiceError> {
+    services.ptys.set_home_root(services.home_root.clone());
     let owner = SubscriberId::from_authorized_host_id(context.subscriber_id.clone());
     let user_id = context.principal.user_id.clone();
     match name {

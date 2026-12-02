@@ -1,10 +1,4 @@
 //! Boots the brain the daemon owns.
-//!
-//! The caller supplies both the private application-data root and the person's
-//! home root. Keeping those roots explicit is important: a production daemon
-//! must use exactly the same artifact and workspace locations as the desktop
-//! shell it replaces, while tests can still use isolated temporary roots.
-
 mod background;
 mod config;
 mod helpers;
@@ -83,15 +77,17 @@ fn boot_configured(
 
     let subscribers = SubscriberRegistry::new();
     let events = Arc::new(DaemonEventSink::new(subscribers.clone()));
-    let ptys = PtyManager::new();
+    let ptys = PtyManager::with_home_root(home.clone());
     let private = PrivateRoots::from_app_data(data_root);
     let session = SessionAuthority::new();
     #[cfg(not(test))]
     let accounts = crate::accounts::AccountAuthority::open(data_root, store.clone());
     #[cfg(test)]
     let accounts = crate::accounts::AccountAuthority::fixture(store.clone());
-    let cloud = DaemonCloudGateway::new_with_fallback(
+    let cloud = DaemonCloudGateway::new_for_data_root(
         session.clone(),
+        accounts.clone(),
+        data_root,
         crate::runner::enrollment_api_url(data_root).as_deref(),
     );
     let tasks = Arc::new(TaskService::new(private.work_scopes.clone()).map_err(boxed)?);
@@ -149,14 +145,12 @@ fn boot_configured(
                 tracing::warn!(target: "execd", code = %error.code, "memory service startup deferred");
             }
         }
-        let completion_hints = {
-            let _runtime = background.enter();
-            crate::memory::hints::MemoryCompletionHints::start_gated(
-                memory.manager().clone(),
-                oss_memory_gate.clone(),
-            )
-        };
-        ptys.set_memory_completion_sink(completion_hints);
+        let _runtime = background.enter();
+        let hints = crate::memory::hints::MemoryCompletionHints::start_gated(
+            memory.manager().clone(),
+            oss_memory_gate.clone(),
+        );
+        ptys.set_memory_completion_sink(hints);
     }
     let judge_executor = crate::memory::judge_exec::JudgeExecutor::paced_in_mode(
         cloud.clone(),
@@ -263,6 +257,12 @@ fn boot_configured(
     remove_stray_worktrees(&services);
     crate::runner::repair_headless_skills(&services);
 
+    shutdown_owner.oss_backend = crate::oss_backend::maybe_start(
+        data_root,
+        &services,
+        start_background_services,
+        &background,
+    )?;
     let loop_engine = if start_background_services {
         let health = crate::lifecycle::HealthReporter::new(
             store.clone(),
@@ -281,7 +281,6 @@ fn boot_configured(
     } else {
         None
     };
-
     Ok(Daemon {
         services,
         socket_path,

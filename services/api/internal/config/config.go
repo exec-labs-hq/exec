@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"regexp"
 	"strconv"
@@ -83,9 +84,12 @@ type Config struct {
 
 func Load() Config {
 	ossMode := boolFlag("EXEC_OSS_MODE")
-	addr := os.Getenv("ADDR")
+	addr := strings.TrimSpace(os.Getenv("EXEC_API_LISTEN_ADDR"))
 	if addr == "" {
-		port := os.Getenv("PORT")
+		addr = strings.TrimSpace(os.Getenv("ADDR"))
+	}
+	if addr == "" {
+		port := strings.TrimSpace(os.Getenv("PORT"))
 		if port == "" {
 			port = "8080"
 		}
@@ -206,6 +210,19 @@ func csvValue(key, fallback string) []string {
 func (c Config) AuthConfigured() bool { return c.Auth.ClerkSecretKey != "" }
 
 func (c Config) Validate() error {
+	if c.Addr != "" {
+		host, portStr, err := net.SplitHostPort(c.Addr)
+		if err != nil || portStr == "" {
+			return errors.New("listen address must be host:port")
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 0 || port > 65535 {
+			return errors.New("listen port must be between 0 and 65535")
+		}
+		if port == 0 && !c.OSSMode && !isLoopbackHost(host) {
+			return errors.New("ephemeral port 0 requires EXEC_OSS_MODE or a loopback listen address")
+		}
+	}
 	if c.MetricsAddr != "" {
 		if _, port, err := net.SplitHostPort(c.MetricsAddr); err != nil || port == "" {
 			return errors.New("EXEC_METRICS_ADDR must be host:port, for example 127.0.0.1:9464")
@@ -233,4 +250,19 @@ func (c Config) Validate() error {
 		return errors.New("CLERK_WEBHOOK_SIGNING_SECRET is required when authentication is enabled")
 	}
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if zone := strings.IndexByte(host, '%'); zone >= 0 {
+		host = host[:zone]
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr == netip.MustParseAddr("127.0.0.1") || addr == netip.IPv6Loopback()
 }

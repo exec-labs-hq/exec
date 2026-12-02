@@ -68,7 +68,10 @@ pub enum PtyLaunch {
         extra_env: Vec<(String, String)>,
         tool_grant: Option<Box<TerminalToolGrant>>,
         trusted_harness: Option<String>,
+        native_mcp_configured: bool,
         register_exec_mcp: bool,
+        home_root: Option<PathBuf>,
+        mcp_stub: Option<PathBuf>,
     },
 }
 
@@ -82,8 +85,31 @@ impl PtyLaunch {
             extra_env: Vec::new(),
             tool_grant: None,
             trusted_harness: None,
+            native_mcp_configured: false,
             register_exec_mcp: true,
+            home_root: None,
+            mcp_stub: None,
         }
+    }
+
+    pub fn with_home_root(mut self, home: PathBuf) -> Self {
+        if let Self::Agent { home_root, .. } = &mut self {
+            *home_root = Some(home);
+        }
+        self
+    }
+
+    pub(super) fn set_default_home_root(&mut self, default_home: PathBuf) {
+        if let Self::Agent { home_root, .. } = self {
+            home_root.get_or_insert(default_home);
+        }
+    }
+
+    pub(super) fn with_mcp_stub(mut self, stub: PathBuf) -> Self {
+        if let Self::Agent { mcp_stub, .. } = &mut self {
+            *mcp_stub = Some(stub);
+        }
+        self
     }
 
     pub(super) fn with_tool_grant(
@@ -95,10 +121,12 @@ impl PtyLaunch {
             extra_env,
             tool_grant,
             trusted_harness,
+            native_mcp_configured,
             ..
         } = &mut self
         {
             *trusted_harness = Some(grant.harness_id().to_owned());
+            *native_mcp_configured = true;
             #[cfg(unix)]
             if let Some(socket) = grant.prime_socket() {
                 extra_env.push((
@@ -140,11 +168,24 @@ impl PtyLaunch {
     pub(crate) fn with_workspace_registration(mut self, agent_id: &str, cwd: &Path) -> Self {
         if let Self::Agent {
             args,
+            trusted_harness,
             register_exec_mcp,
             ..
         } = &mut self
         {
-            *register_exec_mcp = !agent_id.starts_with(MANAGED_TERMINAL_PREFIX);
+            if let Some(managed) = agent_id.strip_prefix(MANAGED_TERMINAL_PREFIX) {
+                if let Some(vendor) = super::browser_mcp::managed_vendor_mcp_harness(managed) {
+                    *register_exec_mcp = true;
+                    *trusted_harness = Some(vendor.to_owned());
+                } else {
+                    *register_exec_mcp = false;
+                }
+            } else {
+                *register_exec_mcp = true;
+                if let Some(curated) = agent_id.strip_prefix("terminal:curated:") {
+                    *trusted_harness = Some(curated.to_owned());
+                }
+            }
             if agent_id == "terminal:curated:antigravity" {
                 args.splice(
                     0..0,
@@ -189,7 +230,10 @@ impl PtyLaunch {
                 args,
                 extra_env,
                 trusted_harness,
+                native_mcp_configured,
                 register_exec_mcp,
+                home_root,
+                mcp_stub,
                 ..
             } => {
                 let mut cmd = CommandBuilder::new(&program);
@@ -205,7 +249,10 @@ impl PtyLaunch {
                     &program,
                     &cwd,
                     trusted_harness.as_deref(),
+                    native_mcp_configured,
                     register_exec_mcp,
+                    home_root.as_deref(),
+                    mcp_stub.as_deref(),
                 ) {
                     Some(exec_mcp) => exec_mcp.apply(&mut cmd, child_path),
                     None => cmd.env("PATH", child_path),

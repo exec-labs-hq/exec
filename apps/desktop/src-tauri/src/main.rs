@@ -17,9 +17,8 @@
 //! modules staring at each other in silence. All wiring changes happen here,
 //! in exactly one place.
 //! How it fits: OS + webview inputs → `VoiceInputBridge` methods → `AppState`
-//! watch channel → this file
-//! moves windows to match; data events (`ipc.rs`) flow to the webviews
-//! straight from the bridge's reader thread.
+//! watch channel → this file moves windows to match; data events (`ipc.rs`)
+//! flow to the webviews straight from the bridge's reader thread.
 //!
 //! Plain English: when the app starts, this file plugs everything in - the
 //! focused-app helper, the menu-bar icon, and the summon keys first, and then
@@ -78,6 +77,7 @@ mod system;
 mod tauri_capabilities;
 mod tray;
 mod ui_webview;
+mod updater;
 mod usage_sync;
 mod voice_cues;
 mod voice_input;
@@ -622,9 +622,6 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let reload = MenuItemBuilder::with_id("app_reload", "Reload")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
-    let devtools = MenuItemBuilder::with_id("app_devtools", "Developer Tools")
-        .accelerator("Alt+CmdOrCtrl+I")
-        .build(app)?;
 
     let app_menu = SubmenuBuilder::new(app, "Exec")
         .about(None)
@@ -651,9 +648,14 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let view_menu = SubmenuBuilder::new(app, "View")
         .item(&open_exec_console_view)
         .separator()
-        .item(&reload)
-        .item(&devtools)
-        .build()?;
+        .item(&reload);
+    #[cfg(any(debug_assertions, feature = "isolated-release-qa"))]
+    let view_menu = view_menu.item(
+        &MenuItemBuilder::with_id("app_devtools", "Developer Tools")
+            .accelerator("Alt+CmdOrCtrl+I")
+            .build(app)?,
+    );
+    let view_menu = view_menu.build()?;
     let window_menu = SubmenuBuilder::new(app, "Window")
         .minimize()
         .fullscreen()
@@ -680,9 +682,8 @@ fn handle_app_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
                 let _ = win.reload();
             }
         }
-        "app_devtools" =>
-        {
-            #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "isolated-release-qa"))]
+        "app_devtools" => {
             if let Some(win) = active_regular_window(app) {
                 if win.is_devtools_open() {
                     win.close_devtools();
@@ -1126,12 +1127,11 @@ async fn permission_status() -> permissions::PermissionSnapshot {
 
 /// Request setup for exactly one permission after a person clicks its control.
 #[tauri::command(rename_all = "snake_case")]
-async fn request_permission_setup(
+async fn request_permission_setup<R: tauri::Runtime>(
+    webview: ui_webview::CallerWebview<R>,
     permission: permissions::PermissionKind,
 ) -> Result<permissions::PermissionSnapshot, reliability::ServiceError> {
-    tauri::async_runtime::spawn_blocking(move || permissions::request_setup(permission))
-        .await
-        .map_err(|_| reliability::ServiceError::internal())?
+    permissions::request_setup_for_caller(&webview, permission).await
 }
 
 /// Pull the current board + any sticky error. Every webview calls this once on

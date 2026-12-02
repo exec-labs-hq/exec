@@ -2,11 +2,30 @@ package middleware
 
 import (
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// RequireLoopback refuses any request whose peer address or Host header is not
+// strictly loopback. Mounting it on the root OSS router guards every route,
+// including unauthenticated probes and completion assets, against LAN callers
+// and DNS rebinding.
+func RequireLoopback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !IsLoopbackRemote(r.RemoteAddr) {
+			rejectOSSNonLoopback(w, r, "non_loopback")
+			return
+		}
+		if !IsLoopbackHost(r.Host) {
+			rejectOSSNonLoopback(w, r, "non_loopback_host")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // IsLoopbackRemote reports whether a RemoteAddr ("ip:port") is strictly loopback:
 // 127.0.0.1, ::1, or the IPv4-mapped ::ffff:127.0.0.1. Anything else, including unparseable input, is false.

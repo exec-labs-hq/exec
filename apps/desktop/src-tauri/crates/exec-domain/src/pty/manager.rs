@@ -23,6 +23,7 @@ pub struct PtyManager {
     tool_grants: Arc<TerminalToolGrants>,
     pub(in crate::pty) ptys: Mutex<HashMap<String, PtyInstance>>,
     memory_completion_sink: Mutex<Arc<dyn MemoryCompletionSink>>,
+    home_root: Mutex<Option<PathBuf>>,
     runner_accounts: OnceLock<Arc<dyn AuthSessionPort>>,
 }
 
@@ -32,8 +33,29 @@ impl PtyManager {
             tool_grants: Arc::new(TerminalToolGrants::default()),
             ptys: Mutex::new(HashMap::new()),
             memory_completion_sink: Mutex::new(noop_completion_sink()),
+            home_root: Mutex::new(None),
             runner_accounts: OnceLock::new(),
         })
+    }
+
+    pub fn with_home_root(home_root: PathBuf) -> Arc<Self> {
+        let manager = Self::new();
+        manager.set_home_root(home_root);
+        manager
+    }
+
+    pub fn set_home_root(&self, home_root: PathBuf) {
+        *self
+            .home_root
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(home_root);
+    }
+
+    pub fn home_root(&self) -> Option<PathBuf> {
+        self.home_root
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     pub fn bind_runner_accounts(&self, authority: Arc<dyn AuthSessionPort>) {

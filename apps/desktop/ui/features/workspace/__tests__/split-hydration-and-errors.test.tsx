@@ -57,8 +57,9 @@ test('QuitConfirmation uses Quit Exec label and surfaces error toast when onQuit
   await act(async () => {
     root.render(<QuitConfirmation isOpen onOpenChange={vi.fn()} onQuit={onQuit} />);
   });
-  const btn = host.querySelector('button')!;
-  expect(btn.textContent).toBe('Quit Exec');
+  // The confirmation renders in a body-level host so it stays clickable over onboarding.
+  const btn = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Quit Exec')!;
+  expect(btn).toBeDefined();
   await act(async () => btn.click());
   off();
   expect(toasts).toContain("Couldn't quit Exec. Try again.");

@@ -178,6 +178,8 @@ impl E2e {
                 model_id: None,
                 model_effort: None,
             }],
+            route_customized: false,
+            route_degraded: false,
         });
     }
 

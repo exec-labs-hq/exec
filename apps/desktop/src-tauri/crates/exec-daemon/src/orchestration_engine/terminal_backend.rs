@@ -25,6 +25,7 @@ pub struct PtyTerminalExecutor {
 
 impl PtyTerminalExecutor {
     pub fn from_services(services: &crate::services::Services) -> Arc<Self> {
+        services.ptys.set_home_root(services.home_root.clone());
         let context = Arc::new(AppContext::new(
             Arc::new(TerminalPrincipal(services.session.clone())),
             services.events.clone(),

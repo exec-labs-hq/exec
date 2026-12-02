@@ -58,6 +58,8 @@ fn role_from_snapshot(snapshot: RoleSnapshot) -> Role {
                 model_effort: c.effort,
             })
             .collect(),
+        route_customized: false,
+        route_degraded: false,
     }
 }
 

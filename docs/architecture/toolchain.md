@@ -64,8 +64,8 @@ make typecheck        # Core + desktop typecheck
 make build            # Core + desktop build
 make desktop-sidecars # Stage execd and exec-mcp for the host architecture
 make desktop-bundle-inputs # Stage all generated macOS bundle inputs
-make desktop-app      # Exec.app at apps/desktop/release/ for local desktop QA
-make desktop-dmg      # Exec.app plus an installable local DMG
+make desktop-app      # Exec.app at desktop-build/ for local desktop QA
+make build-dmg        # Exec.app plus an installable DMG in desktop-build/ (loads root .env)
 make verify           # Full core verification
 make reliability-check # Reliability audit
 make reliability-faults # Cross-layer fault harness

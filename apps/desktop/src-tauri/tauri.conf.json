@@ -67,6 +67,9 @@
   },
   "bundle": {
     "active": false,
+    "macOS": {
+      "minimumSystemVersion": "12.3"
+    },
     "externalBin": [
       "binaries/execd",
       "binaries/exec-mcp",

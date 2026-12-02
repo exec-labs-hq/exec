@@ -2,7 +2,6 @@
 //!
 //! The callback only reads state and sends to a bounded queue: it never blocks, allocates,
 //! takes a mutex, or lets a panic cross the FFI boundary. Worker threads own slow work.
-//! Tap-disabled notifications carry a null event and are handled before dereferencing it.
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -22,38 +21,19 @@ mod imp {
     use core_graphics::sys::CGEventRef;
 
     use super::super::chord::{Gesture, HotkeyConfig};
+    use super::super::tap_gate::{
+        open_tap_once, reset_input_monitoring_gate, wait_until_input_monitoring_granted,
+        TapOpenError,
+    };
     use super::super::tap_state::{TapState, DROPPED_GESTURES, OTHER_INPUT_EVENTS};
 
-    /// How long each runloop slice runs before we loop back and re-enable the
-    /// tap. macOS disables a tap whose callback is ever too slow; re-enabling
-    /// once a second is a cheap, self-healing backstop.
     const RUNLOOP_SLICE: Duration = Duration::from_secs(1);
-    /// macOS virtual keycode for Escape. Modifier keycodes live with the state machine.
     const ESCAPE_KEYCODE: i64 = 53;
-
-    /// Raw `CGEventType` discriminants.
-    ///
-    /// These are compared as `u32` rather than transmuted into the crate's enum
-    /// on purpose: macOS may deliver a value outside the enum, and constructing
-    /// an invalid discriminant is undefined behaviour.
     const EVENT_KEY_DOWN: u32 = 10;
     const EVENT_FLAGS_CHANGED: u32 = 12;
     const EVENT_TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
     const EVENT_TAP_DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
-
-    /// Diagnostics the callback may touch: counters only.
-    ///
-    /// Logging from the callback would mean allocating and writing to stderr,
-    /// which is a pipe under `make dev` and blocks when full. Both are IO on the
-    /// OS input path, which is the exact hazard this file exists to avoid. The
-    /// tap thread reports these between runloop slices instead.
     static TAP_DISABLES: AtomicU64 = AtomicU64::new(0);
-
-    /// Depth of the hand-off queue between the tap and the worker.
-    ///
-    /// Gestures are a human pressing keys, so a handful of slots is generous. The
-    /// bound is what guarantees a stalled worker can never stall the input path:
-    /// the tap drops rather than waits.
     const GESTURE_QUEUE_DEPTH: usize = 32;
 
     #[link(name = "CoreGraphics", kind = "framework")]
@@ -67,10 +47,13 @@ mod imp {
             user_info: *mut c_void,
         ) -> CFMachPortRef;
         fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
-        /// Read a field without taking ownership of the event, which is what
-        /// keeps this path free of retain/release bookkeeping.
         fn CGEventGetIntegerValueField(event: CGEventRef, field: CGEventField) -> i64;
         fn CGEventGetFlags(event: CGEventRef) -> u64;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFMachPortInvalidate(port: CFMachPortRef);
     }
 
     type TapCallback = unsafe extern "C" fn(
@@ -80,31 +63,22 @@ mod imp {
         user_info: *mut c_void,
     ) -> CGEventRef;
 
-    /// The event tap callback. Runs on the OS input path; see the module notes.
-    ///
     /// # Safety
-    /// Registered with `CGEventTapCreate` and invoked only by CoreGraphics.
-    /// `user_info` is the `TapState` whose ownership `run_tap` releases to
-    /// CoreGraphics, and `event` is treated as possibly null because macOS passes
-    /// null with the tap-disabled notifications.
+    /// Invoked by CoreGraphics with `user_info` pointing to a live `TapState`; `event` may be null.
     unsafe extern "C" fn tap_callback(
         _proxy: *const c_void,
         etype: u32,
         event: CGEventRef,
         user_info: *mut c_void,
     ) -> CGEventRef {
-        // Out-of-band notifications carry no event. The runloop below re-enables
-        // the tap on its next slice, so there is nothing to do but return.
         if etype == EVENT_TAP_DISABLED_BY_TIMEOUT || etype == EVENT_TAP_DISABLED_BY_USER_INPUT {
             TAP_DISABLES.fetch_add(1, Ordering::Relaxed);
             return event;
         }
-        // Belt and braces: never dereference an event macOS did not give us.
         if event.is_null() || user_info.is_null() {
             return event;
         }
         let state = &*(user_info as *const TapState);
-
         if OTHER_INPUT_EVENTS.contains(&etype) {
             state.other_input();
             return event;
@@ -121,12 +95,8 @@ mod imp {
         if etype != EVENT_FLAGS_CHANGED {
             return event;
         }
-
-        // `try_borrow_mut`, not `borrow_mut`: a panic here would abort the process across the
-        // C boundary. The callback is never re-entered, so a failed borrow means "skip".
         if let Ok(mut chord) = state.chord.try_borrow_mut() {
-            let release = chord.reconfigure(state.config.keys());
-            if let Some(gesture) = release {
+            if let Some(gesture) = chord.reconfigure(state.config.keys()) {
                 state.emit(gesture);
             }
             if let Some(gesture) = chord.on_flags(keycode, CGEventGetFlags(event)) {
@@ -141,28 +111,19 @@ mod imp {
                 state.emit(gesture);
             }
         }
-        // Listen-only: never swallow or rewrite the event.
         event
     }
 
-    /// Start the voice-key watcher and its worker; `config` is read per event, so changes apply at once.
-    pub fn spawn_fn_key_listener<PD, PU, HT, ES, DK>(
+    pub fn spawn_fn_key_listener(
         config: Arc<HotkeyConfig>,
-        on_ptt_down: PD,
-        on_ptt_up: PU,
-        on_hands_free_toggle: HT,
-        on_escape: ES,
-        on_dictate: DK,
-    ) where
-        PD: Fn() + Send + 'static,
-        PU: Fn() + Send + 'static,
-        HT: Fn() + Send + 'static,
-        ES: Fn() + Send + 'static,
-        DK: Fn(Gesture) + Send + 'static,
-    {
+        on_ptt_down: impl Fn() + Send + 'static,
+        on_ptt_up: impl Fn() + Send + 'static,
+        on_hands_free_toggle: impl Fn() + Send + 'static,
+        on_escape: impl Fn() + Send + 'static,
+        on_dictate: impl Fn(Gesture) + Send + 'static,
+    ) {
         let (tx, rx) = sync_channel::<Gesture>(GESTURE_QUEUE_DEPTH);
         let worker_config = config.clone();
-        // The worker owns every slow operation (window, bridge, async spawns); a panic ends it, not the process.
         let worker = std::thread::Builder::new()
             .name("exec-voice-key-worker".into())
             .spawn(move || {
@@ -185,7 +146,6 @@ mod imp {
             tracing::warn!(target: "hotkey", kind = ?error.kind(), "voice-key worker not started; voice keys disabled");
             return;
         }
-
         let tap = std::thread::Builder::new()
             .name("exec-voice-key-tap".into())
             .spawn(move || run_tap(tx, config));
@@ -194,81 +154,78 @@ mod imp {
         }
     }
 
-    /// Build the listen-only tap once Input Monitoring is granted (never prompting at cold boot).
-    fn run_tap(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) {
-        super::super::tap_gate::wait_until_input_monitoring_granted();
-        // Handed to CoreGraphics for the tap's lifetime; reclaimed only when creation returns null.
-        let starting_keys = config.keys().label();
-        let state = Box::into_raw(Box::new(TapState::new(gestures, config)));
+    fn create_listen_tap(event_mask: CGEventMask, user_info: *mut c_void) -> Option<CFMachPort> {
+        // SAFETY: `tap_callback` matches CoreGraphics' signature and `user_info` stays live
+        // until the returned `CFMachPort` is invalidated and dropped.
+        let raw = unsafe {
+            CGEventTapCreate(
+                CGEventTapLocation::HID,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::ListenOnly,
+                event_mask,
+                tap_callback,
+                user_info,
+            )
+        };
+        (!raw.is_null()).then(|| unsafe { CFMachPort::wrap_under_create_rule(raw) })
+    }
 
+    fn invalidate_port(port: CFMachPort) {
+        unsafe { CFMachPortInvalidate(port.as_concrete_TypeRef()) };
+    }
+
+    fn run_tap(gestures: SyncSender<Gesture>, config: Arc<HotkeyConfig>) {
         let event_mask: CGEventMask = OTHER_INPUT_EVENTS.iter().fold(
             (1 << EVENT_FLAGS_CHANGED) | (1 << EVENT_KEY_DOWN),
             |mask, event| mask | (1 << event),
         );
-
-        // SAFETY: the callback matches the signature CoreGraphics expects, and
-        // `state` stays alive for as long as the tap can call back into it.
-        let mach_port = unsafe {
-            CGEventTapCreate(
-                CGEventTapLocation::HID,
-                CGEventTapPlacement::HeadInsertEventTap,
-                // ListenOnly = a passive observer; it cannot alter or block keys.
-                CGEventTapOptions::ListenOnly,
-                event_mask,
-                tap_callback,
-                state as *mut c_void,
-            )
-        };
-        if mach_port.is_null() {
-            // No tap exists, so nothing holds the pointer. Reclaiming it drops the
-            // sender, which lets the worker observe the disconnect and retire
-            // instead of parking on an empty queue for the process lifetime.
-            // SAFETY: `state` came from `Box::into_raw` and has no other owner.
-            drop(unsafe { Box::from_raw(state) });
-            tracing::info!(target: "hotkey", "voice-key tap not created (grant Input Monitoring to enable the \
-                 voice keys and Escape)"
-            );
-            return;
-        }
-        // SAFETY: CGEventTapCreate returned a +1 CFMachPort, which this adopts.
-        let mach_port = unsafe { CFMachPort::wrap_under_create_rule(mach_port) };
-
-        let source = match mach_port.create_runloop_source(0) {
-            Ok(source) => source,
-            Err(()) => {
-                tracing::warn!(target: "hotkey", "voice-key runloop source failed; voice keys disabled");
-                return;
+        let mut logged_waiting = false;
+        let (source, mach_port, _state_guard, starting_keys) = loop {
+            wait_until_input_monitoring_granted();
+            let starting_keys = config.keys().label();
+            let state = TapState::new(gestures.clone(), config.clone());
+            match open_tap_once(
+                state,
+                |ptr| create_listen_tap(event_mask, ptr),
+                invalidate_port,
+                |p| p.create_runloop_source(0),
+            ) {
+                Ok((source, port, guard)) => break (source, port, guard, starting_keys),
+                Err(TapOpenError::TapUnavailable) => {
+                    reset_input_monitoring_gate();
+                    if !logged_waiting {
+                        logged_waiting = true;
+                        tracing::info!(target: "hotkey", "voice-key tap not yet active; waiting for Input Monitoring readiness");
+                    }
+                }
+                Err(TapOpenError::RunloopSourceFailed) => {
+                    tracing::warn!(target: "hotkey", "voice-key runloop source failed; voice keys disabled");
+                    return;
+                }
             }
         };
+        drop(gestures);
+        drop(config);
         let runloop = CFRunLoop::get_current();
-        // SAFETY: `kCFRunLoopDefaultMode` is an extern C static; referencing it
-        // is the only reason these calls need `unsafe`.
         unsafe {
             runloop.add_source(&source, kCFRunLoopDefaultMode);
             CGEventTapEnable(mach_port.as_concrete_TypeRef(), true);
         }
         tracing::info!(target: "hotkey", keys = starting_keys, "voice keys active");
-        let mut reported_disables = 0_u64;
-        let mut reported_drops = 0_u64;
+        let (mut reported_disables, mut reported_drops) = (0_u64, 0_u64);
         loop {
-            // Re-enable each slice: harmless when already enabled, and the
-            // self-heal if macOS ever disabled the tap.
             unsafe {
                 CGEventTapEnable(mach_port.as_concrete_TypeRef(), true);
                 CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, RUNLOOP_SLICE, false);
             }
-            // Safe to log here: this is between callbacks, so a slow stderr
-            // delays a re-enable rather than stalling the OS input path.
             let disables = TAP_DISABLES.load(Ordering::Relaxed);
             if disables != reported_disables {
-                let count = disables - reported_disables;
-                tracing::warn!(target: "hotkey", count, "voice-key tap was disabled by macOS; re-enabled");
+                tracing::warn!(target: "hotkey", count = disables - reported_disables, "voice-key tap was disabled by macOS; re-enabled");
                 reported_disables = disables;
             }
             let drops = DROPPED_GESTURES.load(Ordering::Relaxed);
             if drops != reported_drops {
-                let count = drops - reported_drops;
-                tracing::warn!(target: "hotkey", count, "dropped voice gestures; worker is not keeping up");
+                tracing::warn!(target: "hotkey", count = drops - reported_drops, "dropped voice gestures; worker is not keeping up");
                 reported_drops = drops;
             }
         }
@@ -276,14 +233,60 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
+        use super::super::super::chord::TalkKeys;
+        use std::sync::{atomic::AtomicUsize, mpsc::TryRecvError, Mutex};
+
         include!("fn_key_tests.rs");
+
+        struct DropProbe<'a>(&'a AtomicUsize, &'a Mutex<Vec<&'static str>>);
+        impl Drop for DropProbe<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                self.1.lock().unwrap().push("drop_state");
+            }
+        }
+
+        #[test]
+        fn tap_state_drops_once_on_null_tap_and_after_port_invalidation_on_source_failure() {
+            let (tx, rx) = sync_channel(4);
+            let cfg = Arc::new(HotkeyConfig::new(TalkKeys::default()));
+            let drops = AtomicUsize::new(0);
+            let order = Mutex::new(Vec::new());
+
+            let state = (
+                TapState::new(tx.clone(), cfg.clone()),
+                DropProbe(&drops, &order),
+            );
+            let res = open_tap_once::<_, (), ()>(state, |_| None, |_| {}, |_| Ok(()));
+            assert!(matches!(res, Err(TapOpenError::TapUnavailable)));
+            assert_eq!(drops.load(Ordering::SeqCst), 1);
+            assert_eq!(Arc::strong_count(&cfg), 1);
+            assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+
+            order.lock().unwrap().clear();
+            let state = (TapState::new(tx, cfg.clone()), DropProbe(&drops, &order));
+            let invalidate = |_: &str| order.lock().unwrap().push("invalidate_port");
+            let res = open_tap_once(
+                state,
+                |p| (!p.is_null()).then_some("port"),
+                invalidate,
+                |_| Err::<(), ()>(()),
+            );
+            assert!(matches!(res, Err(TapOpenError::RunloopSourceFailed)));
+            assert_eq!(drops.load(Ordering::SeqCst), 2);
+            assert_eq!(Arc::strong_count(&cfg), 1);
+            assert_eq!(
+                *order.lock().unwrap(),
+                vec!["invalidate_port", "drop_state"]
+            );
+            assert_eq!(rx.try_recv(), Err(TryRecvError::Disconnected));
+        }
     }
 }
 
 #[cfg(target_os = "macos")]
 pub use imp::spawn_fn_key_listener;
 
-/// No-op on non-macOS: there is no raw right-hand modifier watcher yet.
 #[cfg(not(target_os = "macos"))]
 pub fn spawn_fn_key_listener(
     _config: std::sync::Arc<super::chord::HotkeyConfig>,

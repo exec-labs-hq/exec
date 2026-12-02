@@ -131,3 +131,63 @@ func TestEmptyRolesEnvelopeMarshalsAsEmptyArray(t *testing.T) {
 		t.Fatalf("expected {\"roles\":[]}, got %s", string(payload))
 	}
 }
+
+func TestReadOnlyCapabilityEnforcementAcrossBuiltinsAndCustomRoles(t *testing.T) {
+	const wantMsg = "Read-only worker roles can only use coding agents that enforce read-only access."
+	enforcing := []string{
+		"codex", "claude_code", "pi", "copilot",
+		"kimi_code", "antigravity_cli", "muse_code", "omp",
+	}
+	nonEnforcing := []string{"opencode", "cursor", "grok_build", "hermes", "custom_agent"}
+	readOnlyBuiltins := []string{"builtin_reviewer", "builtin_investigator", "builtin_analyst"}
+	mutatingBuiltins := []string{"builtin_planner", "builtin_implementer", "builtin_writer", "builtin_designer", "builtin_verifier"}
+
+	for _, harness := range enforcing {
+		cand := []RoleCandidateInput{{InterfaceMode: "managed", HarnessID: harness}}
+		for _, roleID := range readOnlyBuiltins {
+			if err := validateBuiltinRoleRoute(roleID, cand); err != nil {
+				t.Fatalf("read-only builtin %s rejected enforcing harness %s: %v", roleID, harness, err)
+			}
+		}
+		if err := validateRoleInput(RoleInput{Name: "RO", MutationCapability: "read_only", Candidates: cand}); err != nil {
+			t.Fatalf("custom read_only role rejected enforcing harness %s: %v", harness, err)
+		}
+	}
+
+	for _, harness := range nonEnforcing {
+		cand := []RoleCandidateInput{{InterfaceMode: "managed", HarnessID: harness}}
+		fallbackCand := []RoleCandidateInput{
+			{InterfaceMode: "managed", HarnessID: "codex"},
+			{InterfaceMode: "managed", HarnessID: harness},
+		}
+		for _, roleID := range readOnlyBuiltins {
+			if err := validateBuiltinRoleRoute(roleID, cand); err == nil || err.Error() != wantMsg {
+				t.Fatalf("%s primary %s err = %v, want %q", roleID, harness, err, wantMsg)
+			}
+			if err := validateBuiltinRoleRoute(roleID, fallbackCand); err == nil || err.Error() != wantMsg {
+				t.Fatalf("%s fallback %s err = %v, want %q", roleID, harness, err, wantMsg)
+			}
+		}
+		if err := validateRoleInput(RoleInput{Name: "RO", MutationCapability: "read_only", Candidates: cand}); err == nil || err.Error() != wantMsg {
+			t.Fatalf("custom read_only primary %s err = %v, want %q", harness, err, wantMsg)
+		}
+		if err := validateRoleInput(RoleInput{Name: "RO", MutationCapability: "read_only", Candidates: fallbackCand}); err == nil || err.Error() != wantMsg {
+			t.Fatalf("custom read_only fallback %s err = %v, want %q", harness, err, wantMsg)
+		}
+		for _, roleID := range mutatingBuiltins {
+			if err := validateBuiltinRoleRoute(roleID, cand); err != nil {
+				t.Fatalf("mutating builtin %s should allow %s: %v", roleID, harness, err)
+			}
+		}
+	}
+
+	terminalCand := []RoleCandidateInput{{InterfaceMode: "terminal", HarnessID: "codex"}}
+	for _, roleID := range readOnlyBuiltins {
+		if err := validateBuiltinRoleRoute(roleID, terminalCand); err == nil || err.Error() != wantMsg {
+			t.Fatalf("%s terminal mode err = %v, want %q", roleID, err, wantMsg)
+		}
+	}
+	if err := validateRoleInput(RoleInput{Name: "RO", MutationCapability: "read_only", Candidates: terminalCand}); err == nil || err.Error() != wantMsg {
+		t.Fatalf("custom read_only terminal mode err = %v, want %q", err, wantMsg)
+	}
+}

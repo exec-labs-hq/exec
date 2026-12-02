@@ -79,6 +79,13 @@ func (s *Service) SaveBuiltinRoleRoute(ctx context.Context, userID, roleID strin
 	return route, nil
 }
 
+func (s *Service) DeleteBuiltinRoleRoute(ctx context.Context, userID, roleID string) error {
+	if !builtinRoleIDs[roleID] {
+		return invalid("That worker role cannot be configured.")
+	}
+	return s.repo.DeleteBuiltinRoleRoute(ctx, userID, roleID)
+}
+
 func (s *Service) DeleteRole(ctx context.Context, userID, roleID string) error {
 	err := s.repo.DeleteRole(ctx, userID, roleID)
 	if errors.Is(err, errRoleNotRemovable) {

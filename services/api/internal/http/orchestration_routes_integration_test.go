@@ -94,8 +94,40 @@ func TestWorkerRoleRoutes(t *testing.T) {
 		t.Fatalf("unknown role = %d, want 400", rec.Code)
 	}
 
-	// Another person starts with no overrides and cannot change this person's.
+	// Read-only built-in role rejects non-enforcing coding agents and leaves saved route intact.
+	rec, body = h.do(t, http.MethodPut, base+"/builtin_reviewer",
+		map[string]any{"candidates": []any{candidate("opencode", nil, nil)}})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("read-only built-in with opencode = %d %v, want 400", rec.Code, body)
+	}
+
+	// DELETE clears the user's saved override idempotently and rejects non-builtin IDs.
+	rec, _ = h.do(t, http.MethodDelete, base+"/builtin_unknown", nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("delete unknown builtin = %d, want 400", rec.Code)
+	}
+	rec, _ = h.do(t, http.MethodDelete, base+"/builtin_designer", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete builtin_designer = %d, want 204", rec.Code)
+	}
+	rec, _ = h.do(t, http.MethodDelete, base+"/builtin_designer", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("repeat delete builtin_designer = %d, want idempotent 204", rec.Code)
+	}
+	rec, body = h.do(t, http.MethodGet, base, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list after delete = %d %v", rec.Code, body)
+	}
+	if remaining, _ := body["routes"].([]any); len(remaining) != len(roles)-1 {
+		t.Fatalf("remaining routes = %d, want %d", len(remaining), len(roles)-1)
+	}
+
+	// Another person starts with no overrides and cannot change or delete this person's.
 	h.switchUser(t)
+	rec, _ = h.do(t, http.MethodDelete, base+"/builtin_reviewer", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("other user delete builtin_reviewer = %d, want 204", rec.Code)
+	}
 	rec, body = h.do(t, http.MethodGet, base, nil)
 	if others, _ := body["routes"].([]any); rec.Code != http.StatusOK || len(others) != 0 {
 		t.Fatalf("another user's routes = %d %v, want none", rec.Code, body)

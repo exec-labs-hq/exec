@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type * as ToastModule from '../../../components/toast.js';
 import type { PersonalBotCreateRequest, PersonalBotIdentity, PersonalBotIdentityResult } from '../../../platform/tauri/harness/personal-identity.js';
+import type { PermissionSnapshot } from '../../../platform/tauri/event-contract.js';
 import type * as AgentsPublic from '../../agents/public.js';
 import type * as SettingsPublic from '../../settings/public.js';
 import { useInlineBotCreation as realUseInlineBotCreation } from '../../tasks/runtime/useInlineBotCreation.js';
@@ -24,12 +25,14 @@ interface CreationState {
   loadingAgent: boolean;
   engineName: string | null;
   engineId: string | null;
+  permissions: PermissionSnapshot;
 }
 
 const store = vi.hoisted(() => {
   const initial: CreationState = {
     created: null, draft: { title: '', description: '', appearance: 'teal' }, saving: false, error: null,
     hasAgent: true, loadingAgent: false, engineName: 'Antigravity CLI', engineId: 'antigravity_cli',
+    permissions: { platform: 'macos', accessibility: 'granted', screenRecording: 'not_granted', microphone: 'granted', inputMonitoring: 'granted' },
   };
   let state: CreationState = { ...initial };
   const listeners = new Set<() => void>();
@@ -105,7 +108,7 @@ vi.mock('../runtime/useVoiceKeys.js', () => ({ useVoiceKeys: () => DEFAULT_VOICE
 vi.mock('../../settings/public.js', async (importOriginal) => ({
   ...(await importOriginal<typeof SettingsPublic>()),
   usePermissionGrants: () => ({
-    permissions: { platform: 'macos' as const, accessibility: 'granted' as const, screenRecording: 'granted' as const, microphone: 'granted' as const, inputMonitoring: 'granted' as const },
+    permissions: useSyncExternalStore(store.subscribe, store.get).permissions,
     settingUp: null, refresh: async () => undefined, setup: async () => undefined,
   }),
 }));

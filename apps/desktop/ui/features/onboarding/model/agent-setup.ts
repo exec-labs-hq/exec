@@ -41,7 +41,7 @@ export function setupRows(items: readonly HarnessInventoryItem[]): AgentRow[] {
   });
 }
 
-/** Setup is satisfied once any registered agent works. With none to offer on a clean load there is nothing to require. */
+/** Any working registered agent satisfies setup, including agents offered only in Settings. */
 export function setupSatisfied(
   rows: readonly AgentRow[],
   allItems: readonly HarnessInventoryItem[] = [],
@@ -49,7 +49,7 @@ export function setupSatisfied(
 ): boolean {
   if (loadFailed) return false;
   if (allItems.some((item) => item.detected && item.enabled && item.readiness === 'ready')) return true;
-  return rows.length === 0 || rows.some((row) => row.phase === 'ready');
+  return rows.some((row) => row.phase === 'ready');
 }
 
 /** An install or test that was waiting on something no longer true is not shown as busy. */
@@ -63,6 +63,8 @@ const INSTALL_ERRORS: Readonly<Record<string, string>> = {
   harness_install_download_failed: 'Could not download the installer. Check your connection.',
   harness_install_busy: 'Another install is opening. Try again.',
   harness_install_terminal_denied: 'Allow Exec to control Terminal in System Settings > Privacy & Security > Automation.',
+  harness_install_npm_missing: 'Install Node.js first so npm is available, then install this coding agent.',
+  harness_install_unavailable: "Automatic install isn't available for this coding agent on this Mac.",
 };
 
 /** Product copy for an install that did not start; native sends closed codes only. */

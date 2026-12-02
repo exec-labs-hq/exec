@@ -52,6 +52,7 @@ Exec provides a unified, production-grade native desktop surface (the **Exec Con
   - [Database Operations & Snapshot Inspection](#database-operations--snapshot-inspection)
   - [Isolated Desktop QA on macOS](#isolated-desktop-qa-on-macos)
   - [Packaging & Distribution](#packaging--distribution)
+  - [Releasing & Auto-Updates](#releasing--auto-updates)
 - [Master Verification Gates](#master-verification-gates)
 
 ---
@@ -709,10 +710,78 @@ make qa-stop            # Stop QA window and clean build artifacts
 ### Packaging & Distribution
 
 ```bash
-make desktop-sidecars   # Compile and stage execd and exec-mcp sidecars
-make desktop-app        # Build standalone macOS Exec.app in apps/desktop/release/
-make desktop-dmg        # Build production macOS installable DMG image
+make desktop-sidecars   # Compile and stage execd and exec-mcp binaries
+make desktop-app        # Build commercial/local macOS Exec.app in desktop-build/
+make desktop-app-oss    # Build hermetic zero-setup OSS Exec.app (bundled Go API + PostgreSQL 16)
+make build-dmg          # Build commercial/local macOS Exec.app + DMG in desktop-build/
+make build-dmg-oss      # Build hermetic zero-setup OSS macOS Exec.app + DMG in desktop-build/
 ```
+
+Drag Exec to Applications from the mounted DMG before launching. The staging
+copy may live under a macOS-protected folder such as Desktop.
+
+`make desktop-app-oss` and `make build-dmg-oss` compile Exec under a sanitized
+hermetic environment (ignoring any root `.env` file and requiring no `.env` on
+disk), bundle `exec-api` and a private relocated PostgreSQL 16 runtime inside
+`Exec.app/Contents/Resources/oss-runtime`, archive Rust `.dSYM` bundles into
+`desktop-build/dsyms` before stripping symbols, and produce
+`desktop-build/Exec_<version>_<arch>.dmg` ready for zero-setup local launch.
+`make desktop-app` and `make build-dmg` build the standard commercial/cloud
+bundle without embedding `oss-runtime`.
+
+For distribution, set `APPLE_SIGNING_IDENTITY` to a Developer ID Application
+identity and `EXEC_NOTARY_PROFILE` to a stored `notarytool` Keychain profile
+before running `make build-dmg-oss` or `make build-dmg`. This validates signing
+configuration up front, signs nested binaries with Hardened Runtime and secure
+timestamps, notarizes the installer, and validates both `stapler` and `spctl`
+before publishing the DMG. Builds with an ad hoc signature are for local
+testing, and macOS may ask for access again after a rebuild.
+
+### Releasing & Auto-Updates
+
+Exec ships macOS releases from `main` via `.github/workflows/desktop-release.yml` (using the `Release` GitHub Environment) and delivers cryptographic in-app updates in **Settings -> General -> Software update**.
+
+#### 1. One-Time Setup (Required Once)
+
+Generate a permanent Ed25519 update keypair on your Mac:
+
+```bash
+make release-keypair
+```
+
+Save a backup copy in your password manager (never rotate it after shipping `v0.1.0`), then add it to **GitHub -> Settings -> Environments -> `Release`**:
+
+| Secret | Required | Value |
+| :--- | :--- | :--- |
+| `MOTION3D_SIGNING_SEED_HEX` | Yes (already set) | 64-char hex seed for the `motion3d-v1` component |
+| `EXEC_UPDATE_SIGNING_KEY` | Yes | `privateKeyBase64` printed by `make release-keypair` |
+
+#### 2. Ship a New Version from `main`
+
+Once your changes are merged and pushed to `main`:
+
+```bash
+make release-dry-run          # Preview next auto-incremented version (e.g. v0.1.0 -> v0.1.1)
+make release                  # Build, sign, verify, and publish to GitHub Releases
+make release VERSION=0.2.0    # Optional: override the automatic +1 version
+```
+
+Each run automatically computes the next version from GitHub Releases (no manual version commits to protected `main`), builds the hermetic OSS bundle, and atomically publishes four assets:
+- `Exec_<version>_aarch64.dmg` (first-time installer)
+- `Exec_<version>_aarch64.app.zip` (in-app update archive)
+- `latest.json` (Ed25519-signed update manifest served at `/releases/latest/download/latest.json`)
+- `Exec_<version>_aarch64.dsyms.zip` (crash symbol archive)
+
+Existing users on older versions automatically see an **Update** badge in **Settings -> General** and can click **Update and restart** to verify, back up their local database, swap `/Applications/Exec.app`, and relaunch in place.
+
+#### 3. First-Time Install & Optional Apple Notarization
+
+- **Without an Apple Developer account ($0 default):** New users installing the `.dmg` for the first time run once after dragging Exec to `/Applications`:
+  ```bash
+  xattr -cr /Applications/Exec.app
+  ```
+  Subsequent updates install in place inside Exec via Ed25519 signature verification.
+- **Upgrading to Apple Developer ID + Notarization later:** Add these 5 secrets to the same `Release` GitHub Environment (`APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`). The next `make release` automatically switches to Developer ID signing, notarization, and DMG stapling with zero workflow edits, and existing users upgrade into the notarized build in place.
 
 ---
 

@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "macos")]
 use std::ffi::OsString;
+use std::future::Future;
+use std::path::PathBuf;
 use tokio::sync::Mutex;
 
 use crate::reliability::ServiceError;
@@ -74,10 +76,37 @@ pub(super) fn install_plan_for_harness(harness_id: &str) -> Option<InstallPlan> 
 /// Returns after Terminal accepts the command. The person watches/cancels the
 /// vendor process there; Exec rechecks discovery when they return.
 pub async fn harness_install_agent(harness_id: String) -> Result<(), ServiceError> {
-    // Share the renderer's finite watchdog budget across download and startup.
-    #[cfg(target_os = "macos")]
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(40);
-    let plan = install_plan_for_harness(&harness_id).ok_or_else(install_unavailable)?;
+    harness_install_agent_with(
+        &harness_id,
+        default_resolve_npm,
+        launch_npm_plan,
+        launch_script_plan,
+    )
+    .await
+}
+
+pub(super) async fn harness_install_agent_with<
+    ResolveNpm,
+    ResolveFut,
+    LaunchNpm,
+    NpmFut,
+    LaunchScript,
+    ScriptFut,
+>(
+    harness_id: &str,
+    resolve_npm: ResolveNpm,
+    launch_npm: LaunchNpm,
+    launch_script: LaunchScript,
+) -> Result<(), ServiceError>
+where
+    ResolveNpm: FnOnce() -> ResolveFut,
+    ResolveFut: Future<Output = Option<PathBuf>>,
+    LaunchNpm: FnOnce(&'static str) -> NpmFut,
+    NpmFut: Future<Output = Result<(), ServiceError>>,
+    LaunchScript: FnOnce(&'static str, &'static str) -> ScriptFut,
+    ScriptFut: Future<Output = Result<(), ServiceError>>,
+{
+    let plan = install_plan_for_harness(harness_id).ok_or_else(install_unavailable)?;
     let _guard = INSTALL_LAUNCH_LOCK.try_lock().map_err(|_| {
         ServiceError::new(
             "harness_install_busy",
@@ -85,28 +114,85 @@ pub async fn harness_install_agent(harness_id: String) -> Result<(), ServiceErro
             true,
         )
     })?;
+    match plan {
+        InstallPlan::Npm(package) => {
+            if resolve_npm().await.is_none() {
+                return Err(npm_missing());
+            }
+            launch_npm(package).await
+        }
+        InstallPlan::Script { url, interpreter } => launch_script(url, interpreter).await,
+    }
+}
+
+pub(super) fn resolve_npm_in_paths(paths: &[PathBuf]) -> Option<PathBuf> {
+    crate::common::login_env::resolve_program_in(paths, &["npm"])
+}
+
+async fn default_resolve_npm() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        match plan {
-            InstallPlan::Npm(package) => {
-                let args = ["install", "-g", package].map(OsString::from);
-                super::install_terminal_macos::launch_in_new_macos_terminal("npm", &args).await
+        tokio::task::spawn_blocking(|| {
+            let mut paths: Vec<PathBuf> =
+                std::env::split_paths(&crate::common::login_env::login_environment().child_path())
+                    .collect();
+            for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+                let candidate = PathBuf::from(extra);
+                if !paths.contains(&candidate) {
+                    paths.push(candidate);
+                }
             }
-            InstallPlan::Script { url, interpreter } => {
-                let prepared = super::install_script::prepare(url).await?;
-                let args = prepared.arguments(interpreter);
-                super::install_terminal_macos::launch_in_new_macos_terminal("/bin/bash", &args)
-                    .await?;
-                // run.sh owns cleanup after Terminal opens the private files.
-                prepared.handoff(deadline).await
-            }
-        }
+            resolve_npm_in_paths(&paths)
+        })
+        .await
+        .ok()
+        .flatten()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = plan;
+        None
+    }
+}
+
+async fn launch_npm_plan(package: &'static str) -> Result<(), ServiceError> {
+    #[cfg(target_os = "macos")]
+    {
+        let args = ["install", "-g", package].map(OsString::from);
+        super::install_terminal_macos::launch_in_new_macos_terminal("npm", &args).await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = package;
         Err(install_unavailable())
     }
+}
+
+async fn launch_script_plan(
+    url: &'static str,
+    interpreter: &'static str,
+) -> Result<(), ServiceError> {
+    #[cfg(target_os = "macos")]
+    {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(40);
+        let prepared = super::install_script::prepare(url).await?;
+        let args = prepared.arguments(interpreter);
+        super::install_terminal_macos::launch_in_new_macos_terminal("/bin/bash", &args).await?;
+        // run.sh owns cleanup after Terminal opens the private files.
+        prepared.handoff(deadline).await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (url, interpreter);
+        Err(install_unavailable())
+    }
+}
+
+fn npm_missing() -> ServiceError {
+    ServiceError::new(
+        "harness_install_npm_missing",
+        "Install Node.js first so npm is available, then install this coding agent.",
+        false,
+    )
 }
 
 fn install_unavailable() -> ServiceError {

@@ -41,6 +41,9 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=WebKit");
     }
     println!("cargo:rerun-if-env-changed=EXEC_BUILD_COMMIT");
+    println!("cargo:rerun-if-env-changed=EXEC_UPDATE_PUBLIC_KEY");
+    println!("cargo:rerun-if-env-changed=EXEC_UPDATE_MANIFEST_URL");
+    println!("cargo:rerun-if-env-changed=EXEC_OSS_UPDATE_MANIFEST_URL");
     println!("cargo:rerun-if-changed=../../../.git/HEAD");
     let commit = env::var("EXEC_BUILD_COMMIT")
         .ok()

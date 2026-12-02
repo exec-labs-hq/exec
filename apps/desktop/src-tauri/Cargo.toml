@@ -11,7 +11,7 @@ description = "Resident voice-agent — Rust core + Tauri webview faces"
 
 [features]
 # Non-distributed optimized QA only; ordinary release never enables this feature.
-isolated-release-qa = []
+isolated-release-qa = ["tauri/devtools"]
 
 [workspace]
 members = [
@@ -85,7 +85,7 @@ exec-runtime-logging = { path = "../../../packages/runtime-logging" }
 exec-runtime-metrics = { path = "../../../packages/runtime-metrics" }
 # `unstable` unlocks the multi-webview API (Window::add_child) the built-in
 # browser tab uses to host a child WebKit webview over the tab body.
-tauri = { version = "2", features = ["macos-private-api", "tray-icon", "unstable", "devtools"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "unstable"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"

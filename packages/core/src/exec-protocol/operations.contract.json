@@ -1947,6 +1947,12 @@
       "area": "shell"
     },
     {
+      "name": "reveal_accessibility_app",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "reveal_auth_window",
       "scope": "shell",
       "lane": "shell",
@@ -2797,6 +2803,30 @@
       "scope": "core",
       "lane": "unary",
       "area": "filesystem"
+    },
+    {
+      "name": "app_update_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_check",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_install",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     }
   ]
 }

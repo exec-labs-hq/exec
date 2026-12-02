@@ -51,7 +51,7 @@ test('lists all four grants with the action each state calls for', async () => {
   expect(button('Open Accessibility permission')).not.toBeNull();
   expect(button('Fix Input Monitoring permission')).not.toBeNull();
   expect(button('Fix Screen Recording permission')).not.toBeNull();
-  expect(button('Retry Microphone permission')).not.toBeNull();
+  expect(button('Try again Microphone permission')).not.toBeNull();
   expect(host.textContent).toContain('a screenshot and screen text go to your coding agent');
   expect(host.textContent).toContain('may retain this content in conversation history');
   expect(host.textContent).toContain('known sensitive apps and fields');
@@ -65,11 +65,11 @@ test('Screen Recording grant explains drawing on screen and names ~/exec/overlay
   );
 });
 
-test('Fix starts setup for that one grant, and Retry never opens a consent sheet', async () => {
+test('Fix starts setup for that one grant, and Try again never opens a consent sheet', async () => {
   mocks.status.mockResolvedValue(snapshot());
   mocks.setup.mockResolvedValue(snapshot({ inputMonitoring: 'granted' }));
   await open();
-  await act(async () => button('Retry Microphone permission')?.click());
+  await act(async () => button('Try again Microphone permission')?.click());
   expect(mocks.setup).not.toHaveBeenCalled();
   await act(async () => button('Fix Input Monitoring permission')?.click());
   await settle();

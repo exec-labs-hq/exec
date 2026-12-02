@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 test('browser preview fails closed with the unknown permission snapshot', async () => {
-  const { permissionStatus, requestPermissionSetup } = await import('../permissions.js');
+  const { permissionStatus, requestPermissionSetup, revealAccessibilityApp } = await import('../permissions.js');
   const expected: PermissionSnapshot = {
     platform: 'unknown',
     accessibility: 'unknown',
@@ -28,7 +28,18 @@ test('browser preview fails closed with the unknown permission snapshot', async 
 
   await expect(permissionStatus()).resolves.toEqual(expected);
   await expect(requestPermissionSetup('screen_recording')).resolves.toEqual(expected);
+  await expect(revealAccessibilityApp()).resolves.toBeUndefined();
   expect(mocks.invokeFinite).not.toHaveBeenCalled();
+  expect(mocks.invoke).not.toHaveBeenCalled();
+});
+
+test('Accessibility recovery uses a finite native command with no renderer-supplied path', async () => {
+  Reflect.set(window, '__TAURI_INTERNALS__', {});
+  mocks.invokeFinite.mockResolvedValue(undefined);
+  const { revealAccessibilityApp } = await import('../permissions.js');
+
+  await expect(revealAccessibilityApp()).resolves.toBeUndefined();
+  expect(mocks.invokeFinite).toHaveBeenCalledExactlyOnceWith('reveal_accessibility_app');
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
 

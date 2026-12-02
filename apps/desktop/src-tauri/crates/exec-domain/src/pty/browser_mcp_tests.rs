@@ -134,3 +134,121 @@ fn terminal_agents_managed_twins_skip_exec_mcp_for_stock_and_override_names() {
         "{stdout}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn fresh_managed_and_resumed_curated_vendor_launches_register_mcp_under_home_root() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+
+    use crate::pty::{PtyLaunch, TerminalToolGrants, TerminalToolScope};
+
+    let root = tempfile::tempdir().unwrap();
+    let worktree = root.path().join("worktree");
+    let home_fresh = root.path().join("home-fresh");
+    let home_resume = root.path().join("home-resume");
+    fs::create_dir_all(&worktree).unwrap();
+    fs::create_dir_all(home_fresh.join(".gemini/antigravity-cli")).unwrap();
+    fs::create_dir_all(home_resume.join(".gemini/antigravity-cli")).unwrap();
+
+    let stub = root.path().join("exec-mcp");
+    fs::write(&stub, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let calls_log = root.path().join("vendor-calls.jsonl");
+    let vendor = root.path().join("vendor-cli-override");
+    let script = format!(
+        "#!/usr/bin/python3\nimport json, os, sys\nwith open({log}, 'a') as fh:\n    fh.write(json.dumps({{'argv': sys.argv[1:], 'home': os.environ.get('HOME')}}) + '\\n')\nif sys.argv[1:3] == ['mcp', 'list']:\n    print(json.dumps({{'mcpServers': {{}}}}))\n",
+        log = serde_json::to_string(calls_log.to_str().unwrap()).unwrap(),
+    );
+    fs::write(&vendor, script).unwrap();
+    fs::set_permissions(&vendor, fs::Permissions::from_mode(0o700)).unwrap();
+
+    // Fresh `terminal:managed:antigravity_cli` & `terminal:managed:copilot` reach `mcp_registration::ensure`.
+    for agent_id in [
+        "terminal:managed:antigravity_cli",
+        "terminal:managed:copilot",
+        "terminal:managed:grok_build",
+    ] {
+        let cmd = PtyLaunch::agent(vendor.clone(), Vec::new())
+            .with_workspace_registration(agent_id, &worktree)
+            .with_home_root(home_fresh.clone())
+            .with_mcp_stub(stub.clone())
+            .into_command(worktree.clone())
+            .unwrap();
+        assert!(cmd.get_env("EXEC_MCP_PROJECT_ID").is_some(), "{agent_id}");
+    }
+    let fresh_settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(home_fresh.join(".gemini/antigravity-cli/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        fresh_settings["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    let logged = fs::read_to_string(&calls_log).unwrap();
+    assert!(logged.contains("exec-mcp"), "{logged}");
+    assert!(
+        logged.contains(home_fresh.to_str().unwrap()),
+        "vendor CLI received configured home_root: {logged}"
+    );
+
+    // Scoped per-session harnesses (`claude_code`, `codex`, `pi`) still skip global CLI MCP on fresh terminal launch.
+    for scoped in [
+        "terminal:managed:claude_code",
+        "terminal:managed:codex",
+        "terminal:managed:pi",
+    ] {
+        let cmd = PtyLaunch::agent(vendor.clone(), Vec::new())
+            .with_workspace_registration(scoped, &worktree)
+            .with_home_root(home_fresh.clone())
+            .with_mcp_stub(stub.clone())
+            .into_command(worktree.clone())
+            .unwrap();
+        assert!(cmd.get_env("EXEC_MCP_PROJECT_ID").is_none(), "{scoped}");
+    }
+
+    // Resumed `terminal:curated:antigravity` with `trusted_harness == Some("antigravity_cli")` ALSO grants worker tools.
+    let grants = Arc::new(TerminalToolGrants::default());
+    let (_, grant) = grants
+        .issue(
+            TerminalToolScope {
+                user_id: "u".into(),
+                account_epoch: 1,
+                thread_id: "t".into(),
+                terminal_id: "term-1".into(),
+                project_id: "p".into(),
+                workspace_path: worktree.to_string_lossy().into_owned(),
+                harness_id: "antigravity_cli".into(),
+                capability_id: String::new(),
+                expires_at_ms: 0,
+            },
+            Arc::new(|| true),
+        )
+        .unwrap();
+    let resumed_cmd = PtyLaunch::agent(vendor, vec!["--conversation".into(), "s1".into()])
+        .with_workspace_registration("terminal:curated:antigravity", &worktree)
+        .with_home_root(home_resume.clone())
+        .with_mcp_stub(stub)
+        .with_tool_grant(None, grant)
+        .into_command(worktree)
+        .unwrap();
+    assert_eq!(
+        resumed_cmd.get_env("EXEC_HARNESS_ID"),
+        Some("antigravity_cli".as_ref())
+    );
+    let resume_settings: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(home_resume.join(".gemini/antigravity-cli/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        resume_settings["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}

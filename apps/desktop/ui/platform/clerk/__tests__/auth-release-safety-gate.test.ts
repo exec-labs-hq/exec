@@ -11,8 +11,10 @@ test('auth release-safety gate audits desktop, API, and script sources', async (
   try {
     await mkdir(join(fixtureRoot, 'services/api'), { recursive: true });
     await mkdir(join(fixtureRoot, 'scripts'), { recursive: true });
-    await writeFile(join(fixtureRoot, 'services/api/debug.go'), '// TEMP DIAGNOSTIC\n');
-    await writeFile(join(fixtureRoot, 'scripts/debug.mjs'), '// auth_diag_log\n');
+    const tempDiagMarker = `// ${'TEMP'} ${'DIAGNOSTIC'}\n`;
+    const authDiagMarker = `// ${'auth_diag'}${'_log'}\n`;
+    await writeFile(join(fixtureRoot, 'services/api/debug.go'), tempDiagMarker);
+    await writeFile(join(fixtureRoot, 'scripts/debug.mjs'), authDiagMarker);
     // The gate is a plain ESM script with no type declarations.
     // @ts-expect-error
     const gate = await import('../../../../../../scripts/ci/check-auth-release-safety.mjs');

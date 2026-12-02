@@ -22,6 +22,7 @@ pub mod mcp;
 pub mod memory;
 pub mod operations;
 pub mod orchestration_engine;
+pub mod oss_backend;
 pub mod protocol_io;
 pub mod remote_tools;
 pub mod runner;
@@ -64,11 +65,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let daemon = boot::boot_with_config(&config)?;
     tracing::info!(target: "execd", "exec-daemon listening");
     tracing::info!(target: "execd", "exec-daemon token ready");
-    // Command-line agents read only their own configuration; give each one
-    // Exec's MCP server. Only a real daemon does this, never a test boot.
-    if let Some(stub) = exec_domain::mcp_registration::stub_from_environment() {
-        exec_domain::mcp_registration::register_installed(stub);
-    }
 
     let shutdown = supervise::Shutdown::new();
     transport::local::serve(daemon, shutdown)?;

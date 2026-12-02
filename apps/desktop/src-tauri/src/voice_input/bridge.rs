@@ -156,12 +156,14 @@ impl VoiceInputBridge {
         if let Ok(roots) = crate::workspace_paths::private_roots(&app) {
             command.env("EXEC_PRIVATE_ROOT", roots.root);
         }
+        if let Some(ep) = exec_domain::cloud_api::oss_endpoint::resolve_endpoint_file_path(
+            app.path().app_data_dir().ok().as_deref(),
+        ) {
+            command.env("EXEC_OSS_API_ENDPOINT_FILE", ep);
+        }
         if let Some(recorder) = app.try_state::<Arc<FatalRecorder>>() {
-            if let Some(directory) = recorder
-                .event_directory()
-                .and_then(|path| path.to_str().map(str::to_owned))
-            {
-                command.env("EXEC_DIAGNOSTICS_DIR", directory);
+            if let Some(dir) = recorder.event_directory() {
+                command.env("EXEC_DIAGNOSTICS_DIR", dir);
             }
             if matches!(recorder.build_channel(), "development" | "packaged") {
                 command.env("EXEC_BUILD_CHANNEL", recorder.build_channel());
@@ -236,7 +238,6 @@ impl VoiceInputBridge {
     pub fn state_rx(&self) -> watch::Receiver<AppState> {
         self.shared.state_tx.subscribe()
     }
-
     pub fn ready_info(&self) -> ReadyInfo {
         self.shared
             .ready
@@ -244,7 +245,6 @@ impl VoiceInputBridge {
             .cloned()
             .expect("ready info exists after spawn")
     }
-
     pub fn update_auth(&self, token: String, expires_at: i64, _generation: u64) {
         self.shared.publish_auth(token, expires_at);
     }

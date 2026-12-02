@@ -13,10 +13,12 @@
 //! on a permission menu that nobody is watching, so Exec grants exactly these four when it
 //! registers its server.
 
-use std::fs;
-use std::path::Path;
-
 use serde_json::{json, Value};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use super::Cli;
 
@@ -54,6 +56,11 @@ pub fn is_least_privilege_configured(cli: Cli, user_home: &Path) -> bool {
     match cli {
         Cli::Antigravity => {
             let path = user_home.join(".gemini/antigravity-cli/settings.json");
+            if !fs::symlink_metadata(&path)
+                .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_file())
+            {
+                return false;
+            }
             fs::read_to_string(&path)
                 .ok()
                 .and_then(|c| serde_json::from_str::<Value>(&c).ok())
@@ -123,33 +130,52 @@ fn update_antigravity_allow_list(
     user_home: &Path,
     change: impl FnOnce(&mut Vec<Value>) -> Result<usize, String>,
 ) -> Result<usize, String> {
-    let settings_dir = user_home.join(".gemini").join("antigravity-cli");
-    let settings_path = settings_dir.join("settings.json");
+    static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
+    static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
 
-    if !settings_dir.is_dir() {
-        return Err(
-            "Antigravity CLI configuration not found. Run 'agy' first to initialize settings."
-                .into(),
-        );
+    let _guard = SETTINGS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let gemini_dir = user_home.join(".gemini");
+    let gemini_meta = fs::symlink_metadata(&gemini_dir).map_err(|_| {
+        "Antigravity CLI configuration not found. Run 'agy' first to initialize settings."
+            .to_string()
+    })?;
+    if gemini_meta.file_type().is_symlink() || !gemini_meta.is_dir() {
+        return Err("Antigravity CLI configuration directory is invalid.".into());
+    }
+    let settings_dir = gemini_dir.join("antigravity-cli");
+    let dir_meta = fs::symlink_metadata(&settings_dir).map_err(|_| {
+        "Antigravity CLI configuration not found. Run 'agy' first to initialize settings."
+            .to_string()
+    })?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return Err("Antigravity CLI configuration directory is invalid.".into());
     }
 
-    let mut data: Value = if settings_path.is_file() {
-        let content = fs::read_to_string(&settings_path)
-            .map_err(|e| format!("Failed to read settings.json: {e}"))?;
-        serde_json::from_str(&content).unwrap_or_else(|_| json!({}))
-    } else {
-        json!({})
-    };
-
-    let permissions = data
+    let settings_path = settings_dir.join("settings.json");
+    let (mut data, mode) = read_settings_object(&settings_path)?;
+    let root = data
         .as_object_mut()
-        .ok_or_else(|| "settings.json root is not an object".to_string())?
+        .ok_or_else(|| "settings.json root is not an object".to_string())?;
+    if let Some(existing_permissions) = root.get("permissions") {
+        let perms_obj = existing_permissions
+            .as_object()
+            .ok_or_else(|| "settings.json permissions is not an object".to_string())?;
+        if let Some(existing_allow) = perms_obj.get("allow") {
+            if !existing_allow.is_array() {
+                return Err("settings.json permissions.allow is not a list".into());
+            }
+        }
+    }
+    let permissions = root
         .entry("permissions")
         .or_insert_with(|| json!({ "allow": [] }));
-    if !permissions.get("allow").is_some_and(Value::is_array) {
-        permissions["allow"] = json!([]);
-    }
-    let allow = permissions["allow"]
+    let allow = permissions
+        .as_object_mut()
+        .ok_or_else(|| "settings.json permissions is not an object".to_string())?
+        .entry("allow")
+        .or_insert_with(|| json!([]))
         .as_array_mut()
         .ok_or_else(|| "settings.json permissions.allow is not a list".to_string())?;
     let before = allow.clone();
@@ -160,13 +186,97 @@ fn update_antigravity_allow_list(
 
     let formatted = serde_json::to_string_pretty(&data)
         .map_err(|e| format!("Failed to format settings.json: {e}"))?;
-    let staged = settings_dir.join(".settings.json.exec-tmp");
-    fs::write(&staged, formatted).map_err(|e| format!("Failed to write settings.json: {e}"))?;
-    fs::rename(&staged, &settings_path).map_err(|e| {
-        let _ = fs::remove_file(&staged);
-        format!("Failed to write settings.json: {e}")
-    })?;
+    let counter = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
+    let staged = settings_dir.join(format!(
+        ".settings.json.exec-tmp.{}.{counter}",
+        std::process::id()
+    ));
+    write_staged_settings(&staged, &settings_path, formatted.as_bytes(), mode)?;
     Ok(added)
+}
+
+fn read_settings_object(settings_path: &Path) -> Result<(Value, u32), String> {
+    match fs::symlink_metadata(settings_path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err("Refusing to modify symlinked settings.json.".into());
+            }
+            if !meta.is_file() {
+                return Err("settings.json is not a regular file.".into());
+            }
+            #[cfg(unix)]
+            let mode = {
+                use std::os::unix::fs::PermissionsExt;
+                meta.permissions().mode() & 0o777
+            };
+            #[cfg(not(unix))]
+            let mode = 0o600;
+            let content = read_regular_string(settings_path)?;
+            if content.is_empty() {
+                return Ok((json!({}), mode));
+            }
+            let parsed: Value = serde_json::from_str(&content)
+                .map_err(|e| format!("Failed to parse settings.json: {e}"))?;
+            Ok((parsed, mode))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok((json!({}), 0o600)),
+        Err(err) => Err(format!("Failed to inspect settings.json: {err}")),
+    }
+}
+
+fn read_regular_string(path: &Path) -> Result<String, String> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|e| format!("Failed to read settings.json: {e}"))?;
+    let mut content = String::new();
+    file.read_to_string(&mut content)
+        .map_err(|e| format!("Failed to read settings.json: {e}"))?;
+    Ok(content)
+}
+
+fn write_staged_settings(
+    staged: &Path,
+    settings_path: &Path,
+    bytes: &[u8],
+    mode: u32,
+) -> Result<(), String> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    let mut file = options
+        .open(staged)
+        .map_err(|e| format!("Failed to write settings.json: {e}"))?;
+    let outcome = (|| -> Result<(), String> {
+        file.write_all(bytes)
+            .map_err(|e| format!("Failed to write settings.json: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(mode))
+                .map_err(|e| format!("Failed to write settings.json: {e}"))?;
+        }
+        file.sync_all()
+            .map_err(|e| format!("Failed to write settings.json: {e}"))?;
+        drop(file);
+        fs::rename(staged, settings_path).map_err(|e| format!("Failed to write settings.json: {e}"))
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_file(staged);
+    }
+    outcome
 }
 
 #[cfg(test)]

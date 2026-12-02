@@ -5,6 +5,7 @@ mod file_records;
 mod file_tests;
 #[cfg(test)]
 mod observation_race_tests;
+pub mod oss_token;
 mod persisted;
 pub mod private_file;
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub struct AccountAuthority {
     source: Arc<PersistedAccount>,
     store: Arc<Store>,
     observed: Mutex<Option<Option<AccountLease>>>,
+    oss_token: Option<oss_token::OssTokenCache>,
     #[cfg(test)]
     fixture: bool,
     #[cfg(test)]
@@ -42,19 +44,39 @@ pub struct AccountAuthority {
 
 impl AccountAuthority {
     pub fn open(data_root: &Path, store: Arc<Store>) -> Arc<Self> {
-        Self::with_source(PersistedAccount::open(data_root), store)
+        Self::with_source_and_token(
+            PersistedAccount::open(data_root),
+            store,
+            Some(oss_token::OssTokenCache::new(data_root)),
+        )
     }
 
+    #[allow(dead_code)]
     fn with_source(source: Arc<PersistedAccount>, store: Arc<Store>) -> Arc<Self> {
+        Self::with_source_and_token(source, store, None)
+    }
+
+    fn with_source_and_token(
+        source: Arc<PersistedAccount>,
+        store: Arc<Store>,
+        oss_token: Option<oss_token::OssTokenCache>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             source,
             store,
             observed: Mutex::new(None),
+            oss_token,
             #[cfg(test)]
             fixture: false,
             #[cfg(test)]
             _fixture_root: None,
         })
+    }
+
+    pub fn oss_local_token(&self) -> Option<String> {
+        self.oss_token
+            .as_ref()
+            .and_then(oss_token::OssTokenCache::get)
     }
 
     pub fn permits(&self, user_id: &str) -> bool {
@@ -98,10 +120,12 @@ impl AccountAuthority {
             root.path(),
             Arc::new(persisted::MemoryRecords::default()),
         );
+        let oss_token = Some(oss_token::OssTokenCache::new(root.path()));
         Arc::new(Self {
             source,
             store,
             observed: Mutex::new(None),
+            oss_token,
             fixture: true,
             _fixture_root: Some(root),
         })

@@ -185,7 +185,7 @@ gate voice-recording    heavy without_packaging_inputs in_dir apps/desktop/src-t
 gate voice-tools        node --test scripts/qa/voice-physical.test.mjs
 gate line-budget        node scripts/agents/check-line-counts.mjs
 gate line-budget-test   node --test scripts/agents/check-line-counts.test.mjs scripts/agents/agent-verify.test.mjs scripts/agents/agent-verify-media.test.mjs scripts/agents/verify-processes.test.mjs scripts/hooks/checks.test.mjs
-gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/voice-integration-ci.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/agents/ci-rust-setup.test.mjs scripts/ci/prepare-rust-cache.test.mjs scripts/ci/with-test-postgres.test.mjs
+gate ci-workflows       node --test scripts/agents/ci-workflows.test.mjs scripts/agents/voice-integration-ci.test.mjs scripts/agents/ci-self-hosted.test.mjs scripts/agents/ci-rust-setup.test.mjs scripts/ci/prepare-rust-cache.test.mjs scripts/ci/with-test-postgres.test.mjs scripts/release/versioning.test.mjs scripts/release/trigger-release.test.mjs scripts/release/desktop-release-workflow.test.mjs scripts/build/generate-update-manifest.test.mjs
 gate memory-reset-test  env PYTHONDONTWRITEBYTECODE=1 python3 scripts/dev/repair-memory-reset-tags.test.py
 gate mcp-python         env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/mcp -p test_external_client.py
 gate wake-model-test    in_dir packages/engine/wake-up-model 'PY="./.venv/bin/python"; [ -x "$PY" ] || PY="python3"; PYTHONDONTWRITEBYTECODE=1 "$PY" -m unittest discover -s . -p "test_*.py"'

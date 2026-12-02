@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { build, parseArguments as buildArguments } from './build-exec-media.mjs';
+import { build, EXEC_MEDIA_BUILD_TIMEOUT_MS, parseArguments as buildArguments } from './build-exec-media.mjs';
 import { stageOptions } from './stage-exec-media.mjs';
 import {
   MAX_MEDIA_LOGICAL_BYTES,
@@ -49,7 +49,7 @@ test('helper remains nested in the enclosing Console bundle with watermark resou
   assert.equal(paths.helper, '/tmp/Exec.app/Contents/Resources/exec-media.app');
   assert.equal(paths.binary, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/MacOS/exec-media');
   assert.equal(paths.watermark, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/Resources/exec-export-watermark.png');
-  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/execd');
+  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/Exec');
 });
 
 test('ad hoc absent team and wrong identifiers fail the release gate', () => {
@@ -144,6 +144,26 @@ test('Swift media build and test scripts isolate module caches per invocation', 
     const source = await readFile(new URL(rel, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /\/tmp\/exec-media-swift-cache/);
     assert.match(source, /mkdtemp\(path\.join\(os\.tmpdir\(\), 'exec-media-module-cache-'\)\)/);
+  }
+});
+
+test('capture-block-helper fallback build timeout exceeds build-exec-media total budget and abort cleans module cache', async () => {
+  const { EXEC_MEDIA_FALLBACK_BUILD_TIMEOUT_MS } = await import('../../packages/editor/scripts/capture-block-helper.mjs');
+  assert.ok(
+    EXEC_MEDIA_FALLBACK_BUILD_TIMEOUT_MS > EXEC_MEDIA_BUILD_TIMEOUT_MS,
+    `fallback timeout (${EXEC_MEDIA_FALLBACK_BUILD_TIMEOUT_MS}ms) must exceed build budget (${EXEC_MEDIA_BUILD_TIMEOUT_MS}ms)`,
+  );
+
+  const controller = new AbortController();
+  controller.abort(new Error('cancelled before compile'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'exec-media-abort-test-'));
+  try {
+    await assert.rejects(
+      () => build({ output: path.join(dir, 'exec-media.app'), architecture: 'arm64', development: true }, { signal: controller.signal }),
+      /cancelled before compile/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

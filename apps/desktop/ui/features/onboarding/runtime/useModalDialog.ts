@@ -1,6 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
-const TOP_LAYER_EXEMPT = '[popover="manual"], [data-core-recovery-overlay="true"]';
+import { TOP_LAYER_EXEMPT_ATTRIBUTE } from '../../../components/top-layer.js';
+
+export { TOP_LAYER_EXEMPT_ATTRIBUTE };
+const TOP_LAYER_EXEMPT = `[popover="manual"], [data-core-recovery-overlay="true"], [${TOP_LAYER_EXEMPT_ATTRIBUTE}="true"]`;
 
 /**
  * Opens `<dialog>` over the Console while keeping `[popover="manual"]` toasts interactive:

@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { GRANTS, PermissionGrantRow, SettingsEmpty, SettingsGroup, usePermissionGrants } from '../../settings/public.js';
 
 /**
@@ -15,13 +16,26 @@ const ONBOARDING_GRANTS = GRANTS.flatMap((grant) => {
   return why ? [{ ...grant, description: why }] : [];
 });
 
-export function PermissionsBody(): React.JSX.Element {
+export function PermissionsBody({ onReadyChange }: { onReadyChange?: (ready: boolean) => void }): React.JSX.Element {
   const grants = usePermissionGrants();
+  const { permissions } = grants;
+  const ready = permissions?.platform === 'unsupported'
+    || (permissions?.platform === 'macos' && ONBOARDING_GRANTS.every(({ state }) => permissions[state] === 'granted'));
+  useLayoutEffect(() => {
+    onReadyChange?.(ready);
+    return () => onReadyChange?.(false);
+  }, [onReadyChange, ready]);
+
   return (
-    <SettingsGroup title="System access" labelledBy="onboarding-permissions-heading">
-      {grants.permissions?.platform === 'unsupported'
-        ? <SettingsEmpty title="Nothing to allow" description="This computer does not ask for these permissions." />
-        : ONBOARDING_GRANTS.map((grant) => <PermissionGrantRow key={grant.id} grant={grant} {...grants} />)}
-    </SettingsGroup>
+    <>
+      <SettingsGroup title="System access" labelledBy="onboarding-permissions-heading">
+        {permissions?.platform === 'unsupported'
+          ? <SettingsEmpty title="Nothing to allow" description="This computer does not ask for these permissions." />
+          : ONBOARDING_GRANTS.map((grant) => <PermissionGrantRow key={grant.id} grant={grant} {...grants} />)}
+      </SettingsGroup>
+      {permissions?.platform === 'macos' && !ready && (
+        <p className="mt-2 type-hint normal-case tracking-normal text-muted-foreground">Allow all three permissions to continue.</p>
+      )}
+    </>
   );
 }

@@ -80,6 +80,9 @@ const AppUsageSyncBatchesTotal Name = "exec_app_usage_sync_batches_total"
 // Finite desktop commands that hit the 45 second watchdog.
 const AppIPCTimeoutsTotal Name = "exec_app_ipc_timeouts_total"
 
+// Requests to reveal the running app when Accessibility setup needs manual recovery.
+const AppAccessibilityRecoveryTotal Name = "exec_app_accessibility_recovery_total"
+
 // Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.
 const AppUncleanExitsTotal Name = "exec_app_unclean_exits_total"
 
@@ -179,6 +182,12 @@ const OssUnconfiguredRefusalsTotal Name = "exec_oss_unconfigured_refusals_total"
 // Open-Source Mode provider key pushes that failed after every retry, by target.
 const OssProviderSyncFailuresTotal Name = "exec_oss_provider_sync_failures_total"
 
+// In-app update manifest checks by outcome.
+const AppUpdateChecksTotal Name = "exec_app_update_checks_total"
+
+// In-app update install attempts by terminal or handoff outcome.
+const AppUpdateInstallsTotal Name = "exec_app_update_installs_total"
+
 // definitions lists every metric, in catalog order.
 var definitions = []Definition{
 	{Name: APIHTTPRequestsTotal, Kind: Counter, Origin: OriginAPI, Help: "HTTP requests served, by route template and status class.", Labels: []Label{{Name: "route", Open: true, Limit: 128}, {Name: "status_class", Values: []string{"1xx", "2xx", "3xx", "4xx", "5xx"}}}},
@@ -206,6 +215,7 @@ var definitions = []Definition{
 	{Name: AppCloudRequestDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Desktop to Exec API round-trip time.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "client_error", "server_error", "unreachable"}}}, Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30}},
 	{Name: AppUsageSyncBatchesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Usage outbox batches by settlement. retired means local usage was destroyed.", Labels: []Label{{Name: "outcome", Values: []string{"synced", "retry", "retired"}}}},
 	{Name: AppIPCTimeoutsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Finite desktop commands that hit the 45 second watchdog.", Labels: []Label{}},
+	{Name: AppAccessibilityRecoveryTotal, Kind: Counter, Origin: OriginDesktop, Help: "Requests to reveal the running app when Accessibility setup needs manual recovery.", Labels: []Label{{Name: "outcome", Values: []string{"requested", "refused", "failed"}}}},
 	{Name: AppUncleanExitsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.", Labels: []Label{}},
 	{Name: AppChildRestartsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Recoveries of a supervised local process after it was lost.", Labels: []Label{{Name: "child", Values: []string{"engine", "voice_input"}}}},
 	{Name: InstructionsSavesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Saves of agent instructions or a canvas or video style by what they belong to and how they ended. refused is a rule that stopped the save, failed is the disk or the app.", Labels: []Label{{Name: "target", Values: []string{"project", "canvas", "video"}}, {Name: "outcome", Values: []string{"saved", "refused", "failed"}}}},
@@ -239,4 +249,6 @@ var definitions = []Definition{
 	{Name: SshSandboxRunsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Sandboxed SSH Loop runs by settlement outcome.", Labels: []Label{{Name: "outcome", Values: []string{"completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"}}}},
 	{Name: OssUnconfiguredRefusalsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Open-Source Mode actions refused because the provider API key is not configured, by surface.", Labels: []Label{{Name: "surface", Values: []string{"voice", "dictation", "memory", "generation"}}}},
 	{Name: OssProviderSyncFailuresTotal, Kind: Counter, Origin: OriginDesktop, Help: "Open-Source Mode provider key pushes that failed after every retry, by target.", Labels: []Label{{Name: "target", Values: []string{"go_api", "daemon"}}}},
+	{Name: AppUpdateChecksTotal, Kind: Counter, Origin: OriginDesktop, Help: "In-app update manifest checks by outcome.", Labels: []Label{{Name: "outcome", Values: []string{"up_to_date", "available", "unconfigured", "unreachable", "invalid_manifest"}}}},
+	{Name: AppUpdateInstallsTotal, Kind: Counter, Origin: OriginDesktop, Help: "In-app update install attempts by terminal or handoff outcome.", Labels: []Label{{Name: "outcome", Values: []string{"restarting", "cancelled", "blocked_location", "download_failed", "verification_failed", "swap_failed"}}}},
 }

@@ -41,6 +41,9 @@ pub fn spawn_pty(
         )
     })?;
 
+    if let Some(home_root) = manager.home_root() {
+        launch.set_default_home_root(home_root);
+    }
     let spawn_failure = launch.spawn_failure();
     let tool_grant = launch.take_tool_grant();
     let cmd = launch.into_command(cwd)?;

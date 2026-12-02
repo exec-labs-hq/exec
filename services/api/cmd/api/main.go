@@ -20,7 +20,6 @@ import (
 	"github.com/exec/api/internal/http/handlers"
 	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/inference"
-	"github.com/exec/api/internal/inference/providers/openrouter"
 	"github.com/exec/api/internal/logging"
 	"github.com/exec/api/internal/media"
 	"github.com/exec/api/internal/metrics"
@@ -55,6 +54,11 @@ func main() {
 		Service: "exec-api", Env: cfg.Env, Version: buildVersion, Commit: buildCommit, Level: cfg.LogLevel,
 	})
 	slog.SetDefault(logger)
+	autoMigrate, err := shouldAutoMigrate(os.Args[1:], os.Getenv)
+	if err != nil {
+		logger.Error("invalid command line flags", "error_kind", "invalid_flags")
+		os.Exit(2)
+	}
 	if err := cfg.Validate(); err != nil {
 		logger.Error("invalid configuration", "error", err)
 		os.Exit(1)
@@ -88,6 +92,9 @@ func main() {
 			return metrics.PoolStats{Idle: stat.IdleConns(), InUse: stat.AcquiredConns(), Max: stat.MaxConns()}
 		})
 	}
+	if autoMigrate {
+		mustRunOSSMigrations(ctx, dbHandles.Pool, logger)
+	}
 
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, MaxIdleConns: 256, MaxIdleConnsPerHost: 64,
@@ -98,34 +105,15 @@ func main() {
 	if !cfg.OSSMode && !cfg.AuthConfigured() {
 		logger.Warn("auth is not configured; only unauthenticated routes are served", "env", cfg.Env)
 	}
-	httpDeps := apihttp.Dependencies{Diagnostics: diagnostics, Metrics: registry}
+	httpDeps := apihttp.Dependencies{
+		Diagnostics:  diagnostics,
+		Metrics:      registry,
+		LoopbackOnly: cfg.OSSMode,
+	}
 	var inferenceGateway *inference.Gateway
 	var ossRuntime *ossruntime.Runtime
 	if cfg.OSSMode {
-		ossTokens := mustPrepareOSS(&cfg, logger)
-		var userMirror authmw.ClerkUserMirror
-		if dbHandles.Pool != nil {
-			userMirror = users.NewRepository(dbHandles.Pool)
-		}
-		usageRepo := usage.NewRepository(dbHandles.Pool)
-		runnerService := runners.NewService(runners.NewRepository(dbHandles.Pool), logger)
-		ossRuntime, err = ossruntime.New(ossruntime.Config{
-			Inference: cfg.Inference, Transport: transport, Usage: usageRepo,
-			Logger: logger, Metrics: registry, DrainGrace: inferenceDrainGrace, Tokens: ossTokens,
-		})
-		if err != nil {
-			logger.Error("oss runtime configuration failed", "error", err)
-			os.Exit(1)
-		}
-		httpDeps.Authenticate = authmw.RequireOSSUser(userMirror, ossTokens)
-		httpDeps.AuthenticateInference = runners.AuthenticateInferenceOrClerk(httpDeps.Authenticate, runnerService)
-		httpDeps.MetricsIngest = &handlers.MetricsIngest{Metrics: registry, Activity: appactivity.NewRepository(dbHandles.Pool)}
-		httpDeps.Usage = &handlers.Usage{Repository: usageRepo}
-		httpDeps.Orchestration = &handlers.Orchestration{Service: orchestration.NewService(orchestration.NewRepository(dbHandles.Pool))}
-		httpDeps.Runners = runners.NewHandler(runnerService, registry)
-		httpDeps.Inference, httpDeps.Media = ossRuntime.Inference(), ossRuntime.Media()
-		httpDeps.VoiceLive, httpDeps.Dictation, httpDeps.VoicePreview = ossRuntime.VoiceLive(), ossRuntime.Dictation(), ossRuntime.VoicePreview()
-		httpDeps.OSSProviders = ossRuntime.Providers()
+		ossRuntime = mustWireOSSDependencies(&cfg, dbHandles, transport, registry, logger, &httpDeps)
 	} else if cfg.AuthConfigured() {
 		clerk.SetKey(cfg.Auth.ClerkSecretKey)
 		userRepo := users.NewRepository(dbHandles.Pool)
@@ -201,8 +189,11 @@ func main() {
 		}
 	}
 
+	listener, cleanupEndpoint := mustListenAndPublishEndpoint(cfg.Addr, logger)
+	defer cleanupEndpoint()
+
 	server := &http.Server{
-		Addr:              cfg.Addr,
+		Addr:              listener.Addr().String(),
 		Handler:           apihttp.NewRouter(httpDeps),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Media upload routes extend per-request read deadlines via ResponseController.
@@ -227,9 +218,9 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		logger.Info("starting exec api", "addr", cfg.Addr, "oss_mode", cfg.OSSMode, "auth_configured", cfg.AuthConfigured(),
+		logger.Info("starting exec api", "addr", listener.Addr().String(), "oss_mode", cfg.OSSMode, "auth_configured", cfg.AuthConfigured(),
 			"inference_enabled", cfg.Inference.Gateway.Enabled(), "diagnostics_dir_set", cfg.DiagnosticsDirectory != "")
-		errCh <- server.ListenAndServe()
+		errCh <- server.Serve(listener)
 	}()
 
 	select {
@@ -237,6 +228,7 @@ func main() {
 		logger.Info("shutdown signal received")
 	case err := <-errCh:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			cleanupEndpoint()
 			logger.Error("http server failed", "error", err)
 			os.Exit(1)
 		}
@@ -245,55 +237,10 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
+		cleanupEndpoint()
 		logger.Error("http shutdown failed", "error", err)
 		os.Exit(1)
 	}
 	shutdownMetrics(metricsServer, time.Second, logger)
 	logger.Info("exec api stopped")
-}
-
-// newInference wires the provider-neutral gateway. Each configured provider is
-// registered here explicitly; adding one is a new adapter plus a few lines.
-func newInference(cfg config.Gateway, shared *http.Transport, repo *usage.Repository, logger *slog.Logger, recorder *metrics.Registry) (*inference.Gateway, error) {
-	// Models can take far longer than the shared pool's 10s response-header
-	// limit to send a first byte, so inference gets its own pool. Deadlines
-	// come from each request's context instead.
-	modelTransport := shared.Clone()
-	modelTransport.ResponseHeaderTimeout = 0
-	modelHTTP := &http.Client{Transport: modelTransport}
-
-	var providers []inference.Provider
-	if cfg.OpenRouter.APIKey != "" {
-		client, err := openrouter.New(openrouter.Config{
-			APIKey: cfg.OpenRouter.APIKey, BaseURL: cfg.OpenRouter.BaseURL,
-			AppURL: cfg.OpenRouter.AppURL, AppTitle: cfg.OpenRouter.AppTitle, HTTPClient: modelHTTP,
-		})
-		if err != nil {
-			return nil, err
-		}
-		providers = append(providers, client.Provider())
-	}
-	registry, err := inference.NewRegistry(providers...)
-	if err != nil {
-		return nil, err
-	}
-	gateway, err := inference.NewGateway(inference.GatewayConfig{
-		Registry: registry,
-		Policy: inference.Policy{
-			DefaultProvider: cfg.DefaultProvider, Aliases: cfg.Aliases, Allowed: cfg.AllowedModels,
-			MaxOutputTokens: cfg.MaxOutputTokens,
-		},
-		Limits: inference.Limits{
-			MaxConcurrent: cfg.MaxConcurrentPerUser, MaxPerMinute: cfg.MaxRequestsPerMinute,
-			DailyBudgetUSD: cfg.DailyBudgetUSD,
-		},
-		// Readers always wire the blob store so rollbacks and rolling deploys replay manifests;
-		// writers turn on only when EXEC_MEDIA_BLOB_STORE=1.
-		Ledger: repo, Idempotency: repo, MediaBlobs: repo, ReadOnlyMediaBlobs: !cfg.MediaBlobStore,
-		Logger: logger, Metrics: recorder,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return gateway, nil
 }

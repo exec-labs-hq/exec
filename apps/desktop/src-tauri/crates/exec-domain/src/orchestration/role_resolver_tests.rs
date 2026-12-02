@@ -134,6 +134,8 @@ fn team_role() -> Role {
         can_delegate: false,
         skill_id: None,
         candidates: vec![candidate(0, "claude_code"), candidate(1, "opencode")],
+        route_customized: false,
+        route_degraded: false,
     }
 }
 

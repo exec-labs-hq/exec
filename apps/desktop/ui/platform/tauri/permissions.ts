@@ -27,3 +27,7 @@ export const requestPermissionSetup = (permission: PermissionKind): Promise<Perm
   isBrowserPreview
     ? Promise.resolve(MOCK_PERMISSION_SNAPSHOT)
     : invoke('request_permission_setup', { permission });
+
+/** Select the running app bundle for manual Accessibility setup. */
+export const revealAccessibilityApp = (): Promise<void> =>
+  isBrowserPreview ? Promise.resolve() : invokeFinite('reveal_accessibility_app');

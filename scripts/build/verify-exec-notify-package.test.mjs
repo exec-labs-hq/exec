@@ -20,7 +20,7 @@ test('only supported target architectures and app bundles are accepted', () => {
 test('helper remains nested in the enclosing Console bundle', () => {
   const paths = packagePaths('/tmp/Exec.app');
   assert.equal(paths.helper, '/tmp/Exec.app/Contents/Resources/exec-notify.app');
-  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/execd');
+  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/Exec');
 });
 
 test('ad hoc absent team and wrong identifiers fail the release gate', () => {

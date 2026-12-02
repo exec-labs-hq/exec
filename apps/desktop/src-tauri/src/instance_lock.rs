@@ -1,11 +1,10 @@
 //! Exclusive ownership of the desktop GUI instance.
-//!
-//! `execd` owns the writable data root. This separate guard only prevents two
-//! desktop shells from creating competing windows for one user session.
+//! `execd` owns the data root; this guard prevents duplicate desktop shells.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -16,7 +15,7 @@ use std::os::windows::fs::OpenOptionsExt;
 
 #[derive(Debug)]
 pub(crate) struct InstanceLock {
-    file: File,
+    file: Mutex<Option<File>>,
 }
 
 #[derive(Debug)]
@@ -55,13 +54,26 @@ impl InstanceLock {
                 InstanceLockError::Io(error)
             }
         })?;
-        Ok(Self { file })
+        Ok(Self {
+            file: Mutex::new(Some(file)),
+        })
+    }
+
+    pub(crate) fn release(&self) {
+        if let Some(file) = self
+            .file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            unlock(&file);
+        }
     }
 }
 
 impl Drop for InstanceLock {
     fn drop(&mut self) {
-        unlock(&self.file);
+        self.release();
     }
 }
 
@@ -108,9 +120,7 @@ fn try_lock(file: &File) -> io::Result<()> {
 
 #[cfg(windows)]
 fn try_lock(_file: &File) -> io::Result<()> {
-    // `open_lock_file` uses Windows `share_mode(0)`, so opening the guard is
-    // already the exclusive, process-lifetime lock. There is no second syscall
-    // to perform here; this function only keeps the platform call site uniform.
+    // `share_mode(0)` in `open_lock_file` already holds an exclusive handle.
     Ok(())
 }
 
@@ -150,13 +160,11 @@ mod tests {
     fn ownership_is_exclusive_until_the_owner_drops() {
         let root = temporary_root();
         let first = InstanceLock::acquire(&root).unwrap();
-
         assert!(matches!(
             InstanceLock::acquire(&root),
             Err(InstanceLockError::AlreadyRunning)
         ));
-
-        drop(first);
+        first.release();
         let second = InstanceLock::acquire(&root).unwrap();
         assert!(root.join("exec.gui.lock").exists());
         drop(second);
@@ -178,11 +186,9 @@ mod tests {
     fn ownership_is_exclusive_across_processes_and_recovers_after_exit() {
         let root = temporary_root();
         let owner = InstanceLock::acquire(&root).unwrap();
-
         run_process_probe(&root, "denied");
         drop(owner);
         run_process_probe(&root, "acquired");
-
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -229,14 +235,10 @@ mod tests {
     #[test]
     fn lock_file_is_private() {
         use std::os::unix::fs::PermissionsExt;
-
         let root = temporary_root();
         let owner = InstanceLock::acquire(&root).unwrap();
-        let mode = std::fs::metadata(root.join("exec.gui.lock"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
+        let meta = std::fs::metadata(root.join("exec.gui.lock")).unwrap();
+        let mode = meta.permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         drop(owner);
         std::fs::remove_dir_all(root).unwrap();

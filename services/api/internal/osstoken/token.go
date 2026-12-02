@@ -85,6 +85,7 @@ type Verifier struct {
 
 	mu         sync.RWMutex
 	token      []byte
+	lastInfo   os.FileInfo
 	lastReload time.Time
 	now        func() time.Time
 }
@@ -95,7 +96,8 @@ func Open(path string) (*Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Verifier{path: path, token: []byte(token), now: time.Now}, nil
+	info, _ := os.Lstat(path)
+	return &Verifier{path: path, token: []byte(token), lastInfo: info, now: time.Now}, nil
 }
 
 // Verify reports whether presented equals the shared secret. On a mismatch it re-reads the file at
@@ -124,15 +126,22 @@ func (v *Verifier) reload() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := v.now()
-	if now.Sub(v.lastReload) < reloadInterval {
+	info, err := statValidTokenFile(v.path)
+	if err != nil {
+		v.lastReload = now
+		return false
+	}
+	inodeReplaced := v.lastInfo != nil && !os.SameFile(v.lastInfo, info)
+	if !inodeReplaced && now.Sub(v.lastReload) < reloadInterval {
 		return false
 	}
 	v.lastReload = now
-	fresh, err := read(v.path)
+	fresh, opened, err := readOpened(v.path, info)
 	if err != nil {
 		return false
 	}
 	v.token = []byte(fresh)
+	v.lastInfo = opened
 	return true
 }
 
@@ -201,37 +210,57 @@ func writeStaged(f *os.File, token string) error {
 // read returns the token at path or an error. It refuses symlinks, non-regular files, files readable
 // by other users, oversized files, and anything that is not exactly 64 lower-case hex characters.
 func read(path string) (string, error) {
+	info, err := statValidTokenFile(path)
+	if err != nil {
+		return "", err
+	}
+	token, _, err := readOpened(path, info)
+	return token, err
+}
+
+func statValidTokenFile(path string) (os.FileInfo, error) {
+	dirInfo, err := os.Lstat(filepath.Clean(filepath.Dir(path)))
+	if err != nil {
+		return nil, err
+	}
+	if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
+		return nil, errInvalidToken
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxFileBytes {
-		return "", errInvalidToken
+		return nil, errInvalidToken
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return "", errInvalidToken
+		return nil, errInvalidToken
 	}
+	return info, nil
+}
+
+func readOpened(path string, expected os.FileInfo) (string, os.FileInfo, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer func() { _ = f.Close() }()
 	opened, err := f.Stat()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if !os.SameFile(info, opened) {
-		return "", errInvalidToken
+	if !os.SameFile(expected, opened) {
+		return "", nil, errInvalidToken
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxFileBytes))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	token := strings.TrimSpace(string(raw))
 	if !validToken(token) {
-		return "", errInvalidToken
+		return "", nil, errInvalidToken
 	}
-	return token, nil
+	return token, opened, nil
 }
 
 func validToken(token string) bool {

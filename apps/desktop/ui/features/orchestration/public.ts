@@ -82,6 +82,7 @@ export type {
   SkillInput,
   SkillInstallation,
 } from './model/contracts.js';
+export type { MutationCapability } from './model/types.js';
 export type { SkillSummary } from './model/skillSummary.js';
 export {
   orchestrationRunTree,

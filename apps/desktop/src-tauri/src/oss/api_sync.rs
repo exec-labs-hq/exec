@@ -89,12 +89,23 @@ pub(crate) async fn put_providers(
     }
 }
 
+fn resolve_attempt_providers_url(
+    oss: &OssState,
+    explicit_base_url: Option<&str>,
+) -> Result<reqwest::Url, SyncError> {
+    if let Some(explicit) = explicit_base_url.map(str::trim).filter(|v| !v.is_empty()) {
+        return resolve_loopback_providers_url(Some(explicit)).map_err(|_| SyncError::InvalidUrl);
+    }
+    let dynamic = oss.dynamic_endpoint_url();
+    resolve_loopback_providers_url(dynamic.as_deref()).map_err(|_| SyncError::InvalidUrl)
+}
+
 async fn put_once(
     oss: &Arc<OssState>,
-    url: &Result<reqwest::Url, &'static str>,
+    explicit_base_url: Option<&str>,
     keys: &ResolvedOssKeys,
 ) -> Result<(), SyncError> {
-    let url = url.as_ref().map_err(|_| SyncError::InvalidUrl)?;
+    let url = resolve_attempt_providers_url(oss, explicit_base_url)?;
     let client = loopback_http_client().ok_or(SyncError::ClientUnavailable)?;
     let reader = oss.clone();
     let token = tauri::async_runtime::spawn_blocking(move || reader.local_token())
@@ -102,19 +113,19 @@ async fn put_once(
         .ok()
         .flatten()
         .ok_or(SyncError::TokenUnavailable)?;
-    put_providers(client, url, &token, keys).await
+    put_providers(client, &url, &token, keys).await
 }
 
 async fn push_go(
     oss: &Arc<OssState>,
-    url: &Result<reqwest::Url, &'static str>,
+    explicit_base_url: Option<&str>,
     keys: &ResolvedOssKeys,
     at: u64,
 ) {
     let outcome = push_with_retry(
         &LADDER,
         || oss.revision() != at,
-        || put_once(oss, url, keys),
+        || put_once(oss, explicit_base_url, keys),
     )
     .await;
     let (gemini_configured, openrouter_configured) =
@@ -160,11 +171,10 @@ pub(crate) async fn sync_with(
     let _gate = oss.sync_gate().lock().await;
     let at = oss.revision();
     let keys = oss.resolved_keys();
-    let url = resolve_loopback_providers_url(base_url);
     let openrouter_configured = keys.openrouter.is_some();
     // The daemon call takes its own locks, so it stays off the async executor.
     let _ = tauri::async_runtime::spawn_blocking(move || daemon(openrouter_configured)).await;
-    push_go(oss, &url, &keys, at).await;
+    push_go(oss, base_url, &keys, at).await;
 }
 
 /// Syncs the latest committed keys to the Go API and `execd`. Safe to call concurrently and repeatedly.

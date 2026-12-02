@@ -9,7 +9,8 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 pub const FILE_NAME: &str = "oss-local.token";
 pub const ENV_FILE: &str = "EXEC_OSS_TOKEN_FILE";
 /// 32 bytes of CSPRNG entropy.
@@ -23,6 +24,59 @@ pub fn path_for(data_root: &Path, override_path: Option<&std::ffi::OsStr>) -> Pa
     match override_path.filter(|value| !value.is_empty()) {
         Some(custom) => PathBuf::from(custom),
         None => data_root.join(FILE_NAME),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+impl FileStamp {
+    fn from_meta(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+            #[cfg(unix)]
+            dev: meta.dev(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+        }
+    }
+}
+
+/// Caches a validated `0600` 64-hex token and reloads automatically when rotated on disk.
+#[derive(Default)]
+pub struct CachedToken {
+    inner: Mutex<Option<(FileStamp, String)>>,
+}
+
+impl CachedToken {
+    pub fn load_or_create(&self, path: &Path) -> io::Result<String> {
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            if meta.file_type().is_file() && meta.len() <= MAX_FILE_BYTES && !loose_mode(&meta) {
+                let stamp = FileStamp::from_meta(&meta);
+                let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some((cached_stamp, cached_token)) = guard.as_ref() {
+                    if *cached_stamp == stamp {
+                        return Ok(cached_token.clone());
+                    }
+                }
+            }
+        }
+        let fresh = load_or_create(path)?;
+        if let Ok(meta) = fs::symlink_metadata(path) {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            *guard = Some((FileStamp::from_meta(&meta), fresh.clone()));
+        }
+        Ok(fresh)
     }
 }
 

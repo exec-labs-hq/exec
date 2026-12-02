@@ -54,7 +54,18 @@ impl TerminalUserMcp {
         terminal: &str,
         agent: &str,
     ) -> Result<PtyLaunch, ServiceError> {
-        if matches!(launch, PtyLaunch::Shell) || !agent.starts_with("terminal:curated:") {
+        if matches!(launch, PtyLaunch::Shell) {
+            return Ok(launch);
+        }
+        if !agent.starts_with("terminal:curated:") {
+            if let Some(stub) = self
+                .builtin
+                .as_ref()
+                .and_then(|b| b.command.as_ref())
+                .filter(|path| usable_command(path))
+            {
+                launch = launch.with_mcp_stub(stub.clone());
+            }
             return Ok(launch);
         }
         if self.builtin.is_none() && agent != "terminal:curated:copilot" {
@@ -103,7 +114,8 @@ impl TerminalUserMcp {
                 agent.trim_start_matches("terminal:curated:"),
                 &workspace,
                 stub,
-            )?;
+            )?
+            .with_mcp_stub(stub.clone());
             let (token, mut grant) = grants.issue(scope, valid.clone())?;
             #[cfg(unix)]
             if agent == "terminal:curated:prime_agent" {

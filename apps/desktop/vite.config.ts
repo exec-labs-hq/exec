@@ -162,25 +162,30 @@ const host = process.env.TAURI_DEV_HOST;
 // to that root, i.e. apps/desktop/dist at the repo level.
 export default defineConfig(({ command, mode }) => {
   const qa = canvasQaBuildOptions(process.env, command);
-  const env = mode === 'test' ? {} : loadEnv(mode, repoRoot, '');
+  const hermeticOss = mode === 'oss' || process.env.EXEC_OSS_HERMETIC === '1';
+  const env = mode === 'test' || hermeticOss ? {} : loadEnv(mode, repoRoot, '');
   // One switch configures every layer: `EXEC_OSS_MODE=true` reaches this bundle, the Rust shell, the
-  // daemon and the Go API alike. An explicit VITE_EXEC_OSS_MODE (process, then .env) wins for the bundle only.
+  // daemon and the Go API alike. Hermetic OSS builds ignore .env and seal OSS mode unconditionally.
   const rawOssMode = mode === 'test'
     ? (process.env.VITE_EXEC_OSS_MODE ?? '')
     : (process.env.VITE_EXEC_OSS_MODE ?? process.env.EXEC_OSS_MODE ?? env.VITE_EXEC_OSS_MODE ?? env.EXEC_OSS_MODE ?? '');
-  const ossMode = /^(1|true)$/i.test(rawOssMode.trim());
+  const ossMode = hermeticOss ? true : /^(1|true)$/i.test(rawOssMode.trim());
   const outputRoot = qa.frontendOutDir ?? fileURLToPath(new URL('dist', import.meta.url));
   return {
   root: 'ui',
   define: {
     __EXEC_CANVAS_PERFORMANCE_QA__: JSON.stringify(qa.enabled),
     __EXEC_OSS_MODE__: JSON.stringify(ossMode),
+    ...(hermeticOss ? {
+      'import.meta.env.VITE_EXEC_OSS_MODE': JSON.stringify('true'),
+      'import.meta.env.VITE_CLERK_PUBLISHABLE_KEY': JSON.stringify(''),
+      'import.meta.env.VITE_DESKTOP_PERMISSION_BYPASS': JSON.stringify(''),
+      'import.meta.env.VITE_EXEC_FORCE_ONBOARDING': JSON.stringify(''),
+      'import.meta.env.VITE_AUTH_DIAG': JSON.stringify(''),
+    } : {}),
   },
-  // Load the repo-root .env. The root file is the single local-development env
-  // source for the local hosts, desktop UI, and OAuth starter config. Only
-  // VITE_-prefixed keys reach the browser bundle (envPrefix below).
-  envDir: repoRoot,
-  // tailwindcss(): Tailwind v4 has no config file - the Vite plugin scans the
+  // Load the repo-root .env during local development; disable .env loading completely in hermetic OSS builds.
+  envDir: hermeticOss ? false : repoRoot,
   // pages and compiles ui/styles/index.css, our single token/@theme source.
   plugins: [react(), tailwindcss(), materialIcons(outputRoot), harnessAssets(outputRoot), pdfjsAssets(outputRoot), studioAssets(repoRoot), studioLayoutInitialization(process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13'), devDependencyRevalidation()],
   resolve: { alias: studioAliases(repoRoot), dedupe: ['yjs', 'lib0'] },

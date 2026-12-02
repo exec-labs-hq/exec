@@ -23,7 +23,8 @@ use exec_domain::cloud_api::CloudApiClient;
 /// An invalid or insecure `EXEC_API_BASE_URL` leaves it unregistered, so calls fail with
 /// `cloud_unavailable` and no bearer token ever reaches an unvalidated host. Returns whether it is registered.
 pub(crate) fn register_client<R: tauri::Runtime>(app: &impl Manager<R>) -> bool {
-    match CloudApiClient::from_environment() {
+    let data_root = app.path().app_data_dir().ok();
+    match CloudApiClient::from_environment_with_data_root(data_root.as_deref()) {
         Ok(client) => app.manage(Arc::new(client)),
         Err(_) => false,
     }
@@ -64,6 +65,7 @@ where
     GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
     L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
 {
+    crate::oss::refresh_session_if_rotated(app).await;
     let gateway = scoped::ScopedGateway::new(app.clone(), expected_transition_epoch, gate, local);
     exec_domain::cloud_api::send(&gateway, request).await
 }
@@ -82,6 +84,7 @@ where
     GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
     L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
 {
+    crate::oss::refresh_session_if_rotated(app).await;
     let gateway = scoped::ScopedGateway::new(app.clone(), expected_transition_epoch, gate, local);
     exec_domain::cloud_api::CloudGateway::send_bytes(&gateway, request).await
 }
@@ -104,6 +107,7 @@ where
     W: FnMut(&[u8]) -> Result<(), crate::reliability::ServiceError> + Send,
     C: FnMut() -> Result<(), crate::reliability::ServiceError> + Send,
 {
+    crate::oss::refresh_session_if_rotated(app).await;
     scoped::send_fenced_stream(
         app,
         expected_transition_epoch,
@@ -128,5 +132,6 @@ where
     GFut: std::future::Future<Output = Result<(), crate::reliability::ServiceError>> + Send,
     L: FnOnce() -> Result<(), crate::reliability::ServiceError> + Send,
 {
+    crate::oss::refresh_session_if_rotated(app).await;
     scoped::send_fenced_transcribe_part(app, expected_transition_epoch, gate, local, request).await
 }

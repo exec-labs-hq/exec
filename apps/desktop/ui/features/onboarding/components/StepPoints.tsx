@@ -1,7 +1,7 @@
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 
 import {
-  AgentGlyph, BrowserGlyph, CanvasGlyph, CreatePullRequestGlyph, ExportGlyph, LayersGlyph,
+  AgentGlyph, AgentSettingsGlyph, BrowserGlyph, CanvasGlyph, CreatePullRequestGlyph, ExportGlyph, LayersGlyph,
   MicGlyph, MotionGlyph, ReviewGlyph, SaveGlyph, TaskListGlyph, TemplateGlyph, WavesGlyph,
 } from '../../../components/icons/index.js';
 
@@ -10,7 +10,7 @@ export type PointStep = 'welcome' | 'projects' | 'canvas' | 'video' | 'plans';
 
 /** One mark per fact, in the order `STEP_COPY` lists them. Kept here because icons are presentation, not copy. */
 const MARKS: Readonly<Record<PointStep, readonly IconType[]>> = {
-  welcome: [MicGlyph, AgentGlyph, CanvasGlyph],
+  welcome: [MicGlyph, AgentSettingsGlyph, CanvasGlyph],
   projects: [AgentGlyph, BrowserGlyph, CreatePullRequestGlyph],
   canvas: [LayersGlyph, MotionGlyph, SaveGlyph],
   video: [WavesGlyph, TemplateGlyph, ExportGlyph],

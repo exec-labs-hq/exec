@@ -62,6 +62,7 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
   const dictation = useOnboardingDictation(flow.step === 'dictation', voiceKeys.dictationOn && !ossKeyPending, practiceKeys[0]);
   const voiceStep = flow.step === 'voice' || flow.step === 'hands_free' ? flow.step : null;
   const voice = useOnboardingVoice(voiceStep, voiceKeys.voiceOn && !ossKeyPending, practiceKeys);
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const view = stepView({
     step: flow.step,
     account,
@@ -72,6 +73,8 @@ export function OnboardingScreen({ account, onClose, onBotCreated }: OnboardingS
     voice,
     creation,
     agents,
+    permissionsReady,
+    onPermissionsReadyChange: setPermissionsReady,
     ossKeys,
     ossKeyPending,
     ...(isOssMode() ? { onGoToKeys: () => flow.goToStep('oss_keys') } : {}),

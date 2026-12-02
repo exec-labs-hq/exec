@@ -7,8 +7,8 @@ node_modules/
 # --- build output (restore: `make build` / `cargo build`) ------------------
 dist/
 target/
-# Local macOS application bundle from `make desktop-app`.
-apps/desktop/release/
+# macOS app and DMG from `make desktop-app` / `make build-dmg`.
+desktop-build/
 # Generated Tauri external-binary inputs from `make desktop-sidecars`.
 apps/desktop/src-tauri/binaries/
 # Generated Harness Host resource from `npm run prepare-execd-bundle`.

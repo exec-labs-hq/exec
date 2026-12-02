@@ -85,8 +85,13 @@ impl DelegationSources for DaemonSources {
         self.host.loaded_sessions(&audience.user_id)
     }
 
-    fn directory(&self, _audience: &Audience) -> Result<RoleDirectory, ServiceRefusal> {
-        let mut builtin = builtin_roles_for(&self.runtime, self.cloud.as_ref());
+    fn directory(&self, audience: &Audience) -> Result<RoleDirectory, ServiceRefusal> {
+        let mut builtin = builtin_roles_for(
+            &self.runtime,
+            self.cloud.as_ref(),
+            &self.store,
+            &audience.user_id,
+        );
         normalize_terminal_candidates(&mut builtin);
         let mut roles = self
             .runtime

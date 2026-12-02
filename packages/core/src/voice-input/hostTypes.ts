@@ -18,6 +18,7 @@ export interface VoiceBinding {
 export interface Runtime {
   cfg: VoxConfig;
   apiBaseUrl: string;
+  resolveApiBaseUrl?: () => string;
   engine: EngineClient;
   substrate: EngineSubstrate;
   voiceAdapter: VoiceProviderAdapter;

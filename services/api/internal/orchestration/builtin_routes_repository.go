@@ -60,6 +60,17 @@ func (r *Repository) SaveBuiltinRoleRoute(ctx context.Context, userID, roleID st
 	})
 }
 
+// DeleteBuiltinRoleRoute removes any saved candidate override for one shipped role.
+func (r *Repository) DeleteBuiltinRoleRoute(ctx context.Context, userID, roleID string) error {
+	return deleteBuiltinRoleRoute(ctx, r.pool, userID, roleID)
+}
+
+func deleteBuiltinRoleRoute(ctx context.Context, q db.Querier, userID, roleID string) error {
+	_, err := q.Exec(ctx,
+		`DELETE FROM orchestration_builtin_role_candidates WHERE user_id = $1 AND role_id = $2`, userID, roleID)
+	return err
+}
+
 func (r *Repository) BuiltinRoleRoute(ctx context.Context, userID, roleID string) (BuiltinRoleRoute, error) {
 	routes, err := r.ListBuiltinRoleRoutes(ctx, userID)
 	if err != nil {
