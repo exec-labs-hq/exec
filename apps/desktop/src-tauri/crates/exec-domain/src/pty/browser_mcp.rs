@@ -52,13 +52,23 @@ pub(super) fn agent_for_launch(program: &Path, trusted: Option<&str>) -> Option<
     match id {
         "cursor" => Some(TerminalAgentKind::Cursor),
         "copilot" => Some(TerminalAgentKind::Copilot),
-        "qwen_code" => Some(TerminalAgentKind::QwenCode),
-        "grok_build" => Some(TerminalAgentKind::GrokBuild),
-        "antigravity_cli" => Some(TerminalAgentKind::Antigravity),
+        "qwen" | "qwen_code" => Some(TerminalAgentKind::QwenCode),
+        "grok" | "grok_build" => Some(TerminalAgentKind::GrokBuild),
+        "antigravity" | "antigravity_cli" => Some(TerminalAgentKind::Antigravity),
         "hermes" => Some(TerminalAgentKind::Hermes),
         "prime_agent" => Some(TerminalAgentKind::PrimeAgent),
         "kimi_code" => Some(TerminalAgentKind::KimiCode),
         "droid" => Some(TerminalAgentKind::Droid),
+        _ => None,
+    }
+}
+
+pub(super) fn managed_vendor_mcp_harness(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "antigravity" | "antigravity_cli" => Some("antigravity_cli"),
+        "copilot" => Some("copilot"),
+        "grok" | "grok_build" => Some("grok_build"),
+        "qwen" | "qwen_code" => Some("qwen_code"),
         _ => None,
     }
 }
@@ -107,26 +117,31 @@ impl TerminalMcp {
         program: &Path,
         cwd: &Path,
         trusted: Option<&str>,
+        native_mcp_configured: bool,
         register_exec_mcp: bool,
+        home_root: Option<&Path>,
+        explicit_stub: Option<&Path>,
     ) -> Option<Self> {
         if !register_exec_mcp {
             return None;
         }
         let agent = agent_for_launch(program, trusted)?;
-        let stub = mcp_registration::stub_from_environment()?;
-        if trusted.is_none() && agent == TerminalAgentKind::Cursor {
+        let stub = explicit_stub
+            .map(Path::to_path_buf)
+            .or_else(mcp_registration::stub_from_environment)?;
+        if !native_mcp_configured && agent == TerminalAgentKind::Cursor {
             let written = super::browser_mcp_config::write_cursor_config(cwd);
             if written.is_err() {
                 tracing::warn!(target: "execd", cli = "cursor", "agent tools configuration skipped");
             }
-        } else if trusted.is_none() && agent == TerminalAgentKind::Droid {
+        } else if !native_mcp_configured && agent == TerminalAgentKind::Droid {
             if super::browser_mcp_config::write_droid_config(cwd).is_err() {
                 tracing::warn!(target: "execd", cli = "droid", "agent tools configuration skipped");
             }
         } else if let Some(cli) = registration_for(agent) {
-            if trusted.is_none() {
-                mcp_registration::preserve_legacy_from_worktree(cli, program, cwd);
-                mcp_registration::ensure(cli, program, &stub);
+            mcp_registration::preserve_legacy_from_worktree(cli, program, cwd);
+            if let Some(home) = home_root {
+                mcp_registration::ensure(cli, program, &stub, home);
             }
         }
         Some(Self {

@@ -23,34 +23,49 @@ pub(super) fn limits_from(settings: cloud::OrchestrationSettings) -> AdmissionLi
 
 pub(super) fn resolve_role(
     services: &Services,
+    user_id: &str,
     role_id: &str,
 ) -> Result<Option<Role>, ServiceError> {
     if exec_domain::orchestration::builtins::is_built_in(role_id) {
-        return Ok(effective_builtin_roles(services)
-            .into_iter()
-            .find(|role| role.id == role_id || role.slug == role_id));
+        return Ok(builtin_roles_for(
+            &services.runtime,
+            services.cloud.as_ref(),
+            &services.store,
+            user_id,
+        )
+        .into_iter()
+        .find(|role| role.id == role_id || role.slug == role_id));
     }
     services
         .runtime
         .block_on(cloud::get_role(services.cloud.as_ref(), role_id))
 }
 
-/// Applies persisted routes to immutable product-default roles. A failed cloud
-/// read leaves the defaults usable, which keeps delegation available offline.
-pub(super) fn effective_builtin_roles(services: &Services) -> Vec<Role> {
-    builtin_roles_for(&services.runtime, services.cloud.as_ref())
-}
-
-/// [`effective_builtin_roles`] for a caller that has the pieces and not the whole daemon.
+/// A failed cloud read leaves the account's local defaults available offline.
 pub(crate) fn builtin_roles_for(
     runtime: &tokio::runtime::Handle,
     cloud: &dyn exec_domain::cloud_api::CloudGateway,
+    store: &exec_domain::store::Store,
+    user_id: &str,
 ) -> Vec<Role> {
-    let mut roles = exec_domain::orchestration::builtins::built_in_roles();
-    let Ok(routes) = runtime.block_on(cloud::list_builtin_role_routes(cloud)) else {
-        return roles;
-    };
-    apply_builtin_role_routes(&mut roles, &routes);
+    let enabled = store.enabled_harness_ids(user_id).unwrap_or_else(|_| {
+        tracing::warn!(target: "orchestration", code = "workspace_unavailable", "worker route enablement unavailable");
+        Default::default()
+    });
+    let mut roles = exec_domain::orchestration::builtins::built_in_roles_for(&enabled);
+    match runtime.block_on(cloud::list_builtin_role_routes(cloud)) {
+        Ok(routes) => apply_builtin_role_routes(&mut roles, &routes),
+        Err(error) => {
+            tracing::warn!(
+                target: "orchestration",
+                code = %error.code,
+                "could not load saved built-in role routes; using automatic fallback"
+            );
+            for role in &mut roles {
+                role.route_degraded = true;
+            }
+        }
+    }
     roles
 }
 
@@ -61,6 +76,8 @@ pub(super) fn apply_builtin_role_routes(roles: &mut [Role], routes: &[BuiltinRol
             // default worker unlaunchable.
             if !route.candidates.is_empty() {
                 role.candidates = route.candidates.clone();
+                role.route_customized = true;
+                role.route_degraded = false;
             }
         }
     }
@@ -79,8 +96,77 @@ pub(super) fn home_root<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::apply_builtin_role_routes;
+    use super::{apply_builtin_role_routes, builtin_roles_for};
     use exec_domain::cloud_api::orchestration::{BuiltinRoleRoute, RoleCandidate};
+
+    #[test]
+    fn defaults_use_the_accounts_connected_coding_agents() {
+        let root = tempfile::tempdir().unwrap();
+        let daemon = crate::boot::boot_test_fixture(root.path()).unwrap();
+        let services = &daemon.services;
+        services
+            .store
+            .lock_connection()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES
+             ('antigravity','antigravity@example.test',1,1), ('other','other@example.test',1,1);",
+            )
+            .unwrap();
+        services
+            .store
+            .set_harness_enabled("antigravity", "antigravity_cli", true, 1)
+            .unwrap();
+        services
+            .store
+            .set_harness_enabled("other", "copilot", true, 1)
+            .unwrap();
+        services
+            .store
+            .set_harness_enabled("other", "opencode", true, 1)
+            .unwrap();
+
+        let roles_for = |user_id| {
+            builtin_roles_for(
+                &services.runtime,
+                services.cloud.as_ref(),
+                &services.store,
+                user_id,
+            )
+        };
+        let roles = roles_for("antigravity");
+        assert_eq!(roles.len(), 8);
+        for role in &roles {
+            assert_eq!(
+                role.candidates
+                    .iter()
+                    .map(|c| c.harness_id.as_str())
+                    .collect::<Vec<_>>(),
+                ["antigravity_cli"],
+                "{}",
+                role.id
+            );
+        }
+        for role in roles_for("other") {
+            let expected: &[_] = if role.mutation_capability == "read_only" {
+                &["copilot"]
+            } else {
+                &["opencode", "copilot"]
+            };
+            assert_eq!(
+                role.candidates
+                    .iter()
+                    .map(|c| c.harness_id.as_str())
+                    .collect::<Vec<_>>(),
+                expected,
+                "{}",
+                role.id
+            );
+        }
+        assert!(roles_for("unknown")
+            .iter()
+            .all(|role| role.candidates.is_empty()));
+    }
 
     #[test]
     fn only_a_nonempty_route_can_override_a_built_in() {
@@ -100,6 +186,8 @@ mod tests {
             }],
         );
         assert_eq!(roles[0].candidates[0].harness_id, "antigravity_cli");
+        assert!(!roles[0].route_customized);
+        roles[0].route_degraded = true;
         apply_builtin_role_routes(
             &mut roles,
             &[BuiltinRoleRoute {
@@ -108,5 +196,24 @@ mod tests {
             }],
         );
         assert_eq!(roles[0].candidates[0].harness_id, "codex");
+        assert!(roles[0].route_customized);
+        assert!(!roles[0].route_degraded);
+    }
+
+    #[test]
+    fn failed_cloud_route_load_marks_builtin_roles_degraded() {
+        let root = tempfile::tempdir().unwrap();
+        let daemon = crate::boot::boot_test_fixture(root.path()).unwrap();
+        let services = &daemon.services;
+        let roles = builtin_roles_for(
+            &services.runtime,
+            services.cloud.as_ref(),
+            &services.store,
+            "user-offline",
+        );
+        assert_eq!(roles.len(), 8);
+        assert!(roles
+            .iter()
+            .all(|role| role.route_degraded && !role.route_customized));
     }
 }

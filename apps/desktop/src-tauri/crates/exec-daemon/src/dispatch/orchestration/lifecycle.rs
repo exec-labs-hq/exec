@@ -44,7 +44,7 @@ fn retry_worker(
         .map_err(store_error)?
     {
         Some(role) => role,
-        None => resolve_role(services, &scope.role_id)?.ok_or_else(role_unavailable)?,
+        None => resolve_role(services, &user_id, &scope.role_id)?.ok_or_else(role_unavailable)?,
     };
     let settings = services
         .runtime

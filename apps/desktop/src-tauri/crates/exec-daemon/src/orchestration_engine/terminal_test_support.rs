@@ -17,6 +17,8 @@ pub(super) fn custom_role(slug: &str, instructions: &str, candidates: Vec<RoleCa
         can_delegate: false,
         skill_id: None,
         candidates,
+        route_customized: false,
+        route_degraded: false,
     }
 }
 

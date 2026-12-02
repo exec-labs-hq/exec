@@ -5,6 +5,7 @@ import (
 	nethttp "net/http"
 
 	"github.com/exec/api/internal/http/handlers"
+	authmw "github.com/exec/api/internal/http/middleware"
 	"github.com/exec/api/internal/metrics"
 	"github.com/exec/api/internal/observability"
 	"github.com/exec/api/internal/runners"
@@ -58,6 +59,8 @@ type Dependencies struct {
 	// Metrics records request metrics; MetricsIngest accepts desktop metric batches.
 	Metrics       *metrics.Registry
 	MetricsIngest *handlers.MetricsIngest
+	// LoopbackOnly enforces loopback RemoteAddr and Host across every route on the router.
+	LoopbackOnly bool
 }
 
 func NewRouter(o ...Dependencies) nethttp.Handler {
@@ -74,6 +77,9 @@ func NewRouter(o ...Dependencies) nethttp.Handler {
 	if len(o) > 0 {
 		// Inside the recovery middleware, so a panic reaches the metrics first.
 		r.Use(o[0].Metrics.HTTP)
+	}
+	if len(o) > 0 && o[0].LoopbackOnly {
+		r.Use(authmw.RequireLoopback)
 	}
 	r.Get("/health", handlers.Health)
 	mountBrowserCompletion(r)
@@ -162,6 +168,7 @@ func mountOrchestration(r chi.Router, h *handlers.Orchestration) {
 		scoped.Delete("/roles/{role_id}", h.DeleteRole)
 		scoped.Get("/builtin-role-routes", h.ListBuiltinRoleRoutes)
 		scoped.Put("/builtin-role-routes/{role_id}", h.SaveBuiltinRoleRoute)
+		scoped.Delete("/builtin-role-routes/{role_id}", h.DeleteBuiltinRoleRoute)
 		scoped.Get("/skills", h.ListSkills)
 		scoped.Get("/skills/{skill_id}", h.GetSkill)
 		scoped.Post("/skills", h.SaveSkill)

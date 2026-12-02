@@ -75,19 +75,22 @@ export interface VoiceProviderAdapter {
 }
 
 export interface GeminiVoiceAdapterDeps {
-  apiBaseUrl: string;
+  apiBaseUrl: string | (() => string);
   accessToken(): Promise<VoiceAccessToken>;
   socketFactory?: RealtimeSocketFactory;
 }
 
 export function createGeminiVoiceAdapter(deps: GeminiVoiceAdapterDeps): VoiceProviderAdapter {
-  const liveUrl = relayUrl(deps.apiBaseUrl);
+  const currentLiveUrl = (): string =>
+    relayUrl(typeof deps.apiBaseUrl === 'function' ? deps.apiBaseUrl() : deps.apiBaseUrl);
   return {
     id: VOICE_PROVIDER_ID,
     ledgerProvider: VOICE_LEDGER_PROVIDER,
     model: VOICE_MODEL,
     defaultVoice: DEFAULT_VOICE,
-    liveUrl,
+    get liveUrl(): string {
+      return currentLiveUrl();
+    },
     normalizeModel: normalizeVoiceModel,
     normalizeVoice: (voice, fallback = DEFAULT_VOICE) => {
       const trimmed = voice?.trim();
@@ -95,7 +98,9 @@ export function createGeminiVoiceAdapter(deps: GeminiVoiceAdapterDeps): VoicePro
     },
     createRealtimeHost: (request) =>
       new GeminiRealtimeHost({
-        url: liveUrl,
+        get url(): string {
+          return currentLiveUrl();
+        },
         authorization: deps.accessToken,
         model: normalizeVoiceModel(request.model),
         voice: normalizeLegacyVoice(request.voice?.trim() || DEFAULT_VOICE),
@@ -110,7 +115,9 @@ export function createGeminiVoiceAdapter(deps: GeminiVoiceAdapterDeps): VoicePro
     createLiveInput: ({ onAuthenticated, socketFactory, ...rest }) =>
       new LiveVoiceInput({
         ...rest,
-        url: liveUrl,
+        get url(): string {
+          return currentLiveUrl();
+        },
         authorization: async () => {
           const credential = await deps.accessToken();
           const generation = typeof credential === 'string' ? undefined : credential.generation;

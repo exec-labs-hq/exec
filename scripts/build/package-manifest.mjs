@@ -1,22 +1,42 @@
-import { execFile as execFileCallback } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 
-import { verifyRecordedLinuxRunnerResources } from './package-linux-resources.mjs';
 import { MEDIA_WATERMARK_SOURCE, PACKAGING_LOCKFILES } from './fresh-package-plan.mjs';
-import { MAX_EXEC_MEDIA_LOGICAL_BYTES, assertZeroGrowthSizeLedger, compareBaselineSizeLedger } from './package-size-delta.mjs';
+import { verifyRecordedLinuxRunnerResources } from './package-linux-resources.mjs';
 import {
-  ALL_RUST_DSYM_BINARIES, extractMachOUuids, pairBinaryAndDsymUuids, resolveContainedDsym,
+  MAX_EXEC_MEDIA_LOGICAL_BYTES,
+  assertZeroGrowthSizeLedger,
+  compareBaselineSizeLedger,
+} from './package-size-delta.mjs';
+import {
+  collectDirtyInputDigest,
+  defaultManifestRun,
+  hashDirectoryTree,
+  hashFile,
+} from './package-tree-hash.mjs';
+import {
+  ALL_RUST_DSYM_BINARIES,
+  MACOS_DAEMON_FILENAME,
+  extractMachOUuids,
+  pairBinaryAndDsymUuids,
+  resolveContainedDsym,
 } from './sign-app-bundle.mjs';
 
-const execFile = promisify(execFileCallback);
+export {
+  MAX_EXEC_MEDIA_LOGICAL_BYTES,
+  assertZeroGrowthSizeLedger,
+  collectDirtyInputDigest,
+  compareBaselineSizeLedger,
+  hashDirectoryTree,
+  hashFile,
+};
+
+const PACKAGED_DAEMON_PATH = `Contents/MacOS/${MACOS_DAEMON_FILENAME}`;
+const dsymName = (relativePath) => (relativePath === PACKAGED_DAEMON_PATH ? 'execd' : path.basename(relativePath));
 export const DESKTOP_RUST_DSYM_BINARIES = new Set(ALL_RUST_DSYM_BINARIES);
 export const PACKAGED_MACHO_BINARIES = Object.freeze([
   'Contents/MacOS/app-native',
-  'Contents/MacOS/execd',
+  PACKAGED_DAEMON_PATH,
   'Contents/MacOS/exec-mcp',
   'Contents/MacOS/exec-memoryd',
   'Contents/MacOS/exec-memory-ingest',
@@ -25,107 +45,27 @@ export const PACKAGED_MACHO_BINARIES = Object.freeze([
   'Contents/Resources/exec-harness/node',
   'Contents/Resources/exec-harness/engine/target/release/exec-audiod',
 ]);
+const PACKAGED_OSS_BINARIES = Object.freeze([
+  'Contents/Resources/oss-runtime/bin/exec-api',
+  'Contents/Resources/oss-runtime/postgres/bin/postgres',
+  'Contents/Resources/oss-runtime/postgres/bin/initdb',
+  'Contents/Resources/oss-runtime/postgres/bin/pg_dump',
+]);
 
-async function defaultRun(command, args, options = {}) {
-  return execFile(command, args, {
-    cwd: options.cwd,
-    env: options.env ?? process.env,
-    timeout: options.timeout ?? 60_000,
-    maxBuffer: options.maxBuffer ?? 4 * 1024 * 1024,
-  });
-}
-
-export async function hashFile(pathname) {
-  const metadata = await lstat(pathname);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) {
-    throw new Error(`Expected regular file for hashing: ${pathname}`);
+async function detectOssRuntimeDir(contents) {
+  const candidate = path.join(contents, 'Resources', 'oss-runtime');
+  const meta = await lstat(candidate).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (!meta) return null;
+  if (!meta.isDirectory() || meta.isSymbolicLink()) {
+    throw new Error(`Expected ordinary directory for packaged oss-runtime: ${candidate}`);
   }
-  const sha256 = createHash('sha256');
-  for await (const chunk of createReadStream(pathname)) sha256.update(chunk);
-  const allocatedBytes = typeof metadata.blocks === 'number' && metadata.blocks > 0
-    ? metadata.blocks * 512
-    : metadata.size;
-  return {
-    sha256: sha256.digest('hex'),
-    byteLength: metadata.size,
-    allocatedBytes,
-  };
-}
-
-export async function hashDirectoryTree(rootDirectory) {
-  const rootMeta = await lstat(rootDirectory);
-  if (!rootMeta.isDirectory() || rootMeta.isSymbolicLink()) {
-    throw new Error(`Expected ordinary directory for tree hash: ${rootDirectory}`);
-  }
-  const entries = [];
-  let logicalBytes = 0;
-  let allocatedBytes = 0;
-
-  async function walk(currentDir, relativePrefix) {
-    const names = (await readdir(currentDir)).sort();
-    for (const name of names) {
-      const fullPath = path.join(currentDir, name);
-      const relativePath = relativePrefix ? `${relativePrefix}/${name}` : name;
-      const meta = await lstat(fullPath);
-      if (meta.isSymbolicLink()) {
-        throw new Error(`Refusing symlink inside packaged tree: ${fullPath}`);
-      }
-      if (meta.isDirectory()) {
-        await walk(fullPath, relativePath);
-      } else if (meta.isFile()) {
-        const digest = await hashFile(fullPath);
-        logicalBytes += digest.byteLength;
-        allocatedBytes += digest.allocatedBytes;
-        entries.push({
-          path: relativePath,
-          sha256: digest.sha256,
-          byteLength: digest.byteLength,
-        });
-      }
-    }
-  }
-
-  await walk(rootDirectory, '');
-  const treeHash = createHash('sha256');
-  for (const entry of entries) {
-    treeHash.update(`${entry.path}\0${entry.sha256}\0${entry.byteLength}\n`);
-  }
-  return {
-    fileCount: entries.length,
-    logicalBytes,
-    allocatedBytes,
-    treeSha256: treeHash.digest('hex'),
-    entries,
-  };
-}
-
-export async function collectDirtyInputDigest(repoRoot, run = defaultRun) {
-  const { stdout } = await run('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
-    cwd: repoRoot,
-    timeout: 15_000,
-  });
-  if (!stdout) return 'clean';
-  const hash = createHash('sha256');
-  const tokens = stdout.split('\0').filter(Boolean);
-  for (let index = 0; index < tokens.length; index += 1) {
-    const entry = tokens[index];
-    const status = entry.slice(0, 2);
-    const relPath = entry.slice(3);
-    hash.update(`${status}:${relPath}\n`);
-    if (status.startsWith('R') || status.startsWith('C')) index += 1;
-    const candidate = path.join(repoRoot, relPath);
-    const meta = await lstat(candidate).catch(() => null);
-    if (meta && meta.isFile() && !meta.isSymbolicLink()) {
-      hash.update(await readFile(candidate));
-    }
-  }
-  return hash.digest('hex');
+  return candidate;
 }
 
 export async function createPackageManifest({
   repoRoot, app, mainExecutable = 'app-native', targetTriple, architecture,
   signingMode, signingIdentity, frontendDist, nonceAssetKey, coreDist, studioDist,
-  dsymDirectory = null, run = defaultRun,
+  dsymDirectory = null, run = defaultManifestRun,
 }) {
   const [{ stdout: headStdout }, dirtyInputDigest, frontendTree, coreDistTree, studioTree] = await Promise.all([
     run('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repoRoot, timeout: 10_000 }),
@@ -138,6 +78,7 @@ export async function createPackageManifest({
   for (const rel of PACKAGING_LOCKFILES) lockfiles[rel] = (await hashFile(path.join(repoRoot, rel))).sha256;
 
   const contents = path.join(app, 'Contents');
+  const ossRuntimeDir = await detectOssRuntimeDir(contents);
   const notifyPlist = path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist');
   const mediaPlist = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist');
   const mediaWatermark = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png');
@@ -148,9 +89,10 @@ export async function createPackageManifest({
   if (stagedWatermark.sha256 !== sourceWatermark.sha256) {
     throw new Error('Packaged exec-media watermark does not match source watermark.');
   }
-  const binaryRelPaths = mainExecutable === 'app-native'
+  const baseBinaryPaths = mainExecutable === 'app-native'
     ? PACKAGED_MACHO_BINARIES
     : [`Contents/MacOS/${mainExecutable}`, ...PACKAGED_MACHO_BINARIES.slice(1)];
+  const binaryRelPaths = ossRuntimeDir ? [...baseBinaryPaths, ...PACKAGED_OSS_BINARIES] : baseBinaryPaths;
   const binaries = [];
   for (const relativePath of binaryRelPaths) {
     const fullPath = path.join(app, relativePath);
@@ -159,9 +101,9 @@ export async function createPackageManifest({
     if (!uuids[architecture]) {
       throw new Error(`Missing ${String(architecture)} Mach-O UUID for ${relativePath}`);
     }
-    const base = path.basename(relativePath);
+    const base = dsymName(relativePath);
     let dsymUuids = null;
-    if (dsymDirectory) {
+    if (dsymDirectory && !relativePath.startsWith('Contents/Resources/oss-runtime/')) {
       const candidateDsym = path.join(dsymDirectory, `${base}.dSYM`);
       const resolvedDsym = await resolveContainedDsym(candidateDsym, dsymDirectory);
       if (resolvedDsym || DESKTOP_RUST_DSYM_BINARIES.has(base)) {
@@ -175,13 +117,14 @@ export async function createPackageManifest({
     });
   }
 
-  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree, mediaTree] = await Promise.all([
+  const [totalTree, coreTree, studioBundledTree, macosTree, notifyTree, mediaTree, ossTree] = await Promise.all([
     hashDirectoryTree(app),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashDirectoryTree(path.join(contents, 'MacOS')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-notify.app')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
+    ossRuntimeDir ? hashDirectoryTree(ossRuntimeDir) : Promise.resolve(null),
   ]);
   const nodeDigest = await hashFile(path.join(contents, 'Resources', 'exec-harness', 'node'));
   const engineDigest = await hashFile(path.join(contents, 'Resources/exec-harness/engine/target/release/exec-audiod'));
@@ -217,7 +160,18 @@ export async function createPackageManifest({
         sourceDistTreeSha256: studioTree.treeSha256,
       },
       notifyApp: { infoPlistSha256: (await hashFile(notifyPlist)).sha256 },
-      mediaApp: { infoPlistSha256: (await hashFile(mediaPlist)).sha256, watermarkSha256: sourceWatermark.sha256, treeSha256: mediaTree.treeSha256 },
+      mediaApp: {
+        infoPlistSha256: (await hashFile(mediaPlist)).sha256,
+        watermarkSha256: sourceWatermark.sha256,
+        treeSha256: mediaTree.treeSha256,
+      },
+      ...(ossTree ? {
+        ossRuntime: {
+          fileCount: ossTree.fileCount,
+          logicalBytes: ossTree.logicalBytes,
+          treeSha256: ossTree.treeSha256,
+        },
+      } : {}),
     },
     binaries,
     bundleMetrics: {
@@ -232,6 +186,7 @@ export async function createPackageManifest({
       macosBinariesLogicalBytes: macosTree.logicalBytes,
       notifyLogicalBytes: notifyTree.logicalBytes,
       mediaLogicalBytes: mediaTree.logicalBytes,
+      ...(ossTree ? { ossRuntimeLogicalBytes: ossTree.logicalBytes } : {}),
     },
   };
 }
@@ -253,6 +208,12 @@ export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSen
   if (packagedMediaPlist.sha256 !== manifest.inputs.mediaApp.infoPlistSha256) throw new Error('Packaged exec-media Info.plist does not match the isolated build manifest.');
   if (packagedMediaWatermark.sha256 !== manifest.inputs.mediaApp.watermarkSha256) throw new Error('Packaged exec-media watermark does not match the isolated build manifest.');
   if (packagedMediaTree.treeSha256 !== manifest.inputs.mediaApp.treeSha256) throw new Error('Packaged exec-media bundle tree does not match the isolated build manifest.');
+  if (manifest.inputs.ossRuntime) {
+    const packagedOss = await hashDirectoryTree(path.join(contents, 'Resources', 'oss-runtime'));
+    if (packagedOss.treeSha256 !== manifest.inputs.ossRuntime.treeSha256) {
+      throw new Error('Packaged OSS runtime bytes do not match the isolated build manifest.');
+    }
+  }
   for (const binary of manifest.binaries) {
     if (manifest.architecture && !binary.uuids?.[manifest.architecture]) {
       throw new Error(`Missing ${manifest.architecture} Mach-O UUID for ${binary.relativePath}`);
@@ -261,7 +222,8 @@ export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSen
     if (actual.sha256 !== binary.sha256) {
       throw new Error(`Packaged binary ${binary.relativePath} drifted from manifest digest.`);
     }
-    if (binary.dsymUuids || DESKTOP_RUST_DSYM_BINARIES.has(path.basename(binary.relativePath))) {
+    const isOssRuntimeBin = binary.relativePath.startsWith('Contents/Resources/oss-runtime/');
+    if (binary.dsymUuids || (!isOssRuntimeBin && DESKTOP_RUST_DSYM_BINARIES.has(dsymName(binary.relativePath)))) {
       pairBinaryAndDsymUuids(binary.uuids, binary.dsymUuids, binary.relativePath);
     }
   }
@@ -285,11 +247,5 @@ export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSen
       throw new Error(`Packaged app is missing required embedded frontend asset /${requiredAsset}.`);
     }
   }
-  // The optional 3D runtime must stay out of the base app. Without a baseline the manifest is compared to itself,
-  // which still enforces the exec-media ceiling and every forbidden-embedding check; with one, nothing may grow.
   assertZeroGrowthSizeLedger(baselineManifest ?? manifest, manifest, { app, mainBytes });
 }
-
-export {
-  MAX_EXEC_MEDIA_LOGICAL_BYTES, assertZeroGrowthSizeLedger, compareBaselineSizeLedger,
-};

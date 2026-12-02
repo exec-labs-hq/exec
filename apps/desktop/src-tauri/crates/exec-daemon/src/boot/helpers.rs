@@ -86,6 +86,7 @@ pub(super) fn build_harness_runtime(
             canvas_mcp: canvas_grants.clone(),
         },
     ));
+    harness.set_home_root(config.home_root.clone());
     let _ = canvas_grants.bind_runtime(Arc::downgrade(&harness));
     (secrets, harness)
 }

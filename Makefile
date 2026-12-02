@@ -14,7 +14,7 @@ STUDIO := $(ROOT)/packages/studio
 EDITOR := $(ROOT)/packages/editor
 DESKTOP := $(ROOT)/apps/desktop
 TAURI := $(DESKTOP)/src-tauri
-DESKTOP_RELEASE_DIR := $(DESKTOP)/release
+DESKTOP_RELEASE_DIR := $(ROOT)/desktop-build
 ENGINE := $(ROOT)/packages/engine
 RUNTIME_DIAGNOSTICS := $(ROOT)/packages/runtime-diagnostics
 API := $(ROOT)/services/api
@@ -33,7 +33,7 @@ export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(
         transcript-scale transcript-soak \
         infra infra-check stop \
         engine engine-prereqs engine-test \
-        typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-dmg protocol protocol-check \
+        typecheck lint test build build-core build-desktop desktop-sidecars desktop-bundle-inputs desktop-app desktop-app-oss desktop-dmg build-dmg build-dmg-oss release release-dry-run release-keypair protocol protocol-check \
         verify reliability-check reliability-faults auth-release-check fatal-deps fatal-package-proof \
         fatal-package-proof-test test-scripts \
         gates gates-rust gates-ts gates-go clean clean-build-output prune perms
@@ -67,8 +67,14 @@ help:
 	@echo "  make protocol      Regenerate the TypeScript/Rust host protocol contracts."
 	@echo "  make test          Run core TS tests."
 	@echo "  make build         Build core and desktop frontend."
-	@echo "  make desktop-app   Build Exec.app for local desktop testing."
-	@echo "  make desktop-dmg   Build Exec.app and an installable DMG."
+	@echo "  make desktop-app       Build Exec.app for local desktop testing."
+	@echo "  make desktop-app-oss   Build hermetic self-hosted Exec.app with bundled Go API + PostgreSQL."
+	@echo "  make build-dmg         Build Exec.app and an installable DMG into desktop-build/."
+	@echo "  make build-dmg-oss     Build hermetic zero-setup OSS Exec.app + DMG into desktop-build/."
+	@echo "  make desktop-dmg       Alias of build-dmg."
+	@echo "  make release-keypair   Generate an Ed25519 update-signing keypair."
+	@echo "  make release-dry-run   Preview the next automated GitHub release."
+	@echo "  make release           Trigger an automated GitHub release from main."
 	@echo "  make desktop-sidecars  Stage execd and exec-mcp for the host architecture."
 	@echo "  make desktop-bundle-inputs  Stage all generated macOS bundle inputs."
 	@echo "  make verify        Full core verification."
@@ -125,11 +131,10 @@ env-check:
 	}
 
 migrate: env-check infra-check
-	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && go run ./cmd/migrate up
+	@cd "$(API)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(COMPOSE_ENV_FILE)" -- go run ./cmd/migrate up
 
 migrate-status: env-check infra-check
-	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && go run ./cmd/migrate status
-
+	@cd "$(API)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(COMPOSE_ENV_FILE)" -- go run ./cmd/migrate status
 sqlite-db-check:
 	@if ! command -v sqlite3 >/dev/null 2>&1; then \
 		echo "sqlite3 is required for SQLite DB inspection."; \
@@ -171,8 +176,7 @@ transcript-soak: sqlite-db-check
 		$(if $(EXEC_PID),--pid "$(EXEC_PID)",)
 
 api: migrate
-	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; cd "$(API)" && exec go run ./cmd/api
-
+	@cd "$(API)" && exec node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(COMPOSE_ENV_FILE)" -- go run ./cmd/api
 dev: env-check node-deps infra engine-prereqs
 	@node "$(ROOT)/scripts/dev/stop-dev-supervisors.mjs" --root "$(ROOT)"
 	@"$(ROOT)/scripts/dev/dev-stack.sh"
@@ -268,36 +272,117 @@ desktop-sidecars:
 
 desktop-bundle-inputs: node-deps
 	npm --prefix $(DESKTOP) run prepare-execd-bundle
-# Tauri's bundle flags intentionally override the default development setting
-# (`bundle.active: false`). This matches the release workflow while keeping the
-# production signing and notarization policy in that workflow.
+# Tauri assembles the bundle. Sign nested code and seal the bundle before copying it.
+OSS_SANITIZED_ENV = node "$(ROOT)/scripts/build/safe-dotenv.mjs" --hermetic-oss --
+
 desktop-app:
-	npm --prefix $(DESKTOP) run tauri -- build --bundles app
-	@source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
-	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
-	if [ ! -d "$$source_app" ]; then \
-		echo "Exec.app was not produced where expected."; \
-		exit 1; \
+	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
+	@set -e; \
+	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
+	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
+		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
 	fi; \
+	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign); \
+	else \
+		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config '{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run build"}}'); \
+	fi; \
+	source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	if [ ! -d "$$source_app" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
 	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
+	node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$source_app" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
+	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
 	rm -rf "$$target_app"; \
 	ditto "$$source_app" "$$target_app"; \
+	node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$$target_app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)"; \
 	echo "Desktop app: $$target_app"; \
-	echo "Open it with: open \"$$target_app\""
+	echo "For launch testing, copy Exec.app to Applications first."
 
-# A distribution DMG contains the same Exec.app. Build both in one Tauri
-# invocation, rather than packaging a stale app from a previous build.
-desktop-dmg:
-	npm --prefix $(DESKTOP) run tauri -- build --bundles app,dmg
-	@app_bundle="$$(find "$(TAURI)/target/release/bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit)"; \
-	dmg_file="$$(find "$(TAURI)/target/release/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"; \
-	if [ -z "$$app_bundle" ] || [ -z "$$dmg_file" ]; then \
-		echo "Exec.app or the DMG was not produced where expected."; \
-		exit 1; \
+desktop-app-oss:
+	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
+	@set -e; \
+	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
+	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
+		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
 	fi; \
-	echo "Desktop app: $$app_bundle"; \
-	echo "Desktop DMG: $$dmg_file"
+	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		oss_cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs && npm run typecheck && npm run bundle -- --mode oss"}}'; \
+	else \
+		echo "EXEC_LINUX_RUNNER_BUNDLE_DIR is unset: building OSS bundle without the bundled Linux runner."; \
+		oss_cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'; \
+	fi; \
+	(cd "$(DESKTOP)" && $(OSS_SANITIZED_ENV) "$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config "$$oss_cfg"); \
+	source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	if [ ! -d "$$source_app" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
+	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/safe-dotenv.mjs" --verify-oss-dist "$(DESKTOP)/dist"; \
+	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/stage-oss-runtime.mjs" --output "$$source_app/Contents/Resources/oss-runtime" --arch "$$(uname -m)"; \
+	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
+	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$source_app" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
+	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
+	rm -rf "$$target_app"; \
+	ditto "$$source_app" "$$target_app"; \
+	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$$target_app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)" $$(if [ "$${EXEC_REQUIRE_UPDATE_KEY:-}" = "1" ]; then printf '%s' '--require-release-key'; fi); \
+	echo "OSS desktop app: $$target_app"; \
+	echo "dSYM archive: $(DESKTOP_RELEASE_DIR)/dsyms"; \
+	echo "For launch testing, copy Exec.app to Applications first."
 
+build-dmg:
+	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
+	@set -e; \
+	if [ -z "$${EXEC_NOTARY_PROFILE:-}" ] && [ "$${EXEC_REQUIRE_SIGNING:-}" != "1" ]; then \
+		test -f "$(ROOT)/.env" || { echo "Missing $(ROOT)/.env (copy .env.example first, or use make build-dmg-oss)."; exit 1; }; \
+	fi; \
+	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
+	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
+	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
+		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
+	fi; \
+	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign); \
+	else \
+		echo "EXEC_LINUX_RUNNER_BUNDLE_DIR is unset: building without the bundled Linux runner."; \
+		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config '{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run build"}}'); \
+	fi; \
+	app_bundle="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	if [ ! -d "$$app_bundle" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
+	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
+	node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$app_bundle" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
+	rm -rf "$(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	ditto "$$app_bundle" "$(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$(DESKTOP_RELEASE_DIR)/Exec.app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)" $$(if [ "$${EXEC_REQUIRE_UPDATE_KEY:-}" = "1" ]; then printf '%s' '--require-release-key'; fi); \
+	dmg_name="$$(node "$(ROOT)/scripts/build/safe-dotenv.mjs" --print-dmg-name "$(TAURI)/tauri.conf.json" "$$(uname -m)")"; \
+	dmg_out="$(DESKTOP_RELEASE_DIR)/$$dmg_name"; \
+	bash "$(ROOT)/scripts/build/make-dmg.sh" "$(DESKTOP_RELEASE_DIR)/Exec.app" "$$dmg_out"; \
+	echo "Desktop app: $(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	echo "Desktop DMG: $$dmg_out"; \
+	echo "Open the DMG and drag Exec to Applications before launching."
+
+build-dmg-oss: desktop-app-oss
+	@set -e; \
+	dmg_name="$$(node "$(ROOT)/scripts/build/safe-dotenv.mjs" --print-dmg-name "$(TAURI)/tauri.conf.json" "$$(uname -m)")"; \
+	dmg_out="$(DESKTOP_RELEASE_DIR)/$$dmg_name"; \
+	$(OSS_SANITIZED_ENV) bash "$(ROOT)/scripts/build/make-dmg.sh" "$(DESKTOP_RELEASE_DIR)/Exec.app" "$$dmg_out"; \
+	echo "OSS desktop app: $(DESKTOP_RELEASE_DIR)/Exec.app"; \
+	echo "OSS desktop DMG: $$dmg_out"; \
+	echo "Open the DMG and drag Exec to Applications before launching."
+
+desktop-dmg: build-dmg
+
+release-keypair:
+	@node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --generate-keypair
+
+release-dry-run:
+	@node "$(ROOT)/scripts/release/trigger-release.mjs" --dry-run $(if $(VERSION),--version "$(VERSION)",)
+
+release:
+	@node "$(ROOT)/scripts/release/trigger-release.mjs" $(if $(VERSION),--version "$(VERSION)",)
 build: build-core build-desktop
 
 verify:
@@ -347,15 +432,17 @@ gates-ts:
 # -count=1 because these suites assert against a live database, and Go's test
 # cache cannot see that the database changed underneath a cached pass.
 gates-go: env-check infra-check
-	@set -a; . "$(COMPOSE_ENV_FILE)"; set +a; \
-	migration_url="$${EXEC_TEST_MIGRATION_DATABASE_URL:-$$(printf '%s' "$$DATABASE_URL" | sed -E 's#/[^/?]+(\?|$$)#/exec_migration_test\1#')}"; \
-	if ! psql "$$DATABASE_URL" -tAc "SELECT 1 FROM pg_database WHERE datname='exec_migration_test'" | grep -q 1; then \
-		psql "$$DATABASE_URL" -q -c 'CREATE DATABASE exec_migration_test' \
+	@set -e; \
+	db_url="$$(node "$(ROOT)/scripts/build/safe-dotenv.mjs" --get "$(COMPOSE_ENV_FILE)" DATABASE_URL)"; \
+	mig_override="$$(node "$(ROOT)/scripts/build/safe-dotenv.mjs" --get "$(COMPOSE_ENV_FILE)" EXEC_TEST_MIGRATION_DATABASE_URL)"; \
+	migration_url="$${mig_override:-$$(printf '%s' "$$db_url" | sed -E 's#/[^/?]+(\?|$$)#/exec_migration_test\1#')}"; \
+	if ! psql "$$db_url" -tAc "SELECT 1 FROM pg_database WHERE datname='exec_migration_test'" | grep -q 1; then \
+		psql "$$db_url" -q -c 'CREATE DATABASE exec_migration_test' \
 			|| { echo "Could not create exec_migration_test. Create it, or set EXEC_TEST_MIGRATION_DATABASE_URL."; exit 1; }; \
 	fi; \
 	cd "$(API)" && go vet ./... \
-	&& EXEC_TEST_DATABASE_URL="$$DATABASE_URL" EXEC_TEST_MIGRATION_DATABASE_URL="$$migration_url" go test -count=1 ./...
-
+	&& EXEC_TEST_DATABASE_URL="$$db_url" EXEC_TEST_MIGRATION_DATABASE_URL="$$migration_url" \
+		node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(COMPOSE_ENV_FILE)" -- go test -count=1 ./...
 gates: reliability-check auth-release-check harness-check protocol-check gates-rust gates-ts gates-go build
 	@echo "All gates green."
 

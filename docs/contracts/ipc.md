@@ -20,6 +20,7 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Git** | `git_*` | `src-tauri/src/git/` | `ui/platform/tauri/git/` |
 | **Auth** | `auth_*` | `src-tauri/src/auth/` | `ui/platform/tauri/auth.ts` |
 | **Voice** | `voice_*`, `onboarding_*` | `src-tauri/src/voice_input/`, `src-tauri/src/voice_settings/` | `ui/platform/tauri/voice.ts`, `ui/platform/tauri/voice-settings.ts`, `ui/platform/tauri/onboarding-voice.ts` |
+| **System permissions** | `permission_status`, `request_permission_setup`, `reveal_accessibility_app` | `src-tauri/src/permissions.rs`, `src-tauri/src/permissions/` | `ui/platform/tauri/permissions.ts` |
 | **Companion** | `companion_*` | `src-tauri/src/companion/` | `ui/platform/tauri/companion.ts` |
 | **Metrics** | `metric_record`, `metrics_enabled`, `set_metrics_enabled` | `src-tauri/src/metrics/` | `ui/platform/metrics/`, `ui/platform/tauri/privacy.ts` |
 
@@ -65,6 +66,12 @@ Turning usage data off writes the `disabled` marker in the metrics directory and
 `metric_record {event: {name, labels?, value?}}` (strict fields, `value` defaults to `1`) is fire-and-forget from `ui/platform/metrics/` and deliberately bypasses `invokeFinite` so instrumentation never times out or reports on its own failure.
 Native admission accepts only primary webview callers (the Console and detached workspace windows, refusing embedded browser or untrusted webviews) and restricts `name` to renderer-origin catalog metrics (`exec_ui_*` and `exec_app_ipc_timeouts_total`).
 Any unknown, non-renderer, or invalid sample is counted as a refusal and dropped without returning an error to the caller.
+
+### Accessibility recovery
+
+`reveal_accessibility_app {}` is a finite macOS command for the Console's primary webview.
+Finder selects the running application bundle, so a person can add that exact copy in System Settings.
+It accepts no path and never changes the grant. `permission_status` and `perms:changed` remain the source of grant state.
 
 ### Spoken replies
 

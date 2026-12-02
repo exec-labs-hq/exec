@@ -1,5 +1,6 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
+import { ErrorNotice } from '../../../components/ErrorNotice.js';
 import { CheckGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import { formatLatency, type AgentRow } from '../model/agent-setup.js';
@@ -51,30 +52,45 @@ function Actions({ row, setup }: { row: AgentRow; setup: AgentSetup }): React.JS
 /** The few agents setup offers, each walked from install to a live reply. One working agent is enough to go on. */
 export function AgentsStepBody({ setup }: { setup: AgentSetup }): React.JSX.Element {
   if (!setup.loaded) return <p role="status" className="type-caption text-muted-foreground">Looking for coding agents...</p>;
+  if (setup.rows.length === 0) {
+    const message = setup.loadFailed
+      ? 'Coding agents will appear here once checked.'
+      : setup.satisfied
+        ? 'A coding agent is already ready to use.'
+        : 'Exec found no coding agents to set up here.';
+    return (
+      <>
+        {setup.loadFailed && (
+          <ErrorNotice
+            title="Couldn't check coding agents"
+            description="Check your setup or try again."
+            action={{ label: 'Try again', onClick: setup.refresh }}
+          />
+        )}
+        <div className="flex min-h-12 items-center justify-between gap-3 rounded-card border border-border px-3 py-2">
+          <p role="status" className="type-caption text-muted-foreground">{message}</p>
+          {!setup.satisfied && <button type="button" onClick={() => void setup.refresh()} className={quiet}>Try again</button>}
+        </div>
+      </>
+    );
+  }
   return (
     <div className="flex flex-col gap-3">
-      {setup.loadFailed && setup.rows.length === 0 ? (
-        <div role="status" className="flex min-h-12 items-center justify-between gap-3 rounded-card border border-border px-3 py-2">
-          <p className="type-caption text-muted-foreground">Could not check coding agents on this Mac.</p>
-          <button type="button" onClick={() => void setup.refresh()} className={quiet}>Try again</button>
-        </div>
-      ) : (
-        <ul className="divide-rows overflow-hidden rounded-card border border-border">
-          {setup.rows.map((row) => (
-            <li key={row.id} className="flex min-h-12 items-center gap-3 px-3 py-2">
-              <HarnessIcon harnessId={row.id} label="" size="lg" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate type-caption font-medium text-foreground">{row.name}</span>
-                  {row.isDefault && <span className="rounded-pill border border-border px-1.5 type-micro text-muted-foreground">Default</span>}
-                </div>
-                <p aria-live="polite" className="type-hint normal-case tracking-normal tabular-nums text-muted-foreground">{lineFor(row, setup)}</p>
+      <ul className="divide-rows overflow-hidden rounded-card border border-border">
+        {setup.rows.map((row) => (
+          <li key={row.id} className="flex min-h-12 items-center gap-3 px-3 py-2">
+            <HarnessIcon harnessId={row.id} label="" size="lg" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate type-caption font-medium text-foreground">{row.name}</span>
+                {row.isDefault && <span className="rounded-pill border border-border px-1.5 type-micro text-muted-foreground">Default</span>}
               </div>
-              <Actions row={row} setup={setup} />
-            </li>
-          ))}
-        </ul>
-      )}
+              <p aria-live="polite" className="type-hint normal-case tracking-normal tabular-nums text-muted-foreground">{lineFor(row, setup)}</p>
+            </div>
+            <Actions row={row} setup={setup} />
+          </li>
+        ))}
+      </ul>
       <p className="type-hint normal-case tracking-normal text-muted-foreground">
         One working agent is enough for now. You can set up the others any time in Settings &gt; Agents.
       </p>

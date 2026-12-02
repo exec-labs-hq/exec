@@ -129,6 +129,20 @@ pub async fn save_builtin_role_route(
     .await
 }
 
+/// Removes the user's saved route override for a built-in role, resetting to automatic routing.
+pub async fn delete_builtin_role_route(
+    gateway: &dyn CloudGateway,
+    role_id: &str,
+) -> Result<(), ServiceError> {
+    let id = identifier(role_id)?;
+    let _: serde_json::Value = send(
+        gateway,
+        Request::delete(&["v1", "orchestration", "builtin-role-routes", id]),
+    )
+    .await?;
+    Ok(())
+}
+
 // -- skills -------------------------------------------------------------------
 
 pub async fn list_skills(gateway: &dyn CloudGateway) -> Result<Vec<Skill>, ServiceError> {

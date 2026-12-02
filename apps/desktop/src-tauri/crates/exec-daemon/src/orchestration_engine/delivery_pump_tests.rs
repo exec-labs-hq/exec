@@ -7,7 +7,7 @@ mod personal_wake;
 #[path = "delivery_wake_tests.rs"]
 mod wake;
 
-use exec_domain::cloud_api::orchestration::{Role, RoleCandidate};
+use exec_domain::cloud_api::orchestration::RoleCandidate;
 use exec_domain::orchestration::envelope::Envelope;
 use exec_domain::orchestration::message::MessageKind;
 use exec_domain::orchestration::outgoing::Outgoing;
@@ -85,19 +85,9 @@ fn spawn_one(h: &Harness, name: &str, agent: &str) -> String {
         model_id: None,
         model_effort: None,
     };
-    h.sources.custom_roles.lock().unwrap().push(Role {
-        id: slug.clone(),
-        built_in: false,
-        slug: slug.clone(),
-        name: slug.clone(),
-        summary: "s".into(),
-        instructions: "i".into(),
-        mutation_capability: "read_only".into(),
-        planner_capability: false,
-        can_delegate: false,
-        skill_id: None,
-        candidates: vec![cand],
-    });
+    let mut role = super::terminal_test_support::custom_role(&slug, "i", vec![cand]);
+    role.id = slug.clone();
+    h.sources.custom_roles.lock().unwrap().push(role);
     let mut it = item(name, "work");
     it.role = Some(slug);
     let req = DelegateRequest {

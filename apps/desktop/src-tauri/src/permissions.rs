@@ -1,35 +1,24 @@
-//! The standalone source of macOS privacy-grant facts.
-//!
-//! This module deliberately knows nothing about Voice Input, focused-app
-//! tracking, hotkeys, Computer use, authentication, or Settings React code.
-//! It reads the three system grants, performs one explicit person-initiated
-//! setup action, and publishes a safe invalidation event when macOS changes.
+//! macOS privacy-grant reads, explicit setup actions, and change notifications.
+
+pub(crate) mod accessibility;
+mod input_monitoring;
+mod microphone;
+mod settings_pane;
+
+#[cfg(target_os = "macos")]
+pub(crate) use accessibility::is_accessibility_trusted;
+#[cfg(target_os = "macos")]
+use accessibility::request_accessibility;
+pub(crate) use input_monitoring::{is_event_tap_ready, is_input_monitoring_granted};
+#[cfg(target_os = "macos")]
+use microphone::{microphone_authorization, request_microphone, MicrophoneAuthorization};
+#[cfg(target_os = "macos")]
+use settings_pane::open_settings;
 
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "macos")]
-use std::ffi::CString;
-
-#[cfg(target_os = "macos")]
-use block2::RcBlock;
-#[cfg(target_os = "macos")]
-use core_foundation::base::TCFType;
-#[cfg(target_os = "macos")]
-use core_foundation::boolean::CFBoolean;
-#[cfg(target_os = "macos")]
-use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
-#[cfg(target_os = "macos")]
-use core_foundation::string::{CFString, CFStringRef};
-#[cfg(target_os = "macos")]
 use core_graphics::access::ScreenCaptureAccess;
-#[cfg(target_os = "macos")]
-use objc2::{
-    msg_send,
-    runtime::{AnyClass, AnyObject, Bool},
-};
-
-#[cfg(target_os = "macos")]
-const SYSTEM_OPEN: &str = "/usr/bin/open";
 
 /// One macOS grant the application can read or set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -40,6 +29,17 @@ pub enum PermissionKind {
     Microphone,
     /// Lets Exec see the voice key. A listen-only keyboard tap needs this, not Accessibility.
     InputMonitoring,
+}
+
+impl PermissionKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Accessibility => "accessibility",
+            Self::ScreenRecording => "screen_recording",
+            Self::Microphone => "microphone",
+            Self::InputMonitoring => "input_monitoring",
+        }
+    }
 }
 
 /// A fact reported by the operating system, never a feature-policy decision.
@@ -87,29 +87,6 @@ impl PermissionSnapshot {
     }
 }
 
-#[cfg(target_os = "macos")]
-#[link(name = "ApplicationServices", kind = "framework")]
-extern "C" {
-    static kAXTrustedCheckOptionPrompt: CFStringRef;
-    fn AXIsProcessTrusted() -> core_foundation::base::Boolean;
-    fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> core_foundation::base::Boolean;
-}
-
-#[cfg(target_os = "macos")]
-#[link(name = "CoreGraphics", kind = "framework")]
-extern "C" {
-    /// Input Monitoring read, without a prompt. Available since macOS 10.15.
-    fn CGPreflightListenEventAccess() -> bool;
-    /// Registers Exec in the Input Monitoring list and shows the system prompt once.
-    fn CGRequestListenEventAccess() -> bool;
-}
-
-#[cfg(target_os = "macos")]
-#[link(name = "AVFoundation", kind = "framework")]
-extern "C" {
-    static AVMediaTypeAudio: *const AnyObject;
-}
-
 /// Read every grant directly from macOS without presenting a prompt.
 ///
 /// The command path and every action-time consumer call this rather than
@@ -151,14 +128,7 @@ pub fn snapshot() -> PermissionSnapshot {
 
 /// Read just the microphone grant at voice admission, without probing unrelated OS grants.
 pub fn microphone_state() -> PermissionState {
-    #[cfg(target_os = "macos")]
-    {
-        microphone_authorization().state()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        PermissionState::Unknown
-    }
+    microphone::microphone_state()
 }
 
 /// Start the app-lifetime, non-prompting permission monitor.
@@ -171,12 +141,15 @@ pub fn spawn_monitor(app: tauri::AppHandle) {
 
         loop {
             ticker.tick().await;
-            let current = tauri::async_runtime::spawn_blocking(snapshot)
-                .await
-                .unwrap_or_else(|_| PermissionSnapshot::unknown());
-            crate::hotkey::note_input_monitoring(
-                current.input_monitoring == PermissionState::Granted,
-            );
+            let (current, tap_ready) = tauri::async_runtime::spawn_blocking(|| {
+                let current = snapshot();
+                let tap_ready =
+                    current.input_monitoring == PermissionState::Granted && is_event_tap_ready();
+                (current, tap_ready)
+            })
+            .await
+            .unwrap_or_else(|_| (PermissionSnapshot::unknown(), false));
+            crate::hotkey::note_input_monitoring(tap_ready);
             if previous.as_ref().map(|p| p.microphone) != Some(current.microphone) {
                 crate::voice_input::wake::microphone_changed(&app, current.microphone);
             }
@@ -191,6 +164,30 @@ pub fn spawn_monitor(app: tauri::AppHandle) {
 /// Unsupported hosts have no TCC state to observe.
 #[cfg(not(target_os = "macos"))]
 pub fn spawn_monitor(_app: tauri::AppHandle) {}
+
+/// Enforce Console-only caller authority before running [`request_setup`].
+pub(crate) async fn request_setup_for_caller<R: tauri::Runtime>(
+    webview: &crate::ui_webview::CallerWebview<R>,
+    kind: PermissionKind,
+) -> Result<PermissionSnapshot, crate::reliability::ServiceError> {
+    if !crate::ui_webview::is_console(webview) {
+        let error = crate::reliability::ServiceError::new(
+            "forbidden",
+            "Open this action from Exec Console.",
+            false,
+        );
+        tracing::warn!(
+            target: "permissions",
+            kind = kind.as_str(),
+            code = %error.code,
+            "permission setup refused outside Exec Console"
+        );
+        return Err(error);
+    }
+    tauri::async_runtime::spawn_blocking(move || request_setup(kind))
+        .await
+        .map_err(|_| crate::reliability::ServiceError::internal())?
+}
 
 /// Perform exactly one permission-specific setup action after a person clicks
 /// the Settings control. No caller may use this from startup or a background
@@ -216,13 +213,7 @@ pub fn request_setup(
                 let _ = ScreenCaptureAccess.request();
             }
         }
-        PermissionKind::InputMonitoring => {
-            if is_input_monitoring_granted() {
-                open_settings(kind)?;
-            } else {
-                request_input_monitoring();
-            }
-        }
+        PermissionKind::InputMonitoring => input_monitoring::setup()?,
         PermissionKind::Microphone => match microphone_authorization() {
             MicrophoneAuthorization::NotDetermined => request_microphone(),
             MicrophoneAuthorization::Granted => open_settings(kind)?,
@@ -245,194 +236,8 @@ pub fn request_setup(
     ))
 }
 
-#[cfg(target_os = "macos")]
-fn pane_url(kind: PermissionKind) -> &'static str {
-    match kind {
-        PermissionKind::Microphone => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        }
-        PermissionKind::Accessibility => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        }
-        PermissionKind::ScreenRecording => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-        }
-        PermissionKind::InputMonitoring => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
-        }
-    }
-}
-
-/// Open the matching System Settings pane without pretending it changes a
-/// grant. This process runs only from a deliberate setup request.
-#[cfg(target_os = "macos")]
-fn open_settings(kind: PermissionKind) -> Result<(), crate::reliability::ServiceError> {
-    let mut child = std::process::Command::new(SYSTEM_OPEN)
-        .arg(pane_url(kind))
-        .spawn()
-        .map_err(|_| {
-            crate::reliability::ServiceError::new(
-                "unavailable",
-                "System Settings could not be opened.",
-                true,
-            )
-        })?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) | Err(_) => {
-                return Err(crate::reliability::ServiceError::new(
-                    "unavailable",
-                    "System Settings could not be opened.",
-                    true,
-                ));
-            }
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(crate::reliability::ServiceError::new(
-                    "timed_out",
-                    "System Settings did not respond in time.",
-                    true,
-                ));
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MicrophoneAuthorization {
-    NotDetermined,
-    Restricted,
-    Denied,
-    Granted,
-    Unknown,
-}
-
-#[cfg(target_os = "macos")]
-impl MicrophoneAuthorization {
-    fn from_raw(raw: isize) -> Self {
-        match raw {
-            0 => Self::NotDetermined,
-            1 => Self::Restricted,
-            2 => Self::Denied,
-            3 => Self::Granted,
-            _ => Self::Unknown,
-        }
-    }
-
-    fn state(self) -> PermissionState {
-        match self {
-            Self::Granted => PermissionState::Granted,
-            Self::NotDetermined | Self::Restricted | Self::Denied => PermissionState::NotGranted,
-            Self::Unknown => PermissionState::Unknown,
-        }
-    }
-}
-
-/// Resolve the `AVCaptureDevice` class and the audio media-type constant.
-///
-/// Both microphone entry points need exactly this pair, so they share one
-/// lookup rather than repeating the class and constant resolution. `None` means
-/// AVFoundation is unavailable (non-macOS build stripped, framework missing),
-/// which every caller maps to "unknown" rather than a false denial.
-#[cfg(target_os = "macos")]
-fn av_capture_device_audio() -> Option<(&'static AnyClass, &'static AnyObject)> {
-    let class_name = CString::new("AVCaptureDevice").ok()?;
-    let class = AnyClass::get(class_name.as_c_str())?;
-    // SAFETY: AVFoundation owns this non-null constant for the process lifetime.
-    let media_type = unsafe { AVMediaTypeAudio.as_ref() }?;
-    Some((class, media_type))
-}
-
-/// Read the AVFoundation authorization status without opening a prompt.
-#[cfg(target_os = "macos")]
-fn microphone_authorization() -> MicrophoneAuthorization {
-    let Some((class, media_type)) = av_capture_device_audio() else {
-        return MicrophoneAuthorization::Unknown;
-    };
-    // SAFETY: The class method has the documented signature
-    // `+[AVCaptureDevice authorizationStatusForMediaType:] -> NSInteger`, and
-    // objc2 derives the exact Objective-C ABI from this typed selector. No
-    // object ownership crosses the boundary.
-    let raw: isize = unsafe { msg_send![class, authorizationStatusForMediaType: media_type] };
-    MicrophoneAuthorization::from_raw(raw)
-}
-
-/// Ask AVFoundation for first-use microphone consent.
-///
-/// The completion block intentionally does no application work. macOS owns the
-/// response timing and the independent monitor publishes the next direct
-/// snapshot. Keeping the callback empty means no panic, lock, window lookup,
-/// allocation, or I/O can escape an OS-owned callback.
-#[cfg(target_os = "macos")]
-fn request_microphone() {
-    let Some((class, media_type)) = av_capture_device_audio() else {
-        return;
-    };
-    // SAFETY: The class method has the documented signature
-    // `+[AVCaptureDevice requestAccessForMediaType:completionHandler:]`.
-    // AVFoundation copies the completion block before returning, and RcBlock
-    // keeps it alive through the call. The callback has no captures or work.
-    let completion: RcBlock<dyn Fn(Bool)> = RcBlock::new(|_granted: Bool| {});
-    // SAFETY: objc2 derives the exact Objective-C ABI from this typed selector.
-    unsafe {
-        let _: () = msg_send![class,
-            requestAccessForMediaType: media_type,
-            completionHandler: &*completion
-        ];
-    }
-}
-
-/// Read Input Monitoring without prompting.
-#[cfg(target_os = "macos")]
-pub(crate) fn is_input_monitoring_granted() -> bool {
-    // SAFETY: a pure current-process read with no arguments and no ownership transfer.
-    unsafe { CGPreflightListenEventAccess() }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn is_input_monitoring_granted() -> bool {
-    false
-}
-
-/// Ask macOS to register Exec for Input Monitoring and show its own prompt.
-#[cfg(target_os = "macos")]
-fn request_input_monitoring() {
-    // SAFETY: a documented call with no arguments. The return value is only a current read;
-    // the monitor publishes the settled state.
-    let _ = unsafe { CGRequestListenEventAccess() };
-}
-
-/// Ask macOS to register or show the Accessibility setup prompt.
-#[cfg(target_os = "macos")]
-fn request_accessibility() {
-    // SAFETY: The documented API copies the small Core Foundation dictionary
-    // before it returns. The option only permits this explicit call to ask
-    // macOS to show its own prompt.
-    unsafe {
-        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
-        let value = CFBoolean::true_value();
-        let options = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), value.as_CFType())]);
-        let _ = AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
-    }
-}
-
-/// Read Accessibility trust without prompting.
-#[cfg(target_os = "macos")]
-pub(crate) fn is_accessibility_trusted() -> bool {
-    // SAFETY: `AXIsProcessTrusted` is a pure current-process trust read with no
-    // options dictionary. Passing a non-null empty CFDictionary to
-    // `AXIsProcessTrustedWithOptions` causes HIServices to look up
-    // `kAXTrustedCheckOptionPrompt`, receive NULL, and pass NULL to
-    // `CFGetTypeID` when the responsible process is not yet trusted.
-    unsafe { AXIsProcessTrusted() != 0 }
-}
+#[cfg(test)]
+mod caller_guard_tests;
 
 #[cfg(test)]
 #[path = "permissions_tests.rs"]

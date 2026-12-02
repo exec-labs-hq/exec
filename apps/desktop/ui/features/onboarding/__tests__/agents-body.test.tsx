@@ -11,9 +11,9 @@ vi.mock('../../agents/public.js', () => ({ HarnessIcon: () => null }));
 
 const row = (id: string, phase: AgentRow['phase'], over: Partial<AgentRow> = {}): AgentRow =>
   ({ id, name: id, phase, signInTargetId: 'login', isDefault: false, ...over });
-function setup(rows: AgentRow[], entries: Record<string, Entry> = {}, loaded = true): AgentSetup {
-  return { rows, loaded, satisfied: false, failed: false, busy: (r: AgentRow) => entries[r.id]?.busy ?? null,
-    entry: (id: string) => entries[id] ?? IDLE, install: vi.fn(), signIn: vi.fn(), test: vi.fn() } as unknown as AgentSetup;
+function setup(rows: AgentRow[], entries: Record<string, Entry> = {}, loaded = true, loadFailed = false): AgentSetup {
+  return { rows, loaded, loadFailed, satisfied: false, failed: loadFailed, busy: (r: AgentRow) => entries[r.id]?.busy ?? null,
+    entry: (id: string) => entries[id] ?? IDLE, refresh: vi.fn(), install: vi.fn(), signIn: vi.fn(), test: vi.fn() } as unknown as AgentSetup;
 }
 let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
 async function show(value: AgentSetup): Promise<void> {
@@ -46,6 +46,15 @@ test('a working agent shows its reply time and model, and the Settings note is a
   expect(host.textContent).toContain('Settings > Agents');
 });
 
+test('an empty inventory explains what happened and can be checked again', async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  await show({ ...setup([]), refresh });
+  expect(host.textContent).toContain('Exec found no coding agents to set up here.');
+  expect(host.querySelector('ul')).toBeNull();
+  await act(async () => button('Try again')?.click());
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
 test('while a test runs its buttons are disabled and the row says so', async () => {
   await show(setup([row('opencode', 'connect')], { opencode: { busy: 'testing', message: null, check: null } }));
   expect(host.textContent).toContain('Sending a test request...');
@@ -55,4 +64,15 @@ test('while a test runs its buttons are disabled and the row says so', async () 
 test('a failure reason is shown on its row', async () => {
   await show(setup([row('opencode', 'connect')], { opencode: { busy: null, message: 'Sign in to OpenCode first.', check: null } }));
   expect(host.textContent).toContain('Sign in to OpenCode first.');
+});
+
+test('surfaces a Toast-only ErrorNotice alongside a calm neutral placeholder when initial agent check fails', async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  await show({ ...setup([], {}, true, true), refresh });
+  expect(host.textContent).toContain('Coding agents will appear here once checked.');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.textContent).toContain("Couldn't check coding agents");
+  expect(document.body.textContent).toContain('Check your setup or try again.');
+  await act(async () => button('Try again')?.click());
+  expect(refresh).toHaveBeenCalledOnce();
 });

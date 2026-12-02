@@ -1,15 +1,27 @@
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::oss_endpoint;
 use crate::reliability::ServiceError;
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// The managed cloud connection. Construction validates configuration once at
-/// startup so no request path has to re-parse or re-trust an environment value.
+#[derive(Debug)]
+enum BaseUrlSource {
+    Pinned(reqwest::Url),
+    DynamicEndpoint {
+        data_root: Option<PathBuf>,
+        fallback: reqwest::Url,
+    },
+}
+
+/// The managed cloud connection. Construction validates explicit configuration
+/// once at startup, or resolves the validated local OSS endpoint dynamically per
+/// request while reusing one HTTP connection pool.
 #[derive(Debug)]
 pub struct CloudApiClient {
-    pub(super) base_url: reqwest::Url,
+    base_source: BaseUrlSource,
     pub(super) http: reqwest::Client,
     /// Image POSTs only: same connect limit, no redirects (a redirect could
     /// resend a purchase) and no client-wide timeout. Each request carries its
@@ -18,29 +30,34 @@ pub struct CloudApiClient {
 }
 
 impl CloudApiClient {
-    /// Build the client from `EXEC_API_BASE_URL`.
-    ///
-    /// A non-loopback base URL must use HTTPS. Bearer tokens must never be sent
-    /// over plaintext to a remote host, and this is the one place that can
-    /// enforce it for every caller.
+    /// Build the client from `EXEC_API_BASE_URL` or dynamic OSS endpoint discovery.
     pub fn from_environment() -> Result<Self, String> {
-        let raw = std::env::var("EXEC_API_BASE_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
-        Self::new(raw.trim())
+        Self::from_environment_with_data_root(None)
+    }
+
+    /// Build the client from `EXEC_API_BASE_URL` when non-empty, otherwise resolve
+    /// `EXEC_OSS_API_ENDPOINT_FILE` / `<data_root>/oss-api.endpoint.json` dynamically.
+    pub fn from_environment_with_data_root(data_root: Option<&Path>) -> Result<Self, String> {
+        if let Ok(raw) = std::env::var(oss_endpoint::ENV_API_BASE_URL) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return Self::new(trimmed);
+            }
+        }
+        let fallback = reqwest::Url::parse(oss_endpoint::DEFAULT_LOOPBACK_API_URL)
+            .map_err(|_| "cloud_api_base_url_invalid".to_string())?;
+        Self::with_source(BaseUrlSource::DynamicEndpoint {
+            data_root: data_root.map(Path::to_path_buf),
+            fallback,
+        })
     }
 
     pub fn new(raw_base_url: &str) -> Result<Self, String> {
-        let base_url = reqwest::Url::parse(raw_base_url.trim_end_matches('/'))
-            .map_err(|_| "cloud_api_base_url_invalid".to_string())?;
-        if !base_url.username().is_empty() || base_url.password().is_some() {
-            return Err("cloud_api_base_url_invalid".to_string());
-        }
-        let loopback = matches!(base_url.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
-        match base_url.scheme() {
-            "https" => {}
-            "http" if loopback => {}
-            _ => return Err("cloud_api_base_url_insecure".to_string()),
-        }
+        let base_url = validate_base_url(raw_base_url)?;
+        Self::with_source(BaseUrlSource::Pinned(base_url))
+    }
+
+    fn with_source(base_source: BaseUrlSource) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
@@ -56,22 +73,31 @@ impl CloudApiClient {
             .build()
             .map_err(|_| "cloud_api_unavailable".to_string())?;
         Ok(Self {
-            base_url,
+            base_source,
             http,
             image_http,
         })
     }
 
+    pub fn current_base_url(&self) -> reqwest::Url {
+        match &self.base_source {
+            BaseUrlSource::Pinned(url) => url.clone(),
+            BaseUrlSource::DynamicEndpoint {
+                data_root,
+                fallback,
+            } => oss_endpoint::resolve_endpoint_file_path(data_root.as_deref())
+                .and_then(|path| oss_endpoint::read_validated_endpoint_url(&path))
+                .unwrap_or_else(|| fallback.clone()),
+        }
+    }
+
     /// Resolve a path against the validated base URL.
-    ///
-    /// Path segments are appended, never interpolated into a parsed string, so
-    /// a caller-supplied identifier cannot escape into another host or path.
     pub(crate) fn url(
         &self,
         segments: &[&str],
         query: &[(&str, String)],
     ) -> Result<reqwest::Url, ServiceError> {
-        let mut url = self.base_url.clone();
+        let mut url = self.current_base_url();
         {
             let mut path = url
                 .path_segments_mut()
@@ -89,5 +115,22 @@ impl CloudApiClient {
             }
         }
         Ok(url)
+    }
+}
+
+fn validate_base_url(raw_base_url: &str) -> Result<reqwest::Url, String> {
+    let base_url = reqwest::Url::parse(raw_base_url.trim_end_matches('/'))
+        .map_err(|_| "cloud_api_base_url_invalid".to_string())?;
+    if !base_url.username().is_empty() || base_url.password().is_some() {
+        return Err("cloud_api_base_url_invalid".to_string());
+    }
+    let loopback = matches!(
+        base_url.host_str(),
+        Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+    );
+    match base_url.scheme() {
+        "https" => Ok(base_url),
+        "http" if loopback => Ok(base_url),
+        _ => Err("cloud_api_base_url_insecure".to_string()),
     }
 }

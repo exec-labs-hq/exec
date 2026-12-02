@@ -43,7 +43,7 @@ export function CandidateList({ candidates, agents, onAdd, onMove, onRemove, onP
     <div className="grid gap-2">
       {candidates.length === 0 && (
         <p className="type-hint normal-case tracking-normal text-muted-foreground">
-          Add a coding agent so this role can be delegated.
+          {agents.length > 0 ? 'Add a coding agent so this role can be delegated.' : 'Set up a coding agent in Settings > Agents to use this role.'}
         </p>
       )}
       {hasLegacyOverflow && <p className="type-hint normal-case tracking-normal text-warning">Remove extra fallback agents before saving this role.</p>}
@@ -115,7 +115,7 @@ export function CandidateList({ candidates, agents, onAdd, onMove, onRemove, onP
           );
         })}
       </div>
-      {candidates.length === 0 && <div><SettingsButton label="Add coding agent" variant="secondary" onClick={onAdd} /></div>}
+      {candidates.length === 0 && agents.length > 0 && <div><SettingsButton label="Add coding agent" variant="secondary" onClick={onAdd} /></div>}
       {candidates.length === 1 && <div><SettingsButton label="Add fallback" variant="secondary" disabled={agents.length === 0} onClick={onAdd} /></div>}
     </div>
   );

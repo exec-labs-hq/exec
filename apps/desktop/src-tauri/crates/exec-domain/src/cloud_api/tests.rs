@@ -117,3 +117,106 @@ async fn every_request_carries_a_fresh_w3c_traceparent() {
     assert_eq!(trace_ids.len(), 2);
     assert_ne!(trace_ids[0], trace_ids[1]);
 }
+
+#[test]
+fn oss_endpoint_validates_loopback_urls_and_file_security() {
+    use super::oss_endpoint::{read_validated_endpoint, validate_loopback_endpoint_url};
+
+    assert!(validate_loopback_endpoint_url("http://127.0.0.1:54321").is_some());
+    assert!(validate_loopback_endpoint_url("http://127.0.0.1:54321/").is_some());
+    for bad in [
+        "http://127.0.0.1",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://localhost:54321",
+        "https://127.0.0.1:54321",
+        "http://u:p@127.0.0.1:54321",
+        "http://127.0.0.1:54321/v1",
+        "http://127.0.0.1:54321?q=1",
+        "http://127.0.0.1:54321#f",
+    ] {
+        assert!(
+            validate_loopback_endpoint_url(bad).is_none(),
+            "accepted {bad}"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("oss-api.endpoint.json");
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        use std::io::Write;
+        opts.open(&path)
+            .unwrap()
+            .write_all(br#"{"url":"http://127.0.0.1:51234","pid":99,"epoch":3}"#)
+            .unwrap();
+    }
+    let (rec, parsed) = read_validated_endpoint(&path).unwrap();
+    assert_eq!((rec.pid, rec.epoch), (99, 3));
+    assert_eq!(parsed.as_str(), "http://127.0.0.1:51234/");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(read_validated_endpoint(&link).is_err());
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_validated_endpoint(&path).is_err());
+    }
+}
+
+#[test]
+fn dynamic_client_rebinds_when_endpoint_file_rotates() {
+    if std::env::var_os("EXEC_API_BASE_URL")
+        .filter(|v| !v.is_empty())
+        .is_some()
+    {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let client = CloudApiClient::from_environment_with_data_root(Some(dir.path())).unwrap();
+    assert_eq!(
+        client.url(&["v1", "ping"], &[]).unwrap().as_str(),
+        "http://127.0.0.1:8080/v1/ping"
+    );
+
+    let path = dir.path().join("oss-api.endpoint.json");
+    let write_ep = |port: u16, epoch: u64| {
+        let tmp = dir.path().join(format!(".ep-{epoch}.tmp"));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        use std::io::Write;
+        opts.open(&tmp)
+            .unwrap()
+            .write_all(
+                format!(r#"{{"url":"http://127.0.0.1:{port}","pid":42,"epoch":{epoch}}}"#)
+                    .as_bytes(),
+            )
+            .unwrap();
+        std::fs::rename(&tmp, &path).unwrap();
+    };
+
+    write_ep(52101, 1);
+    assert_eq!(
+        client.url(&["v1", "ping"], &[]).unwrap().as_str(),
+        "http://127.0.0.1:52101/v1/ping"
+    );
+    write_ep(52202, 2);
+    assert_eq!(
+        client.url(&["v1", "ping"], &[]).unwrap().as_str(),
+        "http://127.0.0.1:52202/v1/ping"
+    );
+}

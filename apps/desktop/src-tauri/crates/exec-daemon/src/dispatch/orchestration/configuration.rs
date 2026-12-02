@@ -1,7 +1,8 @@
 //! Account-backed orchestration settings and worker roles.
 
 use exec_domain::cloud_api::orchestration::{
-    self as cloud, BuiltinRoleRouteInput, OrchestrationSettings, Role, RoleInput,
+    self as cloud, BuiltinRoleRouteInput, OrchestrationSettings, Role, RoleCandidateInput,
+    RoleInput,
 };
 use exec_domain::harness_host::protocol::{HarnessId, ModelsListResult};
 use exec_domain::harness_host::runtime::operations;
@@ -21,9 +22,12 @@ pub(super) fn dispatch(
     match name {
         "orchestration_get_settings" => get_settings(services),
         "orchestration_update_settings" => update_settings(services, decode(payload)?),
-        "orchestration_builtin_roles" => {
-            to_json(&super::support::effective_builtin_roles(services))
-        }
+        "orchestration_builtin_roles" => to_json(&super::support::builtin_roles_for(
+            &services.runtime,
+            services.cloud.as_ref(),
+            &services.store,
+            &context.principal.user_id,
+        )),
         "orchestration_list_roles" => list_roles(services),
         "orchestration_known_models" => known_models(services, context, decode(payload)?),
         "orchestration_worker_models" => worker_models(services, context, decode(payload)?),
@@ -115,6 +119,14 @@ fn known_models(
 }
 
 fn save_role(services: &Services, args: SaveRoleArgs) -> Result<serde_json::Value, ServiceError> {
+    save_role_with(&services.runtime, services.cloud.as_ref(), args)
+}
+
+fn save_role_with(
+    runtime: &tokio::runtime::Handle,
+    gateway: &dyn exec_domain::cloud_api::CloudGateway,
+    args: SaveRoleArgs,
+) -> Result<serde_json::Value, ServiceError> {
     if let Some(role_id) = args.role.id.as_deref() {
         if let Some(built_in) = exec_domain::orchestration::builtins::built_in_role(role_id) {
             if !matches_built_in_definition(&args.role, &built_in) {
@@ -124,15 +136,17 @@ fn save_role(services: &Services, args: SaveRoleArgs) -> Result<serde_json::Valu
                     false,
                 ));
             }
-            let route = services.runtime.block_on(cloud::save_builtin_role_route(
-                services.cloud.as_ref(),
-                role_id,
+            validate_role_candidates(&built_in.mutation_capability, &args.role.candidates)?;
+            let route = runtime.block_on(cloud::save_builtin_role_route(
+                gateway,
+                &built_in.id,
                 BuiltinRoleRouteInput {
                     candidates: args.role.candidates,
                 },
             ))?;
             let mut saved = built_in;
             saved.candidates = route.candidates;
+            saved.route_customized = true;
             return to_json(&saved);
         }
     }
@@ -143,11 +157,27 @@ fn save_role(services: &Services, args: SaveRoleArgs) -> Result<serde_json::Valu
             false,
         ));
     }
-    to_json(
-        &services
-            .runtime
-            .block_on(cloud::save_role(services.cloud.as_ref(), args.role))?,
-    )
+    validate_role_candidates(&args.role.mutation_capability, &args.role.candidates)?;
+    to_json(&runtime.block_on(cloud::save_role(gateway, args.role))?)
+}
+
+fn validate_role_candidates(
+    mutation_capability: &str,
+    candidates: &[RoleCandidateInput],
+) -> Result<(), ServiceError> {
+    if mutation_capability == "read_only"
+        && candidates.iter().any(|c| {
+            c.interface_mode != "managed"
+                || !exec_domain::sessions::requirements::enforces_read_only(&c.harness_id)
+        })
+    {
+        return Err(ServiceError::new(
+            "invalid_request",
+            "Read-only worker roles can only use coding agents that enforce read-only access.",
+            false,
+        ));
+    }
+    Ok(())
 }
 
 fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
@@ -161,9 +191,19 @@ fn matches_built_in_definition(input: &RoleInput, built_in: &Role) -> bool {
 }
 
 fn delete_role(services: &Services, args: RoleArgs) -> Result<serde_json::Value, ServiceError> {
-    services
-        .runtime
-        .block_on(cloud::delete_role(services.cloud.as_ref(), &args.role_id))?;
+    delete_role_with(&services.runtime, services.cloud.as_ref(), args)
+}
+
+fn delete_role_with(
+    runtime: &tokio::runtime::Handle,
+    gateway: &dyn exec_domain::cloud_api::CloudGateway,
+    args: RoleArgs,
+) -> Result<serde_json::Value, ServiceError> {
+    if let Some(built_in) = exec_domain::orchestration::builtins::built_in_role(&args.role_id) {
+        runtime.block_on(cloud::delete_builtin_role_route(gateway, &built_in.id))?;
+        return to_json(&());
+    }
+    runtime.block_on(cloud::delete_role(gateway, &args.role_id))?;
     to_json(&())
 }
 
@@ -203,3 +243,7 @@ struct KnownModel {
     model_id: String,
     display_name: String,
 }
+
+#[cfg(test)]
+#[path = "configuration_tests.rs"]
+mod tests;

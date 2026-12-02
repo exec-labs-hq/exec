@@ -198,4 +198,29 @@ export function registerAuthHandlers(host: PlaywrightTauriHost): void {
     };
     return { authEpoch: auth.transitionGeneration, becameSignedIn };
   });
+
+  const updateSnap = (phase: 'idle' | 'up_to_date' | 'unconfigured' = 'up_to_date') => ({
+    currentVersion: '0.1.0',
+    phase,
+    available: null,
+    downloadedBytes: 0,
+    totalBytes: null,
+    canInstallInPlace: true,
+    installBlockReason: null,
+    checkedAtMs: Date.now(),
+    failure: null,
+  });
+  for (const cmd of ['app_update_status', 'app_update_check', 'app_update_install', 'app_update_cancel'] as const) {
+    host.registerHandler(cmd, async (_args, webviewLabel) => {
+      if (webviewLabel !== 'console') {
+        throw { code: 'forbidden', message: 'Open this action from Exec Console.', retryable: false } satisfies ServiceError;
+      }
+      if (cmd === 'app_update_install') {
+        throw { code: 'invalid_state', message: 'Check for updates before installing.', retryable: false } satisfies ServiceError;
+      }
+      const snap = updateSnap(cmd === 'app_update_status' ? 'idle' : 'up_to_date');
+      if (cmd === 'app_update_check') await host.emit('app:update-status', snap);
+      return snap;
+    });
+  }
 }

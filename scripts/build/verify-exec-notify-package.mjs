@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { MACOS_DAEMON_FILENAME } from './sign-app-bundle.mjs';
+
 const run = promisify(callback);
 
 export function signingIdentity(output, expectedIdentifier) {
@@ -19,7 +21,7 @@ export function packagePaths(app) {
   const contents = path.join(path.resolve(app), 'Contents');
   const helper = path.join(contents, 'Resources/exec-notify.app');
   return { helper, binary: path.join(helper, 'Contents/MacOS/exec-notify'),
-    plist: path.join(helper, 'Contents/Info.plist'), daemon: path.join(contents, 'MacOS/execd') };
+    plist: path.join(helper, 'Contents/Info.plist'), daemon: path.join(contents, 'MacOS', MACOS_DAEMON_FILENAME) };
 }
 
 export function parseArguments(args) {

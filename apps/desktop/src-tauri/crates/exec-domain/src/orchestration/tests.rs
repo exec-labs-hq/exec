@@ -16,6 +16,8 @@ fn role_with(candidates: Vec<RoleCandidate>) -> Role {
         can_delegate: false,
         skill_id: None,
         candidates,
+        route_customized: false,
+        route_degraded: false,
     }
 }
 

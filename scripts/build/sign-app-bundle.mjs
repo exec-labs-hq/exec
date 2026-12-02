@@ -1,22 +1,39 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { copyFile, lstat, mkdir, realpath, rename, rm } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import {
+  ALL_RUST_DSYM_BINARIES,
+  archiveBundleDsyms,
+  archiveRollbackArtifact,
+  DESKTOP_DSYM_BINARIES,
+  extractMachOUuids,
+  pairBinaryAndDsymUuids,
+  parseDwarfdumpUuids,
+  resolveContainedDsym,
+} from './bundle-dsyms.mjs';
+import { listOssRuntimeMachOs } from './oss-postgres-relocate.mjs';
+import { ossMachOIdentifier } from './verify-oss-package.mjs';
+
+export {
+  ALL_RUST_DSYM_BINARIES,
+  archiveBundleDsyms,
+  archiveRollbackArtifact,
+  DESKTOP_DSYM_BINARIES,
+  extractMachOUuids,
+  pairBinaryAndDsymUuids,
+  parseDwarfdumpUuids,
+  resolveContainedDsym,
+};
+
 const execFile = promisify(execFileCallback);
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const audioInputEntitlements = path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/audio-input.plist');
+const ossPostgresLocalEntitlements = path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/oss-postgres-local.plist');
 
-export const DESKTOP_DSYM_BINARIES = Object.freeze([
-  'app-native',
-  'execd',
-  'exec-mcp',
-  'exec-memoryd',
-  'exec-memory-ingest',
-]);
-
-export const ALL_RUST_DSYM_BINARIES = Object.freeze([
-  ...DESKTOP_DSYM_BINARIES,
-  'exec-audiod',
-]);
+export const MACOS_DAEMON_FILENAME = 'Exec';
 
 async function defaultRun(command, args, options = {}) {
   return execFile(command, args, {
@@ -27,37 +44,15 @@ async function defaultRun(command, args, options = {}) {
   });
 }
 
-export function parseDwarfdumpUuids(output) {
-  const uuids = {};
-  for (const match of output.matchAll(/^UUID:\s+([0-9A-Fa-f-]+)\s+\(([^)]+)\)\s+/gm)) {
-    uuids[match[2].trim()] = match[1].toUpperCase();
-  }
-  return uuids;
-}
-
-export async function extractMachOUuids(pathname, run = defaultRun) {
-  const { stdout } = await run('/usr/bin/dwarfdump', ['--uuid', pathname], { timeout: 15_000 });
-  return parseDwarfdumpUuids(stdout);
-}
-
-export function pairBinaryAndDsymUuids(binaryUuids, dsymUuids, label) {
-  if (!binaryUuids || Object.keys(binaryUuids).length === 0) {
-    throw new Error(`Missing Mach-O UUID entries for ${label}`);
-  }
-  if (!dsymUuids || Object.keys(dsymUuids).length === 0) {
-    throw new Error(`Missing dSYM UUID entries for ${label}`);
-  }
-  for (const [arch, uuid] of Object.entries(binaryUuids)) {
-    if (dsymUuids[arch] !== uuid) {
-      throw new Error(
-        `dSYM UUID mismatch for ${label} (${arch}): binary=${uuid}, dsym=${String(dsymUuids[arch])}`,
-      );
-    }
-  }
-  return dsymUuids;
-}
-
 export async function resolveSigningConfiguration(environment = process.env, run = defaultRun) {
+  const notaryProfile = environment.EXEC_NOTARY_PROFILE?.trim() ?? '';
+  if (notaryProfile.length > 0) {
+    const identity = environment.APPLE_SIGNING_IDENTITY?.trim() ?? '';
+    if (!identity || identity === '-' || /^Exec Local (?:Dev|QA) Code Signing$/i.test(identity)) {
+      throw new Error('EXEC_NOTARY_PROFILE requires a valid Developer ID APPLE_SIGNING_IDENTITY.');
+    }
+    return { mode: 'release', identity };
+  }
   if (environment.EXEC_REQUIRE_SIGNING === '1') {
     const identity = environment.APPLE_SIGNING_IDENTITY?.trim() ?? '';
     if (!identity || identity === '-') {
@@ -90,6 +85,35 @@ async function assertSeparateRegularBinary(pathname, seenInodes) {
   }
 }
 
+async function signOssRuntimeIfPresent(ossRuntimeDir, { mode, stripSymbols, stripStep, signStep }) {
+  const meta = await lstat(ossRuntimeDir).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (!meta) return;
+  if (!meta.isDirectory() || meta.isSymbolicLink()) {
+    throw new Error(`Expected ordinary directory at ${ossRuntimeDir}`);
+  }
+  const machos = await listOssRuntimeMachOs(ossRuntimeDir);
+  const rank = (file) => {
+    const rel = path.relative(ossRuntimeDir, file).replaceAll('\\', '/');
+    if (rel.startsWith('postgres/lib/') && !rel.startsWith('postgres/lib/postgresql/')) return 0;
+    if (rel.startsWith('postgres/lib/postgresql/')) return 1;
+    if (rel.startsWith('postgres/bin/')) return 2;
+    return 3;
+  };
+  machos.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+
+  for (const targetPath of machos) {
+    const rel = path.relative(ossRuntimeDir, targetPath).replaceAll('\\', '/');
+    // Go's exec-api is built with -ldflags="-s -w"; never run /usr/bin/strip on Go binaries.
+    if (stripSymbols && rel.startsWith('postgres/')) {
+      await stripStep(targetPath, ['-x']);
+    }
+    const extra = mode !== 'release' && rel.startsWith('postgres/bin/')
+      ? ['--entitlements', ossPostgresLocalEntitlements]
+      : [];
+    await signStep(targetPath, ossMachOIdentifier(ossRuntimeDir, targetPath), extra);
+  }
+}
+
 export async function signPackagedAppBundle(app, {
   mode,
   identity,
@@ -116,8 +140,20 @@ export async function signPackagedAppBundle(app, {
   const nodeBin = path.join(harness, 'node');
   const notifyApp = path.join(contents, 'Resources', 'exec-notify.app');
   const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
+  const ossRuntimeDir = path.join(contents, 'Resources', 'oss-runtime');
+  if (mainExecutable.toLowerCase() === MACOS_DAEMON_FILENAME.toLowerCase()) {
+    throw new Error('The app executable and background executable must have distinct names.');
+  }
   const mainBin = path.join(macos, mainExecutable);
+  const daemonBin = path.join(macos, MACOS_DAEMON_FILENAME);
   const seenMacosInodes = new Set();
+
+  const { rename } = await import('node:fs/promises');
+  try {
+    await rename(path.join(macos, 'execd'), daemonBin);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 
   const stripStep = (targetPath, flags = ['-x']) => run(
     '/usr/bin/strip', [...flags, targetPath], { timeout: 60_000 },
@@ -136,111 +172,79 @@ export async function signPackagedAppBundle(app, {
     { timeout: 60_000 },
   );
 
-  // Strip after dSYMs are archived and sign nested executables before the app.
   if (stripSymbols) await stripStep(engine);
-  await signStep(engine, 'com.exec.app.exec-audiod');
+  await signStep(engine, 'com.exec.app.exec-audiod', ['--entitlements', audioInputEntitlements]);
   if (stripSymbols) await stripStep(nodeBin);
   await signStep(nodeBin, 'com.exec.app.node', ['--entitlements', entitlementsPath]);
   await signStep(notifyApp, 'com.exec.app.exec-notify');
   await signStep(mediaApp, 'com.exec.app.exec-media');
+  await signOssRuntimeIfPresent(ossRuntimeDir, { mode, stripSymbols, stripStep, signStep });
   for (const sidecar of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
-    const sidecarPath = path.join(macos, sidecar);
+    const sidecarPath = sidecar === 'execd' ? daemonBin : path.join(macos, sidecar);
     await assertSeparateRegularBinary(sidecarPath, seenMacosInodes);
-    // execd loads dynamic libraries. Keep undefined and dynamically referenced symbols.
     if (stripSymbols) await stripStep(sidecarPath, sidecar === 'execd' ? ['-u', '-r'] : ['-x']);
     await signStep(sidecarPath, `com.exec.app.${sidecar}`);
   }
   await assertSeparateRegularBinary(mainBin, seenMacosInodes);
   if (stripSymbols) await stripStep(mainBin);
-  await signStep(app, 'com.exec.app');
+  await signStep(app, 'com.exec.app', ['--entitlements', audioInputEntitlements]);
 }
 
-export async function archiveBundleDsyms({
-  desktopDsymDir,
-  engineDsymDir,
-  outputDsymDir,
-  run = defaultRun,
-}) {
-  if (!desktopDsymDir || !engineDsymDir || !outputDsymDir) {
-    throw new Error('archiveBundleDsyms requires desktopDsymDir, engineDsymDir, and outputDsymDir.');
-  }
-  const canonicalDesktop = await realpath(desktopDsymDir).catch(() => null);
-  const canonicalEngine = await realpath(engineDsymDir).catch(() => null);
-  if (!canonicalDesktop || !canonicalEngine) {
-    throw new Error('Missing desktop or engine dSYM source directory.');
-  }
-  const absOut = path.resolve(outputDsymDir);
-  const parentReal = await realpath(path.dirname(absOut)).catch(() => null);
-  const existingOut = await realpath(absOut).catch(() => null);
-  const targetOut = existingOut ?? (parentReal ? path.join(parentReal, path.basename(absOut)) : absOut);
-  for (const sourceRoot of [canonicalDesktop, canonicalEngine, path.resolve(desktopDsymDir), path.resolve(engineDsymDir)]) {
-    const rel = path.relative(targetOut, sourceRoot);
-    if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
-      throw new Error(`outputDsymDir must not alias or contain dSYM source directory: ${outputDsymDir}`);
+export function parseSignCliArgs(argv) {
+  let app = null;
+  let dsymOut = null;
+  let desktopDsymDir = null;
+  let engineDsymDir = null;
+  let stripSymbols = true;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--no-strip') {
+      stripSymbols = false;
+    } else if (arg === '--dsym-out' || arg === '--desktop-dsym-dir' || arg === '--engine-dsym-dir') {
+      const val = argv[++i];
+      if (!val || val.startsWith('--')) throw new Error(`${arg} requires a directory path.`);
+      if (arg === '--dsym-out') dsymOut = path.resolve(val);
+      else if (arg === '--desktop-dsym-dir') desktopDsymDir = path.resolve(val);
+      else engineDsymDir = path.resolve(val);
+    } else if (!arg.startsWith('--') && !app) {
+      app = path.resolve(arg);
+    } else {
+      throw new Error(`Usage: sign-app-bundle.mjs <Exec.app> [--dsym-out <dir>] [--no-strip]`);
     }
   }
-  const sources = [];
-  for (const name of DESKTOP_DSYM_BINARIES) {
-    const candidate = path.join(desktopDsymDir, `${name}.dSYM`);
-    const resolved = await resolveContainedDsym(candidate, desktopDsymDir);
-    if (!resolved) throw new Error(`Missing required desktop dSYM bundle at ${candidate}`);
-    sources.push([name, resolved]);
-  }
-  const engineCandidate = path.join(engineDsymDir, 'exec-audiod.dSYM');
-  const resolvedEngine = await resolveContainedDsym(engineCandidate, engineDsymDir);
-  if (!resolvedEngine) throw new Error(`Missing required engine dSYM bundle at ${engineCandidate}`);
-  sources.push(['exec-audiod', resolvedEngine]);
-
-  await rm(outputDsymDir, { recursive: true, force: true });
-  await mkdir(outputDsymDir, { recursive: true });
-  for (const [name, source] of sources) {
-    await run('/usr/bin/ditto', [source, path.join(outputDsymDir, `${name}.dSYM`)], { timeout: 60_000 });
-  }
-  return outputDsymDir;
+  if (!app) throw new Error('Usage: sign-app-bundle.mjs <Exec.app> [--dsym-out <dir>] [--no-strip]');
+  return { app, dsymOut, desktopDsymDir, engineDsymDir, stripSymbols };
 }
 
-export async function resolveContainedDsym(candidateDsym, allowedRoot) {
-  const canonicalRoot = await realpath(allowedRoot).catch(() => null);
-  const resolved = await realpath(candidateDsym).catch(() => null);
-  if (!canonicalRoot || !resolved) return null;
-  const rel = path.relative(canonicalRoot, resolved);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-    throw new Error(`Refusing dSYM outside target root: ${candidateDsym} -> ${resolved}`);
-  }
-  const meta = await lstat(resolved);
-  return meta.isDirectory() && !meta.isSymbolicLink() ? resolved : null;
+async function resolveDefaultEngineDsymDir() {
+  const triple = process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
+  const tripleDir = path.join(repoRoot, 'packages/engine/target', triple, 'release');
+  const hasTriple = await lstat(path.join(tripleDir, 'exec-audiod.dSYM')).then(() => true, () => false);
+  return hasTriple ? tripleDir : path.join(repoRoot, 'packages/engine/target/release');
 }
 
-export async function archiveRollbackArtifact({
-  existingApp,
-  existingDsyms = [],
-  existingManifest = null,
-  rollbackDir,
-  run = defaultRun,
-}) {
-  const exists = await lstat(existingApp).then((m) => m.isDirectory() && !m.isSymbolicLink(), () => false);
-  if (!exists) return null;
-  await mkdir(rollbackDir, { recursive: true });
-  const staging = path.join(rollbackDir, `.staging-${process.pid}-${Date.now()}`);
-  const destination = path.join(rollbackDir, 'previous-signed-bundle');
-  await mkdir(path.join(staging, 'dsyms'), { recursive: true });
-  try {
-    await run('/usr/bin/ditto', [existingApp, path.join(staging, path.basename(existingApp))], { timeout: 120_000 });
-    for (const dsym of existingDsyms) {
-      const resolvedDsym = await resolveContainedDsym(dsym, path.dirname(dsym));
-      if (resolvedDsym) {
-        await run('/usr/bin/ditto', [resolvedDsym, path.join(staging, 'dsyms', path.basename(dsym))], { timeout: 60_000 });
-      }
-    }
-    if (existingManifest) {
-      const hasManifest = await lstat(existingManifest).then((m) => m.isFile() && !m.isSymbolicLink(), () => false);
-      if (hasManifest) await copyFile(existingManifest, path.join(staging, 'build-manifest.json'));
-    }
-    await rm(destination, { recursive: true, force: true });
-    await rename(staging, destination);
-    return destination;
-  } catch (error) {
-    await rm(staging, { recursive: true, force: true });
-    throw error;
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const cli = parseSignCliArgs(process.argv.slice(2));
+  const signing = await resolveSigningConfiguration({
+    ...process.env,
+    EXEC_REQUIRE_SIGNING: process.env.EXEC_REQUIRE_SIGNING
+      ?? (process.env.APPLE_SIGNING_IDENTITY?.trim() ? '1' : '0'),
+  });
+  if (cli.dsymOut) {
+    const triple = process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
+    const primaryDesktopDir = cli.desktopDsymDir ?? path.resolve(cli.app, '../../..');
+    const tripleDesktopDir = path.join(repoRoot, 'apps/desktop/src-tauri/target', triple, 'release');
+    await archiveBundleDsyms({
+      desktopDsymDir: primaryDesktopDir,
+      desktopFallbackDsymDir: cli.desktopDsymDir ? null : tripleDesktopDir,
+      engineDsymDir: cli.engineDsymDir ?? await resolveDefaultEngineDsymDir(),
+      outputDsymDir: cli.dsymOut,
+    });
+  }
+  const entitlementsPath = path.join(repoRoot, 'apps/desktop/src-tauri/entitlements/node.plist');
+  await signPackagedAppBundle(cli.app, { ...signing, entitlementsPath, stripSymbols: cli.stripSymbols });
+  await defaultRun('/usr/bin/codesign', ['--verify', '--deep', '--strict', cli.app]);
+  if (signing.identity === '-') {
+    process.stdout.write('Ad hoc signature for local testing. macOS permissions can reset after rebuilds.\n');
   }
 }

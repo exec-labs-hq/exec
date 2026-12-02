@@ -49,7 +49,7 @@ test('helper remains nested in the enclosing Console bundle with watermark resou
   assert.equal(paths.helper, '/tmp/Exec.app/Contents/Resources/exec-media.app');
   assert.equal(paths.binary, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/MacOS/exec-media');
   assert.equal(paths.watermark, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/Resources/exec-export-watermark.png');
-  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/execd');
+  assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/Exec');
 });
 
 test('ad hoc absent team and wrong identifiers fail the release gate', () => {

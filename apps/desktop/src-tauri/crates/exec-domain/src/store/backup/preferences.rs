@@ -10,7 +10,7 @@ const MAX_DAYS: u16 = 360;
 pub struct BackupInterval(u16);
 
 impl BackupInterval {
-    pub(super) fn duration(self) -> Duration {
+    pub fn duration(self) -> Duration {
         Duration::from_secs(u64::from(self.0) * 24 * 60 * 60)
     }
 }

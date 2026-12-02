@@ -205,7 +205,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
       threadRun: structuredClone(dtoGoldens.OrchestrationThreadContext),
       /** Changes whenever the worker hierarchy changes; stop confirmations must echo it. */
       treeVersion: 'tv-1',
-      settings: { openTabsInBackground: true, delegationEnabled: true },
+      settings: { openTabsInBackground: true, delegationEnabled: true, rsiSwarmEnabled: false },
     },
     notifications: {
       summary: structuredClone(dtoGoldens.NotificationSummary),

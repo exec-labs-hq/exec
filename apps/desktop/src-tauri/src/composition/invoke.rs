@@ -26,6 +26,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::screen_grant::commands::screen_grant_end,
             crate::permission_status,
             crate::request_permission_setup,
+            crate::permissions::accessibility::reveal_accessibility_app,
             crate::voice_settings::voice_settings_get,
             crate::voice_settings::voice_settings_set,
             crate::voice_settings::voice_keys_pause,
@@ -216,6 +217,10 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::ssh_hosts::commands::ssh_hosts_probe,
             crate::ssh_hosts::commands::ssh_hosts_remove,
             crate::ssh_hosts::commands::ssh_hosts_update,
+            crate::updater::pipeline::app_update_status,
+            crate::updater::pipeline::app_update_check,
+            crate::updater::pipeline::app_update_install,
+            crate::updater::pipeline::app_update_cancel,
         ]);
 
     Box::new(move |invoke| {

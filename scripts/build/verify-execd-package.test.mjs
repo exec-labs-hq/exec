@@ -68,9 +68,10 @@ test('package verification parses signing modes across local and release policie
 
 test('package verification uses only the signed bundle locations', () => {
   const paths = packagePaths('/Applications/Exec.app', 'app-native');
+  assert.equal(paths.daemon, '/Applications/Exec.app/Contents/MacOS/Exec');
   assert.deepEqual(paths.executables, [
     '/Applications/Exec.app/Contents/MacOS/app-native',
-    '/Applications/Exec.app/Contents/MacOS/execd',
+    '/Applications/Exec.app/Contents/MacOS/Exec',
     '/Applications/Exec.app/Contents/MacOS/exec-mcp',
     '/Applications/Exec.app/Contents/MacOS/exec-memoryd',
     '/Applications/Exec.app/Contents/MacOS/exec-memory-ingest',
@@ -239,6 +240,7 @@ process.on('SIGTERM', () => process.exit(0));
     await verifyDaemonLifecycle(daemon, {
       waitForReady: async (socketPath, child) => {
         assert.match(socketPath, /execd\.sock$/);
+        assert.ok(child.spawnargs.includes('--headless'), 'package verification must leave the live desktop socket alone');
         await new Promise((resolve) => setTimeout(resolve, 50));
         assert.equal(child.exitCode, null);
       },

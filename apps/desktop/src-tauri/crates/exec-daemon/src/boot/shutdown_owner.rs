@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 pub(crate) struct ShutdownOwner {
     pub(crate) workers: WorkerOwner,
     pub(crate) scheduler: Option<ScheduleControl>,
+    pub(crate) oss_backend: Option<crate::oss_backend::OssBackendHandle>,
     pub(crate) previous: PreviousExit,
     marker: ShutdownMarker,
 }
@@ -18,6 +19,7 @@ impl ShutdownOwner {
         Ok(Self {
             workers: WorkerOwner::new(),
             scheduler: None,
+            oss_backend: None,
             previous,
             marker,
         })
@@ -64,6 +66,9 @@ impl ShutdownOwner {
         store: &Store,
         now_ms: i64,
     ) -> std::io::Result<bool> {
+        if let Some(mut oss) = self.oss_backend.take() {
+            oss.shutdown();
+        }
         if !outcome.is_clean() {
             return Ok(false);
         }

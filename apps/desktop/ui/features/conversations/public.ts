@@ -20,7 +20,12 @@ export type { DocumentPromptTarget } from './composer/model/document-target.js';
 export { ModelEffortSelector } from './composer/components/ModelEffortSelector.js';
 export { ModelPickerMenu } from './composer/components/HarnessModelPickerMenus.js';
 export { defaultModelEffort, modelEffortLabel } from './composer/model/model-effort.js';
-export { rememberHarnessModels, useRememberedHarnessModels } from './composer/runtime/harness-model-cache.js';
+export {
+  rememberHarnessModels,
+  setHarnessModelCacheAccountScope,
+  useHarnessModelCacheAccountScope,
+  useRememberedHarnessModels,
+} from './composer/runtime/harness-model-cache.js';
 export type { HarnessComposerProps } from './composer/model/contracts.js';
 export type { ComposerDraftAck } from './composer/model/draft-request.js';
 export type { ComposerSwarmChoice } from './composer/model/composer-ports.js';

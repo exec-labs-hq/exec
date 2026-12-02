@@ -1,9 +1,8 @@
 //! The worker roles Exec ships with.
 //!
-//! These are product defaults, not account data: they are defined here in
-//! the app, so they are always present, identical for everyone, and visible
-//! even with no network and no signed-in account. A person's own worker
-//! roles live in Postgres behind the API and are layered on top of these.
+//! Role definitions are shipped with the app and available offline. Their
+//! automatic routes use the account's enabled coding agents on this machine.
+//! A person's own role routes and custom roles are layered on top of these.
 //!
 //! Keeping the defaults in code is deliberate. A default that only exists after
 //! a successful cloud round-trip disappears whenever the API is unreachable,
@@ -15,7 +14,11 @@
 //!
 //! Feature: `planning/features/2026-09-13-default-managed-chat-orchestration.md`.
 
+use std::collections::HashSet;
+
+use super::launch_profile::managed_launch_profile;
 use crate::cloud_api::orchestration::{Role, RoleCandidate};
+use crate::sessions::requirements::{enforces_read_only, supports_exec_mcp};
 
 /// The stable id prefix for a built-in role. A user role can never collide: the
 /// API mints uuids, and this prefix is reserved.
@@ -75,6 +78,8 @@ fn role(
         can_delegate: planner_capability,
         skill_id: None,
         candidates,
+        route_customized: false,
+        route_degraded: false,
     }
 }
 
@@ -154,6 +159,39 @@ pub fn built_in_roles() -> Vec<Role> {
             mutating_candidates(),
         ),
     ]
+}
+
+/// Apply the shipped preference order to the coding agents the account enabled
+/// after a connection check. A route has a primary agent and at most one fallback.
+pub fn built_in_roles_for(enabled: &HashSet<String>) -> Vec<Role> {
+    let mut supported: Vec<&str> = enabled
+        .iter()
+        .map(String::as_str)
+        .filter(|id| supports_exec_mcp(id) && managed_launch_profile(id).is_some())
+        .collect();
+    supported.sort_unstable();
+
+    let mut roles = built_in_roles();
+    for role in &mut roles {
+        let preferred = |id| {
+            role.candidates
+                .iter()
+                .position(|candidate| candidate.harness_id == id)
+        };
+        let mut eligible: Vec<&str> = supported
+            .iter()
+            .copied()
+            .filter(|id| role.mutation_capability != "read_only" || enforces_read_only(id))
+            .collect();
+        eligible.sort_by_key(|id| preferred(*id).unwrap_or(usize::MAX));
+        role.candidates = eligible
+            .into_iter()
+            .take(2)
+            .enumerate()
+            .map(|(position, id)| managed(position as i64, id))
+            .collect();
+    }
+    roles
 }
 
 /// True when an id names a built-in role rather than one the person made.

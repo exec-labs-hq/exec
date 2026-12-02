@@ -152,3 +152,34 @@ func TestOSSModeConfigurationAndValidation(t *testing.T) {
 		t.Fatal("OSSMode must still reject malformed EXEC_METRICS_ADDR")
 	}
 }
+
+func TestListenAddrOverrideAndEphemeralPortValidation(t *testing.T) {
+	t.Setenv("EXEC_API_LISTEN_ADDR", "127.0.0.1:0")
+	t.Setenv("ADDR", "0.0.0.0:8080")
+	t.Setenv("PORT", "9000")
+	t.Setenv("EXEC_OSS_MODE", "false")
+	cfg := Load()
+	if cfg.Addr != "127.0.0.1:0" {
+		t.Fatalf("EXEC_API_LISTEN_ADDR precedence failed: got %q, want 127.0.0.1:0", cfg.Addr)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("loopback ephemeral port should pass Validate: %v", err)
+	}
+
+	t.Setenv("EXEC_API_LISTEN_ADDR", "")
+	t.Setenv("ADDR", "")
+	t.Setenv("PORT", "0")
+	t.Setenv("EXEC_OSS_MODE", "true")
+	if err := Load().Validate(); err != nil {
+		t.Fatalf("OSSMode PORT=0 should pass Validate: %v", err)
+	}
+
+	t.Setenv("EXEC_OSS_MODE", "false")
+	if err := Load().Validate(); err == nil {
+		t.Fatal("commercial non-loopback PORT=0 must fail Validate")
+	}
+	t.Setenv("EXEC_API_LISTEN_ADDR", "0.0.0.0:0")
+	if err := Load().Validate(); err == nil {
+		t.Fatal("commercial 0.0.0.0:0 must fail Validate")
+	}
+}

@@ -24,7 +24,7 @@ export function createLazyDictation(deps: DictationHostDeps) {
     get(active: Runtime): DictationController {
       controller ??= new DictationController({
         client: new DictationClient({
-          url: (language) => dictationUrl(active.apiBaseUrl, language),
+          url: (language) => dictationUrl(active.resolveApiBaseUrl ? active.resolveApiBaseUrl() : active.apiBaseUrl, language),
           authorization: () => deps.token(30),
           socketFactory: wsSocketFactory,
         }),

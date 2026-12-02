@@ -32,11 +32,12 @@ test('phase is install, connect or ready from what the inventory says', () => {
   expect(rows[1]!.signInTargetId).toBe('login');
 });
 
-test('setup is satisfied by one working agent, and by having none to offer', () => {
+test('setup requires a working agent, even when the offered list is empty', () => {
   const [a, b] = setupRows([item('antigravity_cli'), item('opencode', { enabled: true, readiness: 'ready' })]);
   expect(setupSatisfied([a!])).toBe(false);
   expect(setupSatisfied([a!, b!])).toBe(true);
-  expect(setupSatisfied([])).toBe(true);
+  expect(setupSatisfied([])).toBe(false);
+  expect(setupSatisfied([], [item('pi', { enabled: true, readiness: 'ready' })])).toBe(true);
 });
 
 test('an install that finished is no longer shown as installing', () => {
@@ -46,7 +47,14 @@ test('an install that finished is no longer shown as installing', () => {
   expect(liveBusy(row('connect'), waiting)).toBeNull();
 });
 
-test('install failures use product copy', () => {
+test('install failures use product copy, including non-retryable missing npm and unavailable cases', () => {
   expect(installFailure({ code: 'harness_install_terminal_denied' })).toMatch(/Automation/);
+  expect(installFailure({ code: 'harness_install_npm_missing' })).toBe(
+    'Install Node.js first so npm is available, then install this coding agent.',
+  );
+  expect(installFailure({ code: 'harness_install_unavailable' })).toBe(
+    "Automatic install isn't available for this coding agent on this Mac.",
+  );
+  expect(installFailure({ code: 'harness_install_unavailable' })).not.toContain('Try again');
   expect(installFailure(new Error('boom'))).toBe('Could not start the install. Try again.');
 });

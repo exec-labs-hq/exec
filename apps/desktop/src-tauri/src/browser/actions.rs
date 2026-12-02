@@ -2,6 +2,7 @@
 
 use tauri::AppHandle;
 
+#[cfg(any(debug_assertions, feature = "isolated-release-qa"))]
 use super::inspector::keep_detached;
 use super::tab_webview;
 
@@ -19,12 +20,20 @@ pub fn browser_eval(app: AppHandle, label: String, script: String) -> Result<Str
 /// into the Exec window or resize the tab.
 #[tauri::command]
 pub fn browser_open_devtools(app: AppHandle, label: String) -> Result<(), String> {
-    let webview = tab_webview(&app, &label)?;
-    if webview.is_devtools_open() {
-        webview.close_devtools();
-    } else {
-        keep_detached(&webview);
-        webview.open_devtools();
+    #[cfg(any(debug_assertions, feature = "isolated-release-qa"))]
+    {
+        let webview = tab_webview(&app, &label)?;
+        if webview.is_devtools_open() {
+            webview.close_devtools();
+        } else {
+            keep_detached(&webview);
+            webview.open_devtools();
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(any(debug_assertions, feature = "isolated-release-qa")))]
+    {
+        let _ = (&app, &label);
+        Err("Developer tools are unavailable in this build.".to_owned())
+    }
 }

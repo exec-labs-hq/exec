@@ -72,20 +72,32 @@ test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars
     run: async (cmd, args) => { events.push([cmd, ...args]); },
   });
 
+  assert.equal(await readFile(path.join(macos, 'Exec'), 'utf8'), 'SIDECAR:execd');
+  assert.equal(existsSync(path.join(macos, 'execd')), false);
+  assert.ok(events.some(([cmd, ...args]) => cmd === '/usr/bin/codesign'
+    && args.includes('com.exec.app.execd') && args.at(-1) === path.join(macos, 'Exec')));
+
   const stripCalls = events.filter(([cmd]) => cmd === '/usr/bin/strip');
   assert.equal(stripCalls.length, 7);
   for (const [, ...args] of stripCalls) {
     const target = args.at(-1);
-    const flags = target === path.join(macos, 'execd') ? ['-u', '-r'] : ['-x'];
+    const flags = target === path.join(macos, 'Exec') ? ['-u', '-r'] : ['-x'];
     assert.deepEqual(args.slice(0, -1), flags);
     assert.equal(target.includes('exec-notify'), false, 'must not strip exec-notify');
     assert.equal(target.includes('exec-media'), false, 'must not strip exec-media');
   }
   assert.ok(events.some(([c, ...a]) => c === '/usr/bin/codesign' && a.includes('com.exec.app.exec-media')));
+  for (const identifier of ['com.exec.app', 'com.exec.app.exec-audiod']) {
+    const signingCall = events.find(([command, ...args]) => command === '/usr/bin/codesign' && args.includes(identifier));
+    const entitlementFlag = signingCall.indexOf('--entitlements');
+    assert.ok(entitlementFlag > 0, `${identifier} needs the Hardened Runtime audio input entitlement`);
+    assert.match(await readFile(signingCall[entitlementFlag + 1], 'utf8'),
+      /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u);
+  }
   for (const target of [
     path.join(harness, 'engine/target/release/exec-audiod'),
     path.join(harness, 'node'),
-    path.join(macos, 'execd'),
+    path.join(macos, 'Exec'),
     path.join(macos, 'exec-mcp'),
     path.join(macos, 'exec-memoryd'),
     path.join(macos, 'exec-memory-ingest'),
@@ -98,7 +110,7 @@ test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars
   }
 
   const inodes = new Set();
-  for (const sidecar of ['execd', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
+  for (const sidecar of ['Exec', 'exec-mcp', 'exec-memoryd', 'exec-memory-ingest']) {
     const meta = await lstat(path.join(macos, sidecar));
     assert.equal(meta.isFile() && !meta.isSymbolicLink(), true);
     inodes.add(meta.ino);
@@ -107,13 +119,13 @@ test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars
 
   // Symlinked or hardlinked sidecars must fail closed (REV-003).
   await rm(path.join(macos, 'exec-mcp'));
-  await link(path.join(macos, 'execd'), path.join(macos, 'exec-mcp'));
+  await link(path.join(macos, 'Exec'), path.join(macos, 'exec-mcp'));
   await assert.rejects(
     signPackagedAppBundle(app, { mode: 'local', identity: '-', entitlementsPath, run: async () => ({ stdout: '' }) }),
     /hardlinked/,
   );
   await rm(path.join(macos, 'exec-mcp'));
-  await symlink('execd', path.join(macos, 'exec-mcp'));
+  await symlink('Exec', path.join(macos, 'exec-mcp'));
   await assert.rejects(
     signPackagedAppBundle(app, { mode: 'local', identity: '-', entitlementsPath, run: async () => ({ stdout: '' }) }),
     /regular Mach-O binary/,

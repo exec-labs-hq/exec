@@ -4,8 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { HarnessInventoryItem } from '../../../../../../packages/core/src/harness-host/protocol.js';
 import type * as AgentsPublic from '../../agents/public.js';
+import type * as SettingsPublic from '../../settings/public.js';
 import { SETUP_AGENT_IDS } from '../model/agent-setup.js';
+import { DEFAULT_VOICE_KEYS } from '../model/voice-keys.js';
 import { useAgentSetup, type AgentSetup } from '../runtime/useAgentSetup.js';
+import { OnboardingScreen } from '../screens/OnboardingScreen.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,6 +33,14 @@ vi.mock('../../agents/public.js', async (importOriginal) => {
     },
   };
 });
+vi.mock('../runtime/useVoiceKeys.js', () => ({ useVoiceKeys: () => DEFAULT_VOICE_KEYS }));
+vi.mock('../../settings/public.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof SettingsPublic>()),
+  usePermissionGrants: () => ({
+    permissions: { platform: 'macos', accessibility: 'granted', screenRecording: 'not_granted', microphone: 'granted', inputMonitoring: 'granted' },
+    settingUp: null, refresh: async () => undefined, setup: async () => undefined,
+  }),
+}));
 
 const agent = (over: Partial<HarnessInventoryItem> = {}): HarnessInventoryItem => ({
   harnessId: 'antigravity_cli', displayName: 'Antigravity CLI', detected: false, enabled: false, readiness: 'not_installed',
@@ -41,7 +52,28 @@ function Probe({ active }: { active: boolean }): null { setup = useAgentSetup(ac
 const mount = async (active = true): Promise<void> => { await act(async () => root.render(<Probe active={active} />)); };
 
 beforeEach(() => { vi.clearAllMocks(); host = document.createElement('div'); root = createRoot(host); });
-afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
+
+test('offers install and an explicit skip when no coding agent is installed', async () => {
+  mocks.inventory.mockResolvedValue({ items: [agent()] });
+  mocks.install.mockResolvedValue(undefined);
+  document.body.append(host);
+  const account = { id: 'preview', displayName: 'Maya Chen', firstName: 'Maya', email: null, imageUrl: null };
+  await act(async () => root.render(<OnboardingScreen account={account} onClose={vi.fn()} onBotCreated={vi.fn()} />));
+  const form = host.querySelector('form')!;
+  await act(async () => form.requestSubmit());
+  await act(async () => form.requestSubmit());
+  expect(host.querySelector('h1')?.textContent).toBe('Set up a coding agent');
+  expect(form.textContent).toContain('Not installed');
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  const button = (name: string) => Array.from(form.querySelectorAll('button')).find((item) => item.textContent === name);
+  await act(async () => button('Install')?.click());
+  expect(mocks.install).toHaveBeenCalledWith('antigravity_cli');
+  const skip = button('Skip for now');
+  expect(skip).toBeDefined();
+  await act(async () => skip?.click());
+  expect(host.querySelector('h1')?.textContent).toBe('Name your bot');
+});
 
 test('nothing is read while the step is not showing', async () => {
   mocks.inventory.mockResolvedValue({ items: [agent()] });

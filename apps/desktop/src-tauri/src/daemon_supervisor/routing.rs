@@ -8,6 +8,9 @@ use tauri::Wry;
 
 use crate::auth::AuthService;
 
+#[cfg(test)]
+mod path_tests;
+
 pub(crate) fn handles_core_unary(name: &str) -> bool {
     if matches!(
         name,
@@ -75,6 +78,22 @@ pub(super) fn exec_mcp_path(daemon: &Path) -> Option<PathBuf> {
 }
 
 fn bundled_daemon_path(executable: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let branded = executable.with_file_name("Exec");
+        if executable != branded
+            && executable
+                .parent()
+                .is_some_and(|directory| directory.ends_with("Contents/MacOS"))
+            && executable.ancestors().nth(3).and_then(Path::extension)
+                == Some(std::ffi::OsStr::new("app"))
+            && branded
+                .symlink_metadata()
+                .is_ok_and(|metadata| is_executable_regular_file(&metadata))
+        {
+            return branded;
+        }
+    }
     executable.with_file_name("execd")
 }
 
@@ -184,9 +203,7 @@ pub(super) fn root_error() -> ServiceError {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::{bundled_daemon_path, bundled_exec_mcp_path, handles_core_unary};
+    use super::handles_core_unary;
 
     #[test]
     fn routes_core_unary_operations() {
@@ -218,22 +235,6 @@ mod tests {
         assert!(!handles_core_unary("usage_outbox_next"));
         assert!(!handles_core_unary("usage_outbox_settle"));
         assert!(!handles_core_unary("oss_memory_set_enabled"));
-    }
-
-    #[test]
-    fn the_packaged_daemon_path_is_a_sibling_of_the_app_executable() {
-        assert_eq!(
-            bundled_daemon_path(Path::new("/Applications/Exec.app/Contents/MacOS/Exec")),
-            Path::new("/Applications/Exec.app/Contents/MacOS/execd")
-        );
-    }
-
-    #[test]
-    fn the_mcp_stub_is_a_sibling_of_the_daemon() {
-        assert_eq!(
-            bundled_exec_mcp_path(Path::new("/Applications/Exec.app/Contents/MacOS/execd")),
-            Path::new("/Applications/Exec.app/Contents/MacOS/exec-mcp")
-        );
     }
 
     #[cfg(all(debug_assertions, unix))]

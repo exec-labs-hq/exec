@@ -1,6 +1,8 @@
 import { updateCanvasTab } from '../../../entities/workspace-tab/model/canvas-tabs.js';
 import type { CanvasWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
+import { useLastChatAgentAccountScope } from '../../../features/agents/public.js';
 import { ArtifactDraftCloseDialog } from '../../../features/artifacts/public.js';
+import { useHarnessModelCacheAccountScope } from '../../../features/conversations/public.js';
 import { useLiveTailCapture } from '../../../features/conversations/transcript/public.js';
 import { useIntelligentUiAccountScope } from '../../../features/intelligent-ui/public.js';
 import { StudioWorkspaceProvider } from '../../../features/studio/public.js';
@@ -15,6 +17,8 @@ export function ConsoleRuntimeRoot(): React.JSX.Element {
   const workspace = useConsoleWorkspaceRuntime({ root });
   const accountKey = root.currentUser?.id ?? 'signed-out';
   const lifetimeKey = JSON.stringify([accountKey, workspace.activeThreadId]);
+  useLastChatAgentAccountScope(root.currentUser?.id ?? null);
+  useHarnessModelCacheAccountScope(root.currentUser?.id ?? null);
   useLiveTailCapture(accountKey);
   useIntelligentUiAccountScope(accountKey);
   return (

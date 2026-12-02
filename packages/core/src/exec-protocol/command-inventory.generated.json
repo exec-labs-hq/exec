@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 466,
+  "command_count": 471,
   "core_command_count": 254,
-  "shell_command_count": 212,
+  "shell_command_count": 217,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -33,6 +33,30 @@
       "scope": "core",
       "lane": "unary",
       "area": "agent_sessions"
+    },
+    {
+      "name": "app_update_cancel",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_check",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_install",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "app_update_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "archive_task_conversation",
@@ -1944,6 +1968,12 @@
     },
     {
       "name": "retry_voice",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "reveal_accessibility_app",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

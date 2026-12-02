@@ -40,6 +40,7 @@ impl HarnessHostRuntime {
             request_diagnostics: capabilities.request_diagnostics,
             diagnostics_directory,
             diagnostic_channel,
+            home_root: Mutex::new(None),
             admission_gates: Mutex::new(HashMap::new()),
             attachment_gates: Mutex::new(HashMap::new()),
             sends_in_flight: Mutex::new(HashSet::new()),
@@ -50,6 +51,12 @@ impl HarnessHostRuntime {
             background_liveness: Arc::new(BackgroundLiveness::default()),
             last_admitted: Mutex::new(std::time::Instant::now()),
             canvas_mcp: capabilities.canvas_mcp,
+        }
+    }
+
+    pub fn set_home_root(&self, home_root: PathBuf) {
+        if let Ok(mut slot) = self.home_root.lock() {
+            *slot = Some(home_root);
         }
     }
 

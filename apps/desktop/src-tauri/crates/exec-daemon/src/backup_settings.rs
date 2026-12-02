@@ -31,6 +31,11 @@ impl BackupSettings {
         }
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub(crate) fn subscribe(&self) -> watch::Receiver<BackupPreferences> {
         self.preferences.subscribe()
     }

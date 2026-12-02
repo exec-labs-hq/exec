@@ -197,7 +197,7 @@ func validateRoleInput(in RoleInput) error {
 			return invalid("That save request identifier is not valid.")
 		}
 	}
-	return validateCandidates(in.Candidates)
+	return validateCandidates(in.Candidates, in.MutationCapability == "read_only")
 }
 
 func validateBuiltinRoleRoute(roleID string, candidates []RoleCandidateInput) error {
@@ -207,10 +207,10 @@ func validateBuiltinRoleRoute(roleID string, candidates []RoleCandidateInput) er
 	if len(candidates) == 0 {
 		return invalid("Choose a primary coding agent.")
 	}
-	return validateCandidates(candidates)
+	return validateCandidates(candidates, readOnlyBuiltinRoleIDs[roleID])
 }
 
-func validateCandidates(candidates []RoleCandidateInput) error {
+func validateCandidates(candidates []RoleCandidateInput, requireReadOnlyEnforcement bool) error {
 	if len(candidates) > maxCandidates {
 		return invalid("A role can list one primary coding agent and one fallback.")
 	}
@@ -221,6 +221,9 @@ func validateCandidates(candidates []RoleCandidateInput) error {
 		harness := strings.TrimSpace(candidate.HarnessID)
 		if harness == "" || len(harness) > maxHarnessID {
 			return invalid("Choose a coding agent for every step of this route.")
+		}
+		if requireReadOnlyEnforcement && (candidate.InterfaceMode != "managed" || !readOnlyEnforcingHarnesses[candidate.HarnessID]) {
+			return invalid("Read-only worker roles can only use coding agents that enforce read-only access.")
 		}
 		if candidate.ModelEffort != nil {
 			effort := strings.TrimSpace(*candidate.ModelEffort)
@@ -256,6 +259,24 @@ var builtinRoleIDs = map[string]bool{
 	"builtin_analyst":      true,
 	"builtin_designer":     true,
 	"builtin_verifier":     true,
+}
+
+var readOnlyBuiltinRoleIDs = map[string]bool{
+	"builtin_reviewer":     true,
+	"builtin_investigator": true,
+	"builtin_researcher":   true,
+	"builtin_analyst":      true,
+}
+
+var readOnlyEnforcingHarnesses = map[string]bool{
+	"codex":           true,
+	"claude_code":     true,
+	"pi":              true,
+	"copilot":         true,
+	"kimi_code":       true,
+	"antigravity_cli": true,
+	"muse_code":       true,
+	"omp":             true,
 }
 
 func validateSkillInput(in SkillInput) error {

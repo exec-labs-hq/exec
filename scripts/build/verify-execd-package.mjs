@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { MACOS_DAEMON_FILENAME } from './sign-app-bundle.mjs';
 import {
   verifyMediaHelperMetadata,
   verifyMediaHelperResources,
@@ -28,6 +29,7 @@ import {
   verifyPackagedNodeWasm,
   verifyStagedStudioRuntime,
 } from './verify-staged-studio-runtime.mjs';
+import { verifyPackagedOssRuntimeIfPresent } from './verify-oss-package.mjs';
 
 export {
   parseCodesignDisplay,
@@ -102,10 +104,11 @@ export function packagePaths(app, mainExecutable) {
   const harness = path.join(contents, 'Resources', 'exec-harness');
   const harnessCore = path.join(harness, 'core');
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
+  const daemon = path.join(macos, MACOS_DAEMON_FILENAME);
   const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
   const mediaBinary = path.join(mediaApp, 'Contents', 'MacOS', 'exec-media');
   return {
-    daemon: path.join(macos, 'execd'),
+    daemon,
     notifyApp: path.join(contents, 'Resources', 'exec-notify.app'),
     mediaApp,
     mediaBinary,
@@ -115,7 +118,7 @@ export function packagePaths(app, mainExecutable) {
     studioHostEntrypoint: path.join(harness, 'studio', 'host.mjs'),
     executables: [
       path.join(macos, mainExecutable),
-      path.join(macos, 'execd'),
+      daemon,
       path.join(macos, 'exec-mcp'),
       path.join(macos, 'exec-memoryd'),
       path.join(macos, 'exec-memory-ingest'),
@@ -218,7 +221,8 @@ async function waitForExit(child, timeoutMs = EXIT_TIMEOUT_MS) {
 export async function verifyDaemonLifecycle(daemon, { waitForReady = waitForSocket } = {}) {
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'execd-package-'));
   const homeRoot = path.join(dataRoot, 'home');
-  const child = spawn(daemon, ['--data-root', dataRoot, '--home-root', homeRoot], {
+  // A headless verifier owns its private socket and leaves the desktop's macOS alias alone.
+  const child = spawn(daemon, ['--headless', '--data-root', dataRoot, '--home-root', homeRoot], {
     env: { HOME: homeRoot, PATH: process.env.PATH ?? '' },
     stdio: 'ignore',
     detached: process.platform !== 'win32',
@@ -261,6 +265,7 @@ export async function verifyPackage({
   await assertRegularFile(paths.piExtensionEntrypoint);
   await assertRegularFile(paths.studioHostEntrypoint);
   await assertPathAbsent(paths.harnessDependencies, 'Contents/Resources/exec-harness/core/node_modules');
+  await verifyPackagedOssRuntimeIfPresent(app, architecture, signingMode);
   await verifyMediaHelperMetadata(path.join(paths.mediaApp, 'Contents', 'Info.plist'));
   await verifyMediaHelperResources(paths.mediaApp);
   await verifyPackagedExecMediaProbe(paths.mediaBinary, START_TIMEOUT_MS);

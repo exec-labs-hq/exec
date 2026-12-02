@@ -11,16 +11,11 @@ import {
   requestPermissionSetup,
   type PermissionKind,
 } from '../../../platform/tauri/permissions.js';
-import { CheckGlyph, OpenRefGlyph } from '../../../components/icons/index.js';
 import { showErrorToast } from '../../../components/toast.js';
-import type { PermissionSnapshot, PermissionState } from '../../../platform/tauri/event-contract.js';
+import type { PermissionSnapshot } from '../../../platform/tauri/event-contract.js';
 import { useCoreEvent } from '../../../components/hooks/use-core-event.js';
-import {
-  SettingsButton,
-  SettingsRow,
-  SettingsStatus,
-  type SettingsStatusTone,
-} from '../primitives/public.js';
+
+export { PermissionGrantRow, type PermissionGrantRowProps } from './PermissionGrantRow.js';
 
 export type Grant = {
   id: PermissionKind;
@@ -55,19 +50,6 @@ export const GRANTS: ReadonlyArray<Grant> = [
     description: 'Needed when a task asks about what is on screen, and to show an approved app. When you ask about your screen, a screenshot and screen text go to your coding agent. The agent and its provider may retain this content in conversation history. Exec checks known sensitive apps and fields before sharing. Drawing on your screen while you hold the voice key is different: it sends that whole screen as it is to the voice and saves a copy in ~/exec/overlay-drawings.',
   },
 ];
-
-type PermissionStatus = {
-  label: string;
-  tone: SettingsStatusTone;
-  action: 'Open' | 'Fix' | 'Retry';
-};
-
-function statusFor(state: PermissionState | null): PermissionStatus {
-  if (state === null) return { label: 'Checking', tone: 'neutral', action: 'Retry' };
-  if (state === 'granted') return { label: 'Granted', tone: 'success', action: 'Open' };
-  if (state === 'not_granted') return { label: 'Not granted', tone: 'attention', action: 'Fix' };
-  return { label: "Couldn't verify", tone: 'danger', action: 'Retry' };
-}
 
 const UNKNOWN_SNAPSHOT: PermissionSnapshot = {
   platform: 'unknown',
@@ -130,50 +112,4 @@ export function usePermissionGrants(): {
   };
 
   return { permissions, settingUp, refresh, setup };
-}
-
-/** One grant: what it is for, its state, and the one action that fixes or opens it. */
-export function PermissionGrantRow({
-  grant,
-  permissions,
-  settingUp,
-  refresh,
-  setup,
-}: { grant: Grant } & ReturnType<typeof usePermissionGrants>): React.JSX.Element {
-  const state = permissions?.[grant.state] ?? null;
-  const status = statusFor(state);
-  const granted = state === 'granted';
-  return (
-    <SettingsRow
-      title={grant.title}
-      description={grant.description}
-      control={(
-        <>
-          <SettingsStatus
-            label={status.label}
-            tone={status.tone}
-            {...(granted ? { icon: CheckGlyph } : {})}
-          />
-          <SettingsButton
-            label={status.action}
-            disabled={settingUp !== null && settingUp !== grant.id}
-            busy={settingUp === grant.id}
-            busyLabel="Opening"
-            icon={granted ? OpenRefGlyph : undefined}
-            ariaLabel={`${status.action} ${grant.title} permission`}
-            onClick={() => {
-              // "Retry" means retry the read, never unexpectedly
-              // present a macOS consent sheet. Setup is reserved for
-              // the explicit Fix and Open actions below.
-              if (state === null || state === 'unknown') {
-                void refresh();
-                return;
-              }
-              void setup(grant.id);
-            }}
-          />
-        </>
-      )}
-    />
-  );
 }

@@ -62,22 +62,30 @@ impl HarnessHostRuntime {
         } else {
             request
         };
-        let bridge = tokio::task::spawn_blocking(move || self.bridge(&user_id))
-            .await
-            .map_err(|_| {
-                ServiceError::new(
-                    "harness_unavailable",
-                    "Coding agents are unavailable right now.",
-                    true,
-                )
-            })?
-            .map_err(|_| {
-                ServiceError::new(
-                    "harness_unavailable",
-                    "Coding agents are unavailable right now.",
-                    true,
-                )
-            })?;
+        let grant_antigravity_worker = is_managed_antigravity_worker_request(&request);
+        let bridge = tokio::task::spawn_blocking(move || {
+            if grant_antigravity_worker {
+                if let Some(home) = self.home_root.lock().ok().and_then(|slot| slot.clone()) {
+                    ensure_antigravity_worker_tools(&home);
+                }
+            }
+            self.bridge(&user_id)
+        })
+        .await
+        .map_err(|_| {
+            ServiceError::new(
+                "harness_unavailable",
+                "Coding agents are unavailable right now.",
+                true,
+            )
+        })?
+        .map_err(|_| {
+            ServiceError::new(
+                "harness_unavailable",
+                "Coding agents are unavailable right now.",
+                true,
+            )
+        })?;
         let response = bridge.request(request).await.map_err(service_error)?;
         Ok((response, bridge))
     }
@@ -179,5 +187,75 @@ impl HarnessHostRuntime {
                 true,
             )),
         }
+    }
+}
+
+fn is_managed_antigravity_worker_request(request: &HarnessRequest) -> bool {
+    match request {
+        HarnessRequest::SessionCreateRequest(req) => {
+            req.harness_id.0 == "antigravity_cli"
+                && (req.mcp_token.is_some() || req.file_policy.is_some())
+        }
+        HarnessRequest::SessionResumeRequest(req) => {
+            req.harness_id.0 == "antigravity_cli"
+                && (req.mcp_token.is_some() || req.file_policy.is_some())
+        }
+        _ => false,
+    }
+}
+
+fn ensure_antigravity_worker_tools(home_root: &Path) {
+    if home_root.join(".gemini/antigravity-cli").is_dir()
+        && crate::mcp_registration::allow_worker_tools(
+            crate::mcp_registration::Cli::Antigravity,
+            home_root,
+        )
+        .is_err()
+    {
+        tracing::warn!(
+            target: "execd",
+            cli = "antigravity_cli",
+            "agent tools could not allow worker tools"
+        );
+    }
+}
+
+#[cfg(test)]
+mod antigravity_worker_tests {
+    use super::*;
+
+    #[test]
+    fn managed_antigravity_worker_admission_grants_worker_tools_when_settings_dir_exists() {
+        let home = tempfile::tempdir().unwrap();
+        // Uninitialized home stays untouched.
+        ensure_antigravity_worker_tools(home.path());
+        assert!(!home.path().join(".gemini").exists());
+
+        std::fs::create_dir_all(home.path().join(".gemini/antigravity-cli")).unwrap();
+        let worker_req = HarnessRequest::SessionCreateRequest(SessionCreateRequest {
+            custom_mcp_config: None,
+            harness_id: HarnessId("antigravity_cli".into()),
+            model_id: None,
+            op: "session.create".into(),
+            session_id: "s1".into(),
+            thread_id: "t1".into(),
+            worktree_path: "/tmp".into(),
+            transcript_protocol: None,
+            session_mode: None,
+            planning_environment: None,
+            mcp_token: Some("worker-cap".into()),
+            file_policy: None,
+        });
+        assert!(is_managed_antigravity_worker_request(&worker_req));
+        ensure_antigravity_worker_tools(home.path());
+        let settings: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(home.path().join(".gemini/antigravity-cli/settings.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"].as_array().unwrap().len(),
+            4
+        );
     }
 }

@@ -157,3 +157,120 @@ fn a_settings_file_without_permissions_gets_a_list_and_keeps_its_other_keys() {
     assert_eq!(data["theme"], "dark");
     assert_eq!(data["permissions"]["allow"].as_array().unwrap().len(), 4);
 }
+
+#[test]
+fn malformed_jsonc_and_non_object_shapes_fail_closed_leaving_bytes_identical() {
+    for raw in [
+        "// user JSONC comment\n{\"permissions\": {\"allow\": []}}\n",
+        "{\"permissions\": {\"allow\": [\"read(project)\", ]}}",
+        "[\"not\", \"an\", \"object\"]",
+        "\"scalar\"",
+        "{\"permissions\": \"strict\"}",
+        "{\"permissions\": {\"allow\": \"all\"}}",
+        "{\"permissions\": {\"allow\": {\"mcp\": true}}}",
+    ] {
+        let temp = tempdir().unwrap();
+        let dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, raw.as_bytes()).unwrap();
+
+        assert!(allow_worker_tools(Cli::Antigravity, temp.path()).is_err());
+        assert!(prepare_least_privilege_memory_tools(Cli::Antigravity, temp.path()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), raw.as_bytes(), "altered {raw:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinks_are_refused_and_0600_or_existing_permissions_are_preserved() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let temp = tempdir().unwrap();
+    let dir = temp.path().join(".gemini/antigravity-cli");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+
+    // Newly created settings.json defaults to 0600.
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(4));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    // Existing 0600 mode is preserved across updates.
+    prepare_least_privilege_memory_tools(Cli::Antigravity, temp.path()).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    // Existing custom mode (0640) is preserved without widening to 0644.
+    fs::write(&path, r#"{"theme":"light"}"#).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    assert_eq!(allow_worker_tools(Cli::Antigravity, temp.path()), Ok(4));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+
+    // Symlinked settings.json is refused and leaves target untouched.
+    let outside = temp.path().join("outside.json");
+    fs::write(&outside, r#"{"secret":true}"#).unwrap();
+    fs::remove_file(&path).unwrap();
+    symlink(&outside, &path).unwrap();
+    assert!(allow_worker_tools(Cli::Antigravity, temp.path()).is_err());
+    assert!(!is_least_privilege_configured(
+        Cli::Antigravity,
+        temp.path()
+    ));
+    assert_eq!(fs::read_to_string(&outside).unwrap(), r#"{"secret":true}"#);
+}
+
+#[cfg(unix)]
+#[test]
+fn concurrent_writes_never_collide_widen_mode_or_drop_grants() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Arc, Barrier};
+
+    let temp = Arc::new(tempdir().unwrap());
+    let path = settings_with(temp.path(), json!({"theme":"dark"}));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let barrier = Arc::new(Barrier::new(8));
+    let mut handles = Vec::new();
+    for idx in 0..8 {
+        let home = temp.clone();
+        let gate = barrier.clone();
+        handles.push(std::thread::spawn(move || {
+            gate.wait();
+            if idx % 2 == 0 {
+                allow_worker_tools(Cli::Antigravity, home.path()).unwrap();
+            } else {
+                prepare_least_privilege_memory_tools(Cli::Antigravity, home.path()).unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let parsed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let allow = parsed["permissions"]["allow"].as_array().unwrap();
+    for tool in WORKER_TOOLS.iter().chain(MEMORY_TOOLS.iter()) {
+        assert!(
+            allow.contains(&json!(format!("mcp(exec/{tool})"))),
+            "{tool}"
+        );
+    }
+    let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains("exec-tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+}

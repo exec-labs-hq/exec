@@ -89,6 +89,7 @@ const LEGACY_CROSS_FEATURE_ALLOWLIST: Readonly<Record<string, true>> = {
   'features/conversations/composer/model/canvas-driver.ts -> features/terminal/model/prompt': true,
   'features/conversations/transcript/components/SubagentTaskCards.tsx -> features/agents/HarnessIcon': true,
   'features/orchestration/components/ActivityCard.tsx -> features/workspace/components/WorkspacePopoverMenu': true,
+  'app/console/shell/WorkspaceSplitResizeHandle.tsx -> features/workspace/tabs/model/selectWorkspaceLayout': true,
 };
 
 const FORBIDDEN_COPY = /\b(?:sidecar|local service|handshake|transport|rejected|bridge)\b/i;
@@ -103,6 +104,7 @@ const STRICT_SURFACES = allFiles.filter(
     f.rel.startsWith('features/settings/generation/') ||
     f.rel.startsWith('features/settings/voice/') ||
     f.rel === 'features/settings/components/permission-grants.tsx' ||
+    f.rel === 'features/settings/components/PermissionGrantRow.tsx' ||
     f.rel === 'features/settings/components/PermissionsSettingsPage.tsx' ||
     f.rel === 'features/settings/primitives/components/SettingsSelect.tsx' ||
     f.rel.startsWith('features/studio/timeline/') ||
@@ -203,16 +205,16 @@ describe('Exec desktop UI design-system, copy, and boundary guard', () => {
     expect(over300Hits).toEqual([]);
   });
 
-  it('enforces zero ui/components -> features|app imports and zero cross-feature deep barrel bypasses', () => {
+  it('enforces zero ui/components -> features|app imports and zero app|cross-feature deep barrel bypasses', () => {
     const importRegex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
     const compViolations: string[] = [];
     const crossFeatureViolations: string[] = [];
 
     for (const f of allFiles) {
       const dir = dirname(f.fullPath);
+      const isApp = f.rel.startsWith('app/');
       const isComponents = f.rel.startsWith('components/');
       const ownFeature = /^features\/([^/]+)\//.exec(f.rel)?.[1] ?? null;
-
       importRegex.lastIndex = 0;
       let match: RegExpExecArray | null;
       while ((match = importRegex.exec(f.code)) !== null) {
@@ -223,7 +225,7 @@ describe('Exec desktop UI design-system, copy, and boundary guard', () => {
           compViolations.push(`${f.rel} -> ${resolved}`);
         }
         const targetFeature = /^features\/([^/]+)\/(.+)$/.exec(resolved);
-        if (ownFeature && targetFeature) {
+        if ((ownFeature || isApp) && targetFeature) {
           const [, targetName, subpath = ''] = targetFeature;
           const isPublicBarrel = /(?:^|\/)(?:[\w-]+-)?public$/.test(subpath);
           const edge = `${f.rel} -> ${resolved}`;

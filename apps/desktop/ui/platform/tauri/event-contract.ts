@@ -90,6 +90,8 @@ export const EVENTS = {
   /** Video export job state, throttled progress (<= 4/s), error, or viewer handle. */
   studioExport: 'studio://export',
   sshHostsChanged: 'exec://ssh-hosts-changed',
+  /** Native macOS in-app updater snapshot changed. */
+  appUpdateStatus: 'app:update-status',
 } as const;
 
 // --- payload shapes ----------------------------------------------------------
@@ -207,6 +209,12 @@ export type {
   OrchestrationMessagePayload, PublicUser, ServiceHealthPayload, ServiceHealthState,
   ServiceName, SshHostsChangedPayload, VoiceCaptionPayload, VoiceWakeStatusPayload, WakeStatus,
 };
+import type {
+  AppUpdateFailure, AppUpdatePhase, AppUpdateSnapshot, AvailableAppUpdate, InstallBlockReason,
+} from './updater.js';
+export type {
+  AppUpdateFailure, AppUpdatePhase, AppUpdateSnapshot, AvailableAppUpdate, InstallBlockReason,
+};
 
 /** Event name → payload. `ipc.on()` uses this so a typo'd name or wrong handler
  * shape is a compile error instead of a silently-dead listener. */
@@ -280,4 +288,5 @@ export interface EventPayloadMap {
   'exec://orchestration-changed': OrchestrationChangedPayload;
   'exec://orchestration-message': OrchestrationMessagePayload;
   'exec://ssh-hosts-changed': SshHostsChangedPayload;
+  'app:update-status': AppUpdateSnapshot;
 }

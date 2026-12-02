@@ -194,3 +194,66 @@ func TestPathHonorsTheOverride(t *testing.T) {
 		t.Fatalf("Path() = %q, %v; want %q", got, err, want)
 	}
 }
+
+func TestVerifierReloadsAtomicDaemonRotationImmediatelyAndRejectsUnsafeFiles(t *testing.T) {
+	path := tokenPath(t)
+	v, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := string(v.token)
+	clock := time.Unix(5_000, 0)
+	v.now = func() time.Time { return clock }
+
+	// Trigger a mismatch just before daemon restart so the reload cooldown is active.
+	if v.Verify(strings.Repeat("f", tokenLen)) {
+		t.Fatal("wrong token must be rejected")
+	}
+
+	// Simulate execd rotating oss-local.token atomically via staged temp file + rename (new inode).
+	rotated := strings.Repeat("d", tokenLen)
+	staged := filepath.Join(filepath.Dir(path), ".daemon-rotate.tmp")
+	if err := os.WriteFile(staged, []byte(rotated+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(staged, path); err != nil {
+		t.Fatal(err)
+	}
+	if !v.Verify(rotated) {
+		t.Fatal("atomically rotated token must verify immediately without waiting for cooldown")
+	}
+	if v.Verify(initial) {
+		t.Fatal("retired token must no longer verify after rotation")
+	}
+
+	if runtime.GOOS != "windows" {
+		// World-readable replacement must be refused on reload.
+		leaked := strings.Repeat("e", tokenLen)
+		stagedLeak := filepath.Join(filepath.Dir(path), ".leak.tmp")
+		if err := os.WriteFile(stagedLeak, []byte(leaked+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(stagedLeak, path); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(2 * reloadInterval)
+		if v.Verify(leaked) {
+			t.Fatal("world-readable rotated token file must be rejected")
+		}
+
+		// Symlink replacement must be refused on reload.
+		planted := strings.Repeat("9", tokenLen)
+		target := filepath.Join(t.TempDir(), "planted.token")
+		if err := os.WriteFile(target, []byte(planted+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(path)
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(2 * reloadInterval)
+		if v.Verify(planted) {
+			t.Fatal("symlinked rotated token file must be rejected")
+		}
+	}
+}

@@ -1,6 +1,8 @@
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+const BUNDLE_IDENTIFIER: &str = "com.exec.app";
+
 pub(super) struct LaunchSpec {
     pub(super) label: String,
     pub(super) target: String,
@@ -9,7 +11,7 @@ pub(super) struct LaunchSpec {
 impl LaunchSpec {
     pub(super) fn new(binary: &Path, data: &Path, home: &Path, uid: u32, build: &str) -> Self {
         let identity = format!("{:x}", Sha256::digest(data.as_os_str().as_encoded_bytes()));
-        let label = format!("com.exec.app.execd.{}", &identity[..16]);
+        let label = format!("{BUNDLE_IDENTIFIER}.execd.{}", &identity[..16]);
         let target = format!("gui/{uid}/{label}");
         let mcp = binary.with_file_name("exec-mcp");
         let socket = data.join(exec_daemon::mcp::SOCKET_NAME);
@@ -17,17 +19,20 @@ impl LaunchSpec {
         let program = xml(&binary.to_string_lossy());
         let data = xml(&data.to_string_lossy());
         let home = xml(&home.to_string_lossy());
+        // launchd starts execd independently. Associate its Developer ID-signed
+        // executable with the same-team app for macOS privacy attribution.
         let plist = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>{label}</string>
+<key>AssociatedBundleIdentifiers</key><array><string>{BUNDLE_IDENTIFIER}</string></array>
 <key>ProgramArguments</key><array><string>{program}</string><string>--data-root</string><string>{data}</string><string>--home-root</string><string>{home}</string></array>
 <key>EnvironmentVariables</key><dict><key>EXEC_MCP_COMMAND</key><string>{mcp}</string><key>EXEC_MCP_SOCKET</key><string>{socket}</string><key>HOME</key><string>{home}</string><key>PATH</key><string>{search_path}</string><key>EXEC_DAEMON_BUILD_ID</key><string>{build}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
 <key>ProcessType</key><string>Background</string>
-<key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>10</integer>
+<key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>25</integer>
 </dict></plist>
 "#,
             build = xml(build),

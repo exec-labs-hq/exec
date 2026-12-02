@@ -49,6 +49,13 @@ pub(super) async fn maybe_enroll_runner(
     if app.try_state::<Arc<CloudApiClient>>().is_none() {
         return Ok(status.enrollment_id.clone());
     }
+    let data_root = app.path().app_data_dir().ok();
+    let Some(api_url) = enrollment_api_url_if_remote(
+        &exec_domain::cloud_api::oss_endpoint::resolve_effective_api_base_url(data_root.as_deref()),
+    ) else {
+        tracing::info!(target: "ssh-hosts", "skipping cloud runner enrollment for loopback api");
+        return Ok(None);
+    };
     let challenge = random_hex_16()?;
     let req = crate::cloud_api::Request::post(
         &["v1", "hosts", "enrollments"],
@@ -61,8 +68,6 @@ pub(super) async fn maybe_enroll_runner(
     )?;
     let reply: CreateEnrollmentReply =
         crate::cloud_api::send_scoped(app, transition_epoch, req).await?;
-    let api_url =
-        std::env::var("EXEC_API_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned());
     let mut claim_stdin = reply.claim_code.into_bytes();
     claim_stdin.push(b'\n');
     let (code, _) = run_ssh_command(
@@ -156,4 +161,54 @@ pub(super) fn record_metric(outcome: &'static str) {
         exec_runtime_metrics::SSH_CONNECTIONS_TOTAL,
         &[("outcome", outcome)],
     );
+}
+
+fn is_loopback_api_url(raw_url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    match parsed.host_str() {
+        Some(h) if h.eq_ignore_ascii_case("localhost") => true,
+        Some(h) => h
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback()),
+        None => false,
+    }
+}
+
+fn enrollment_api_url_if_remote(effective_url: &str) -> Option<String> {
+    let trimmed = effective_url.trim();
+    if trimmed.is_empty() || is_loopback_api_url(trimmed) {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skips_remote_runner_enrollment_for_loopback_api_urls() {
+        for loopback in [
+            "http://127.0.0.1:8080",
+            "http://127.0.0.1:54321",
+            "http://localhost:8080",
+            "http://LOCALHOST:9000",
+            "http://[::1]:8080",
+        ] {
+            assert!(
+                is_loopback_api_url(loopback),
+                "expected loopback: {loopback}"
+            );
+            assert_eq!(enrollment_api_url_if_remote(loopback), None);
+        }
+        assert_eq!(
+            enrollment_api_url_if_remote("https://api.exec.com"),
+            Some("https://api.exec.com".to_owned())
+        );
+    }
 }

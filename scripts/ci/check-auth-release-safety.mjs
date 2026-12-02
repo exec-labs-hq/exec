@@ -10,6 +10,11 @@ const forbidden = [
   { pattern: /auth_diag_log/, reason: 'credential diagnostic command' },
   { pattern: /exec-auth-diag/, reason: 'credential diagnostic file' },
   { pattern: /TEMP DIAGNOSTIC/, reason: 'temporary release diagnostic' },
+  {
+    pattern: /EXEC_ALLOW_LOOPBACK_UPDATE_FEED/,
+    reason: 'loopback update feed test bypass',
+    prefixes: ['apps/desktop/ui/', 'services/api/'],
+  },
 ];
 
 function sourceFiles(directory) {
@@ -34,10 +39,11 @@ export function findAuthReleaseSafetyFindings(scanRoot = root) {
     existsSync(directory) ? sourceFiles(directory) : []
   )) {
     if (absolute === gateFile) continue;
-    const file = relative(scanRoot, absolute);
+    const file = relative(scanRoot, absolute).replaceAll('\\', '/');
     const lines = readFileSync(absolute, 'utf8').split('\n');
     for (const [index, line] of lines.entries()) {
       for (const rule of forbidden) {
+        if (rule.prefixes && !rule.prefixes.some((prefix) => file.startsWith(prefix))) continue;
         if (rule.pattern.test(line)) {
           findings.push(`${file}:${index + 1}: ${rule.reason}`);
         }

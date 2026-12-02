@@ -162,6 +162,7 @@ pub struct HarnessHostRuntime {
     pub request_diagnostics: Arc<dyn HarnessRequestDiagnostics>,
     pub diagnostics_directory: Option<PathBuf>,
     pub diagnostic_channel: String,
+    pub home_root: Mutex<Option<PathBuf>>,
     pub admission_gates: Mutex<HashMap<ThreadAdmissionKey, Weak<RwLock<()>>>>,
     pub attachment_gates: Mutex<HashMap<ConversationAttachmentKey, Weak<AsyncMutex<()>>>>,
     /// Conversations with a send between admission and the agent's acknowledgement.

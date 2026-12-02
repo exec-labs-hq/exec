@@ -127,6 +127,19 @@ func (h *Orchestration) SaveBuiltinRoleRoute(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, saved)
 }
 
+// DeleteBuiltinRoleRoute clears any saved route override for a shipped role.
+func (h *Orchestration) DeleteBuiltinRoleRoute(w http.ResponseWriter, r *http.Request) {
+	userID, ok := scopedUser(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Service.DeleteBuiltinRoleRoute(r.Context(), userID, chi.URLParam(r, "role_id")); err != nil {
+		writeOrchestrationError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // DeleteRole removes a non-built-in role.
 func (h *Orchestration) DeleteRole(w http.ResponseWriter, r *http.Request) {
 	userID, ok := scopedUser(w, r)

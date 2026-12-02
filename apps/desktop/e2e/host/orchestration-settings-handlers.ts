@@ -1,36 +1,46 @@
 import { BACKUP_INTERVAL_OPTIONS, type BackupPreferences } from '../../ui/entities/workspace/model/storage.js';
+import type { ServiceError } from '../../ui/platform/tauri/operations.js';
 import { stopPreview, stopScope } from './orchestration-stop.js';
 import type { PlaywrightTauriHost } from './tauri-host.js';
 
 export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHost): void {
   const { orchestration, usage, workspace } = host.state;
 
-  const builtinRoles: Array<Record<string, any>> = [
-    {
-      id: 'role-implementer',
-      builtIn: true,
-      slug: 'implementer',
-      name: 'Implementer',
-      summary: 'Writes and tests production changes.',
-      instructions: 'Implement the requested change and run tests.',
-      mutationCapability: 'mutating' as const,
-      plannerCapability: false,
-      skillId: null,
-      candidates: [{ position: 0, interfaceMode: 'managed' as const, harnessId: 'codex', modelId: 'gpt-5.2-codex', modelEffort: 'high' }],
-    },
-    {
-      id: 'role-reviewer',
-      builtIn: true,
-      slug: 'reviewer',
-      name: 'Reviewer',
-      summary: 'Audits diffs for correctness and security.',
-      instructions: 'Inspect the worktree diff and report findings.',
-      mutationCapability: 'read_only' as const,
-      plannerCapability: false,
-      skillId: null,
-      candidates: [{ position: 0, interfaceMode: 'managed' as const, harnessId: 'codex', modelId: 'gpt-5.2-codex', modelEffort: 'high' }],
-    },
+  const READ_ONLY_HARNESSES: Readonly<Record<string, true>> = {
+    codex: true, claude_code: true, pi: true, copilot: true, kimi_code: true, antigravity_cli: true, muse_code: true, omp: true,
+  };
+  const defaultCandidates = () => [{ position: 0, interfaceMode: 'managed' as const, harnessId: 'codex', modelId: 'gpt-5.2-codex', modelEffort: 'high' }];
+  const makeBuiltin = (
+    slug: string,
+    name: string,
+    summary: string,
+    instructions: string,
+    mutationCapability: 'read_only' | 'mutating',
+    plannerCapability = false,
+  ) => ({
+    id: `builtin_${slug}`,
+    builtIn: true,
+    slug,
+    name,
+    summary,
+    instructions,
+    mutationCapability,
+    plannerCapability,
+    canDelegate: plannerCapability,
+    skillId: null,
+    candidates: defaultCandidates(),
+  });
+  const defaultBuiltins = [
+    makeBuiltin('planner', 'Planner', 'Turns a request into clear, practical steps for approval.', 'Create one Draft Plan with clear steps, deliverables, and checks.', 'mutating', true),
+    makeBuiltin('implementer', 'Builder', 'Creates or updates the requested files, documents, or software.', 'Produce the requested result using the available tools and materials.', 'mutating'),
+    makeBuiltin('reviewer', 'Reviewer', 'Checks work for accuracy, quality, risks, and missing details.', 'Review the supplied result against the request and report actionable findings.', 'read_only'),
+    makeBuiltin('investigator', 'Researcher', 'Finds relevant information and answers focused questions with evidence.', 'Investigate one focused question without modifying files.', 'read_only'),
+    makeBuiltin('writer', 'Writer', 'Drafts and improves clear content for the intended audience.', 'Create or revise the requested written material.', 'mutating'),
+    makeBuiltin('analyst', 'Analyst', 'Compares information, explains patterns, and supports decisions.', 'Examine the supplied information and return a supported recommendation.', 'read_only'),
+    makeBuiltin('designer', 'Designer', 'Shapes usable layouts, visuals, and experiences around a clear goal.', 'Turn the request into a usable visual or interaction design.', 'mutating'),
+    makeBuiltin('verifier', 'Verifier', 'Checks that a result meets the requirements and works as intended.', 'Verify the result against explicit requirements and report evidence.', 'mutating'),
   ];
+  const builtinRouteOverrides = new Map<string, Array<Record<string, unknown>>>();
   const customRoles: Array<Record<string, any>> = [];
   const customSkills = [
     {
@@ -117,7 +127,10 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     return orchestration.settings;
   });
 
-  host.registerHandler('orchestration_builtin_roles', async () => builtinRoles);
+  host.registerHandler('orchestration_builtin_roles', async () => defaultBuiltins.map((role) => {
+    const override = builtinRouteOverrides.get(role.id);
+    return override ? { ...role, candidates: override, routeCustomized: true } : { ...role, candidates: role.candidates.map((c) => ({ ...c })) };
+  }));
   host.registerHandler('orchestration_list_roles', async () => customRoles);
   host.registerHandler('orchestration_known_models', async () => [
     { modelId: 'gpt-5.2-codex', displayName: 'GPT-5.2 Codex' },
@@ -128,20 +141,31 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     models: [{ id: 'gpt-5.2-codex', displayName: 'GPT-5.2 Codex', isDefault: true, efforts: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }], defaultEffort: 'high' }],
   }));
   host.registerHandler('orchestration_save_role', async (args) => {
-    const input = (args.role ?? {}) as Record<string, any>;
+    const input = (args.role ?? {}) as Record<string, unknown>;
+    const candidates = Array.isArray(input.candidates)
+      ? input.candidates.map((item, idx) => ({ position: idx, ...(typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {}) }))
+      : defaultCandidates();
+    const builtin = defaultBuiltins.find((r) => r.id === input.id);
+    const mutationCapability = (builtin?.mutationCapability ?? input.mutationCapability ?? 'read_only') as 'read_only' | 'mutating';
+    if (mutationCapability === 'read_only' && candidates.some((c: Record<string, unknown>) => c.interfaceMode !== 'managed' || !READ_ONLY_HARNESSES[String(c.harnessId ?? '')])) {
+      throw { code: 'invalid_request', message: 'Read-only roles require a managed coding agent that enforces read-only access.', retryable: false } satisfies ServiceError;
+    }
+    if (builtin) {
+      builtinRouteOverrides.set(builtin.id, candidates);
+      return { ...builtin, candidates, builtIn: true, routeCustomized: true };
+    }
     const saved = {
-      id: input.id ?? `role-custom-${customRoles.length + 1}`,
+      id: (typeof input.id === 'string' && input.id ? input.id : null) ?? `role-custom-${customRoles.length + 1}`,
       builtIn: false,
       slug: String(input.name ?? 'custom-role').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       name: String(input.name ?? 'Custom Role'),
       summary: String(input.summary ?? ''),
       instructions: String(input.instructions ?? ''),
-      mutationCapability: (input.mutationCapability ?? 'read_only') as 'read_only' | 'mutating',
+      mutationCapability,
       plannerCapability: Boolean(input.plannerCapability),
-      skillId: (input.skillId ?? null) as string | null,
-      candidates: Array.isArray(input.candidates)
-        ? input.candidates.map((c: any, idx: number) => ({ position: idx, ...c }))
-        : [{ position: 0, interfaceMode: 'managed' as const, harnessId: 'codex', modelId: 'gpt-5.2-codex', modelEffort: 'high' }],
+      canDelegate: Boolean(input.canDelegate),
+      skillId: typeof input.skillId === 'string' ? input.skillId : null,
+      candidates,
     };
     const existingIdx = customRoles.findIndex((r) => r.id === saved.id);
     if (existingIdx >= 0) customRoles[existingIdx] = saved;
@@ -149,7 +173,12 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
     return saved;
   });
   host.registerHandler('orchestration_delete_role', async (args) => {
-    const idx = customRoles.findIndex((r) => r.id === args.role_id);
+    const roleId = String(args.role_id ?? '');
+    if (defaultBuiltins.some((r) => r.id === roleId)) {
+      builtinRouteOverrides.delete(roleId);
+      return;
+    }
+    const idx = customRoles.findIndex((r) => r.id === roleId);
     if (idx >= 0) customRoles.splice(idx, 1);
   });
 
@@ -221,6 +250,10 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   };
   host.registerHandler('permission_status', async () => permissions);
   host.registerHandler('request_permission_setup', async () => permissions);
+  host.registerHandler('reveal_accessibility_app', (_args, label) => {
+    if (label === 'console') return;
+    throw { code: 'forbidden', message: 'Open this action from Exec Console.', retryable: false } satisfies ServiceError;
+  });
 
   host.registerHandler('get_state', async () => ({
     state: { state: 'idle' as const, mode: null, session_id: null },

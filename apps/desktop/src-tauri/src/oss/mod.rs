@@ -7,6 +7,7 @@ pub mod api_sync;
 pub mod commands;
 pub mod env_file;
 mod mode;
+mod session_refresh;
 pub mod store;
 pub mod sync_retry;
 pub mod telemetry;
@@ -16,6 +17,8 @@ pub mod token;
 mod guard_tests;
 #[cfg(test)]
 mod hardening_tests;
+#[cfg(test)]
+mod sync_rebind_tests;
 #[cfg(test)]
 mod sync_test_support;
 #[cfg(test)]
@@ -38,6 +41,7 @@ pub use mode::parse_oss_mode;
 pub(crate) use mode::with_test_oss_mode;
 pub use mode::{is_oss_mode, masked_hint};
 use serde::{Deserialize, Serialize};
+pub(crate) use session_refresh::refresh_session_if_rotated;
 use store::{OssProvidersPatch, OssProvidersRecord, PatchTransition};
 
 pub const OSS_LOCAL_USER_ID: &str = "user_osslocal";
@@ -107,10 +111,9 @@ pub(crate) struct PatchOutcome {
 pub struct OssState {
     data_root: PathBuf,
     token_path: PathBuf,
-    /// Bumped by every committed change to the provider record. A push compares it to know it was
-    /// superseded by a newer save.
+    token_cache: token::CachedToken,
+    endpoint_override: Option<PathBuf>,
     revision: AtomicU64,
-    /// Serializes pushes of the provider keys to the local API and the daemon.
     sync_gate: tokio::sync::Mutex<()>,
     oss_mode: bool,
     startup_gemini: Option<String>,
@@ -146,15 +149,21 @@ impl OssState {
                 .map(std::ffi::OsString::from)
                 .as_deref(),
         );
+        let endpoint_override =
+            var(exec_domain::cloud_api::oss_endpoint::ENV_OSS_API_ENDPOINT_FILE)
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from);
+        let token_cache = token::CachedToken::default();
         if oss_mode {
-            // Mint at boot so an API that starts later finds the credential waiting.
-            if let Err(error) = token::load_or_create(&token_path) {
+            if let Err(error) = token_cache.load_or_create(&token_path) {
                 tracing::error!(target: "oss", kind = ?error.kind(), "could not prepare the local credential");
             }
         }
         Arc::new(Self {
             data_root: data_root.to_path_buf(),
             token_path,
+            token_cache,
+            endpoint_override,
             revision: AtomicU64::new(0),
             sync_gate: tokio::sync::Mutex::new(()),
             oss_mode,
@@ -169,15 +178,20 @@ impl OssState {
         self.oss_mode
     }
 
-    /// The per-user local credential, read (or minted) from its `0600` file on every call so a token
-    /// replaced by the local API is picked up. `None` outside OSS mode or when the file cannot be trusted.
+    /// Returns the validated `0600` local credential, reloading automatically when rotated on disk.
     pub fn local_token(&self) -> Option<String> {
-        if !self.oss_mode {
-            return None;
-        }
-        token::load_or_create(&self.token_path).ok()
+        self.oss_mode
+            .then(|| self.token_cache.load_or_create(&self.token_path).ok())
+            .flatten()
     }
 
+    pub(crate) fn dynamic_endpoint_url(&self) -> Option<String> {
+        let path = self.endpoint_override.clone().or_else(|| {
+            exec_domain::cloud_api::oss_endpoint::resolve_endpoint_file_path(Some(&self.data_root))
+        })?;
+        exec_domain::cloud_api::oss_endpoint::read_validated_endpoint_url(&path)
+            .map(|u| u.as_str().trim_end_matches('/').to_owned())
+    }
     pub(crate) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }

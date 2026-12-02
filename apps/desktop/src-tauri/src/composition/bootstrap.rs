@@ -8,6 +8,13 @@ use crate::{
 use std::sync::Arc;
 use tauri::Manager;
 
+fn autostart_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    let builder = tauri_plugin_autostart::Builder::new().app_name("Exec");
+    #[cfg(target_os = "macos")]
+    let builder = builder.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+    builder.build()
+}
+
 pub(super) fn run() {
     // Install fatal evidence before constructing Tauri. This path intentionally
     // has no Tauri, SQLite, or async-runtime dependency because a main-thread
@@ -59,10 +66,7 @@ pub(super) fn run() {
             studio::media_scheme::handle,
         )
         // Autostart via launch agent; actual enable/disable is a console setting later.
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        .plugin(autostart_plugin())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -175,6 +179,9 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
     app.manage(crate::oss::OssState::open(&data_root));
+    app.manage(crate::updater::UpdateCoordinator::new(
+        app.package_info().version.to_string(),
+    ));
     // Reap stale video job temp directories from crashed runs once at boot (no idle timer).
     let _ = studio::video::job::reaper::reap_stale_job_dirs(&data_root);
     // Voice preferences are read here, before the tray and hotkey are built, because whether
