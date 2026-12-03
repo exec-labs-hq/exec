@@ -34,8 +34,6 @@ vi.mock('../SidebarAccountButton.js', () => ({ SidebarAccountButton: () => <div 
 vi.mock('../SidebarCollapsedAccount.js', () => ({
   SidebarCollapsedAccount: () => <button type="button" aria-label="Account and settings" data-testid="account-menu-trigger" />,
 }));
-vi.mock('../useThreadSessions.js', () => ({ useThreadSessions: () => ({ activeParallelCount: 0 }) }));
-vi.mock('../../../orchestration/public.js', () => ({ useOptionalOrchestration: () => null }));
 vi.mock('../useSidebarController.js', () => ({
   useSidebarController: () => ({
     attentionCount: 0,

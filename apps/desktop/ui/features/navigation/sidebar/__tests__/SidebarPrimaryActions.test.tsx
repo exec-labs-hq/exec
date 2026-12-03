@@ -34,13 +34,13 @@ function render(collapsed: boolean, activePage = '') {
 test('expanded rail shows visible labels', () => {
   const { container } = render(false);
   expect(container.textContent).toContain('Loops');
-  expect(container.textContent).toContain('Voice history');
+  expect(container.textContent).toContain('Voice');
   expect(container.textContent).not.toContain('Inbox');
 });
 
 test('collapsed rail is icon-only with accessible names and navigation', () => {
   const { container, onNavigate } = render(true);
-  for (const label of ['Home', 'Search', 'Voice history', 'Library', 'Memory', 'Plans', 'Loops']) {
+  for (const label of ['Home', 'Search', 'Voice', 'Library', 'Memory', 'Plans', 'Loops']) {
     expect(container.querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
   }
   const loops = container.querySelector<HTMLButtonElement>('button[aria-label="Loops"]');
@@ -51,9 +51,9 @@ test('collapsed rail is icon-only with accessible names and navigation', () => {
   expect(onNavigate).toHaveBeenLastCalledWith('library');
 });
 
-test('collapsed Voice history is named, active on its own page, and opens the history route', () => {
+test('collapsed Voice is named, active on its own page, and opens the history route', () => {
   const { container, onNavigate } = render(true, 'voice-history');
-  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Voice history"]');
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Voice"]');
   expect(button?.getAttribute('aria-current')).toBe('page');
   act(() => button?.click());
   expect(onNavigate).toHaveBeenCalledWith('voice-history');

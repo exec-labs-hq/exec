@@ -140,7 +140,6 @@ describe('OrchestrationTreePanel', () => {
     await act(async () => root.render(<OrchestrationContextForTests.Provider value={{
       runs: [first, second], runsByThread: new Map([[first.threadId, first]]), selectRun,
       nowMs: 0, refresh: vi.fn(), dismissContextBar: vi.fn(), isContextBarDismissed: () => false,
-      agentsPanelThreadId: null, requestAgentsPanel: vi.fn(), clearAgentsPanelRequest: vi.fn(),
     }}><OrchestrationTreePanel run={first} anchor={anchor} onClose={vi.fn()} onOpenNode={open} /></OrchestrationContextForTests.Provider>));
     const select = document.querySelector<HTMLSelectElement>('select[aria-label="Active run"]')!;
     expect(select.options).toHaveLength(2);

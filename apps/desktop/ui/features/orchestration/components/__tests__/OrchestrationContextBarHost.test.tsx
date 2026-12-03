@@ -75,9 +75,6 @@ describe('OrchestrationContextBarHost', () => {
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: () => false,
-            agentsPanelThreadId: null,
-            requestAgentsPanel: () => undefined,
-            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -107,9 +104,6 @@ describe('OrchestrationContextBarHost', () => {
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: () => false,
-            agentsPanelThreadId: null,
-            requestAgentsPanel: () => undefined,
-            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -138,9 +132,6 @@ describe('OrchestrationContextBarHost', () => {
             refresh: async () => {},
             dismissContextBar: () => {},
             isContextBarDismissed: (key) => key === runBarDismissKey(run),
-            agentsPanelThreadId: null,
-            requestAgentsPanel: () => undefined,
-            clearAgentsPanelRequest: () => undefined,
           },
         },
         createElement(OrchestrationContextBarHost, {
@@ -169,9 +160,6 @@ describe('OrchestrationContextBarHost', () => {
           refresh: async () => {},
           dismissContextBar: () => {},
           isContextBarDismissed: dismissed,
-          agentsPanelThreadId: null,
-          requestAgentsPanel: () => undefined,
-          clearAgentsPanelRequest: () => undefined,
         },
       },
       createElement(OrchestrationContextBarHost, {

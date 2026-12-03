@@ -59,13 +59,12 @@ test.describe('Swarm Console: agents, questions, roles, and the sidebar icon', (
     await expect(row.getByRole('button', { name: 'Save as role', exact: true })).toHaveCount(0);
   });
 
-  test('the sidebar icon reports the real working session and the parallel pill counts it', async ({ page, tauriHost }) => {
+  test('the sidebar icon reports the real working session', async ({ page, tauriHost }) => {
     seedRacer(tauriHost);
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
 
     await expect(page.getByRole('status', { name: /^Working\. 1 working/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: '1 agent working. Show agents.' })).toBeVisible();
     await page.getByRole('button', { name: /1 active session/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Sessions' });
     await expect(dialog).toContainText('Verify auth module');
@@ -91,14 +90,13 @@ test.describe('Swarm Console: agents, questions, roles, and the sidebar icon', (
     });
   });
 
-  test('a four racer swarm is one sidebar row, four [wt] sessions, and one parallel pill', async ({ page, tauriHost }) => {
+  test('a four racer swarm is one sidebar row and four [wt] sessions', async ({ page, tauriHost }) => {
     seedSwarm(tauriHost);
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
 
     await expect(page.getByText('.rsi')).toHaveCount(0);
     await expect(page.getByRole('status', { name: /^Working\. 4 working/ })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: '4 agents in parallel. Show agents.' })).toBeVisible();
     await page.getByRole('button', { name: /4 active sessions/ }).click();
     const sessions = page.getByRole('dialog', { name: 'Sessions' });
     for (const label of ['Optimize a', 'Optimize b', 'Optimize c', 'Optimize d']) {
@@ -133,7 +131,7 @@ test.describe('Swarm Console: agents, questions, roles, and the sidebar icon', (
     await expect(panel.getByText('Run the migration script?')).toHaveCount(0);
   });
 
-  test('Stop all work stops every racer and clears the parallel pill', async ({ page, tauriHost }) => {
+  test('Stop all work stops every racer', async ({ page, tauriHost }) => {
     seedSwarm(tauriHost);
     await page.goto('/console.html');
     await openSeededWorkspace(page, 'Playwright Integration');
@@ -144,6 +142,5 @@ test.describe('Swarm Console: agents, questions, roles, and the sidebar icon', (
     await dialog.getByRole('button', { name: 'Stop all work' }).click();
     await expect.poll(() => tauriHost.getInvocations('orchestration_stop_scope').length).toBe(1);
     expect(tauriHost.state.orchestration.threadRun.workers.map((w) => w.liveness)).toEqual(Array(5).fill('stopped'));
-    await expect(page.getByRole('button', { name: /Show agents\./ })).toHaveCount(0);
   });
 });

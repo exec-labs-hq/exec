@@ -110,8 +110,6 @@ pub struct SessionRow {
 pub struct ThreadSessions {
     pub counts: SessionCounts,
     pub sessions: Vec<SessionRow>,
-    /// Agents working right now across every active workspace of the person.
-    pub active_parallel_count: i64,
 }
 
 fn label(state: &str) -> &'static str {
@@ -230,16 +228,7 @@ fn read(
             })
         })?
         .collect::<Result<_, _>>()?;
-    let active_parallel_count = connection.query_row(
-        &format!("{cte} SELECT COUNT(*) FROM s WHERE status = 'working'"),
-        params![thread_id, user_id],
-        |row| row.get(0),
-    )?;
-    Ok(ThreadSessions {
-        counts,
-        sessions,
-        active_parallel_count,
-    })
+    Ok(ThreadSessions { counts, sessions })
 }
 
 impl Store {

@@ -87,7 +87,6 @@ export function registerOrchestrationSwarmHandlers(host: PlaywrightTauriHost): v
         ? { needsYou: 0, working: 0, waiting: 0, failedUnseen: 0, idle: 0, total: 0 }
         : { needsYou: 0, working: count('working'), waiting: 0, failedUnseen, idle: count('idle'), total: rows.length },
       sessions: empty ? [] : rows.slice(0, 8),
-      activeParallelCount: count('working'),
     };
   });
 }

@@ -21,10 +21,6 @@ export interface OrchestrationContextValue {
   refresh: () => Promise<void>;
   dismissContextBar: (key: string) => void;
   isContextBarDismissed: (key: string) => boolean;
-  /** The workspace whose agents panel was asked for, until that workspace opens it. */
-  agentsPanelThreadId: string | null;
-  requestAgentsPanel: (threadId: string) => void;
-  clearAgentsPanelRequest: () => void;
 }
 
 const OrchestrationContext = createContext<OrchestrationContextValue | null>(null);
@@ -46,7 +42,6 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
   }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [dismissedBarKeys, setDismissedBarKeys] = useState<Set<string>>(new Set());
-  const [agentsPanelThreadId, setAgentsPanelThreadId] = useState<string | null>(null);
   const generation = useRef(0);
 
   const dismissContextBar = useCallback((key: string) => {
@@ -57,8 +52,6 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
     (key: string): boolean => dismissedBarKeys.has(key),
     [dismissedBarKeys],
   );
-
-  const clearAgentsPanelRequest = useCallback(() => setAgentsPanelThreadId(null), []);
 
   const refresh = useCallback(async () => {
     const current = ++generation.current;
@@ -92,11 +85,8 @@ export function OrchestrationProvider({ children }: { children: React.ReactNode 
       refresh,
       dismissContextBar,
       isContextBarDismissed,
-      agentsPanelThreadId,
-      requestAgentsPanel: setAgentsPanelThreadId,
-      clearAgentsPanelRequest,
     }),
-    [runs, runsByThread, selectRun, nowMs, refresh, dismissContextBar, isContextBarDismissed, agentsPanelThreadId, clearAgentsPanelRequest],
+    [runs, runsByThread, selectRun, nowMs, refresh, dismissContextBar, isContextBarDismissed],
   );
   return <OrchestrationContext.Provider value={value}>{children}</OrchestrationContext.Provider>;
 }
