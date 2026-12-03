@@ -108,8 +108,12 @@ func TestRequireOSSUserRetriesMirrorUpsertAfterTransientError(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := ossRequest("/v1/usage")
 		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusNoContent {
-			t.Fatalf("attempt %d status = %d, want 204", i, rec.Code)
+		want := http.StatusNoContent
+		if i < 2 {
+			want = http.StatusServiceUnavailable
+		}
+		if rec.Code != want {
+			t.Fatalf("attempt %d status = %d, want %d", i, rec.Code, want)
 		}
 	}
 

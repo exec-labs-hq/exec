@@ -26,14 +26,6 @@ use tokio::task::JoinSet;
 use super::recorder::now_ms;
 use crate::browser::profile::{blocking, BrowserProfile};
 
-pub(crate) const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS site_icons (
-    host       TEXT PRIMARY KEY NOT NULL,
-    icon       TEXT,
-    checked_ms INTEGER NOT NULL
-);
-";
-
 /// Hosts answered per call; a page of history shows fewer.
 const MAX_HOSTS: usize = 40;
 const MAX_ICON_BYTES: usize = 64 * 1024;

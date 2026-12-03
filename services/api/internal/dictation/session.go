@@ -266,12 +266,18 @@ func (s *session) finish(ctx context.Context, outcome, code string) {
 	s.take = nil
 	s.final.Stop()
 	text := strings.TrimSpace(t.text.String())
-	if outcome == "" {
+	completed := outcome == ""
+	if completed {
 		outcome = outcomeOK
 		if text == "" {
 			outcome = outcomeEmpty
 		}
 		s.cfg.Metrics.Observe(metrics.APIDictationFinalizeSeconds, time.Since(t.releasedAt).Seconds(), nil)
+	}
+	// The wire response makes this outcome observable to the caller. Count it
+	// before the write wakes a client that can immediately scrape the metrics.
+	s.cfg.Metrics.Inc(metrics.APIDictationTakesTotal, metrics.Labels{"outcome": outcome})
+	if completed {
 		s.send(ctx, serverFrame{Type: frameFinal, Take: t.id, Text: text})
 		s.noteTake()
 	} else {
@@ -280,7 +286,6 @@ func (s *session) finish(ctx context.Context, outcome, code string) {
 		}
 		s.dropUpstream()
 	}
-	s.cfg.Metrics.Inc(metrics.APIDictationTakesTotal, metrics.Labels{"outcome": outcome})
 	s.record(ctx, t)
 	if s.up == nil && ctx.Err() == nil && outcome != outcomeGone {
 		s.warm(ctx)

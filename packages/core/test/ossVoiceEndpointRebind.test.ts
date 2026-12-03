@@ -72,7 +72,15 @@ describe('OSS voice and dictation dynamic endpoint rebinding', () => {
     assert.equal(resolveVoiceApiBaseUrl({}), DEFAULT_VOICE_API_BASE_URL);
     assert.equal(resolveVoiceApiBaseUrl({ EXEC_OSS_API_ENDPOINT_FILE: endpointPath }), DEFAULT_VOICE_API_BASE_URL);
 
+    const managed = { EXEC_OSS_API_ENDPOINT_FILE: endpointPath, EXEC_OSS_REQUIRE_MANAGED_ENDPOINT: '1' };
+    assert.throws(() => resolveVoiceApiBaseUrl(managed), /endpoint unavailable/i);
+    const marker = `${endpointPath}.managed`;
+    writeFileSync(marker, '1', { mode: 0o600 });
+    assert.throws(() => resolveVoiceApiBaseUrl({ EXEC_OSS_API_ENDPOINT_FILE: endpointPath }), /endpoint unavailable/i);
+    rmSync(marker);
+
     writeEndpointFile(endpointPath, { url: 'http://127.0.0.1:54111', pid: 1234, epoch: 1 });
+    assert.equal(resolveVoiceApiBaseUrl(managed), 'http://127.0.0.1:54111');
     assert.equal(resolveVoiceApiBaseUrl({ EXEC_OSS_API_ENDPOINT_FILE: endpointPath }), 'http://127.0.0.1:54111');
     assert.equal(
       resolveVoiceApiBaseUrl({ EXEC_API_BASE_URL: 'https://api.exec.example', EXEC_OSS_API_ENDPOINT_FILE: endpointPath }),

@@ -17,6 +17,14 @@ const MAX_SLEEP: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const SCHEDULED_DUMP_TIMEOUT: Duration = Duration::from_secs(30);
 
+struct StagedDump(PathBuf);
+
+impl Drop for StagedDump {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 pub(crate) async fn write_logical_backup(
     oss_runtime: &Path,
     data_root: &Path,
@@ -43,6 +51,7 @@ pub(crate) async fn write_logical_backup(
         opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let staged_file = opts.open(&staging_path)?;
+    let _cleanup = StagedDump(staging_path.clone());
     let stdout_file = staged_file.try_clone()?;
 
     let pg_dump_bin = oss_runtime.join("postgres/bin/pg_dump");
@@ -80,7 +89,6 @@ pub(crate) async fn write_logical_backup(
         }
         Ok(Ok(_)) | Ok(Err(_)) | Err(_) => {
             let _ = child.start_kill();
-            let _ = fs::remove_file(&staging_path);
             Err(io::Error::other("pg_dump logical backup failed"))
         }
     }
@@ -151,16 +159,5 @@ pub(super) async fn run_scheduled_oss_backup(
 }
 
 fn create_backups_dir(dir: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        fs::create_dir_all(dir)
-    }
+    super::pg_conf::create_dir_0700(dir)
 }

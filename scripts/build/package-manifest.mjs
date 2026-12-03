@@ -50,6 +50,7 @@ const PACKAGED_OSS_BINARIES = Object.freeze([
   'Contents/Resources/oss-runtime/postgres/bin/postgres',
   'Contents/Resources/oss-runtime/postgres/bin/initdb',
   'Contents/Resources/oss-runtime/postgres/bin/pg_dump',
+  'Contents/Resources/oss-runtime/postgres/bin/psql',
 ]);
 
 async function detectOssRuntimeDir(contents) {

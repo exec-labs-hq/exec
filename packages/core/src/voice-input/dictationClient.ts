@@ -111,7 +111,13 @@ export class DictationClient {
       return;
     }
     if (generation !== this.generation) return;
-    const socket = this.deps.socketFactory(this.deps.url(this.language), { Authorization: `Bearer ${token}` });
+    let socket: RealtimeSocket;
+    try {
+      socket = this.deps.socketFactory(this.deps.url(this.language), { Authorization: `Bearer ${token}` });
+    } catch {
+      this.lost('offline');
+      return;
+    }
     this.socket = socket;
     socket.onOpen(() => {
       if (generation !== this.generation) return;

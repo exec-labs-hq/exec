@@ -24,6 +24,7 @@ pub(crate) mod commands;
 mod delete;
 mod legacy;
 pub(crate) mod registry;
+mod schema;
 mod single_flight;
 pub(crate) mod store;
 mod switch;

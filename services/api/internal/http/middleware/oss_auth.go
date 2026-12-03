@@ -39,20 +39,21 @@ func RequireOSSUser(mirror ClerkUserMirror, tokens OSSTokenVerifier) func(http.H
 		mu     sync.Mutex
 		seeded atomic.Bool
 	)
-	ensureLocalUser := func(ctx context.Context) {
+	ensureLocalUser := func(ctx context.Context) bool {
 		if mirror == nil || seeded.Load() {
-			return
+			return true
 		}
 		mu.Lock()
 		defer mu.Unlock()
 		if seeded.Load() {
-			return
+			return true
 		}
 		if err := mirror.UpsertFromClaims(ctx, OSSUserID); err != nil {
-			slog.WarnContext(ctx, "oss local user mirror upsert failed", "error", err)
-			return
+			slog.WarnContext(ctx, "oss local user mirror upsert failed", "reason", "database_unavailable")
+			return false
 		}
 		seeded.Store(true)
+		return true
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -69,7 +70,11 @@ func RequireOSSUser(mirror ClerkUserMirror, tokens OSSTokenVerifier) func(http.H
 				reject(w, r, "invalid_token")
 				return
 			}
-			ensureLocalUser(r.Context())
+			if !ensureLocalUser(r.Context()) {
+				writeOSSAuthError(w, r, http.StatusServiceUnavailable, "database_unavailable",
+					"Exec could not reach its database. Try again shortly.", true)
+				return
+			}
 			auth := AuthContext{UserID: OSSUserID, SessionID: OSSSessionID}
 			ctx := observability.WithScope(WithAuth(r.Context(), auth), auth.UserID)
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -95,6 +100,10 @@ func isNilMirror(mirror ClerkUserMirror) bool {
 
 func rejectOSSNonLoopback(w http.ResponseWriter, r *http.Request, reason string) {
 	slog.WarnContext(r.Context(), "oss authentication rejected", "reason", reason)
+	writeOSSAuthError(w, r, http.StatusForbidden, "forbidden", "OSS mode accepts loopback requests only.", false)
+}
+
+func writeOSSAuthError(w http.ResponseWriter, r *http.Request, status int, code, message string, retryable bool) {
 	reqID := requestctx.ID(r.Context())
 	if reqID == "" {
 		reqID = w.Header().Get("X-Request-ID")
@@ -107,12 +116,12 @@ func rejectOSSNonLoopback(w http.ResponseWriter, r *http.Request, reason string)
 			Retryable bool   `json:"retryable"`
 		} `json:"error"`
 	}
-	body.Error.Code = "forbidden"
-	body.Error.Message = "OSS mode accepts loopback requests only."
+	body.Error.Code = code
+	body.Error.Message = message
 	body.Error.RequestID = reqID
-	body.Error.Retryable = false
+	body.Error.Retryable = retryable
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusForbidden)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
 }

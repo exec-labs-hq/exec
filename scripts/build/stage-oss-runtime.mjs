@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmod, lstat, mkdir, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import {
   stageAndRelocatePostgres16,
   verifyRelocatedRuntimeMachOs,
 } from './oss-postgres-relocate.mjs';
+import { requireReleasePostgresVersion, verifyMachODeploymentTarget } from './oss-postgres-compat.mjs';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 export const repositoryRoot = path.resolve(scriptDirectory, '../..');
@@ -117,6 +118,10 @@ export async function stageOssRuntime({
 }) {
   const outputDir = validateStageOutputDirectory(output, repoRoot);
   const pgLayout = await locatePostgres16({ environment, run });
+  const distribution = environment.EXEC_REQUIRE_SIGNING === '1' || Boolean(environment.EXEC_NOTARY_PROFILE);
+  if (distribution) {
+    requireReleasePostgresVersion(pgLayout.version);
+  }
 
   await rm(outputDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
@@ -130,6 +135,18 @@ export async function stageOssRuntime({
   });
   await stageAndRelocatePostgres16(path.join(outputDir, 'postgres'), pgLayout, { run });
   const verifiedMachOs = await verifyRelocatedRuntimeMachOs(outputDir, { run });
+  if (distribution) {
+    const conf = JSON.parse(await readFile(path.join(repoRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+    const target = conf.bundle.macOS.minimumSystemVersion;
+    for (const binary of verifiedMachOs) {
+      const { stdout } = await run('/usr/bin/otool', ['-l', binary], { timeout: 10_000 });
+      verifyMachODeploymentTarget(stdout, target, path.relative(outputDir, binary));
+    }
+  }
+  await copyFile(path.join(pgLayout.prefix, 'COPYRIGHT'), path.join(outputDir, 'postgres/COPYRIGHT'))
+    .catch((error) => {
+      if (distribution || error.code !== 'ENOENT') throw error;
+    });
   return {
     outputDir,
     goArch,

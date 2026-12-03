@@ -49,8 +49,8 @@ func TestRunnerChallengeAdmissionPrunesAndBoundsActiveRows(t *testing.T) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `
 			INSERT INTO runner_enrollments(id,user_id,host_id,runner_instance_id,public_key_ed25519,
-				key_fingerprint,bootstrap_challenge_sha256,claim_expires_at)
-			VALUES($1,$2,'host_challenge_fixture',$3,$4,'key_fixture','challenge_fixture',NOW()+INTERVAL '1 minute')`,
+				key_fingerprint,claim_expires_at)
+			VALUES($1,$2,'host_challenge_fixture',$3,$4,'key_fixture',NOW()+INTERVAL '1 minute')`,
 			fmt.Sprintf("enr_challenge_capacity_%d", index), owner, fmt.Sprintf("runner_%d", index),
 			bytes.Repeat([]byte{42}, 32)); err != nil {
 			t.Fatal(err)

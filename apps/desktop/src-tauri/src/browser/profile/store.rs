@@ -15,42 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, ErrorCode};
 
-/// Bump with a new step in `migrate` whenever the schema changes.
-const SCHEMA_VERSION: i64 = 3;
-
-const SCHEMA_V1: &str = "
-CREATE TABLE IF NOT EXISTS history (
-    url           TEXT PRIMARY KEY NOT NULL,
-    title         TEXT NOT NULL DEFAULT '',
-    visit_count   INTEGER NOT NULL DEFAULT 1,
-    last_visit_ms INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS history_by_last_visit ON history (last_visit_ms DESC);
-
-CREATE TABLE IF NOT EXISTS logins (
-    id           TEXT PRIMARY KEY NOT NULL,
-    origin       TEXT NOT NULL,
-    username     TEXT NOT NULL,
-    created_ms   INTEGER NOT NULL,
-    last_used_ms INTEGER NOT NULL,
-    UNIQUE (origin, username)
-);
-";
-
-/// Whose Chrome sign-ins the single-profile browser imported (at most one).
-/// Superseded by the profile registry, which adopts it once (`legacy.rs`).
-const SCHEMA_V2: &str = "
-CREATE TABLE IF NOT EXISTS imported_profile (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    browser     TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    email       TEXT,
-    picture     TEXT,
-    imported_ms INTEGER NOT NULL
-);
-";
+use super::schema::migrate_profile as migrate;
 
 pub(crate) struct BrowserStore {
     connection: Mutex<Connection>,
@@ -63,9 +30,8 @@ pub(crate) type Migrate = fn(&Connection) -> rusqlite::Result<()>;
 impl BrowserStore {
     /// Open (or create) the store at `path`.
     ///
-    /// A file SQLite cannot open or migrate is moved aside, never deleted, and
-    /// a fresh one is created, so one bad file costs history rather than the
-    /// browser. The moved file stays on disk for recovery.
+    /// A corrupt file is moved aside and replaced. Other failures, including
+    /// a busy database during migration, leave the file in place.
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         Self::open_with(path, migrate)
     }
@@ -77,20 +43,25 @@ impl BrowserStore {
         }
         match Self::open_at(path, migrate) {
             Ok(store) => Ok(store),
-            Err(_first) => {
+            Err(error)
+                if matches!(
+                    error.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+                ) =>
+            {
                 tracing::warn!(target: "browser", "browser data file is unreadable; starting fresh");
-                let _ = std::fs::rename(path, set_aside_path(path));
+                std::fs::rename(path, set_aside_path(path)).map_err(|error| error.to_string())?;
                 for suffix in ["-wal", "-shm"] {
                     let _ = std::fs::remove_file(with_suffix(path, suffix));
                 }
-                Self::open_at(path, migrate)
+                Self::open_at(path, migrate).map_err(|error| error.to_string())
             }
+            Err(error) => Err(error.to_string()),
         }
     }
 
-    fn open_at(path: &Path, migrate: Migrate) -> Result<Self, String> {
-        let connection = Connection::open(path).map_err(|error| error.to_string())?;
-        Self::prepare(connection, migrate)
+    fn open_at(path: &Path, migrate: Migrate) -> rusqlite::Result<Self> {
+        Self::prepare(Connection::open(path)?, migrate)
     }
 
     #[cfg(test)]
@@ -107,19 +78,13 @@ impl BrowserStore {
         .expect("in-memory schema")
     }
 
-    fn prepare(connection: Connection, migrate: Migrate) -> Result<Self, String> {
-        connection
-            .busy_timeout(Duration::from_secs(2))
-            .map_err(|error| error.to_string())?;
+    fn prepare(connection: Connection, migrate: Migrate) -> rusqlite::Result<Self> {
+        connection.busy_timeout(Duration::from_secs(2))?;
         // WAL keeps readers and the writer from blocking each other and makes
         // each committed batch durable across a crash.
-        connection
-            .pragma_update(None, "journal_mode", "WAL")
-            .map_err(|error| error.to_string())?;
-        connection
-            .pragma_update(None, "synchronous", "NORMAL")
-            .map_err(|error| error.to_string())?;
-        migrate(&connection).map_err(|error| error.to_string())?;
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        migrate(&connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -143,23 +108,6 @@ impl BrowserStore {
     }
 }
 
-fn migrate(connection: &Connection) -> rusqlite::Result<()> {
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < 1 {
-        connection.execute_batch(SCHEMA_V1)?;
-    }
-    if version < 2 {
-        connection.execute_batch(SCHEMA_V2)?;
-    }
-    if version < 3 {
-        connection.execute_batch(crate::browser::history::icons::SCHEMA)?;
-    }
-    if version < SCHEMA_VERSION {
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    }
-    Ok(())
-}
-
 fn set_aside_path(path: &Path) -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -175,9 +123,12 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 #[cfg(test)]
+#[path = "store_migration_tests.rs"]
+mod migration_tests;
+
+#[cfg(test)]
 mod tests {
-    use super::{migrate, BrowserStore, SCHEMA_V1, SCHEMA_VERSION};
-    use rusqlite::Connection;
+    use super::BrowserStore;
 
     #[test]
     fn a_file_sqlite_cannot_read_is_set_aside_and_replaced() {
@@ -227,32 +178,7 @@ mod tests {
                 Ok((rows, version))
             })
             .unwrap();
-        assert_eq!((rows, version), (1, SCHEMA_VERSION));
+        assert_eq!((rows, version), (1, 1));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn upgrades_a_version_1_file_without_losing_rows() {
-        let connection = Connection::open_in_memory().unwrap();
-        connection.execute_batch(SCHEMA_V1).unwrap();
-        connection.pragma_update(None, "user_version", 1).unwrap();
-        connection
-            .execute(
-                "INSERT INTO history (url, last_visit_ms) VALUES ('https://a.com/', 1)",
-                [],
-            )
-            .unwrap();
-        let store = BrowserStore::prepare(connection, migrate).unwrap();
-        let (rows, profiles): (i64, i64) = store
-            .with(|c| {
-                Ok((
-                    c.query_row("SELECT COUNT(*) FROM history", [], |row| row.get(0))?,
-                    c.query_row("SELECT COUNT(*) FROM imported_profile", [], |row| {
-                        row.get(0)
-                    })?,
-                ))
-            })
-            .unwrap();
-        assert_eq!((rows, profiles), (1, 0));
     }
 }

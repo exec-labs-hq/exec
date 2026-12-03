@@ -1,10 +1,8 @@
-//! Minimal PostgreSQL v3 Unix-socket client for database bootstrap and SQL dump replay.
+//! Minimal PostgreSQL v3 Unix-socket client for database bootstrap.
 
-use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use super::pg_scram::authenticate_scram_sha256;
@@ -26,77 +24,15 @@ pub(super) fn ensure_exec_database(socket_dir: &Path, password: &str) -> io::Res
         .map_err(PgQueryError::into_io)
 }
 
-pub(super) fn replay_sql_dump(
-    oss_runtime: &Path,
-    socket_dir: &Path,
-    password: &str,
-    sql_path: &Path,
-) -> io::Result<()> {
-    let psql_bin = oss_runtime.join("postgres/bin/psql");
-    if psql_bin.is_file() {
-        let status = Command::new(&psql_bin)
-            .env_clear()
-            .env("PGPASSWORD", password)
-            .env("LC_ALL", "C")
-            .env("TZ", "UTC")
-            .args([
-                "-X",
-                "-q",
-                "-v",
-                "ON_ERROR_STOP=1",
-                &format!("--host={}", socket_dir.display()),
-                "--port=5432",
-                "--username=exec",
-                "--dbname=exec",
-            ])
-            .arg("--file")
-            .arg(sql_path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        if !status.success() {
-            return Err(io::Error::other("psql restore failed"));
-        }
-        return Ok(());
-    }
-
-    let raw_sql = fs::read_to_string(sql_path)?;
-    let mut conn = PgConn::connect(socket_dir, "exec", password)?;
-    let mut sql_batch = String::new();
-    let mut copy_rows: Option<String> = None;
-
-    for line in raw_sql.lines() {
-        if let Some(buf) = copy_rows.as_mut() {
-            if line == r"\." {
-                let data = std::mem::take(buf);
-                copy_rows = None;
-                conn.finish_copy_in(data.as_bytes())
-                    .map_err(PgQueryError::into_io)?;
-            } else {
-                buf.push_str(line);
-                buf.push('\n');
-            }
-            continue;
-        }
-        let trimmed = line.trim_start();
-        if trimmed.starts_with('\\') || trimmed.starts_with("--") || trimmed.is_empty() {
-            continue;
-        }
-        sql_batch.push_str(line);
-        sql_batch.push('\n');
-        let upper = trimmed.to_ascii_uppercase();
-        if upper.starts_with("COPY ") && upper.trim_end().ends_with("STDIN;") {
-            let batch = std::mem::take(&mut sql_batch);
-            conn.begin_copy_in(&batch).map_err(PgQueryError::into_io)?;
-            copy_rows = Some(String::new());
-        }
-    }
-    if !sql_batch.trim().is_empty() {
-        conn.simple_query(&sql_batch)
-            .map_err(PgQueryError::into_io)?;
-    }
-    Ok(())
+// Used only for a candidate whose restore-pending marker was written before initialization.
+pub(super) fn reset_restore_candidate(socket_dir: &Path, password: &str) -> io::Result<()> {
+    let mut admin = PgConn::connect(socket_dir, "postgres", password)?;
+    admin
+        .simple_query("DROP DATABASE IF EXISTS exec;")
+        .map_err(PgQueryError::into_io)?;
+    admin
+        .simple_query("CREATE DATABASE exec;")
+        .map_err(PgQueryError::into_io)
 }
 
 enum PgQueryError {
@@ -169,32 +105,14 @@ impl PgConn {
         payload.push(0);
         self.write_tagged(b'Q', &payload)
             .map_err(PgQueryError::Io)?;
-        self.drain_until_ready(false)
+        self.drain_until_ready()
     }
 
-    fn begin_copy_in(&mut self, sql: &str) -> Result<(), PgQueryError> {
-        let mut payload = Vec::with_capacity(sql.len() + 1);
-        payload.extend_from_slice(sql.as_bytes());
-        payload.push(0);
-        self.write_tagged(b'Q', &payload)
-            .map_err(PgQueryError::Io)?;
-        self.drain_until_ready(true)
-    }
-
-    fn finish_copy_in(&mut self, data: &[u8]) -> Result<(), PgQueryError> {
-        if !data.is_empty() {
-            self.write_tagged(b'd', data).map_err(PgQueryError::Io)?;
-        }
-        self.write_tagged(b'c', &[]).map_err(PgQueryError::Io)?;
-        self.drain_until_ready(false)
-    }
-
-    fn drain_until_ready(&mut self, stop_on_copy_in: bool) -> Result<(), PgQueryError> {
+    fn drain_until_ready(&mut self) -> Result<(), PgQueryError> {
         let mut err_state: Option<String> = None;
         loop {
             let (tag, payload) = self.read_frame().map_err(PgQueryError::Io)?;
             match tag {
-                b'G' if stop_on_copy_in => return Ok(()),
                 b'E' => err_state = Some(parse_sqlstate(&payload)),
                 b'Z' => {
                     return match err_state {

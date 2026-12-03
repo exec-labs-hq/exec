@@ -19,15 +19,14 @@
 
 ## Runtime database
 
-- Exec's `schema_migrations` remains unchanged.
-- Memory owns `memory_schema_migrations` and a derived runtime baseline.
+- Exec and memory have independent version-1 baselines in `exec.db`.
+- Memory owns `memory_schema_migrations`. Its checksum covers the production
+  memory schema and the derived note search setup.
 - Captured sessions, queues, candidates, evidence, feedback, usage and settings remain SQL runtime data.
 - Saved note content has no SQL authority or alias table. `memory_note_search` is a disposable FTS5 search corpus, rebuilt from Markdown.
-- Memory migration 2 adds this derived table without changing baseline 1 or Exec's migration ledger.
-- Memory migration 3 indexes operation state so recovery and ownership checks skip completed history. Migrations 1 and 2 retain their original checksums.
-- Migration 4 gives each chat its own hold: `processing_hold` (`skipped` or `failed`), a stable code, and a time.
-A hold lives on the chat, not in the queue, so pruning old queue rows cannot lose a failure or a person's Skip.
-Chats already in that state when the migration runs are carried over from their newest attempt, unless the chat was judged afterwards.
+- Operation state is indexed so recovery and ownership checks skip completed history.
+- Each chat holds its own `processing_hold` (`skipped` or `failed`), a stable code,
+  and a time. Pruning old queue rows preserves the hold.
 - A code of `idempotency_outcome_unknown` additionally protects a chat from running again, because the earlier attempt may have spent credits.
 The protection survives Skip.
 Only new messages release it, because new messages are a new chat to process.

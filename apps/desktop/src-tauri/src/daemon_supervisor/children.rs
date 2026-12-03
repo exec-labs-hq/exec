@@ -56,6 +56,7 @@ impl DaemonSupervisor {
     }
 
     pub(super) fn client(&self) -> Option<Arc<exec_daemon::client::DaemonClient>> {
+        self.require_open().ok()?;
         self.client.lock().ok()?.clone()
     }
 
@@ -64,6 +65,7 @@ impl DaemonSupervisor {
         self: &Arc<Self>,
     ) -> Result<Arc<exec_daemon::client::DaemonClient>, exec_domain::reliability::ServiceError>
     {
+        self.require_open()?;
         if let Some(client) = self.client() {
             return Ok(client);
         }

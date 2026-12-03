@@ -9,7 +9,7 @@ use exec_memory_protocol::MemoryProtocolError;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 
-const SCHEMA: &str = include_str!("../../migrations/0002_note_search.sql");
+const SCHEMA: &str = include_str!("note_search.sql");
 
 pub(super) struct Snapshot<'a> {
     tx: Transaction<'a>,

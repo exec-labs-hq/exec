@@ -1,6 +1,4 @@
-//! Droid was removed as a built-in agent. Migration 0005 clears what an earlier version
-//! imported for it, so Memory is not left with a source it can no longer sync or manage.
-//! Foreign keys are enforced, so the test seeds the rows that could block the delete.
+//! Retired agent preferences and current source-data deletion.
 
 use exec_memoryd::db::queries_source::upsert_source;
 use exec_memoryd::db::queries_trajectory::insert_or_get_trajectory;
@@ -8,8 +6,6 @@ use exec_memoryd::queue::job::enqueue_curation;
 use rusqlite::{params, Connection};
 
 use crate::support::memory_v2;
-
-const MIGRATION: &str = include_str!("../migrations/0005_remove_droid.sql");
 
 /// One source, one chat with an event and evidence, and a queued chat job for `harness`.
 fn seed_agent(conn: &mut Connection, harness: &str) -> String {
@@ -63,74 +59,6 @@ fn seed_agent(conn: &mut Connection, harness: &str) -> String {
 
 fn count(conn: &Connection, sql: &str, harness: &str) -> i64 {
     conn.query_row(sql, [harness], |row| row.get(0)).unwrap()
-}
-
-#[test]
-fn removing_droid_clears_its_data_and_leaves_every_other_agent_alone() {
-    let mut conn = memory_v2::migrated_database();
-    let droid_chat = seed_agent(&mut conn, "droid");
-    let codex_chat = seed_agent(&mut conn, "codex");
-
-    conn.execute_batch(MIGRATION)
-        .expect("the delete must not be blocked by a foreign key");
-
-    for (table, sql) in [
-        (
-            "sources",
-            "SELECT COUNT(*) FROM sources WHERE harness_id = ?1",
-        ),
-        (
-            "chats",
-            "SELECT COUNT(*) FROM trajectories WHERE harness_id = ?1",
-        ),
-        (
-            "events",
-            "SELECT COUNT(*) FROM trajectory_events WHERE id = 'event-' || ?1",
-        ),
-        (
-            "search index",
-            "SELECT COUNT(*) FROM trajectory_fts WHERE event_id = 'event-' || ?1",
-        ),
-        (
-            "evidence",
-            "SELECT COUNT(*) FROM memory_evidence WHERE id = 'evidence-' || ?1",
-        ),
-    ] {
-        assert_eq!(count(&conn, sql, "droid"), 0, "droid {table} must be gone");
-        assert_eq!(count(&conn, sql, "codex"), 1, "codex {table} must stay");
-    }
-    let jobs = |chat: &str| -> i64 {
-        conn.query_row(
-            "SELECT COUNT(*) FROM sync_queue WHERE subject_id = ?1",
-            [chat],
-            |row| row.get(0),
-        )
-        .unwrap()
-    };
-    assert_eq!(jobs(&droid_chat), 0, "a removed chat keeps no queued job");
-    assert_eq!(jobs(&codex_chat), 1);
-
-    let link = |candidate: &str| -> Option<String> {
-        conn.query_row(
-            "SELECT source_trajectory_id FROM memory_candidates WHERE id = ?1",
-            [candidate],
-            |row| row.get(0),
-        )
-        .unwrap()
-    };
-    assert_eq!(
-        link("candidate-droid"),
-        None,
-        "a lesson keeps its text and loses only the link to the removed chat"
-    );
-    assert_eq!(link("candidate-codex"), Some(codex_chat));
-}
-
-#[test]
-fn removing_droid_on_a_database_that_never_had_it_changes_nothing() {
-    let conn = memory_v2::migrated_database();
-    conn.execute_batch(MIGRATION).unwrap();
-    conn.execute_batch(MIGRATION).unwrap();
 }
 
 #[test]

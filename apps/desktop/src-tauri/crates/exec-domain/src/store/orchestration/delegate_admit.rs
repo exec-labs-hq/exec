@@ -177,8 +177,8 @@ fn enqueue(
                queue_id, user_id, thread_id, parent_conversation_id, role_id, task, title,
                requested_agent_id, created_at_ms, parent_worker_id, tree_role, parent_run_id, name,
                isolation, base_commit_sha, depends_on_json, role_source, role_snapshot_json,
-               role_snapshot_sha256, item_key, request_sha256
-             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+               item_key, request_sha256
+             ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
             params![
                 queue_id,
                 user_id,
@@ -206,7 +206,6 @@ fn enqueue(
                 depends_on,
                 snapshot.source.as_str(),
                 resolved.snapshot_json,
-                resolved.snapshot_sha256,
                 entry.identity.item_key,
                 entry.identity.request_sha256,
             ],

@@ -47,7 +47,6 @@ type CreateEnrollmentParams struct {
 	ID, UserID, HostID, RunnerInstanceID string
 	PublicKey                            []byte
 	KeyFingerprint                       string
-	BootstrapChallengeSHA256             string
 	ClaimCodeSHA256                      string
 	ClaimExpiresAt, Now                  time.Time
 }

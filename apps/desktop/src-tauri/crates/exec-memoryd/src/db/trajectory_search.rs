@@ -1,7 +1,7 @@
 //! Trajectory search served from an external-content index (RFC-B3).
 //!
 //! Phases, stored in `trajectory_search_state`:
-//! - `off`: the migration's empty objects exist and nothing maintains them. `trajectory_fts` serves.
+//! - `off`: the projection is absent or empty. `trajectory_fts` serves.
 //! - `building`: triggers keep the new index current and a bounded, resumable backfill maps the
 //!   events that were there before. `trajectory_fts` still serves, and is still written.
 //! - `ready`: every event with text is indexed. The new index serves and `trajectory_fts` is still
@@ -64,7 +64,29 @@ fn internal(error: impl std::fmt::Display) -> MemoryProtocolError {
     MemoryProtocolError::Internal(error.to_string())
 }
 
-/// Whether the projection objects exist. A database that never applied migration 6 has none.
+/// Checks all projection objects together during startup.
+pub(super) fn schema_installed(conn: &Connection) -> rusqlite::Result<bool> {
+    let count: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_schema
+         WHERE (type = 'table' AND name IN
+             ('trajectory_search', 'trajectory_search_map', 'trajectory_search_state'))
+            OR (type = 'view' AND name = 'trajectory_search_source')",
+        [],
+        |row| row.get(0),
+    )?;
+    match count {
+        0 => Ok(false),
+        4 => Ok(true),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
+/// Creates the empty projection without advancing the production schema ledger.
+pub(super) fn initialize_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(include_str!("trajectory_search/schema.sql"))
+}
+
+/// Whether the projection has been initialized.
 pub fn available(conn: &Connection) -> Result<bool, MemoryProtocolError> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'trajectory_search_state')",
@@ -120,7 +142,7 @@ fn clear_index(conn: &Connection) -> Result<(), MemoryProtocolError> {
 
 /// Brings the database in line with the switches at start-up, in one transaction.
 ///
-/// A database that never applied migration 6 is left alone. Turning the optimization off before
+/// A database without a projection is left alone. Turning the optimization off before
 /// cutover removes the triggers and the derived rows, so a later turn-on rebuilds from nothing
 /// instead of trusting an index that stopped being maintained. After cutover there is nothing to
 /// go back to, so the triggers stay and the external index keeps serving.

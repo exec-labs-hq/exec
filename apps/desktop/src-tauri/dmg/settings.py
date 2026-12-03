@@ -10,7 +10,7 @@ filesystem = "HFS+"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 icon = os.environ["EXEC_DMG_ICON"]
-hide_extensions = [os.path.basename(app)]
+# SetFile's extension flag writes FinderInfo onto the signed app bundle.
 
 background = os.path.join(here, "background.tiff")
 show_status_bar = False

@@ -31,17 +31,12 @@ const textExtensions = new Set([
 
 const allowlist = new Map([
   [
-    'services/api/migrations/000002_inference.sql',
-    [/capability .*'stt'.*'tts'/i],
-  ],
-  [
-    'services/api/migrations/000003_realtime.sql',
-    [/capability .*'stt'.*'tts'/i],
+    'services/api/migrations/000001_baseline.sql',
+    [/inference_requests_capability_check CHECK .*'stt'::text, 'tts'::text/],
   ],
   [
     // The historical usage ledger keeps 'stt'/'tts' rows for billing history.
-    // M5 moved the schema to the portable store without changing those values.
-    'apps/desktop/src-tauri/crates/exec-domain/src/store/migrations.rs',
+    'apps/desktop/src-tauri/crates/exec-domain/src/store/migrations/schema/core.sql',
     [/capability TEXT NOT NULL CHECK\(capability IN \('completion', 'stt', 'tts', 'realtime'\)\)/],
   ],
   [

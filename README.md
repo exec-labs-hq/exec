@@ -737,6 +737,19 @@ timestamps, notarizes the installer, and validates both `stapler` and `spctl`
 before publishing the DMG. Builds with an ad hoc signature are for local
 testing, and macOS may ask for access again after a rebuild.
 
+The OSS app owns its Go API and PostgreSQL on the Mac. The API selects a
+loopback port at startup, and PostgreSQL accepts connections through a private
+Unix socket. Exec applies its bundled migrations before API-dependent features
+become available. Full Quit stops the backend and user data remains in
+Application Support. Voice and AI use the providers configured in Exec.
+
+The OSS build compiles checksum-pinned PostgreSQL 16.16 from source for
+Exec’s macOS deployment target. Set `EXEC_OSS_POSTGRES_PREFIX` to reuse a
+matching installation. To test an Apple silicon installer on a build machine, run
+`node scripts/release/smoke-oss-dmg.mjs <path-to-dmg>`. The check mounts the
+DMG and verifies its bundled backend using disposable data, including saving
+an Orchestration preference, recovering the API, and restoring the database.
+
 ### Releasing & Auto-Updates
 
 Exec ships macOS releases from `main` via `.github/workflows/desktop-release.yml` (using the `Release` GitHub Environment) and delivers cryptographic in-app updates in **Settings -> General -> Software update**.
@@ -774,14 +787,21 @@ Each run automatically computes the next version from GitHub Releases (no manual
 
 Existing users on older versions automatically see an **Update** badge in **Settings -> General** and can click **Update and restart** to verify, back up their local database, swap `/Applications/Exec.app`, and relaunch in place.
 
-#### 3. First-Time Install & Optional Apple Notarization
+#### 3. First-Time Install
 
-- **Without an Apple Developer account ($0 default):** New users installing the `.dmg` for the first time run once after dragging Exec to `/Applications`:
-  ```bash
-  xattr -cr /Applications/Exec.app
-  ```
-  Subsequent updates install in place inside Exec via Ed25519 signature verification.
-- **Upgrading to Apple Developer ID + Notarization later:** Add these 5 secrets to the same `Release` GitHub Environment (`APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`). The next `make release` automatically switches to Developer ID signing, notarization, and DMG stapling with zero workflow edits, and existing users upgrade into the notarized build in place.
+The public release requires five Apple credentials in the `Release` GitHub
+Environment. Set `APPLE_SIGNING_IDENTITY`, `APPLE_CERTIFICATE_P12_BASE64`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, and
+`APPLE_APP_SPECIFIC_PASSWORD`. The workflow signs and notarizes the app and
+DMG and runs the installed-backend check before publishing.
+The release runner also needs matching Linux runner archives for remote
+Orchestration, supplied by `EXEC_LINUX_RUNNER_BUNDLE_DIR`.
+
+On a clean Apple silicon Mac, download and open the public DMG, drag Exec to
+Applications, and open it from Finder. Complete onboarding, change an
+Orchestration preference, then use Quit Exec. Reopen Exec to verify the saved
+setting. This checks Gatekeeper, onboarding, and the GUI lifecycle on the
+release artifact.
 
 ---
 

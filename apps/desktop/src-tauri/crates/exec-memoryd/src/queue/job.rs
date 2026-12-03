@@ -22,7 +22,6 @@ pub struct QueueJobRecord {
     pub completed_units: Option<i64>,
     pub total_units: Option<i64>,
     pub diagnostic_code: Option<String>,
-    pub payload_ref: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }

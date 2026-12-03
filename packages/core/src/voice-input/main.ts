@@ -208,7 +208,7 @@ async function bindConversation(
 function startLive(active: Runtime, binding: VoiceBinding): void {
   const live = createLiveBinding({
     conversationId: () => state.voiceBinding?.conversationId ?? null,
-    voice: binding.voice, substrate: active.substrate, apiBaseUrl: active.apiBaseUrl,
+    voice: binding.voice, substrate: active.substrate, apiBaseUrl: () => active.apiBaseUrl,
     accessToken: () => accessToken.require(30), voiceAdapter: active.voiceAdapter,
     send, newId: randomUUID, log: diag,
     onSpeaking: (speaking) => { state.liveSpeaking = speaking; publishSnapshot(failure.active); },

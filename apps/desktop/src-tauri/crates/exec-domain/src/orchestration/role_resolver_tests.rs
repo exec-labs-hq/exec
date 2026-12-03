@@ -40,7 +40,7 @@ fn an_isolated_worker_defaults_to_mutating_and_records_its_base() {
 }
 
 #[test]
-fn the_snapshot_is_canonical_stable_and_hashed() {
+fn the_snapshot_is_canonical_with_a_stable_adhoc_id() {
     let (first, second) = (case().run().unwrap(), case().run().unwrap());
     assert_eq!(first, second, "a replay is the same role");
     assert!(first.snapshot.role_id.starts_with("adhoc_"));
@@ -52,15 +52,11 @@ fn the_snapshot_is_canonical_stable_and_hashed() {
         "keys are sorted: {keys:?}"
     );
     assert_eq!(value["v"], 1);
-    assert_eq!(first.snapshot_sha256.len(), 64);
-    assert_eq!(first.snapshot_sha256, first.snapshot.sha256());
-
     let other = case()
         .spec(json!({ "instructions": "Something else." }))
         .run()
         .unwrap();
     assert_ne!(other.snapshot.role_id, first.snapshot.role_id);
-    assert_ne!(other.snapshot_sha256, first.snapshot_sha256);
 }
 
 #[test]

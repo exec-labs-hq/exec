@@ -67,6 +67,9 @@ fn boot_configured(
     let data_root = &config.data_root;
     let home = &config.home_root;
     let lock = DataRootLock::acquire(data_root)?;
+    // Declared before `shutdown_owner` so late-boot errors drop `oss_backend`
+    // while the Tokio runtime is still alive to run its clean shutdown.
+    let background = build_background_runtime();
     let mut shutdown_owner = shutdown_owner::ShutdownOwner::begin(data_root)?;
     let token = ChannelToken::mint(data_root)?;
     let socket_path = data_root.join("execd.sock");
@@ -110,7 +113,6 @@ fn boot_configured(
     let operations = DaemonOperationRegistry::new(events.clone());
     let loop_schedule_runtime = Arc::new(LoopScheduleRuntime::new());
     let visible = VisibleRoots::from_home(home);
-    let background = build_background_runtime();
     let mcp = exec_mcp_hub::Hub::new();
     let oss_memory_gate = crate::memory::OssMemoryGate::from_data_root(data_root);
     if !oss_memory_gate.is_enabled() {

@@ -55,7 +55,7 @@ pub(super) fn create_private_dir(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn build_http_client(loopback: bool) -> Result<reqwest::Client, &'static str> {
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::custom(move |a| {
             let ok = validate_update_url_with_policy(a.url().as_str(), loopback).is_ok();
@@ -64,9 +64,11 @@ pub(crate) fn build_http_client(loopback: bool) -> Result<reqwest::Client, &'sta
             } else {
                 a.follow()
             }
-        }))
-        .build()
-        .map_err(|_| "http_client_init_failed")
+        }));
+    if loopback {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|_| "http_client_init_failed")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

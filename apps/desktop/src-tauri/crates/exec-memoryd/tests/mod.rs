@@ -23,7 +23,6 @@ mod regression_curation_gate_wait;
 mod regression_curation_history_retention;
 mod regression_curation_holds;
 mod regression_curation_limits;
-mod regression_curation_migration;
 mod regression_curation_project_default;
 mod regression_curation_queue;
 mod regression_curation_starvation;

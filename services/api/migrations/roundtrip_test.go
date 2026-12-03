@@ -3,12 +3,15 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io/fs"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/exec/api/migrations"
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 )
 
 func migrationDB(t *testing.T) *sql.DB {
@@ -28,9 +31,7 @@ func migrationDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	// Every test starts from an empty schema. A reused database accumulates
-	// state across runs: Postgres never reuses a dropped column's slot, so
-	// repeated down/up cycles would eventually exhaust a table's 1600 columns.
+	// Reset only the explicitly supplied disposable migration database.
 	if _, err := db.Exec(`DO $$
 		DECLARE name text;
 		BEGIN
@@ -42,49 +43,18 @@ func migrationDB(t *testing.T) *sql.DB {
 		END $$`); err != nil {
 		t.Fatal(err)
 	}
-	goose.SetBaseFS(migrations.Files)
-	if err := goose.SetDialect("postgres"); err != nil {
-		t.Fatal(err)
-	}
 	return db
 }
 
-func migrate(t *testing.T, db *sql.DB, command string) {
+func migrate(t *testing.T, db *sql.DB) {
 	t.Helper()
-	if err := goose.RunContext(context.Background(), command, db, "."); err != nil {
-		t.Fatalf("goose %s: %v", command, err)
+	ctx := context.Background()
+	provider, err := migrations.NewProvider(ctx, db, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// migrateDownTo rolls back to an explicit version. A relative "down" silently
-// targets a different migration each time a newer one lands.
-func migrateDownTo(t *testing.T, db *sql.DB, version int64) {
-	t.Helper()
-	if err := goose.DownToContext(context.Background(), db, ".", version); err != nil {
-		t.Fatalf("goose down-to %d: %v", version, err)
-	}
-}
-
-// migrateUpTo applies migrations up to an explicit version.
-func migrateUpTo(t *testing.T, db *sql.DB, version int64) {
-	t.Helper()
-	if err := goose.UpToContext(context.Background(), db, ".", version); err != nil {
-		t.Fatalf("goose up-to %d: %v", version, err)
-	}
-}
-
-// migrateUp applies every pending migration.
-func migrateUp(t *testing.T, db *sql.DB) {
-	t.Helper()
-	migrate(t, db, "up")
-}
-
-// migrateDownExpectingFailure rolls back to version and requires that it fails,
-// for a migration that is deliberately irreversible.
-func migrateDownExpectingFailure(t *testing.T, db *sql.DB, version int64) {
-	t.Helper()
-	if err := goose.DownToContext(context.Background(), db, ".", version); err == nil {
-		t.Fatalf("goose down-to %d succeeded, want an irreversible migration to refuse", version)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -95,129 +65,85 @@ func exec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func functionExists(t *testing.T, db *sql.DB, signature string) bool {
+func assertSQLState(t *testing.T, err error, want string) {
 	t.Helper()
-	var exists bool
-	if err := db.QueryRow(`SELECT to_regprocedure($1) IS NOT NULL`, signature).Scan(&exists); err != nil {
-		t.Fatal(err)
+	var databaseError *pgconn.PgError
+	if !errors.As(err, &databaseError) || databaseError.Code != want {
+		t.Fatalf("expected PostgreSQL SQLSTATE %s, got %v", want, err)
 	}
-	return exists
 }
 
-func triggerExists(t *testing.T, db *sql.DB, table, trigger string) bool {
-	t.Helper()
-	var exists bool
-	if err := db.QueryRow(`SELECT EXISTS (
-		SELECT 1 FROM pg_trigger
-		WHERE tgrelid = $1::regclass AND tgname = $2 AND NOT tgisinternal
-	)`, table, trigger).Scan(&exists); err != nil {
-		t.Fatal(err)
+func TestBaselineAppliesOnceAndRefusesDestructiveRollback(t *testing.T) {
+	files, err := fs.Glob(migrations.Files, "*.sql")
+	if err != nil || len(files) != 1 || files[0] != "000001_baseline.sql" {
+		t.Fatalf("expected only the version 1 baseline, got %v: %v", files, err)
 	}
-	return exists
-}
-
-func TestPlanRetirementPreservesGoalAndRunHistoryAcrossRollback(t *testing.T) {
 	db := migrationDB(t)
-	// 000026 later drops the Goal tables, so this test works at version 25.
-	migrateUpTo(t, db, 25)
-	// Just before 000018_retire_plans, the migration under test.
-	migrateDownTo(t, db, 17)
+	ctx := context.Background()
+	provider, err := migrations.NewProvider(ctx, db, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := provider.Up(ctx)
+	if err != nil || len(result) != 1 || result[0].Source.Version != 1 {
+		t.Fatalf("initial baseline: %v %v", result, err)
+	}
+	exec(t, db, `INSERT INTO users(id) VALUES('user_baseline')`)
+	result, err = provider.Up(ctx)
+	if err != nil || len(result) != 0 {
+		t.Fatalf("second apply must leave the database alone: %v %v", result, err)
+	}
+	_, err = provider.Down(ctx)
+	assertSQLState(t, err, "P0001")
+	var users int
+	if err := db.QueryRow(`SELECT count(*) FROM users WHERE id='user_baseline'`).Scan(&users); err != nil || users != 1 {
+		t.Fatalf("rollback must preserve the existing row: %d %v", users, err)
+	}
+	version, err := provider.GetDBVersion(ctx)
+	if err != nil || version != 1 {
+		t.Fatalf("active version = %d, want 1: %v", version, err)
+	}
+}
 
-	t.Cleanup(func() {
-		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM users WHERE id='user_retirementrt'`)
-	})
-
-	exec(t, db, `INSERT INTO users(id,email,email_verified,display_name,given_name)
-		VALUES('user_retirementrt','retirement@example.test',true,'Retirement','Plan')`)
-	exec(t, db, `INSERT INTO organizations(id,name,slug,created_by_user_id)
-		VALUES('org_retirementrt','Retirement','retirement','user_retirementrt')`)
-	exec(t, db, `INSERT INTO cloud_repositories(id,organization_id,canonical_remote,origin,display_name)
-		VALUES('repo_retirement_rt','org_retirementrt','github.com/acme/retirement','remote','retirement')`)
-	exec(t, db, `INSERT INTO plans(id,organization_id,cloud_repository_id,owner_user_id,title,slug,status,branch)
-		VALUES('plan_retirement_rt','org_retirementrt','repo_retirement_rt','user_retirementrt','Retirement','retirement','planning','main')`)
-	exec(t, db, `INSERT INTO goals(
-		id,organization_id,cloud_repository_id,owner_user_id,goal_key,slug,title,objective,origin,plan_id,priority,version
-	) VALUES(
-		'goal_retirement_rt','org_retirementrt','repo_retirement_rt','user_retirementrt',
-		'EXE-1','retire-plans','Retire Plans','Keep Goal history','plan','plan_retirement_rt','none',1
-	)`)
-	exec(t, db, `INSERT INTO goal_runs(
-		id,organization_id,goal_id,goal_version,attempt_no,trigger,phase,version
-	) VALUES(
-		'run_retirement_rt','org_retirementrt','goal_retirement_rt',1,1,'plan','planning',1
-	)`)
-
-	migrateUpTo(t, db, 25)
-
-	var origin, trigger, archivedPlanID string
-	if err := db.QueryRow(`SELECT origin FROM goals WHERE id='goal_retirement_rt'`).Scan(&origin); err != nil {
-		t.Fatal(err)
-	}
-	if origin != "plan" {
-		t.Fatalf("Kanban goal origin = %q, want plan", origin)
-	}
-	if err := db.QueryRow(`SELECT trigger FROM goal_runs WHERE id='run_retirement_rt'`).Scan(&trigger); err != nil {
-		t.Fatal(err)
-	}
-	if trigger != "plan" {
-		t.Fatalf("Kanban run trigger = %q, want plan", trigger)
-	}
-	if err := db.QueryRow(`SELECT plan_id FROM retired_plans.goal_plan_links WHERE goal_id='goal_retirement_rt'`).Scan(&archivedPlanID); err != nil {
-		t.Fatal(err)
-	}
-	if archivedPlanID != "plan_retirement_rt" {
-		t.Fatalf("archived Plan reference = %q", archivedPlanID)
-	}
-
-	var planColumn, publicPlans, archivedPlans bool
-	if err := db.QueryRow(`SELECT EXISTS (
-		SELECT 1 FROM information_schema.columns
-		WHERE table_schema='public' AND table_name='goals' AND column_name='plan_id'
-	)`).Scan(&planColumn); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT to_regclass('public.plans') IS NOT NULL`).Scan(&publicPlans); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT to_regclass('retired_plans.plans') IS NOT NULL`).Scan(&archivedPlans); err != nil {
-		t.Fatal(err)
-	}
-	if planColumn || publicPlans || !archivedPlans {
-		t.Fatalf("active Plan storage was not retired: plan_id=%t public_plans=%t archived_plans=%t", planColumn, publicPlans, archivedPlans)
-	}
-	for _, signature := range []string{
-		"public.enforce_plan_comment_thread_depth()",
-		"public.enforce_plan_review_batch_budget()",
-		"public.enforce_plan_review_comment_limit()",
-		"public.recompute_plan_human_approval()",
-	} {
-		if functionExists(t, db, signature) {
-			t.Fatalf("retired Plan function remained active: %s", signature)
-		}
-	}
-
-	migrateDownTo(t, db, 17)
-
-	var restoredPlanID, restoredOrigin, restoredTrigger string
-	if err := db.QueryRow(`SELECT plan_id, origin FROM goals WHERE id='goal_retirement_rt'`).Scan(&restoredPlanID, &restoredOrigin); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT trigger FROM goal_runs WHERE id='run_retirement_rt'`).Scan(&restoredTrigger); err != nil {
-		t.Fatal(err)
-	}
-	if restoredPlanID != "plan_retirement_rt" || restoredOrigin != "plan" || restoredTrigger != "plan" {
-		t.Fatalf("rollback lost Plan history: plan_id=%q origin=%q trigger=%q", restoredPlanID, restoredOrigin, restoredTrigger)
-	}
-	for _, check := range []struct {
-		table, trigger, signature string
+func TestBaselineRejectsPopulatedDatabaseWithoutItsLedger(t *testing.T) {
+	for _, test := range []struct {
+		name, schema, message string
 	}{
-		{"public.plan_comments", "plan_comments_thread_depth", "public.enforce_plan_comment_thread_depth()"},
-		{"public.plan_review_runs", "plan_review_runs_batch_budget", "public.enforce_plan_review_batch_budget()"},
-		{"public.plan_comments", "plan_comments_review_limit", "public.enforce_plan_review_comment_limit()"},
+		{"legacy version 1", `CREATE TABLE goose_db_version(version_id bigint);
+			INSERT INTO goose_db_version VALUES(1)`, "legacy Exec database"},
+		{"legacy version 38", `CREATE TABLE goose_db_version(version_id bigint);
+			INSERT INTO goose_db_version VALUES(38)`, "legacy Exec database"},
+		{"unversioned", "", "without an applied Exec baseline"},
 	} {
-		if !functionExists(t, db, check.signature) || !triggerExists(t, db, check.table, check.trigger) {
-			t.Fatalf("rollback did not restore %s on %s", check.trigger, check.table)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			db := migrationDB(t)
+			exec(t, db, `CREATE TABLE users(id text); INSERT INTO users VALUES('user_keep')`)
+			if test.schema != "" {
+				exec(t, db, test.schema)
+			}
+			if _, err := migrations.NewProvider(context.Background(), db, true); err == nil || !strings.Contains(err.Error(), test.message) {
+				t.Fatalf("expected refusal to migrate this database, got %v", err)
+			}
+			var unchanged bool
+			if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE id='user_keep')
+				AND to_regclass('public.exec_schema_migrations') IS NULL`).Scan(&unchanged); err != nil || !unchanged {
+				t.Fatalf("refusal changed data or migration metadata: %t %v", unchanged, err)
+			}
+		})
+	}
+}
+
+func TestBaselineExcludesRetiredStorage(t *testing.T) {
+	db := migrationDB(t)
+	migrate(t, db)
+	var leftover int
+	if err := db.QueryRow(`SELECT
+		(SELECT count(*) FROM information_schema.tables
+		 WHERE table_schema='public' AND table_name IN ('organizations','cloud_repositories','goals','loops','loop_run_summaries'))
+		+ (SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+		   AND column_name IN ('organization_id','ownership_epoch','max_active_workers',
+		                       'max_active_mutation_workers','bootstrap_challenge_sha256','processed_at'))
+		+ (SELECT count(*) FROM information_schema.schemata WHERE schema_name='retired_plans')`).Scan(&leftover); err != nil || leftover != 0 {
+		t.Fatalf("baseline includes %d retired schema objects: %v", leftover, err)
 	}
 }

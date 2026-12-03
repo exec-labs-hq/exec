@@ -16,7 +16,7 @@ pub use candidates::{cannot_enforce, AgentView, EligibilityView, ModelView};
 pub use error::RoleError;
 
 use super::adhoc_spec::{self, AdhocSpec};
-use super::role_snapshot::{sha256_hex, RoleSnapshot, RoleSource, SNAPSHOT_MAX_BYTES};
+use super::role_snapshot::{RoleSnapshot, RoleSource, SNAPSHOT_MAX_BYTES};
 use super::types::SwarmIsolation;
 use super::worktree_swarm::is_commit_id;
 use crate::cloud_api::orchestration::{Role, RoleCandidate};
@@ -70,7 +70,6 @@ pub struct ResolveInput<'a> {
 pub struct Resolved {
     pub snapshot: RoleSnapshot,
     pub snapshot_json: String,
-    pub snapshot_sha256: String,
 }
 
 /// A role before readiness and limits are applied.
@@ -162,11 +161,9 @@ pub fn resolve_worker_spec(input: &ResolveInput<'_>) -> Result<Resolved, RoleErr
             max_bytes: SNAPSHOT_MAX_BYTES,
         });
     }
-    let snapshot_sha256 = sha256_hex(&snapshot_json);
     Ok(Resolved {
         snapshot,
         snapshot_json,
-        snapshot_sha256,
     })
 }
 

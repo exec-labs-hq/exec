@@ -18,7 +18,6 @@ pub mod loops;
 pub mod mcp_capabilities;
 pub mod mcp_clients;
 pub mod memory_outbox;
-mod migration_sql;
 pub mod runs;
 pub mod sessions;
 pub use memory_outbox::{MemoryOutboxRecord, MemoryRepositoryScope, MEMORY_OUTBOX_COMPLETION_HINT};

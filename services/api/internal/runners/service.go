@@ -58,7 +58,7 @@ func (s *Service) CreateEnrollment(ctx context.Context, userID string, req Creat
 	rec, err := s.store.CreateEnrollment(ctx, CreateEnrollmentParams{
 		ID: "enr_" + uuid.NewString(), UserID: userID,
 		HostID: hostID, RunnerInstanceID: instanceID, PublicKey: pubKey,
-		KeyFingerprint: keyFingerprint(pubKey), BootstrapChallengeSHA256: sha256Hex(challenge),
+		KeyFingerprint:  keyFingerprint(pubKey),
 		ClaimCodeSHA256: sha256Hex(claimSecret), ClaimExpiresAt: now.Add(ClaimTTL), Now: now,
 	})
 	if err != nil {

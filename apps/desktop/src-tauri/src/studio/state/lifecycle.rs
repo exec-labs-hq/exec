@@ -169,14 +169,22 @@ impl StudioState {
     }
 
     /// Called by ExitRequested: atomics only before scheduling one off-callback worker.
-    pub(crate) fn request_exit(self: &Arc<Self>, code: Option<i32>, api: &tauri::ExitRequestApi) {
+    pub(crate) fn request_exit(
+        self: &Arc<Self>,
+        code: Option<i32>,
+        api: &tauri::ExitRequestApi,
+    ) -> bool {
+        if self.exit_phase.load(Ordering::Acquire) == 1 {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| api.prevent_exit()));
+            return true;
+        }
         if !self.host.has_started()
             || self
                 .exit_phase
                 .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
         {
-            return;
+            return false;
         }
         self.closing.store(true, Ordering::Release);
         self.host.fence(self.auth.transition_epoch(), true);
@@ -197,6 +205,7 @@ impl StudioState {
             owner.exit_phase.store(2, Ordering::Release);
             owner.app.exit(code.unwrap_or(0));
         });
+        true
     }
 
     pub(crate) fn revoke_project_leases(&self, project_id: &str) {

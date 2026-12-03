@@ -1,10 +1,8 @@
 use super::super::Store;
-use super::pre_v39::create_pre_v39_backup;
 use super::recovery::restore_backup_to;
 use super::scheduling::create_scheduled_backup;
 use super::validation::validate_backup;
 use crate::store::migrations;
-use std::path::{Path, PathBuf};
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -13,88 +11,6 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn v38_database(dir: &Path) -> PathBuf {
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/store/fixtures/preserve_v38.sqlite3");
-    let database = dir.join("exec.db");
-    std::fs::copy(fixture, &database).unwrap();
-    database
-}
-
-fn schema_version(path: &Path) -> i64 {
-    rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .unwrap()
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
-            row.get(0)
-        })
-        .unwrap()
-}
-
-#[test]
-fn backup_failure_aborts_migration() {
-    let dir = temp_dir("pre-v39-failure");
-    let database = v38_database(&dir);
-
-    let worktree = dir.join("worktree");
-    std::fs::create_dir_all(worktree.join(".exec")).unwrap();
-    std::fs::write(worktree.join(".exec/brief.md"), "durable intent").unwrap();
-    let blocked_parent = dir.join("not-a-directory");
-    std::fs::write(&blocked_parent, "block archive creation").unwrap();
-
-    let archive_failure = create_pre_v39_backup(
-        &database,
-        &dir.join("exec.sqlite3.pre-v39"),
-        &blocked_parent.join(".exec.pre-v39.tar"),
-        &[worktree],
-    );
-
-    assert!(
-        archive_failure.is_err(),
-        "an archive failure must abort before migration"
-    );
-    assert!(!blocked_parent.join(".exec.pre-v39.tar").exists());
-    assert_eq!(schema_version(&database), 38, "the source must not migrate");
-
-    let blocked_database_parent = dir.join("not-a-directory-either");
-    std::fs::write(&blocked_database_parent, "block database backup creation").unwrap();
-    let database_failure = create_pre_v39_backup(
-        &database,
-        &blocked_database_parent.join("exec.sqlite3.pre-v39"),
-        &dir.join(".exec.pre-v39.tar"),
-        &[],
-    );
-
-    assert!(
-        database_failure.is_err(),
-        "a database backup failure must abort before migration"
-    );
-    assert!(!dir.join(".exec.pre-v39.tar").exists());
-    assert_eq!(schema_version(&database), 38, "the source must not migrate");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn pre_v39_backup_preserves_database_and_exec_tree() {
-    let dir = temp_dir("pre-v39-success");
-    let database = v38_database(&dir);
-
-    let worktree = dir.join("worktree");
-    std::fs::create_dir_all(worktree.join(".exec/runs/run-1")).unwrap();
-    std::fs::write(worktree.join(".exec/runs/run-1/report.md"), "report").unwrap();
-    let backup = dir.join("exec.sqlite3.pre-v39");
-    let archive = dir.join(".exec.pre-v39.tar");
-
-    create_pre_v39_backup(&database, &backup, &archive, &[worktree]).unwrap();
-
-    super::validation::validate_backup_at_version(&backup, 38).unwrap();
-    let bytes = std::fs::read(&archive).unwrap();
-    assert!(bytes
-        .windows(b"runs/run-1/report.md".len())
-        .any(|window| window == b"runs/run-1/report.md"));
-    assert!(bytes.ends_with(&[0; 1024]));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The drill: populate, back up, reopen the backup, and prove both the
@@ -111,13 +27,7 @@ fn a_backup_reopens_at_the_same_schema_version_with_the_same_rows() {
 
     let restored = Store::open(&restored_path).unwrap();
     let connection = restored.connection.lock().unwrap();
-    let version: i64 = connection
-        .query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let version = migrations::current_version(&connection).unwrap();
     let users: i64 = connection
         .query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
         .unwrap();

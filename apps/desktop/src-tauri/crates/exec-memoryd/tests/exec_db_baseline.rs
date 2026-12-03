@@ -1,6 +1,10 @@
 //! The memory runtime owns a separate ledger and never SQL memory content.
 
-use exec_memoryd::db::run_runtime_migrations as run_migrations;
+use exec_memoryd::db::{
+    migrate::MigrationError, queries_judgment, run_runtime_migrations as run_migrations,
+    run_runtime_migrations_with,
+};
+use exec_memoryd::queue::lease::{lease_next_job, QueueLane};
 use rusqlite::Connection;
 
 #[test]
@@ -26,13 +30,14 @@ fn baseline_coexists_with_exec_domain_ledger_without_content_tables() {
             0
         ))
         .unwrap(),
-        5
+        1
     );
     for name in [
         "memories",
         "memory_events",
         "memory_fts",
         "memory_scope_aliases",
+        "ingest_gaps",
     ] {
         let count: i64 = conn
             .query_row(
@@ -79,47 +84,75 @@ fn baseline_preserves_trajectory_fts_and_foreign_keys() {
 }
 
 #[test]
-fn search_migration_upgrades_an_existing_baseline_without_rewriting_it() {
-    use sha2::{Digest, Sha256};
-    let baseline = include_str!("../migrations/0001_exec_db_baseline.sql");
+fn production_baseline_keeps_current_feedback_usage_and_queue_paths() {
+    let mut conn = exec_memoryd::db::open::open_connection(":memory:".as_ref()).unwrap();
+    run_runtime_migrations_with(&mut conn, false).unwrap();
+    for (table, obsolete) in [
+        ("memory_feedback", "context_fingerprint"),
+        ("sync_queue", "payload_ref"),
+        ("judge_usage", "search_calls"),
+    ] {
+        let found: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2",
+                [table, obsolete],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(found, 0, "{table}.{obsolete}");
+    }
+    conn.execute_batch(
+        "INSERT INTO memory_feedback(id,memory_id,rating,note,created_at,author)
+         VALUES('feedback','memory','helpful','kept',10,'person');
+         INSERT INTO sources(id,harness_id,source_kind,root_fingerprint,created_at,updated_at)
+         VALUES('source','codex','native','fingerprint',10,10);
+         INSERT INTO sync_queue(id,work_kind,source_id,reason,created_at,updated_at)
+         VALUES('job','reconcile_source','source','kept',10,11);",
+    )
+    .unwrap();
+    run_runtime_migrations_with(&mut conn, false).unwrap();
+    queries_judgment::record_call(&conn).unwrap();
+    let job = lease_next_job(&mut conn, "worker", 10, QueueLane::Sync)
+        .unwrap()
+        .unwrap();
+    assert_eq!(job.id, "job");
+    assert_eq!(job.created_at, 10);
+    assert_eq!(job.status, "leased");
+    let rating: String = conn
+        .query_row(
+            "SELECT rating FROM memory_feedback WHERE id='feedback'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(rating, "helpful");
+}
+
+#[test]
+fn development_receipts_refuse_to_reset_or_add_memory_schema() {
     let mut conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(baseline).unwrap();
-    let checksum = format!("{:x}", Sha256::digest(baseline.as_bytes()));
     conn.execute_batch(
         "CREATE TABLE memory_schema_migrations(
-        version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);
-        INSERT INTO memory_usage(memory_id,helpful_count) VALUES('preserved',7);",
+           version INTEGER PRIMARY KEY,checksum TEXT NOT NULL,applied_at INTEGER NOT NULL);
+         INSERT INTO memory_schema_migrations VALUES
+           (1,'4fda64294e34b554b7de05ab4656bc548164de344b34da62ca34b41e1412d973',15),
+           (5,'6c173fa5df6c62ee241ef00bbb5960903125d15215f3e138a839ed63efcdd073',16);
+         CREATE TABLE memory_feedback(rating TEXT);
+         INSERT INTO memory_feedback VALUES('helpful');",
     )
     .unwrap();
-    conn.execute(
-        "INSERT INTO memory_schema_migrations VALUES(1,?1,123)",
-        [&checksum],
-    )
-    .unwrap();
-    run_migrations(&mut conn).unwrap();
-    assert_eq!(
-        conn.query_row(
-            "SELECT checksum,applied_at FROM memory_schema_migrations WHERE version=1",
+    assert!(matches!(
+        run_runtime_migrations_with(&mut conn, true),
+        Err(MigrationError::ResetRequired)
+    ));
+    let preserved: (String, i64, i64) = conn
+        .query_row(
+            "SELECT rating,(SELECT MAX(version) FROM memory_schema_migrations),
+                 (SELECT COUNT(*) FROM sqlite_schema WHERE name='trajectory_search_state')
+             FROM memory_feedback",
             [],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
-        .unwrap(),
-        (checksum, 123)
-    );
-    assert_eq!(
-        conn.query_row(
-            "SELECT helpful_count FROM memory_usage WHERE memory_id='preserved'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        7
-    );
-    assert_eq!(
-        conn.query_row("SELECT COUNT(*) FROM memory_note_search", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-    run_migrations(&mut conn).unwrap();
+        .unwrap();
+    assert_eq!(preserved, ("helpful".into(), 5, 0));
 }

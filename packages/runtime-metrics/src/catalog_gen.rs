@@ -122,6 +122,9 @@ pub const OSS_UNCONFIGURED_REFUSALS_TOTAL: &str = "exec_oss_unconfigured_refusal
 /// Open-Source Mode provider key pushes that failed after every retry, by target.
 pub const OSS_PROVIDER_SYNC_FAILURES_TOTAL: &str = "exec_oss_provider_sync_failures_total";
 
+/// Supervised Open-Source Mode backends that stopped after exhausting their recovery attempts.
+pub const OSS_BACKEND_RECOVERY_EXHAUSTED_TOTAL: &str = "exec_oss_backend_recovery_exhausted_total";
+
 /// In-app update manifest checks by outcome.
 pub const APP_UPDATE_CHECKS_TOTAL: &str = "exec_app_update_checks_total";
 
@@ -137,7 +140,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_IPC_TIMEOUTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_ACCESSIBILITY_RECOVERY_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["requested", "refused", "failed"] }], buckets: &[] },
     Definition { name: APP_UNCLEAN_EXITS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
-    Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input"] }], buckets: &[] },
+    Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input", "oss_api", "oss_postgres"] }], buckets: &[] },
     Definition { name: INSTRUCTIONS_SAVES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["project", "canvas", "video"] }, Label { name: "outcome", values: &["saved", "refused", "failed"] }], buckets: &[] },
     Definition { name: VIDEO_PROJECT_PACKAGES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["done", "timeout", "refused", "failed"] }], buckets: &[] },
     Definition { name: VIDEO_PROJECT_PACKAGE_DURATION_SECONDS, kind: Kind::Histogram, labels: &[], buckets: &[0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 60.0] },
@@ -169,6 +172,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: SSH_SANDBOX_RUNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: &[] },
     Definition { name: OSS_UNCONFIGURED_REFUSALS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "surface", values: &["voice", "dictation", "memory", "generation"] }], buckets: &[] },
     Definition { name: OSS_PROVIDER_SYNC_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["go_api", "daemon"] }], buckets: &[] },
+    Definition { name: OSS_BACKEND_RECOVERY_EXHAUSTED_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_UPDATE_CHECKS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["up_to_date", "available", "unconfigured", "unreachable", "invalid_manifest"] }], buckets: &[] },
     Definition { name: APP_UPDATE_INSTALLS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["restarting", "cancelled", "blocked_location", "download_failed", "verification_failed", "swap_failed"] }], buckets: &[] },
 ];

@@ -2,6 +2,16 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const BUNDLE_IDENTIFIER: &str = "com.exec.app";
+const OSS_EXIT_SECONDS: u64 = 50;
+
+pub(super) fn label_for(data: &Path) -> String {
+    let identity = format!("{:x}", Sha256::digest(data.as_os_str().as_encoded_bytes()));
+    format!("{BUNDLE_IDENTIFIER}.execd.{}", &identity[..16])
+}
+
+pub(super) fn target_for(data: &Path, uid: u32) -> String {
+    format!("gui/{uid}/{}", label_for(data))
+}
 
 pub(super) struct LaunchSpec {
     pub(super) label: String,
@@ -9,10 +19,17 @@ pub(super) struct LaunchSpec {
     pub(super) plist: String,
 }
 impl LaunchSpec {
-    pub(super) fn new(binary: &Path, data: &Path, home: &Path, uid: u32, build: &str) -> Self {
-        let identity = format!("{:x}", Sha256::digest(data.as_os_str().as_encoded_bytes()));
-        let label = format!("{BUNDLE_IDENTIFIER}.execd.{}", &identity[..16]);
+    pub(super) fn new(
+        binary: &Path,
+        data: &Path,
+        home: &Path,
+        uid: u32,
+        build: &str,
+        oss: bool,
+    ) -> Self {
+        let label = label_for(data);
         let target = format!("gui/{uid}/{label}");
+        let exit_seconds = if oss { OSS_EXIT_SECONDS } else { 25 };
         let mcp = binary.with_file_name("exec-mcp");
         let socket = data.join(exec_daemon::mcp::SOCKET_NAME);
         let search_path = format!("{}/.local/bin:{}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", home.display(), home.display());
@@ -32,7 +49,7 @@ impl LaunchSpec {
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
 <key>ProcessType</key><string>Background</string>
-<key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>25</integer>
+<key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>{exit_seconds}</integer>
 </dict></plist>
 "#,
             build = xml(build),
