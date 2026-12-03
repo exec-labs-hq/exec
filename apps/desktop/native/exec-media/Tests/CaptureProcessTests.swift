@@ -3,6 +3,9 @@ import Foundation
 
 func captureProcessTests(fixtures: MediaFixtures, captureFixtures: CaptureFixtures) -> [(String, () throws -> Void)] {
     return [
+        ("footprint parser handles single-PID and multi-PID summary output", {
+            try verifyFootprintParser()
+        }),
         ("capture subprocess stays under 200 MB phys_footprint and 330 MB WebKit helpers", {
             try verifyCaptureSubprocessFootprint(fixtures: fixtures, captureFixtures: captureFixtures)
         }),
@@ -12,7 +15,33 @@ func captureProcessTests(fixtures: MediaFixtures, captureFixtures: CaptureFixtur
     ]
 }
 
-private func activeWebKitPIDs() -> Set<Int32> {
+private typealias ResponsibilityGetFn = @convention(c) (pid_t) -> pid_t
+private typealias ResponsibilityDisclaimFn = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+
+private let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+private let responsiblePidFn: ResponsibilityGetFn? = dlsym(
+    rtldDefault,
+    "responsibility_get_pid_responsible_for_pid"
+).map { unsafeBitCast($0, to: ResponsibilityGetFn.self) }
+private let disclaimSpawnAttrFn: ResponsibilityDisclaimFn? = dlsym(
+    rtldDefault,
+    "responsibility_spawnattrs_setdisclaim"
+).map { unsafeBitCast($0, to: ResponsibilityDisclaimFn.self) }
+
+private func childPIDs(of parentPid: pid_t) -> Set<Int32> {
+    let pipe = Pipe()
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-P", "\(parentPid)"]
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    try? p.run()
+    p.waitUntilExit()
+    let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    return Set(text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) })
+}
+
+private func activeWebKitPIDs(responsibleFor targets: Set<pid_t>? = nil) -> Set<Int32> {
     let pipe = Pipe()
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
@@ -22,7 +51,35 @@ private func activeWebKitPIDs() -> Set<Int32> {
     try? p.run()
     p.waitUntilExit()
     let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    return Set(text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) })
+    let pids = Set(text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) })
+    guard let targets, let getResp = responsiblePidFn else { return pids }
+    return pids.filter { targets.contains(getResp($0)) }
+}
+
+private func parseFootprintAmountMB(after marker: String, in line: Substring) -> Double? {
+    guard let range = line.range(of: marker) else { return nil }
+    let toks = line[range.upperBound...].split(whereSeparator: \.isWhitespace)
+    guard toks.count >= 2, let val = Double(toks[0]) else { return nil }
+    switch toks[1] {
+    case "B": return val / (1024.0 * 1024.0)
+    case "KB", "KiB": return val / 1024.0
+    case "MB", "MiB": return val
+    case "GB", "GiB": return val * 1024.0
+    default: return nil
+    }
+}
+
+private func parseFootprintMB(_ out: String) -> Double {
+    var singleSum = 0.0
+    for line in out.split(separator: "\n") {
+        if let summary = parseFootprintAmountMB(after: "Summary Footprint:", in: line) {
+            return summary
+        }
+        if let procVal = parseFootprintAmountMB(after: "Footprint:", in: line) {
+            singleSum += procVal
+        }
+    }
+    return singleSum
 }
 
 private func sampleTotalFootprintMB(pids: Set<Int32>) -> Double {
@@ -36,21 +93,59 @@ private func sampleTotalFootprintMB(pids: Set<Int32>) -> Double {
     try? p.run()
     p.waitUntilExit()
     let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    var sum = 0.0
-    for line in out.split(separator: "\n") where line.contains("Footprint:") {
-        let parts = line.split(separator: ":")
-        guard parts.count >= 2 else { continue }
-        let toks = parts[1].split(whereSeparator: \.isWhitespace)
-        guard toks.count >= 2, let val = Double(toks[0]) else { continue }
-        switch toks[1] {
-        case "B": sum += val / (1024.0 * 1024.0)
-        case "KB": sum += val / 1024.0
-        case "MB": sum += val
-        case "GB": sum += val * 1024.0
-        default: continue
-        }
+    return parseFootprintMB(out)
+}
+
+private func spawnDisclaimed(executable: String, arguments: [String], stderrWriteFD: Int32) throws -> (pid: pid_t, disclaimed: Bool) {
+    let devNull = open("/dev/null", O_RDWR)
+    guard devNull >= 0 else { throw HelperError(code: .internalError, message: "open(/dev/null) failed") }
+    defer { close(devNull) }
+
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    posix_spawn_file_actions_adddup2(&actions, devNull, STDIN_FILENO)
+    posix_spawn_file_actions_adddup2(&actions, devNull, STDOUT_FILENO)
+    posix_spawn_file_actions_adddup2(&actions, stderrWriteFD, STDERR_FILENO)
+
+    var attr: posix_spawnattr_t?
+    posix_spawnattr_init(&attr)
+    defer { posix_spawnattr_destroy(&attr) }
+    var disclaimed = false
+    if let disclaim = disclaimSpawnAttrFn, responsiblePidFn != nil {
+        disclaimed = (disclaim(&attr, 1) == 0)
     }
-    return sum
+
+    let argvStrings = [executable] + arguments
+    var cArgs: [UnsafeMutablePointer<CChar>?] = argvStrings.map { strdup($0) } + [nil]
+    defer { for ptr in cArgs { free(ptr) } }
+
+    var childPid: pid_t = 0
+    let rc = posix_spawn(&childPid, executable, &actions, &attr, &cArgs, environ)
+    guard rc == 0 else {
+        throw HelperError(code: .internalError, message: "posix_spawn failed with errno \(rc)")
+    }
+    return (childPid, disclaimed)
+}
+
+private func verifyFootprintParser() throws {
+    let single = """
+    com.apple.WebKit.WebContent [12345]: 64-bit    Footprint: 128 MB (16384 bytes per page)
+    """
+    let singleMB = parseFootprintMB(single)
+    try require(abs(singleMB - 128.0) < 0.01, "expected 128 MB for single PID, got \(singleMB)")
+
+    let multi = """
+    com.apple.WebKit.WebContent [12345]: 64-bit    Footprint: 120 MB (16384 bytes per page)
+    com.apple.WebKit.GPU [12346]: 64-bit    Footprint: 90 MB (16384 bytes per page)
+    Summary Footprint: 195 MB
+    """
+    let multiMB = parseFootprintMB(multi)
+    try require(abs(multiMB - 195.0) < 0.01, "expected 195 MB deduplicated summary, got \(multiMB)")
+
+    // Unrelated PIDs (different responsible pid) must never be attributed to a non-matching target.
+    let unrelated = activeWebKitPIDs(responsibleFor: [-1])
+    try require(unrelated.isEmpty, "expected zero WebKit PIDs attributed to invalid target pid, got \(unrelated)")
 }
 
 private func verifyCaptureSubprocessFootprint(fixtures: MediaFixtures, captureFixtures: CaptureFixtures) throws {
@@ -79,24 +174,40 @@ private func verifyCaptureSubprocessFootprint(fixtures: MediaFixtures, captureFi
 
     let beforeWK = activeWebKitPIDs()
     let errPipe = Pipe()
-    let proc = Process()
-    proc.executableURL = URL(fileURLWithPath: "/usr/bin/time")
-    proc.arguments = ["-l", bin, "capture", "--request", reqFile.path, "--result", resFile.path]
-    proc.standardInput = FileHandle.nullDevice
-    proc.standardOutput = FileHandle.nullDevice
-    proc.standardError = errPipe
-    try proc.run()
+    let spawnedProc = try spawnDisclaimed(
+        executable: "/usr/bin/time",
+        arguments: ["-l", bin, "capture", "--request", reqFile.path, "--result", resFile.path],
+        stderrWriteFD: errPipe.fileHandleForWriting.fileDescriptor
+    )
+    try? errPipe.fileHandleForWriting.close()
 
+    var stderrData = Data()
+    let readDone = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .utility).async {
+        stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        readDone.signal()
+    }
+
+    var targetResps: Set<pid_t> = [spawnedProc.pid]
     var peakWebKitMB = 0.0
-    while proc.isRunning {
-        let spawned = activeWebKitPIDs().subtracting(beforeWK)
-        let tickSum = sampleTotalFootprintMB(pids: spawned)
+    var status: Int32 = 0
+    while true {
+        let waited = waitpid(spawnedProc.pid, &status, WNOHANG)
+        if waited == spawnedProc.pid { break }
+        if waited < 0 && errno != EINTR { break }
+        targetResps.formUnion(childPIDs(of: spawnedProc.pid))
+        let owned = responsiblePidFn != nil
+            ? activeWebKitPIDs(responsibleFor: targetResps)
+            : activeWebKitPIDs().subtracting(beforeWK)
+        let tickSum = sampleTotalFootprintMB(pids: owned)
         if tickSum > peakWebKitMB { peakWebKitMB = tickSum }
         usleep(40_000)
     }
-    proc.waitUntilExit()
-    let stderrText = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    try require(proc.terminationStatus == 0, "footprint capture exited \(proc.terminationStatus): \(stderrText)")
+    readDone.wait()
+    let stderrText = String(decoding: stderrData, as: UTF8.self)
+    let exitedNormally = (status & 0x7f) == 0
+    let exitCode = (status >> 8) & 0xff
+    try require(exitedNormally && exitCode == 0, "footprint capture exited status=\(status): \(stderrText)")
 
     var ownFootprintBytes: Int64 = -1
     var ownMaxRssBytes: Int64 = -1
@@ -110,10 +221,10 @@ private func verifyCaptureSubprocessFootprint(fixtures: MediaFixtures, captureFi
     }
     let ownFP = Double(ownFootprintBytes) / (1024.0 * 1024.0)
     let ownRSS = Double(ownMaxRssBytes) / (1024.0 * 1024.0)
-    print(String(format: "FOOTPRINT capture own_phys_footprint=%.2fMB own_maxRSS=%.2fMB webkit_helpers_phys_footprint=%.2fMB",
-                 ownFP, ownRSS, peakWebKitMB))
+    print(String(format: "FOOTPRINT capture own_phys_footprint=%.2fMB own_maxRSS=%.2fMB webkit_helpers_phys_footprint=%.2fMB targets=%@",
+                 ownFP, ownRSS, peakWebKitMB, targetResps.sorted().map(String.init).joined(separator: ",")))
     try require(ownFootprintBytes > 0 && ownFP < 200.0, "helper phys_footprint \(ownFP) MB exceeded 200 MB budget")
-    try require(peakWebKitMB < 330.0, "WebKit helpers phys_footprint \(peakWebKitMB) MB exceeded 330 MB budget")
+    try require(peakWebKitMB > 0.0 && peakWebKitMB < 330.0, "WebKit helpers phys_footprint \(peakWebKitMB) MB out of (0, 330) MB budget")
 }
 
 private func verifyCaptureSigtermCancel(fixtures: MediaFixtures, captureFixtures: CaptureFixtures) throws {
