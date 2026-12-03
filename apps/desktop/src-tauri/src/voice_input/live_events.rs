@@ -13,7 +13,9 @@ pub(super) fn event(
     drawing: impl FnOnce() -> Option<Drawing>,
 ) -> Option<(&'static str, Value)> {
     Some(match message {
-        VoiceInputToHost::RealtimeTranscriptMessage(message) => {
+        VoiceInputToHost::RealtimeTranscriptMessage(message)
+            if message.history_only != Some(true) =>
+        {
             let drawing = message.delegation_id.is_some().then(drawing).flatten();
             (
                 EV_VOICE_TRANSCRIPT,
@@ -106,6 +108,17 @@ mod tests {
         .unwrap();
         assert!(!asked.get());
         assert!(payload["drawing"].is_null());
+    }
+
+    #[test]
+    fn a_history_only_transcript_never_reaches_chat_delivery() {
+        let message = decode_voice_input_line(
+            r#"{"t":"realtime_transcript","conversation_id":"old-chat","realtime_session_id":"s","message_id":"m","text":"previously spoken","created_at":5,"history_only":true}"#,
+        ).unwrap();
+        assert!(event(message, || panic!(
+            "history-only text must not take the drawing"
+        ))
+        .is_none());
     }
 
     #[test]

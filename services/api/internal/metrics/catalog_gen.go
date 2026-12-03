@@ -122,6 +122,12 @@ const DictationEndedTotal Name = "exec_dictation_ended_total"
 // Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.
 const DictationDeliveryTotal Name = "exec_dictation_delivery_total"
 
+// Local voice history persistence operations by outcome.
+const VoiceHistoryOperationsTotal Name = "exec_voice_history_operations_total"
+
+// Time to settle a local voice history persistence operation.
+const VoiceHistoryOperationDurationSeconds Name = "exec_voice_history_operation_duration_seconds"
+
 // Agent turns by how they ended. interrupted covers a stop by the person or a retired session.
 const AgentTurnsTotal Name = "exec_agent_turns_total"
 
@@ -232,10 +238,12 @@ var definitions = []Definition{
 	{Name: VoiceFailuresTotal, Kind: Counter, Origin: OriginDesktop, Help: "Voice failures shown to the person, by cause. unavailable is the generic message, shown when the cause was not recognized, including a microphone that would not open.", Labels: []Label{{Name: "reason", Values: []string{"offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"}}}},
 	{Name: DictationEndedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Dictation takes by what ended them: key released, the time cap, Escape or another key, or an error.", Labels: []Label{{Name: "reason", Values: []string{"released", "cap", "escape", "error"}}}},
 	{Name: DictationDeliveryTotal, Kind: Counter, Origin: OriginDesktop, Help: "Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.", Labels: []Label{{Name: "outcome", Values: []string{"inserted", "kept", "failed"}}}},
+	{Name: VoiceHistoryOperationsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Local voice history persistence operations by outcome.", Labels: []Label{{Name: "operation", Values: []string{"record", "list", "delete", "status", "set_enabled", "clear", "purge", "flush"}}, {Name: "outcome", Values: []string{"ok", "unavailable", "busy", "invalid"}}}},
+	{Name: VoiceHistoryOperationDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "Time to settle a local voice history persistence operation.", Labels: []Label{{Name: "operation", Values: []string{"record", "list", "delete", "status", "set_enabled", "clear", "purge", "flush"}}, {Name: "outcome", Values: []string{"ok", "unavailable", "busy", "invalid"}}}, Buckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5}},
 	{Name: AgentTurnsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Agent turns by how they ended. interrupted covers a stop by the person or a retired session.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}, {Name: "outcome", Values: []string{"completed", "failed", "interrupted"}}}},
 	{Name: AgentTurnDurationSeconds, Kind: Histogram, Origin: OriginDesktop, Help: "How long agent turns ran, from admission to settlement.", Labels: []Label{{Name: "harness", Values: []string{"claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"}}}, Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600}},
 	{Name: UIErrorToastsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Error toasts shown to the person.", Labels: []Label{}},
-	{Name: UIFeatureUsedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Console surfaces and workspace tab kinds opened.", Labels: []Label{{Name: "feature", Values: []string{"home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"}}}},
+	{Name: UIFeatureUsedTotal, Kind: Counter, Origin: OriginDesktop, Help: "Console surfaces and workspace tab kinds opened.", Labels: []Label{{Name: "feature", Values: []string{"home", "live", "notifications", "settings", "plans", "library", "voice_history", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"}}}},
 	{Name: UIOnboardingEndedTotal, Kind: Counter, Origin: OriginDesktop, Help: "First-run onboarding endings by how it ended and the step it ended on. A rising skip rate on one step means that step loses people.", Labels: []Label{{Name: "outcome", Values: []string{"finished", "skipped"}}, {Name: "step", Values: []string{"welcome", "permissions", "agents", "bot", "dictation", "voice", "hands_free", "screen_practice", "projects", "canvas", "video", "plans", "ready"}}}},
 	{Name: AppVoiceScreenContextTotal, Kind: Counter, Origin: OriginDesktop, Help: "Native voice screen context delivery by tool and outcome.", Labels: []Label{{Name: "tool", Values: []string{"area", "pencil"}}, {Name: "outcome", Values: []string{"sent", "cancelled", "failed"}}}},
 	{Name: UIOnboardingScreenPracticeTotal, Kind: Counter, Origin: OriginDesktop, Help: "Screen selections sent to onboarding voice by tool.", Labels: []Label{{Name: "tool", Values: []string{"area", "pencil"}}}},

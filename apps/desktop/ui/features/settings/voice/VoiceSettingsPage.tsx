@@ -21,6 +21,7 @@ import {
 import { KeysAccessRow } from './components/KeysAccessRow.js';
 import { DictationGroup } from './components/DictationGroup.js';
 import { VoicePicker } from './components/VoicePicker.js';
+import { VoiceHistorySettingsGroup } from './components/VoiceHistorySettingsGroup.js';
 import { VoiceShortcutsGroup } from './components/VoiceShortcutsGroup.js';
 import { VoiceStatusChip } from './components/VoiceStatusChip.js';
 import { WakeWordRow } from './components/WakeWordRow.js';
@@ -29,11 +30,12 @@ import { wakeOffered } from './model/wake.js';
 import { useVoiceSettings } from './useVoiceSettings.js';
 
 export interface VoiceSettingsPageProps {
+  userId?: string | null;
   onOpenGeneral?: (() => void) | undefined;
 }
 
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
-export function VoiceSettingsPage({ onOpenGeneral }: VoiceSettingsPageProps): React.JSX.Element {
+export function VoiceSettingsPage({ onOpenGeneral, userId }: VoiceSettingsPageProps): React.JSX.Element {
   const ossMode = isOssMode();
   const oss = useOssProviders();
   const { view, error, update, dismissError } = useVoiceSettings();
@@ -155,6 +157,8 @@ export function VoiceSettingsPage({ onOpenGeneral }: VoiceSettingsPageProps): Re
           </SettingsGroup>
 
           <DictationGroup preferences={view.preferences} onChange={update} />
+
+          {userId && <VoiceHistorySettingsGroup key={userId} userId={userId} />}
 
           <VoiceShortcutsGroup preferences={view.preferences} onChange={update} />
         </>

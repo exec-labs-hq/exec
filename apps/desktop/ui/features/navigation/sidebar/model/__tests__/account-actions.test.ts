@@ -5,8 +5,6 @@ import { buildAccountActions } from '../account-actions.js';
 
 function shortcuts(overrides: Partial<SidebarShortcuts> = {}): SidebarShortcuts {
   return {
-    inboxActive: false,
-    onOpenInbox: vi.fn(),
     onOpenUsage: vi.fn(),
     themeMode: 'dark',
     onToggleTheme: vi.fn(),

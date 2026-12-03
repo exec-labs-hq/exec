@@ -1,3 +1,4 @@
+mod account_deletion;
 pub mod browser;
 mod browser_assets;
 mod callback_dispatch;

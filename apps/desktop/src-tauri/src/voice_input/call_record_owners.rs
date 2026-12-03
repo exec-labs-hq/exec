@@ -9,6 +9,13 @@ pub(super) struct CallOwners {
     admissions: VecDeque<(u64, WirePrincipal)>,
 }
 impl CallOwners {
+    pub(super) fn call_owner(&self, id: &str) -> Option<WirePrincipal> {
+        self.calls
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, owner)| owner.clone())
+    }
+
     pub(super) fn retain_auth(&mut self, generation: u64, owner: WirePrincipal) -> bool {
         if generation == 0 || self.admissions.iter().any(|(key, _)| *key == generation) {
             return false;

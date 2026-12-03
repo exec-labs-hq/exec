@@ -85,6 +85,13 @@ const voiceSettingsView = object({
   active: boolean, voices: array(oneOf(...VOICES)),
   wakeStatus: nullable(oneOf('unsupported', 'off', 'preparing', 'listening', 'unavailable', 'needs_microphone')),
 });
+const voiceHistoryCursor = object({ createdAt: integer, id });
+const voiceHistoryPage = object({
+  entries: array(object({
+    id, kind: oneOf('voice', 'dictation'), text, createdAt: integer, appName: nullable(text),
+  })),
+  nextCursor: nullable(voiceHistoryCursor), apps: nullable(array(text)), enabled: boolean,
+});
 const onboardingRefusalReason = oneOf('signed_out', 'not_onboarding', 'disabled', 'microphone_permission', 'unavailable');
 const literalTrue: Validator = (v, p) => { if (v !== true) invalid(p, 'true'); };
 const onboardingGestureResult = (allowScreenContext: boolean): Validator => (v, p) => {
@@ -271,6 +278,12 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'voice_settings_get':
     case 'voice_settings_set':
       voiceSettingsView(result, command);
+      return;
+    case 'voice_history_list':
+      voiceHistoryPage(result, command);
+      return;
+    case 'voice_history_status':
+      object({ enabled: boolean, hasEntries: boolean })(result, command);
       return;
     case 'onboarding_voice_gesture':
       onboardingGestureResult(true)(result, command);

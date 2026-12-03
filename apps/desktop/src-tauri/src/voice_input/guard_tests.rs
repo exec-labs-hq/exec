@@ -6,7 +6,10 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime};
 use tauri::webview::InvokeRequest;
-use tauri::{ipc::CallbackFn, Manager, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    ipc::CallbackFn, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 use crate::voice_settings::VoiceSettingsState;
 use crate::BridgeSlot;
@@ -32,7 +35,12 @@ fn fixture(name: &str) -> Fixture {
             crate::voice_settings::voice_settings_set,
             crate::voice_settings::voice_keys_pause,
             crate::voice_input::onboarding::onboarding_dictation_gesture,
-            crate::voice_input::onboarding::onboarding_voice_gesture
+            crate::voice_input::onboarding::onboarding_voice_gesture,
+            crate::voice_input::history::ipc::voice_history_list,
+            crate::voice_input::history::ipc::voice_history_delete,
+            crate::voice_input::history::ipc::voice_history_status,
+            crate::voice_input::history::ipc::voice_history_set_enabled,
+            crate::voice_input::history::ipc::voice_history_clear,
         ])
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -53,7 +61,15 @@ fn fixture(name: &str) -> Fixture {
     }
 }
 
-fn call(window: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+struct ChildView<'a>(&'a Webview<MockRuntime>);
+
+impl AsRef<Webview<MockRuntime>> for ChildView<'_> {
+    fn as_ref(&self) -> &Webview<MockRuntime> {
+        self.0
+    }
+}
+
+fn call(window: &impl AsRef<Webview<MockRuntime>>, cmd: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
         window,
         InvokeRequest {
@@ -122,6 +138,83 @@ fn a_refused_settings_write_changes_nothing_on_disk() {
     let f = fixture("no-write");
     let _ = call(&f.other, "voice_settings_set", args("voice_settings_set"));
     assert!(!f.root.join("voice-settings.json").exists());
+}
+
+#[test]
+fn voice_history_commands_require_the_primary_console_and_verified_account() {
+    let history_root = tempfile::tempdir().unwrap();
+    let f = fixture("history-boundary");
+    f._app.manage(crate::voice_input::history::History::start(
+        history_root.path(),
+    ));
+    let account = "user_history_guard";
+    let auth = crate::auth::AuthService::new();
+    auth.synchronize(
+        "fixture-token".into(),
+        chrono::Utc::now().timestamp() + 600,
+        crate::auth::PublicUser {
+            id: account.into(),
+            email: String::new(),
+            email_verified: false,
+            display_name: String::new(),
+            given_name: String::new(),
+            family_name: String::new(),
+            avatar_url: String::new(),
+        },
+    )
+    .unwrap();
+    f._app.manage(auth);
+    let child = f
+        ._app
+        .get_window("console")
+        .unwrap()
+        .add_child(
+            WebviewBuilder::new("browser-history-guard", Default::default()),
+            LogicalPosition::new(0.0, 0.0),
+            LogicalSize::new(100.0, 100.0),
+        )
+        .unwrap();
+    for (command, args) in [
+        (
+            "voice_history_list",
+            json!({"userId": account, "query": {}}),
+        ),
+        (
+            "voice_history_delete",
+            json!({"userId": account, "id": "take"}),
+        ),
+        ("voice_history_status", json!({"userId": account})),
+        (
+            "voice_history_set_enabled",
+            json!({"userId": account, "enabled": false}),
+        ),
+        ("voice_history_clear", json!({"userId": account})),
+    ] {
+        let wrong_view = Err(json!("That is not available here."));
+        assert_eq!(
+            call(&f.other, command, args.clone()),
+            wrong_view,
+            "{command} from another window"
+        );
+        assert_eq!(
+            call(&ChildView(&child), command, args.clone()),
+            wrong_view,
+            "{command} from a native child"
+        );
+
+        let mut wrong_account = args.clone();
+        wrong_account["userId"] = json!("user_other");
+        assert_eq!(
+            call(&f.console, command, wrong_account),
+            Err(json!("Voice history is unavailable. Try again.")),
+            "{command} from a mismatched account"
+        );
+        let authorized = call(&f.console, command, args);
+        assert!(
+            authorized.is_ok(),
+            "{command} refused the verified Console: {authorized:?}"
+        );
+    }
 }
 
 #[test]

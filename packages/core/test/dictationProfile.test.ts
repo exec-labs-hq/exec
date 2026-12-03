@@ -91,7 +91,7 @@ test('dictation runs, records usage, and rolls over on the centralized Gemini 3.
   await h.session.stop();
 });
 
-test('a transcript from a chat the person has left is still dropped', async () => {
+test('only history receives a finalized transcript after the person leaves its chat', async () => {
   let target = true;
   const sockets: FakeRealtimeSocket[] = [];
   const sent: VoiceInputToHost[] = [];
@@ -123,7 +123,13 @@ test('a transcript from a chat the person has left is still dropped', async () =
   sockets[0]!.emit({ type: 'session.usage.updated', usage: { seconds: 1 } });
   target = false;
   sockets[0]!.emit({ type: 'session.input_transcript.delta', delta: 'world' });
-  sockets[0]!.emit({ type: 'session.usage.updated', usage: { seconds: 2 } });
-  assert.equal(sent.filter((m) => m.t === 'realtime_transcript').length, 1);
   await session.stop();
+  const transcripts = sent.filter((m) => m.t === 'realtime_transcript');
+  assert.equal(transcripts.length, 2);
+  assert.equal(transcripts[0]!.text, 'hello');
+  assert.equal(transcripts[0]!.history_only, undefined);
+  assert.equal(transcripts[1]!.text, 'world');
+  assert.equal(transcripts[1]!.history_only, true);
+  const endedAt = sent.findIndex((m) => m.t === 'realtime_session_ended');
+  assert.ok(endedAt >= 0 && endedAt < sent.indexOf(transcripts[1]!));
 });

@@ -27,7 +27,6 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
 
   const onBotIdentitySaved = useCallback(() => { void portsRef.current.root.taskRuntimeState.refreshTasks(); }, []);
   const onSettingsTabChange = useCallback((tab: SettingsTab) => { portsRef.current.shell.navigate(routeForSettingsTab(tab)); }, []);
-  const onOpenInbox = useCallback(() => { portsRef.current.shell.navigate('notifications'); }, []);
   const onOpenUsage = useCallback(() => { portsRef.current.shell.navigate('settings:usage'); }, []);
   const onExpand = useCallback(() => { portsRef.current.workspace.showSidePanel('left', true); }, []);
   const onResizeWidth = useCallback((width: number) => { portsRef.current.workspace.setLeftRailWidth(width); }, []);
@@ -56,17 +55,14 @@ export function ConsoleShellRegion({ onTitleBarDoubleClick, onTitleBarMouseDown,
     () => ({ supported: keepAwake.supported, mode: keepAwake.mode, active: keepAwake.active, onChange: keepAwake.setMode as (mode: KeepAwakeMode) => void }),
     [keepAwake.active, keepAwake.mode, keepAwake.setMode, keepAwake.supported],
   );
-  const inboxActive = route === 'notifications';
   const shortcuts = useMemo<SidebarProps['shortcuts']>(
     () => ({
-      inboxActive,
-      onOpenInbox,
       onOpenUsage,
       themeMode,
       onToggleTheme: toggleTheme,
       keepAwake: keepAwakeShortcut,
     }),
-    [inboxActive, keepAwakeShortcut, onOpenInbox, onOpenUsage, themeMode, toggleTheme],
+    [keepAwakeShortcut, onOpenUsage, themeMode, toggleTheme],
   );
 
   const accountId = root.currentUser?.id ?? null;

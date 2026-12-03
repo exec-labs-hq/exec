@@ -52,6 +52,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
       <SettingsOverlay
         visible={routeState.isSettingsRoute && !coreUnavailable}
         activeTab={settingsTabForRoute(route)}
+        userId={root.currentUser?.id ?? null}
         route={route}
         onClose={shell.closeSettings}
         onNavigate={shell.navigate}

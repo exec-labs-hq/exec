@@ -3,6 +3,7 @@ import type { ClerkFapiState } from './clerk-fapi.js';
 import { createSeedMemoryNotes } from './seed-memory-notes.js';
 import { MemoryProcessingFake } from '../host/memory-processing.js';
 import type { SeededMemoryConflict } from '../host/memory-recovery.js';
+import type { VoiceHistoryFixture } from '../host/voice-history-handlers.js';
 
 /** Inline image so avatar rendering never makes a network request the fail-closed guard would flag. */
 export const SEED_AVATAR_DATA_URI =
@@ -77,6 +78,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
     storageReadError: false,
     storageSaveError: false,
   };
+  const voiceHistory: VoiceHistoryFixture = { enabled: true, entries: [] };
 
   const repoPath = '/workspace/exec-monorepo';
   const worktreePath = '/workspace/.exec-threads/repo-1/wt-main';
@@ -212,6 +214,7 @@ export function createSeedState(options: E2eSeedOptions = {}) {
       records: [structuredClone(dtoGoldens.NotificationRecord)],
       pendingActivationId: null as string | null,
     },
+    voiceHistory,
     usage: structuredClone(dtoGoldens.UsageReport),
     onboardingCompleted: options.onboardingCompleted ?? true,
     ossMode: options.ossMode ?? false,

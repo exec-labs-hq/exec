@@ -45,8 +45,6 @@ test('the menu has no Account settings row, since Settings General manages the a
 
 function shortcuts(overrides: Partial<SidebarShortcuts> = {}): SidebarShortcuts {
   return {
-    inboxActive: false,
-    onOpenInbox: vi.fn(),
     onOpenUsage: vi.fn(),
     themeMode: 'dark',
     onToggleTheme: vi.fn(),

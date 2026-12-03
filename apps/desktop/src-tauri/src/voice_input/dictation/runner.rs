@@ -11,33 +11,35 @@ use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use super::insert;
 use super::machine::Machine;
 use super::model::{Cue, Delivery, Effect, Event, Reason, Timer};
 use super::overlay::Overlay;
-use crate::ipc;
 use crate::voice_cues::{self, VoiceCue};
 use crate::voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
+use crate::voice_input::history::capture::DictationTake;
 use crate::BridgeSlot;
 
+#[path = "runner_delivery.rs"]
+mod delivery;
 #[path = "runner_feedback.rs"]
 mod feedback;
+use delivery::{accepted_recording, Message};
 use feedback::{notify, notify_copy_failed, record_delivery, record_ended};
 /// Events waiting for the worker. A person cannot outrun it: presses are far apart.
 const QUEUE_DEPTH: usize = 64;
 
 #[derive(Clone)]
 pub struct Handle {
-    tx: SyncSender<Event>,
+    tx: SyncSender<Message>,
 }
 
 impl Handle {
     /// Never blocks: this is called from an OS callback. A full queue drops the event.
     pub fn send(&self, event: Event) {
-        if self.tx.try_send(event).is_err() {
+        if self.tx.try_send(Message::input(event)).is_err() {
             tracing::warn!(target: "dictation", "event dropped: worker is behind or gone");
         }
     }
@@ -53,11 +55,12 @@ struct Worker {
     app: AppHandle,
     slot: Arc<BridgeSlot>,
     overlay: Arc<Overlay>,
-    tx: SyncSender<Event>,
+    tx: SyncSender<Message>,
     machine: Machine,
     timers: Vec<Armed>,
     delivery: Option<Arc<AtomicBool>>,
     copying: Arc<AtomicBool>,
+    history_take: Option<DictationTake>,
 }
 
 pub fn spawn(app: AppHandle, slot: Arc<BridgeSlot>, overlay: Arc<Overlay>) -> Handle {
@@ -71,6 +74,7 @@ pub fn spawn(app: AppHandle, slot: Arc<BridgeSlot>, overlay: Arc<Overlay>) -> Ha
         timers: Vec::new(),
         delivery: None,
         copying: Arc::new(AtomicBool::new(false)),
+        history_take: None,
     };
     let spawned = std::thread::Builder::new()
         .name("dictation".into())
@@ -81,7 +85,7 @@ pub fn spawn(app: AppHandle, slot: Arc<BridgeSlot>, overlay: Arc<Overlay>) -> Ha
                 Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())),
             };
             match event {
-                Ok(event) => worker.handle(event),
+                Ok(message) => worker.handle(message),
                 Err(RecvTimeoutError::Timeout) => worker.fire_due(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -100,16 +104,19 @@ impl Worker {
             .partition(|armed| armed.at <= now);
         self.timers = waiting;
         for armed in due {
-            self.handle(Event::Timer {
+            self.handle(Message::input(Event::Timer {
                 timer: armed.timer,
                 epoch: armed.epoch,
-            });
+            }));
         }
     }
 
-    fn handle(&mut self, event: Event) {
+    fn handle(&mut self, Message { event, recording }: Message) {
         let could_copy = self.machine.can_copy();
         let effects = self.machine.handle(event);
+        if let Some(recording) = accepted_recording(recording, &effects) {
+            recording.save(&self.app);
+        }
         if !self.machine.is_delivering() {
             if let Some(cancelled) = self.delivery.take() {
                 cancelled.store(true, Ordering::Release);
@@ -120,6 +127,9 @@ impl Worker {
         }
         for effect in effects {
             self.run(effect);
+        }
+        if self.machine.is_idle() {
+            self.history_take = None;
         }
         // Timers of a phase that has ended are dead; dropping them keeps the list at a few entries.
         let epoch = self.machine.epoch();
@@ -138,7 +148,10 @@ impl Worker {
             Effect::Disarm(timer) => self.timers.retain(|armed| armed.timer != timer),
             Effect::HostStart(take) => self.host_start(take),
             Effect::HostStop(take) => self.host(|bridge| bridge.dictation_stop(take)),
-            Effect::HostCancel => self.host(|bridge| bridge.dictation_cancel()),
+            Effect::HostCancel => {
+                self.history_take = None;
+                self.host(|bridge| bridge.dictation_cancel());
+            }
             Effect::HostRetry(take) => self.host(|bridge| bridge.dictation_retry(take)),
             Effect::Cue(cue) => self.cue(cue),
             Effect::Show(pill) => self.overlay.show(&self.app, pill),
@@ -169,21 +182,24 @@ impl Worker {
         }
     }
 
-    fn host_start(&self, take: String) {
+    fn host_start(&mut self, take: String) {
         let language = self
             .app
             .state::<Arc<crate::voice_settings::VoiceSettingsState>>()
             .get()
             .dictation_language;
+        self.history_take = (!self.overlay.is_onboarding())
+            .then(|| DictationTake::begin(&self.app, &take))
+            .flatten();
         let accepted = self.bridge().is_some_and(|bridge| {
             bridge.dictation_start(take.clone(), language) != WriteAcceptance::Rejected
         });
         if !accepted {
             tracing::warn!(target: "dictation", "host unavailable at take start");
-            let _ = self.tx.try_send(Event::Failed {
+            let _ = self.tx.try_send(Message::input(Event::Failed {
                 take,
                 reason: Reason::Upstream,
-            });
+            }));
         }
     }
 
@@ -202,35 +218,6 @@ impl Worker {
             Cue::Warn => VoiceCue::Thinking,
             Cue::Error => VoiceCue::Error,
         });
-    }
-
-    /// Paste off the worker, so Escape and the next press are heard while it runs.
-    fn deliver(&mut self, take: String, text: String) {
-        if self.overlay.is_onboarding() {
-            let _ = self.app.emit_to(
-                "console",
-                ipc::EV_DICTATION_ONBOARDING,
-                json!({ "takeId": take, "text": text }),
-            );
-            let _ = self.tx.try_send(Event::Delivered {
-                take,
-                outcome: Delivery::Inserted,
-            });
-            return;
-        }
-        let tx = self.tx.clone();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        self.delivery = Some(cancelled.clone());
-        let app = self.app.clone();
-        let spawned = std::thread::Builder::new()
-            .name("dictation-paste".into())
-            .spawn(move || {
-                let outcome = insert::deliver(&app, &text, &cancelled);
-                let _ = tx.try_send(Event::Delivered { take, outcome });
-            });
-        if spawned.is_err() {
-            tracing::error!(target: "dictation", "paste thread could not start");
-        }
     }
 
     fn copy(&self, text: String) {

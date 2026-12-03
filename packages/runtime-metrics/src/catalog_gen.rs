@@ -62,6 +62,12 @@ pub const DICTATION_ENDED_TOTAL: &str = "exec_dictation_ended_total";
 /// Where a finished dictation went: pasted into a text field, kept for copying because none was focused, or failed.
 pub const DICTATION_DELIVERY_TOTAL: &str = "exec_dictation_delivery_total";
 
+/// Local voice history persistence operations by outcome.
+pub const VOICE_HISTORY_OPERATIONS_TOTAL: &str = "exec_voice_history_operations_total";
+
+/// Time to settle a local voice history persistence operation.
+pub const VOICE_HISTORY_OPERATION_DURATION_SECONDS: &str = "exec_voice_history_operation_duration_seconds";
+
 /// Agent turns by how they ended. interrupted covers a stop by the person or a retired session.
 pub const AGENT_TURNS_TOTAL: &str = "exec_agent_turns_total";
 
@@ -152,10 +158,12 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: VOICE_FAILURES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["offline", "timeout", "auth", "busy", "dropped", "unavailable", "other"] }], buckets: &[] },
     Definition { name: DICTATION_ENDED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "reason", values: &["released", "cap", "escape", "error"] }], buckets: &[] },
     Definition { name: DICTATION_DELIVERY_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["inserted", "kept", "failed"] }], buckets: &[] },
+    Definition { name: VOICE_HISTORY_OPERATIONS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "operation", values: &["record", "list", "delete", "status", "set_enabled", "clear", "purge", "flush"] }, Label { name: "outcome", values: &["ok", "unavailable", "busy", "invalid"] }], buckets: &[] },
+    Definition { name: VOICE_HISTORY_OPERATION_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "operation", values: &["record", "list", "delete", "status", "set_enabled", "clear", "purge", "flush"] }, Label { name: "outcome", values: &["ok", "unavailable", "busy", "invalid"] }], buckets: &[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0] },
     Definition { name: AGENT_TURNS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }, Label { name: "outcome", values: &["completed", "failed", "interrupted"] }], buckets: &[] },
     Definition { name: AGENT_TURN_DURATION_SECONDS, kind: Kind::Histogram, labels: &[Label { name: "harness", values: &["claude_code", "codex", "pi", "opencode", "copilot", "cursor", "kimi_code", "grok_build", "omp", "antigravity_cli", "hermes", "muse_code", "other"] }], buckets: &[1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0] },
     Definition { name: UI_ERROR_TOASTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
-    Definition { name: UI_FEATURE_USED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "feature", values: &["home", "live", "notifications", "settings", "plans", "library", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"] }], buckets: &[] },
+    Definition { name: UI_FEATURE_USED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "feature", values: &["home", "live", "notifications", "settings", "plans", "library", "voice_history", "loops", "hosts", "memory", "chat", "edit", "diff", "terminal", "markdown", "output", "browser", "canvas", "video_editor", "computer", "artifact", "preview"] }], buckets: &[] },
     Definition { name: UI_ONBOARDING_ENDED_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["finished", "skipped"] }, Label { name: "step", values: &["welcome", "permissions", "agents", "bot", "dictation", "voice", "hands_free", "screen_practice", "projects", "canvas", "video", "plans", "ready"] }], buckets: &[] },
     Definition { name: APP_VOICE_SCREEN_CONTEXT_TOTAL, kind: Kind::Counter, labels: &[Label { name: "tool", values: &["area", "pencil"] }, Label { name: "outcome", values: &["sent", "cancelled", "failed"] }], buckets: &[] },
     Definition { name: UI_ONBOARDING_SCREEN_PRACTICE_TOTAL, kind: Kind::Counter, labels: &[Label { name: "tool", values: &["area", "pencil"] }], buckets: &[] },

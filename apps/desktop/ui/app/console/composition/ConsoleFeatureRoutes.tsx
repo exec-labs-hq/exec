@@ -4,18 +4,26 @@ import { NotificationsPage } from '../../../features/notifications/public.js';
 import { PlansPage } from '../../../features/plans/public.js';
 import { MemoryPage } from '../../../features/memory/public.js';
 import { LibraryPage } from '../../../features/library/public.js';
+import { VoiceHistoryPage } from '../../../features/voice/public.js';
 import { PlaceholderPage } from '../model/pages.js';
 import type { ConsoleCompositionPorts } from './model/ports.js';
 
 export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts }): React.JSX.Element {
   const { conversation, plans, root, shell, workspace: workspaceRuntime } = ports;
   const { route, routeState, homeDraft, workspace } = root;
-  const openNotice = useNotificationOpener(root.currentUser?.id ?? null, shell.navigateExplicitly, ports.lifecycle.openTaskConversation, true);
+  const userId = root.currentUser?.id ?? null;
+  const openNotice = useNotificationOpener(userId, shell.navigateExplicitly, ports.lifecycle.openTaskConversation, true);
   return (<>
+    {routeState.isVoiceHistoryRoute && (
+      <VoiceHistoryPage
+        userId={userId}
+        onOpenSettings={() => shell.navigate('settings:voice')}
+      />
+    )}
     <LibraryPage
-      key={root.currentUser?.id ?? 'signed-out'}
+      key={userId ?? 'signed-out'}
       active={route === 'library'}
-      userId={root.currentUser?.id ?? null}
+      userId={userId}
       workspace={workspace}
       activeThreadId={workspaceRuntime.activeThreadId}
       workspaceTabs={workspaceRuntime.workspaceTabs}
@@ -76,7 +84,7 @@ export function ConsoleFeatureRoutes({ ports }: { ports: ConsoleCompositionPorts
         ),
       }}
       placeholder={{
-        visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || route === 'notifications'
+        visible: !(routeState.isHome || routeState.isLive || routeState.isSettingsRoute || routeState.isVoiceHistoryRoute || route === 'notifications'
           || routeState.plansRoute !== null || !!conversation.route || routeState.isMemoryRoute || route === 'library'),
         render: () => routeState.pageSpec ? <PlaceholderPage spec={routeState.pageSpec} /> : null,
       }}

@@ -12,7 +12,9 @@ description: Page structure for Exec desktop UI - scroll regions, content column
 - Layout composition: `apps/desktop/ui/app/console/`.
 - See `ui-workspace-shell` for tabs, drag regions, and panes.
 
-## Scrolling page (Loops reference)
+## Scrolling page
+
+Use `PageScreen` from `components/layout/PageSurface.tsx` for the scrolling surface.
 
 ```tsx
 <div className="h-full min-h-0 overflow-auto bg-background">

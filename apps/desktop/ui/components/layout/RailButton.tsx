@@ -21,6 +21,7 @@ export interface RailButtonProps {
   popup?: { expanded: boolean };
   buttonRef?: React.Ref<HTMLButtonElement>;
   id?: string;
+  isPage?: boolean;
   role?: 'tab';
   ariaControls?: string;
   ariaDescribedBy?: string;
@@ -38,6 +39,7 @@ export function RailButton({
   popup,
   buttonRef,
   id,
+  isPage = false,
   role,
   ariaControls,
   ariaDescribedBy,
@@ -49,6 +51,7 @@ export function RailButton({
       id={id}
       type="button"
       role={role}
+      aria-current={isPage && active ? 'page' : undefined}
       aria-selected={isTab ? active : undefined}
       aria-controls={ariaControls}
       aria-describedby={ariaDescribedBy}

@@ -162,6 +162,8 @@ export interface LevelMessage {
   v: number;
 }
 
+export type HistoryCaptureKind = 'voice' | 'chat_dictation';
+
 export interface RealtimeSessionStartedMessage {
   t: 'realtime_session_started';
   conversation_id?: string;
@@ -173,6 +175,7 @@ export interface RealtimeSessionStartedMessage {
   voice: string;
   surface: string;
   started_at: number;
+  capture_kind?: HistoryCaptureKind;
 }
 
 export interface RealtimeSessionEndedMessage {
@@ -192,6 +195,8 @@ export interface RealtimeTranscriptMessage {
   created_at: number;
   /** Present when this is a request from the spoken conversation that expects a `delegation_update`. */
   delegation_id?: string;
+  /** A completed dictation whose original chat is no longer current. Never deliver it to chat. */
+  history_only?: boolean;
 }
 
 export interface RealtimeUsageMessage {

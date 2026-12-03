@@ -1,16 +1,14 @@
 import { Icon } from '@astryxdesign/core/Icon';
 import { Library, SquareKanban } from 'lucide-react';
-import { useId } from 'react';
 import {
   HomeGlyph,
   LoopGlyph,
   MemoryGlyph,
-  NotificationGlyph,
   SearchRowGlyph,
+  VoiceModeGlyph,
 } from '../../../components/icons/index.js';
 import { RailButton } from '../../../components/layout/RailButton.js';
 import { isLoopsRoute } from '../../loops/public.js';
-import { badgeLabel, useNotifications } from '../../notifications/public.js';
 import { isPlansRoute } from '../../plans/public.js';
 
 export { RailButton } from '../../../components/layout/RailButton.js';
@@ -34,9 +32,7 @@ export function SidebarPrimaryActions({
   collapsed = false,
   memoryAttentionCount = 0,
   onNavigate,
-  onOpenInbox,
   onOpenSearch,
-  inboxActive = false,
   searchOpen,
 }: {
   activePage: string;
@@ -44,15 +40,9 @@ export function SidebarPrimaryActions({
   collapsed?: boolean;
   memoryAttentionCount?: number;
   onNavigate: (target: string) => void;
-  /** Absent hides the Inbox row. */
-  onOpenInbox?: () => void;
-  inboxActive?: boolean;
   onOpenSearch: () => void;
   searchOpen: boolean;
 }): React.JSX.Element {
-  const { summary } = useNotifications();
-  const unread = badgeLabel(summary.unread);
-  const unreadId = useId();
   return (
     <div className="flex flex-col gap-0.5">
       <RailButton
@@ -70,27 +60,14 @@ export function SidebarPrimaryActions({
         onClick={onOpenSearch}
         popup={{ expanded: searchOpen }}
       />
-      {onOpenInbox && (
-        <>
-          <RailButton
-            active={inboxActive}
-            ariaDescribedBy={summary.unread > 0 ? unreadId : undefined}
-            badge={unread ? (
-              <span aria-hidden="true" className="ml-auto rounded-pill bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
-                {unread}
-              </span>
-            ) : null}
-            collapsed={collapsed}
-            hasAttention={summary.unread > 0}
-            icon={<Icon icon={NotificationGlyph} size="sm" color="inherit" />}
-            label="Inbox"
-            onClick={onOpenInbox}
-          />
-          <span id={unreadId} role="status" aria-live="polite" className="sr-only">
-            {summary.unread > 0 ? `${summary.unread} unread` : ''}
-          </span>
-        </>
-      )}
+      <RailButton
+        active={activePage === 'voice-history'}
+        collapsed={collapsed}
+        icon={<Icon icon={VoiceModeGlyph} size="xsm" color="inherit" />}
+        isPage
+        label="Voice history"
+        onClick={() => onNavigate('voice-history')}
+      />
       <RailButton
         active={activePage === 'library'}
         collapsed={collapsed}

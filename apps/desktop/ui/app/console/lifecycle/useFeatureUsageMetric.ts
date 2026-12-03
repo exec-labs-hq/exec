@@ -13,6 +13,7 @@ const ROUTE_FEATURES: Readonly<Record<string, Feature>> = {
   settings: 'settings',
   plans: 'plans',
   library: 'library',
+  'voice-history': 'voice_history',
   loops: 'loops',
   memory: 'memory',
 };

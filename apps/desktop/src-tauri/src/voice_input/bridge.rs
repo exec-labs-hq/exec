@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use exec_fatal_record::FatalRecorder;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 
 use crate::ipc::{emit_all, EV_STATE_CHANGED};
 pub use crate::ndjson::WriteAcceptance;
@@ -40,6 +40,7 @@ mod process_watch;
 #[path = "ptt_edge.rs"]
 mod ptt_edge;
 mod reader;
+mod reader_lifecycle;
 use reader::emit_voice_runtime_failure;
 #[path = "bridge_status.rs"]
 mod status;
@@ -88,6 +89,7 @@ struct Shared {
     writer: Arc<VoiceInputWriter>,
     child: Mutex<Option<Child>>,
     ready: OnceLock<ReadyInfo>,
+    reader_exit: reader_lifecycle::ExitSignal,
     inner: Mutex<Inner>,
     records: CallRecorder,
     auth_admission: AtomicU64,
@@ -201,6 +203,7 @@ impl VoiceInputBridge {
             writer: VoiceInputWriter::spawn(stdin, WRITER_LIMITS),
             child: Mutex::new(Some(child)),
             ready: OnceLock::new(),
+            reader_exit: reader_lifecycle::ExitSignal::default(),
             inner: Mutex::new(Inner::default()),
             records: CallRecorder::spawn(app_for_records),
             auth_admission: AtomicU64::new(1),
@@ -209,11 +212,7 @@ impl VoiceInputBridge {
         process_watch::spawn_writer_watchdog(&shared);
         process_watch::forward_diagnostics(stderr);
 
-        let (ready_tx, ready_rx) = oneshot::channel();
-        {
-            let shared = shared.clone();
-            std::thread::spawn(move || reader::reader_main(&shared, stdout, ready_tx));
-        }
+        let ready_rx = reader_lifecycle::spawn(shared.clone(), stdout);
         let verdict = tokio::time::timeout(HANDSHAKE_TIMEOUT, ready_rx).await;
         let failure = match verdict {
             Ok(Ok(Ok(()))) => None,
@@ -445,6 +444,7 @@ impl VoiceInputBridge {
         if let Some(child) = self.shared.child.lock().unwrap().take() {
             wait_or_kill_child(child, SHUTDOWN_GRACE);
         }
+        self.shared.reader_exit.wait();
     }
 }
 

@@ -5,12 +5,12 @@ description: Page titles, section headings, eyebrows, back links, and toolbars i
 
 # Page Header and Headings
 
-## Page header (Loops reference)
+## Page header
 
-`features/loops/components/LoopSurfaceLayout.tsx`: `LoopsScreen`, `LoopBackButton`, `LoopsHeader`, `Toolbar`.
+`components/layout/PageSurface.tsx` exports `PageScreen` and `PageHeader`. Loops re-exports these alongside its back button and toolbar.
 
 ```tsx
-<LoopsHeader eyebrow={<>Loops / Nightly</>} title="Nightly checks" badge={<StatePill .../>}
+<PageHeader eyebrow={<>Loops / Nightly</>} title="Nightly checks" badge={<StatePill .../>}
   subtitle="Runs every weekday at 9:00" actions={<Button .../>} />
 ```
 

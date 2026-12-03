@@ -78,6 +78,34 @@ fn newly_secure_focus_never_posts() {
 }
 
 #[test]
+fn a_sensitive_paste_probe_permanently_excludes_history() {
+    let mut history = Some(HistorySource::default());
+    HistorySource::observe(&mut history, Focus::Editable, || Some(Some("Notes".into())));
+    HistorySource::observe(&mut history, Focus::Secure, || {
+        panic!("secure field needs no app metadata")
+    });
+    HistorySource::observe(&mut history, Focus::Editable, || {
+        panic!("a later safe probe cannot re-admit history")
+    });
+    assert!(history.is_none());
+}
+
+#[test]
+fn history_uses_the_delivery_app_and_excludes_sensitive_context() {
+    let mut history = Some(HistorySource::default());
+    HistorySource::observe(&mut history, Focus::Editable, || Some(Some("Notes".into())));
+    HistorySource::observe(&mut history, Focus::Editable, || Some(Some("Mail".into())));
+    assert_eq!(
+        history
+            .as_ref()
+            .and_then(|source| source.app_name.as_deref()),
+        Some("Mail")
+    );
+    HistorySource::observe(&mut history, Focus::Editable, || None);
+    assert!(history.is_none());
+}
+
+#[test]
 fn cancelled_during_clipboard_borrow_never_posts() {
     let (_, posts) = race(Some(((1, 10), Focus::Editable)), false, false);
     assert_eq!(posts, 0);

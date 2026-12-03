@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 use crate::ipc::{emit_all, ErrorEvent, EV_ERROR};
 use crate::state::{Mode, SessionState};
-use crate::voice_input::{call_record, dictation, talk_cues, task_status, wake};
+use crate::voice_input::{call_record, dictation, history, talk_cues, task_status, wake};
 
 use super::{
     auth_admission, call_end, decode_voice_input_line, host, live_events, session_for, Shared,
@@ -30,6 +30,7 @@ pub(super) struct ReaderState {
     last_error: Option<String>,
     saw_fatal: bool,
     turn_reply_cutoff: Option<Instant>,
+    voice_history: history::capture::Sessions,
 }
 
 impl ReaderState {
@@ -142,6 +143,11 @@ pub(super) fn reader_main(
                     .unwrap()
                     .call_started(m.realtime_session_id.clone());
                 shared.records.record(call_record::started(&m));
+                state.voice_history.started(
+                    &shared.app,
+                    shared.records.transcript_owner(&m.realtime_session_id),
+                    &m,
+                );
             }
             VoiceInputToHost::RealtimeSessionEndedMessage(m) => {
                 call_end::clear_screen_surfaces(&shared.app);
@@ -151,6 +157,9 @@ pub(super) fn reader_main(
                     .unwrap()
                     .call_ended(&m.realtime_session_id, &m.reason);
                 shared.records.record(call_record::ended(&m));
+                state
+                    .voice_history
+                    .ended(&shared.app, &m.realtime_session_id, m.ended_at);
             }
             VoiceInputToHost::ToolCallMessage(m) if task_status::handles(&m.name) => {
                 let shared = shared.clone();
@@ -163,6 +172,15 @@ pub(super) fn reader_main(
             | VoiceInputToHost::LiveCaptionMessage(_)
             | VoiceInputToHost::NarrationMessage(_)
             | VoiceInputToHost::ToolCallMessage(_)) => {
+                match &message {
+                    VoiceInputToHost::RealtimeTranscriptMessage(transcript) => {
+                        state.voice_history.transcript(&shared.app, transcript);
+                    }
+                    VoiceInputToHost::LiveCaptionMessage(caption) => {
+                        state.voice_history.caption(caption)
+                    }
+                    _ => {}
+                }
                 if let Some((ev, payload)) =
                     live_events::event(message, || crate::screen::ink::take_drawing(&shared.app))
                 {
@@ -182,6 +200,9 @@ pub(super) fn reader_main(
             }
         }
     }
+    state
+        .voice_history
+        .disconnected(&shared.app, chrono::Utc::now().timestamp_millis());
     if !shared.inner.lock().unwrap().shutting_down && !state.saw_fatal && ready_tx.is_none() {
         shared.writer.mark_unhealthy();
         emit_voice_runtime_failure(&shared.app);

@@ -50,8 +50,7 @@ impl Machine {
         matches!(self.phase, Phase::Delivering { .. })
     }
 
-    #[cfg(test)]
-    pub fn is_idle(&self) -> bool {
+    pub(super) fn is_idle(&self) -> bool {
         self.phase == Phase::Idle
     }
 

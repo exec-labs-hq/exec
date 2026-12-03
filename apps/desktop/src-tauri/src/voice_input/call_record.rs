@@ -34,6 +34,14 @@ pub(super) struct CallRecorder {
 }
 
 impl CallRecorder {
+    pub(super) fn transcript_owner(&self, session_id: &str) -> Option<String> {
+        self.owners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .call_owner(session_id)
+            .map(|principal| principal.user_id)
+    }
+
     pub(super) fn spawn(app: AppHandle) -> Self {
         let (tx, rx) = sync_channel::<OwnedRecord>(QUEUE);
         let app_for_worker = app.clone();

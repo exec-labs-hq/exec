@@ -143,6 +143,11 @@ pub(super) fn run() {
                         bridge.shutdown();
                     }
                 }
+                if let Some(history) =
+                    app_handle.try_state::<crate::voice_input::history::History>()
+                {
+                    history.flush();
+                }
                 crate::metrics::persist_pending();
                 sentinel_context.publish("desktop.shutdown");
                 if sentinel_context.shutdown() {
@@ -185,6 +190,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // data-root lock, migrations, Store, durable services, and background work.
     let data_root = app.path().app_data_dir()?;
     app.manage(instance_lock::InstanceLock::acquire(&data_root)?);
+    app.manage(crate::voice_input::history::History::start(&data_root));
     app.manage(crate::oss::OssState::open(&data_root));
     app.manage(crate::updater::UpdateCoordinator::new(
         app.package_info().version.to_string(),

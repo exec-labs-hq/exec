@@ -58,10 +58,8 @@ export const SidebarHost = memo(function SidebarHost(props: SidebarProps): React
               activePage={props.activePage}
               attentionCount={controller.attentionCount}
               collapsed={collapsed}
-              inboxActive={props.shortcuts?.inboxActive}
               memoryAttentionCount={controller.memoryAttentionCount}
               onNavigate={props.onNavigate}
-              onOpenInbox={props.shortcuts?.onOpenInbox}
               onOpenSearch={() => controller.setPaletteOpen(true)}
               searchOpen={controller.paletteOpen}
             />

@@ -145,7 +145,8 @@ fn is_hop_by_hop_header(name: &str) -> bool {
 /// rejects requests that present both. The host is locked to Clerk's Frontend
 /// API to keep this from becoming a general-purpose fetch for the webview.
 #[tauri::command]
-pub async fn clerk_fapi_request(
+pub async fn clerk_fapi_request<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     service: tauri::State<'_, Arc<AuthService>>,
     request: ClerkFapiRequest,
 ) -> Result<ClerkFapiResponse, crate::reliability::ServiceError> {
@@ -181,6 +182,11 @@ pub async fn clerk_fapi_request(
         headers.append(header_name, header_value);
     }
 
+    let deleting_account = if !request.logout && account_deletion::is_self_delete(&method, &url) {
+        service.commit_in_epoch(request.auth_epoch, || Ok(service.verified_user_id()))?
+    } else {
+        None
+    };
     let client = clerk_fapi_client()?;
     let mut outgoing = client.request(method, url).headers(headers);
     if let Some(body) = request.body {
@@ -218,6 +224,12 @@ pub async fn clerk_fapi_request(
     }
     let body = String::from_utf8(body)
         .map_err(|_| clerk_fapi_error("clerk_fapi_invalid_response", false))?;
+
+    if let Some(owner) = deleting_account {
+        if account_deletion::confirms_account(status, &body, &owner) {
+            crate::voice_input::history::purge_confirmed_account(&app, owner).await;
+        }
+    }
 
     // Commit only after receiving the complete bounded response. Failed reads
     // and old requests preserve the prior restore credential.
