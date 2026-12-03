@@ -1,4 +1,4 @@
-use super::super::{db_error, Store};
+use super::super::{db_error, migrations, Store};
 use super::StoreHealth;
 
 impl Store {
@@ -19,13 +19,8 @@ impl Store {
                 [],
             )
             .map_err(db_error)?;
-        let schema_version = connection
-            .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(db_error)?;
+        let schema_version =
+            migrations::current_version(&connection).map_err(|error| error.to_string())?;
         let foreign_key_violations = connection
             .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)

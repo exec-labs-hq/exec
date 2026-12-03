@@ -24,8 +24,12 @@ func run(ctx context.Context, args []string) error {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
 	command := "up"
-	if len(args) > 0 {
+	switch len(args) {
+	case 0:
+	case 1:
 		command = args[0]
+	default:
+		return fmt.Errorf("pass one migration command")
 	}
 	allowed := map[string]bool{"up": true, "down": true, "status": true, "version": true}
 	if !allowed[command] {
@@ -41,9 +45,41 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
-	goose.SetBaseFS(migrations.Files)
-	if err := goose.SetDialect("postgres"); err != nil {
+	provider, err := migrations.NewProvider(ctx, db, false)
+	if err != nil {
 		return err
 	}
-	return goose.RunContext(ctx, command, db, ".")
+	switch command {
+	case "up":
+		var current, target int64
+		current, target, err = provider.GetVersions(ctx)
+		if err == nil {
+			err = ensureNotNewerSchema(current, target)
+		}
+		if err == nil {
+			_, err = provider.Up(ctx)
+		}
+	case "down":
+		_, err = provider.Down(ctx)
+	case "status":
+		var statuses []*goose.MigrationStatus
+		statuses, err = provider.Status(ctx)
+		for _, status := range statuses {
+			fmt.Printf("%s %s\n", status.State, status.Source.Path)
+		}
+	case "version":
+		var version int64
+		version, err = provider.GetDBVersion(ctx)
+		if err == nil {
+			fmt.Printf("version %d\n", version)
+		}
+	}
+	return err
+}
+
+func ensureNotNewerSchema(current, target int64) error {
+	if current > target {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", current, target)
+	}
+	return nil
 }

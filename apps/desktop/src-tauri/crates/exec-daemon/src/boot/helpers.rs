@@ -111,19 +111,6 @@ pub(super) fn open_preflighted_store(
         }
         return Err(boxed(error.to_string()));
     }
-    if exec_domain::store::migrations::requires_pre_v39_backup(&db_path)
-        .map_err(|e| boxed(e.to_string()))?
-    {
-        let roots = exec_domain::store::migrations::legacy_worktree_paths(&db_path)
-            .map_err(|e| boxed(e.to_string()))?;
-        exec_domain::store::backup::create_pre_v39_backup(
-            &db_path,
-            &data_root.join("exec.db.pre-v39"),
-            &data_root.join(".exec.pre-v39.tar"),
-            &roots,
-        )
-        .map_err(boxed)?;
-    }
     let store = Arc::new(Store::open_after_preflight(&db_path).map_err(boxed)?);
     if store.recover_interrupted_archives().is_err() {
         tracing::warn!(target: "execd", "interrupted archive recovery skipped");

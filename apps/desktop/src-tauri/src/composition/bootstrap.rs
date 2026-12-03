@@ -114,7 +114,14 @@ pub(super) fn run() {
         .run(move |app_handle, event| {
             if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
                 if let Some(state) = app_handle.try_state::<Arc<studio::state::StudioState>>() {
-                    state.request_exit(*code, api);
+                    if state.request_exit(*code, api) {
+                        return;
+                    }
+                }
+                if let Some(supervisor) =
+                    app_handle.try_state::<Arc<daemon_supervisor::DaemonSupervisor>>()
+                {
+                    supervisor.request_full_quit(*code, api);
                 }
             }
             if let tauri::RunEvent::Exit = event {

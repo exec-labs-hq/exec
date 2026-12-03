@@ -216,11 +216,21 @@ export function parseSignCliArgs(argv) {
   return { app, dsymOut, desktopDsymDir, engineDsymDir, stripSymbols };
 }
 
-async function resolveDefaultEngineDsymDir() {
+export function resolveDesktopDsymFallbackDir(triple, environment = process.env, root = repoRoot) {
+  const targetDir = environment.EXEC_SIDECAR_CARGO_TARGET_DIR?.trim()
+    || environment.CARGO_TARGET_DIR?.trim()
+    || path.join(root, 'apps/desktop/src-tauri/target');
+  return path.join(path.resolve(root, targetDir), triple, 'release');
+}
+
+async function resolveDefaultEngineDsymDir(environment = process.env) {
   const triple = process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
-  const tripleDir = path.join(repoRoot, 'packages/engine/target', triple, 'release');
+  const engineTarget = environment.EXEC_ENGINE_CARGO_TARGET_DIR?.trim()
+    ? path.resolve(repoRoot, environment.EXEC_ENGINE_CARGO_TARGET_DIR.trim())
+    : path.join(repoRoot, 'packages/engine/target');
+  const tripleDir = path.join(engineTarget, triple, 'release');
   const hasTriple = await lstat(path.join(tripleDir, 'exec-audiod.dSYM')).then(() => true, () => false);
-  return hasTriple ? tripleDir : path.join(repoRoot, 'packages/engine/target/release');
+  return hasTriple ? tripleDir : path.join(engineTarget, 'release');
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -233,11 +243,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (cli.dsymOut) {
     const triple = process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
     const primaryDesktopDir = cli.desktopDsymDir ?? path.resolve(cli.app, '../../..');
-    const tripleDesktopDir = path.join(repoRoot, 'apps/desktop/src-tauri/target', triple, 'release');
+    const tripleDesktopDir = resolveDesktopDsymFallbackDir(triple, process.env, repoRoot);
     await archiveBundleDsyms({
       desktopDsymDir: primaryDesktopDir,
       desktopFallbackDsymDir: cli.desktopDsymDir ? null : tripleDesktopDir,
-      engineDsymDir: cli.engineDsymDir ?? await resolveDefaultEngineDsymDir(),
+      engineDsymDir: cli.engineDsymDir ?? await resolveDefaultEngineDsymDir(process.env),
       outputDsymDir: cli.dsymOut,
     });
   }

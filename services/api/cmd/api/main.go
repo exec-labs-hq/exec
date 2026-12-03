@@ -205,8 +205,14 @@ func main() {
 		WriteTimeout: 0,
 	}
 
+	var ossDrained <-chan struct{}
 	if ossRuntime != nil {
-		server.RegisterOnShutdown(func() { ossRuntime.Shutdown(inferenceDrainGrace) })
+		done := make(chan struct{})
+		ossDrained = done
+		server.RegisterOnShutdown(func() {
+			defer close(done)
+			ossRuntime.Shutdown(inferenceDrainGrace)
+		})
 	} else if inferenceGateway != nil {
 		// Streams run for minutes; without a drain they would outlive the
 		// shutdown timeout and be killed with their usage still pending.
@@ -236,10 +242,20 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	cleanupEndpoint()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		cleanupEndpoint()
 		logger.Error("http shutdown failed", "error", err)
-		os.Exit(1)
+		if ossDrained == nil {
+			os.Exit(1)
+		}
+		_ = server.Close()
+	}
+	if ossDrained != nil {
+		select {
+		case <-ossDrained:
+		case <-shutdownCtx.Done():
+			logger.Warn("oss provider drain reached shutdown deadline")
+		}
 	}
 	shutdownMetrics(metricsServer, time.Second, logger)
 	logger.Info("exec api stopped")

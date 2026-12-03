@@ -103,7 +103,7 @@ fn classifier_calls_are_not_capped_locally() {
     let mut conn = memory_v2::migrated_database();
     queued_job(&mut conn, "classifier-uncapped");
     conn.execute(
-        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd) VALUES (?1, 100000, 0, '0')",
+        "INSERT INTO judge_usage(day, calls, cost_usd) VALUES (?1, 100000, '0')",
         rusqlite::params![local_day()],
     )
     .unwrap();

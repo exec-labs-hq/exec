@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -60,8 +62,32 @@ func TestRunOSSMigrationsFailsClosedOnBrokenDatabaseAndSkipsNilPool(t *testing.T
 		t.Fatal(err)
 	}
 	_ = sqlDB.Close()
-	if err := runOSSMigrations(context.Background(), sqlDB); err == nil {
+	if err := runOSSMigrations(context.Background(), sqlDB, nil); err == nil {
 		t.Fatal("expected migration against closed sql.DB to fail closed")
+	}
+}
+
+func TestPrepareOSSMigrationProtectsExistingData(t *testing.T) {
+	ctx := context.Background()
+	calls := 0
+	failure := errors.New("backup failed")
+	backup := func(_ context.Context, version int64) error {
+		if version != 1 {
+			t.Fatalf("backup requested for version %d, want 1", version)
+		}
+		calls++
+		return failure
+	}
+	for _, scenario := range [][2]int64{{0, 1}, {1, 1}} {
+		if err := prepareOSSMigration(ctx, scenario[0], scenario[1], backup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := prepareOSSMigration(ctx, 2, 1, backup); err == nil {
+		t.Fatal("expected the older app to refuse a newer schema")
+	}
+	if err := prepareOSSMigration(ctx, 1, 2, backup); !errors.Is(err, failure) || calls != 1 {
+		t.Fatalf("expected a failed backup to block an upgrade, calls = %d, err = %v", calls, err)
 	}
 }
 
@@ -140,5 +166,28 @@ func TestEndpointCleanupPreservesNewerInstancePIDAndRejectsSymlinkParent(t *test
 		if err := writeOSSEndpointFile(filepath.Join(linkDir, "oss-api.endpoint.json"), 8080, os.Getpid(), 1); err == nil {
 			t.Fatal("writeOSSEndpointFile must refuse a symlinked parent directory")
 		}
+	}
+}
+
+func TestBackupOSSBeforeUpgradeCreatesNestedPrivateBackupDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(ossEndpointFileEnv, filepath.Join(dir, "oss-api.endpoint.json"))
+	conn := &pgx.ConnConfig{}
+	conn.Host = filepath.Join(dir, "sock")
+	conn.Port = 5432
+	conn.User = "exec"
+	conn.Database = "exec"
+
+	err := backupOSSBeforeUpgrade(context.Background(), conn, 1)
+	if err == nil {
+		t.Fatal("expected missing bundled pg_dump to fail")
+	}
+	if strings.Contains(err.Error(), "could not create the pre-migration backup directory") {
+		t.Fatalf("pre-migration backup failed creating missing parent dirs: %v", err)
+	}
+	backupDir := filepath.Join(dir, "postgres", "pre-migration")
+	info, statErr := os.Lstat(backupDir)
+	if statErr != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o700) {
+		t.Fatalf("backup dir = (%v, %v), want 0700 directory", info, statErr)
 	}
 }

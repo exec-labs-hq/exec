@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 const MANAGED_BEGIN: &str = "# BEGIN EXEC OSS MANAGED";
 const MANAGED_END: &str = "# END EXEC OSS MANAGED";
 
-pub(crate) fn reap_verified_stale_postmaster(pgdata: &Path) -> io::Result<()> {
+pub(crate) fn reap_verified_stale_postmaster(pgdata: &Path, executable: &Path) -> io::Result<()> {
     let pid_file = pgdata.join("postmaster.pid");
     let Ok(meta) = fs::symlink_metadata(&pid_file) else {
         return Ok(());
@@ -20,19 +20,43 @@ pub(crate) fn reap_verified_stale_postmaster(pgdata: &Path) -> io::Result<()> {
         ));
     }
     let content = fs::read_to_string(&pid_file)?;
-    let pid = content
-        .lines()
+    let mut lines = content.lines();
+    let pid = lines
         .next()
         .and_then(|l| l.trim().parse::<i32>().ok())
         .unwrap_or(0);
-    if pid > 1 && pid_is_postgres_executable(pid) {
+    if let Some(running) = (pid > 1)
+        .then(|| process_executable(pid))
+        .flatten()
+        .filter(|p| executable_path_is_postgres(p))
+    {
+        let recorded_data = lines
+            .next()
+            .map(Path::new)
+            .and_then(|p| p.canonicalize().ok());
+        let recorded_start = lines.next().and_then(|line| line.parse::<u64>().ok());
+        if Some(running) != executable.canonicalize().ok()
+            || recorded_data.as_deref() != Some(pgdata.canonicalize()?.as_path())
+            || !recorded_start.is_some_and(|started| matches_process_start(pid, started, pgdata))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "postgres lock belongs to an unverified process",
+            ));
+        }
         tracing::warn!(target: "oss-backend", pid, "stopping stale private postgres process");
         unsafe {
-            libc::kill(pid, libc::SIGTERM);
+            libc::kill(pid, libc::SIGINT);
         }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline && unsafe { libc::kill(pid, 0) } == 0 {
+        while pid_file.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if pid_file.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "stale private postgres did not stop",
+            ));
         }
     } else {
         tracing::info!(target: "oss-backend", pid, "stale postmaster.pid is not postgres; skipping signal");
@@ -45,22 +69,59 @@ pub(crate) fn executable_path_is_postgres(path: &Path) -> bool {
     path.as_os_str().as_encoded_bytes().ends_with(b"/postgres")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(test)]
 pub(crate) fn pid_is_postgres_executable(pid: i32) -> bool {
+    process_executable(pid).is_some_and(|path| executable_path_is_postgres(&path))
+}
+
+#[cfg(target_os = "macos")]
+fn process_executable(pid: i32) -> Option<std::path::PathBuf> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     let mut buf = [0u8; 4096];
     let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
-    len > 0 && executable_path_is_postgres(Path::new(OsStr::from_bytes(&buf[..len as usize])))
+    (len > 0).then(|| Path::new(OsStr::from_bytes(&buf[..len as usize])).to_path_buf())
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn pid_is_postgres_executable(pid: i32) -> bool {
-    fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|p| executable_path_is_postgres(&p))
+fn process_executable(pid: i32) -> Option<std::path::PathBuf> {
+    fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn pid_is_postgres_executable(_: i32) -> bool {
+fn process_executable(_: i32) -> Option<std::path::PathBuf> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn matches_process_start(pid: i32, started: u64, _: &Path) -> bool {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if read != size {
+        return false;
+    }
+    let info = unsafe { info.assume_init() };
+    info.pbi_uid == unsafe { libc::geteuid() } && started.abs_diff(info.pbi_start_tvsec) <= 10
+}
+
+#[cfg(target_os = "linux")]
+fn matches_process_start(pid: i32, _: u64, pgdata: &Path) -> bool {
+    fs::read_link(format!("/proc/{pid}/cwd"))
+        .ok()
+        .is_some_and(|cwd| pgdata.canonicalize().is_ok_and(|data| cwd == data))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn matches_process_start(_: i32, _: u64, _: &Path) -> bool {
     false
 }
 
@@ -123,6 +184,31 @@ pub(super) fn write_private_secret(path: &Path, content: &str) -> io::Result<()>
     f.write_all(b"\n")?;
     f.sync_all()?;
     fs::rename(&staging, path)
+}
+
+pub(super) fn is_private_backup_file(path: &Path) -> io::Result<bool> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    if !meta.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "untrusted postgres backup file",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if meta.uid() != unsafe { libc::geteuid() } || (meta.permissions().mode() & 0o077 != 0) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "untrusted postgres backup file",
+            ));
+        }
+    }
+    Ok(true)
 }
 
 pub(super) fn create_dir_0700(dir: &Path) -> io::Result<()> {

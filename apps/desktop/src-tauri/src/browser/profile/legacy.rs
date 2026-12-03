@@ -126,8 +126,8 @@ mod tests {
         store
             .with(|c| {
                 c.execute(
-                    "INSERT INTO imported_profile (id, browser, name, email, picture, imported_ms)
-                     VALUES (1, 'Google Chrome', 'Ada', NULL, NULL, 9)",
+                    "INSERT INTO imported_profile (id, name, email, picture, imported_ms)
+                     VALUES (1, 'Ada', NULL, NULL, 9)",
                     [],
                 )
             })

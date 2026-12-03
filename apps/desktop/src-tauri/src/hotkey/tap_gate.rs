@@ -224,59 +224,57 @@ mod tests {
     #[test]
     fn reset_after_failed_tap_parks_without_busy_spin_and_bounds_consecutive_retries() {
         let gate = Arc::new(InputMonitoringGate::new(true));
-        let attempts = Arc::new(AtomicUsize::new(0));
         let preflight_calls = Arc::new(AtomicUsize::new(0));
         let tap_succeeds = Arc::new(AtomicBool::new(false));
+        let (attempted, attempts) = std::sync::mpsc::channel();
 
         let worker_gate = gate.clone();
-        let worker_attempts = attempts.clone();
         let worker_preflights = preflight_calls.clone();
         let worker_succeeds = tap_succeeds.clone();
-        let handle = std::thread::spawn(move || loop {
-            worker_gate.wait_until_granted(|| {
-                worker_preflights.fetch_add(1, Ordering::SeqCst);
-                true
-            });
-            worker_attempts.fetch_add(1, Ordering::SeqCst);
-            if worker_succeeds.load(Ordering::SeqCst) {
-                break;
+        let handle = std::thread::spawn(move || {
+            for attempt in 1.. {
+                worker_gate.wait_until_granted(|| {
+                    worker_preflights.fetch_add(1, Ordering::SeqCst);
+                    true
+                });
+                let succeeded = worker_succeeds.load(Ordering::SeqCst);
+                if !succeeded {
+                    worker_gate.reset();
+                }
+                if attempted.send(attempt).is_err() || succeeded {
+                    break;
+                }
             }
-            worker_gate.reset();
         });
 
-        // Initial wake runs attempt #1, resets, and parks without spinning on `preflight`.
-        while attempts.load(Ordering::SeqCst) < 1 {
-            std::thread::yield_now();
-        }
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        let next_attempt = || {
+            attempts
+                .recv_timeout(Duration::from_secs(2))
+                .expect("tap attempt")
+        };
+        let assert_parked = || {
+            assert_eq!(
+                attempts.recv_timeout(Duration::from_millis(20)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            );
+        };
+        assert_eq!(next_attempt(), 1);
+        assert_parked();
         assert_eq!(preflight_calls.load(Ordering::SeqCst), 0);
 
-        // Remaining bounded retries under continuous `note(true)` ticks.
-        for expected in 2..=(MAX_CONSECUTIVE_RESETS as usize) {
+        // Each retry is sent after the previous failed attempt has reset the gate.
+        for expected in 2..=MAX_CONSECUTIVE_RESETS {
             gate.note(true);
-            while attempts.load(Ordering::SeqCst) < expected {
-                std::thread::yield_now();
-            }
+            assert_eq!(next_attempt(), expected);
         }
-        std::thread::sleep(Duration::from_millis(20));
-        // Further `note(true)` ticks stay parked once retry cap is reached.
         gate.note(true);
         gate.note(true);
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            MAX_CONSECUTIVE_RESETS as usize
-        );
+        assert_parked();
 
-        // Toggling `false -> true` clears the cap and activates the tap.
         tap_succeeds.store(true, Ordering::SeqCst);
         gate.note(false);
         gate.note(true);
+        assert_eq!(next_attempt(), MAX_CONSECUTIVE_RESETS + 1);
         handle.join().expect("tap loop finishes after re-grant");
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            (MAX_CONSECUTIVE_RESETS as usize) + 1
-        );
     }
 }

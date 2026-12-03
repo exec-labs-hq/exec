@@ -113,6 +113,7 @@ pub(super) fn reader_main(
                 let service = service.inner().clone();
                 let shared = shared.clone();
                 tauri::async_runtime::spawn(async move {
+                    crate::oss::refresh_session_if_rotated(&shared.app).await;
                     match crate::auth::ensure_or_request_refresh(
                         &shared.app,
                         &service,

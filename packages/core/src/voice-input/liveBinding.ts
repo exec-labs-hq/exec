@@ -37,7 +37,7 @@ export interface LiveBindingArgs {
   voice: string | null;
   substrate: AudioSubstrate;
   /** The Exec API, e.g. `http://127.0.0.1:8080` (used when `voiceAdapter` is omitted). */
-  apiBaseUrl: string;
+  apiBaseUrl: string | (() => string);
   accessToken(): Promise<string | { token: string; generation: number }>;
   voiceAdapter?: VoiceProviderAdapter;
   send(message: VoiceInputToHost): void;

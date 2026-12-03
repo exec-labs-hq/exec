@@ -82,8 +82,8 @@ pub fn cache_put(
 /// Counts one classifier call for today. The row must exist before `record_cost`.
 pub fn record_call(conn: &Connection) -> Result<(), MemoryProtocolError> {
     conn.execute(
-        "INSERT INTO judge_usage(day, calls, search_calls, cost_usd)
-         VALUES (?1, 1, 0, '0')
+        "INSERT INTO judge_usage(day, calls, cost_usd)
+         VALUES (?1, 1, '0')
          ON CONFLICT(day) DO UPDATE SET calls = calls + 1",
         params![local_day()],
     )

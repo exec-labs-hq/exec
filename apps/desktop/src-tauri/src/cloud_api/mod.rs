@@ -23,8 +23,20 @@ use exec_domain::cloud_api::CloudApiClient;
 /// An invalid or insecure `EXEC_API_BASE_URL` leaves it unregistered, so calls fail with
 /// `cloud_unavailable` and no bearer token ever reaches an unvalidated host. Returns whether it is registered.
 pub(crate) fn register_client<R: tauri::Runtime>(app: &impl Manager<R>) -> bool {
-    let data_root = app.path().app_data_dir().ok();
-    match CloudApiClient::from_environment_with_data_root(data_root.as_deref()) {
+    let client = if crate::oss::is_oss_mode() {
+        let data_root = app.path().app_data_dir().ok();
+        CloudApiClient::from_environment_with_data_root(data_root.as_deref())
+    } else {
+        let base = std::env::var(exec_domain::cloud_api::oss_endpoint::ENV_API_BASE_URL)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                exec_domain::cloud_api::oss_endpoint::DEFAULT_LOOPBACK_API_URL.to_owned()
+            });
+        CloudApiClient::new(&base)
+    };
+    match client {
         Ok(client) => app.manage(Arc::new(client)),
         Err(_) => false,
     }

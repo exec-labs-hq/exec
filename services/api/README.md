@@ -148,42 +148,26 @@ ordered deployment step:
 1. Build one immutable API image. It contains `/exec-api` and `/exec-migrate`.
 2. Back up the database according to the environment's normal policy.
 3. Run exactly one migration job using that image and production secrets,
-   overriding the image entrypoint/command with: `/exec-migrate up`.
+   using `/exec-migrate up`.
 4. Require a successful exit before rolling out `/exec-api` instances.
 5. Run health/smoke checks, then complete the rollout.
 
-### Cloud Loop retirement: migration 000027
+### PostgreSQL schema version 1
 
-This release removes the cloud Loop endpoints and projection writers. Migration
-000027 intentionally retains `loops` and `loop_run_summaries`, including rows,
-indexes, and constraints. Migration-first rolling deployment remains compatible
-with older API instances, and rolling the application back does not require a
-schema rollback. `000027` Up and Down are compatibility checkpoints with no
-schema or data changes. This does not make other down migrations data-safe.
+This release starts PostgreSQL schema numbering at 1. Provision a fresh database
+and run `/exec-migrate up` before starting the API. The optional OSS startup
+migration uses the same baseline. Neither entry point changes a database
+carrying the previous migration history. Keep that database or a verified
+backup if its data is still needed. Use a fresh database or the documented
+local database reset for development.
 
-Keep the tables throughout the rollback window. A later, separately reviewed
-numbered migration may remove them only after every older API instance, worker,
-and projection writer has been drained and cannot restart. Before that change,
-record the retention decision, take and verify a restorable backup of the
-projected data and schema, and define the restore procedure if an older binary
-must return. An empty-schema Down is not a data rollback. Until that decision,
-retain these tables; the local Loop runtime does not read or write them.
-
-### Breaking releases: migrations 000019 to 000025
-
-The inference gateway and usage-ledger redesign is **not** expand/contract compatible with the previous API binary.
-Migration 000022 drops and renames `inference_requests` columns (`request_id`, `path`, `cost_status`, the token and cost columns, `provider_usage`) that the previous binary's realtime usage writer and usage summaries still name.
-Against the new schema, an old instance fails every usage write and read, and rolling the binary back after the migration leaves usage broken until the new binary returns.
-So this release must not use the ordinary migration-first rolling rollout above.
-Use a drain-and-migrate release instead:
-
-1. Take the backup, then stop every old API instance (or route traffic away from them).
-2. Run `/exec-migrate up`, and require a successful exit.
-3. Start the new instances and run the smoke checks.
-4. Rollback is restoring the backup, not running `down` and not redeploying the old binary. The 000019 to 000023 `down` migrations refuse to run while gateway rows exist, on purpose.
-
-If this release must reach a database that live traffic is using, do not ship it as is.
-Split 000022 into an expand release that keeps the old columns writable and readable next to the new ones, and a later contract release that drops them, with database tests that run the previous binary's SQL against the new schema.
+The checked-in `migrations/000001_baseline.sql` is generated from a private
+PostgreSQL 16 instance that replays the pinned predecessor revision. From the
+repository root, run `python3 services/api/scripts/generate-baseline.py --check`
+to verify the artifact. Omit `--check` to regenerate it. Pass `--pg-bin DIR`
+when the PostgreSQL 16 tools are not discovered automatically. This command
+does not use the configured `DATABASE_URL`. The baseline cannot be rolled
+back through Goose. Recovery uses the database backup.
 
 Write production schema changes using expand/contract compatibility: add new
 nullable/defaulted structures first, deploy code that can tolerate old and new

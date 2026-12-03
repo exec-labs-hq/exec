@@ -10,7 +10,7 @@ export interface MetricLabels {
   readonly exec_app_ipc_timeouts_total: Record<string, never>;
   readonly exec_app_accessibility_recovery_total: { outcome: "requested" | "refused" | "failed" };
   readonly exec_app_unclean_exits_total: Record<string, never>;
-  readonly exec_app_child_restarts_total: { child: "engine" | "voice_input" };
+  readonly exec_app_child_restarts_total: { child: "engine" | "voice_input" | "oss_api" | "oss_postgres" };
   readonly exec_instructions_saves_total: { target: "project" | "canvas" | "video"; outcome: "saved" | "refused" | "failed" };
   readonly exec_video_project_packages_total: { outcome: "done" | "timeout" | "refused" | "failed" };
   readonly exec_video_project_package_duration_seconds: Record<string, never>;
@@ -42,12 +42,13 @@ export interface MetricLabels {
   readonly exec_ssh_sandbox_runs_total: { outcome: "completed" | "cancelled" | "timeout" | "export_failed" | "unavailable" | "failed" };
   readonly exec_oss_unconfigured_refusals_total: { surface: "voice" | "dictation" | "memory" | "generation" };
   readonly exec_oss_provider_sync_failures_total: { target: "go_api" | "daemon" };
+  readonly exec_oss_backend_recovery_exhausted_total: Record<string, never>;
   readonly exec_app_update_checks_total: { outcome: "up_to_date" | "available" | "unconfigured" | "unreachable" | "invalid_manifest" };
   readonly exec_app_update_installs_total: { outcome: "restarting" | "cancelled" | "blocked_location" | "download_failed" | "verification_failed" | "swap_failed" };
 }
 
 export type MetricName = keyof MetricLabels;
-export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_accessibility_recovery_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_instructions_saves_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_dictation_ended_total" | "exec_dictation_delivery_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_ui_onboarding_ended_total" | "exec_app_voice_screen_context_total" | "exec_ui_onboarding_screen_practice_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total" | "exec_oss_unconfigured_refusals_total" | "exec_oss_provider_sync_failures_total" | "exec_app_update_checks_total" | "exec_app_update_installs_total";
+export type CounterName = "exec_app_launches_total" | "exec_app_cloud_requests_total" | "exec_app_usage_sync_batches_total" | "exec_app_ipc_timeouts_total" | "exec_app_accessibility_recovery_total" | "exec_app_unclean_exits_total" | "exec_app_child_restarts_total" | "exec_instructions_saves_total" | "exec_video_project_packages_total" | "exec_video_exports_total" | "exec_video_motion3d_events_total" | "exec_voice_failures_total" | "exec_dictation_ended_total" | "exec_dictation_delivery_total" | "exec_agent_turns_total" | "exec_ui_error_toasts_total" | "exec_ui_feature_used_total" | "exec_ui_onboarding_ended_total" | "exec_app_voice_screen_context_total" | "exec_ui_onboarding_screen_practice_total" | "exec_agent_session_operations_total" | "exec_agent_unknown_vendor_events_total" | "exec_ssh_connections_total" | "exec_ssh_browser_egress_refusals_total" | "exec_ssh_aggregate_fallbacks_total" | "exec_ssh_runner_runtime_fences_total" | "exec_ssh_runner_enrollments_total" | "exec_ssh_rpc_refusals_total" | "exec_ssh_sandbox_runs_total" | "exec_oss_unconfigured_refusals_total" | "exec_oss_provider_sync_failures_total" | "exec_oss_backend_recovery_exhausted_total" | "exec_app_update_checks_total" | "exec_app_update_installs_total";
 export type HistogramName = "exec_app_cloud_request_duration_seconds" | "exec_video_project_package_duration_seconds" | "exec_video_export_duration_seconds" | "exec_video_motion3d_scrub_duration_seconds" | "exec_video_motion3d_stage_duration_seconds" | "exec_agent_turn_duration_seconds" | "exec_agent_session_operation_duration_seconds" | "exec_ssh_aggregate_duration_seconds";
 
 export interface MetricDefinition {
@@ -65,7 +66,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   { name: "exec_app_ipc_timeouts_total", type: "counter", labels: [], buckets: [] },
   { name: "exec_app_accessibility_recovery_total", type: "counter", labels: [{ name: "outcome", values: ["requested", "refused", "failed"] }], buckets: [] },
   { name: "exec_app_unclean_exits_total", type: "counter", labels: [], buckets: [] },
-  { name: "exec_app_child_restarts_total", type: "counter", labels: [{ name: "child", values: ["engine", "voice_input"] }], buckets: [] },
+  { name: "exec_app_child_restarts_total", type: "counter", labels: [{ name: "child", values: ["engine", "voice_input", "oss_api", "oss_postgres"] }], buckets: [] },
   { name: "exec_instructions_saves_total", type: "counter", labels: [{ name: "target", values: ["project", "canvas", "video"] }, { name: "outcome", values: ["saved", "refused", "failed"] }], buckets: [] },
   { name: "exec_video_project_packages_total", type: "counter", labels: [{ name: "outcome", values: ["done", "timeout", "refused", "failed"] }], buckets: [] },
   { name: "exec_video_project_package_duration_seconds", type: "histogram", labels: [], buckets: [0.25, 0.5, 1, 2, 5, 10, 20, 40, 60] },
@@ -97,6 +98,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
   { name: "exec_ssh_sandbox_runs_total", type: "counter", labels: [{ name: "outcome", values: ["completed", "cancelled", "timeout", "export_failed", "unavailable", "failed"] }], buckets: [] },
   { name: "exec_oss_unconfigured_refusals_total", type: "counter", labels: [{ name: "surface", values: ["voice", "dictation", "memory", "generation"] }], buckets: [] },
   { name: "exec_oss_provider_sync_failures_total", type: "counter", labels: [{ name: "target", values: ["go_api", "daemon"] }], buckets: [] },
+  { name: "exec_oss_backend_recovery_exhausted_total", type: "counter", labels: [], buckets: [] },
   { name: "exec_app_update_checks_total", type: "counter", labels: [{ name: "outcome", values: ["up_to_date", "available", "unconfigured", "unreachable", "invalid_manifest"] }], buckets: [] },
   { name: "exec_app_update_installs_total", type: "counter", labels: [{ name: "outcome", values: ["restarting", "cancelled", "blocked_location", "download_failed", "verification_failed", "swap_failed"] }], buckets: [] },
 ];

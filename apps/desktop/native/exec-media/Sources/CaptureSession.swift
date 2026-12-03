@@ -41,6 +41,8 @@ private final class CaptureNavigationGuard: NSObject, WKNavigationDelegate {
     }
 }
 
+private final class CaptureWindow: NSWindow { override var backingScaleFactor: CGFloat { 1.0 } }
+
 final class CaptureSession {
     var webView: WKWebView?
     let scheme: CaptureScheme
@@ -78,7 +80,7 @@ final class CaptureSession {
         wv.setValue(false, forKey: "drawsBackground")
         webView = wv
 
-        let win = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        let win = CaptureWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false
         win.isOpaque = false
         win.backgroundColor = .clear
@@ -97,9 +99,7 @@ final class CaptureSession {
         }
     }
 
-    deinit {
-        close()
-    }
+    deinit { close() }
 
     func close() {
         guard !closed else { return }

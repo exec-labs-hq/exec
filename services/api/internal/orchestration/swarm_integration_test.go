@@ -49,24 +49,7 @@ func seedUser(t *testing.T, pool *pgxpool.Pool, suffix string) string {
 	return user
 }
 
-func TestMigration000029SwarmSettingsRoundtrip(t *testing.T) {
-	sql := readFile(t, "../../migrations/000029_orchestration_adhoc.sql")
-	up := strings.SplitN(sql, "-- +goose Down", 2)[0]
-	for _, want := range []string{
-		"ADD COLUMN rsi_swarm_enabled boolean NOT NULL DEFAULT false",
-		"ADD COLUMN can_delegate boolean NOT NULL DEFAULT false",
-		"ADD COLUMN client_request_id text",
-		"CREATE UNIQUE INDEX orchestration_roles_org_client_request_idx",
-		"ON orchestration_roles (organization_id, client_request_id)",
-		"WHERE client_request_id IS NOT NULL",
-	} {
-		if !strings.Contains(up, want) {
-			t.Errorf("the up migration lacks %q", want)
-		}
-	}
-	if got := strings.Count(up, "DROP COLUMN max_active_"); got != 2 {
-		t.Errorf("both pinned concurrency columns must be dropped, found %d drops", got)
-	}
+func TestSwarmSettingsRoundTrip(t *testing.T) {
 	if DefaultSettings().RsiSwarmEnabled {
 		t.Error("isolated worktrees stay off until a person turns them on, as the column default says")
 	}

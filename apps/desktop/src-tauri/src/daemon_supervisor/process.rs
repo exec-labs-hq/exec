@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use tauri::{Emitter, Manager};
 
 use super::{
     effects, engine_unavailable, incompatible_engine, DaemonSupervisor, NativeCredentials,
-    CONNECT_RETRY, CONNECT_TIMEOUT, UPGRADE_CONNECT_TIMEOUT,
+    ServiceHealth, CONNECT_RETRY, CONNECT_TIMEOUT, UPGRADE_CONNECT_TIMEOUT,
 };
 
 const INCOMPATIBLE_PEER_GRACE: Duration = Duration::from_secs(3);
@@ -33,6 +34,28 @@ enum IncompatiblePeerResolution {
 }
 
 impl DaemonSupervisor {
+    pub(super) fn reconnect_in_background(self: &Arc<Self>) {
+        if self.require_open().is_err()
+            || self
+                .reconnecting
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+        {
+            return;
+        }
+        crate::metrics::child_restarted(crate::metrics::Child::Engine);
+        self.publish_health(ServiceHealth::reconnecting());
+        let supervisor = self.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(error) = supervisor.start() {
+                supervisor.reconnecting.store(false, Ordering::Release);
+                if supervisor.require_open().is_ok() {
+                    supervisor.publish_failure_health(&error);
+                }
+            }
+        });
+    }
+
     pub(super) fn connect_or_spawn(
         self: &Arc<Self>,
     ) -> Result<(), exec_domain::reliability::ServiceError> {
@@ -53,8 +76,10 @@ impl DaemonSupervisor {
             exec_domain::store::Store::requires_upgrade(&self.data_root.join("exec.db"))
                 .unwrap_or(false);
         self.start_process()?;
-        let deadline = Instant::now() + connect_budget(upgrading);
+        let bundled_oss = super::service::managed_background() && crate::oss::is_oss_mode();
+        let deadline = Instant::now() + connect_budget(upgrading || bundled_oss);
         while Instant::now() < deadline {
+            self.require_open()?;
             match self.connect_live() {
                 Ok(()) => return Ok(()),
                 Err(ConnectionFailure::Incompatible) => {
@@ -86,6 +111,7 @@ impl DaemonSupervisor {
 
         let deadline = Instant::now() + INCOMPATIBLE_PEER_GRACE;
         while Instant::now() < deadline {
+            self.require_open()?;
             match self.connect_live() {
                 Ok(()) => return Ok(IncompatiblePeerResolution::Connected),
                 Err(ConnectionFailure::Unavailable) => {
@@ -98,6 +124,8 @@ impl DaemonSupervisor {
     }
 
     fn connect_live(self: &Arc<Self>) -> Result<(), ConnectionFailure> {
+        self.require_open()
+            .map_err(|_| ConnectionFailure::Unavailable)?;
         // Release the previous provider before this connection publishes its
         // catalog. A reconnect must never replace a provider that still owns
         // browser pages from its terminal sessions.
@@ -150,12 +178,19 @@ impl DaemonSupervisor {
                     client
                         .update_oss_memory(oss.resolved_keys().openrouter.is_some())
                         .map_err(classify_connection_error)?;
+                    let refresh_app = self.app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        crate::oss::refresh_session_if_rotated(&refresh_app).await;
+                    });
                 }
             }
-            *self
+            let mut installed = self
                 .client
                 .lock()
-                .map_err(|_| ConnectionFailure::Unavailable)? = Some(client);
+                .map_err(|_| ConnectionFailure::Unavailable)?;
+            self.require_open()
+                .map_err(|_| ConnectionFailure::Unavailable)?;
+            *installed = Some(client);
         }
         Ok(())
     }

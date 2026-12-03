@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
+use super::installability::verify_edition_continuity;
 #[cfg(target_os = "macos")]
 use super::installability::{parse_codesign_display, verify_codesign_continuity};
 use super::installer::{create_private_dir, vf, InstallCancel, InstallStepError};
@@ -48,6 +49,7 @@ pub(crate) async fn extract_and_verify_bundle(
         return Err(InstallStepError::Cancelled);
     }
     let staged = locate_single_app(&extract_dir).ok_or_else(|| vf("invalid_bundle_layout"))?;
+    verify_edition_continuity(&staged, crate::oss::is_oss_mode()).map_err(vf)?;
     verify_macos_signature(current_app, &staged).await?;
     Ok(staged)
 }
@@ -153,6 +155,12 @@ pub(crate) fn swap_bundle_with_rollback(target_app: &Path, staged_app: &Path) ->
 }
 
 pub(crate) fn relaunch_and_exit(app: &AppHandle, target_app: &Path) {
+    if app
+        .try_state::<std::sync::Arc<crate::daemon_supervisor::DaemonSupervisor>>()
+        .is_some_and(|supervisor| !supervisor.reserve_update_relaunch())
+    {
+        return;
+    }
     if let Some(lock) = app.try_state::<crate::instance_lock::InstanceLock>() {
         lock.release();
     }

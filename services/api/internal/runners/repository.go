@@ -81,11 +81,11 @@ func (r *Repository) CreateEnrollment(ctx context.Context, p CreateEnrollmentPar
 		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO runner_enrollments (id, user_id, host_id, runner_instance_id,
-			 public_key_ed25519, key_fingerprint, bootstrap_challenge_sha256, claim_code_sha256,
+			 public_key_ed25519, key_fingerprint, claim_code_sha256,
 			 claim_expires_at, identity_generation, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
 			p.ID, p.UserID, p.HostID, p.RunnerInstanceID, p.PublicKey,
-			p.KeyFingerprint, p.BootstrapChallengeSHA256, p.ClaimCodeSHA256, p.ClaimExpiresAt, nextGen, p.Now); err != nil {
+			p.KeyFingerprint, p.ClaimCodeSHA256, p.ClaimExpiresAt, nextGen, p.Now); err != nil {
 			return err
 		}
 		out = EnrollmentRecord{

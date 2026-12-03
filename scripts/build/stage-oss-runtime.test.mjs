@@ -15,10 +15,12 @@ import {
   parseOtoolInstallId,
   parseOtoolRpaths,
   REQUIRED_PG_BINARIES,
+  REQUIRED_PG_MODULES,
   REQUIRED_PG_SHARE_FILES,
   runBounded,
   verifyRelocatedRuntimeMachOs,
 } from './oss-postgres-relocate.mjs';
+import { requireReleasePostgresVersion, verifyMachODeploymentTarget } from './oss-postgres-compat.mjs';
 import {
   buildSafeEnvironment,
   parseDotenvContent,
@@ -150,12 +152,12 @@ test('hermetic OSS Vite mode, safe-dotenv, bundle hygiene, and EXEC_NOTARY_PROFI
   await mkdir(path.join(cleanDist, 'assets'), { recursive: true });
   await writeFile(path.join(cleanDist, 'assets/console.js'), 'const oss = true;\n');
   assert.equal(verifyOssFrontendDistHygiene(cleanDist), 1);
-  await writeFile(path.join(cleanDist, 'assets/leaked.js'), 'const k = "pk_test_12345";\n');
+  await writeFile(path.join(cleanDist, 'assets/leaked.js'), 'const k = "pk_test_123456789";\n');
   assert.throws(() => verifyOssFrontendDistHygiene(cleanDist), /pk_test_/);
 
   assert.equal(
     resolveDmgFilename(path.join(repoRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'arm64'),
-    'Exec_0.1.0_arm64.dmg',
+    'Exec_0.1.0_aarch64.dmg',
   );
   assert.equal(SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes, 245 * 1024 * 1024);
   assert.ok(OSS_BUNDLE_CEILINGS.maxTotalLogicalBytes > SLICE2_BUNDLE_CEILINGS.maxTotalLogicalBytes);
@@ -226,6 +228,18 @@ test('signPackagedAppBundle strips oss-runtime postgres Mach-Os, never strips Go
   assert.ok(libpqIdx >= 0 && plpgsqlIdx > libpqIdx && pgIdx > plpgsqlIdx && apiIdx > pgIdx && appIdx > apiIdx);
 });
 
+test('distribution pins the PostgreSQL patch version', () => {
+  assert.doesNotThrow(() => requireReleasePostgresVersion('16.16'));
+  assert.throws(() => requireReleasePostgresVersion('16.15'), /Expected PostgreSQL 16\.16/);
+});
+
+test('distribution rejects native libraries built above the app deployment target', () => {
+  const build = (version) => `Load command 3\n  cmd LC_BUILD_VERSION\n  platform 1\n  minos ${version}\n  sdk 26.5\n`;
+  assert.doesNotThrow(() => verifyMachODeploymentTarget(build('12.3.0'), '12.3', 'postgres'));
+  assert.throws(() => verifyMachODeploymentTarget(build('26.0'), '12.3', 'postgres'), /requires macOS 26\.0/);
+  assert.throws(() => verifyMachODeploymentTarget('', '12.3', 'postgres'), /Missing macOS deployment/);
+});
+
 test('stageOssRuntime builds CGO_ENABLED=0 exec-api and relocates private PostgreSQL 16 with zero Homebrew/@rpath refs', async (t) => {
   if (process.platform !== 'darwin') return;
   const pgCheck = await locatePostgres16().catch(() => null);
@@ -241,11 +255,14 @@ test('stageOssRuntime builds CGO_ENABLED=0 exec-api and relocates private Postgr
   for (const bin of REQUIRED_PG_BINARIES) {
     assert.equal(existsSync(path.join(outputDir, 'postgres/bin', bin)), true);
   }
-  assert.equal(existsSync(path.join(outputDir, 'postgres/lib/postgresql/plpgsql.dylib')), true);
+  for (const module of REQUIRED_PG_MODULES) {
+    assert.ok(['dylib', 'so'].some((suffix) =>
+      existsSync(path.join(outputDir, 'postgres/lib/postgresql', `${module}.${suffix}`))));
+  }
   for (const shareRel of REQUIRED_PG_SHARE_FILES) {
     assert.equal(existsSync(path.join(outputDir, 'postgres/share/postgresql', shareRel)), true);
   }
-  assert.equal(existsSync(path.join(outputDir, 'postgres/bin/psql')), false, 'unused CLI binaries must not bloat bundle');
+  assert.equal(existsSync(path.join(outputDir, 'postgres/bin/pgbench')), false, 'unused CLI binaries must not bloat bundle');
 
   let totalBytes = 0;
   async function sumTree(dir) {

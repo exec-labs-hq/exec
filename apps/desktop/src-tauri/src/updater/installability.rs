@@ -132,21 +132,81 @@ pub(crate) fn verify_codesign_continuity(
     current: Option<&CodesignIdentity>,
     staged: &CodesignIdentity,
 ) -> Result<(), &'static str> {
+    let cur = current.ok_or("current_inspect_failed")?;
+    let cid = cur
+        .identifier
+        .as_deref()
+        .ok_or("current_missing_identifier")?;
     let sid = staged
         .identifier
         .as_deref()
         .ok_or("missing_bundle_identifier")?;
-    let is_exec = sid == "com.exec.app" || sid.starts_with("com.exec.app.");
-    if !current
-        .and_then(|c| c.identifier.as_deref())
-        .map_or(is_exec, |cid| sid == cid || is_exec)
-    {
+    if sid != cid {
         return Err("bundle_identifier_mismatch");
     }
-    if let Some(team) = current.and_then(|c| c.team_identifier.as_deref()) {
+    if let Some(team) = cur.team_identifier.as_deref() {
         if staged.team_identifier.as_deref() != Some(team) {
             return Err("team_identifier_mismatch");
         }
     }
     Ok(())
+}
+
+/// Ensures an OSS build never installs a Commercial update archive or vice versa.
+pub(crate) fn verify_edition_continuity(
+    staged_app: &Path,
+    current_is_oss: bool,
+) -> Result<(), &'static str> {
+    let staged_is_oss = staged_app
+        .join("Contents")
+        .join("Resources")
+        .join("oss-runtime")
+        .is_dir();
+    if staged_is_oss != current_is_oss {
+        return Err("edition_mismatch");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod edition_tests {
+    use super::{verify_codesign_continuity, verify_edition_continuity, CodesignIdentity};
+
+    #[test]
+    fn codesign_continuity_fails_closed_on_missing_current_or_sub_identifier() {
+        let curr = CodesignIdentity {
+            identifier: Some("com.exec.app".into()),
+            team_identifier: Some("TEAM123456".into()),
+        };
+        assert_eq!(
+            verify_codesign_continuity(None, &curr),
+            Err("current_inspect_failed")
+        );
+        let sub_id = CodesignIdentity {
+            identifier: Some("com.exec.app.qa".into()),
+            team_identifier: Some("TEAM123456".into()),
+        };
+        assert_eq!(
+            verify_codesign_continuity(Some(&curr), &sub_id),
+            Err("bundle_identifier_mismatch")
+        );
+    }
+
+    #[test]
+    fn edition_continuity_blocks_cross_edition_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Exec.app");
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        assert!(verify_edition_continuity(&app, false).is_ok());
+        assert_eq!(
+            verify_edition_continuity(&app, true),
+            Err("edition_mismatch")
+        );
+        std::fs::create_dir_all(app.join("Contents/Resources/oss-runtime")).unwrap();
+        assert!(verify_edition_continuity(&app, true).is_ok());
+        assert_eq!(
+            verify_edition_continuity(&app, false),
+            Err("edition_mismatch")
+        );
+    }
 }

@@ -411,6 +411,6 @@ Response 200:
 - Upstream call: `POST /api/v1/audio/transcriptions` with `input_audio` base64 JSON, `response_format: "verbose_json"`, and `timestamp_granularities: ["word"]`, sent once with a 210-second deadline (never retried inside the adapter; response JSON bounded to 16 MiB).
 - Idempotency: completed JSON responses are recorded for 24 hours and replayed with `Idempotency-Replayed: true` without re-calling the provider.
 - Metering and internal contracts:
-  - Ledger capabilities extend to `music`, `voice`, `sfx`, and `transcribe`, and status extends to `partial` (`migrations/000032_media_audio.sql`). Shared admission (`internal/usage/admission.go`) includes all gateway media capabilities.
+  - Ledger capabilities include `music`, `voice`, `sfx`, and `transcribe`, and status includes `partial` (`migrations/000001_baseline.sql`). Shared admission (`internal/usage/admission.go`) includes all gateway media capabilities.
   - Usage meter units include `seconds` (`audio_seconds`) and `characters` (`input_characters`), accepted directly by `inference_usage.unit`.
   - Internal Go contracts in `internal/inference`: `MediaKind` (`image`, `music`, `voice`, `sfx`, `transcribe`), `MediaModel`, `AudioGenerator`, `AudioStream`, `Transcriber`, `MediaCatalog`, `Provider.{Audio, Transcribe, MediaCatalog}`, `Gateway.{MediaModels, StartAudioOnce, TranscribeOnce}`.

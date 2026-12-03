@@ -3,7 +3,7 @@
 //! Queue drain, retry, restart recovery, and fallback read this snapshot and
 //! never fetch the role again, so a queued worker keeps the role it was given
 //! even if the role is edited or the network is gone. The canonical text is JSON
-//! with sorted keys, so equal snapshots hash equal and a replay is detected.
+//! with sorted keys, which gives ad-hoc roles stable content-derived IDs.
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

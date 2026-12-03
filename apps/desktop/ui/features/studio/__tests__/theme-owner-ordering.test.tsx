@@ -80,6 +80,10 @@ const quiet = () => act(async () => {
   if (pendingOpen) await pendingOpen.catch(() => {});
   for (let turn = 0; turn < 15; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
 });
+const waitForSurface = () => vi.waitFor(async () => {
+  await act(async () => {});
+  expect(surface.mounts).toHaveLength(1);
+}, { timeout: 3_000 });
 const mount = (strict = false) => {
   const tab = projects.tab("a", "thread-a");
   const tree = (
@@ -155,7 +159,7 @@ test("control: healthy cached CanvasKit Promise mounts the surface once with a n
   await mount();
   gate!.release();
   await quiet();
-  expect(surface.mounts).toHaveLength(1);
+  await waitForSurface();
   expect(surface.mounts[0]?.getPresentationTheme?.()).not.toBeNull();
   expect(live.size).toBe(1);
 });
@@ -164,7 +168,7 @@ test("control: StrictMode double mount leaves one live observer and one surface 
   await mount(true);
   gate!.release();
   await quiet();
-  expect(surface.mounts).toHaveLength(1);
+  await waitForSurface();
   expect(live.size).toBe(1);
 });
 

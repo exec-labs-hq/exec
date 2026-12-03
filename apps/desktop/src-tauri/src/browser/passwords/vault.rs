@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!   Keychain  service "com.exec.browser.passwords", account = login id -> password
-//!   store     logins(id, origin, username, created, last used)       -> no secret
+//!   store     logins(id, origin, username, last used)                -> no secret
 //! ```
 //!
 //! Writes order the two so a failure never leaves a listed login without its
@@ -95,7 +95,7 @@ pub(crate) fn save(
     let now = now_ms();
     let listed = store.with(|c| {
         c.execute(
-            "INSERT INTO logins (id, origin, username, created_ms, last_used_ms) VALUES (?1, ?2, ?3, ?4, ?4)
+            "INSERT INTO logins (id, origin, username, last_used_ms) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (origin, username) DO UPDATE SET last_used_ms = excluded.last_used_ms",
             params![id, origin, username, now],
         )
@@ -218,7 +218,7 @@ mod tests {
         store
             .with(|c| {
                 c.execute(
-                    "INSERT INTO logins (id, origin, username, created_ms, last_used_ms) VALUES (?1, ?2, ?3, 0, ?4)",
+                    "INSERT INTO logins (id, origin, username, last_used_ms) VALUES (?1, ?2, ?3, ?4)",
                     params![id, origin, username, last_used],
                 )
             })
@@ -256,7 +256,7 @@ mod tests {
 
         let duplicate = store.with(|c| {
             c.execute(
-                "INSERT INTO logins (id, origin, username, created_ms, last_used_ms) VALUES ('2', 'https://a.com', 'me', 0, 0)",
+                "INSERT INTO logins (id, origin, username, last_used_ms) VALUES ('2', 'https://a.com', 'me', 0)",
                 [],
             )
         });

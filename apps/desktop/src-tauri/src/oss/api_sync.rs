@@ -97,6 +97,15 @@ fn resolve_attempt_providers_url(
         return resolve_loopback_providers_url(Some(explicit)).map_err(|_| SyncError::InvalidUrl);
     }
     let dynamic = oss.dynamic_endpoint_url();
+    if dynamic.is_none() {
+        use exec_domain::cloud_api::oss_endpoint::{
+            managed_endpoint_required, resolve_endpoint_file_path,
+        };
+        let endpoint = resolve_endpoint_file_path(Some(&oss.data_root));
+        if managed_endpoint_required(endpoint.as_deref()) {
+            return Err(SyncError::Unreachable);
+        }
+    }
     resolve_loopback_providers_url(dynamic.as_deref()).map_err(|_| SyncError::InvalidUrl)
 }
 

@@ -8,7 +8,7 @@ export function createLiveSession(deps: LiveVoiceInputDeps): LiveSession {
   return new LiveSession({
     instructions: deps.instructions ?? liveInstructions(deps.voice),
     voice: deps.voice,
-    url: deps.url,
+    get url() { return deps.url; },
     authorization: deps.authorization,
     ...(deps.socketFactory ? { socketFactory: deps.socketFactory } : {}),
     tools: LIVE_TOOLS,

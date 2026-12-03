@@ -34,7 +34,7 @@ fn keys(gemini: &str, openrouter: &str) -> ResolvedOssKeys {
 async fn put_sends_the_bearer_and_both_keys_and_classifies_failures() {
     let api = fake_api(vec![503, 401, 400]).await;
     let url = super::api_sync::resolve_loopback_providers_url(Some(&base(api.port))).unwrap();
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let secret = "t".repeat(64);
     assert_eq!(
         put_providers(&client, &url, &secret, &keys("g", "o")).await,

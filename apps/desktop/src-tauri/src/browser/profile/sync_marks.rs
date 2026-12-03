@@ -16,16 +16,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 /// Read again before each mark; far longer than Chrome takes to save.
 const OVERLAP_US: i64 = 15 * 60 * 1_000_000;
 
-pub(crate) const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS sync_marks (
-    profile_id    TEXT NOT NULL,
-    chrome_folder TEXT NOT NULL,
-    kind          TEXT NOT NULL,
-    mark          INTEGER NOT NULL,
-    PRIMARY KEY (profile_id, chrome_folder, kind)
-);
-";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SyncKind {
     History,
@@ -101,7 +91,7 @@ mod tests {
 
     fn connection() -> Connection {
         let connection = Connection::open_in_memory().unwrap();
-        connection.execute_batch(SCHEMA).unwrap();
+        super::super::schema::migrate_registry(&connection).unwrap();
         connection
     }
 

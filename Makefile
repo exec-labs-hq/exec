@@ -28,6 +28,7 @@ MACOS_CLANG_RUNTIME := $(shell if [ "$$(uname -s)" = "Darwin" ] && command -v xc
 export LIBRARY_PATH := $(if $(MACOS_CLANG_RUNTIME),$(MACOS_CLANG_RUNTIME)$(if $(LIBRARY_PATH),:$(LIBRARY_PATH)),$(LIBRARY_PATH))
 
 .PHONY: help install node-deps dev qa-dev qa-stop dev-smoke run api migrate migrate-status env-check ui voice-input-smoke \
+        db-generate-postgres-baseline db-generate-sqlite-baseline db-migrate-sqlite \
         harness-check harness-map \
         sqlite-db sqlite-db-path sqlite-db-snapshot sqlite-db-check \
         transcript-scale transcript-soak \
@@ -52,6 +53,9 @@ help:
 	@echo "  make api           Apply migrations, then run only the local Go API."
 	@echo "  make migrate       Apply all pending forward API migrations."
 	@echo "  make migrate-status  Show applied/pending API migrations."
+	@echo "  make db-generate-postgres-baseline  Generate PostgreSQL migration 1 from a disposable database."
+	@echo "  make db-generate-sqlite-baseline    Export SQLite version-1 schemas from disposable files."
+	@echo "  make db-migrate-sqlite              Initialize or migrate the local Exec SQLite database."
 	@echo "  make sqlite-db-path Print the local desktop SQLite DB path."
 	@echo "  make sqlite-db      Open the local desktop SQLite DB read-only."
 	@echo "  make sqlite-db-snapshot  Copy SQLite DB to /tmp/exec-snapshot.db for DBeaver."
@@ -135,6 +139,17 @@ migrate: env-check infra-check
 
 migrate-status: env-check infra-check
 	@cd "$(API)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(COMPOSE_ENV_FILE)" -- go run ./cmd/migrate status
+
+db-generate-postgres-baseline:
+	@python3 services/api/scripts/generate-baseline.py
+
+db-generate-sqlite-baseline:
+	@python3 scripts/dev/generate-sqlite-baselines.py
+
+db-migrate-sqlite:
+	@cd "$(TAURI)" && cargo run --locked -p exec-domain --example open_local_store -- "$(SQLITE_DB)"
+	@cd "$(TAURI)" && cargo run --locked -p exec-memoryd --example create_baseline_source -- "$(SQLITE_DB)" --existing
+
 sqlite-db-check:
 	@if ! command -v sqlite3 >/dev/null 2>&1; then \
 		echo "sqlite3 is required for SQLite DB inspection."; \
@@ -278,23 +293,27 @@ OSS_SANITIZED_ENV = node "$(ROOT)/scripts/build/safe-dotenv.mjs" --hermetic-oss 
 desktop-app:
 	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
 	@set -e; \
-	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
+	cargo_target="$${CARGO_TARGET_DIR:-$(TAURI)/target}"; \
+	rm -rf "$$cargo_target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
 	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
 		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
 	fi; \
 	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
-		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+		(cd "$(DESKTOP)" && EXEC_OSS_MODE=false node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
 			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign); \
 	else \
-		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+		(cd "$(DESKTOP)" && EXEC_OSS_MODE=false node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
 			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config '{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run build"}}'); \
 	fi; \
-	source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	source_app="$$cargo_target/release/bundle/macos/Exec.app"; \
 	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
 	if [ ! -d "$$source_app" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
 	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
 	node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$source_app" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
-	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
+	if [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		bash "$(ROOT)/scripts/build/notarize-app.sh" "$$source_app"; \
+	fi; \
+	rm -f "$$cargo_target/release/bundle/dmg"/*.dmg; \
 	rm -rf "$$target_app"; \
 	ditto "$$source_app" "$$target_app"; \
 	node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$$target_app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)"; \
@@ -304,26 +323,36 @@ desktop-app:
 desktop-app-oss:
 	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
 	@set -e; \
-	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
-	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	cargo_target="$${CARGO_TARGET_DIR:-$(TAURI)/target}"; \
+	rm -f "$$cargo_target/release/bundle/dmg"/*.dmg; \
+	rm -rf "$$cargo_target/release/bundle/macos/Exec.app"; \
 	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
 		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
 	fi; \
-	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ]; then \
 		oss_cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs && npm run typecheck && npm run bundle -- --mode oss"}}'; \
 	else \
 		echo "EXEC_LINUX_RUNNER_BUNDLE_DIR is unset: building OSS bundle without the bundled Linux runner."; \
 		oss_cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'; \
 	fi; \
 	(cd "$(DESKTOP)" && $(OSS_SANITIZED_ENV) "$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config "$$oss_cfg"); \
-	source_app="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	source_app="$$cargo_target/release/bundle/macos/Exec.app"; \
 	target_app="$(DESKTOP_RELEASE_DIR)/Exec.app"; \
 	if [ ! -d "$$source_app" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
 	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/safe-dotenv.mjs" --verify-oss-dist "$(DESKTOP)/dist"; \
+	if [ -z "$${EXEC_OSS_POSTGRES_PREFIX:-}" ]; then \
+		pg_build="$$(mktemp -d "$${TMPDIR:-/tmp}/exec-oss-postgres.XXXXXX")"; \
+		trap 'rm -rf "$$pg_build"' EXIT; \
+		export EXEC_OSS_POSTGRES_PREFIX="$$pg_build/install"; \
+		$(OSS_SANITIZED_ENV) bash "$(ROOT)/scripts/build/build-oss-postgres.sh" "$$EXEC_OSS_POSTGRES_PREFIX"; \
+	fi; \
 	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/stage-oss-runtime.mjs" --output "$$source_app/Contents/Resources/oss-runtime" --arch "$$(uname -m)"; \
 	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
 	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$source_app" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
-	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
+	if [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		$(OSS_SANITIZED_ENV) bash "$(ROOT)/scripts/build/notarize-app.sh" "$$source_app"; \
+	fi; \
+	rm -f "$$cargo_target/release/bundle/dmg"/*.dmg; \
 	rm -rf "$$target_app"; \
 	ditto "$$source_app" "$$target_app"; \
 	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$$target_app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)" $$(if [ "$${EXEC_REQUIRE_UPDATE_KEY:-}" = "1" ]; then printf '%s' '--require-release-key'; fi); \
@@ -334,26 +363,30 @@ desktop-app-oss:
 build-dmg:
 	@node "$(ROOT)/scripts/build/safe-dotenv.mjs" --preflight-signing
 	@set -e; \
+	cargo_target="$${CARGO_TARGET_DIR:-$(TAURI)/target}"; \
 	if [ -z "$${EXEC_NOTARY_PROFILE:-}" ] && [ "$${EXEC_REQUIRE_SIGNING:-}" != "1" ]; then \
 		test -f "$(ROOT)/.env" || { echo "Missing $(ROOT)/.env (copy .env.example first, or use make build-dmg-oss)."; exit 1; }; \
 	fi; \
-	rm -f "$(TAURI)/target/release/bundle/dmg"/*.dmg; \
-	rm -rf "$(TAURI)/target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
+	rm -f "$$cargo_target/release/bundle/dmg"/*.dmg; \
+	rm -rf "$$cargo_target/release/bundle/macos/Exec.app/Contents/Resources/oss-runtime"; \
 	if [ -z "$${EXEC_UPDATE_PUBLIC_KEY:-}" ] && [ -n "$${EXEC_UPDATE_SIGNING_KEY:-}" ]; then \
 		export EXEC_UPDATE_PUBLIC_KEY="$$(node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"; \
 	fi; \
 	if [ -n "$${EXEC_LINUX_RUNNER_BUNDLE_DIR:-}" ] || [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
-		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+		(cd "$(DESKTOP)" && EXEC_OSS_MODE=false node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
 			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign); \
 	else \
 		echo "EXEC_LINUX_RUNNER_BUNDLE_DIR is unset: building without the bundled Linux runner."; \
-		(cd "$(DESKTOP)" && node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
+		(cd "$(DESKTOP)" && EXEC_OSS_MODE=false node "$(ROOT)/scripts/build/safe-dotenv.mjs" --env-file "$(ROOT)/.env" --optional --refuse-on-release -- \
 			"$(DESKTOP)/node_modules/.bin/tauri" build --bundles app --no-sign --config '{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run build"}}'); \
 	fi; \
-	app_bundle="$(TAURI)/target/release/bundle/macos/Exec.app"; \
+	app_bundle="$$cargo_target/release/bundle/macos/Exec.app"; \
 	if [ ! -d "$$app_bundle" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
 	mkdir -p "$(DESKTOP_RELEASE_DIR)"; \
 	node "$(ROOT)/scripts/build/sign-app-bundle.mjs" "$$app_bundle" --dsym-out "$(DESKTOP_RELEASE_DIR)/dsyms"; \
+	if [ -n "$${EXEC_NOTARY_PROFILE:-}" ]; then \
+		bash "$(ROOT)/scripts/build/notarize-app.sh" "$$app_bundle"; \
+	fi; \
 	rm -rf "$(DESKTOP_RELEASE_DIR)/Exec.app"; \
 	ditto "$$app_bundle" "$(DESKTOP_RELEASE_DIR)/Exec.app"; \
 	node "$(ROOT)/scripts/build/generate-update-manifest.mjs" --app "$(DESKTOP_RELEASE_DIR)/Exec.app" --out-dir "$(DESKTOP_RELEASE_DIR)" --tauri-conf "$(TAURI)/tauri.conf.json" --arch "$$(uname -m)" $$(if [ "$${EXEC_REQUIRE_UPDATE_KEY:-}" = "1" ]; then printf '%s' '--require-release-key'; fi); \

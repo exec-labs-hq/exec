@@ -189,6 +189,10 @@ fn dynamic_client_rebinds_when_endpoint_file_rotates() {
     );
 
     let path = dir.path().join("oss-api.endpoint.json");
+    std::fs::write(oss_endpoint::managed_endpoint_marker(&path), "1").unwrap();
+    let error = client.url(&["v1", "ping"], &[]).unwrap_err();
+    assert_eq!(error.code, "cloud_unavailable");
+    assert!(error.retryable);
     let write_ep = |port: u16, epoch: u64| {
         let tmp = dir.path().join(format!(".ep-{epoch}.tmp"));
         let mut opts = std::fs::OpenOptions::new();
@@ -218,5 +222,47 @@ fn dynamic_client_rebinds_when_endpoint_file_rotates() {
     assert_eq!(
         client.url(&["v1", "ping"], &[]).unwrap().as_str(),
         "http://127.0.0.1:52202/v1/ping"
+    );
+    std::fs::remove_file(path).unwrap();
+    assert!(client.url(&["v1", "ping"], &[]).is_err());
+}
+
+#[tokio::test]
+async fn dynamic_loopback_client_never_follows_redirects() {
+    let _isolated = super::metrics_isolation::shared();
+    use super::test_server::{response, Reply, Server};
+
+    if std::env::var_os("EXEC_API_BASE_URL")
+        .filter(|v| !v.is_empty())
+        .is_some()
+    {
+        return;
+    }
+    let target = Server::start(|_, _| Reply::Raw(response("200 OK", "", b"{}")));
+    let location = format!("Location: {}/stolen\r\n", target.base);
+    let redirector = Server::start(move |_, _| Reply::Raw(response("302 Found", &location, b"")));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("oss-api.endpoint.json");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write;
+    opts.open(&path)
+        .unwrap()
+        .write_all(format!(r#"{{"url":"{}","pid":42,"epoch":1}}"#, redirector.base).as_bytes())
+        .unwrap();
+
+    let client = CloudApiClient::from_environment_with_data_root(Some(dir.path())).unwrap();
+    let result = send_authorized(&client, "oss-secret-token", Request::get(&["v1", "usage"])).await;
+    assert_eq!(redirector.seen.lock().unwrap().len(), 1);
+    assert!(result.is_err(), "redirect must not succeed as 200 OK");
+    assert!(
+        target.seen.lock().unwrap().is_empty(),
+        "loopback OSS client must never follow redirects with bearer token"
     );
 }

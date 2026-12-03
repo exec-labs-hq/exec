@@ -156,11 +156,10 @@ impl VoiceInputBridge {
         if let Ok(roots) = crate::workspace_paths::private_roots(&app) {
             command.env("EXEC_PRIVATE_ROOT", roots.root);
         }
-        if let Some(ep) = exec_domain::cloud_api::oss_endpoint::resolve_endpoint_file_path(
+        super::runtime_paths::configure_oss_endpoint(
+            &mut command,
             app.path().app_data_dir().ok().as_deref(),
-        ) {
-            command.env("EXEC_OSS_API_ENDPOINT_FILE", ep);
-        }
+        );
         if let Some(recorder) = app.try_state::<Arc<FatalRecorder>>() {
             if let Some(dir) = recorder.event_directory() {
                 command.env("EXEC_DIAGNOSTICS_DIR", dir);

@@ -282,7 +282,10 @@ export async function stageHarnessRuntime(target, {
 
 async function main() {
   const { target, ...options } = parseRuntimeCliArguments(process.argv.slice(2));
-  const runtimePath = await selectStandaloneNode({ explicitPath: options.runtimePath, architecture: MACOS_TARGETS[target] });
+  const runtimePath = await selectStandaloneNode({
+    explicitPath: options.runtimePath, architecture: MACOS_TARGETS[target],
+    ...(process.env.EXEC_OSS_HERMETIC === '1' ? { execPath: null, searchPath: '' } : {}),
+  });
   const destination = await stageHarnessRuntime(target, { ...options, runtimePath });
   console.log(`Staged Core, Studio and exec-audiod runtime for ${target}: ${destination}`);
 }

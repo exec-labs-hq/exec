@@ -143,6 +143,30 @@ fn is_executable_regular_file(path: &Path) -> bool {
     }
 }
 
+pub(super) fn configure_oss_endpoint(
+    command: &mut std::process::Command,
+    data_root: Option<&std::path::Path>,
+) {
+    if !crate::oss::is_oss_mode() {
+        return;
+    }
+    use exec_domain::cloud_api::oss_endpoint::{
+        packaged_oss_requires_endpoint, resolve_endpoint_file_path, ENV_OSS_API_ENDPOINT_FILE,
+        ENV_OSS_REQUIRE_MANAGED_ENDPOINT,
+    };
+    if let Some(endpoint) = resolve_endpoint_file_path(data_root) {
+        command.env(ENV_OSS_API_ENDPOINT_FILE, endpoint);
+    }
+    let dev_supervised = cfg!(debug_assertions)
+        && std::env::var("EXEC_OSS_SUPERVISE_BACKEND").is_ok_and(|value| value.trim() == "1");
+    let required = if packaged_oss_requires_endpoint() || dev_supervised {
+        "1"
+    } else {
+        "0"
+    };
+    command.env(ENV_OSS_REQUIRE_MANAGED_ENDPOINT, required);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -225,5 +249,18 @@ mod tests {
         assert_eq!(launch.engine_path, engine);
         assert!(launch.force_staged_engine);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn configure_oss_endpoint_does_not_leak_oss_env_into_commercial_mode() {
+        crate::oss::with_test_oss_mode(Some(false), || {
+            let mut cmd = std::process::Command::new("/usr/bin/true");
+            super::configure_oss_endpoint(&mut cmd, Some(Path::new("/tmp/exec-data")));
+            let envs: Vec<_> = cmd.get_envs().map(|(k, _)| k.to_os_string()).collect();
+            assert!(
+                !envs.iter().any(|k| k == "EXEC_OSS_API_ENDPOINT_FILE"),
+                "Commercial voice host must not inherit OSS endpoint discovery env"
+            );
+        });
     }
 }

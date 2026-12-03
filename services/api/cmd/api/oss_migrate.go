@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"flag"
 	"io"
 	"log/slog"
@@ -13,7 +14,6 @@ import (
 	"github.com/exec/api/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 )
 
 const (
@@ -45,15 +45,32 @@ func shouldAutoMigrate(args []string, getenv func(string) string) (bool, error) 
 	}
 }
 
-func runOSSMigrations(ctx context.Context, sqlDB *sql.DB) error {
+func runOSSMigrations(ctx context.Context, sqlDB *sql.DB, beforeUpgrade func(context.Context, int64) error) error {
 	migCtx, cancel := context.WithTimeout(ctx, ossMigrateTimeout)
 	defer cancel()
-	goose.SetLogger(goose.NopLogger())
-	goose.SetBaseFS(migrations.Files)
-	if err := goose.SetDialect("postgres"); err != nil {
+	provider, err := migrations.NewProvider(migCtx, sqlDB, true)
+	if err != nil {
 		return err
 	}
-	return goose.UpContext(migCtx, sqlDB, ".")
+	current, target, err := provider.GetVersions(migCtx)
+	if err != nil {
+		return err
+	}
+	if err := prepareOSSMigration(migCtx, current, target, beforeUpgrade); err != nil {
+		return err
+	}
+	_, err = provider.Up(migCtx)
+	return err
+}
+
+func prepareOSSMigration(ctx context.Context, current, target int64, beforeUpgrade func(context.Context, int64) error) error {
+	if current > target {
+		return errors.New("database schema requires a newer version of Exec")
+	}
+	if current > 0 && current < target && beforeUpgrade != nil {
+		return beforeUpgrade(ctx, current)
+	}
+	return nil
 }
 
 func mustRunOSSMigrations(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) {
@@ -62,7 +79,13 @@ func mustRunOSSMigrations(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 	}
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = sqlDB.Close() }()
-	if err := runOSSMigrations(ctx, sqlDB); err != nil {
+	var beforeUpgrade func(context.Context, int64) error
+	if os.Getenv(ossSupervisorEpochEnv) != "" && os.Getenv(ossEndpointFileEnv) != "" {
+		beforeUpgrade = func(ctx context.Context, version int64) error {
+			return backupOSSBeforeUpgrade(ctx, pool.Config().ConnConfig, version)
+		}
+	}
+	if err := runOSSMigrations(ctx, sqlDB, beforeUpgrade); err != nil {
 		logger.Error("oss database migration failed", "error", err)
 		os.Exit(1)
 	}

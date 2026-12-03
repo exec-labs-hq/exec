@@ -51,38 +51,36 @@ fn corpus(conn: &mut Connection, sessions: usize) {
 }
 
 #[test]
-fn an_unswitched_database_stays_at_the_previous_schema() {
+fn an_unswitched_database_uses_standalone_search() {
     let conn = open(false);
-    let top: i64 = conn
-        .query_row(
-            "SELECT MAX(version) FROM memory_schema_migrations",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        top, 5,
-        "a build that predates the projection can still open it"
-    );
     assert!(!ts::available(&conn).unwrap());
     assert_eq!(ts::phase(&conn).unwrap(), Phase::Off);
     assert_eq!(ts::index_in_use(&conn).unwrap(), SearchIndex::Standalone);
 }
 
 #[test]
-fn enabling_applies_migration_six_and_a_later_unswitched_start_still_accepts_it() {
+fn enabling_projection_after_setup_does_not_advance_the_schema_ledger() {
     let mut conn = open(false);
+    let receipt = |conn: &Connection| {
+        conn.query_row(
+            "SELECT version, checksum FROM memory_schema_migrations",
+            [],
+            |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)),
+        )
+        .unwrap()
+    };
+    let initial_receipt = receipt(&conn);
     exec_memoryd::db::run_runtime_migrations_with(&mut conn, true).unwrap();
     assert!(ts::available(&conn).unwrap());
     exec_memoryd::db::run_runtime_migrations_with(&mut conn, false).unwrap();
-    let top: i64 = conn
-        .query_row(
-            "SELECT MAX(version) FROM memory_schema_migrations",
-            [],
-            |r| r.get(0),
-        )
+    assert!(ts::available(&conn).unwrap());
+    assert_eq!(receipt(&conn), initial_receipt);
+    let versions: i64 = conn
+        .query_row("SELECT COUNT(*) FROM memory_schema_migrations", [], |r| {
+            r.get(0)
+        })
         .unwrap();
-    assert_eq!(top, 6);
+    assert_eq!(versions, 1);
 }
 
 #[test]

@@ -5,51 +5,35 @@ import (
 	"testing"
 )
 
-// 000035 adds runner_enrollments and runner_challenges, enforcing Ed25519 key length,
-// active-instance uniqueness, challenge purpose checks, and user hard-delete cascades.
-func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
+func TestBaselineEnforcesRunnerEnrollmentConstraints(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
-	migrateDownTo(t, db, 34)
-	t.Cleanup(func() {
-		migrate(t, db, "up")
-		exec(t, db, `DELETE FROM users WHERE id='user_runnersrt'`)
-	})
-
-	for _, table := range []string{"runner_enrollments", "runner_challenges"} {
-		var present bool
-		if err := db.QueryRow(`SELECT to_regclass($1) IS NOT NULL`, table).Scan(&present); err != nil || present {
-			t.Fatalf("%s must not exist at 000034: %v %v", table, present, err)
-		}
-	}
-
-	migrateUpTo(t, db, 35)
+	migrate(t, db)
 	exec(t, db, `INSERT INTO users(id,email,email_verified) VALUES('user_runnersrt','runners@example.test',true)
 		ON CONFLICT (id) DO NOTHING`)
 
 	pubKey := bytes.Repeat([]byte{0x42}, 32)
 	exec(t, db, `INSERT INTO runner_enrollments(
 		id,user_id,host_id,runner_instance_id,public_key_ed25519,
-		key_fingerprint,bootstrap_challenge_sha256,claim_code_sha256,claim_expires_at
+		key_fingerprint,claim_code_sha256,claim_expires_at
 	) VALUES(
 		'enr_rt1','user_runnersrt','host_rt1','inst_rt1',$1,
-		'SHA256:fp','boot_sha','claim_sha',NOW() + INTERVAL '5 minutes'
+		'SHA256:fp','claim_sha',NOW() + INTERVAL '5 minutes'
 	)`, pubKey)
 
 	if _, err := db.Exec(`INSERT INTO runner_enrollments(
 		id,user_id,host_id,runner_instance_id,public_key_ed25519,
-		key_fingerprint,bootstrap_challenge_sha256,claim_expires_at
+		key_fingerprint,claim_expires_at
 	) VALUES(
-		'enr_dup','user_runnersrt','host_rt1','inst_rt1',$1,'SHA256:fp','boot_sha',NOW() + INTERVAL '5 minutes'
+		'enr_dup','user_runnersrt','host_rt1','inst_rt1',$1,'SHA256:fp',NOW() + INTERVAL '5 minutes'
 	)`, pubKey); err == nil {
 		t.Fatal("duplicate active (user_id, runner_instance_id) must be refused")
 	}
 
 	if _, err := db.Exec(`INSERT INTO runner_enrollments(
 		id,user_id,host_id,runner_instance_id,public_key_ed25519,
-		key_fingerprint,bootstrap_challenge_sha256,claim_expires_at
+		key_fingerprint,claim_expires_at
 	) VALUES(
-		'enr_badkey','user_runnersrt','host_rt1','inst_rt2',$1,'SHA256:fp','boot_sha',NOW() + INTERVAL '5 minutes'
+		'enr_badkey','user_runnersrt','host_rt1','inst_rt2',$1,'SHA256:fp',NOW() + INTERVAL '5 minutes'
 	)`, pubKey[:31]); err == nil {
 		t.Fatal("non-32-byte public_key_ed25519 must be refused")
 	}
@@ -64,9 +48,9 @@ func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
 	exec(t, db, `UPDATE runner_enrollments SET revoked_at = NOW() WHERE id = 'enr_rt1'`)
 	exec(t, db, `INSERT INTO runner_enrollments(
 		id,user_id,host_id,runner_instance_id,public_key_ed25519,
-		key_fingerprint,bootstrap_challenge_sha256,claim_expires_at,identity_generation
+		key_fingerprint,claim_expires_at,identity_generation
 	) VALUES(
-		'enr_rt2','user_runnersrt','host_rt1','inst_rt1',$1,'SHA256:fp','boot_sha',NOW() + INTERVAL '5 minutes',2
+		'enr_rt2','user_runnersrt','host_rt1','inst_rt1',$1,'SHA256:fp',NOW() + INTERVAL '5 minutes',2
 	)`, pubKey)
 
 	exec(t, db, `DELETE FROM users WHERE id='user_runnersrt'`)
@@ -77,20 +61,11 @@ func TestRunnerEnrollmentsMigrationRoundTrips(t *testing.T) {
 		t.Fatalf("runner rows left after user delete: %d %v", remaining, err)
 	}
 
-	migrateDownTo(t, db, 34)
-	for _, table := range []string{"runner_enrollments", "runner_challenges"} {
-		var present bool
-		if err := db.QueryRow(`SELECT to_regclass($1) IS NOT NULL`, table).Scan(&present); err != nil || present {
-			t.Fatalf("rollback must drop %s: %v %v", table, present, err)
-		}
-	}
-	migrateUpTo(t, db, 35)
 }
 
-func TestRunnerChallengeRetentionIndexesRoundTrip(t *testing.T) {
+func TestBaselineIndexesRunnerChallengeRetention(t *testing.T) {
 	db := migrationDB(t)
-	migrate(t, db, "up")
-	t.Cleanup(func() { migrate(t, db, "up") })
+	migrate(t, db)
 	indexes := []string{
 		"runner_challenges_expiry_idx",
 		"runner_challenges_consumed_idx",
@@ -108,9 +83,5 @@ func TestRunnerChallengeRetentionIndexesRoundTrip(t *testing.T) {
 			}
 		}
 	}
-	assertIndexes(true)
-	migrateDownTo(t, db, 35)
-	assertIndexes(false)
-	migrateUpTo(t, db, 36)
 	assertIndexes(true)
 }

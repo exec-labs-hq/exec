@@ -2,23 +2,25 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use exec_domain::cloud_api::oss_endpoint::read_validated_endpoint;
+use exec_domain::cloud_api::oss_endpoint::{read_validated_endpoint, OssApiEndpointRecord};
 use exec_domain::store::backup::{BackupActivityProbe, BackupPreferences};
 use tokio::sync::watch;
+
+#[path = "test_runtime.rs"]
+mod test_runtime;
+use test_runtime::{build_fake_oss_runtime, spawn_fake_pg_wire};
 
 use super::api::build_database_url;
 use super::pg_conf::{
     executable_path_is_postgres, pid_is_postgres_executable, reap_verified_stale_postmaster,
 };
-use super::postgres::parse_postgres_major;
+use super::postgres::{parse_postgres_major, prepare_pgdata};
 use super::socket_dir::prepare_socket_dir;
 use super::start_with_runtime_dir;
 use crate::accounts::oss_token::{read_validated_token, rotate_token_file};
@@ -28,122 +30,6 @@ impl BackupActivityProbe for AlwaysSafeProbe {
     fn backup_is_safe(&self) -> bool {
         true
     }
-}
-
-fn write_executable(path: &Path, body: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// Spawns a lightweight Unix-socket PG v3 mock that answers startup + simple queries (`CREATE DATABASE`, `SELECT 1`, replay).
-fn spawn_fake_pg_wire(socket_dir: PathBuf, stop: Arc<AtomicBool>, replayed: Arc<AtomicBool>) {
-    std::thread::spawn(move || {
-        fs::create_dir_all(&socket_dir).unwrap();
-        let sock_path = socket_dir.join(".s.PGSQL.5432");
-        let _ = fs::remove_file(&sock_path);
-        let listener = UnixListener::bind(&sock_path).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        while !stop.load(Ordering::Acquire) {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let replayed = replayed.clone();
-                std::thread::spawn(move || {
-                    let _ = stream.set_nonblocking(false);
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                    let mut len_buf = [0u8; 4];
-                    if stream.read_exact(&mut len_buf).is_err() {
-                        return;
-                    }
-                    let startup_len = i32::from_be_bytes(len_buf) as usize;
-                    let mut body = vec![0u8; startup_len.saturating_sub(4)];
-                    let _ = stream.read_exact(&mut body);
-                    // AuthOk ('R', len=8, code=0) + ReadyForQuery ('Z', len=5, 'I')
-                    let _ =
-                        stream.write_all(b"R\x00\x00\x00\x08\x00\x00\x00\x00Z\x00\x00\x00\x05I");
-                    let _ = stream.flush();
-                    loop {
-                        let mut hdr = [0u8; 5];
-                        if stream.read_exact(&mut hdr).is_err() {
-                            break;
-                        }
-                        let qlen = (i32::from_be_bytes(hdr[1..5].try_into().unwrap()) as usize)
-                            .saturating_sub(4);
-                        let mut qbody = vec![0u8; qlen];
-                        if stream.read_exact(&mut qbody).is_err() {
-                            break;
-                        }
-                        if hdr[0] == b'Q' {
-                            let sql = String::from_utf8_lossy(&qbody);
-                            if sql.to_ascii_uppercase().contains("FROM STDIN;") {
-                                let _ = stream.write_all(b"G\x00\x00\x00\x07\x00\x00\x00");
-                            } else {
-                                let _ =
-                                    stream.write_all(b"C\x00\x00\x00\x07OK\x00Z\x00\x00\x00\x05I");
-                            }
-                            let _ = stream.flush();
-                        } else if hdr[0] == b'c' {
-                            replayed.store(true, Ordering::Release);
-                            let _ = stream.write_all(b"C\x00\x00\x00\x07OK\x00Z\x00\x00\x00\x05I");
-                            let _ = stream.flush();
-                        }
-                    }
-                });
-            } else {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        }
-        let _ = fs::remove_file(&sock_path);
-    });
-}
-
-fn build_fake_oss_runtime(runtime_dir: &Path, major_version: &str) {
-    write_executable(
-        &runtime_dir.join("postgres/bin/initdb"),
-        &format!(
-            "#!/bin/sh\nfor arg in \"$@\"; do\n  case \"$arg\" in\n    --pgdata=*) pgdata=\"${{arg#--pgdata=}}\" ;;\n  esac\ndone\nmkdir -p \"$pgdata\"\nchmod 0700 \"$pgdata\"\nprintf '%s\\n' '{major_version}' > \"$pgdata/PG_VERSION\"\n: > \"$pgdata/postgresql.conf\"\n"
-        ),
-    );
-    write_executable(
-        &runtime_dir.join("postgres/bin/postgres"),
-        &format!(
-            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'postgres (PostgreSQL) {major_version}.2'\n  exit 0\nfi\ntrap 'exit 0' TERM INT\nwhile :; do sleep 1; done\n"
-        ),
-    );
-    write_executable(
-        &runtime_dir.join("postgres/bin/pg_dump"),
-        "#!/bin/sh\nprintf 'CREATE TABLE public.demo (id int);\\nCOPY public.demo (id) FROM stdin;\\n1\\n\\\\.\\n'\n",
-    );
-    write_executable(
-        &runtime_dir.join("bin/exec-api"),
-        r#"#!/usr/bin/env python3
-import http.server, json, os, signal, socketserver, sys, tempfile
-
-token_file = os.environ["EXEC_OSS_TOKEN_FILE"]
-ep_file = os.environ["EXEC_OSS_API_ENDPOINT_FILE"]
-epoch = int(os.environ["EXEC_OSS_SUPERVISOR_EPOCH"])
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def do_GET(self):
-        expected = "Bearer " + open(token_file).read().strip()
-        if self.headers.get("Authorization") != expected:
-            self.send_response(401); self.end_headers(); return
-        if self.path == "/v1/orchestration/settings":
-            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
-            self.wfile.write(b"{}"); return
-        self.send_response(404); self.end_headers()
-
-srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
-port = srv.server_address[1]
-fd, tmp = tempfile.mkstemp(dir=os.path.dirname(ep_file))
-with os.fdopen(fd, "w") as f:
-    os.fchmod(f.fileno(), 0o600)
-    json.dump({"url": f"http://127.0.0.1:{port}", "pid": os.getpid(), "epoch": epoch}, f)
-os.replace(tmp, ep_file)
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-srv.serve_forever()
-"#,
-    );
 }
 
 #[test]
@@ -183,11 +69,31 @@ fn stale_postmaster_pid_never_signals_non_postgres_process() {
     let pgdata = tempfile::tempdir().unwrap();
     let pid_file = pgdata.path().join("postmaster.pid");
     fs::write(&pid_file, format!("{self_pid}\n/tmp/pgdata\n")).unwrap();
-    reap_verified_stale_postmaster(pgdata.path()).unwrap();
+    reap_verified_stale_postmaster(
+        pgdata.path(),
+        Path::new("/opt/oss-runtime/postgres/bin/postgres"),
+    )
+    .unwrap();
     assert!(
         !pid_file.exists(),
         "unverified stale postmaster.pid is cleaned without signalling"
     );
+}
+
+fn wait_for_epoch(path: &Path, epoch: u64) -> OssApiEndpointRecord {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Ok((record, _)) = read_validated_endpoint(path) {
+            if record.epoch == epoch {
+                return record;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "API did not become ready at epoch {epoch}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
@@ -201,8 +107,7 @@ fn supervisor_rotates_token_recovers_api_crash_dumps_sql_and_upgrades_major_vers
     let prior_token = rotate_token_file(&data_root.join("oss-local.token")).unwrap();
     let sock_dir = prepare_socket_dir(&data_root).unwrap();
     let stop_pg_wire = Arc::new(AtomicBool::new(false));
-    let replayed = Arc::new(AtomicBool::new(false));
-    spawn_fake_pg_wire(sock_dir, stop_pg_wire.clone(), replayed.clone());
+    spawn_fake_pg_wire(sock_dir, stop_pg_wire.clone());
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -227,29 +132,21 @@ fn supervisor_rotates_token_recovers_api_crash_dumps_sql_and_upgrades_major_vers
     let (ep1, _) = read_validated_endpoint(&ep_path).unwrap();
     assert_eq!(ep1.epoch, 1);
 
-    // Simulate exec-api crash and verify zero-polling supervisor restarts it with epoch = 2.
-    unsafe {
-        libc::kill(ep1.pid as i32, libc::SIGKILL);
-    }
-    let deadline = Instant::now() + Duration::from_secs(6);
-    let ep2 = loop {
-        if let Ok((rec, _)) = read_validated_endpoint(&ep_path) {
-            if rec.epoch >= 2 && rec.pid != ep1.pid {
-                break rec;
-            }
-        }
-        assert!(
-            Instant::now() < deadline,
-            "exec-api did not restart on new epoch"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    assert_eq!(ep2.epoch, 2);
+    assert_eq!(unsafe { libc::kill(ep1.pid as i32, libc::SIGKILL) }, 0);
+    assert_ne!(wait_for_epoch(&ep_path, 2).pid, ep1.pid);
 
-    // Clean shutdown writes backups/oss-postgres.sql and removes endpoint file.
+    // Once a crashed Postgres has been replaced, a failed API start must reuse it.
+    let starts = data_root.join("postgres/data/fake-starts");
+    let pg_pid: i32 = fs::read_to_string(&starts).unwrap().trim().parse().unwrap();
+    fs::write(runtime_dir.join("fail-api-once"), "").unwrap();
+    assert_eq!(unsafe { libc::kill(pg_pid, libc::SIGKILL) }, 0);
+    wait_for_epoch(&ep_path, 4);
+    assert_eq!(fs::read_to_string(starts).unwrap().lines().count(), 2);
+
     handle.shutdown();
     let backup_sql = data_root.join("backups/oss-postgres.sql");
-    assert!(backup_sql.is_file());
+    assert!(backup_sql.is_file(), "backup must run after the API drains");
+    assert!(!ep_path.exists());
     assert_eq!(
         fs::symlink_metadata(&backup_sql)
             .unwrap()
@@ -259,7 +156,6 @@ fn supervisor_rotates_token_recovers_api_crash_dumps_sql_and_upgrades_major_vers
         0
     );
 
-    // Upgrade bundled Postgres major version 16 -> 17 and verify PGDATA migration + backup replay.
     build_fake_oss_runtime(&runtime_dir, "17");
     let mut handle2 = start_with_runtime_dir(
         &runtime_dir,
@@ -276,8 +172,50 @@ fn supervisor_rotates_token_recovers_api_crash_dumps_sql_and_upgrades_major_vers
             .trim(),
         "17"
     );
-    assert!(replayed.load(Ordering::Acquire));
+    assert!(runtime_dir.join("restored-by-psql").is_file());
     handle2.shutdown();
     stop_pg_wire.store(true, Ordering::Release);
     rt.shutdown_timeout(Duration::from_secs(2));
+}
+
+#[test]
+fn interrupted_initdb_recovers_and_untrusted_backup_file_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime_dir = dir.path().join("oss-runtime");
+    let data_root = dir.path().join("data");
+    fs::create_dir_all(&data_root).unwrap();
+    build_fake_oss_runtime(&runtime_dir, "16");
+    // Match real PostgreSQL initdb: refuse a non-empty target directory.
+    let initdb = runtime_dir.join("postgres/bin/initdb");
+    fs::write(
+        &initdb,
+        "#!/bin/sh\nfor arg in \"$@\"; do case \"$arg\" in --pgdata=*) pgdata=\"${arg#--pgdata=}\" ;; esac; done\nif [ -d \"$pgdata\" ] && [ -n \"$(ls -A \"$pgdata\")\" ]; then exit 1; fi\nmkdir -p \"$pgdata\" && chmod 0700 \"$pgdata\" && printf '16\\n' > \"$pgdata/PG_VERSION\" && : > \"$pgdata/postgresql.conf\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&initdb, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Simulate a crash mid-initdb leaving a non-empty data dir with no PG_VERSION.
+    let partial = data_root.join("postgres/data/base");
+    fs::create_dir_all(&partial).unwrap();
+    fs::write(partial.join("partial"), b"incomplete").unwrap();
+    let sock = prepare_socket_dir(&data_root).unwrap();
+    prepare_pgdata(&runtime_dir, &data_root, &sock)
+        .expect("interrupted partial initdb directory must recover cleanly");
+    assert_eq!(
+        fs::read_to_string(data_root.join("postgres/data/PG_VERSION"))
+            .unwrap()
+            .trim(),
+        "16"
+    );
+
+    // A world-readable SQL backup must never be admitted for psql replay.
+    let backup_dir = data_root.join("backups");
+    fs::create_dir_all(&backup_dir).unwrap();
+    let backup = backup_dir.join("oss-postgres.sql");
+    fs::write(&backup, b"SELECT 1;\n").unwrap();
+    fs::set_permissions(&backup, fs::Permissions::from_mode(0o644)).unwrap();
+    let err = prepare_pgdata(&runtime_dir, &data_root, &sock)
+        .err()
+        .expect("group/world-readable backup must be rejected");
+    assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
 }

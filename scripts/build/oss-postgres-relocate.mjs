@@ -5,14 +5,15 @@ import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
 
-export const REQUIRED_PG_BINARIES = Object.freeze(['postgres', 'initdb', 'pg_dump']);
+export const REQUIRED_PG_BINARIES = Object.freeze(['postgres', 'initdb', 'pg_dump', 'psql']);
+export const REQUIRED_PG_MODULES = Object.freeze(['plpgsql', 'dict_snowball']);
 export const REQUIRED_PG_SHARE_FILES = Object.freeze([
   'postgres.bki', 'system_constraints.sql', 'system_functions.sql', 'system_views.sql',
   'snowball_create.sql', 'information_schema.sql', 'sql_features.txt',
   'pg_hba.conf.sample', 'pg_ident.conf.sample', 'postgresql.conf.sample', 'psqlrc.sample',
   'timezone/UTC', 'extension/plpgsql.control', 'extension/plpgsql--1.0.sql',
 ]);
-export const REQUIRED_PG_SHARE_DIRS = Object.freeze(['timezonesets', 'timezone/Etc']);
+export const REQUIRED_PG_SHARE_DIRS = Object.freeze(['timezonesets', 'timezone/Etc', 'tsearch_data']);
 export const FORBIDDEN_MACHO_TOKENS = Object.freeze(['/opt/homebrew', '/usr/local', '/Users/', '@rpath']);
 
 export async function runBounded(command, args, options = {}) {
@@ -78,7 +79,8 @@ async function resolvePrefixLayout(prefix, run) {
   const exists = await lstat(postgresBin).then(() => true, () => false);
   if (!exists) return null;
   const { stdout: verOut } = await run(postgresBin, ['--version'], { timeout: 10_000 }).catch(() => ({ stdout: '' }));
-  if (!/\b16(?:\.\d+)?\b/.test(verOut)) return null;
+  const version = /^postgres \(PostgreSQL\) (16(?:\.\d+)?)\b/.exec(verOut)?.[1];
+  if (!version) return null;
 
   const pgConfigBin = path.join(binDir, 'pg_config');
   const queryCfg = async (flag) => run(pgConfigBin, [flag], { timeout: 5_000 }).then((r) => r.stdout.trim(), () => '');
@@ -93,7 +95,7 @@ async function resolvePrefixLayout(prefix, run) {
   const pkgLibDir = await pickDir([path.join(prefix, 'lib/postgresql'), path.join(prefix, 'lib/postgresql@16'), cfgPkgLib]);
   const shareDir = await pickDir([path.join(prefix, 'share/postgresql'), path.join(prefix, 'share/postgresql@16'), cfgShare]);
   if (!libDir || !pkgLibDir || !shareDir) return null;
-  return { prefix, binDir, libDir, pkgLibDir, shareDir };
+  return { prefix, binDir, libDir, pkgLibDir, shareDir, version };
 }
 
 export async function locatePostgres16({ environment = process.env, run = runBounded } = {}) {
@@ -159,16 +161,15 @@ export async function stageAndRelocatePostgres16(outputPostgresDir, pgLayout, { 
     const src = await copyDereferencedFile(path.join(pgLayout.binDir, bin), path.join(binOut, bin), 0o755);
     queue.push({ stagedPath: path.join(binOut, bin), sourcePath: src, category: 'bin' });
   }
-  let copiedPlpgsql = 0;
-  for (const ext of ['plpgsql.dylib', 'plpgsql.so']) {
-    const candidate = path.join(pgLayout.pkgLibDir, ext);
-    if (await lstat(candidate).then(() => true, () => false)) {
-      const src = await copyDereferencedFile(candidate, path.join(pkgLibOut, ext), 0o755);
-      queue.push({ stagedPath: path.join(pkgLibOut, ext), sourcePath: src, category: 'pkglib' });
-      copiedPlpgsql += 1;
-    }
+  const packagedModules = await readdir(pgLayout.pkgLibDir);
+  for (const module of REQUIRED_PG_MODULES) {
+    const name = ['dylib', 'so'].map((suffix) => `${module}.${suffix}`)
+      .find((candidate) => packagedModules.includes(candidate));
+    if (!name) throw new Error(`Missing PostgreSQL bootstrap module ${module} in ${pgLayout.pkgLibDir}`);
+    const stagedPath = path.join(pkgLibOut, name);
+    const sourcePath = await copyDereferencedFile(path.join(pgLayout.pkgLibDir, name), stagedPath, 0o755);
+    queue.push({ stagedPath, sourcePath, category: 'pkglib' });
   }
-  if (copiedPlpgsql === 0) throw new Error(`Missing plpgsql shared library in ${pgLayout.pkgLibDir}`);
 
   for (const rel of REQUIRED_PG_SHARE_FILES) {
     await copyDereferencedFile(path.join(pgLayout.shareDir, rel), path.join(shareOut, rel), 0o644);

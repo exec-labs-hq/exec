@@ -21,31 +21,14 @@ use serde::Serialize;
 
 use crate::browser::BROWSER_DATA_STORE_ID;
 
+pub(crate) use super::schema::migrate_registry as migrate;
+
 /// The profile every install starts with.
 pub(crate) const DEFAULT_PROFILE_ID: &str = "default";
 pub(crate) const DEFAULT_PROFILE_NAME: &str = "Default";
 const STORE_FILE: &str = "browser.sqlite";
 const PROFILES_DIR: &str = "profiles";
 
-const SCHEMA_VERSION: i64 = 2;
-const SCHEMA_V1: &str = "
-CREATE TABLE IF NOT EXISTS profiles (
-    id            TEXT PRIMARY KEY NOT NULL,
-    name          TEXT NOT NULL,
-    email         TEXT,
-    picture       TEXT,
-    chrome_folder TEXT,
-    created_ms    INTEGER NOT NULL,
-    synced_ms     INTEGER,
-    deleting      INTEGER NOT NULL DEFAULT 0
-);
-CREATE UNIQUE INDEX IF NOT EXISTS profiles_by_chrome_folder ON profiles (chrome_folder)
-    WHERE chrome_folder IS NOT NULL AND deleting = 0;
-CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY NOT NULL,
-    value TEXT NOT NULL
-);
-";
 const ACTIVE_KEY: &str = "active_profile";
 
 /// One profile, shaped for the UI.
@@ -69,20 +52,6 @@ pub(crate) struct Identity<'a> {
     pub name: &'a str,
     pub email: Option<&'a str>,
     pub picture: Option<&'a str>,
-}
-
-pub(crate) fn migrate(connection: &Connection) -> rusqlite::Result<()> {
-    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < 1 {
-        connection.execute_batch(SCHEMA_V1)?;
-    }
-    if version < 2 {
-        connection.execute_batch(super::sync_marks::SCHEMA)?;
-    }
-    if version < SCHEMA_VERSION {
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    }
-    Ok(())
 }
 
 /// The data file of profile `id` under the browser folder. `None` for an id

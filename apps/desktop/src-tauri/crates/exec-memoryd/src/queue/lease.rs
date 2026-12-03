@@ -32,7 +32,7 @@ pub fn lease_next_job(
     let query = format!(
         "SELECT id, work_kind, source_id, reason, priority, status, attempt_count,
                 max_attempts, not_before, lease_owner, lease_expiry, completed_units,
-                total_units, diagnostic_code, payload_ref, created_at, updated_at
+                total_units, diagnostic_code, created_at, updated_at
          FROM sync_queue
          WHERE {work_filter} AND {status_filter} AND not_before <= ?1
          ORDER BY priority DESC, created_at ASC LIMIT 1"
@@ -54,9 +54,8 @@ pub fn lease_next_job(
                 completed_units: r.get(11)?,
                 total_units: r.get(12)?,
                 diagnostic_code: r.get(13)?,
-                payload_ref: r.get(14)?,
-                created_at: r.get(15)?,
-                updated_at: r.get(16)?,
+                created_at: r.get(14)?,
+                updated_at: r.get(15)?,
             })
         })
         .optional()

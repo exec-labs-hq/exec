@@ -44,7 +44,7 @@ pub fn from_preflight(error: &MigrationPreflightError) -> Option<BootStatus> {
         } => Some(BootStatus::NeedsSpace {
             required_additional_bytes: required.saturating_sub(*available),
         }),
-        MigrationPreflightError::Database(MigrationError::InconsistentHistory { .. }) => {
+        MigrationPreflightError::Database(MigrationError::IncompatibleHistory) => {
             Some(BootStatus::NeedsUpdate)
         }
         _ => None,
@@ -90,10 +90,7 @@ mod tests {
 
     #[test]
     fn an_inconsistent_history_becomes_needs_update() {
-        let error = MigrationPreflightError::Database(MigrationError::InconsistentHistory {
-            applied: vec![1, 2],
-            latest_known: 1,
-        });
+        let error = MigrationPreflightError::Database(MigrationError::IncompatibleHistory);
         assert_eq!(from_preflight(&error), Some(BootStatus::NeedsUpdate));
     }
 

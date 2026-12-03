@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ENV_API_BASE_URL: &str = "EXEC_API_BASE_URL";
 pub const ENV_OSS_API_ENDPOINT_FILE: &str = "EXEC_OSS_API_ENDPOINT_FILE";
+pub const ENV_OSS_REQUIRE_MANAGED_ENDPOINT: &str = "EXEC_OSS_REQUIRE_MANAGED_ENDPOINT";
 pub const ENDPOINT_FILE_NAME: &str = "oss-api.endpoint.json";
 pub const DEFAULT_LOOPBACK_API_URL: &str = "http://127.0.0.1:8080";
 const MAX_ENDPOINT_FILE_BYTES: u64 = 1024;
@@ -29,6 +30,27 @@ pub fn resolve_endpoint_file_path(data_root: Option<&Path>) -> Option<PathBuf> {
         return Some(root.join(ENDPOINT_FILE_NAME));
     }
     default_macos_data_root().map(|root| root.join(ENDPOINT_FILE_NAME))
+}
+
+pub fn managed_endpoint_marker(endpoint: &Path) -> PathBuf {
+    let mut marker = endpoint.as_os_str().to_os_string();
+    marker.push(".managed");
+    marker.into()
+}
+
+pub fn packaged_oss_requires_endpoint() -> bool {
+    !cfg!(debug_assertions)
+        && option_env!("EXEC_OSS_MODE").is_some_and(|value| {
+            let value = value.trim();
+            value.eq_ignore_ascii_case("1") || value.eq_ignore_ascii_case("true")
+        })
+}
+
+pub fn managed_endpoint_required(endpoint: Option<&Path>) -> bool {
+    packaged_oss_requires_endpoint()
+        || (cfg!(debug_assertions)
+            && std::env::var("EXEC_OSS_SUPERVISE_BACKEND").is_ok_and(|value| value.trim() == "1"))
+        || endpoint.is_some_and(|path| fs::symlink_metadata(managed_endpoint_marker(path)).is_ok())
 }
 
 #[cfg(target_os = "macos")]

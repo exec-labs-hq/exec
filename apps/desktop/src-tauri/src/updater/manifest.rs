@@ -71,7 +71,9 @@ fn valid_idents(raw: &str) -> bool {
 }
 
 pub(crate) fn allow_loopback_feed() -> bool {
-    cfg!(test) || std::env::var("EXEC_ALLOW_LOOPBACK_UPDATE_FEED").as_deref() == Ok("1")
+    cfg!(test)
+        || (cfg!(debug_assertions)
+            && std::env::var("EXEC_ALLOW_LOOPBACK_UPDATE_FEED").as_deref() == Ok("1"))
 }
 
 pub(crate) fn validate_update_url(raw: &str) -> Result<reqwest::Url, ManifestError> {
@@ -120,9 +122,10 @@ pub(crate) fn resolve_feed_config(oss: bool) -> Result<Option<UpdateFeedConfig>,
         .then(|| opt_str(option_env!("EXEC_OSS_UPDATE_MANIFEST_URL")))
         .flatten()
         .or_else(|| opt_str(option_env!("EXEC_UPDATE_MANIFEST_URL")));
-    let (Some(public_key_b64), Some(raw_url)) =
-        (key, env_str("EXEC_UPDATE_MANIFEST_URL").or(baked))
-    else {
+    let override_url = allow_loopback_feed()
+        .then(|| env_str("EXEC_UPDATE_MANIFEST_URL"))
+        .flatten();
+    let (Some(public_key_b64), Some(raw_url)) = (key, override_url.or(baked)) else {
         return Ok(None);
     };
     let manifest_url = validate_update_url(&raw_url)?;

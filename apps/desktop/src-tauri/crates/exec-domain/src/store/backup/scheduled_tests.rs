@@ -59,7 +59,7 @@ fn failed_validation_leaves_the_existing_checkpoint_readable() {
         .lock_connection()
         .unwrap()
         .execute(
-            "INSERT INTO schema_migrations SELECT MAX(version) + 1, 0 FROM schema_migrations",
+            "UPDATE schema_migrations SET production_version=production_version + 1",
             [],
         )
         .unwrap();
@@ -170,9 +170,13 @@ fn reclaim_removes_obsolete_backups_without_a_current_checkpoint() {
     let dir = tempfile::tempdir().unwrap();
     let older_schema = dir.path().join("exec-2026-11-20-100000.db");
     let unreadable = dir.path().join("exec-2026-11-23-100000.db");
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/store/fixtures/preserve_v38.sqlite3");
-    fs::copy(fixture, &older_schema).unwrap();
+    rusqlite::Connection::open(&older_schema)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
+             INSERT INTO schema_migrations VALUES(38, 0);",
+        )
+        .unwrap();
     fs::write(&unreadable, b"unreadable backup").unwrap();
 
     retire_stale_backups(dir.path()).unwrap();

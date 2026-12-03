@@ -12,6 +12,7 @@ mod foreign_peer;
 pub(crate) mod harness;
 mod process;
 pub(crate) mod pty;
+mod quit;
 mod routing;
 mod service;
 mod session;
@@ -127,6 +128,8 @@ pub(crate) struct DaemonSupervisor {
     child: Mutex<Option<Child>>,
     client: Mutex<Option<Arc<exec_daemon::client::DaemonClient>>>,
     lifecycle: Mutex<()>,
+    registration: Mutex<()>,
+    quit: quit::FullQuit,
     health: Mutex<ServiceHealth>,
     reconnecting: AtomicBool,
     session: Mutex<PublishedSession>,
@@ -145,6 +148,8 @@ impl DaemonSupervisor {
             child: Mutex::new(None),
             client: Mutex::new(None),
             lifecycle: Mutex::new(()),
+            registration: Mutex::new(()),
+            quit: quit::FullQuit::default(),
             health: Mutex::new(ServiceHealth::starting()),
             reconnecting: AtomicBool::new(false),
             session,
@@ -154,6 +159,7 @@ impl DaemonSupervisor {
     /// Starts or attaches to the one engine that owns this data root.
     pub(crate) fn start(self: &Arc<Self>) -> Result<(), ServiceError> {
         let _guard = self.lifecycle.lock().map_err(|_| engine_unavailable())?;
+        self.require_open()?;
         if self.client().is_some() {
             self.reconnecting.store(false, Ordering::Release);
             return Ok(());
@@ -171,14 +177,19 @@ impl DaemonSupervisor {
     /// window and recovery surface remain responsive while a large local store
     /// opens or upgrades in the daemon process.
     pub(crate) fn start_in_background(self: &Arc<Self>) {
+        if self.require_open().is_err() {
+            return;
+        }
         self.reconnecting.store(true, Ordering::Release);
         self.publish_health(ServiceHealth::starting());
         let supervisor = self.clone();
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(error) = supervisor.start() {
-                tracing::error!(target: "daemon-supervisor", code = %error.code, "engine failed to start");
                 supervisor.reconnecting.store(false, Ordering::Release);
-                supervisor.publish_failure_health(&error);
+                if supervisor.require_open().is_ok() {
+                    tracing::error!(target: "daemon-supervisor", code = %error.code, "engine failed to start");
+                    supervisor.publish_failure_health(&error);
+                }
             }
         });
     }
@@ -209,6 +220,7 @@ impl DaemonSupervisor {
     pub(crate) fn restart(self: &Arc<Self>) -> Result<(), ServiceError> {
         tracing::warn!(target: "daemon-supervisor", "engine restart requested");
         let _guard = self.lifecycle.lock().map_err(|_| engine_unavailable())?;
+        self.require_open()?;
         self.clear_client();
         self.stop_owned_child_and_wait()?;
         self.publish_health(ServiceHealth::reconnecting());
@@ -233,25 +245,6 @@ impl DaemonSupervisor {
         (health.state, health.message, health.retryable)
     }
 
-    fn reconnect_in_background(self: &Arc<Self>) {
-        if self
-            .reconnecting
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        crate::metrics::child_restarted(crate::metrics::Child::Engine);
-        self.publish_health(ServiceHealth::reconnecting());
-        let supervisor = self.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = supervisor.start() {
-                supervisor.reconnecting.store(false, Ordering::Release);
-                supervisor.publish_failure_health(&error);
-            }
-        });
-    }
-
     /// Chooses the most specific truthful message for a start or reconnect
     /// failure. A recorded actionable boot reason wins over the generic
     /// "isn't responding", so a user out of space or on an old build is told
@@ -274,6 +267,9 @@ impl DaemonSupervisor {
     }
 
     fn publish_health(&self, health: ServiceHealth) {
+        if self.require_open().is_err() {
+            return;
+        }
         if let Ok(mut current) = self.health.lock() {
             *current = health;
         }

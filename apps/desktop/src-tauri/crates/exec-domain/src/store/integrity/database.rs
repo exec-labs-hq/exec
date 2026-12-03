@@ -18,12 +18,8 @@ pub fn database_snapshot(connection: &Connection, now: i64) -> Result<DatabaseSn
         .into_iter()
         .filter(|result| result != "ok")
         .count() as u64;
-    let schema_version = scalar(
-        connection,
-        "SELECT COALESCE(MAX(version),0) FROM schema_migrations",
-    )?;
     let database = DatabaseIntegrity {
-        schema_current: i64::try_from(schema_version).ok() == Some(migrations::latest_version()),
+        schema_current: migrations::current_version(connection).ok() == Some(migrations::latest_version()),
         quick_check_failures,
         foreign_key_violations: scalar(
             connection,
