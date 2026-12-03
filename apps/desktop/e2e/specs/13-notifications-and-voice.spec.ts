@@ -4,19 +4,19 @@ import { toasts } from '../fixtures/toasts.js';
 import { openSettings } from './support/account-menu.js';
 
 test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Settings', () => {
-  test('Home shows bots, Inbox opens the Notifications page, filters by source, and marks read', async ({
+  test('Home shows bots and Search opens Notifications for filtering and marking read', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
 
-    // Home is for bots; the inbox lives behind the sidebar's Inbox row.
     await expect(page.getByRole('region', { name: 'Your bots', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Notifications' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(0);
 
-    const inboxRow = page.getByRole('button', { name: 'Inbox', exact: true });
-    await expect(inboxRow).toBeVisible();
-    await inboxRow.click();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByPlaceholder('Search bots, worktrees, projects, and pages').fill('Inbox');
+    await page.getByRole('option', { name: /Notifications/ }).click();
     await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
     await expect(page.getByText('Something needs a look').first()).toBeVisible();
 
@@ -28,11 +28,17 @@ test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Sett
     await expect.poll(() => tauriHost.getInvocations('exec_list_notifications').length).toBeGreaterThanOrEqual(2);
   });
 
-  test('updates notification badge live on exec://notifications-changed event and opens Voice settings tab', async ({
+  test('updates the Settings notification badge live and opens Voice configuration', async ({
     page,
     tauriHost,
   }) => {
     await page.goto('/console.html');
+
+    await openSettings(page);
+    const settingsRegion = page.getByRole('region', { name: 'Settings' });
+    await expect(settingsRegion).toBeVisible();
+    const notificationsTab = page.getByRole('tab', { name: 'Notifications', exact: true });
+    await expect(notificationsTab).toHaveAccessibleDescription('1 unread');
 
     const baseRecord = structuredClone(tauriHost.state.notifications.records[0]!);
     tauriHost.state.notifications.records.push(
@@ -40,13 +46,7 @@ test.describe('Notifications Inbox, Inbox Routing, Live Push Events & Voice Sett
       { ...baseRecord, id: 'notif-3', readAtMs: null, resolvedAtMs: null },
     );
     await tauriHost.emit('exec://notifications-changed', {});
-    const inboxButton = page.getByRole('button', { name: 'Inbox', exact: true });
-    await expect(inboxButton).toBeVisible();
-    await expect(inboxButton).toHaveAccessibleDescription('3 unread');
-
-    await openSettings(page);
-    const settingsRegion = page.getByRole('region', { name: 'Settings' });
-    await expect(settingsRegion).toBeVisible();
+    await expect(notificationsTab).toHaveAccessibleDescription('3 unread');
 
     await page.getByRole('tab', { name: 'Voice and dictation', exact: true }).click();
     await expect(settingsRegion.getByRole('heading', { name: 'Voice and dictation', exact: true })).toBeVisible();

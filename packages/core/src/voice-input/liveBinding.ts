@@ -126,6 +126,7 @@ export function createLiveBinding(args: LiveBindingArgs): LiveVoiceInput {
         voice: args.voice ?? 'default',
         surface: 'console',
         started_at: startedAt,
+        capture_kind: 'voice',
       });
     },
     onSessionEnded: (id, reason, inputSeconds) => {

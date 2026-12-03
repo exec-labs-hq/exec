@@ -22,8 +22,8 @@ vi.mock('../../../projects/public.js', () => ({
 }));
 vi.mock('../../command-palette/ExecCommandPalette.js', () => ({ ExecCommandPalette: () => null }));
 vi.mock('../SidebarPrimaryActions.js', () => ({
-  SidebarPrimaryActions: ({ onOpenInbox, inboxActive }: { onOpenInbox?: () => void; inboxActive?: boolean }) => (
-    <button type="button" data-testid="inbox-btn" data-active={String(inboxActive)} onClick={onOpenInbox}>Inbox</button>
+  SidebarPrimaryActions: ({ activePage, onNavigate }: { activePage: string; onNavigate: (target: string) => void }) => (
+    <button type="button" data-testid="voice-history-btn" data-active={String(activePage === 'voice-history')} onClick={() => onNavigate('voice-history')}>Voice history</button>
   ),
 }));
 vi.mock('../SidebarRepositoryPanel.js', () => ({ SidebarRepositoryPanel: () => null }));
@@ -82,6 +82,7 @@ function buildPorts(overrides: {
   isSettingsRoute?: boolean;
   sidebarOpen?: boolean;
   navigate?: (route: string) => void;
+  navigateExplicitly?: (route: string) => void;
   setRouteDirect?: (route: string) => void;
 } = {}) {
   const navigate = overrides.navigate ?? vi.fn();
@@ -117,7 +118,7 @@ function buildPorts(overrides: {
       goForward: vi.fn(),
       closeSettings: vi.fn(),
       navigate,
-      navigateExplicitly: vi.fn(),
+      navigateExplicitly: overrides.navigateExplicitly ?? vi.fn(),
       handleRepositoryAction: vi.fn(),
       runExplicitThreadAction: vi.fn(),
       repositoryFlowError: null,
@@ -157,7 +158,7 @@ function buildPorts(overrides: {
   };
 }
 
-test('memoizes SidebarHost across unrelated ConsoleShellRegion re-renders and routes Inbox + Settings tabs via shell.navigate', async () => {
+test('memoizes SidebarHost across unrelated re-renders and wires Voice history and Settings navigation', async () => {
   await act(async () => {
     root.render(<ConsoleShellRegion onTitleBarDoubleClick={vi.fn()} onTitleBarMouseDown={vi.fn()} ports={buildPorts({ topBarFileName: 'a.ts' }) as never} />);
   });
@@ -171,15 +172,14 @@ test('memoizes SidebarHost across unrelated ConsoleShellRegion re-renders and ro
 
   expect(counters.sidebarRenders).toBe(afterInitial);
 
-  // Inbox opens standalone 'notifications' route via shell.navigate.
-  const navigateInbox = vi.fn();
+  const navigateHistory = vi.fn();
   await act(async () => {
-    root.render(<ConsoleShellRegion onTitleBarDoubleClick={vi.fn()} onTitleBarMouseDown={vi.fn()} ports={buildPorts({ route: 'notifications', navigate: navigateInbox }) as never} />);
+    root.render(<ConsoleShellRegion onTitleBarDoubleClick={vi.fn()} onTitleBarMouseDown={vi.fn()} ports={buildPorts({ route: 'voice-history', navigateExplicitly: navigateHistory }) as never} />);
   });
-  const inboxBtn = host.querySelector<HTMLButtonElement>('[data-testid="inbox-btn"]')!;
-  expect(inboxBtn.getAttribute('data-active')).toBe('true');
-  await act(async () => inboxBtn.click());
-  expect(navigateInbox).toHaveBeenCalledWith('notifications');
+  const historyButton = host.querySelector<HTMLButtonElement>('[data-testid="voice-history-btn"]')!;
+  expect(historyButton.getAttribute('data-active')).toBe('true');
+  await act(async () => historyButton.click());
+  expect(navigateHistory).toHaveBeenCalledWith('voice-history');
 
   // Settings tab changes route via shell.navigate (participating in history & leave guards), never setRouteDirect.
   const navigateTab = vi.fn();

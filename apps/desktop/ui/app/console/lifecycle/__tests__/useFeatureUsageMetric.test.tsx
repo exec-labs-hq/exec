@@ -55,6 +55,7 @@ describe('feature usage metric', () => {
     expect(featureForRoute('notifications')).toBe('notifications');
     expect(featureForRoute('settings:notifications')).toBe('settings');
     expect(featureForRoute('settings:voice')).toBe('settings');
+    expect(featureForRoute('voice-history')).toBe('voice_history');
     expect(featureForRoute('loop-run:a:b')).toBe('loops');
     expect(featureForRoute('thread:abc')).toBeNull();
     expect(featureForRoute('new')).toBeNull();
@@ -75,11 +76,13 @@ describe('feature usage metric', () => {
     await renderStrict('home', tabs([]));
     await renderStrict('notifications', tabs([]));
     await renderStrict('settings:notifications', tabs([]));
+    await renderStrict('voice-history', tabs([]));
+    await renderStrict('voice-history', tabs([]));
     await renderStrict('live', tabs(['chat']));
     await renderStrict('live', tabs(['chat', 'chat'], 1));
     await renderStrict('live', tabs(['chat', 'terminal'], 1));
     await renderStrict('live', tabs(['chat', 'terminal', 'terminal'], 2));
-    expect(sent).toEqual(['home', 'notifications', 'settings', 'live', 'chat', 'terminal']);
+    expect(sent).toEqual(['home', 'notifications', 'settings', 'voice_history', 'live', 'chat', 'terminal']);
   });
 
   it('counts split-pane canvas, video_editor, browser, artifact, and computer via useWorkspaceLayout', async () => {

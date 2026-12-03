@@ -10,6 +10,7 @@ import {
   ShieldGlyph,
   SkillsGlyph,
   UsageGlyph,
+  VoiceModeGlyph,
   WorkspaceGlyph,
 } from '../../../../components/icons/index.js';
 import type { PaletteItem } from './types.js';
@@ -36,10 +37,11 @@ export const DESTINATION_ITEMS: readonly PaletteItem[] = [
   page('memory', 'Memory', 'Go to', MemoryGlyph, ['remember', 'notes']),
   page('plans', 'Plans', 'Go to', PlanGlyph),
   page('loops', 'Loops', 'Go to', LoopGlyph, ['schedule', 'automation']),
+  page('voice-history', 'Voice history', 'Go to', VoiceModeGlyph, ['dictation', 'transcripts', 'recent']),
   page('settings:usage', 'Usage', 'Go to', UsageGlyph, ['billing', 'limits', 'cost']),
   page('notifications', 'Notifications', 'Go to', NotificationGlyph, ['alerts', 'inbox']),
   page('skills', 'Skills', 'Go to', SkillsGlyph),
-  page('voice', 'Voice', 'Go to', MicGlyph, ['microphone', 'speech']),
+  page('voice', 'Voice settings', 'Go to', MicGlyph, ['microphone', 'speech', 'dictation']),
   page('perms', 'Tools & Perms', 'Go to', ShieldGlyph, ['permissions', 'security']),
   page('profile', 'Profile', 'Go to', ProfileGlyph, ['account']),
   page('settings', 'Settings', 'Go to', SettingsGlyph, ['preferences']),

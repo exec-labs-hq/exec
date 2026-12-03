@@ -1,10 +1,6 @@
 //! What has keyboard focus, as far as dictation needs to know: can it take text, and is it secret?
 //!
-//! Why: pasting into something that is not a text field loses the person's words, and pasting
-//! into a password field leaks them into the wrong place. The decision is plain rules over what
-//! the accessibility tree reports, kept apart from the OS calls so every rule has a test.
-//! How it fits: `insert` asks [`probe`] right before pasting. Only roles and flags are read,
-//! never what is typed in the field.
+//! The paste worker checks Accessibility roles and flags, never the field's contents.
 
 /// What the focused element is, for the purpose of pasting into it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,9 +85,15 @@ fn enable_bounded(set_timeout: impl FnOnce() -> bool, enable: impl FnOnce()) {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{enable_accessibility, secure_input_enabled, snapshot};
+pub use mac::{
+    enable_accessibility, focused_window_title, identity_pid, secure_input_enabled, snapshot,
+};
 #[cfg(not(target_os = "macos"))]
 pub fn snapshot() -> Option<((), Focus)> {
+    None
+}
+#[cfg(not(target_os = "macos"))]
+pub fn identity_pid(_: &()) -> Option<i32> {
     None
 }
 #[cfg(not(target_os = "macos"))]
@@ -116,6 +118,10 @@ mod mac {
     pub struct Identity {
         pid: i32,
         element: CFType,
+    }
+
+    pub fn identity_pid(identity: &Identity) -> Option<i32> {
+        Some(identity.pid)
     }
 
     type AXUIElementRef = *const c_void;
@@ -183,6 +189,18 @@ mod mac {
         copy(element, name)?
             .downcast::<CFString>()
             .map(|value| value.to_string())
+    }
+
+    pub fn focused_window_title(pid: i32) -> Option<String> {
+        // SAFETY: the app element and both messaging targets are owned references.
+        let app = owned(unsafe { AXUIElementCreateApplication(pid) })?;
+        let brief = |element: &CFType| unsafe {
+            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.04) == AX_OK
+        };
+        let window = brief(&app)
+            .then(|| copy(&app, "AXFocusedWindow"))
+            .flatten()?;
+        brief(&window).then(|| text(&window, "AXTitle")).flatten()
     }
 
     fn settable(element: &CFType, name: &str) -> bool {

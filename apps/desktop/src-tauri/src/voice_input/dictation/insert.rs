@@ -5,6 +5,8 @@
 //! otherwise leaves the words for the person to copy.
 //! How it fits: the runner calls [`deliver`] on a blocking thread once a take's text is final.
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::model::Delivery;
@@ -18,23 +20,63 @@ const TREE_WAIT: Duration = Duration::from_millis(80);
 
 /// Post a paste only to the captured editable target. Blocks for a few hundred ms.
 /// A paste posted to the re-verified target counts as pasted; anything else leaves the text for Copy.
-pub fn deliver(
+pub(super) fn deliver(
     app: &tauri::AppHandle,
     text: &str,
-    cancelled: &std::sync::atomic::AtomicBool,
-) -> Delivery {
-    let active = || !cancelled.load(std::sync::atomic::Ordering::Acquire);
-    deliver_with(
-        target::snapshot,
+    cancelled: &AtomicBool,
+    record_history: bool,
+) -> (Delivery, Option<HistorySource>) {
+    let active = || !cancelled.load(Ordering::Acquire);
+    let history = RefCell::new(record_history.then(HistorySource::default));
+    let delivery = deliver_with(
+        || {
+            let snapshot = target::snapshot();
+            let (pid, focus) = snapshot
+                .as_ref()
+                .map_or((None, Focus::Absent), |(id, focus)| {
+                    (target::identity_pid(id), *focus)
+                });
+            HistorySource::observe(&mut history.borrow_mut(), focus, || {
+                crate::voice_input::history::capture::source_app(pid, true)
+            });
+            snapshot
+        },
         || {
             target::enable_accessibility();
             std::thread::sleep(TREE_WAIT);
         },
         |paste| pasteboard::paste_with(text, paste, SETTLE),
         |validate| press_paste(app, validate),
-        target::secure_input_enabled,
+        || {
+            let secure = target::secure_input_enabled();
+            if secure {
+                history.replace(None);
+            }
+            secure
+        },
         active,
-    )
+    );
+    (delivery, history.into_inner())
+}
+
+#[derive(Default)]
+pub(super) struct HistorySource {
+    pub(super) app_name: Option<String>,
+}
+
+impl HistorySource {
+    fn observe(
+        candidate: &mut Option<Self>,
+        focus: Focus,
+        source: impl FnOnce() -> Option<Option<String>>,
+    ) {
+        if candidate.is_some() {
+            *candidate = (focus != Focus::Secure)
+                .then(source)
+                .flatten()
+                .map(|app_name| Self { app_name });
+        }
+    }
 }
 
 fn deliver_with<T: PartialEq>(

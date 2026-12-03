@@ -2721,6 +2721,36 @@
       "area": "shell"
     },
     {
+      "name": "voice_history_clear",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_delete",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_set_enabled",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_status",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "voice_narrate",
       "scope": "shell",
       "lane": "shell",

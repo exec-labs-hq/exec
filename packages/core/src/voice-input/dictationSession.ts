@@ -2,8 +2,8 @@
  * The plain dictation session: the person's words are transcribed and typed into the open chat.
  *
  * Kept apart from the process entry so the entry holds only the shared call state. Every message
- * it sends carries the chat it was started for, and a transcript is dropped if the person has
- * since moved to another chat (`isTarget`).
+ * it sends carries the chat it was started for. After the person moves to a different chat,
+ * finalized text goes to history only.
  */
 
 import type { VoxConfig } from '../config.js';
@@ -74,11 +74,11 @@ function createEagerSession(args: DictationArgs): VoiceInputSession {
         voice: record.voice,
         surface: record.surface,
         started_at: record.startedAt,
+        capture_kind: 'chat_dictation',
       }),
     onSessionEnded: (id, reason) =>
       send({ t: 'realtime_session_ended', realtime_session_id: id, reason, ended_at: Date.now() }),
     onTranscript: (record) => {
-      if (!args.isTarget()) return;
       send({
         t: 'realtime_transcript',
         conversation_id: target,
@@ -86,6 +86,7 @@ function createEagerSession(args: DictationArgs): VoiceInputSession {
         message_id: record.id,
         text: record.text,
         created_at: record.createdAt,
+        ...(!args.isTarget() ? { history_only: true } : {}),
       });
     },
     onUsage: (record) =>

@@ -361,6 +361,13 @@
       ],
       "type": "object"
     },
+    "HistoryCaptureKind": {
+      "enum": [
+        "voice",
+        "chat_dictation"
+      ],
+      "type": "string"
+    },
     "HostToVoiceInput": {
       "anyOf": [
         {
@@ -638,6 +645,9 @@
         "auth_generation": {
           "type": "integer"
         },
+        "capture_kind": {
+          "$ref": "#/definitions/HistoryCaptureKind"
+        },
         "conversation_id": {
           "type": "string"
         },
@@ -691,6 +701,10 @@
         "delegation_id": {
           "description": "Present when this is a request from the spoken conversation that expects a `delegation_update`.",
           "type": "string"
+        },
+        "history_only": {
+          "description": "A completed dictation whose original chat is no longer current. Never deliver it to chat.",
+          "type": "boolean"
         },
         "message_id": {
           "type": "string"
@@ -1193,6 +1207,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "00409f7ff49558ab5db767af5e79a8c7201a81ada82ffa19978a4fda4daa3f1a",
-  "x-protocol-version": 4235135
+  "x-protocol-hash": "fc1594eb174881b8fad8a216f9313cb7fd228029a2fd89c3bfdcdb78a426ac07",
+  "x-protocol-version": 4229272811
 }

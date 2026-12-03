@@ -53,7 +53,7 @@ test.describe('Shell Chrome, Sidebar Resize, Route History, Theme & Command Pale
     // A narrow rail stays visible instead of the sidebar disappearing.
     await expect.poll(railWidth).toBe(52);
     await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveCount(0);
-    for (const name of ['Home', 'Search', 'Inbox', 'Memory', 'Plans', 'Loops', 'Projects', 'New bot']) {
+    for (const name of ['Home', 'Search', 'Voice history', 'Memory', 'Plans', 'Loops', 'Projects', 'New bot']) {
       await expect(rail.getByRole('button', { name, exact: true })).toBeVisible();
     }
     // Settings and the other app actions live in the account menu, reachable in one click without expanding the rail.

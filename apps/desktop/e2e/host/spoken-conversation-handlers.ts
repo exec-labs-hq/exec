@@ -1,4 +1,5 @@
 import type { PlaywrightTauriHost } from './tauri-host.js';
+import { registerVoiceHistoryHandlers } from './voice-history-handlers.js';
 
 /**
  * The spoken conversation, the call pill, lessons and voice settings. The fake shell takes each
@@ -6,6 +7,7 @@ import type { PlaywrightTauriHost } from './tauri-host.js';
  * and the saved choices are the defaults. Specs that need more override the command they care about.
  */
 export function registerSpokenConversationHandlers(host: PlaywrightTauriHost): void {
+  registerVoiceHistoryHandlers(host);
   for (const command of ['voice_delegation_update', 'voice_narrate', 'voice_stop_speaking', 'voice_tool_result']) {
     host.registerHandler(command, async () => 'accepted');
   }

@@ -34,6 +34,7 @@ export type ConsoleRoute =
   | { kind: 'settings'; key: SettingsRouteKey }
   | ({ key: string } & Exclude<ConsolePlansRoute, null>)
   | { kind: 'library'; key: 'library' }
+  | { kind: 'voice-history'; key: 'voice-history' }
   | { kind: 'loops'; key: LoopsRouteKey }
   | { kind: 'memory'; key: MemoryRouteKey };
 
@@ -51,6 +52,7 @@ export interface ConsoleRouteSelection<PageSpec> {
   isLive: boolean;
   isMemoryRoute: boolean;
   isSettingsRoute: boolean;
+  isVoiceHistoryRoute: boolean;
   pageSpec: PageSpec | undefined;
 }
 
@@ -70,6 +72,7 @@ const STATIC_ROUTES = new Map<string, ConsoleRoute>([
   ['notifications', { kind: 'settings', key: 'notifications' }],
   ['plans', { kind: 'plans', key: 'plans' }],
   ['library', { kind: 'library', key: 'library' }],
+  ['voice-history', { kind: 'voice-history', key: 'voice-history' }],
   ['loops', { kind: 'loops', key: 'loops' }],
   ['loop-new', { kind: 'loops', key: 'loop-new' }],
   ['loop-templates', { kind: 'loops', key: 'loop-templates' }],
@@ -154,6 +157,7 @@ export function selectConsoleRoute<PageSpec>(
     isLive: route === 'live',
     isMemoryRoute: parsed.kind === 'memory',
     isSettingsRoute,
+    isVoiceHistoryRoute: parsed.kind === 'voice-history',
     pageSpec: pages[route],
   };
 }

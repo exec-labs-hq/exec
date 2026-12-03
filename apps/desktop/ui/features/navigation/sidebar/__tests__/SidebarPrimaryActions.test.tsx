@@ -1,15 +1,25 @@
 import { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { expect, test, vi } from 'vitest';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, expect, test, vi } from 'vitest';
 import { SidebarPrimaryActions } from '../SidebarPrimaryActions.js';
 
-function render(collapsed: boolean, onNavigate = vi.fn()): { container: HTMLElement; onNavigate: typeof onNavigate } {
-  const container = document.createElement('div');
+let root: Root;
+let container: HTMLElement;
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+function render(collapsed: boolean, activePage = '') {
+  const onNavigate = vi.fn();
+  container = document.createElement('div');
   document.body.append(container);
+  root = createRoot(container);
   act(() => {
-    createRoot(container).render(
+    root.render(
       <SidebarPrimaryActions
-        activePage=""
+        activePage={activePage}
         attentionCount={2}
         collapsed={collapsed}
         onNavigate={onNavigate}
@@ -24,11 +34,13 @@ function render(collapsed: boolean, onNavigate = vi.fn()): { container: HTMLElem
 test('expanded rail shows visible labels', () => {
   const { container } = render(false);
   expect(container.textContent).toContain('Loops');
+  expect(container.textContent).toContain('Voice history');
+  expect(container.textContent).not.toContain('Inbox');
 });
 
 test('collapsed rail is icon-only with accessible names and navigation', () => {
   const { container, onNavigate } = render(true);
-  for (const label of ['Home', 'Search', 'Library', 'Memory', 'Plans', 'Loops']) {
+  for (const label of ['Home', 'Search', 'Voice history', 'Library', 'Memory', 'Plans', 'Loops']) {
     expect(container.querySelector(`button[aria-label="${label}"]`)).not.toBeNull();
   }
   const loops = container.querySelector<HTMLButtonElement>('button[aria-label="Loops"]');
@@ -39,34 +51,10 @@ test('collapsed rail is icon-only with accessible names and navigation', () => {
   expect(onNavigate).toHaveBeenLastCalledWith('library');
 });
 
-function mount(collapsed: boolean, onOpenInbox?: () => void): HTMLElement {
-  const container = document.createElement('div');
-  document.body.append(container);
-  act(() => {
-    createRoot(container).render(
-      <SidebarPrimaryActions
-        activePage=""
-        attentionCount={0}
-        collapsed={collapsed}
-        onNavigate={vi.fn()}
-        onOpenInbox={onOpenInbox}
-        onOpenSearch={vi.fn()}
-        searchOpen={false}
-      />,
-    );
-  });
-  return container;
-}
-
-test('Inbox is a destination row only when the shell provides it', () => {
-  expect(mount(false).textContent).not.toContain('Inbox');
-  expect(mount(false, vi.fn()).textContent).toContain('Inbox');
-});
-
-test('collapsed Inbox is an icon with a name that opens the inbox', () => {
-  const onOpenInbox = vi.fn();
-  const button = mount(true, onOpenInbox).querySelector<HTMLButtonElement>('button[aria-label="Inbox"]');
-  expect(button).not.toBeNull();
+test('collapsed Voice history is named, active on its own page, and opens the history route', () => {
+  const { container, onNavigate } = render(true, 'voice-history');
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Voice history"]');
+  expect(button?.getAttribute('aria-current')).toBe('page');
   act(() => button?.click());
-  expect(onOpenInbox).toHaveBeenCalledOnce();
+  expect(onNavigate).toHaveBeenCalledWith('voice-history');
 });

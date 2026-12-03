@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 471,
+  "command_count": 476,
   "core_command_count": 254,
-  "shell_command_count": 217,
+  "shell_command_count": 222,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -2748,6 +2748,36 @@
     },
     {
       "name": "voice_delegation_update",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_clear",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_delete",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_list",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_set_enabled",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "voice_history_status",
       "scope": "shell",
       "lane": "shell",
       "area": "shell"

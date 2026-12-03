@@ -3,11 +3,8 @@ import type { Repository, Workspace } from '../../../entities/workspace/model/wo
 import type { KeepAwakeMode } from '../../resources/public.js';
 import type { SettingsTab } from '../../settings/public.js';
 
-/** App-level controls the sidebar hosts: the Inbox row and the account menu's preferences. */
+/** App-level controls in the sidebar's Account menu. */
 export interface SidebarShortcuts {
-  /** The Inbox destination is the open page. */
-  inboxActive: boolean;
-  onOpenInbox: () => void;
   onOpenUsage: () => void;
   themeMode: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -28,7 +25,7 @@ export interface SidebarProps {
   revealTasksRequest?: number;
   /** On a Settings route the sidebar lists the settings sections instead of the workspace navigation. */
   settings?: { activeTab: SettingsTab; onTabChange: (tab: SettingsTab) => void };
-  /** Inbox, theme, usage and keep-awake controls. Absent hides them. */
+  /** Theme, usage and keep-awake controls. Absent hides them. */
   shortcuts?: SidebarShortcuts;
   /** Icon-only rail shown while the sidebar is toggled closed. */
   collapsed?: boolean;

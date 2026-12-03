@@ -40,6 +40,8 @@ export const EVENTS = {
   voiceWakeStatus: 'voice:wake_status',
   /** Streaming live user or assistant caption delta during a voice call. */
   voiceCaption: 'voice:caption',
+  /** A saved transcript was added to or removed from Voice history. */
+  voiceHistoryChanged: 'voice-history:changed',
   /** Final dictated phrase captured on the onboarding dictation step. */
   dictationOnboarding: 'dictation:onboarding',
   /** Mic energy for the waveform, batched to 30 Hz so the webview never chokes. */
@@ -228,6 +230,7 @@ export interface EventPayloadMap {
   'voice:narration': VoiceNarrationPayload;
   'voice:tool_call': VoiceToolCallPayload;
   'voice:caption': VoiceCaptionPayload;
+  'voice-history:changed': null;
   'dictation:onboarding': DictationOnboardingPayload;
   'audio:level': AudioLevelPayload;
   error: ErrorPayload;

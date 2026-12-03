@@ -1850,6 +1850,56 @@ insertion, so unconfirmed delivery also keeps Copy available; text may already
 have appeared in the field. No field contents are read to infer success.
 The person's clipboard is saved before a paste and restored after it, unless something else was copied in between.
 
+### Voice history
+
+The primary Console can invoke `voice_history_list {userId, query}`,
+`voice_history_delete {userId, id}`, `voice_history_status {userId}`,
+`voice_history_set_enabled {userId, enabled}`, and `voice_history_clear {userId}`.
+The shell verifies the current native account against `userId` and scopes every
+access to that account. Status returns `{ enabled, hasEntries }` without any
+transcript text.
+
+```ts
+type VoiceHistoryCursor = { createdAt: number; id: string };
+type VoiceHistoryQuery = {
+  search?: string;
+  kind?: 'voice' | 'dictation';
+  since?: number;
+  cursor?: VoiceHistoryCursor;
+  appName?: string;
+};
+type VoiceHistoryPage = {
+  entries: {
+    id: string;
+    kind: 'voice' | 'dictation';
+    text: string;
+    createdAt: number;
+    appName: string | null;
+  }[];
+  nextCursor: VoiceHistoryCursor | null;
+  apps: string[] | null; // Filter choices are returned only on the first page.
+  enabled: boolean;
+};
+```
+
+Times are epoch milliseconds, and `since` is inclusive. Search is a
+case-insensitive literal substring of up to 256 characters and matches
+canonically equivalent Unicode forms. Results use stable descending time and ID
+order. Saved entries, deletions, and preference changes emit
+`voice-history:changed` with a null payload to the active account's Console.
+
+Each account keeps its own newest 2,000 entries on the device, with up to
+16 KiB of text per entry. History is enabled by default. Turning it off retains
+existing entries and stops saving new ones. Clearing removes all saved entries
+for that account and discards takes already in progress. Confirmed Clerk
+account deletion through this Exec instance purges the account's local rows and
+preference. Signing out retains history for the next sign-in.
+
+Voice entries contain only the person's captions, including available captions
+when the voice host disconnects. Audio, practice sessions, and known secure
+contexts stay out of history. The database sits outside workspace backups and
+its directory is marked for exclusion from macOS system backups.
+
 ### Voice unlock lease
 
 `voice_keys_pause { paused: boolean, lease?: number }` governs the default-deny voice unlock lease and accepts only the Console primary webview as caller.

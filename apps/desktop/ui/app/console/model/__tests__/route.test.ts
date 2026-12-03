@@ -71,4 +71,15 @@ describe('parseConsoleRoute', () => {
       memoryRoute: { kind: 'memory', key: 'memory:review' },
     });
   });
+
+  it('opens Voice history as a standalone surface alongside voice configuration', () => {
+    expect(parseConsoleRoute('voice-history')).toEqual({ kind: 'voice-history', key: 'voice-history' });
+    expect(selectConsoleRoute('voice-history', {})).toMatchObject({
+      isHome: false,
+      isLive: false,
+      isSettingsRoute: false,
+      isVoiceHistoryRoute: true,
+    });
+    expect(selectConsoleRoute('settings:voice', {})).toMatchObject({ isSettingsRoute: true, isVoiceHistoryRoute: false });
+  });
 });

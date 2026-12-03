@@ -10,6 +10,7 @@ pub mod commands;
 pub(crate) mod dictation;
 mod guard;
 pub(crate) use guard::console_only;
+pub(crate) mod history;
 pub(crate) mod onboarding;
 #[allow(dead_code)]
 pub mod protocol;

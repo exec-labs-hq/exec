@@ -19,11 +19,13 @@ import type { SettingsTab } from '../model/routes.js';
 /** Maps the selected Settings route to the existing section roots. */
 export function SettingsSectionContent({
   activeTab,
+  userId,
   route,
   onNavigate,
   onOpenNotification,
 }: {
   activeTab: SettingsTab;
+  userId?: string | null | undefined;
   route?: string;
   onNavigate?: (route: string) => void;
   onOpenNotification: (view: NotificationView) => void;
@@ -53,7 +55,7 @@ export function SettingsSectionContent({
         />
       );
     case 'notifications': return <NotificationsPage onOpen={onOpenNotification} embedded />;
-    case 'voice': return <VoiceSettingsPage onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
+    case 'voice': return <VoiceSettingsPage userId={userId ?? null} onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
     case 'privacy': return <PrivacyDataSettingsPage />;
     case 'general': return <GeneralSettingsPage />;
   }

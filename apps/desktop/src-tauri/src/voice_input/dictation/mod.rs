@@ -29,6 +29,9 @@ pub(crate) use auth::test_harness_app;
 use auth::{authorize_action, called_by_pill, reason_of, Sink, NOT_ALLOWED};
 use model::{Event, UserAction};
 use overlay::{Overlay, View};
+#[cfg(target_os = "macos")]
+pub(crate) use target::focused_window_title;
+pub(crate) use target::secure_input_enabled;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnboardingDictationGesture {
