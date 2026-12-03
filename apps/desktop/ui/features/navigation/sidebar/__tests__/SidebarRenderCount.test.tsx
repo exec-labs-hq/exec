@@ -23,7 +23,7 @@ vi.mock('../../../projects/public.js', () => ({
 vi.mock('../../command-palette/ExecCommandPalette.js', () => ({ ExecCommandPalette: () => null }));
 vi.mock('../SidebarPrimaryActions.js', () => ({
   SidebarPrimaryActions: ({ activePage, onNavigate }: { activePage: string; onNavigate: (target: string) => void }) => (
-    <button type="button" data-testid="voice-history-btn" data-active={String(activePage === 'voice-history')} onClick={() => onNavigate('voice-history')}>Voice history</button>
+    <button type="button" data-testid="voice-history-btn" data-active={String(activePage === 'voice-history')} onClick={() => onNavigate('voice-history')}>Voice</button>
   ),
 }));
 vi.mock('../SidebarRepositoryPanel.js', () => ({ SidebarRepositoryPanel: () => null }));
@@ -35,8 +35,6 @@ vi.mock('../SidebarSettingsBody.js', () => ({
     <button type="button" data-testid="tab-agents" onClick={() => settings.onTabChange('agents')}>Agents</button>
   ),
 }));
-vi.mock('../useThreadSessions.js', () => ({ useThreadSessions: () => ({ activeParallelCount: 0 }) }));
-vi.mock('../../../orchestration/public.js', () => ({ useOptionalOrchestration: () => null }));
 vi.mock('../useSidebarController.js', () => ({
   useSidebarController: () => {
     counters.sidebarRenders += 1;
@@ -158,7 +156,7 @@ function buildPorts(overrides: {
   };
 }
 
-test('memoizes SidebarHost across unrelated re-renders and wires Voice history and Settings navigation', async () => {
+test('memoizes SidebarHost across unrelated re-renders and wires Voice and Settings navigation', async () => {
   await act(async () => {
     root.render(<ConsoleShellRegion onTitleBarDoubleClick={vi.fn()} onTitleBarMouseDown={vi.fn()} ports={buildPorts({ topBarFileName: 'a.ts' }) as never} />);
   });

@@ -16,8 +16,8 @@ function seedEntries(now = Date.now()): VoiceHistoryEntry[] {
 
 async function openHistory(page: Page): Promise<void> {
   await page.goto('/console.html');
-  await page.getByRole('button', { name: 'Voice history', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Voice history', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Voice', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Voice', exact: true })).toBeVisible();
 }
 
 const transcriptResults = (page: Page) => page.getByRole('region', { name: 'Transcripts', exact: true });

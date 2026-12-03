@@ -20,7 +20,6 @@ fn counts_cover_every_session_and_the_popover_is_bounded_to_eight() {
     assert_eq!(sessions.counts.waiting, 10);
     assert_eq!(sessions.counts.working, 3);
     assert_eq!(sessions.sessions[0].status_state, "working");
-    assert_eq!(sessions.active_parallel_count, 3);
 }
 
 #[test]

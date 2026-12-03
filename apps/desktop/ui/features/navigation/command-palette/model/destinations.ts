@@ -37,7 +37,7 @@ export const DESTINATION_ITEMS: readonly PaletteItem[] = [
   page('memory', 'Memory', 'Go to', MemoryGlyph, ['remember', 'notes']),
   page('plans', 'Plans', 'Go to', PlanGlyph),
   page('loops', 'Loops', 'Go to', LoopGlyph, ['schedule', 'automation']),
-  page('voice-history', 'Voice history', 'Go to', VoiceModeGlyph, ['dictation', 'transcripts', 'recent']),
+  page('voice-history', 'Voice', 'Go to', VoiceModeGlyph, ['dictation', 'transcripts', 'history', 'recent']),
   page('settings:usage', 'Usage', 'Go to', UsageGlyph, ['billing', 'limits', 'cost']),
   page('notifications', 'Notifications', 'Go to', NotificationGlyph, ['alerts', 'inbox']),
   page('skills', 'Skills', 'Go to', SkillsGlyph),

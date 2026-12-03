@@ -27,8 +27,7 @@ const run: RunView = {
 };
 const context: OrchestrationContextValue = {
   runs: [run], runsByThread: new Map([['thread-1', run]]), nowMs: 0, refresh: async () => {},
-  dismissContextBar: () => {}, isContextBarDismissed: () => false, agentsPanelThreadId: null,
-  requestAgentsPanel: () => {}, clearAgentsPanelRequest: () => {},
+  dismissContextBar: () => {}, isContextBarDismissed: () => false,
 };
 
 describe('ManagedWorkerState', () => {

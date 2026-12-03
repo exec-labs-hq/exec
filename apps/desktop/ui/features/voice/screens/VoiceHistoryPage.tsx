@@ -65,7 +65,7 @@ export function VoiceHistoryPage({ userId, onOpenSettings }: {
     <PageScreen>
       <div className="@container mx-auto w-full min-w-0 max-w-6xl px-4 md:px-8">
         <PageHeader
-          title="Voice history"
+          title="Voice"
           subtitle="Find and reuse voice and dictation transcripts saved on this device."
           actions={<Button label="Voice settings" size="sm" variant="secondary" icon={<Icon icon={SettingsGlyph} size="xsm" color="inherit" />} onClick={onOpenSettings} />}
         />

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Repository, Thread } from '../../../../entities/workspace/model/workspace.js';
 import { EMPTY_SESSIONS, type SessionRow, type ThreadSessions } from '../../../orchestration/model/sessions.js';
 import { SidebarDevWorkspace } from '../SidebarDevWorkspace.js';
-import { SidebarParallelAgentsPill } from '../SidebarParallelAgentsPill.js';
 import { SidebarRepositoryPanel } from '../SidebarRepositoryPanel.js';
 
 const sessionsApi = vi.hoisted(() => ({ read: vi.fn(), seen: vi.fn() }));
@@ -181,18 +180,4 @@ test('sidebar_keeps_one_row_per_parent_worktree_during_rsi_swarm', async () => {
   ));
   const rows = [...host.querySelectorAll('[data-testid="worktree-row"]')].map((el) => el.textContent);
   expect(rows).toEqual(['/repo']);
-});
-
-test('sidebar_parallel_agents_pill_shows_active_count', async () => {
-  const onOpen = vi.fn();
-  const render = (count: number) => act(async () => root.render(<SidebarParallelAgentsPill activeCount={count} onOpen={onOpen} />));
-
-  await render(3);
-  expect(host.textContent).toBe('3 agents in parallel');
-  await act(async () => host.querySelector('button')!.click());
-  expect(onOpen).toHaveBeenCalledTimes(1);
-  await render(1);
-  expect(host.textContent).toBe('1 agent working');
-  await render(0);
-  expect(host.textContent).toBe('');
 });

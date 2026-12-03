@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from 'react';
 import { RailResizeHandle } from '../../../components/layout/RailResizeHandle.js';
-import { useOptionalOrchestration } from '../../orchestration/public.js';
 import { PersonalBotIdentityDialog, useBotCreation } from '../../tasks/public.js';
 import { ExecCommandPalette } from '../command-palette/ExecCommandPalette.js';
 import type { SidebarProps } from './model.js';
@@ -9,21 +8,17 @@ import { SidebarAccountButton } from './SidebarAccountButton.js';
 import { SidebarCollapsedAccount } from './SidebarCollapsedAccount.js';
 import { SidebarCollapsedBotsRail } from './SidebarCollapsedBotsRail.js';
 import { SidebarCollapsedPanelActions } from './SidebarCollapsedPanelActions.js';
-import { SidebarParallelAgentsPill } from './SidebarParallelAgentsPill.js';
 import { SidebarPrimaryActions } from './SidebarPrimaryActions.js';
 import { SidebarRepositoryPanel } from './SidebarRepositoryPanel.js';
 import { SidebarSettingsBody } from './SidebarSettingsBody.js';
 import { SidebarTasksPanel } from './SidebarTasksPanel.js';
 import { useSidebarController } from './useSidebarController.js';
-import { useThreadSessions } from './useThreadSessions.js';
 
 /** Final Console rail composition with a persistent voice + account footer across workspace and Settings. */
 export const SidebarHost = memo(function SidebarHost(props: SidebarProps): React.JSX.Element {
   const createBot = useBotCreation();
   const navigatePalette = (target: string) => (target === 'new' && createBot ? createBot('sidebar') : props.onNavigate(target));
   const controller = useSidebarController(props);
-  const { activeParallelCount } = useThreadSessions(props.activeThreadId);
-  const orchestration = useOptionalOrchestration();
   const collapsed = props.collapsed === true;
   const { bots, earlier } = splitBots(props.taskState.tasks);
   const [editing, setEditing] = useState<{ accountId: string; conversationId: string } | null>(null);
@@ -119,14 +114,6 @@ export const SidebarHost = memo(function SidebarHost(props: SidebarProps): React
         ) : (
           <div className="mt-auto flex shrink-0 flex-col gap-1.5 pt-1">
             <div id="sidebar-voice-dock" data-sidebar-voice-dock="expanded" className="empty:hidden" />
-            <SidebarParallelAgentsPill
-              activeCount={activeParallelCount}
-              onOpen={() => {
-                if (!props.activeThreadId) return;
-                orchestration?.requestAgentsPanel(props.activeThreadId);
-                props.onNavigate(`thread:${props.activeThreadId}`);
-              }}
-            />
             <SidebarAccountButton onOpenSettings={() => props.onNavigate('settings')} shortcuts={props.shortcuts} />
           </div>
         )}

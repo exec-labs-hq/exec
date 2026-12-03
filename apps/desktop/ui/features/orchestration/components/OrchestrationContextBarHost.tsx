@@ -1,5 +1,5 @@
 /** Connects the durable orchestration snapshot to the context-bar presentation. */
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { showErrorToast } from '../../../components/toast.js';
 import type { WorkspaceTab } from '../../../entities/workspace-tab/model/state.js';
@@ -51,8 +51,6 @@ export function OrchestrationContextBarHost({
   const { runs = [], runsByThread, refresh, dismissContextBar, isContextBarDismissed } = useOrchestration();
   const stop = useStopConfirmation(refresh);
   const [viewAnchor, setViewAnchor] = useState<HTMLElement | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const requestAnchor = useCallback(() => containerRef.current, []);
   const allRuns = runs.length > 0 ? runs : Array.from(runsByThread.values());
   const targetId = resolveTargetId(activeTab, activeConversationId);
 
@@ -125,7 +123,7 @@ export function OrchestrationContextBarHost({
   const hasStopPreviewError = stop.previewErrorWorkerId === stopTarget.id;
 
   return (
-    <div ref={containerRef}>
+    <div>
       <OrchestrationContextBar
         context={context}
         onView={(trigger) => setViewAnchor((open) => (open ? null : trigger))}
@@ -158,7 +156,6 @@ export function OrchestrationContextBarHost({
       <OrchestrationPanelSlot
         run={run}
         anchor={viewAnchor}
-        requestAnchor={requestAnchor}
         onAnchorChange={setViewAnchor}
         onOpenConversation={onOpenConversation}
         onOpenWorker={onOpenWorker}

@@ -63,9 +63,9 @@ export function SidebarPrimaryActions({
       <RailButton
         active={activePage === 'voice-history'}
         collapsed={collapsed}
-        icon={<Icon icon={VoiceModeGlyph} size="xsm" color="inherit" />}
+        icon={<Icon icon={VoiceModeGlyph} size="sm" color="inherit" />}
         isPage
-        label="Voice history"
+        label="Voice"
         onClick={() => onNavigate('voice-history')}
       />
       <RailButton

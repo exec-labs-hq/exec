@@ -21,12 +21,6 @@ vi.mock('@clerk/react', () => ({ useUser: () => ({ user: null }) }));
 vi.mock('../SidebarAccountButton.js', () => ({
   SidebarAccountButton: () => <button type="button" data-testid="account-control">Account</button>,
 }));
-vi.mock('../useThreadSessions.js', () => ({
-  useThreadSessions: () => ({ activeParallelCount: 0 }),
-}));
-vi.mock('../../../orchestration/public.js', () => ({
-  useOptionalOrchestration: () => null,
-}));
 vi.mock('../useSidebarController.js', () => ({
   useSidebarController: () => ({
     attentionCount: 0,
