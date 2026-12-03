@@ -35,17 +35,28 @@ try {
     if (config.prebuilt) throw new Error('Prebuilt E2E bundle is missing or stale');
     if (cancelled) throw new Error('E2E build was cancelled');
     // Vite asset plugins also write here. Every build and snapshot runs under the canonical kernel lock.
-    builder = spawn(process.execPath, ['--max-old-space-size=6144', join(config.desktopRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
-      cwd: config.desktopRoot, stdio: ['ignore', 'inherit', 'inherit'],
-      // The bundle's mode is explicit: a developer's own EXEC_OSS_MODE must never leak into a cloud E2E build.
-      env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey, VITE_EXEC_OSS_MODE: config.ossMode ? 'true' : 'false' },
-    });
-    const timeout = setTimeout(() => builder.kill('SIGKILL'), 240_000);
-    const settled = new Promise((resolve, reject) => {
-      builder.once('error', reject);
-      builder.once('close', (code) => code === 0 ? resolve() : reject(new Error(`E2E UI build failed (${code})`)));
-    });
-    try { await settled; } finally { clearTimeout(timeout); builder = null; }
+    // Two runners share one machine, so the OS can kill a build under memory pressure. That is not a code
+    // failure, so a build killed by a signal we did not send is retried once before the shard gives up.
+    for (let attempt = 1; ; attempt += 1) {
+      builder = spawn(process.execPath, ['--max-old-space-size=6144', join(config.desktopRoot, 'node_modules/vite/bin/vite.js'), 'build'], {
+        cwd: config.desktopRoot, stdio: ['ignore', 'inherit', 'inherit'],
+        // The bundle's mode is explicit: a developer's own EXEC_OSS_MODE must never leak into a cloud E2E build.
+        env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey, VITE_EXEC_OSS_MODE: config.ossMode ? 'true' : 'false' },
+      });
+      let timedOut = false;
+      const timeout = setTimeout(() => { timedOut = true; builder.kill('SIGKILL'); }, 240_000);
+      const settled = new Promise((resolve, reject) => {
+        builder.once('error', reject);
+        builder.once('close', (code, signal) => {
+          if (code === 0) resolve();
+          else reject(Object.assign(new Error(`E2E UI build failed (${code ?? signal})`), { retryable: code === null && !timedOut && !cancelled }));
+        });
+      });
+      try { await settled; break; } catch (error) {
+        if (!error.retryable || attempt >= 2) throw error;
+        process.stderr.write(`${error.message}; retrying the build once\n`);
+      } finally { clearTimeout(timeout); builder = null; }
+    }
     input = join(config.desktopRoot, 'dist');
     if (desktopFingerprint(config.repoRoot, config.clerkKey, Boolean(config.ossMode)) !== fingerprint) throw new Error('E2E inputs changed during the build');
     await writeFile(join(input, '.e2e-build-stamp.json'), JSON.stringify({ fingerprint }));
