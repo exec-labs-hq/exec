@@ -7,6 +7,7 @@ pub mod api_sync;
 pub mod commands;
 pub mod env_file;
 mod mode;
+mod provider_availability;
 mod session_refresh;
 pub mod store;
 pub mod sync_retry;
@@ -18,6 +19,8 @@ mod guard_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
+mod provider_availability_tests;
+#[cfg(test)]
 mod sync_rebind_tests;
 #[cfg(test)]
 mod sync_test_support;
@@ -27,19 +30,21 @@ mod sync_tests;
 mod tests;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::reliability::ServiceError;
 pub(crate) use commands::{
-    emit_voice_not_configured, generation_not_configured_for_kind, is_gemini_unconfigured,
-    is_openrouter_unconfigured, notify_voice_not_configured,
+    dictation_readiness, emit_voice_not_configured, generation_not_configured_for_kind,
+    is_gemini_unconfigured, is_openrouter_unconfigured, notify_voice_not_configured,
 };
 #[cfg(test)]
 pub use mode::parse_oss_mode;
 #[cfg(test)]
 pub(crate) use mode::with_test_oss_mode;
 pub use mode::{is_oss_mode, masked_hint};
+pub(crate) use provider_availability::DictationReadiness;
+use provider_availability::{ProviderAvailability, INITIAL_PROVIDER_REVISION};
 use serde::{Deserialize, Serialize};
 pub(crate) use session_refresh::refresh_session_if_rotated;
 use store::{OssProvidersPatch, OssProvidersRecord, PatchTransition};
@@ -91,6 +96,10 @@ impl OssProviderFieldStatus {
 #[serde(rename_all = "camelCase")]
 pub struct OssProvidersStatus {
     pub oss_mode: bool,
+    pub revision: u64,
+    /// A change to the key dictation uses is saved but the local API has not confirmed it yet.
+    /// Dictation waits until it does. Flips to false without a new revision.
+    pub dictation_syncing: bool,
     pub gemini: OssProviderFieldStatus,
     pub openrouter: OssProviderFieldStatus,
 }
@@ -103,7 +112,8 @@ pub struct ResolvedOssKeys {
 
 pub(crate) struct PatchOutcome {
     pub status: OssProvidersStatus,
-    pub gemini_became_configured: bool,
+    pub gemini_availability_changed: bool,
+    pub dictation_credential_changed: bool,
 }
 
 /// Lock order: `sync_gate` (async, outermost, held across a push) before `record` (std, never held
@@ -119,7 +129,7 @@ pub struct OssState {
     startup_gemini: Option<String>,
     startup_openrouter: Option<String>,
     record: Mutex<OssProvidersRecord>,
-    gemini_configured: AtomicBool,
+    availability: ProviderAvailability,
 }
 
 impl OssState {
@@ -143,6 +153,8 @@ impl OssState {
         };
         let (gemini_val, _) =
             store::resolve_entry(record.gemini.as_ref(), startup_gemini.as_deref());
+        let (openrouter_val, _) =
+            store::resolve_entry(record.openrouter.as_ref(), startup_openrouter.as_deref());
         let token_path = token::path_for(
             data_root,
             var(token::ENV_FILE)
@@ -164,13 +176,13 @@ impl OssState {
             token_path,
             token_cache,
             endpoint_override,
-            revision: AtomicU64::new(0),
+            revision: AtomicU64::new(INITIAL_PROVIDER_REVISION),
             sync_gate: tokio::sync::Mutex::new(()),
             oss_mode,
             startup_gemini,
             startup_openrouter,
             record: Mutex::new(record),
-            gemini_configured: AtomicBool::new(oss_mode && gemini_val.is_some()),
+            availability: ProviderAvailability::new(gemini_val.is_some(), openrouter_val.is_some()),
         })
     }
 
@@ -200,31 +212,18 @@ impl OssState {
         &self.sync_gate
     }
 
-    pub fn is_gemini_configured(&self) -> bool {
-        self.gemini_configured.load(Ordering::Acquire)
-    }
-
     pub fn status(&self) -> OssProvidersStatus {
         if !self.oss_mode {
             return OssProvidersStatus {
                 oss_mode: false,
+                revision: 0,
+                dictation_syncing: false,
                 gemini: OssProviderFieldStatus::unconfigured(),
                 openrouter: OssProviderFieldStatus::unconfigured(),
             };
         }
         let guard = self.record.lock().unwrap_or_else(PoisonError::into_inner);
-        self.status_for_record(&guard)
-    }
-
-    pub fn resolved_keys(&self) -> ResolvedOssKeys {
-        if !self.oss_mode {
-            return ResolvedOssKeys {
-                gemini: None,
-                openrouter: None,
-            };
-        }
-        let guard = self.record.lock().unwrap_or_else(PoisonError::into_inner);
-        self.resolved_for_record(&guard)
+        self.status_for_record(&guard, self.revision())
     }
 
     pub(crate) fn apply_patch(
@@ -234,7 +233,7 @@ impl OssState {
         let gemini_tx = store::parse_patch_field(&patch.gemini_api_key)?;
         let openrouter_tx = store::parse_patch_field(&patch.openrouter_api_key)?;
         let mut guard = self.record.lock().unwrap_or_else(PoisonError::into_inner);
-        let was_gemini = self.is_gemini_configured();
+        let previous = self.resolved_for_record(&guard);
         let mut next = guard.clone();
         if let PatchTransition::Update(state) = gemini_tx {
             next.gemini = Some(state);
@@ -255,18 +254,22 @@ impl OssState {
             resolved.gemini.as_deref(),
             resolved.openrouter.as_deref(),
         );
-        let now_gemini = self.oss_mode && resolved.gemini.is_some();
-        self.gemini_configured.store(now_gemini, Ordering::Release);
-        let status = self.status_for_record(&next);
+        let dictation_credential_changed =
+            previous.dictation_credential() != resolved.dictation_credential();
+        let revision = self.revision().wrapping_add(1);
+        self.availability
+            .update(&resolved, dictation_credential_changed.then_some(revision));
+        let status = self.status_for_record(&next, revision);
         *guard = next;
-        self.revision.fetch_add(1, Ordering::AcqRel);
+        self.revision.store(revision, Ordering::Release);
         Ok(PatchOutcome {
             status,
-            gemini_became_configured: !was_gemini && now_gemini,
+            gemini_availability_changed: previous.gemini.is_some() != resolved.gemini.is_some(),
+            dictation_credential_changed,
         })
     }
 
-    fn status_for_record(&self, record: &OssProvidersRecord) -> OssProvidersStatus {
+    fn status_for_record(&self, record: &OssProvidersRecord, revision: u64) -> OssProvidersStatus {
         let (g_val, g_src) =
             store::resolve_entry(record.gemini.as_ref(), self.startup_gemini.as_deref());
         let (o_val, o_src) = store::resolve_entry(
@@ -275,6 +278,8 @@ impl OssState {
         );
         OssProvidersStatus {
             oss_mode: self.oss_mode,
+            revision,
+            dictation_syncing: self.availability.dictation_sync_pending(),
             gemini: OssProviderFieldStatus::from_resolved(g_val.as_deref(), g_src),
             openrouter: OssProviderFieldStatus::from_resolved(o_val.as_deref(), o_src),
         }

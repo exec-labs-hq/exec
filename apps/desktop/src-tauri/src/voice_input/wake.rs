@@ -82,7 +82,7 @@ pub(crate) fn apply(
 }
 
 /// `apply` for callers that have the app, which also tells the Console when it is blocked.
-pub(crate) fn sync_listening(app: &AppHandle, microphone_granted: bool) {
+pub(crate) fn sync_listening<R: tauri::Runtime>(app: &AppHandle<R>, microphone_granted: bool) {
     let (Some(settings), Some(slot)) = (
         app.try_state::<Arc<VoiceSettingsState>>(),
         app.try_state::<Arc<BridgeSlot>>(),

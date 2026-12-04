@@ -92,7 +92,7 @@ The service reads ordinary process environment variables:
 | `PORT` | Optional container-style port; used only when `ADDR` is unset |
 | `DATABASE_URL` | Postgres URL; optional only when auth is disabled in local scaffold mode |
 | `GOOGLE_GEMINI_API_KEY` | Server-only Google Gemini API key for `/v1/voice/live` and `/v1/voice/preview` (`GEMINI_API_KEY` / `GOOGLE_API_KEY` aliases) |
-| `EXEC_LIVE_MODEL` / `EXEC_LIVE_ALLOWED_VOICES` | Voice model (`gemini-3.8-live`) and optional server voice allowlist |
+| `EXEC_LIVE_MODEL` / `EXEC_LIVE_ALLOWED_VOICES` | Voice model (`gemini-4-live`) and optional server voice allowlist |
 | `CLERK_SECRET_KEY` | Server-only Clerk API and session-verification key |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Server-only signing secret for `/v1/webhooks/clerk`; optional only during local development |
 | `CLERK_AUTHORIZED_PARTIES` | Comma-separated allowlist for non-empty Clerk `azp` claims; defaults to packaged Tauri and local Vite origins |

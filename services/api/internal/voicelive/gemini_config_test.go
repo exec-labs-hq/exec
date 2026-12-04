@@ -15,6 +15,28 @@ func TestGeminiConfigAcceptsTheDefaultsAndTheSameModelSpelledWithAPrefix(t *test
 	}
 }
 
+// The previous pin is still written by installed desktops and by .env files copied from the old
+// example. Refusing it would break every call or stop the API at boot, so it maps to the new model.
+func TestGeminiConfigMapsThePreviousPinOntoTheCurrentModel(t *testing.T) {
+	for _, model := range []string{LegacyGeminiModel, "models/" + LegacyGeminiModel, " " + LegacyGeminiModel + " "} {
+		got, _, err := GeminiConfig(model, nil)
+		if err != nil || got != GeminiModel {
+			t.Fatalf("%q: got %q, %v", model, got, err)
+		}
+	}
+	if GeminiModel != "gemini-4-live" {
+		t.Fatalf("the relay must serve gemini-4-live, got %q", GeminiModel)
+	}
+}
+
+func TestAnOlderDesktopNamingThePreviousModelStillGetsTheCurrentOne(t *testing.T) {
+	g := newGemini(t)
+	geminiSessionStarted(t, g, `{"type":"session.start","session":{"model":"gemini-3.8-live"}}`)
+	if model := g.waitFor(1)[0]["setup"].(map[string]any)["model"]; model != "models/gemini-4-live" {
+		t.Fatalf("upstream model = %v, want models/gemini-4-live", model)
+	}
+}
+
 func TestGeminiConfigRejectsLegacyAndForeignModelsWithAnActionableMessage(t *testing.T) {
 	for _, model := range []string{"gpt-live-1", "gpt-realtime", "gemini-3.1-flash-live-preview"} {
 		_, _, err := GeminiConfig(model, nil)

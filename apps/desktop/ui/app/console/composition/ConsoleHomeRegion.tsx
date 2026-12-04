@@ -32,7 +32,7 @@ export function ConsoleHomeRegion({ ports }: { ports: ConsoleCompositionPorts })
     }
     : undefined;
   return (
-    <section className="min-h-0 flex-1 overflow-y-auto" hidden={!root.routeState.isHome}>
+    <section className="min-h-0 flex-1 overflow-y-auto bg-background surface-stage" hidden={!root.routeState.isHome}>
       <HomePage
         workspace={root.workspace}
         composer={(

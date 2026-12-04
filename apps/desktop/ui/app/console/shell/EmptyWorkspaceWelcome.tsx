@@ -14,7 +14,7 @@ export interface EmptyWorkspaceWelcomeProps {
 /** Starting context before a worktree has an open tab. */
 export function EmptyWorkspaceWelcome({ repositoryName, branch, onCompose, bottomInset = 0 }: EmptyWorkspaceWelcomeProps = {}): React.JSX.Element {
   return (
-    <div className="flex h-full min-h-0 overflow-y-auto px-6 pt-10 sm:px-10" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}>
+    <div className="flex h-full min-h-0 overflow-y-auto bg-background surface-stage px-6 pt-10 sm:px-10" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}>
       <h1 className="sr-only">Workspace</h1>
       <div className="mx-auto my-auto w-full">
         <WorkspaceWelcomeCard

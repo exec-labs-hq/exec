@@ -38,7 +38,7 @@ test('a call tied to a chat names that chat on its session and its request', asy
   assert.equal(started && 'conversation_id' in started ? started.conversation_id : undefined, 'chat-1');
   assert.equal(request && request.t === 'realtime_transcript' ? request.conversation_id : undefined, 'chat-1');
   assert.equal(started?.t === 'realtime_session_started' ? started.provider : undefined, 'google');
-  assert.equal(started?.t === 'realtime_session_started' ? started.model : undefined, 'gemini-3.8-live');
+  assert.equal(started?.t === 'realtime_session_started' ? started.model : undefined, 'gemini-4-live');
 });
 
 test('a call tied to no chat names none, but still carries the request and its id', async () => {
@@ -143,7 +143,7 @@ test('Gemini usage preserves the reported input PCM duration without inventing t
   assert.equal(usage?.t, 'realtime_usage');
   if (usage?.t !== 'realtime_usage') return;
   assert.equal(usage.provider, 'google');
-  assert.equal(usage.model, 'gemini-3.8-live');
+  assert.equal(usage.model, 'gemini-4-live');
   assert.equal(usage.audio_input_ms, 1_250);
   assert.equal(usage.total_tokens, 0);
   assert.equal(usage.audio_input_tokens, 0);
@@ -201,7 +201,7 @@ test('a spoken call sends the selected Gemini voice on its start frame and recor
   await tick(30);
   const start = JSON.parse(board.sockets[0]!.sent.find((frame: string) => frame.includes('session.start'))!);
   assert.equal(start.session.audio.output.voice, 'Kore');
-  assert.equal(start.session.model, 'gemini-3.8-live');
+  assert.equal(start.session.model, 'gemini-4-live');
   const started = sent.find((m) => m.t === 'realtime_session_started');
   assert.equal(started?.t === 'realtime_session_started' ? started.voice : undefined, 'Kore');
 });

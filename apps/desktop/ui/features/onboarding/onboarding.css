@@ -46,3 +46,31 @@
 .onboarding-dialog::backdrop {
   background: transparent;
 }
+
+/* The preview frame echoes the landing page's brushed backdrop behind the demos. */
+.onboarding-preview {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--foreground) 1.5%, transparent) 0 1px,
+      transparent 1px 4px
+    ),
+    radial-gradient(
+      114% 86% at 0% 0%,
+      color-mix(in srgb, var(--primary) var(--onboarding-preview-tint, 18%), transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      104% 100% at 100% 100%,
+      color-mix(in srgb, var(--primary) var(--onboarding-preview-tint, 18%), transparent),
+      transparent 60%
+    );
+}
+
+:where([data-palette='exec-dark']) .onboarding-preview { --onboarding-preview-tint: 16%; }
+:where([data-palette='paper']) .onboarding-preview { --onboarding-preview-tint: 2%; }
+:where([data-palette='true-black']) .onboarding-preview { background-image: none; }
+
+@media (forced-colors: active) {
+  .onboarding-preview { background-image: none; }
+}

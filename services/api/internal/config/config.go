@@ -17,7 +17,7 @@ type Auth struct {
 }
 
 type Inference struct {
-	// Voice uses Gemini 3.8 Live; this credential is never sent to the desktop.
+	// Voice uses Gemini 4 Live; this credential is never sent to the desktop.
 	GeminiAPIKey string
 	// LiveModel empty means the Gemini relay default. LiveAllowedVoices is a server allowlist.
 	LiveModel         string

@@ -47,7 +47,7 @@ test('VoiceFailureLatch closes capture and prevents trailing ptt_stop from clobb
     liveThinking: true,
     liveCallUp: false,
     captureWasOpen: true,
-    voiceBinding: { conversationId: 'c1', model: 'gemini-3.8-live', voice: 'Puck', spokenReplies: true },
+    voiceBinding: { conversationId: 'c1', model: 'gemini-4-live', voice: 'Puck', spokenReplies: true },
     voiceSessionGeneration: 1,
     pttHeld: true,
     handsfreeLocked: true,
@@ -143,7 +143,7 @@ test('VoiceInputSession bounds rapid post-open upstream drops instead of looping
       flush: () => undefined,
     },
     config: {
-      model: 'gemini-3.8-live',
+      model: 'gemini-4-live',
       voice: 'Puck',
       turnDetection: 'server_vad',
       noiseReduction: 'near_field',

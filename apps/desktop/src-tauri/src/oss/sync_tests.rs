@@ -37,26 +37,36 @@ async fn put_sends_the_bearer_and_both_keys_and_classifies_failures() {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let secret = "t".repeat(64);
     assert_eq!(
-        put_providers(&client, &url, &secret, &keys("g", "o")).await,
+        put_providers(&client, &url, &secret, &keys("g", "o"), || false).await,
         Err(SyncError::Rejected(503))
     );
     assert_eq!(
-        put_providers(&client, &url, &secret, &keys("g", "o")).await,
+        put_providers(&client, &url, &secret, &keys("g", "o"), || false).await,
         Err(SyncError::Rejected(401))
     );
     assert_eq!(
-        put_providers(&client, &url, &secret, &keys("g", "o")).await,
+        put_providers(&client, &url, &secret, &keys("g", "o"), || false).await,
         Err(SyncError::Rejected(400))
     );
     assert_eq!(
-        put_providers(&client, &url, &secret, &keys("g", "o")).await,
+        put_providers(&client, &url, &secret, &keys("g", "o"), || false).await,
         Ok(())
     );
     let fourth = api.seen.lock().unwrap()[3].clone();
     assert_eq!(fourth.authorization, format!("Bearer {secret}"));
+    assert_eq!(fourth.if_match, "\"test-revision-1\"");
     assert_eq!(
         fourth.body,
         serde_json::json!({"gemini_api_key": "g", "openrouter_api_key": "o"})
+    );
+    assert_eq!(
+        put_providers(&client, &url, &secret, &keys("old", "old"), || true).await,
+        Err(SyncError::Superseded)
+    );
+    assert_eq!(
+        api.seen.lock().unwrap().len(),
+        4,
+        "no PUT for obsolete local state"
     );
 
     let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -64,7 +74,7 @@ async fn put_sends_the_bearer_and_both_keys_and_classifies_failures() {
     drop(closed);
     let dead_url = super::api_sync::resolve_loopback_providers_url(Some(&base(dead))).unwrap();
     assert_eq!(
-        put_providers(&client, &dead_url, &secret, &keys("g", "o")).await,
+        put_providers(&client, &dead_url, &secret, &keys("g", "o"), || false).await,
         Err(SyncError::Unreachable),
         "an unreachable API is an error, never a silent success"
     );

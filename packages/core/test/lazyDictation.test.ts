@@ -177,7 +177,7 @@ test('mode 0 keeps the eager session; mode 1 returns the lazy owner', () => {
     voiceAdapter: {},
     cfg: { turnDetection: 'server_vad', realtimeVoice: 'Puck' },
     noiseReduction: 'near_field',
-    model: 'gemini-3.8-live',
+    model: 'gemini-4-live',
     target: 'chat',
     isTarget: () => true,
     send: () => undefined,

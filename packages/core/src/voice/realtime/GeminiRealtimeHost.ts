@@ -1,5 +1,5 @@
 /**
- * GeminiRealtimeHost - Gemini 3.8 Live implementation of `RealtimeHost` over `/v1/voice/live`.
+ * GeminiRealtimeHost - Gemini 4 Live implementation of `RealtimeHost` over `/v1/voice/live`.
  */
 
 import { DEFAULT_VOICE, normalizeLegacyVoice } from '../characters.js';

@@ -62,7 +62,7 @@ type Config struct {
 
 // Client implements inference.Chatter, inference.Decider, inference.Catalog,
 // inference.ImageGenerator, inference.ImageCatalog, inference.AudioGenerator,
-// inference.Transcriber, and inference.MediaCatalog.
+// inference.Transcriber, inference.PCMTranscriber, and inference.MediaCatalog.
 type Client struct {
 	sdk        *sdk.OpenRouter
 	rawHTTP    httpDoer
@@ -87,6 +87,7 @@ var (
 	_ inference.Catalog        = (*Client)(nil)
 	_ inference.AudioGenerator = (*Client)(nil)
 	_ inference.Transcriber    = (*Client)(nil)
+	_ inference.PCMTranscriber = (*Client)(nil)
 	_ inference.MediaCatalog   = (*Client)(nil)
 )
 
@@ -137,6 +138,6 @@ func (c *Client) Provider() inference.Provider {
 	return inference.Provider{
 		Name: Name, Chat: c, Decide: c, Catalog: c,
 		Images: c, ImageCatalog: c,
-		Audio: c, Transcribe: c, MediaCatalog: c,
+		Audio: c, Transcribe: c, Dictation: c, MediaCatalog: c,
 	}
 }

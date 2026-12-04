@@ -27,7 +27,7 @@ function host(thinking: boolean[], prebound = true) {
     liveThinking: false,
     liveCallUp: false,
     captureWasOpen: false,
-    voiceBinding: prebound ? { conversationId: 'c1', model: 'gemini-3.8-live', voice: 'Puck', spokenReplies: true } : null,
+    voiceBinding: prebound ? { conversationId: 'c1', model: 'gemini-4-live', voice: 'Puck', spokenReplies: true } : null,
     voiceSessionGeneration: 0,
     pttHeld: false,
     handsfreeLocked: false,
@@ -36,7 +36,7 @@ function host(thinking: boolean[], prebound = true) {
   };
   const shipped: boolean[] = [];
   const runtime = {
-    cfg: { realtimeModel: 'gemini-3.8-live', realtimeVoice: 'Puck' },
+    cfg: { realtimeModel: 'gemini-4-live', realtimeVoice: 'Puck' },
     apiBaseUrl: 'http://127.0.0.1:8080',
     substrate: engine,
     engineOk: true,

@@ -4,6 +4,7 @@ import { loadStoredWorkspaceTabs, saveStoredWorkspaceTabs } from '../../../entit
 import { MAX_WORKSPACE_TABS, pruneWorkspaceTabs } from '../../../entities/workspace-tab/model/limits.js';
 import { emptyWorkspaceTabs, type WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { useCoreEvent } from '../../../components/hooks/index.js';
+import { routeForOssProviderKey } from '../../../features/settings/public.js';
 import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { onOssOpenSettings } from '../../../platform/oss/oss-providers.js';
 import { parseConsoleRoute, routeKeyFor, selectConsoleRoute, type ConsoleRoute } from '../model/route.js';
@@ -211,7 +212,12 @@ export function useConsoleNavigation({
     const off = onOssOpenSettings((payload) => {
       if (!active) return;
       const section = typeof payload?.section === 'string' ? payload.section.trim() : '';
-      navigateRef.current(section && section !== 'general' ? `settings:${section}` : 'settings');
+      if (section && section !== 'general') {
+        navigateRef.current(`settings:${section}`);
+      } else {
+        const provider = payload?.provider;
+        navigateRef.current(provider === 'gemini' || provider === 'openrouter' ? routeForOssProviderKey(provider) : 'settings');
+      }
     });
     return () => {
       active = false;

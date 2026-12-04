@@ -81,7 +81,7 @@ export interface CompanionState {
   /** Plain text explaining a failed call or summon when `sessionState === 'error'`. */
   callError?: string;
   /** Why the call failed, when the pill must treat it differently from a generic failure. */
-  callErrorKind?: 'voice_not_configured';
+  callErrorKind?: 'voice_not_configured' | 'dictation_settings_syncing';
   /** The current conversation's agent/model is being changed; retain its last known identity. */
   configurationPending?: boolean;
   /** Control-free switch failure detail, at most 240 Unicode code points. */

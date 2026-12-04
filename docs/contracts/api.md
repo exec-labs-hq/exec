@@ -44,7 +44,7 @@ Served by `internal/voicelive` through `internal/http/handlers/voice_live.go`.
 |---|---|---|
 | `GET /v1/voice/live` | WebSocket upgrade, `Authorization: Bearer` | 30 min per session, 10 min without client frames, 2 sessions per person |
 
-Baymax uses Gemini 3.8 Live through the authenticated API. The API holds the Google key and normalizes provider messages into Exec's existing `session.*` voice contract. The desktop sends its Clerk credential only to the configured Exec API.
+Baymax uses Gemini 4 Live through the authenticated API. The API holds the Google key and normalizes provider messages into Exec's existing `session.*` voice contract. The desktop sends its Clerk credential only to the configured Exec API.
 
 The relay enforces these boundaries:
 
@@ -90,7 +90,7 @@ Transcripts use provider `startOffset`/`endOffset` while the first connection is
 
 A `goAway` warning starts a planned rotation. The old connection keeps serving until nothing is generating, no tool call is open or held, the person is neither speaking nor waiting for the first answer to a recognised turn, and the provider reports a resumable state. Rotation happens by `timeLeft` minus 1 second at the latest, and never later than 15 seconds after the warning (3 seconds without `timeLeft`). At the deadline the last handle is used even if the provider has since reported a non-resumable state, which the documentation says can lose some data. With no handle the session ends with `session_expired` at the deadline. Up to 3 resumptions are allowed per session; this is a policy bound. Resumption never replays tool side effects. A call still open is answered with an unknown-outcome error (it may or may not have completed; nothing is claimed undone). An answer the desktop already produced is delivered as it was. The provider's behavior for those call IDs after resuming is not documented. A rejection ends the session visibly as `provider_error`.
 
-Configuration: `GOOGLE_GEMINI_API_KEY` (preferred), `GEMINI_API_KEY`, or `GOOGLE_API_KEY`, plus optional `EXEC_LIVE_MODEL` and `EXEC_LIVE_ALLOWED_VOICES`. The desktop pins `gemini-3.8-live`, so `EXEC_LIVE_MODEL` may only be unset or that value. Any other value (for example a legacy `gpt-live-1`) stops the API at startup with an actionable message, rather than breaking every call or falling back to another provider. A restricted `EXEC_LIVE_ALLOWED_VOICES` must name only catalog voices and include `Puck`. Voice previews apply the same effective list and return `invalid_request` for a voice a call would refuse. Settings lists the full catalog and does not query the server, so a restricted voice shows its sample as unavailable. `EXEC_LIVE_VOICE=Puck` is the desktop default override. Every voice is Baymax; Settings presents descriptive variants. Known legacy voice preferences follow the new default. Dictation into a bound chat (spoken replies off) is not a Gemini call: it uses the legacy OpenAI realtime endpoint, requests no voice, and runs on the voice the server resolves from `EXEC_REALTIME_*`. That endpoint retains its separate `OPENAI_API_KEY` and `EXEC_REALTIME_*` configuration.
+Configuration: `GOOGLE_GEMINI_API_KEY` (preferred), `GEMINI_API_KEY`, or `GOOGLE_API_KEY`, plus optional `EXEC_LIVE_MODEL` and `EXEC_LIVE_ALLOWED_VOICES`. The desktop pins `gemini-4-live`, so `EXEC_LIVE_MODEL` may only be unset or that value. Any other value (for example a legacy `gpt-live-1`) stops the API at startup with an actionable message, rather than breaking every call or falling back to another provider. A restricted `EXEC_LIVE_ALLOWED_VOICES` must name only catalog voices and include `Puck`. Voice previews apply the same effective list and return `invalid_request` for a voice a call would refuse. Settings lists the full catalog and does not query the server, so a restricted voice shows its sample as unavailable. `EXEC_LIVE_VOICE=Puck` is the desktop default override. Every voice is Baymax; Settings presents descriptive variants. Known legacy voice preferences follow the new default. Dictation into a bound chat (spoken replies off) is not a Gemini call: it uses the legacy OpenAI realtime endpoint, requests no voice, and runs on the voice the server resolves from `EXEC_REALTIME_*`. That endpoint retains its separate `OPENAI_API_KEY` and `EXEC_REALTIME_*` configuration.
 
 `POST /v1/voice/preview` accepts only a catalog voice and fixed server-owned text. Gemini Live produces a bounded 24 kHz WAV sample, cached per voice; the response remains `{mime, audio}` with base64 audio. Preview and live calls use the same model and voice catalog.
 
@@ -103,22 +103,47 @@ Push-to-talk dictation turns one held key press into text, with no spoken reply.
 |---|---|---|
 | `GET /v1/dictation/live?language=<tag>` | WebSocket upgrade, `Authorization: Bearer` | 30 min per session, 2 min without client frames, 2 sessions per person, 130 s per take |
 
-The API holds the Google key and relays to `gemini-3.5-transcribe-live` with manual activity signals, so the model never guesses where a take ends.
-`language` is an optional BCP-47 tag (2 or 3 letters, up to two subtags); anything else is HTTP 400. Without it the model detects the language from speech.
+The API holds the provider keys. Managed mode and self-hosted mode with a
+Gemini key relay to `gemini-3.5-transcribe-live` with manual activity signals.
+Self-hosted mode with only an OpenRouter key buffers one bounded take in
+memory and sends it to `google/gemini-3.5-transcribe` as a WAV recording on
+`take.end`, with a finalization deadline that grows with the audio length (see below). A take uses one
+provider. The API sends no automatic retry and cancels the active request
+when its client or effective provider is retired.
+`language` is an optional BCP-47 tag (2 or 3 letters, up to two subtags); anything else is HTTP 400.
+OpenRouter uses the two-letter base language when available. Without a usable
+hint, the model detects the language from speech.
 A person over the session cap gets HTTP 429 `dictation_busy` before the upgrade.
 
 Client frames are JSON text: `take.start{take}`, `take.audio{data}` (base64 PCM16 mono, 24 kHz), `take.end` and `take.cancel`.
 Server frames are `take.final{take,text}` or `error{take?,code}` where `code` is `upstream`, `timeout`, `too_long`, `protocol` or `accounting_busy`.
 Each wire attempt has its own identifier, including a retry of the same desktop take.
-The relay reserves one of 16 accounting slots before admitting a take and keeps it
-until its ledger write completes. Capacity is shared across that relay's sockets;
+The Gemini Live relay reserves one of 16 accounting slots before admitting a
+take and keeps it until its ledger write completes. Capacity is shared across its sockets;
 `accounting_busy` refuses a take before audio or provider work for it is accepted.
-Interim transcripts are never forwarded: the desktop inserts text once, on release.
+Interim transcripts are never forwarded. A successful take returns one text
+field, including an empty string when there is no speech. The desktop
+inserts the final text at most once, after release.
 
-The relay dials Google when the client connects and keeps that connection warm between takes, so a take starts without a handshake.
+The Gemini Live relay dials Google when the client connects and keeps the connection warm between takes.
 Google's connection is replaced after an error or cancel, and retired after 20 takes or 10 minutes.
 Audio is validated and counted in memory, never persisted, and neither audio nor transcripts are logged.
-Usage is recorded per take as `audio_input_ms` on provider `google`; takes are counted by `exec_api_dictation_takes_total` and time to the final text by `exec_api_dictation_finalize_seconds`.
+Gemini Live usage tracks `audio_input_ms` under provider `google`.
+OpenRouter takes use the inference ledger, including provider-reported usage
+when available.
+Takes are counted by `exec_api_dictation_takes_total` and time to final text by
+`exec_api_dictation_finalize_seconds`. For OpenRouter dictation,
+`exec_api_oss_openrouter_dictation_finalize_seconds` measures time from
+release to the terminal outcome, including timeouts.
+An OpenRouter take has 8 seconds plus half its audio length, counted from release, to finish.
+The desktop gives up 4 seconds after that, so the relay always answers first.
+A provider refusal of the key (HTTP 401 or 402) is reported to the desktop as the error code `key_rejected`, and every other provider failure as `upstream`.
+
+In self-hosted mode, the authenticated loopback `GET /v1/oss/providers`
+returns redacted configuration status and an opaque `ETag`. The desktop
+sends that tag with `If-Match` when updating keys. Each accepted update
+advances the tag. An out-of-date update receives HTTP 412 without changing
+the keys, and the desktop reloads the tag before a bounded retry.
 
 ## Inference Gateway
 

@@ -1,4 +1,5 @@
 import { SettingsGlyph } from '../../../components/icons/index.js';
+import type { OssProviderId } from '../../../platform/oss/oss-providers.js';
 import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { SettingsHeader } from '../primitives/public.js';
 import { AccountSettingsGroup } from './components/AccountSettingsGroup.js';
@@ -7,7 +8,7 @@ import { AppUpdatesSettingsGroup } from './components/AppUpdatesSettingsGroup.js
 import { OssProvidersSettingsGroup } from './components/OssProvidersSettingsGroup.js';
 
 /** General Settings page composition with each stateful group independently bounded. */
-export function GeneralSettingsPage(): React.JSX.Element {
+export function GeneralSettingsPage({ focusProvider }: { focusProvider?: OssProviderId | undefined }): React.JSX.Element {
   if (isOssMode()) {
     return (
       <>
@@ -17,7 +18,7 @@ export function GeneralSettingsPage(): React.JSX.Element {
           description="Your API keys and appearance."
           icon={SettingsGlyph}
         />
-        <OssProvidersSettingsGroup />
+        <OssProvidersSettingsGroup focusProvider={focusProvider} />
         <AppearanceSettingsGroup />
         <AppUpdatesSettingsGroup />
       </>

@@ -1054,7 +1054,7 @@ async fn bind_voice_conversation(
     let Some(bridge) = slot.get("bind_voice_conversation") else {
         return Ok(WriteAcceptance::Rejected);
     };
-    // Voice runs through Exec's centralized Gemini 3.8 Live adapter for both spoken calls and
+    // Voice runs through Exec's centralized Gemini 4 Live adapter for both spoken calls and
     // dictation. Only the person's explicit Settings pick is forwarded; with no pick, core resolves
     // EXEC_LIVE_VOICE (default Puck).
     let preferences = voice_settings.get();

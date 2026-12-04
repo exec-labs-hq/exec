@@ -89,6 +89,8 @@ Never use raw hex values or `rgba()` for values that have token equivalents.
 
 **Forbidden:** Raw hex colors like `#0a0a0a`, `#71717a`, `#18181b`. Use the semantic token.
 
+**Entry backgrounds.** Use `surface-stage` with `bg-background` on Home and empty workspace or chat entry screens. A static diagonal wash brings in `--primary` near the entry controls and fades into the page fill. True Black and forced-colors mode use the solid fill alone.
+
 **Acceptable exceptions** (surface-specific palettes):
 - `AuthHero.tsx` uses `#0a0a0a` and `#fff` intentionally for its light-card-on-dark surface. This is a deliberate design choice for the auth branding surface.
 

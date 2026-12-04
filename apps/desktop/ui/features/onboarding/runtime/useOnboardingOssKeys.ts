@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
 
 import {
+  type OssProviderId,
   type OssProvidersPatch,
   type OssProvidersStatus,
 } from '../../../platform/oss/oss-providers.js';
+import { INVALID_OSS_API_KEY, isOssApiKeyValid } from '../../../platform/oss/provider-key-validation.js';
 import { useOssProviders } from '../../../platform/oss/useOssProviders.js';
-
-export type OssProviderId = 'gemini' | 'openrouter';
 
 export interface OnboardingOssKeysState {
   status: OssProvidersStatus | null;
@@ -28,7 +28,6 @@ export interface OnboardingOssKeysState {
   saveDrafts: () => Promise<boolean>;
 }
 
-const INVALID_KEY_ERROR = 'Enter a valid API key without line breaks (up to 512 characters).';
 const SAVE_FAILED_ERROR = "Couldn't save provider keys right now. Try again.";
 
 /**
@@ -79,15 +78,15 @@ export function useOnboardingOssKeys(): OnboardingOssKeysState {
     const trimmedOpenrouter = openrouterDraft.trim();
     const patch: OssProvidersPatch = {};
     if (trimmedGemini !== '') {
-      if (trimmedGemini.length > 512 || /[\r\n\0]/.test(trimmedGemini)) {
-        setLocalError(INVALID_KEY_ERROR);
+      if (!isOssApiKeyValid(geminiDraft)) {
+        setLocalError(INVALID_OSS_API_KEY);
         return false;
       }
       patch.geminiApiKey = trimmedGemini;
     }
     if (trimmedOpenrouter !== '') {
-      if (trimmedOpenrouter.length > 512 || /[\r\n\0]/.test(trimmedOpenrouter)) {
-        setLocalError(INVALID_KEY_ERROR);
+      if (!isOssApiKeyValid(openrouterDraft)) {
+        setLocalError(INVALID_OSS_API_KEY);
         return false;
       }
       patch.openrouterApiKey = trimmedOpenrouter;

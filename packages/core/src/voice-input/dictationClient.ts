@@ -21,6 +21,14 @@ export const IDLE_CLOSE_MS = 60_000;
  * this fires if the relay is silent past both.
  */
 export const FINAL_BACKSTOP_MS = 12_000;
+/**
+ * A transcription request on release earns this much extra wait per second of speech, so a long
+ * take is not abandoned while the provider is still working. Matches `batchSlackPerAudioSecond`
+ * in the relay, whose own limit is always shorter than this backstop.
+ */
+const BACKSTOP_SLACK_PER_AUDIO_SECOND = 0.5;
+/** 24 kHz mono 16-bit speech. */
+const BYTES_PER_SECOND = 24_000 * 2;
 /** Frames held while connecting: 100ms each, so this is longer than the longest take. */
 const MAX_HELD_FRAMES = 1_600;
 
@@ -28,6 +36,13 @@ const MAX_HELD_FRAMES = 1_600;
 export function dictationUrl(apiBaseUrl: string, language: string | undefined): string {
   const base = `${apiBaseUrl.replace(/\/$/, '').replace(/^http/, 'ws')}/v1/dictation/live`;
   return language === undefined ? base : `${base}?language=${encodeURIComponent(language)}`;
+}
+
+/** The relay's closed error codes, as the failure the desktop words. Anything unknown is `upstream`. */
+function failureOfRelayCode(code: unknown): DictationFailure {
+  if (code === 'timeout') return 'timeout';
+  if (code === 'key_rejected') return 'key';
+  return 'upstream';
 }
 
 export interface TakeHandlers {
@@ -45,7 +60,7 @@ export interface DictationClientDeps {
   finalBackstopMs?: number;
 }
 
-type Take = { id: string; handlers: TakeHandlers; backstop: ReturnType<typeof setTimeout> | null };
+type Take = { id: string; handlers: TakeHandlers; backstop: ReturnType<typeof setTimeout> | null; audioBytes: number };
 
 export class DictationClient {
   private socket: RealtimeSocket | null = null;
@@ -70,7 +85,7 @@ export class DictationClient {
   startTake(_id: string, language: string | undefined, handlers: TakeHandlers): void {
     this.cancelTake();
     const id = randomUUID();
-    this.take = { id, handlers, backstop: null };
+    this.take = { id, handlers, backstop: null, audioBytes: 0 };
     this.warm(language);
     this.post({ type: 'take.start', take: id });
   }
@@ -78,6 +93,7 @@ export class DictationClient {
   /** One chunk of 24 kHz mono 16-bit speech. */
   audio(pcm: Buffer): void {
     if (this.take === null) return;
+    this.take.audioBytes += pcm.length;
     this.post({ type: 'take.audio', data: pcm.toString('base64') });
   }
 
@@ -85,7 +101,9 @@ export class DictationClient {
     const take = this.take;
     if (take === null) return;
     this.post({ type: 'take.end' });
-    take.backstop = setTimeout(() => this.fail(take, 'timeout'), this.deps.finalBackstopMs ?? FINAL_BACKSTOP_MS);
+    const speechMs = (take.audioBytes / BYTES_PER_SECOND) * 1000;
+    const backstopMs = (this.deps.finalBackstopMs ?? FINAL_BACKSTOP_MS) + speechMs * BACKSTOP_SLACK_PER_AUDIO_SECOND;
+    take.backstop = setTimeout(() => this.fail(take, 'timeout'), backstopMs);
     take.backstop.unref?.();
   }
 
@@ -157,7 +175,7 @@ export class DictationClient {
       this.abandonTake();
       take.handlers.onFinal(frame.text);
     } else if (frame.type === 'error') {
-      this.fail(take, frame.code === 'timeout' ? 'timeout' : 'upstream');
+      this.fail(take, failureOfRelayCode(frame.code));
     }
   }
 
@@ -173,7 +191,7 @@ export class DictationClient {
     this.abandonTake();
     this.closeSocket();
     processLogger().child({ component: 'dictation' }).warn('dictation attempt failed', { code: reason });
-    metrics.inc('exec_voice_failures_total', { reason: reason === 'upstream' || reason === 'mic' ? 'other' : reason });
+    metrics.inc('exec_voice_failures_total', { reason: reason === 'upstream' || reason === 'mic' || reason === 'key' ? 'other' : reason });
     take.handlers.onFailed(reason);
   }
 

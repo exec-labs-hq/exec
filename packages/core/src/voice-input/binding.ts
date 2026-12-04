@@ -1,8 +1,8 @@
 /**
  * What a bound conversation is: which chat, and how it is heard and answered.
  *
- * Both spoken calls and dictation run through Exec's centralized Gemini 3.8 Live
- * provider adapter (`gemini-3.8-live` and the Gemini voice catalog). Legacy saved
+ * Both spoken calls and dictation run through Exec's centralized Gemini 4 Live
+ * provider adapter (`gemini-4-live` and the Gemini voice catalog). Legacy saved
  * OpenAI model or voice names migrate cleanly to the Gemini defaults while an
  * unknown explicit voice or model stays as given and fails visibly.
  */

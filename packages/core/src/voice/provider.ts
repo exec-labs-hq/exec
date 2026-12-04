@@ -3,7 +3,7 @@
  *
  * Every voice surface in Exec (spoken live calls, dictation-only transcription,
  * and voice previews) runs through one provider boundary backed solely by
- * Gemini 3.8 Live (`gemini-3.8-live`) over `/v1/voice/live`.
+ * Gemini 4 Live (`gemini-4-live`) over `/v1/voice/live`.
  */
 
 import { DEFAULT_VOICE, normalizeLegacyVoice } from './characters.js';
@@ -18,9 +18,11 @@ export type VoiceProviderId = 'gemini';
 
 export const VOICE_PROVIDER_ID: VoiceProviderId = 'gemini';
 export const VOICE_LEDGER_PROVIDER = 'google' as const;
-export const VOICE_MODEL = 'gemini-3.8-live' as const;
+export const VOICE_MODEL = 'gemini-4-live' as const;
 
 const LEGACY_VOICE_MODELS: Record<string, true> = {
+  // The previous Gemini pin. Saved settings and `.env` files still carry it.
+  'gemini-3.8-live': true,
   'gpt-realtime': true,
   'gpt-realtime-mini': true,
   'gpt-realtime-2': true,
@@ -34,15 +36,15 @@ export function relayUrl(apiBaseUrl: string): string {
 
 /**
  * Resolves a saved or requested model ID onto the supported Gemini Live model.
- * Empty values and retired OpenAI model IDs migrate cleanly to `gemini-3.8-live`;
- * explicit `models/gemini-3.8-live` strips the resource prefix; unknown explicit
- * values pass through so misconfiguration fails visibly rather than silently.
+ * Empty values, retired OpenAI model IDs and the previous `gemini-3.8-live` pin
+ * migrate cleanly to `gemini-4-live`; an explicit `models/` prefix is stripped
+ * first; unknown explicit values pass through so misconfiguration fails visibly
+ * rather than silently.
  */
 export function normalizeVoiceModel(model?: string | null): string {
-  const trimmed = model?.trim() ?? '';
-  if (!trimmed || Object.hasOwn(LEGACY_VOICE_MODELS, trimmed)) return VOICE_MODEL;
-  const stripped = trimmed.replace(/^models\//, '');
-  return stripped || VOICE_MODEL;
+  const stripped = (model?.trim() ?? '').replace(/^models\//, '');
+  if (!stripped || Object.hasOwn(LEGACY_VOICE_MODELS, stripped)) return VOICE_MODEL;
+  return stripped;
 }
 
 export type VoiceAccessToken = string | { token: string; generation?: number };

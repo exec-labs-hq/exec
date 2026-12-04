@@ -1850,6 +1850,12 @@ insertion, so unconfirmed delivery also keeps Copy available; text may already
 have appeared in the field. No field contents are read to infer success.
 The person's clipboard is saved before a paste and restored after it, unless something else was copied in between.
 
+In self-hosted mode, `oss_providers_get`, `oss_providers_save`, and
+`oss:providers_changed` carry the local provider revision and redacted key
+status. The Console ignores snapshots older than the latest revision it has
+seen. Native dictation waits for the local API to acknowledge the effective
+key and invalidates pending delivery if that key changes.
+
 ### Voice history
 
 The primary Console can invoke `voice_history_list {userId, query}`,

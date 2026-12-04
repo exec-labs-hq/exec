@@ -132,7 +132,11 @@ export function WorkspaceTabContentAdapter({
       return <ManagedWorkerState tab={tab} onClose={onCloseConversation ? () => onCloseConversation(tab.id) : undefined} onOpenConversation={onOpenConversation} />;
     }
     if (!tab.sessionId) {
-      return <div className="flex h-full min-h-0 min-w-0 overflow-y-auto px-6" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}><ConversationWelcome onCompose={onCompose} /></div>;
+      return (
+        <div className="flex h-full min-h-0 min-w-0 overflow-y-auto bg-background surface-stage px-6" style={{ paddingBottom: surfaceBottomInset(bottomInset) }}>
+          <ConversationWelcome onCompose={onCompose} />
+        </div>
+      );
     }
     return (
       <HarnessThreadView

@@ -91,6 +91,14 @@ const skipButton = (): HTMLButtonElement | null =>
     (btn) => btn.textContent === 'Skip for now',
   ) ?? null;
 const headingText = (): string => host.querySelector('section h1')?.textContent ?? '';
+const keyInput = (provider: 'gemini' | 'openrouter'): HTMLInputElement =>
+  stepForm().querySelector<HTMLInputElement>(`input[id$="-${provider}"]`)!;
+const geminiDisclosure = (): HTMLButtonElement => stepForm().querySelector<HTMLButtonElement>('button[aria-controls][aria-expanded]')!;
+const practiceAction = (label: string): HTMLButtonElement | undefined =>
+  [...stepForm().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === label);
+const dictationKey = (type: 'keydown' | 'keyup'): void => {
+  window.dispatchEvent(new KeyboardEvent(type, { code: 'ControlLeft', key: 'Control', bubbles: true }));
+};
 
 async function advanceSteps(count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) {
@@ -198,48 +206,43 @@ test('opens OnboardingGate with oss_keys at Step 2, supports Skip for now on age
   expect(host.querySelector('dialog')).toBeNull();
 });
 
-test('runs tactile fallback when Step 2 is skipped, and enables live speech on Step 6 when Gemini key is saved on Step 2', async () => {
+test.each(['openrouter', 'gemini'] as const)('one %s key enables dictation and returns to the practice screen', async (provider) => {
   vi.useFakeTimers();
   setOssModeForTests(true);
-  await act(async () => {
-    root.render(<OnboardingScreen account={ossAccount} onClose={onClose} onBotCreated={onBotCreated} />);
-    await Promise.resolve();
-  });
-
+  await act(async () => root.render(<OnboardingScreen account={ossAccount} onClose={onClose} onBotCreated={onBotCreated} />));
   await advanceSteps(5);
   expect(headingText()).toBe('Dictate anywhere');
   const status = stepForm().querySelector('[role="status"]')!;
-  expect(status.textContent).toBe(
-    'Try holding the key to feel the shortcut. Add your Gemini API key to turn on live speech.',
-  );
+  expect(status.textContent).toContain('Add an OpenRouter or Gemini API key to use dictation.');
 
   await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', bubbles: true }));
+    dictationKey('keydown');
     await vi.advanceTimersByTimeAsync(holdMs('dictation') + 20);
   });
   expect(mocks.dictationGesture).not.toHaveBeenCalledWith('down');
-  expect(status.textContent).toBe('Shortcut practiced - live speech turns on once you add your Gemini key.');
-  await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ControlLeft', key: 'Control', bubbles: true })); });
+  expect(status.textContent).toContain('Shortcut practiced.');
+  await act(async () => { dictationKey('keyup'); });
 
-  // One accessible button jumps straight back to the keys step, however far along the person is.
-  const goToKeys = [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'Connect your API keys');
-  expect(goToKeys).toBeDefined();
-  await act(async () => { goToKeys!.click(); });
-  expect(headingText()).toBe('Connect your API keys');
-  const geminiInput = stepForm().querySelectorAll<HTMLInputElement>('input')[0]!;
-  await act(async () => { setInputValue(geminiInput, 'AIzaSyLiveSpeech1234'); });
-  await act(async () => { submitButton().form!.requestSubmit(); await Promise.resolve(); });
-  expect(headingText()).toBe('Allow access');
-  await advanceSteps(3);
+  await act(async () => { practiceAction('Set up dictation')!.click(); });
+  await act(async () => {
+    if (provider === 'gemini') geminiDisclosure().click();
+    setInputValue(keyInput(provider), provider === 'gemini' ? 'AIzaSyLiveSpeech1234' : 'sk-or-v1-test5678');
+  });
+  await advanceSteps(1);
   expect(headingText()).toBe('Dictate anywhere');
+  expect(mocks.providersSave).toHaveBeenLastCalledWith(provider === 'gemini'
+    ? { geminiApiKey: 'AIzaSyLiveSpeech1234' }
+    : { openrouterApiKey: 'sk-or-v1-test5678' });
 
   await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', bubbles: true }));
+    dictationKey('keydown');
     await vi.advanceTimersByTimeAsync(holdMs('dictation') + 20);
   });
   expect(mocks.dictationGesture).toHaveBeenCalledWith('down');
-  await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ControlLeft', key: 'Control', bubbles: true })); });
+  await act(async () => { dictationKey('keyup'); });
+  await advanceSteps(1);
+
+  expect(Boolean(practiceAction('Add Gemini key'))).toBe(provider === 'openrouter');
 });
 
 test('updates decorative right-side showcase live on Step 2, saves entered API keys, and supports Skip for now and error recovery', async () => {
@@ -247,51 +250,49 @@ test('updates decorative right-side showcase live on Step 2, saves entered API k
   await act(async () => { root.render(<OnboardingScreen account={ossAccount} onClose={onClose} onBotCreated={onBotCreated} />); });
 
   await advanceSteps(1);
-  expect(headingText()).toBe('Connect your API keys');
-  expect(submitButton().textContent).toBe('Continue');
+  expect(headingText()).toBe('Connect your AI tools');
+  expect(submitButton().textContent).toBe('Continue without keys');
   expect(skipButton()).toBeNull();
-
   const aside = host.querySelector('aside')!;
   expect(aside.getAttribute('aria-hidden')).toBe('true');
-  expect(aside.textContent).toContain('Local core ready');
-  expect(aside.querySelector('[data-provider="gemini"]')?.getAttribute('data-highlighted')).toBe('false');
+  expect(aside.textContent).toContain('Coding agents, projects, and terminals are available without these keys.');
 
-  const inputs = stepForm().querySelectorAll<HTMLInputElement>('input');
-  const [geminiInput, openrouterInput] = [inputs[0]!, inputs[1]!];
+  const geminiInput = keyInput('gemini');
+  const openrouterInput = keyInput('openrouter');
+  expect(geminiInput.closest('[hidden]')).not.toBeNull();
+  await act(async () => { geminiDisclosure().click(); });
+  expect(geminiInput.closest('[hidden]')).toBeNull();
   expect(geminiInput.type).toBe('password');
-  expect(geminiInput.className).toContain('h-7');
 
   const showGeminiBtn = stepForm().querySelector<HTMLButtonElement>('button[aria-label="Show Google Gemini API key"]')!;
-  await act(async () => { showGeminiBtn.click(); });
+  await act(async () => { showGeminiBtn.click(); geminiInput.focus(); setInputValue(geminiInput, 'AIzaSyTestKey1234'); });
   expect(geminiInput.type).toBe('text');
-
-  await act(async () => { geminiInput.focus(); setInputValue(geminiInput, 'AIzaSyTestKey1234'); });
   expect(submitButton().textContent).toBe('Save & continue');
   expect(skipButton()?.textContent).toBe('Skip for now');
-  expect(aside.textContent).toContain('1 of 2 keys ready');
+  expect(aside.querySelector('[data-provider="gemini"]')?.textContent).toContain('Ready to save');
+  expect(aside.querySelector('[data-provider="openrouter"]')?.textContent).toContain('Key needed');
   expect(aside.querySelector('[data-provider="gemini"]')?.getAttribute('data-highlighted')).toBe('true');
 
   await act(async () => { setInputValue(openrouterInput, 'sk-or-v1-test5678'); });
-  expect(aside.textContent).toContain('All keys ready');
+  expect(aside.querySelector('[data-provider="openrouter"]')?.textContent).toContain('Ready to save');
 
   mocks.providersSave.mockRejectedValueOnce(new Error('disk error'));
-  await act(async () => { submitButton().form!.requestSubmit(); });
-  expect(headingText()).toBe('Connect your API keys');
-  expect(stepForm().querySelector('[role="alert"]')?.textContent).toContain("Couldn't save provider keys");
+  await advanceSteps(1);
+  expect(headingText()).toBe('Connect your AI tools');
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("Couldn't save provider keys");
 
-  await act(async () => { submitButton().form!.requestSubmit(); });
+  await advanceSteps(1);
   expect(mocks.providersSave).toHaveBeenLastCalledWith({ geminiApiKey: 'AIzaSyTestKey1234', openrouterApiKey: 'sk-or-v1-test5678' });
   expect(headingText()).toBe('Allow access');
 
   const backBtn = host.querySelector<HTMLButtonElement>('header button[aria-label="Back"]')!;
   await act(async () => { backBtn.click(); });
-  expect(headingText()).toBe('Connect your API keys');
+  expect(headingText()).toBe('Connect your AI tools');
   expect(stepForm().textContent).toContain('Configured - ****1234');
 
   mocks.providersSave.mockClear();
-  const refreshedGeminiInput = stepForm().querySelectorAll<HTMLInputElement>('input')[0]!;
-  await act(async () => { setInputValue(refreshedGeminiInput, 'AIzaUnsavedDraft'); });
-  expect(skipButton()).not.toBeNull();
+  await act(async () => { geminiDisclosure().click(); });
+  await act(async () => { setInputValue(keyInput('gemini'), 'AIzaUnsavedDraft'); });
   await act(async () => { skipButton()!.click(); });
   expect(mocks.providersSave).not.toHaveBeenCalled();
   expect(headingText()).toBe('Allow access');

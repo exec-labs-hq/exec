@@ -62,6 +62,11 @@ type Transcriber interface {
 	Transcribe(context.Context, TranscribeRequest) (TranscribeResult, error)
 }
 
+// PCMTranscriber recognizes finalized desktop dictation without caption timestamps.
+type PCMTranscriber interface {
+	TranscribePCM(ctx context.Context, model string, pcm []byte, language string) (string, Usage, error)
+}
+
 // MediaCatalog lists provider media models for a given MediaKind.
 type MediaCatalog interface {
 	MediaModels(context.Context, MediaKind) ([]MediaModel, error)

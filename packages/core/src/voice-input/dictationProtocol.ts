@@ -37,8 +37,11 @@ export interface DictationResultMessage {
   text: string;
 }
 
-/** Why a take produced no text: a closed set, never provider wording. */
-export type DictationFailure = 'mic' | 'auth' | 'offline' | 'timeout' | 'upstream';
+/**
+ * Why a take produced no text: a closed set, never provider wording. `key` is a self-hosted
+ * provider key the provider refused (wrong, revoked or out of credit), so the fix is in Settings.
+ */
+export type DictationFailure = 'mic' | 'auth' | 'key' | 'offline' | 'timeout' | 'upstream';
 
 export interface DictationFailedMessage {
   t: 'dictation_failed';

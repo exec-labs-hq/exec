@@ -13,6 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
 import { isOssMode, parseOssModeFlag, setOssModeForTests } from '../oss-mode.js';
 import {
   onOssOpenSettings,
+  onOssProvidersChanged,
   openOssGeneralSettings,
   ossMaskedHint,
   ossProvidersGet,
@@ -150,10 +151,64 @@ test('useOssProviders loads, saves, syncs same-window listeners, and surfaces in
     const res = await first!.save({ geminiApiKey: 'bad\nkey' });
     expect(res).toBeNull();
   });
-  expect(first!.error).toContain('512 characters');
+  expect(first!.error).toContain('512 bytes');
 
   await act(async () => root.unmount());
   expect(unlistenProviders).toHaveBeenCalled();
+});
+
+test('late save, get, and event snapshots cannot replace a newer provider revision', async () => {
+  setOssModeForTests(true);
+  const pendingGet = Promise.withResolvers<OssProvidersStatus>();
+  const pendingSave = Promise.withResolvers<OssProvidersStatus>();
+  const newest: OssProvidersStatus = {
+    ...INITIAL_STATUS,
+    revision: 3,
+    gemini: { configured: false, maskedHint: null, source: 'none' },
+  };
+  let publish: ((event: { payload: OssProvidersStatus }) => void) | undefined;
+  mocks.listen.mockImplementation((_event, handler) => { publish = handler; return Promise.resolve(() => undefined); });
+  mocks.invokeFinite.mockImplementation((command) => command === 'oss_providers_get' ? pendingGet.promise : pendingSave.promise);
+  const observer = vi.fn();
+  const unsubscribe = await onOssProvidersChanged(observer);
+  let current: UseOssProvidersResult | null = null;
+  function Probe(): null {
+    current = useOssProviders();
+    return null;
+  }
+  await act(async () => root.render(<Probe />));
+
+  let save!: Promise<OssProvidersStatus | null>;
+  await act(async () => { save = current!.save({ geminiApiKey: 'test-key' }); });
+  await act(async () => { publish?.({ payload: newest }); });
+  await act(async () => {
+    pendingSave.resolve({ ...INITIAL_STATUS, revision: 2 });
+    expect(await save).toEqual(newest);
+    pendingGet.resolve({ ...INITIAL_STATUS, revision: 1 });
+    publish?.({ payload: { ...INITIAL_STATUS, revision: 2 } });
+    publish?.({ payload: INITIAL_STATUS });
+  });
+  expect(observer).toHaveBeenCalledExactlyOnceWith(newest);
+  expect(current).toMatchObject({ status: newest, loading: false, saving: false, error: null });
+  await expect(ossProvidersGet()).resolves.toEqual(newest);
+  unsubscribe();
+});
+
+test('a failed key save does not strand an earlier status load', async () => {
+  setOssModeForTests(true);
+  const pendingGet = Promise.withResolvers<OssProvidersStatus>();
+  mocks.invokeFinite.mockImplementationOnce(() => pendingGet.promise);
+  mocks.invokeFinite.mockRejectedValueOnce({ code: 'invalid_api_key' });
+  let current: UseOssProvidersResult | null = null;
+  function Probe(): null {
+    current = useOssProviders();
+    return null;
+  }
+  await act(async () => root.render(<Probe />));
+  await act(async () => { await current!.save({ geminiApiKey: 'invalid-key' }); });
+  await act(async () => { pendingGet.resolve(INITIAL_STATUS); });
+  expect(current).toMatchObject({ status: INITIAL_STATUS, loading: false, saving: false });
+  expect(current!.error).toContain('API key');
 });
 
 test('syncOssSession and onOssOpenSettings wire to exact Tauri contracts and support browser preview', async () => {

@@ -1,12 +1,8 @@
 import { Icon, type IconType } from '@astryxdesign/core/Icon';
 
-import {
-  CheckGlyph,
-  MemoryGlyph,
-  MicGlyph,
-} from '../../../../components/icons/index.js';
-import { SettingsStatus, type SettingsStatusTone } from '../../../settings/public.js';
-import type { OssProviderId } from '../../runtime/useOnboardingOssKeys.js';
+import { CheckGlyph, MemoryGlyph, MicGlyph } from '../../../../components/icons/index.js';
+import { SettingsStatus } from '../../../settings/public.js';
+import type { OssProviderId } from '../../../../platform/oss/oss-providers.js';
 import { WindowControls } from './SceneWindow.js';
 
 export interface OssKeysSceneProps {
@@ -17,64 +13,33 @@ export interface OssKeysSceneProps {
   focusedProvider: OssProviderId | null;
 }
 
-interface CapabilityRow {
+interface Capability {
   title: string;
-  shortcut?: string;
   description: string;
-  modelTag?: string;
+  shortcut?: string;
 }
 
-const GEMINI_ROWS: readonly CapabilityRow[] = [
-  {
-    title: 'Voice calls & commands',
-    shortcut: '⌥ Left Option',
-    description: 'Push-to-talk, hands-free calls, and screen markup questions',
-    modelTag: 'gemini-3.8-live',
-  },
-  {
-    title: 'Anywhere dictation',
-    shortcut: '⌃ Left Control',
-    description: 'Hold to speak and paste text into any app',
-    modelTag: 'gemini-3.5-transcribe-live',
-  },
+const OPENROUTER_CAPABILITIES: readonly Capability[] = [
+  { title: 'Dictation', description: 'Hold to speak, then release to turn your words into text. Used when there is no Gemini key.', shortcut: '⌃ Left Control' },
+  { title: 'Memory', description: 'Recall important details across chats.' },
+  { title: 'Studio AI', description: 'Generate images, music, narration, and captions.' },
 ];
 
-const OPENROUTER_ROWS: readonly CapabilityRow[] = [
-  {
-    title: 'Persistent Memory',
-    description: 'Background session triage, lesson extraction, and cross-chat recall.',
-  },
-  {
-    title: 'Canvas & Video AI',
-    description: 'Image generation, music/voiceover synthesis, and timeline captions.',
-  },
+const GEMINI_CAPABILITIES: readonly Capability[] = [
+  { title: 'Live voice', description: 'Talk to Exec, go hands-free, or ask about your screen.', shortcut: '⌥ Left Option' },
+  { title: 'Streaming dictation', description: 'Exec transcribes as you speak when a Gemini key is configured.' },
 ];
 
-function summaryStatus(readyCount: number): { label: string; tone: SettingsStatusTone; hasCheck: boolean } {
-  if (readyCount >= 2) return { label: 'All keys ready', tone: 'success', hasCheck: true };
-  if (readyCount === 1) return { label: '1 of 2 keys ready', tone: 'attention', hasCheck: false };
-  return { label: 'Local core ready', tone: 'neutral', hasCheck: false };
-}
-
-interface CapabilityCardProps {
+function CapabilityCard({ provider, icon, title, configured, drafted, focused, capabilities }: {
   provider: OssProviderId;
   icon: IconType;
   title: string;
-  envName: string;
-  ready: boolean;
-  highlighted: boolean;
-  rows: readonly CapabilityRow[];
-}
-
-function CapabilityCard({
-  provider,
-  icon,
-  title,
-  envName,
-  ready,
-  highlighted,
-  rows,
-}: CapabilityCardProps): React.JSX.Element {
+  configured: boolean;
+  drafted: boolean;
+  focused: boolean;
+  capabilities: readonly Capability[];
+}): React.JSX.Element {
+  const highlighted = focused || drafted;
   return (
     <div
       data-provider={provider}
@@ -83,42 +48,29 @@ function CapabilityCard({
         highlighted ? 'border-border-strong bg-card shadow-panel' : 'border-border bg-card/50'
       }`}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-2">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-sm border border-border bg-background text-foreground">
           <Icon icon={icon} size="xsm" color="inherit" />
         </span>
-        <h2 className="min-w-0 truncate type-caption font-medium text-foreground">{title}</h2>
-        <code className="truncate rounded-compact-control border border-border/60 bg-muted/55 px-1.5 py-0.5 type-mono text-muted-foreground">
-          {envName}
-        </code>
-        <div className="ml-auto">
-          <SettingsStatus
-            label={ready ? 'Active' : 'Paused without key'}
-            tone={ready ? 'success' : 'neutral'}
-            icon={ready ? CheckGlyph : undefined}
-          />
-        </div>
+        <h2 className="min-w-0 flex-1 type-caption font-medium text-foreground">{title}</h2>
+        <SettingsStatus
+          label={drafted ? 'Ready to save' : configured ? 'Configured' : 'Key needed'}
+          tone={drafted ? 'attention' : configured ? 'success' : 'neutral'}
+          icon={configured && !drafted ? CheckGlyph : undefined}
+        />
       </div>
       <ul className="divide-rows px-3.5">
-        {rows.map((row) => (
-          <li key={row.title} className="flex flex-col gap-0.5 py-2.5">
+        {capabilities.map(({ title: capability, description, shortcut }) => (
+          <li key={capability} className="flex flex-col gap-0.5 py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="type-caption font-medium text-foreground">{row.title}</span>
-              {row.shortcut && (
+              <span className="type-caption font-medium text-foreground">{capability}</span>
+              {shortcut && (
                 <kbd className="shrink-0 rounded-compact-control border border-border/60 bg-muted/55 px-1.5 py-0.5 type-mono text-muted-foreground">
-                  {row.shortcut}
+                  {shortcut}
                 </kbd>
               )}
             </div>
-            <p className="type-hint normal-case tracking-normal text-muted-foreground">
-              {row.modelTag ? (
-                <>
-                  {row.description} (<code className="type-mono text-foreground/80">{row.modelTag}</code>).
-                </>
-              ) : (
-                row.description
-              )}
-            </p>
+            <p className="type-hint normal-case tracking-normal text-muted-foreground">{description}</p>
           </li>
         ))}
       </ul>
@@ -126,10 +78,7 @@ function CapabilityCard({
   );
 }
 
-/**
- * Right-hand showcase for the Open-Source Mode API keys onboarding step.
- * Highlights each provider capability group as the user focuses or enters keys on the left.
- */
+/** Explains which features each key enables. Drafts are visibly distinct from saved keys. */
 export function OssKeysScene({
   geminiConfigured,
   openrouterConfigured,
@@ -137,10 +86,6 @@ export function OssKeysScene({
   openrouterDrafted,
   focusedProvider,
 }: OssKeysSceneProps): React.JSX.Element {
-  const geminiReady = geminiConfigured || geminiDrafted;
-  const openrouterReady = openrouterConfigured || openrouterDrafted;
-  const summary = summaryStatus(Number(geminiReady) + Number(openrouterReady));
-
   return (
     <div className="flex min-h-full flex-col">
       <section
@@ -149,41 +94,34 @@ export function OssKeysScene({
       >
         <header className="flex h-9 items-center gap-2 border-b border-border bg-sidebar pr-3">
           <WindowControls active />
-          <span className="min-w-0 flex-1 truncate type-button text-foreground">Open-source mode</span>
-          <SettingsStatus
-            label={summary.label}
-            tone={summary.tone}
-            icon={summary.hasCheck ? CheckGlyph : undefined}
-          />
+          <span className="min-w-0 flex-1 truncate type-button text-foreground">What keys enable</span>
         </header>
-
-        <div className="flex flex-col gap-3.5 p-5">
-          <CapabilityCard
-            provider="gemini"
-            icon={MicGlyph}
-            title="Google Gemini"
-            envName="GOOGLE_GEMINI_API_KEY"
-            ready={geminiReady}
-            highlighted={focusedProvider === 'gemini' || geminiDrafted}
-            rows={GEMINI_ROWS}
-          />
+        <div className="flex flex-col gap-3 p-4">
           <CapabilityCard
             provider="openrouter"
             icon={MemoryGlyph}
             title="OpenRouter"
-            envName="OPENROUTER_API_KEY"
-            ready={openrouterReady}
-            highlighted={focusedProvider === 'openrouter' || openrouterDrafted}
-            rows={OPENROUTER_ROWS}
+            configured={openrouterConfigured}
+            drafted={openrouterDrafted}
+            focused={focusedProvider === 'openrouter'}
+            capabilities={OPENROUTER_CAPABILITIES}
+          />
+          <CapabilityCard
+            provider="gemini"
+            icon={MicGlyph}
+            title="Google Gemini"
+            configured={geminiConfigured}
+            drafted={geminiDrafted}
+            focused={focusedProvider === 'gemini'}
+            capabilities={GEMINI_CAPABILITIES}
           />
         </div>
-
-        <footer className="flex items-center gap-2 border-t border-border bg-sidebar px-5 py-2.5">
+        <footer className="flex items-center gap-2 border-t border-border bg-sidebar px-4 py-2.5">
           <span className="flex shrink-0 text-success">
             <Icon icon={CheckGlyph} size="xsm" color="inherit" />
           </span>
           <span className="min-w-0 type-caption text-muted-foreground">
-            Coding agents, projects, terminals, plans, loops, and manual Canvas/Video editing always run locally.
+            Coding agents, projects, and terminals are available without these keys.
           </span>
         </footer>
       </section>

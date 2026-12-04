@@ -175,12 +175,14 @@ func TestOSSRuntimeUnconfigured503HotSwapAndClearLifecycle(t *testing.T) {
 	}
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/voice/live"},
-		{http.MethodGet, "/v1/dictation/live"},
 		{http.MethodPost, "/v1/voice/preview"},
 	} {
 		rec := h.doLoopback(t, tc.method, tc.path, `{"voice":"Puck"}`)
 		assert503Error(t, rec, "voice_not_configured", "Gemini API key is not configured.")
 	}
+
+	assert503Error(t, h.doLoopback(t, http.MethodGet, "/v1/dictation/live", ""),
+		"voice_not_configured", "Add an OpenRouter or Google Gemini API key to use dictation.")
 
 	// 2. Hot-swap both keys via loopback PUT /v1/oss/providers.
 	putRec := h.doLoopback(t, http.MethodPut, "/v1/oss/providers", `{"gemini_api_key":"gem-key-v1","openrouter_api_key":"or-key-v1"}`)

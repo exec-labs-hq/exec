@@ -74,8 +74,8 @@ export function ScreenPracticeScene({ available, ossKeyPending = false, keys, pr
     hint = 'Turn on Voice in Settings to ask about a selection.';
   } else if (ossKeyPending) {
     hint = (talkHeld || practice.drawing || Boolean(context))
-      ? 'Shortcut practiced - live speech turns on once you add your Gemini key.'
-      : `Hold ${talkKey} and ${mark}. Go back to Connect your API keys, or add your Gemini API key in Settings > General, to turn on live speech.`;
+      ? 'Shortcut practiced. Add a Gemini API key to use live voice.'
+      : `Hold ${talkKey} and ${mark}. Add a Gemini API key to ask about your selection.`;
   } else if (voice.handsFreeLocked && context) {
     hint = voice.screenContextShared ? 'Selection shared. Ask “What is this?”' : 'Sharing selection…';
   } else if (voice.handsFreeLocked) {

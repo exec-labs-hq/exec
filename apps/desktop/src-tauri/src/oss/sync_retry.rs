@@ -21,6 +21,8 @@ pub enum SyncError {
     InvalidUrl,
     ClientUnavailable,
     TokenUnavailable,
+    InvalidRevision,
+    Superseded,
     Unreachable,
     /// The API answered with this non-success status.
     Rejected(u16),
@@ -32,18 +34,23 @@ impl SyncError {
             Self::InvalidUrl => "invalid_api_base_url",
             Self::ClientUnavailable => "http_client_unavailable",
             Self::TokenUnavailable => "oss_token_unavailable",
+            Self::InvalidRevision => "go_api_invalid_revision",
+            Self::Superseded => "superseded",
             Self::Unreachable => "go_api_unreachable",
             Self::Rejected(_) => "go_api_rejected",
         }
     }
 
-    /// A refused connection, a server error, a throttle or a stale token (the API reloads a freshly
-    /// minted token at most once a second) can clear up; a malformed request cannot.
+    /// A refused connection, stale revision/token, throttle or server error can clear up.
     pub const fn retryable(self) -> bool {
         match self {
             Self::Unreachable => true,
-            Self::Rejected(status) => matches!(status, 401 | 408 | 429) || status >= 500,
-            Self::InvalidUrl | Self::ClientUnavailable | Self::TokenUnavailable => false,
+            Self::Rejected(status) => matches!(status, 401 | 408 | 412 | 429) || status >= 500,
+            Self::InvalidUrl
+            | Self::ClientUnavailable
+            | Self::TokenUnavailable
+            | Self::InvalidRevision
+            | Self::Superseded => false,
         }
     }
 }
@@ -77,6 +84,7 @@ where
         }
         match attempt().await {
             Ok(()) => return Outcome::Synced,
+            Err(SyncError::Superseded) => return Outcome::Superseded,
             Err(error) if !error.retryable() => return Outcome::Failed(error),
             Err(error) => last = error,
         }

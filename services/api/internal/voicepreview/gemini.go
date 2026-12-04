@@ -29,7 +29,7 @@ const (
 var geminiTimeout = 20 * time.Second
 
 // defaultLiveModel is used when no Live model is configured, matching the real call.
-const defaultLiveModel = "gemini-3.8-live"
+const defaultLiveModel = "gemini-4-live"
 
 // previewMIME is the only inline audio format accepted: raw 16-bit PCM at 24 kHz.
 const previewMIME = "audio/pcm;rate=24000"

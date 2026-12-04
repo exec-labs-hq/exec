@@ -31,6 +31,11 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       const dialog = page.locator('dialog.onboarding-dialog');
       const header = dialog.locator('header');
       const preview = dialog.locator('aside');
+      const expectStep = async (name: string) => {
+        await expect(dialog.getByRole('heading', { name, level: 1, exact: true })).toBeVisible();
+        await expect(preview).toBeVisible();
+        await expect(preview).toHaveCSS('background-image', /repeating-linear-gradient\(/);
+      };
       const keyboard = preview.getByTestId('practice-keyboard');
       const keycap = (code: string) => keyboard.locator(`[data-key="${code}"]`);
       const progress = dialog.getByRole('progressbar', { name: 'Setup progress' });
@@ -68,7 +73,8 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       });
       const effort = dialog.getByRole('img', { name: 'GPT-5.2 Codex, High effort', exact: true });
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole('heading', { name: 'Welcome to Exec, Ada', level: 1, exact: true })).toBeVisible();
+      await expectStep('Welcome to Exec, Ada');
+      await expect(dialog).toHaveCSS('background-image', 'none');
       await expect(preview.getByText('Start from scratch', { exact: true })).toBeVisible();
       await expect(progress).toHaveAttribute('aria-valuetext', 'Step 1 of 13');
       const firstStepProgress = await progressPosition();
@@ -83,7 +89,7 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await dialog.getByRole('button', { name: 'Get started', exact: true }).click();
 
       const continueButton = dialog.getByRole('button', { name: 'Continue', exact: true });
-      await expect(dialog.getByRole('heading', { name: 'Allow access', level: 1, exact: true })).toBeVisible();
+      await expectStep('Allow access');
       await expect(preview.getByText('Release handoff', { exact: true })).toBeVisible();
       await expect(keyboard).toHaveCount(0);
       await expect(progress).toHaveAttribute('aria-valuetext', 'Step 2 of 13');
@@ -96,12 +102,12 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await dialog.getByRole('button', { name: 'Get started', exact: true }).click();
       await continueButton.click();
 
-      await expect(dialog.getByRole('heading', { name: 'Set up a coding agent', level: 1, exact: true })).toBeVisible();
+      await expectStep('Set up a coding agent');
       await expect(preview.getByRole('tab', { name: 'Article.tsx', exact: true })).toBeVisible();
       await expect(continueButton).toBeEnabled();
       await continueButton.click();
 
-      await expect(dialog.getByRole('heading', { name: 'Name your bot', level: 1, exact: true })).toBeVisible();
+      await expectStep('Name your bot');
       await expect(preview.getByText('Your bot', { exact: true })).toBeVisible();
       await expect(continueButton).toBeDisabled();
       const nameInput = dialog.getByLabel('Name', { exact: true });
@@ -110,7 +116,7 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await expect(continueButton).toBeEnabled();
       await continueButton.click();
 
-      await expect(dialog.getByRole('heading', { name: 'Dictate anywhere', level: 1, exact: true })).toBeVisible();
+      await expectStep('Dictate anywhere');
       const dictationForm = dialog.getByRole('form', { name: 'Dictation input' });
       await expect(dictationForm.locator('button')).toHaveCount(0);
       const dictationBox = dictationForm.locator('textarea');
@@ -131,7 +137,7 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await expect(dictationBox).toHaveValue('Hey, hello');
       await continueButton.click();
 
-      await expect(dialog.getByRole('heading', { name: 'Talk to Exec', level: 1, exact: true })).toBeVisible();
+      await expectStep('Talk to Exec');
       const voicePromptText = dialog.getByTestId('onboarding-idle-pill').locator('span');
       await expect(voicePromptText).toHaveText('Hold left option and speak');
       expect(await voicePromptText.evaluate((el) => ({ lines: el.getClientRects().length, pillHeight: el.parentElement!.offsetHeight }))).toEqual({ lines: 1, pillHeight: 36 });
@@ -150,7 +156,7 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await expect(dialog).toContainText('Hey there, nice to meet you.');
       await continueButton.click();
 
-      await expect(dialog.getByRole('heading', { name: 'Go hands-free', level: 1, exact: true })).toBeVisible();
+      await expectStep('Go hands-free');
       const handsFreePromptText = dialog.getByTestId('onboarding-idle-pill').locator('span');
       await expect(handsFreePromptText).toHaveText('Hold left option + left command and speak');
       expect(await handsFreePromptText.evaluate((el) => ({
@@ -173,10 +179,10 @@ test.describe('First-run onboarding gate and completion persistence', () => {
       await continueButton.click();
 
       for (const heading of ['Show Exec what you mean', 'Build in a project', 'Design on a canvas', 'Edit video', 'Plan on a board']) {
-        await expect(dialog.getByRole('heading', { name: heading, level: 1, exact: true })).toBeVisible();
+        await expectStep(heading);
         await continueButton.click();
       }
-      await expect(dialog.getByRole('heading', { name: 'You are all set', level: 1, exact: true })).toBeVisible();
+      await expectStep('You are all set');
       await expect(progress).toHaveAttribute('aria-valuetext', 'Step 13 of 13');
       expect(await progressPosition()).toEqual(firstStepProgress);
       const card = dialog.locator('aside [data-face]');

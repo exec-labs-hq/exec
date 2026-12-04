@@ -68,7 +68,7 @@ test('connect opens the live endpoint with the credential, sends session.start, 
   assert.equal(start.type, 'session.start');
   assert.equal(start.session.delegation.type, 'client');
   assert.equal(wire().url, 'wss://voice.test/live');
-  assert.equal(start.session.model, 'gemini-3.8-live');
+  assert.equal(start.session.model, 'gemini-4-live');
   assert.equal(wire().headers.Authorization, 'Bearer secret-token');
   socket.emit(started);
   await connecting;

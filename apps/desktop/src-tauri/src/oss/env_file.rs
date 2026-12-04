@@ -59,10 +59,10 @@ pub fn update_env_file(
 }
 
 fn validate_value(value: Option<&str>) -> io::Result<()> {
-    if value.is_some_and(|text| text.contains(['\r', '\n', '\0'])) {
+    if value.is_some_and(|text| super::store::normalize_key(text).is_none()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "env value must not contain newline or NUL bytes",
+            "env value exceeds the API key limit or contains control characters",
         ));
     }
     Ok(())

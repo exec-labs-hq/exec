@@ -2,7 +2,7 @@
  * GeminiRealtimeHost & centralized VoiceProviderAdapter tests.
  *
  * Wire-level behaviour against a fake socket: no network, no credentials, no
- * audio device. Proves the `/v1/voice/live` Gemini 3.8 Live mapping, dictation
+ * audio device. Proves the `/v1/voice/live` Gemini 4 Live mapping, dictation
  * silent-audio + speech-end framing, and shared `RealtimeHost` seam conformance.
  */
 
@@ -44,12 +44,12 @@ async function connect(
   return { host, socket };
 }
 
-test('connect sends allowlisted session.start with gemini-3.8-live and goes live', async () => {
+test('connect sends allowlisted session.start with gemini-4-live and goes live', async () => {
   const { host, socket } = await connect({}, { model: 'gpt-realtime', voice: 'ash' });
   assert.equal(host.state, 'live');
   const start = socket.sentFrames().find((f) => f.type === 'session.start');
   assert.ok(start, 'session.start is the first frame');
-  assert.equal(start.session.model, 'gemini-3.8-live', 'legacy model migrates to gemini-3.8-live');
+  assert.equal(start.session.model, 'gemini-4-live', 'legacy model migrates to gemini-4-live');
   assert.equal(start.session.audio.output.voice, 'Puck', 'legacy OpenAI voice migrates to Puck');
   assert.equal(start.session.instructions, 'be helpful');
   assert.equal('tools' in start.session, false, 'dictation/no-tool sessions declare no tools');
@@ -83,7 +83,7 @@ test('centralized Gemini adapter dials /v1/voice/live with bearer auth and retai
   await c;
   assert.equal(seenUrl, 'wss://api.exec.test/v1/voice/live');
   assert.equal(seenAuth, 'Bearer clerk_jwt_123');
-  assert.deepEqual(seenMeta, { authGeneration: 42, model: 'gemini-3.8-live', voice: 'Sulafat' });
+  assert.deepEqual(seenMeta, { authGeneration: 42, model: 'gemini-4-live', voice: 'Sulafat' });
   await host.close();
 });
 

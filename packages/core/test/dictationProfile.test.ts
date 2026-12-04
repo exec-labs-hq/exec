@@ -16,7 +16,7 @@ const substrate = {
   flush: () => undefined,
 } as unknown as EngineSubstrate;
 
-/** Dictation uses the centralized Gemini 3.8 Live adapter over `/v1/voice/live`. */
+/** Dictation uses the centralized Gemini 4 Live adapter over `/v1/voice/live`. */
 function harness(voice = 'Puck') {
   const tokens: number[] = [];
   const sockets: FakeRealtimeSocket[] = [];
@@ -56,18 +56,18 @@ function harness(voice = 'Puck') {
   return { session, tokens, sockets, sent };
 }
 
-test('dictation runs, records usage, and rolls over on the centralized Gemini 3.8 Live adapter', async () => {
+test('dictation runs, records usage, and rolls over on the centralized Gemini 4 Live adapter', async () => {
   const h = harness('ash');
   await h.session.start();
   assert.deepEqual(h.tokens, [11]);
   const start = h.sockets[0]!.sentFrames().find((f) => f.type === 'session.start');
-  assert.equal(start.session.model, 'gemini-3.8-live');
+  assert.equal(start.session.model, 'gemini-4-live');
   assert.equal(start.session.audio.output.voice, 'Puck', 'legacy OpenAI voice migrates to Puck');
 
   const started = h.sent.find((m) => m.t === 'realtime_session_started');
   assert.ok(started && started.t === 'realtime_session_started');
   assert.equal(started.provider, 'google');
-  assert.equal(started.model, 'gemini-3.8-live');
+  assert.equal(started.model, 'gemini-4-live');
   assert.equal(started.voice, 'Puck');
   assert.equal(started.auth_generation, 11);
 
@@ -82,7 +82,7 @@ test('dictation runs, records usage, and rolls over on the centralized Gemini 3.
   const usage = h.sent.find((m) => m.t === 'realtime_usage');
   assert.ok(usage && usage.t === 'realtime_usage');
   assert.equal(usage.provider, 'google');
-  assert.equal(usage.model, 'gemini-3.8-live');
+  assert.equal(usage.model, 'gemini-4-live');
   assert.equal(usage.audio_input_ms, 3500);
 
   const restarted = h.sent.filter((m) => m.t === 'realtime_session_started');
@@ -110,7 +110,7 @@ test('only history receives a finalized transcript after the person leaves its c
     voiceAdapter,
     cfg: loadConfig(),
     noiseReduction: 'near_field',
-    model: 'gemini-3.8-live',
+    model: 'gemini-4-live',
     target: 'chat-1',
     isTarget: () => target,
     send: (m) => sent.push(m),

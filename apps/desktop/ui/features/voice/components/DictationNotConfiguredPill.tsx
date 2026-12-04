@@ -14,7 +14,7 @@ export interface DictationNotConfiguredPillProps {
 }
 
 /**
- * Floating corner card shown when Left Control is pressed before a Gemini key is configured in OSS mode.
+ * Floating corner card shown when Left Control is pressed before a dictation provider is configured in OSS mode.
  * Matches VoiceCallPill geometry so the native FULL companion window frames it cleanly.
  */
 export function DictationNotConfiguredPill({
@@ -30,7 +30,7 @@ export function DictationNotConfiguredPill({
     <div
       {...hold}
       role="group"
-      aria-label="Dictation not configured. Add your Gemini key in Settings."
+      aria-label="Dictation not configured. Add a key in Settings."
       data-testid="dictation-not-configured-pill"
       data-dragging={dragging}
       data-tauri-drag-region
@@ -43,7 +43,7 @@ export function DictationNotConfiguredPill({
             Dictation not configured
           </span>
           <span className="truncate type-micro text-muted-foreground">
-            Add your Gemini key in Settings
+            Add an OpenRouter or Gemini key
           </span>
         </div>
       </div>

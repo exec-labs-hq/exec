@@ -1,3 +1,5 @@
+import type { OssProviderId } from '../../../platform/oss/oss-providers.js';
+
 /** Settings tabs are the public route contract with the Console shell. */
 export const SETTINGS_TAB_IDS = [
   'general',
@@ -51,4 +53,16 @@ export function routeForSettingsTab(tab: SettingsTab): string {
     case 'general': return 'settings';
     default: return `settings:${tab}`;
   }
+}
+
+const OSS_KEY_ROUTE = 'settings:general:';
+
+export function routeForOssProviderKey(provider: OssProviderId): string {
+  return `${OSS_KEY_ROUTE}${provider}`;
+}
+
+export function ossProviderKeyForRoute(route: string | undefined): OssProviderId | undefined {
+  if (!route?.startsWith(OSS_KEY_ROUTE)) return undefined;
+  const provider = route.slice(OSS_KEY_ROUTE.length);
+  return provider === 'gemini' || provider === 'openrouter' ? provider : undefined;
 }

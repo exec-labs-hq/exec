@@ -57,7 +57,7 @@ func newFirstHangs(t *testing.T, hangs bool) *firstHangsFakeLive {
 }
 
 func (f *firstHangsFakeLive) handler() *Handler {
-	return &Handler{Provider: "gemini", APIKey: "k", Model: "gemini-3.8-live",
+	return &Handler{Provider: "gemini", APIKey: "k", Model: "gemini-4-live",
 		UpstreamURL: "ws" + strings.TrimPrefix(f.srv.URL, "http")}
 }
 

@@ -184,10 +184,11 @@
       "type": "object"
     },
     "DictationFailure": {
-      "description": "Why a take produced no text: a closed set, never provider wording.",
+      "description": "Why a take produced no text: a closed set, never provider wording. `key` is a self-hosted provider key the provider refused (wrong, revoked or out of credit), so the fix is in Settings.",
       "enum": [
         "mic",
         "auth",
+        "key",
         "offline",
         "timeout",
         "upstream"
@@ -1207,6 +1208,6 @@
     "voice_input_to_host"
   ],
   "type": "object",
-  "x-protocol-hash": "fc1594eb174881b8fad8a216f9313cb7fd228029a2fd89c3bfdcdb78a426ac07",
-  "x-protocol-version": 4229272811
+  "x-protocol-hash": "5faf1c969401b26792d9b0ec647d5e9064c02e705150563a291155ba1427e290",
+  "x-protocol-version": 1605311638
 }

@@ -83,10 +83,23 @@ func (r *Runtime) buildOpenRouter(apiKey string) (*openRouterBundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	relay, err := dictation.New(dictation.Config{
+		TranscribePCM: func(ctx context.Context, userID string, pcm []byte, language string, deliver func(string, error)) {
+			gw.TranscribeDictation(ctx, inference.Owner{UserID: userID},
+				openrouter.Name+":"+dictation.OpenRouterModel, pcm, language, deliver)
+		},
+		Logger:  r.logger(),
+		Metrics: r.cfg.Metrics,
+	})
+	if err != nil {
+		gw.Stop()
+		return nil, err
+	}
 	return &openRouterBundle{
 		gateway:   gw,
 		inference: &handlers.Inference{Gateway: gw, Logger: r.logger()},
 		media:     &media.Handler{Service: &media.Service{Gateway: gw}},
+		dictation: &handlers.Dictation{Relay: relay},
 	}, nil
 }
 

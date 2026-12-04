@@ -13,7 +13,7 @@ func TestGeminiSetupIsRebuiltAndSentWithTheKeyInAHeader(t *testing.T) {
 	if g.key != "gm-server-secret" || strings.Contains(g.url, "gm-server-secret") {
 		t.Fatalf("key header = %q url = %q", g.key, g.url)
 	}
-	if setup["model"] != "models/gemini-3.8-live" {
+	if setup["model"] != "models/gemini-4-live" {
 		t.Fatalf("model = %v", setup["model"])
 	}
 	voice := setup["generationConfig"].(map[string]any)["speechConfig"].(map[string]any)["voiceConfig"].(map[string]any)["prebuiltVoiceConfig"].(map[string]any)["voiceName"]

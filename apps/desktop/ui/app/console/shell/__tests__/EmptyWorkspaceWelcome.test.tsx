@@ -19,6 +19,7 @@ afterEach(async () => {
 test('shows workspace context and sends its action to the existing composer', async () => {
   const onCompose = vi.fn();
   await act(async () => root.render(<EmptyWorkspaceWelcome repositoryName="atlas" branch="main" onCompose={onCompose} bottomInset={220} />));
+  expect(host.firstElementChild?.classList.contains('surface-stage')).toBe(true);
   expect(Number.parseFloat((host.firstElementChild as HTMLElement).style.paddingBottom)).toBeGreaterThan(220);
   expect(host.querySelector('h2')?.textContent).toBe('Your next idea starts here');
   expect(host.querySelector('[aria-label="Repository: atlas"]')).not.toBeNull();

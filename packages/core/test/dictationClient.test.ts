@@ -146,6 +146,19 @@ test('a relay that never answers fails the take at the backstop', async () => {
   assert.deepEqual(results, ['failed:timeout']);
 });
 
+test('a long take earns a longer backstop than a short one', async () => {
+  const { client, sockets, results, handlers, tick } = setup({ finalBackstopMs: 20 });
+  client.startTake('t1', undefined, handlers);
+  await tick();
+  sockets[0]!.socket.open();
+  // 4 seconds of speech adds 2 seconds, so the 20ms base cannot fire in the next 60ms.
+  client.audio(Buffer.alloc(48_000 * 4));
+  client.endTake();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(results, []);
+  client.cancelTake();
+});
+
 test('a cancelled take tells the relay and delivers nothing', async () => {
   const { client, sockets, results, handlers, tick } = setup();
   client.startTake('t1', undefined, handlers);

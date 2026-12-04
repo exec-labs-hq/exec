@@ -7,6 +7,8 @@ import { useCoreEvent } from '../../../components/hooks/index.js';
 import { showErrorToast } from '../../../components/toast.js';
 import { restartExec } from '../../../platform/tauri/app.js';
 import type { WakeStatus } from '../../../platform/tauri/event-contract.js';
+import type { OssProviderId } from '../../../platform/oss/oss-providers.js';
+import { activeDictationProvider } from '../../../platform/oss/provider-status.js';
 import { isOssMode } from '../../../platform/oss/oss-mode.js';
 import { useOssProviders } from '../../../platform/oss/useOssProviders.js';
 import { useVoiceLauncherPreference } from '../../voice/public.js';
@@ -31,13 +33,15 @@ import { useVoiceSettings } from './useVoiceSettings.js';
 
 export interface VoiceSettingsPageProps {
   userId?: string | null;
-  onOpenGeneral?: (() => void) | undefined;
+  onOpenKey?: ((provider: OssProviderId) => void) | undefined;
 }
 
 /** Voice preferences and shortcuts. System access is managed in Permissions. */
-export function VoiceSettingsPage({ onOpenGeneral, userId }: VoiceSettingsPageProps): React.JSX.Element {
+export function VoiceSettingsPage({ onOpenKey, userId }: VoiceSettingsPageProps): React.JSX.Element {
   const ossMode = isOssMode();
   const oss = useOssProviders();
+  const setup = ossMode ? oss.status : null;
+  const dictationProvider = activeDictationProvider(setup);
   const { view, error, update, dismissError } = useVoiceSettings();
   const launcher = useVoiceLauncherPreference();
   const [heardWake, setHeardWake] = useState<{ state: WakeStatus; base: typeof view } | null>(null);
@@ -55,19 +59,19 @@ export function VoiceSettingsPage({ onOpenGeneral, userId }: VoiceSettingsPagePr
       />
       {error && <SettingsError title="Voice settings" message={error} onDismiss={dismissError} />}
 
-      {ossMode && oss.status !== null && !oss.status.gemini.configured && (
+      {setup && !setup.gemini.configured && (
         <SettingsGroup title="API key" labelledBy="voice-oss-key-heading">
           <SettingsRow
             title="Gemini API key required"
-            description="Live voice calls, dictation, and voice previews use your Gemini API key. Add it in General settings. Studio narration and generated audio use your OpenRouter key instead."
+            description="Live voice calls and voice previews use your Gemini API key."
             control={(
               <div className="flex flex-wrap items-center gap-2">
                 <SettingsStatus label="Not configured" tone="neutral" />
-                {onOpenGeneral && (
+                {onOpenKey && (
                   <SettingsButton
-                    label="Configure in General"
+                    label="Add Gemini key"
                     variant="primary"
-                    onClick={onOpenGeneral}
+                    onClick={() => onOpenKey('gemini')}
                   />
                 )}
               </div>
@@ -156,7 +160,13 @@ export function VoiceSettingsPage({ onOpenGeneral, userId }: VoiceSettingsPagePr
             </SettingsRow>
           </SettingsGroup>
 
-          <DictationGroup preferences={view.preferences} onChange={update} />
+          <DictationGroup
+            preferences={view.preferences}
+            onChange={update}
+            ossProvider={ossMode ? (setup ? dictationProvider : 'unknown') : undefined}
+            ossSyncing={setup?.dictationSyncing === true}
+            onOpenKey={onOpenKey}
+          />
 
           {userId && <VoiceHistorySettingsGroup key={userId} userId={userId} />}
 
