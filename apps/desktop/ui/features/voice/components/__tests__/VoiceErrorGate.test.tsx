@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 const dictationAct = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../../../../platform/tauri/dictation.js', () => ({ dictationAct }));
+import { resolvePillCallError } from '../../model/voice-error-copy.js';
+import { VoiceCallPill } from '../VoiceCallPill.js';
 import { VoiceErrorGate } from '../VoiceErrorGate.js';
 
 let host: HTMLDivElement;
@@ -118,4 +120,38 @@ test('dictation_copy_failed offers clipboard retry and dictation_failed only toa
   expect(button('Try again')).toBeUndefined();
   await act(async () => button('Open Permissions')?.click());
   expect(settings).toHaveBeenCalledOnce();
+});
+
+test('a refused dictation key offers the OpenRouter key, not permissions', async () => {
+  const openKey = vi.fn();
+  await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
+    error={{ kind: 'dictation_failed', message: 'Your API key was not accepted. Check it in Settings, then try again.', fix_deeplink: 'openrouter-key', transient: true }}
+    onRetryVoice={retry} onOpenSettings={settings} onOpenOpenRouterKey={openKey} />));
+  expect(document.body.textContent).toContain('Check your OpenRouter key');
+  expect(button('Open Permissions')).toBeUndefined();
+  await act(async () => button('Open API keys')?.click());
+  expect(openKey).toHaveBeenCalledOnce();
+  expect(settings).not.toHaveBeenCalled();
+});
+
+test('dictation settings sync shows advice without a permissions or voice action', async () => {
+  await act(async () => root.render(<VoiceErrorGate sessionState="idle" voiceUnavailable={false}
+    error={{ kind: 'dictation_settings_syncing', message: 'Exec is updating your dictation settings. Try again in a moment.', transient: true }}
+    onRetryVoice={retry} onOpenSettings={settings} />));
+  expect(document.body.querySelector('[data-exec-toast]')?.textContent).toContain('Try again in a moment.');
+  expect(button('Open Permissions')).toBeUndefined();
+  expect(button('Try again')).toBeUndefined();
+});
+
+test('pending dictation sync can appear in the companion without a voice retry', async () => {
+  const error = { kind: 'dictation_settings_syncing', message: 'Exec is updating your dictation settings. Try again in a moment.', transient: true };
+  const companion = resolvePillCallError(error, 'idle', false);
+  expect(companion).toMatchObject(error);
+  await act(async () => root.render(<VoiceCallPill state="error" muted={false} destinationLabel="Tasks" movesWindow
+    callError={companion!.message} errorKind={companion!.kind}
+    onMuteChange={vi.fn()} onEnd={vi.fn()} onRetryVoice={retry} />));
+  expect(host.textContent).toContain('Dictation is getting ready');
+  expect(host.textContent).toContain('Try the dictation shortcut again shortly');
+  expect(host.querySelector('[aria-label="Dismiss"]')).not.toBeNull();
+  expect(button('Try again')).toBeUndefined();
 });

@@ -209,6 +209,11 @@ fn a_malformed_entry_never_discards_its_valid_sibling() {
                 .to_owned(),
             true,
         ),
+        (
+            r#"{"gemini":{"state":"set","api_key":"bad\u0081key"},"openrouter":{"state":"cleared"}}"#
+                .to_owned(),
+            true,
+        ),
         // wrong shape entirely
         (
             r#"{"gemini":42,"openrouter":{"state":"cleared"}}"#.to_owned(),

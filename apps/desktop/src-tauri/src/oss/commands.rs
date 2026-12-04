@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use super::store::{self, OssProvidersPatch};
 use super::telemetry::{record_refusal, Surface};
 use super::{
-    api_sync, is_oss_mode, OssProvidersStatus, OssState, EV_OSS_PROVIDERS_CHANGED,
-    OSS_LOCAL_DISPLAY_NAME, OSS_LOCAL_USER_ID, OSS_TOKEN_EXPIRES_AT,
+    api_sync, is_oss_mode, DictationReadiness, OssProvidersStatus, OssState,
+    EV_OSS_PROVIDERS_CHANGED, OSS_LOCAL_DISPLAY_NAME, OSS_LOCAL_USER_ID, OSS_TOKEN_EXPIRES_AT,
 };
 use crate::auth::{AuthService, ClerkSessionReceipt, ClerkSessionSync, PublicUser};
 use crate::ipc::{self, ErrorEvent};
@@ -58,21 +58,28 @@ pub async fn oss_providers_save(
         .await
         .map_err(|_| ServiceError::internal())??;
 
-    if !outcome.status.gemini.configured {
+    if outcome.dictation_credential_changed {
         crate::voice_input::dictation::reset(&app);
+    }
+    if outcome.gemini_availability_changed
+        && !outcome.status.gemini.configured
+        && !state.availability.gemini_configured()
+    {
         crate::screen::ink::cancel(&app);
         if let Some(bridge) = slot.ready_voice() {
             bridge.set_wake_listening(false);
             let _ = bridge.end_session().await;
         }
-    } else if outcome.gemini_became_configured {
-        crate::voice_input::wake::sync_on_host_ready(&app).await;
     }
 
     // Pushes whatever is newest at this moment, so overlapping saves converge on the last one.
     api_sync::sync_providers(&app, state.inner()).await;
-    crate::ipc::emit_all(&app, EV_OSS_PROVIDERS_CHANGED, outcome.status.clone());
-    Ok(outcome.status)
+    if outcome.gemini_availability_changed && outcome.status.gemini.configured {
+        crate::voice_input::wake::sync_on_host_ready(&app).await;
+    }
+    let status = state.status();
+    crate::ipc::emit_all(&app, EV_OSS_PROVIDERS_CHANGED, status.clone());
+    Ok(status)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -146,7 +153,7 @@ pub async fn sync_oss_session(
 /// True ONLY when OSS mode is active and no Gemini API key is configured.
 pub(crate) fn is_gemini_unconfigured<R: Runtime>(app: &AppHandle<R>) -> bool {
     if let Some(oss) = app.try_state::<Arc<OssState>>() {
-        return oss.is_oss_mode() && !oss.is_gemini_configured();
+        return oss.is_oss_mode() && !oss.availability.gemini_configured();
     }
     is_oss_mode() && store::resolve_gemini_env(|name| std::env::var(name).ok()).is_none()
 }
@@ -154,9 +161,28 @@ pub(crate) fn is_gemini_unconfigured<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// True ONLY when OSS mode is active and no OpenRouter API key is configured.
 pub(crate) fn is_openrouter_unconfigured<R: Runtime>(app: &AppHandle<R>) -> bool {
     if let Some(oss) = app.try_state::<Arc<OssState>>() {
-        return oss.is_oss_mode() && !oss.status().openrouter.configured;
+        return oss.is_oss_mode() && !oss.availability.openrouter_configured();
     }
     is_oss_mode() && store::resolve_openrouter_env(|name| std::env::var(name).ok()).is_none()
+}
+
+pub(crate) fn dictation_readiness<R: Runtime>(app: &AppHandle<R>) -> DictationReadiness {
+    if let Some(oss) = app.try_state::<Arc<OssState>>() {
+        return if oss.is_oss_mode() {
+            oss.availability.dictation_readiness()
+        } else {
+            DictationReadiness::Ready(0)
+        };
+    }
+    let var = |name: &str| std::env::var(name).ok();
+    if is_oss_mode()
+        && store::resolve_gemini_env(var).is_none()
+        && store::resolve_openrouter_env(var).is_none()
+    {
+        DictationReadiness::Unconfigured
+    } else {
+        DictationReadiness::Ready(0)
+    }
 }
 
 pub(crate) fn generation_not_configured_for_kind(kind: &str) -> ServiceError {

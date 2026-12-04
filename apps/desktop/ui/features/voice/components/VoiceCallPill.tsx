@@ -158,7 +158,7 @@ export function VoiceCallPill({
       <div className="flex h-8 min-w-0 shrink-0 items-center">
         {errorSummary ? (
           <div className={`flex flex-1 items-center justify-between gap-2 ${controls}`} data-testid="pill-error-actions">
-            {onRetryVoice ? (
+            {onRetryVoice && errorSummary.actionLabel ? (
               <button
                 type="button"
                 onClick={onRetryVoice}

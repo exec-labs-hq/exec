@@ -90,6 +90,8 @@ fn three_state_resolution_saved_overrides_env_and_cleared_masks_startup_env() {
         serde_json::from_value(serde_json::json!({ "geminiApiKey": "  AIzaSavedOverride9999  " }))
             .unwrap();
     let saved = state.apply_patch(patch).unwrap();
+    assert!(saved.status.revision > initial.revision);
+    assert_eq!(state.status().revision, saved.status.revision);
     assert_eq!(saved.status.gemini.source, OssProviderSource::Saved);
     assert_eq!(saved.status.gemini.masked_hint.as_deref(), Some("****9999"));
     assert_eq!(
@@ -102,6 +104,8 @@ fn three_state_resolution_saved_overrides_env_and_cleared_masks_startup_env() {
     let clear_patch: OssProvidersPatch =
         serde_json::from_value(serde_json::json!({ "openrouterApiKey": null })).unwrap();
     let cleared = state.apply_patch(clear_patch).unwrap();
+    assert!(cleared.status.revision > saved.status.revision);
+    assert_eq!(state.status().revision, cleared.status.revision);
     assert!(!cleared.status.openrouter.configured);
     assert_eq!(cleared.status.openrouter.source, OssProviderSource::None);
     assert_eq!(cleared.status.openrouter.masked_hint, None);
@@ -147,6 +151,8 @@ fn patch_validation_rejects_newline_nul_and_oversized_keys() {
         "AIzaKey\nINJECTED=1",
         "AIzaKey\rINJECTED=1",
         "AIzaKey\0nul",
+        "AIza\u{7f}Key",
+        "AIza\u{0081}Key",
         long_key.as_str(),
     ] {
         let err = state
@@ -202,6 +208,7 @@ TRAILING_VAR=keep_me
     assert!(update_env_file(&env_path, Some("bad\nFOO=evil"), None).is_err());
     assert!(update_env_file(&env_path, None, Some("bad\rFOO=evil")).is_err());
     assert!(update_env_file(&env_path, Some("bad\0key"), None).is_err());
+    assert!(update_env_file(&env_path, Some("bad\u{0081}key"), None).is_err());
     assert_eq!(
         fs::read_to_string(&env_path).unwrap(),
         expected,

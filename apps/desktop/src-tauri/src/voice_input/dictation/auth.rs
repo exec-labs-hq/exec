@@ -27,6 +27,7 @@ pub(super) fn reason_of(reason: DictationFailure) -> Reason {
     match reason {
         DictationFailure::Mic => Reason::Mic,
         DictationFailure::Auth => Reason::Auth,
+        DictationFailure::Key => Reason::Key,
         DictationFailure::Offline => Reason::Offline,
         DictationFailure::Timeout => Reason::Timeout,
         DictationFailure::Upstream => Reason::Upstream,

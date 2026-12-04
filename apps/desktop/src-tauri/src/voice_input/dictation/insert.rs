@@ -24,9 +24,11 @@ pub(super) fn deliver(
     app: &tauri::AppHandle,
     text: &str,
     cancelled: &AtomicBool,
+    route: u64,
     record_history: bool,
 ) -> (Delivery, Option<HistorySource>) {
-    let active = || !cancelled.load(Ordering::Acquire);
+    let active =
+        || !cancelled.load(Ordering::Acquire) && super::provider::route_is_current(app, route);
     let history = RefCell::new(record_history.then(HistorySource::default));
     let delivery = deliver_with(
         || {

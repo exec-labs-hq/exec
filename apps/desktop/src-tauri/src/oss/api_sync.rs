@@ -1,18 +1,18 @@
 //! Loopback Go API (`PUT /v1/oss/providers`) and `execd` (`OssMemoryUpdate`) provider sync.
 //!
-//! One push runs at a time (`OssState::sync_gate`) and always sends the latest committed keys, read
-//! under that gate. Concurrent saves therefore cannot land out of order: whichever push runs last
-//! carries the newest record, and a push that a newer save overtakes stops retrying.
+//! One push runs at a time (`OssState::sync_gate`). The API revision guards even a timed-out PUT
+//! that might still be running on the server after a newer push has completed.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, PoisonError};
 use std::time::Duration;
 
+use reqwest::header::{HeaderValue, ETAG, IF_MATCH};
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::sync_retry::{push_with_retry, Outcome, SyncError, LADDER};
 use super::telemetry::{record_sync_failure, SyncTarget};
-use super::{OssState, ResolvedOssKeys};
+use super::{OssState, ResolvedOssKeys, EV_OSS_PROVIDERS_CHANGED};
 use crate::daemon_supervisor::DaemonSupervisor;
 
 const DEFAULT_API_BASE_URL: &str = "http://127.0.0.1:8080";
@@ -65,13 +65,19 @@ fn loopback_http_client() -> Option<&'static reqwest::Client> {
     CLIENT.as_ref()
 }
 
-/// One authenticated `PUT /v1/oss/providers`. The bearer is the per-user local credential.
+/// Read the current API revision, then make one authenticated conditional update.
 pub(crate) async fn put_providers(
     client: &reqwest::Client,
     url: &reqwest::Url,
     token: &str,
     keys: &ResolvedOssKeys,
+    superseded: impl FnOnce() -> bool,
 ) -> Result<(), SyncError> {
+    let tag = provider_etag(client, url, token).await?;
+    // A Settings save could have overtaken us during the GET round trip.
+    if superseded() {
+        return Err(SyncError::Superseded);
+    }
     let payload = GoProvidersPayload {
         gemini_api_key: keys.gemini.as_deref().unwrap_or(""),
         openrouter_api_key: keys.openrouter.as_deref().unwrap_or(""),
@@ -79,6 +85,7 @@ pub(crate) async fn put_providers(
     match client
         .put(url.clone())
         .bearer_auth(token)
+        .header(IF_MATCH, tag)
         .json(&payload)
         .send()
         .await
@@ -87,6 +94,35 @@ pub(crate) async fn put_providers(
         Ok(response) => Err(SyncError::Rejected(response.status().as_u16())),
         Err(_) => Err(SyncError::Unreachable),
     }
+}
+
+async fn provider_etag(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+    token: &str,
+) -> Result<HeaderValue, SyncError> {
+    let response = client
+        .get(url.clone())
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| SyncError::Unreachable)?;
+    if !response.status().is_success() {
+        return Err(SyncError::Rejected(response.status().as_u16()));
+    }
+    let mut tags = response.headers().get_all(ETAG).iter();
+    let tag = tags.next().ok_or(SyncError::InvalidRevision)?;
+    let strong_tag = tag
+        .as_bytes()
+        .strip_prefix(b"\"")
+        .and_then(|bytes| bytes.strip_suffix(b"\""))
+        .is_some_and(|value| {
+            !value.is_empty() && value.iter().all(|&byte| matches!(byte, 0x21 | 0x23..=0x7e))
+        });
+    if !strong_tag || tags.next().is_some() {
+        return Err(SyncError::InvalidRevision);
+    }
+    Ok(tag.clone())
 }
 
 fn resolve_attempt_providers_url(
@@ -113,6 +149,7 @@ async fn put_once(
     oss: &Arc<OssState>,
     explicit_base_url: Option<&str>,
     keys: &ResolvedOssKeys,
+    revision: u64,
 ) -> Result<(), SyncError> {
     let url = resolve_attempt_providers_url(oss, explicit_base_url)?;
     let client = loopback_http_client().ok_or(SyncError::ClientUnavailable)?;
@@ -122,7 +159,7 @@ async fn put_once(
         .ok()
         .flatten()
         .ok_or(SyncError::TokenUnavailable)?;
-    put_providers(client, &url, &token, keys).await
+    put_providers(client, &url, &token, keys, || oss.revision() != revision).await
 }
 
 async fn push_go(
@@ -134,15 +171,18 @@ async fn push_go(
     let outcome = push_with_retry(
         &LADDER,
         || oss.revision() != at,
-        || put_once(oss, explicit_base_url, keys),
+        || put_once(oss, explicit_base_url, keys, at),
     )
     .await;
     let (gemini_configured, openrouter_configured) =
         (keys.gemini.is_some(), keys.openrouter.is_some());
     match outcome {
-        Outcome::Synced => tracing::info!(
-            target: "oss", gemini_configured, openrouter_configured, "synced OSS providers to Go API"
-        ),
+        Outcome::Synced => {
+            oss.availability.acknowledge_dictation_sync(at);
+            tracing::info!(
+                target: "oss", gemini_configured, openrouter_configured, "synced OSS providers to Go API"
+            );
+        }
         Outcome::Superseded => tracing::debug!(
             target: "oss", "OSS provider push superseded by a newer save"
         ),
@@ -171,6 +211,26 @@ fn notify_daemon_supervisor(supervisor: &Arc<DaemonSupervisor>, openrouter_confi
     }
 }
 
+impl OssState {
+    pub fn resolved_keys(&self) -> ResolvedOssKeys {
+        self.provider_snapshot().1
+    }
+
+    fn provider_snapshot(&self) -> (u64, ResolvedOssKeys) {
+        if !self.oss_mode {
+            return (
+                0,
+                ResolvedOssKeys {
+                    gemini: None,
+                    openrouter: None,
+                },
+            );
+        }
+        let guard = self.record.lock().unwrap_or_else(PoisonError::into_inner);
+        (self.revision(), self.resolved_for_record(&guard))
+    }
+}
+
 /// Pushes the latest committed keys to the Go API and reports the memory gate through `daemon`.
 pub(crate) async fn sync_with(
     oss: &Arc<OssState>,
@@ -178,8 +238,7 @@ pub(crate) async fn sync_with(
     daemon: impl FnOnce(bool) + Send + 'static,
 ) {
     let _gate = oss.sync_gate().lock().await;
-    let at = oss.revision();
-    let keys = oss.resolved_keys();
+    let (at, keys) = oss.provider_snapshot();
     let openrouter_configured = keys.openrouter.is_some();
     // The daemon call takes its own locks, so it stays off the async executor.
     let _ = tauri::async_runtime::spawn_blocking(move || daemon(openrouter_configured)).await;
@@ -192,10 +251,45 @@ pub async fn sync_providers(app: &AppHandle, oss: &Arc<OssState>) {
         .try_state::<Arc<DaemonSupervisor>>()
         .map(|state| state.inner().clone());
     let raw_base = std::env::var("EXEC_API_BASE_URL").ok();
+    let was_pending = oss.availability.dictation_sync_pending();
     sync_with(oss, raw_base.as_deref(), |openrouter_configured| {
         if let Some(supervisor) = supervisor {
             notify_daemon_supervisor(&supervisor, openrouter_configured);
         }
     })
     .await;
+    announce_if_cleared(app, oss, was_pending);
+}
+
+/// Settings shows "not active yet" while a key change waits for the local API. When a sync that
+/// nobody is awaiting (a retry, a restart) clears it, the window has to be told, because the
+/// revision does not change.
+pub(super) fn announce_if_cleared<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    oss: &OssState,
+    was_pending: bool,
+) {
+    if was_pending && !oss.availability.dictation_sync_pending() {
+        let _ = app.emit(EV_OSS_PROVIDERS_CHANGED, oss.status());
+    }
+}
+
+/// Try the existing bounded sync again after a pending dictation attempt or an endpoint rebind.
+/// A save or another retry that is already pushing will carry the latest keys.
+pub(crate) async fn retry_dictation_sync<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let Some(oss) = app.try_state::<Arc<OssState>>() else {
+        return;
+    };
+    if !oss.availability.dictation_sync_pending() {
+        return;
+    }
+    let Ok(_gate) = oss.sync_gate().try_lock() else {
+        return;
+    };
+    if oss.availability.dictation_sync_pending() {
+        let (at, keys) = oss.provider_snapshot();
+        let raw_base = std::env::var("EXEC_API_BASE_URL").ok();
+        push_go(oss.inner(), raw_base.as_deref(), &keys, at).await;
+        announce_if_cleared(app, oss.inner(), true);
+    }
 }

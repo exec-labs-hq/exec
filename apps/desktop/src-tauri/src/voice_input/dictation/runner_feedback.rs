@@ -5,6 +5,9 @@ use tauri::AppHandle;
 use super::super::model::{Delivery, EndReason, Reason};
 use crate::ipc::{self, ErrorEvent};
 
+/// The `fix_deeplink` that sends the person to the API key settings.
+pub(crate) const OPENROUTER_KEY_DEEPLINK: &str = "openrouter-key";
+
 fn error_toast(app: &AppHandle, kind: &str, message: &str, fix_deeplink: Option<&str>) {
     ipc::emit_all(
         app,
@@ -25,6 +28,10 @@ pub(super) fn feedback_event(reason: Reason) -> ErrorEvent {
             Some("perms"),
         ),
         Reason::Auth => ("Sign in to Exec to use dictation.", None),
+        Reason::Key => (
+            "Your API key was not accepted. Check it in Settings, then try again.",
+            Some(OPENROUTER_KEY_DEEPLINK),
+        ),
         Reason::Offline => (
             "You're offline. Dictation works again once you're connected.",
             None,
@@ -94,6 +101,10 @@ mod tests {
         assert_eq!(
             feedback_event(Reason::Mic).fix_deeplink.as_deref(),
             Some("perms")
+        );
+        assert_eq!(
+            feedback_event(Reason::Key).fix_deeplink.as_deref(),
+            Some(OPENROUTER_KEY_DEEPLINK)
         );
         for reason in [
             Reason::Auth,

@@ -3,14 +3,11 @@ package ossruntime
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/exec/api/internal/config"
 	"github.com/exec/api/internal/http/handlers"
@@ -21,14 +18,6 @@ import (
 	"github.com/exec/api/internal/usage"
 	"github.com/exec/api/internal/voicelive"
 	"github.com/exec/api/internal/voicepreview"
-)
-
-const maxAPIKeyLength = 512
-
-var (
-	// ErrInvalidAPIKey indicates an API key failed length or control-character validation.
-	ErrInvalidAPIKey  = errors.New("invalid api key")
-	errRuntimeStopped = errors.New("oss runtime is shutting down")
 )
 
 // ProvidersStatus is the JSON representation returned by GET and PUT /v1/oss/providers.
@@ -57,6 +46,7 @@ type openRouterBundle struct {
 	gateway   *inference.Gateway
 	inference *handlers.Inference
 	media     *media.Handler
+	dictation *handlers.Dictation
 }
 
 type geminiBundle struct {
@@ -76,10 +66,12 @@ type Runtime struct {
 
 	openRouter atomic.Pointer[openRouterBundle]
 	gemini     atomic.Pointer[geminiBundle]
+	dictation  atomic.Pointer[dictationRoute]
 
 	mu            sync.Mutex
 	openRouterKey string
 	geminiKey     string
+	providersETag string
 	stopped       bool
 	retiring      map[*inference.Gateway]*time.Timer
 }
@@ -118,67 +110,6 @@ func (r *Runtime) Status() ProvidersStatus {
 	}
 }
 
-// Update validates and atomically applies new Gemini and OpenRouter API keys.
-// An empty key immediately disables that provider; a changed OpenRouter key drains the prior gateway.
-func (r *Runtime) Update(rawGeminiKey, rawOpenRouterKey string) (ProvidersStatus, error) {
-	geminiKey, err := normalizeAPIKey(rawGeminiKey)
-	if err != nil {
-		return ProvidersStatus{}, err
-	}
-	openRouterKey, err := normalizeAPIKey(rawOpenRouterKey)
-	if err != nil {
-		return ProvidersStatus{}, err
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.stopped {
-		return ProvidersStatus{}, errRuntimeStopped
-	}
-
-	orChanged := openRouterKey != r.openRouterKey
-	var nextOR *openRouterBundle
-	if orChanged && openRouterKey != "" {
-		nextOR, err = r.buildOpenRouter(openRouterKey)
-		if err != nil {
-			return ProvidersStatus{}, err
-		}
-	}
-
-	gemChanged := geminiKey != r.geminiKey
-	var nextGem *geminiBundle
-	if gemChanged && geminiKey != "" {
-		nextGem, err = r.buildGemini(geminiKey)
-		if err != nil {
-			if nextOR != nil {
-				nextOR.gateway.Stop()
-			}
-			return ProvidersStatus{}, err
-		}
-	}
-
-	if orChanged {
-		prev := r.openRouter.Swap(nextOR)
-		r.openRouterKey = openRouterKey
-		if prev != nil && prev.gateway != nil {
-			r.retireGatewayLocked(prev.gateway)
-		}
-	}
-	if gemChanged {
-		prev := r.gemini.Swap(nextGem)
-		r.geminiKey = geminiKey
-		if prev != nil {
-			prev.cancel()
-		}
-	}
-
-	return ProvidersStatus{
-		OSSMode:              true,
-		GeminiConfigured:     geminiKey != "",
-		OpenRouterConfigured: openRouterKey != "",
-	}, nil
-}
-
 func (r *Runtime) retireGatewayLocked(gw *inference.Gateway) {
 	grace := r.cfg.DrainGrace
 	if grace <= 0 {
@@ -197,6 +128,7 @@ func (r *Runtime) retireGatewayLocked(gw *inference.Gateway) {
 func (r *Runtime) Shutdown(drainGrace time.Duration) {
 	r.mu.Lock()
 	r.stopped = true
+	r.setDictationLocked(nil)
 	if gem := r.gemini.Swap(nil); gem != nil {
 		gem.cancel()
 	}
@@ -229,19 +161,3 @@ func (r *Runtime) VoiceLive() *VoiceLiveAdapter       { return &VoiceLiveAdapter
 func (r *Runtime) Dictation() *DictationAdapter       { return &DictationAdapter{rt: r} }
 func (r *Runtime) VoicePreview() *VoicePreviewAdapter { return &VoicePreviewAdapter{rt: r} }
 func (r *Runtime) Providers() *ProvidersHandler       { return &ProvidersHandler{rt: r} }
-
-func normalizeAPIKey(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	if len(trimmed) > maxAPIKeyLength {
-		return "", ErrInvalidAPIKey
-	}
-	for _, ch := range trimmed {
-		if unicode.IsControl(ch) {
-			return "", ErrInvalidAPIKey
-		}
-	}
-	return trimmed, nil
-}

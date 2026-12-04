@@ -18,6 +18,7 @@ type Provider struct {
 	ImageCatalog ImageCatalog
 	Audio        AudioGenerator
 	Transcribe   Transcriber
+	Dictation    PCMTranscriber
 	MediaCatalog MediaCatalog
 }
 
@@ -39,7 +40,8 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 		}
 		if provider.Chat == nil && provider.Decide == nil && provider.Catalog == nil &&
 			provider.Images == nil && provider.ImageCatalog == nil &&
-			provider.Audio == nil && provider.Transcribe == nil && provider.MediaCatalog == nil {
+			provider.Audio == nil && provider.Transcribe == nil && provider.Dictation == nil &&
+			provider.MediaCatalog == nil {
 			return nil, fmt.Errorf("provider %q offers no capability", provider.Name)
 		}
 		registry.providers[provider.Name] = provider

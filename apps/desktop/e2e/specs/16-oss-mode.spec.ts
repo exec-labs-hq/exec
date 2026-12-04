@@ -7,7 +7,6 @@ import { openSettings } from './support/account-menu.js';
 //   npm run test:e2e:oss        (sets EXEC_E2E_OSS=1, which builds the bundle with VITE_EXEC_OSS_MODE=true)
 test.skip(process.env.EXEC_E2E_OSS !== '1', 'Runs only against the self-hosted bundle (npm run test:e2e:oss).');
 
-const GEMINI_KEY = 'AIzaSyE2eGeminiKey0123456789';
 const OPENROUTER_KEY = 'sk-or-v1-e2e-openrouter-key-0123';
 
 const settingsOpen = (page: Page) => page.getByRole('heading', { name: 'General', exact: true });
@@ -50,7 +49,7 @@ test.describe('Self-hosted (Open-Source) mode end to end', () => {
     await expect(page.getByTestId('oss-startup-notice')).toContainText('mismatched settings');
   });
 
-  test('first run: skip the keys, jump back from a practice step, save a key, and keep going', async ({
+  test('first run: skip setup, save just OpenRouter from the dictation step, and keep going', async ({
     browser, baseURL, attachContext,
   }) => {
     const host = new PlaywrightTauriHost({ onboardingCompleted: false, ossMode: true });
@@ -64,7 +63,7 @@ test.describe('Self-hosted (Open-Source) mode end to end', () => {
       const advance = async (): Promise<void> => {
         const name = dialog.getByLabel('Name', { exact: true });
         if (await name.isVisible().catch(() => false)) await name.fill('Atlas');
-        for (const label of ['Get started', 'Continue', 'Skip for now', 'Continue anyway', 'Continue without a bot']) {
+        for (const label of ['Get started', 'Continue', 'Continue without keys', 'Skip for now', 'Continue anyway', 'Continue without a bot']) {
           const button = dialog.getByRole('button', { name: label, exact: true });
           if (await expect(button).toBeEnabled({ timeout: 1500 }).then(() => true, () => false)) { await button.click(); return; }
         }
@@ -77,20 +76,44 @@ test.describe('Self-hosted (Open-Source) mode end to end', () => {
 
       await expect(heading).toContainText('Welcome to Exec');
       await advance();
-      await expect(heading).toContainText('Connect your API keys');
-      await advance(); // Skip: the keys are optional.
+      await expect(heading).toContainText('Connect your AI tools');
+      const preview = dialog.locator('aside');
+      await expect(preview).toBeVisible();
+      await expect(preview).toHaveCSS('background-image', /repeating-linear-gradient\(/);
+      const geminiInput = dialog.getByLabel('Google Gemini API key', { exact: true });
+      const openrouterInput = dialog.getByLabel('OpenRouter API key', { exact: true });
+      const geminiToggle = dialog.getByRole('button', { name: /Add Gemini for live voice/ });
+      await expect(openrouterInput).toBeVisible();
+      await expect(geminiInput).toBeHidden();
+      await geminiToggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(geminiInput).toBeVisible();
+      await page.keyboard.press('Space');
+      await expect(geminiInput).toBeHidden();
+      await dialog.getByRole('button', { name: 'Continue without keys', exact: true }).click();
       await advanceTo('Dictate anywhere');
-      await expect(dialog.getByRole('status').filter({ hasText: 'Add your Gemini API key to turn on live speech' })).toBeVisible();
+      await expect(dialog.getByRole('status').filter({ hasText: 'Add an OpenRouter or Gemini API key to use dictation' })).toBeVisible();
 
-      // One accessible button returns to the keys step, however far along the person is.
-      await dialog.getByRole('button', { name: 'Connect your API keys', exact: true }).click();
-      await expect(heading).toContainText('Connect your API keys');
-      await dialog.getByRole('textbox', { name: 'Google Gemini API key' }).fill(GEMINI_KEY);
+      await dialog.getByRole('button', { name: 'Set up dictation', exact: true }).click();
+      await expect(heading).toContainText('Connect your AI tools');
+      await openrouterInput.fill(OPENROUTER_KEY);
       await dialog.getByRole('button', { name: 'Save & continue', exact: true }).click();
-      await expect(heading).not.toContainText('Connect your API keys');
+      await expect(heading).toContainText('Dictate anywhere');
+      await expect(dialog.getByRole('button', { name: 'Set up dictation', exact: true })).toBeHidden();
+      await advance();
+      await dialog.getByRole('button', { name: 'Add Gemini key', exact: true }).click();
+      await expect(geminiInput).toBeVisible();
+      await geminiInput.fill('AIza-not-saved-01234567');
+      await dialog.getByRole('button', { name: 'Show Google Gemini API key' }).click();
+      await expect(geminiInput).toHaveAttribute('type', 'text');
+      await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add Gemini key', exact: true }).click();
+      await expect(geminiInput).toHaveValue('');
+      await expect(geminiInput).toHaveAttribute('type', 'password');
       const saves = host.getInvocations('oss_providers_save');
       expect(saves).toHaveLength(1);
-      expect(JSON.stringify(saves[0])).toContain('geminiApiKey');
+      expect(JSON.stringify(saves[0])).toContain('openrouterApiKey');
+      expect(JSON.stringify(saves[0])).not.toContain('geminiApiKey');
       expect(host.getInvocations('oss_providers_save').every((call) => call.webviewLabel === 'console')).toBe(true);
     } finally {
       await context.close();
@@ -102,11 +125,14 @@ test.describe('Self-hosted (Open-Source) mode end to end', () => {
     await page.goto('/console.html');
     await openGeneralSettings(page);
 
-    await page.locator('#oss-provider-key-openrouter').fill(OPENROUTER_KEY);
+    const keyInput = page.getByLabel('OpenRouter API key', { exact: true });
+    await keyInput.fill(OPENROUTER_KEY);
+    await page.getByRole('button', { name: 'Show OpenRouter API key' }).click();
+    await expect(keyInput).toHaveAttribute('type', 'text');
     await page.getByRole('button', { name: 'Save OpenRouter API key' }).click();
     await expect(page.getByText(`Configured ****${OPENROUTER_KEY.slice(-4)}`)).toBeVisible();
-    // The field never echoes the secret, and the mask never exposes a short key.
-    await expect(page.getByText(OPENROUTER_KEY)).toHaveCount(0);
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await expect(keyInput).toHaveValue('');
 
     await page.getByRole('button', { name: 'Remove OpenRouter API key' }).click();
     const dialog = page.getByRole('alertdialog');
@@ -134,14 +160,20 @@ test.describe('Self-hosted (Open-Source) mode end to end', () => {
     await expect(settingsOpen(page)).toBeVisible();
   });
 
-  ossFixture('Left Control without a Gemini key shows the dictation notice, and a dismiss ends it', async ({ oss }) => {
+  ossFixture('Left Control with neither key offers dictation setup, and the voice shortcut offers Gemini', async ({ oss }) => {
     const { page, host: tauriHost } = oss;
     await page.goto('/console.html');
     await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
 
     await tauriHost.emit('dictation:pill', { pill: 'not_configured' });
     await expect(page.getByText('Dictation has not been configured').first()).toBeVisible();
-    await page.getByRole('button', { name: /dismiss/i }).first().click();
-    await expect.poll(() => tauriHost.getInvocations('dictation_action').length).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Open Settings to configure dictation' }).click();
+    await expect.poll(() => tauriHost.getInvocations('dictation_action').some((call) => call.args.action === 'open_settings')).toBe(true);
+    await tauriHost.emit('oss:open_settings', { section: 'general', provider: 'openrouter' });
+    await expect(page.getByLabel('OpenRouter API key', { exact: true })).toBeFocused();
+
+    await tauriHost.emit('console:navigate', { page: 'settings:voice' });
+    await page.getByRole('button', { name: 'Add Gemini key', exact: true }).click();
+    await expect(page.getByLabel('Google Gemini API key', { exact: true })).toBeFocused();
   });
 });

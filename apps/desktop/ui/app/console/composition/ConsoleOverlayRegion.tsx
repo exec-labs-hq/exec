@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { useNotificationOpener } from '../../../features/notifications/public.js';
 import { CoreRecoveryOverlay } from '../shell/CoreRecoveryOverlay.js';
-import { SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
+import { routeForOssProviderKey, SettingsOverlay, settingsTabForRoute } from '../../../features/settings/public.js';
 import { DictationSidebarDock, VoiceCallPillContainer, VoiceErrorGate, readEffectiveAgent } from '../../../features/voice/public.js';
 import { useBotCreation } from '../../../features/tasks/public.js';
 import { useOnboardingActive, useVoiceUnlocked } from '../../../features/onboarding/public.js';
@@ -26,10 +26,15 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
     dismissVoiceError();
     shell.navigate('perms');
   }, [dismissVoiceError, shell.navigate]);
+  const openOpenRouterKey = useCallback(() => {
+    dismissVoiceError();
+    void openExecConsole().catch(() => undefined);
+    shell.navigate(routeForOssProviderKey('openrouter'));
+  }, [dismissVoiceError, shell.navigate]);
   const openGeneralSettings = useCallback(() => {
     dismissVoiceError();
     void openExecConsole().catch(() => undefined);
-    shell.navigate('settings');
+    shell.navigate(routeForOssProviderKey('gemini'));
   }, [dismissVoiceError, shell.navigate]);
   const startVoice = voice.actions.start;
   const errorKindRef = useRef<string | null>(voice.status.error?.kind ?? null);
@@ -74,6 +79,7 @@ export function ConsoleOverlayRegion({ ports }: { ports: ConsoleCompositionPorts
         voiceUnavailable={voice.status.unavailable}
         onRetryVoice={voice.actions.retry}
         onOpenSettings={openVoiceSettings}
+        onOpenOpenRouterKey={openOpenRouterKey}
         onDismiss={voice.actions.dismissError}
       />
       <VoiceCallPillContainer

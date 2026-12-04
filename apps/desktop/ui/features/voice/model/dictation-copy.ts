@@ -21,7 +21,7 @@ export const DICTATION_DETAIL: Record<DictationPillName, string> = {
   no_field: 'No text field open - press ⌘V to paste',
   failed: 'Try again, or dismiss it',
   failed_expired: 'Hold the key to try again',
-  not_configured: 'Add Gemini key in Settings',
+  not_configured: 'Add an API key in Settings',
 };
 
 /** What a screen reader hears. */
@@ -33,5 +33,5 @@ export const DICTATION_SPOKEN: Record<DictationPillName, string> = {
   no_field: 'No text field was open, so what you said is copied to your clipboard',
   failed: "Dictation didn't work. Try again, or dismiss it.",
   failed_expired: "Dictation didn't work. Hold the dictation key to try again.",
-  not_configured: 'Dictation has not been configured. Open Settings to add your Gemini API key.',
+  not_configured: 'Dictation has not been configured. Open Settings to add an OpenRouter or Gemini API key.',
 };

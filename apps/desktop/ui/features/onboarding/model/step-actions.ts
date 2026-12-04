@@ -38,7 +38,8 @@ export function primaryFor(step: OnboardingStepId, creation: BotCreation, agents
     if (ossKeys?.hasDrafts) {
       return { label: ossKeys.saving ? 'Saving keys...' : 'Save & continue', disabled: ossKeys.saving };
     }
-    return { label: 'Continue', disabled: Boolean(ossKeys?.saving) };
+    const hasKey = ossKeys?.status?.openrouter.configured || ossKeys?.status?.gemini.configured;
+    return { label: hasKey || ossKeys?.loading ? 'Continue' : 'Continue without keys', disabled: Boolean(ossKeys?.saving) };
   }
   return { label: 'Continue', disabled: false };
 }

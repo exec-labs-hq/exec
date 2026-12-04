@@ -206,7 +206,7 @@ pub async fn voice_settings_set<R: tauri::Runtime>(
     }
     if saved.wake_listening() != previous_wake {
         let granted = crate::voice_input::wake::microphone_granted().await;
-        crate::voice_input::wake::apply(&state, &slot, granted);
+        crate::voice_input::wake::sync_listening(webview.app_handle(), granted);
     }
     Ok(view(saved, state.wake_status()))
 }

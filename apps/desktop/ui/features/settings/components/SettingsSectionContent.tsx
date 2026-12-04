@@ -14,7 +14,7 @@ import { PermissionsSettingsPage } from './PermissionsSettingsPage.js';
 import { BrowserSettingsPage } from '../browser/public.js';
 import { UsagePage } from '../../usage/public.js';
 
-import type { SettingsTab } from '../model/routes.js';
+import { ossProviderKeyForRoute, routeForOssProviderKey, type SettingsTab } from '../model/routes.js';
 
 /** Maps the selected Settings route to the existing section roots. */
 export function SettingsSectionContent({
@@ -55,8 +55,8 @@ export function SettingsSectionContent({
         />
       );
     case 'notifications': return <NotificationsPage onOpen={onOpenNotification} embedded />;
-    case 'voice': return <VoiceSettingsPage userId={userId ?? null} onOpenGeneral={onNavigate ? () => onNavigate('settings') : undefined} />;
+    case 'voice': return <VoiceSettingsPage userId={userId ?? null} onOpenKey={onNavigate ? (provider) => onNavigate(routeForOssProviderKey(provider)) : undefined} />;
     case 'privacy': return <PrivacyDataSettingsPage />;
-    case 'general': return <GeneralSettingsPage />;
+    case 'general': return <GeneralSettingsPage focusProvider={ossProviderKeyForRoute(route)} />;
   }
 }

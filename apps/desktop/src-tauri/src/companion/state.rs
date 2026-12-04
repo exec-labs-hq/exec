@@ -51,6 +51,8 @@ const SESSION_STATES: &[&str] = &[
 pub enum CallErrorKind {
     /// Open-Source Mode without a Gemini API key.
     VoiceNotConfigured,
+    /// The local API has not acknowledged the current dictation provider.
+    DictationSettingsSyncing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

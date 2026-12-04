@@ -1,9 +1,6 @@
-// Package dictation relays push-to-talk dictation from the desktop to Gemini Transcribe Live.
-//
-// The desktop keeps one socket open and streams a take's audio while the key is held. Google
-// transcribes as the person speaks, so when the key is released only the last words are pending.
-// The relay answers each take with exactly one final transcript: nothing partial is ever sent,
-// because a partial can be revised and a paste cannot be taken back.
+// Package dictation relays push-to-talk takes from the desktop to a speech-to-text provider.
+// The desktop streams PCM while the key is held, and the relay delivers one final transcript
+// after release. A partial can be revised and a paste cannot be taken back.
 package dictation
 
 import (
@@ -20,7 +17,7 @@ import (
 	"github.com/exec/api/internal/voicelive"
 )
 
-// Model is the only transcription model the relay serves.
+// Model is the Gemini streaming transcription model.
 const Model = "gemini-3.5-transcribe-live"
 
 const keyHeader = "x-goog-api-key"
@@ -35,6 +32,10 @@ type UsageRecorder interface {
 type Config struct {
 	APIKey      string
 	UpstreamURL string
+	// TranscribePCM submits a released take in the OSS alternative to Gemini Live.
+	// The function delivers one result before settling its ledger entry. Configure
+	// exactly one path. The authenticated user ID is supplied by the relay.
+	TranscribePCM func(ctx context.Context, userID string, pcm []byte, language string, deliver func(string, error))
 	// MaxPerUser caps simultaneous sockets for one person (the desktop holds one warm socket).
 	MaxPerUser int
 	// MaxTake bounds one take's audio, so a stuck key cannot run up cost.
@@ -68,18 +69,21 @@ type Relay struct {
 	accounting chan struct{}
 }
 
-// New applies defaults. It refuses a configuration with no API key so the server never exposes a
-// route that cannot work.
+// New applies defaults and requires exactly one transcription provider.
 func New(cfg Config) (*Relay, error) {
-	if cfg.APIKey == "" {
-		return nil, errors.New("dictation is not configured")
+	if (cfg.APIKey != "") == (cfg.TranscribePCM != nil) {
+		return nil, errors.New("dictation requires exactly one provider")
 	}
-	if cfg.UpstreamURL == "" {
+	if cfg.APIKey != "" && cfg.UpstreamURL == "" {
 		cfg.UpstreamURL = voicelive.GeminiUpstreamURL
 	}
 	cfg.MaxPerUser = orDefault(cfg.MaxPerUser, 2)
 	cfg.MaxTake = orDefault(cfg.MaxTake, 130*time.Second)
-	cfg.FinalTimeout = orDefault(cfg.FinalTimeout, 2*time.Second)
+	if cfg.TranscribePCM != nil {
+		cfg.FinalTimeout = orDefault(cfg.FinalTimeout, 8*time.Second)
+	} else {
+		cfg.FinalTimeout = orDefault(cfg.FinalTimeout, 2*time.Second)
+	}
 	cfg.DialTimeout = orDefault(cfg.DialTimeout, 8*time.Second)
 	cfg.IdleTimeout = orDefault(cfg.IdleTimeout, 2*time.Minute)
 	cfg.MaxSession = orDefault(cfg.MaxSession, 30*time.Minute)
@@ -127,7 +131,6 @@ func (r *Relay) Serve(w http.ResponseWriter, req *http.Request, userID, lang str
 		r.cfg.Logger.WarnContext(req.Context(), "dictation upgrade failed")
 		return
 	}
-	defer func() { _ = client.CloseNow() }()
 	client.SetReadLimit(maxFrameBytes)
 
 	ctx, cancel := context.WithTimeout(req.Context(), r.cfg.MaxSession)

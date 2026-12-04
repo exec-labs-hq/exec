@@ -2,6 +2,7 @@ package dictation
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -63,4 +64,47 @@ func (s *session) record(ctx context.Context, t *take) {
 			s.cfg.Logger.WarnContext(ctx, "dictation usage not recorded", "code", "usage_record_failed")
 		}
 	}(context.WithoutCancel(ctx))
+}
+
+// finish ends the current take, if any. An empty outcome means the provider completed.
+// An unsuccessful streaming take leaves Google mid-turn, so its connection is replaced.
+func (s *session) finish(ctx context.Context, outcome, code string) {
+	t := s.take
+	if t == nil {
+		return
+	}
+	s.take = nil
+	s.final.Stop()
+	if t.batchStop != nil {
+		t.batchStop()
+	}
+	text := strings.TrimSpace(t.text.String())
+	completed := outcome == ""
+	if completed {
+		outcome = outcomeOK
+		if text == "" {
+			outcome = outcomeEmpty
+		}
+		s.cfg.Metrics.Observe(metrics.APIDictationFinalizeSeconds, time.Since(t.releasedAt).Seconds(), nil)
+	}
+	if s.cfg.TranscribePCM != nil && !t.releasedAt.IsZero() && t.audioBytes > 0 {
+		s.cfg.Metrics.Observe(metrics.APIOssOpenrouterDictationFinalizeSeconds,
+			time.Since(t.releasedAt).Seconds(), metrics.Labels{"outcome": outcome})
+	}
+	// The wire response makes this outcome observable to the caller. Count it
+	// before the write wakes a client that can immediately scrape the metrics.
+	s.cfg.Metrics.Inc(metrics.APIDictationTakesTotal, metrics.Labels{"outcome": outcome})
+	if completed {
+		s.send(ctx, serverFrame{Type: frameFinal, Take: t.id, Text: text})
+		s.noteTake()
+	} else {
+		if code != "" {
+			s.send(ctx, serverFrame{Type: frameError, Take: t.id, Code: code})
+		}
+		s.dropUpstream()
+	}
+	s.record(ctx, t)
+	if s.up == nil && ctx.Err() == nil && outcome != outcomeGone {
+		s.warm(ctx)
+	}
 }

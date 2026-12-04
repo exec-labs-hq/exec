@@ -34,6 +34,8 @@ pub enum Timer {
 pub enum Reason {
     Mic,
     Auth,
+    /// The person's own provider key was refused. Only Settings can fix it.
+    Key,
     Offline,
     Timeout,
     Upstream,

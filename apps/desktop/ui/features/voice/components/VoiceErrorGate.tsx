@@ -2,11 +2,12 @@ import type { ErrorPayload, SessionState } from '../../../platform/tauri/event-c
 import { GENERIC_FAILURE_MESSAGE } from '../../../platform/tauri/operations.js';
 import { dictationAct } from '../../../platform/tauri/dictation.js';
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
-import { sanitizeVoiceError } from '../model/voice-error-copy.js';
+import { DICTATION_SETTINGS_SYNCING_MESSAGE, OPENROUTER_KEY_DEEPLINK, sanitizeVoiceError } from '../model/voice-error-copy.js';
 
 const END_FAILED_COPY = "Couldn't end the call. Try again.";
 const COPY_FAILED_COPY = "Exec couldn't copy that. Try again.";
 const SCREEN_FAILED_COPY = "Exec couldn't share your screen. Try again.";
+const DICTATION_KEY_COPY = 'Your API key was not accepted. Check it in Settings, then try again.';
 const DICTATION_MIC_COPY = "Exec couldn't use your microphone. Check it in Settings, then try again.";
 
 export interface VoiceErrorGateProps {
@@ -18,6 +19,8 @@ export interface VoiceErrorGateProps {
   onEnd?: () => void | Promise<void>;
   onRetryVoice: () => void | Promise<void>;
   onOpenSettings: () => void;
+  /** Opens the OpenRouter key in Settings, for a dictation key the provider refused. */
+  onOpenOpenRouterKey?: () => void;
   onDismiss?: () => void;
 }
 
@@ -30,11 +33,33 @@ export function VoiceErrorGate({
   onEnd,
   onRetryVoice,
   onOpenSettings,
+  onOpenOpenRouterKey,
   onDismiss,
 }: VoiceErrorGateProps): React.JSX.Element | null {
   if (!error || error.kind === 'voice_not_configured' || error.kind === 'dictation_not_configured') return null;
+  if (error.kind === 'dictation_settings_syncing') {
+    return (
+      <ErrorNotice
+        title="Dictation is getting ready"
+        description={sanitizeVoiceError(error.message, DICTATION_SETTINGS_SYNCING_MESSAGE)}
+        status="info"
+        onDismiss={onDismiss}
+      />
+    );
+  }
   if (error.kind === 'dictation_failed') {
     if (!error.fix_deeplink) return null;
+    if (error.fix_deeplink === OPENROUTER_KEY_DEEPLINK) {
+      return (
+        <ErrorNotice
+          persistent={error.transient === false}
+          title="Check your OpenRouter key"
+          description={sanitizeVoiceError(error.message, DICTATION_KEY_COPY)}
+          onDismiss={onDismiss}
+          action={onOpenOpenRouterKey ? { label: 'Open API keys', onClick: onOpenOpenRouterKey } : undefined}
+        />
+      );
+    }
     return (
       <ErrorNotice
         persistent={error.transient === false}

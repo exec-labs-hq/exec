@@ -40,6 +40,7 @@ pub async fn refresh_session_if_rotated(app: &AppHandle) {
         .await
         .is_ok_and(|session| session.token == disk_token);
     if in_memory_matches {
+        api_sync::retry_dictation_sync(app).await;
         return;
     }
     let Some(slot) = app

@@ -65,6 +65,7 @@ export interface StepViewInput {
   onPermissionsReadyChange: (ready: boolean) => void;
   ossKeys?: OnboardingOssKeysState;
   ossKeyPending?: boolean;
+  expandGemini?: boolean;
   /** Jumps to the API keys step; set only in Open-Source Mode. */
   onGoToKeys?: () => void;
 }
@@ -94,6 +95,7 @@ export function stepView({
   onPermissionsReadyChange,
   ossKeys,
   ossKeyPending = false,
+  expandGemini = false,
   onGoToKeys,
 }: StepViewInput): StepView {
   const copy = STEP_COPY[step];
@@ -170,7 +172,7 @@ export function stepView({
   if (step === 'oss_keys') {
     return {
       ...base,
-      body: ossKeys ? <OssKeysStepBody ossKeys={ossKeys} /> : null,
+      body: ossKeys ? <OssKeysStepBody ossKeys={ossKeys} expandGemini={expandGemini} /> : null,
       scene: (
         <OssKeysScene
           geminiConfigured={Boolean(ossKeys?.status?.gemini.configured)}

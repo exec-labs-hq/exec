@@ -1,7 +1,7 @@
 export interface PillErrorPresentation {
   headline: string;
   detail: string;
-  actionLabel: 'Permissions' | 'Open Settings' | 'Try again';
+  actionLabel?: 'Permissions' | 'Open Settings' | 'Try again';
   opensPermissions: boolean;
   opensSettings?: boolean;
   calm?: boolean;
@@ -9,7 +9,11 @@ export interface PillErrorPresentation {
 
 const DEFAULT_VOICE_ERROR = "Voice isn't available right now. You can keep using text.";
 const MAX_VOICE_ERROR_CHARS = 240;
+export const DICTATION_SETTINGS_SYNCING_MESSAGE = 'Exec is updating your dictation settings. Try again in a moment.';
 export const VOICE_NOT_CONFIGURED_MESSAGE = 'Voice has not been configured yet. Add your Gemini API key in Settings.';
+
+/** The `fix_deeplink` the native side attaches when the OpenRouter key was refused. */
+export const OPENROUTER_KEY_DEEPLINK = 'openrouter-key';
 
 /** Normalizes a voice error string into bounded, control-free, plain-dash copy. */
 export function sanitizeVoiceError(message: string | null | undefined, fallback = DEFAULT_VOICE_ERROR): string {
@@ -36,6 +40,14 @@ export function pillErrorSummary(message: string, errorKind?: string | null): Pi
       actionLabel: 'Open Settings',
       opensPermissions: false,
       opensSettings: true,
+      calm: true,
+    };
+  }
+  if (errorKind === 'dictation_settings_syncing') {
+    return {
+      headline: 'Dictation is getting ready',
+      detail: 'Try the dictation shortcut again shortly',
+      opensPermissions: false,
       calm: true,
     };
   }
@@ -137,10 +149,12 @@ export function resolvePillCallError(
     && error.kind !== 'microphone_permission'
     && error.kind !== 'voice_admission_failed'
     && error.kind !== 'voice_not_configured'
+    && error.kind !== 'dictation_settings_syncing'
   ) {
     return null;
   }
-  const fallback = error.kind === 'voice_not_configured' ? VOICE_NOT_CONFIGURED_MESSAGE : undefined;
+  const fallback = error.kind === 'voice_not_configured' ? VOICE_NOT_CONFIGURED_MESSAGE
+    : error.kind === 'dictation_settings_syncing' ? DICTATION_SETTINGS_SYNCING_MESSAGE : undefined;
   return {
     kind: error.kind ?? null,
     message: sanitizeVoiceError(error.message, fallback),

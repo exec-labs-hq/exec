@@ -48,6 +48,13 @@ pub(super) fn accepted_recording<T>(recording: Option<T>, effects: &[Effect]) ->
 
 impl Worker {
     pub(super) fn deliver(&mut self, take: String, text: String) {
+        let Some(route) = self
+            .take_route
+            .filter(|&route| super::super::provider::route_is_current(&self.app, route))
+        else {
+            let _ = self.tx.try_send(Message::input(Event::Escape));
+            return;
+        };
         let history_take = self.history_take.take();
         if self.overlay.is_onboarding() {
             let _ = self.app.emit_to(
@@ -69,7 +76,7 @@ impl Worker {
             .name("dictation-paste".into())
             .spawn(move || {
                 let (outcome, source) =
-                    insert::deliver(&app, &text, &cancelled, history_take.is_some());
+                    insert::deliver(&app, &text, &cancelled, route, history_take.is_some());
                 let recording = history_take
                     .zip(source)
                     .map(|(history_take, source)| Recording {

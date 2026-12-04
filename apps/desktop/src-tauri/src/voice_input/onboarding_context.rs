@@ -8,6 +8,7 @@ use serde::de::{self, Deserializer, Visitor};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::{OnboardingGestureResult, WriteAcceptance};
+use crate::oss::{self, telemetry, DictationReadiness};
 use crate::permissions::{self, PermissionState};
 use crate::voice_input::bridge::VoiceInputBridge;
 use crate::voice_settings::{VoicePreferences, VoiceSettingsState};
@@ -123,6 +124,7 @@ pub(super) async fn check_start_gate<R: Runtime, G: Debug + Copy>(
     if !prefs.enabled || (require_dictation && !prefs.dictation) {
         return Err(refuse(gesture, "disabled", "disabled"));
     }
+    check_provider(app, require_dictation, gesture)?;
     if !microphone_granted().await {
         return Err(refuse(
             gesture,
@@ -136,7 +138,35 @@ pub(super) async fn check_start_gate<R: Runtime, G: Debug + Copy>(
     if !voice_settings.keys_paused() {
         return Err(refuse(gesture, "not_onboarding", "not_onboarding"));
     }
+    check_provider(app, require_dictation, gesture)?;
     Ok(prefs)
+}
+
+fn check_provider<R: Runtime, G: Debug + Copy>(
+    app: &AppHandle<R>,
+    require_dictation: bool,
+    gesture: G,
+) -> Result<(), OnboardingGestureResult> {
+    if require_dictation {
+        match oss::dictation_readiness(app) {
+            DictationReadiness::Ready(_) => {}
+            DictationReadiness::Unconfigured => {
+                telemetry::record_refusal(telemetry::Surface::Dictation);
+                return Err(refuse(gesture, "unavailable", "not_configured"));
+            }
+            DictationReadiness::Syncing => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    oss::api_sync::retry_dictation_sync(&app).await;
+                });
+                return Err(refuse(gesture, "unavailable", "provider_sync_pending"));
+            }
+        }
+    } else if oss::is_gemini_unconfigured(app) {
+        telemetry::record_refusal(telemetry::Surface::Voice);
+        return Err(refuse(gesture, "unavailable", "not_configured"));
+    }
+    Ok(())
 }
 
 fn is_practice_jpeg(image: &str) -> bool {

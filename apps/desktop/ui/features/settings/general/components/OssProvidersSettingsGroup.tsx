@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { IconAction } from '../../../../components/IconAction.js';
 import { CheckGlyph, EyeClosedGlyph, EyeOpenGlyph } from '../../../../components/icons/index.js';
 import { SettingsRowSkeleton } from '../../../../components/skeletons/index.js';
-import type { OssProviderFieldStatus, OssProvidersPatch } from '../../../../platform/oss/oss-providers.js';
+import type { OssProviderFieldStatus, OssProviderId, OssProvidersPatch } from '../../../../platform/oss/oss-providers.js';
+import { activeDictationProvider } from '../../../../platform/oss/provider-status.js';
 import { useOssProviders } from '../../../../platform/oss/useOssProviders.js';
 import { OssRemoveKeyDialog } from './OssRemoveKeyDialog.js';
 import {
@@ -14,8 +15,6 @@ import {
   SettingsRow,
   SettingsStatus,
 } from '../../primitives/public.js';
-
-type OssProviderId = 'gemini' | 'openrouter';
 
 interface ActiveProviderAction {
   provider: OssProviderId;
@@ -39,22 +38,22 @@ const UNCONFIGURED_FIELD: OssProviderFieldStatus = {
 
 const PROVIDERS: readonly ProviderDescriptor[] = [
   {
-    id: 'gemini',
-    title: 'Google Gemini',
-    description:
-      'GEMINI_API_KEY. Powers live push-to-talk voice calls (Left Option), dictation (Left Control), and voice previews. Without it, they stay stopped.',
-    unconfiguredPlaceholder: 'AIza...',
-    configuredPlaceholder: 'Enter a new Gemini API key to replace',
-    toPatch: (value) => ({ geminiApiKey: value }),
-  },
-  {
     id: 'openrouter',
     title: 'OpenRouter',
     description:
-      'OPENROUTER_API_KEY. Powers Memory curation and session triage, plus Studio spoken clips, narration, music, sound effects, images, and captions. Without it, they stay stopped.',
+      'Enables Memory and Studio AI. When OpenRouter is your only key, Exec also uses it for dictation.',
     unconfiguredPlaceholder: 'sk-or-v1-...',
     configuredPlaceholder: 'Enter a new OpenRouter API key to replace',
     toPatch: (value) => ({ openrouterApiKey: value }),
+  },
+  {
+    id: 'gemini',
+    title: 'Google Gemini',
+    description:
+      'Optional. Enables live voice calls, voice previews, and streaming dictation.',
+    unconfiguredPlaceholder: 'AIza...',
+    configuredPlaceholder: 'Enter a new Gemini API key to replace',
+    toPatch: (value) => ({ geminiApiKey: value }),
   },
 ];
 
@@ -69,7 +68,7 @@ function formatSourceHint(field: OssProviderFieldStatus): string | null {
 }
 
 /** Self-hosted OSS mode API key configuration for Google Gemini and OpenRouter. */
-export function OssProvidersSettingsGroup(): React.JSX.Element {
+export function OssProvidersSettingsGroup({ focusProvider }: { focusProvider?: OssProviderId | undefined }): React.JSX.Element {
   const { status, loading, saving, error, refresh, save } = useOssProviders();
   const [drafts, setDrafts] = useState<Record<OssProviderId, string>>({ gemini: '', openrouter: '' });
   const [revealed, setRevealed] = useState<Record<OssProviderId, boolean>>({ gemini: false, openrouter: false });
@@ -77,6 +76,13 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
   const [savedProvider, setSavedProvider] = useState<OssProviderId | null>(null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<OssProviderId | null>(null);
+  const showSkeleton = loading && !status;
+  const dictationProvider = activeDictationProvider(status);
+
+  useEffect(() => {
+    if (!focusProvider || showSkeleton) return;
+    document.getElementById(`oss-provider-key-${focusProvider}`)?.focus();
+  }, [focusProvider, showSkeleton]);
 
   useEffect(() => {
     if (savedProvider === null) return undefined;
@@ -88,7 +94,7 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
     };
   }, [savedProvider]);
 
-  if (loading && !status) {
+  if (showSkeleton) {
     return (
       <SettingsGroup title="API keys" labelledBy="general-oss-keys-heading">
         <SettingsRowSkeleton count={2} />
@@ -123,7 +129,7 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
   return (
     <SettingsGroup
       title="API keys"
-      note="Stored locally on this Mac and synced to your local Exec services. Leave a key unset to keep its features paused."
+      note="Manage provider keys for this self-hosted installation."
       labelledBy="general-oss-keys-heading"
     >
       {PROVIDERS.map((provider) => {
@@ -148,6 +154,12 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
                     <SettingsStatus label="Saved" tone="success" icon={CheckGlyph} />
                   </span>
                 )}
+                {dictationProvider === provider.id && (
+                  <SettingsStatus
+                    label={status?.dictationSyncing ? 'Applying for dictation' : 'Used for dictation'}
+                    tone={status?.dictationSyncing ? 'attention' : 'neutral'}
+                  />
+                )}
                 <SettingsStatus
                   label={formatStatusLabel(field)}
                   tone={field.configured ? 'success' : 'neutral'}
@@ -155,35 +167,36 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
               </>
             )}
           >
-            <div className="flex items-center gap-1.5">
-              <label className="sr-only" htmlFor={inputId}>{`${provider.title} API key`}</label>
-              <SettingsInput
-                id={inputId}
-                type={isRevealed ? 'text' : 'password'}
-                value={draft}
-                onChange={(next) => {
-                  setDrafts((prev) => ({ ...prev, [provider.id]: next }));
-                  if (savedProvider === provider.id) setSavedProvider(null);
-                }}
-                placeholder={field.configured ? provider.configuredPlaceholder : provider.unconfiguredPlaceholder}
-                autoComplete="off"
-                mono
-                disabled={busyAny}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && canSave) {
-                    event.preventDefault();
-                    void runAction(provider, 'save', draft.trim());
-                  }
-                }}
-              />
-              <IconAction
-                label={isRevealed ? `Hide ${provider.title} API key` : `Show ${provider.title} API key`}
-                icon={isRevealed ? EyeClosedGlyph : EyeOpenGlyph}
-                ariaPressed={isRevealed}
-                disabled={busyAny}
-                onClick={() => setRevealed((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))}
-                className="border border-border bg-card"
-              />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-1.5">
+                <label className="sr-only" htmlFor={inputId}>{`${provider.title} API key`}</label>
+                <SettingsInput
+                  id={inputId}
+                  type={isRevealed ? 'text' : 'password'}
+                  value={draft}
+                  onChange={(next) => {
+                    setDrafts((prev) => ({ ...prev, [provider.id]: next }));
+                    if (savedProvider === provider.id) setSavedProvider(null);
+                  }}
+                  placeholder={field.configured ? provider.configuredPlaceholder : provider.unconfiguredPlaceholder}
+                  autoComplete="off"
+                  mono
+                  disabled={busyAny}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && canSave) {
+                      event.preventDefault();
+                      void runAction(provider, 'save', draft.trim());
+                    }
+                  }}
+                />
+                <IconAction
+                  label={isRevealed ? `Hide ${provider.title} API key` : `Show ${provider.title} API key`}
+                  icon={isRevealed ? EyeClosedGlyph : EyeOpenGlyph}
+                  disabled={busyAny}
+                  onClick={() => setRevealed((prev) => ({ ...prev, [provider.id]: !prev[provider.id] }))}
+                  className="border border-border bg-card"
+                />
+              </div>
               <SettingsButton
                 label="Save"
                 ariaLabel={`Save ${provider.title} API key`}
@@ -210,6 +223,7 @@ export function OssProvidersSettingsGroup(): React.JSX.Element {
       })}
       <OssRemoveKeyDialog
         provider={confirmRemove}
+        otherKeyConfigured={confirmRemove === 'gemini' ? Boolean(status?.openrouter.configured) : Boolean(status?.gemini.configured)}
         onCancel={() => setConfirmRemove(null)}
         onConfirm={(id) => {
           setConfirmRemove(null);

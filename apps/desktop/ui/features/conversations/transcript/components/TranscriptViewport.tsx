@@ -77,12 +77,13 @@ export function TranscriptViewport({
   reconnecting: _reconnecting,
   decisionError,
 }: TranscriptViewportProps): JSX.Element {
+  const showWelcome = !error && !initialLoading && !hasTranscriptContent && !isWorking && emptyContent == null;
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       {!readOnly && <h1 className="sr-only">Coding conversation</h1>}
       <div
         ref={scrollRef}
-        className={`thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto${readOnly ? ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring' : ''}`}
+        className={`thread-scroller min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto${showWelcome ? ' bg-background surface-stage' : ''}${readOnly ? ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring' : ''}`}
         role={readOnly ? 'region' : undefined}
         tabIndex={readOnly ? 0 : undefined}
         aria-labelledby={readOnly ? scrollLabelledBy : undefined}

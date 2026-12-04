@@ -113,29 +113,6 @@ func (a *VoiceLiveAdapter) Connect(w http.ResponseWriter, r *http.Request) {
 	b.voiceLive.Connect(w, bound)
 }
 
-// DictationAdapter dispatches /v1/dictation/live or returns 503 when Gemini is unconfigured.
-type DictationAdapter struct{ rt *Runtime }
-
-func (a *DictationAdapter) Connect(w http.ResponseWriter, r *http.Request) {
-	if !requireAuth(w, r) {
-		return
-	}
-	b := a.rt.gemini.Load()
-	if b == nil {
-		a.rt.logger().WarnContext(r.Context(), "oss dictation request refused", "reason", "gemini_not_configured")
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, codeVoiceNotConfigured, msgGeminiMissing, false)
-		return
-	}
-	if !requireLocalOrigin(w, r, func(reason string) {
-		a.rt.logger().WarnContext(r.Context(), "oss dictation request refused", "reason", reason)
-	}) {
-		return
-	}
-	bound, release := b.bind(r)
-	defer release()
-	b.dictation.Connect(w, bound)
-}
-
 // VoicePreviewAdapter dispatches /v1/voice/preview or returns 503 when Gemini is unconfigured.
 type VoicePreviewAdapter struct{ rt *Runtime }
 

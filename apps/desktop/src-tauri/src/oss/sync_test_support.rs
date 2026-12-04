@@ -1,5 +1,4 @@
-//! A minimal local API for provider-sync tests: answers each request with the next scripted status
-//! (then 200) and records the bearer and JSON body it saw.
+//! A minimal revision-aware local API for provider-sync tests.
 
 use std::sync::{Arc, Mutex};
 
@@ -9,10 +8,11 @@ use tokio::net::TcpListener;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Seen {
     pub(super) authorization: String,
+    pub(super) if_match: String,
     pub(super) body: serde_json::Value,
 }
 
-/// A minimal local API: answers each request with the next scripted status (then 200) and records it.
+/// Records each PUT. Scripted statuses apply to matching PUTs (then 200).
 pub(super) struct FakeApi {
     pub(super) port: u16,
     pub(super) seen: Arc<Mutex<Vec<Seen>>>,
@@ -20,6 +20,7 @@ pub(super) struct FakeApi {
 
 pub(super) async fn serve(listener: TcpListener, statuses: Vec<u16>, seen: Arc<Mutex<Vec<Seen>>>) {
     let mut script = statuses.into_iter();
+    let mut revision = 1;
     loop {
         let Ok((mut stream, _)) = listener.accept().await else {
             return;
@@ -49,22 +50,44 @@ pub(super) async fn serve(listener: TcpListener, statuses: Vec<u16>, seen: Arc<M
             }
             buffer.extend_from_slice(&chunk[..read]);
         }
-        if head_end > 0 {
-            let head = String::from_utf8_lossy(&buffer[..head_end]).to_string();
-            let authorization = head
-                .lines()
-                .find(|l| l.to_lowercase().starts_with("authorization:"))
-                .map(|l| l.split_once(':').unwrap().1.trim().to_owned())
-                .unwrap_or_default();
+        if head_end == 0 {
+            continue;
+        }
+        let head = String::from_utf8_lossy(&buffer[..head_end]);
+        let header = |name: &str| {
+            head.lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map_or("", |(_, value)| value.trim())
+        };
+        let authorization = header("authorization");
+        let tag = format!("\"test-revision-{revision}\"");
+        let status = if authorization.is_empty() {
+            401
+        } else if head.starts_with("GET ") {
+            200
+        } else {
+            let if_match = header("if-match");
             let body = serde_json::from_slice(&buffer[head_end..]).unwrap_or_default();
             seen.lock().unwrap().push(Seen {
-                authorization,
+                authorization: authorization.into(),
+                if_match: if_match.into(),
                 body,
             });
-        }
-        let status = script.next().unwrap_or(200);
-        let reply =
-            format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            if if_match != tag {
+                412
+            } else {
+                let status = script.next().unwrap_or(200);
+                // A scripted 412 models a different request applying an update after our GET.
+                if status == 200 || status == 412 {
+                    revision += 1;
+                }
+                status
+            }
+        };
+        let reply = format!(
+            "HTTP/1.1 {status} X\r\nETag: \"test-revision-{revision}\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
         let _ = stream.write_all(reply.as_bytes()).await;
     }
 }

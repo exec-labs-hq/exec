@@ -25,6 +25,12 @@ Light and dark are handled by the tokens, so one class works in both themes.
 | `bg-user-message` | `#2c2526` | `#eee8e6` | User message bubble. |
 | `--terminal-ansi-black` | `#3a3a3d` | terminal light palette | Readable ANSI black on charcoal dark terminal surfaces. |
 
+### Entry backgrounds
+
+Pair `surface-stage` with `bg-background` on Home and empty workspace or chat entry screens. It adds a diagonal wash using `--primary`, then fades into the page fill. True Black and forced-colors mode use the solid fill alone.
+
+The onboarding preview panel uses a brushed, primary-tinted background over its `bg-sidebar` fill. True Black and forced-colors mode use the solid panel fill.
+
 ## Text and Semantic State
 
 | Class / Token | Dark (`:root`) | Light (`[data-theme='light']`) | Use |

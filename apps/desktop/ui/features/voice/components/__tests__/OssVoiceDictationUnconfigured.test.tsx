@@ -38,7 +38,9 @@ const native = vi.hoisted(() => {
 
 vi.mock('../../../onboarding/public.js', () => ({ useOnboardingActive: () => false, useVoiceUnlocked: () => true }));
 vi.mock('../../../notifications/public.js', () => ({ useNotificationOpener: () => vi.fn() }));
-vi.mock('../../../settings/public.js', () => ({ SettingsOverlay: () => null, settingsTabForRoute: () => 'general' }));
+vi.mock('../../../settings/public.js', async () => ({
+  ...(await import('../../../settings/model/routes.js')), SettingsOverlay: () => null,
+}));
 vi.mock('../../../tasks/public.js', () => ({ useBotCreation: () => undefined }));
 vi.mock('../../../agents/public.js', () => ({
   HarnessIcon: () => null, useReadyHarnesses: () => ({ items: [] }), formatHarnessName: (id: string) => id, readLastChatAgent: () => null,
@@ -171,7 +173,7 @@ describe('OSS unconfigured Voice (Left Option) and Dictation (Left Control) surf
     await act(async () => { dockedSettingsBtn?.click(); });
     expect(openRequest).not.toHaveBeenCalled();
     expect(dismiss).toHaveBeenCalledOnce();
-    expect(navigate).toHaveBeenCalledWith('settings');
+    expect(navigate).toHaveBeenCalledWith('settings:general:gemini');
 
     // Collapsed 52px rail renders VoiceUnconfiguredRailDock without force-expanding the sidebar.
     navigate.mockClear();
@@ -192,7 +194,7 @@ describe('OSS unconfigured Voice (Left Option) and Dictation (Left Control) surf
       rail?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click();
     });
     expect(openRequest).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith('settings');
+    expect(navigate).toHaveBeenCalledWith('settings:general:gemini');
     expect(dismiss).toHaveBeenCalledTimes(2);
     navigate.mockClear();
     dismiss.mockClear();
@@ -222,7 +224,7 @@ describe('OSS unconfigured Voice (Left Option) and Dictation (Left Control) surf
     expect(native.companionAct).toHaveBeenCalledWith('retry_voice');
     expect(dismiss).toHaveBeenCalledOnce();
     expect(native.openConsole).toHaveBeenCalledOnce();
-    expect(navigate).toHaveBeenCalledWith('settings');
+    expect(navigate).toHaveBeenCalledWith('settings:general:gemini');
   });
 
   it('renders sleek DictationDock (expanded and 52px collapsed) and DictationNotConfiguredPill in CompanionApp', async () => {
@@ -230,7 +232,7 @@ describe('OSS unconfigured Voice (Left Option) and Dictation (Left Control) surf
     await act(async () => { root.render(<DictationDock pill="not_configured" collapsed={false} onAction={onAction} />); });
     expect(host.querySelector('[data-testid="dictation-dock"]')).not.toBeNull();
     expect(host.querySelector('[role="status"]')?.textContent).toBe('Not configured');
-    expect(host.textContent).toContain('Add Gemini key in Settings');
+    expect(host.textContent).toContain('Add an API key in Settings');
     expect(host.innerHTML).not.toContain('bg-danger/15');
     const setupBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Open Settings to configure dictation"]');
     expect(setupBtn?.textContent).toBe('Set up');

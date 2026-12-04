@@ -1,6 +1,7 @@
 package ossruntime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,7 +26,7 @@ func (h *ProvidersHandler) Get(w http.ResponseWriter, r *http.Request) {
 	if !h.requireLoopback(w, r) || !h.requireBearer(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, h.rt.Status())
+	writeProvidersSnapshot(w, h.rt.providersSnapshot())
 }
 
 // Put hot-swaps Gemini and OpenRouter provider credentials from loopback callers.
@@ -40,24 +41,47 @@ func (h *ProvidersHandler) Put(w http.ResponseWriter, r *http.Request) {
 	if !h.decodePayload(w, r, &payload) {
 		return
 	}
-	status, err := h.rt.Update(payload.GeminiAPIKey, payload.OpenRouterAPIKey)
+	// Older desktop clients can still send an unconditional update. A supplied
+	// If-Match only accepts the exact strong ETag issued for the current save.
+	var ifMatch *string
+	if values := r.Header.Values("If-Match"); len(values) > 0 {
+		value := strings.TrimSpace(strings.Join(values, ","))
+		ifMatch = &value
+	}
+	snapshot, err := h.rt.updateProviders(r.Context(), ifMatch, payload.GeminiAPIKey, payload.OpenRouterAPIKey)
 	if err != nil {
-		if errors.Is(err, ErrInvalidAPIKey) {
-			h.rt.logger().WarnContext(r.Context(), "oss providers update rejected", "reason", "invalid_api_key")
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_api_key", "API key format is invalid.", false)
-			return
-		}
-		h.rt.logger().ErrorContext(r.Context(), "oss providers update failed", "code", "provider_init_failed")
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal", "Provider configuration could not be updated.", false)
+		h.writeUpdateError(w, r, err)
 		return
 	}
 	h.rt.logger().InfoContext(
 		r.Context(),
 		"oss providers updated",
-		"gemini_configured", status.GeminiConfigured,
-		"openrouter_configured", status.OpenRouterConfigured,
+		"gemini_configured", snapshot.status.GeminiConfigured,
+		"openrouter_configured", snapshot.status.OpenRouterConfigured,
 	)
-	writeJSON(w, http.StatusOK, status)
+	writeProvidersSnapshot(w, snapshot)
+}
+
+func writeProvidersSnapshot(w http.ResponseWriter, snapshot providersSnapshot) {
+	w.Header().Set("ETag", snapshot.etag)
+	writeJSON(w, http.StatusOK, snapshot.status)
+}
+
+func (h *ProvidersHandler) writeUpdateError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidAPIKey):
+		h.rt.logger().WarnContext(r.Context(), "oss providers update rejected", "reason", "invalid_api_key")
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_api_key", "API key format is invalid.", false)
+	case errors.Is(err, errProvidersPrecondition):
+		h.rt.logger().DebugContext(r.Context(), "oss providers update refused", "reason", "stale_revision")
+		writeErrorEnvelope(w, r, http.StatusPreconditionFailed, "provider_config_conflict", "Provider configuration changed. Refresh and try again.", true)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		h.rt.logger().DebugContext(r.Context(), "oss providers update canceled")
+		writeErrorEnvelope(w, r, http.StatusRequestTimeout, "request_canceled", "Provider configuration update was canceled.", true)
+	default:
+		h.rt.logger().ErrorContext(r.Context(), "oss providers update failed", "code", "provider_init_failed")
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal", "Provider configuration could not be updated.", false)
+	}
 }
 
 func (h *ProvidersHandler) requireLoopback(w http.ResponseWriter, r *http.Request) bool {

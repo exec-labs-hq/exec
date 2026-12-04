@@ -1,37 +1,42 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 
-export type OssRemovableProvider = 'gemini' | 'openrouter';
+import type { OssProviderId } from '../../../../platform/oss/oss-providers.js';
 
-const COPY: Readonly<Record<OssRemovableProvider, { title: string; description: string }>> = {
-  gemini: {
-    title: 'Remove your Gemini API key?',
-    description: 'Live voice calls, dictation, and voice previews stop right away. Exec deletes the saved key from this Mac. You can add a key again anytime.',
-  },
-  openrouter: {
-    title: 'Remove your OpenRouter API key?',
-    description: 'Memory curation, session triage, and Studio generation stop right away. Exec deletes the saved key from this Mac. You can add a key again anytime.',
-  },
+const AFFECTED_FEATURES: Record<OssProviderId, string> = {
+  gemini: 'Live voice calls and voice previews will stop.',
+  openrouter: 'Memory curation and Studio generation will stop.',
 };
+
+function removalDescription(provider: OssProviderId, otherKeyConfigured: boolean): string {
+  const dictation = !otherKeyConfigured
+    ? 'Dictation will also stop.'
+    : provider === 'gemini'
+      ? 'Dictation will use OpenRouter when you release the dictation shortcut.'
+      : 'Dictation will continue using Gemini.';
+  return `${AFFECTED_FEATURES[provider]} ${dictation}`;
+}
 
 /** Blocking confirmation before a saved provider key is removed. Cancel is the safe default. */
 export function OssRemoveKeyDialog({
   provider,
+  otherKeyConfigured,
   onCancel,
   onConfirm,
 }: {
-  provider: OssRemovableProvider | null;
+  provider: OssProviderId | null;
+  otherKeyConfigured: boolean;
   onCancel: () => void;
-  onConfirm: (provider: OssRemovableProvider) => void;
+  onConfirm: (provider: OssProviderId) => void;
 }): React.JSX.Element {
-  const copy = COPY[provider ?? 'gemini'];
+  const keyName = provider === 'openrouter' ? 'OpenRouter' : 'Gemini';
   return (
     <AlertDialog
       isOpen={provider !== null}
       onOpenChange={(open) => {
         if (!open) onCancel();
       }}
-      title={copy.title}
-      description={copy.description}
+      title={`Remove your ${keyName} API key?`}
+      description={removalDescription(provider ?? 'gemini', otherKeyConfigured)}
       actionLabel="Remove key"
       cancelLabel="Keep key"
       actionVariant="destructive"

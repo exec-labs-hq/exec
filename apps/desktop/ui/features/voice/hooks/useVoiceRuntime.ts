@@ -113,6 +113,7 @@ export function useVoiceRuntime({
     && error.kind !== START_FAILED.kind
     && error.kind !== END_FAILED.kind
     && error.kind !== 'dictation_failed'
+    && error.kind !== 'dictation_settings_syncing'
     && error.kind !== 'dictation_copy_failed'
     && error.kind !== 'screen_context_failed';
 
@@ -131,13 +132,13 @@ export function useVoiceRuntime({
     let unlisten: (() => void) | undefined;
     void onDictationView(({ pill }) => {
       if (!active) return;
-      // The two "needs a Gemini key" notices never stack: the newer one replaces the older.
+      // Provider notices never stack: the newer one replaces the older.
       if (pill === 'not_configured') {
-        setError((current) => (current?.kind === 'voice_not_configured' ? null : current));
+        setError((current) => (current?.kind === 'voice_not_configured' || current?.kind === 'dictation_settings_syncing' ? null : current));
         return;
       }
       if (pill === 'failed' || pill === 'failed_expired') return;
-      setError((current) => (current?.kind === 'dictation_failed' ? null : current));
+      setError((current) => (current?.kind === 'dictation_failed' || current?.kind === 'dictation_settings_syncing' ? null : current));
     }).then((stop) => {
       if (active) unlisten = stop;
       else stop();
@@ -169,7 +170,7 @@ export function useVoiceRuntime({
     if ((payload.state === 'idle' || payload.state === 'error') && (liveIdRef.current !== null || !startPending.current)) {
       setTarget(null);
     }
-    if (live) setError((current) => (current?.kind === 'microphone_permission' || current?.kind === 'dictation_failed' ? null : current));
+    if (live) setError((current) => (current?.kind === 'microphone_permission' || current?.kind === 'dictation_failed' || current?.kind === 'dictation_settings_syncing' ? null : current));
     if (live && payload.session_id !== liveIdRef.current) {
       liveIdRef.current = payload.session_id;
       setLiveSessionId(payload.session_id);

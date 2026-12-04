@@ -85,7 +85,7 @@ pub enum PatchTransition {
 pub fn invalid_api_key_error() -> ServiceError {
     ServiceError::new(
         "invalid_api_key",
-        "Enter a valid API key without line breaks (up to 512 characters).",
+        "Enter an API key of up to 512 bytes without line breaks or other control characters.",
         false,
     )
 }
@@ -95,15 +95,9 @@ pub fn parse_patch_field(field: &OptionalField<String>) -> Result<PatchTransitio
         OptionalField::Omitted => Ok(PatchTransition::Unchanged),
         OptionalField::Null => Ok(PatchTransition::Update(ProviderSecretState::Cleared)),
         OptionalField::Value(raw) => {
-            if raw.contains(['\r', '\n', '\0']) {
-                return Err(invalid_api_key_error());
-            }
-            let trimmed = raw.trim();
+            let trimmed = normalize_key(raw).ok_or_else(invalid_api_key_error)?;
             if trimmed.is_empty() {
                 return Ok(PatchTransition::Update(ProviderSecretState::Cleared));
-            }
-            if trimmed.len() > MAX_API_KEY_LEN {
-                return Err(invalid_api_key_error());
             }
             Ok(PatchTransition::Update(ProviderSecretState::Set {
                 api_key: trimmed.to_owned(),
@@ -112,15 +106,20 @@ pub fn parse_patch_field(field: &OptionalField<String>) -> Result<PatchTransitio
     }
 }
 
-fn clean_secret(raw: &str) -> Option<String> {
+/// Match the local API's byte budget and Unicode control validation after trimming.
+/// Raw line breaks and NUL stay forbidden even when trim would remove them.
+pub(super) fn normalize_key(raw: &str) -> Option<&str> {
     if raw.contains(['\r', '\n', '\0']) {
         return None;
     }
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_API_KEY_LEN {
-        return None;
-    }
-    Some(trimmed.to_owned())
+    (trimmed.len() <= MAX_API_KEY_LEN && !trimmed.chars().any(char::is_control)).then_some(trimmed)
+}
+
+fn clean_secret(raw: &str) -> Option<String> {
+    normalize_key(raw)
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
 }
 
 pub fn resolve_gemini_env(var: impl Fn(&str) -> Option<String>) -> Option<String> {

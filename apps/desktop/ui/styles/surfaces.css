@@ -1,0 +1,19 @@
+/* The first layer fades the accent back into the solid fill above and below the entry controls. */
+@utility surface-stage {
+  background-image:
+    linear-gradient(163deg, var(--background) 10%, transparent 40% 55%, var(--background) 88%),
+    linear-gradient(
+      107deg,
+      transparent 9%,
+      color-mix(in srgb, var(--primary) var(--stage-strength, 19%), transparent) 34%,
+      transparent 84%
+    );
+
+  /* Muted text has less contrast headroom in these palettes. */
+  :where([data-palette='exec-dark']) & { --stage-strength: 14%; }
+  :where([data-palette='paper']) & { --stage-strength: 8%; }
+
+  :where([data-palette='true-black']) & { background-image: none; }
+
+  @media (forced-colors: active) { background-image: none; }
+}

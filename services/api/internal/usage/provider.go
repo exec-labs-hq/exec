@@ -27,6 +27,9 @@ const (
 // Begin enforces the user's limits and writes the pending request header,
 // before the provider is called, in one transaction.
 func (r *Repository) Begin(ctx context.Context, entry inference.LedgerEntry) error {
+	if r.pool == nil {
+		return errors.New("usage database is not configured")
+	}
 	id, err := uuid.Parse(entry.ID)
 	if err != nil {
 		return errors.New("ledger entry id must be a UUID")

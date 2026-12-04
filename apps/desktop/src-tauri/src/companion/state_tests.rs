@@ -278,6 +278,14 @@ fn a_call_error_kind_needs_a_call_error_and_unknown_kinds_are_refused() {
     assert!(s.validate().is_ok());
     let wire = serde_json::to_value(&s).unwrap();
     assert_eq!(wire["callErrorKind"], "voice_not_configured");
+    let mut wire = wire;
+    wire["callErrorKind"] = "dictation_settings_syncing".into();
+    let decoded: CompanionState = serde_json::from_value(wire).unwrap();
+    assert!(decoded.validate().is_ok());
+    assert_eq!(
+        decoded.call_error_kind,
+        Some(CallErrorKind::DictationSettingsSyncing)
+    );
 
     let mut orphan = state("listening", "Tasks");
     orphan.call_error_kind = Some(CallErrorKind::VoiceNotConfigured);

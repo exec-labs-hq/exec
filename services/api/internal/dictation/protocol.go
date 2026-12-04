@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
+
+	"github.com/exec/api/internal/inference"
 )
 
 // Frames the desktop sends. One take is take.start, any number of take.audio, then take.end.
@@ -24,8 +26,10 @@ const (
 
 // Error codes the desktop maps to its own copy. They are a closed set, never provider text.
 const (
-	codeUpstream       = "upstream"
-	codeTimeout        = "timeout"
+	codeUpstream = "upstream"
+	codeTimeout  = "timeout"
+	// codeKeyRejected: the person's own provider key was refused (wrong, revoked or out of credit).
+	codeKeyRejected    = "key_rejected"
 	codeTooLong        = "too_long"
 	codeProtocol       = "protocol"
 	codeAccountingBusy = "accounting_busy"
@@ -35,7 +39,7 @@ const (
 	// inputMime is the engine's 24 kHz mono 16-bit capture format. Declaring it upstream avoids a resample.
 	inputMime = "audio/pcm;rate=24000"
 	// bytesPerSecond is that format's data rate, used to bound and to bill a take.
-	bytesPerSecond = 24_000 * 2
+	bytesPerSecond = inference.DictationSampleRate * 2
 	maxTakeIDBytes = 64
 	maxFrameBytes  = 96 << 10
 )
@@ -57,18 +61,27 @@ type serverFrame struct {
 }
 
 func encode(frame serverFrame) []byte {
-	data, _ := json.Marshal(frame)
+	// An empty final has to carry text: the desktop distinguishes it from an
+	// incomplete frame by checking that text is a string.
+	var payload any = frame
+	if frame.Type == frameFinal {
+		payload = struct {
+			serverFrame
+			Text string `json:"text"`
+		}{frame, frame.Text}
+	}
+	data, _ := json.Marshal(payload)
 	return data
 }
 
-// audioBytes validates one take.audio payload and returns its decoded size. A payload that is not
+// decodeAudio validates one take.audio payload and returns its PCM bytes. A payload that is not
 // whole 16-bit samples is refused, because the model would hear it as noise.
-func audioBytes(data string) (int, bool) {
+func decodeAudio(data string) ([]byte, bool) {
 	decoded, err := base64.StdEncoding.DecodeString(data)
 	if err != nil || len(decoded) == 0 || len(decoded)%2 != 0 {
-		return 0, false
+		return nil, false
 	}
-	return len(decoded), true
+	return decoded, true
 }
 
 // setupFrame is the upstream session setup. Turn boundaries are manual (the person's key press

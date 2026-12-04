@@ -54,16 +54,16 @@ test('self-hosted without a Gemini key explains which features need which provid
     gemini: { configured: false, maskedHint: null, source: 'none' },
     openrouter: { configured: true, maskedHint: '****9911', source: 'saved' },
   };
-  const openGeneral = vi.fn();
+  const openKey = vi.fn();
   try {
-    await act(async () => root.render(<VoiceSettingsPage onOpenGeneral={openGeneral} />));
+    await act(async () => root.render(<VoiceSettingsPage onOpenKey={openKey} />));
     await settle();
     expect(text()).toContain('Gemini API key required');
-    expect(text()).toContain('Live voice calls, dictation, and voice previews use your Gemini API key.');
-    expect(text()).toContain('Studio narration and generated audio use your OpenRouter key instead.');
-    const configure = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Configure in General');
+    expect(text()).toContain('Live voice calls and voice previews use your Gemini API key.');
+    expect(text()).toContain('Audio is sent to OpenRouter when you release the dictation shortcut.');
+    const configure = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Add Gemini key');
     await click(configure);
-    expect(openGeneral).toHaveBeenCalledOnce();
+    expect(openKey).toHaveBeenCalledExactlyOnceWith('gemini');
   } finally {
     setOssModeForTests(null);
     mocks.ossProviders.status = null;
@@ -80,11 +80,54 @@ test('with a Gemini key, or in the commercial build, the key notice is absent', 
   try {
     await open();
     expect(text()).not.toContain('Gemini API key required');
+    expect(text()).toContain('Audio is sent to Google as you speak.');
     setOssModeForTests(false);
     mocks.ossProviders.status = { ossMode: false, gemini: { configured: false, maskedHint: null, source: 'none' }, openrouter: { configured: false, maskedHint: null, source: 'none' } };
     await act(async () => root.render(<VoiceSettingsPage />));
     await settle();
     expect(text()).not.toContain('Gemini API key required');
+    expect(text()).not.toContain('Dictation provider');
+  } finally {
+    setOssModeForTests(null);
+    mocks.ossProviders.status = null;
+  }
+});
+
+test('without either key, dictation offers to configure OpenRouter', async () => {
+  setOssModeForTests(true);
+  mocks.ossProviders.status = {
+    ossMode: true,
+    gemini: { configured: false, maskedHint: null, source: 'none' },
+    openrouter: { configured: false, maskedHint: null, source: 'none' },
+  };
+  const openKey = vi.fn();
+  try {
+    await act(async () => root.render(<VoiceSettingsPage onOpenKey={openKey} />));
+    expect(text()).toContain('Add an OpenRouter or Gemini API key to use dictation.');
+    await click([...host.querySelectorAll('button')].find((item) => item.textContent === 'Add OpenRouter key'));
+    expect(openKey).toHaveBeenCalledExactlyOnceWith('openrouter');
+  } finally {
+    setOssModeForTests(null);
+    mocks.ossProviders.status = null;
+  }
+});
+
+test('a saved key the local API has not confirmed is shown as applying, then as plain', async () => {
+  setOssModeForTests(true);
+  const status = (dictationSyncing: boolean) => ({
+    ossMode: true,
+    dictationSyncing,
+    gemini: { configured: false, maskedHint: null, source: 'none' },
+    openrouter: { configured: true, maskedHint: '****9911', source: 'saved' },
+  });
+  try {
+    mocks.ossProviders.status = status(true);
+    await open();
+    expect(text()).toContain('Applying');
+    expect(text()).toContain('Exec is still applying your new key.');
+    mocks.ossProviders.status = status(false);
+    await open();
+    expect(text()).not.toContain('Applying');
   } finally {
     setOssModeForTests(null);
     mocks.ossProviders.status = null;

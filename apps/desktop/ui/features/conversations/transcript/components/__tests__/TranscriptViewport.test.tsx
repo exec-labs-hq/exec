@@ -90,6 +90,7 @@ test('keeps scroll semantics, slots, paging anchor, jump, and recovery callbacks
 
   const scroller = host.querySelector<HTMLDivElement>('.thread-scroller');
   expect(scroller?.getAttribute('aria-live')).toBe('polite');
+  expect(scroller?.classList.contains('surface-stage')).toBe(false);
   expect(scroller?.style.paddingBottom).toBe('48px');
   expect(host.textContent).toContain('Saved rows');
   expect(host.textContent).toContain('Live response');
@@ -118,14 +119,21 @@ test('keeps recovery, loading, working, and empty presentation distinct', async 
 
   await render({ initialLoading: true });
   expect(host.textContent).not.toContain('Ready when you are');
+  expect(scrollRef.current?.classList.contains('surface-stage')).toBe(false);
 
   await render({ isWorking: true });
   expect(host.querySelector('[role="status"]')?.textContent).toBe('Working');
   expect(host.querySelector('[role="status"] svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(host.textContent).not.toContain('Ready when you are');
+  expect(scrollRef.current?.classList.contains('surface-stage')).toBe(false);
 
   await render();
   expect(host.textContent).toContain('Ready when you are');
+  expect(scrollRef.current?.classList.contains('surface-stage')).toBe(true);
+
+  await render({ emptyContent: <p>Custom welcome</p> });
+  expect(host.textContent).toContain('Custom welcome');
+  expect(scrollRef.current?.classList.contains('surface-stage')).toBe(false);
 });
 
 test('the empty chat action focuses composition without creating another chat', async () => {

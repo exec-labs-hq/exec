@@ -13,6 +13,7 @@ mod machine;
 mod model;
 mod overlay;
 mod pasteboard;
+mod provider;
 mod runner;
 mod target;
 
@@ -89,8 +90,7 @@ pub(crate) fn on_gesture(app: &AppHandle, gesture: Gesture) {
             let allowed = may_start(app);
             if allowed {
                 service.overlay.set_onboarding(false);
-                if crate::oss::is_gemini_unconfigured(app) {
-                    service.overlay.show_not_configured(app);
+                if !provider::admit_press(app, &service.overlay) {
                     return;
                 }
             }
@@ -255,7 +255,7 @@ pub fn dictation_action(
             app,
             "console",
             crate::oss::EV_OSS_OPEN_SETTINGS,
-            serde_json::json!({ "section": "general" }),
+            serde_json::json!({ "section": "general", "provider": "openrouter" }),
         );
         return Ok(());
     }

@@ -25,7 +25,7 @@ export interface KeyPracticeBodyProps {
   available: boolean;
   phase?: KeyPracticePhase;
   refusal?: OnboardingRefusalReason | null;
-  /** True in Open-Source Mode before a Google Gemini API key has been configured. */
+  /** True in OSS mode when the current feature has no provider key. */
   ossKeyPending?: boolean;
   /** Jumps back to the step where API keys are entered. Offered for as long as the key is missing. */
   onGoToKeys?: (() => void) | undefined;
@@ -59,10 +59,13 @@ const OFF: Readonly<Record<KeyStepId, string>> = {
   hands_free: 'Voice is off. Turn it on in Settings, under Voice.',
 };
 
-const OSS_KEY_PENDING_HINT =
-  'Try holding the key to feel the shortcut. Add your Gemini API key to turn on live speech.';
-const OSS_KEY_PRACTICED_HINT =
-  'Shortcut practiced - live speech turns on once you add your Gemini key.';
+function keySetupHint(step: KeyStepId, done: boolean): string {
+  const practice = done ? 'Shortcut practiced.' : 'Try holding the key to feel the shortcut.';
+  const setup = step === 'dictation'
+    ? 'Add an OpenRouter or Gemini API key to use dictation.'
+    : 'Add a Gemini API key to use live voice.';
+  return `${practice} ${setup}`;
+}
 
 /** The keys for a step, live voice guidance, and an inline Microphone grant action when needed. */
 export function KeyPracticeBody({
@@ -92,7 +95,7 @@ export function KeyPracticeBody({
     : (completed && (step === 'hands_free' || (phase !== 'listening' && phase !== 'transcribing')));
 
   const line = ossKeyPending
-    ? (done ? OSS_KEY_PRACTICED_HINT : OSS_KEY_PENDING_HINT)
+    ? keySetupHint(step, done)
     : !available
       ? OFF[step]
       : needsMic
@@ -115,7 +118,7 @@ export function KeyPracticeBody({
       </p>
       {ossKeyPending && onGoToKeys && (
         <div>
-          <SettingsButton label="Connect your API keys" onClick={onGoToKeys} />
+          <SettingsButton label={step === 'dictation' ? 'Set up dictation' : 'Add Gemini key'} onClick={onGoToKeys} />
         </div>
       )}
       {needsMic && (

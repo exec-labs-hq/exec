@@ -56,6 +56,9 @@ const APIDictationTakesTotal Name = "exec_api_dictation_takes_total"
 // Time from the person releasing the dictation key to the final transcript, as the API sees it.
 const APIDictationFinalizeSeconds Name = "exec_api_dictation_finalize_seconds"
 
+// Time from ending a self-hosted OpenRouter dictation take to its final outcome, as the API sees it.
+const APIOssOpenrouterDictationFinalizeSeconds Name = "exec_api_oss_openrouter_dictation_finalize_seconds"
+
 // Desktop metric batches received.
 const APIMetricsIngestBatchesTotal Name = "exec_api_metrics_ingest_batches_total"
 
@@ -216,6 +219,7 @@ var definitions = []Definition{
 	{Name: APIVoiceResponseLatencySeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from the person finishing speaking to the first audio of the answer, as the API sees it.", Labels: []Label{}, Buckets: []float64{0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8}},
 	{Name: APIDictationTakesTotal, Kind: Counter, Origin: OriginAPI, Help: "Dictation takes relayed to the transcriber, by how each ended. busy is a socket refused at the per-person limit; accounting_busy refuses a take before audio when the ledger worker bound is full.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "empty", "upstream_error", "timeout", "too_long", "invalid_audio", "cancelled", "client_gone", "busy", "accounting_busy"}}}},
 	{Name: APIDictationFinalizeSeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from the person releasing the dictation key to the final transcript, as the API sees it.", Labels: []Label{}, Buckets: []float64{0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1, 1.5, 2}},
+	{Name: APIOssOpenrouterDictationFinalizeSeconds, Kind: Histogram, Origin: OriginAPI, Help: "Time from ending a self-hosted OpenRouter dictation take to its final outcome, as the API sees it.", Labels: []Label{{Name: "outcome", Values: []string{"ok", "empty", "upstream_error", "timeout", "cancelled", "client_gone"}}}, Buckets: []float64{0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 15, 30, 75}},
 	{Name: APIMetricsIngestBatchesTotal, Kind: Counter, Origin: OriginAPI, Help: "Desktop metric batches received.", Labels: []Label{{Name: "result", Values: []string{"accepted", "rejected"}}}},
 	{Name: MetricsRejectedTotal, Kind: Counter, Origin: OriginAPI, Help: "Metric records refused for breaking the catalog contract. Non-zero means a producer is wrong.", Labels: []Label{{Name: "reason", Values: []string{"unknown_metric", "invalid_labels", "invalid_value", "bucket_mismatch", "series_limit", "batch_invalid"}}}},
 	{Name: APIRunnerEnrollmentsTotal, Kind: Counter, Origin: OriginAPI, Help: "SSH runner enrollment, claim, renewal, and revocation requests by outcome.", Labels: []Label{{Name: "action", Values: []string{"enroll", "claim", "renew", "revoke"}}, {Name: "outcome", Values: []string{"ok", "unauthorized", "expired", "revoked", "conflict", "invalid"}}}},

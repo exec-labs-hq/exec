@@ -741,7 +741,14 @@ The OSS app owns its Go API and PostgreSQL on the Mac. The API selects a
 loopback port at startup, and PostgreSQL accepts connections through a private
 Unix socket. Exec applies its bundled migrations before API-dependent features
 become available. Full Quit stops the backend and user data remains in
-Application Support. Voice and AI use the providers configured in Exec.
+Application Support.
+
+In OSS onboarding and **Settings → General → API keys**, an OpenRouter key
+enables Memory, Studio AI, and system-wide dictation. The optional Google
+Gemini key enables live voice and voice previews and takes precedence for
+dictation. With OpenRouter alone, Exec transcribes the recording after you
+release the dictation shortcut. You can skip both keys and use the local
+workspace, projects, terminals, and configured coding agents.
 
 The OSS build compiles checksum-pinned PostgreSQL 16.16 from source for
 Exec’s macOS deployment target. Set `EXEC_OSS_POSTGRES_PREFIX` to reuse a

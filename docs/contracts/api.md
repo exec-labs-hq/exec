@@ -103,22 +103,47 @@ Push-to-talk dictation turns one held key press into text, with no spoken reply.
 |---|---|---|
 | `GET /v1/dictation/live?language=<tag>` | WebSocket upgrade, `Authorization: Bearer` | 30 min per session, 2 min without client frames, 2 sessions per person, 130 s per take |
 
-The API holds the Google key and relays to `gemini-3.5-transcribe-live` with manual activity signals, so the model never guesses where a take ends.
-`language` is an optional BCP-47 tag (2 or 3 letters, up to two subtags); anything else is HTTP 400. Without it the model detects the language from speech.
+The API holds the provider keys. Managed mode and self-hosted mode with a
+Gemini key relay to `gemini-3.5-transcribe-live` with manual activity signals.
+Self-hosted mode with only an OpenRouter key buffers one bounded take in
+memory and sends it to `google/gemini-3.5-transcribe` as a WAV recording on
+`take.end`, with a finalization deadline that grows with the audio length (see below). A take uses one
+provider. The API sends no automatic retry and cancels the active request
+when its client or effective provider is retired.
+`language` is an optional BCP-47 tag (2 or 3 letters, up to two subtags); anything else is HTTP 400.
+OpenRouter uses the two-letter base language when available. Without a usable
+hint, the model detects the language from speech.
 A person over the session cap gets HTTP 429 `dictation_busy` before the upgrade.
 
 Client frames are JSON text: `take.start{take}`, `take.audio{data}` (base64 PCM16 mono, 24 kHz), `take.end` and `take.cancel`.
 Server frames are `take.final{take,text}` or `error{take?,code}` where `code` is `upstream`, `timeout`, `too_long`, `protocol` or `accounting_busy`.
 Each wire attempt has its own identifier, including a retry of the same desktop take.
-The relay reserves one of 16 accounting slots before admitting a take and keeps it
-until its ledger write completes. Capacity is shared across that relay's sockets;
+The Gemini Live relay reserves one of 16 accounting slots before admitting a
+take and keeps it until its ledger write completes. Capacity is shared across its sockets;
 `accounting_busy` refuses a take before audio or provider work for it is accepted.
-Interim transcripts are never forwarded: the desktop inserts text once, on release.
+Interim transcripts are never forwarded. A successful take returns one text
+field, including an empty string when there is no speech. The desktop
+inserts the final text at most once, after release.
 
-The relay dials Google when the client connects and keeps that connection warm between takes, so a take starts without a handshake.
+The Gemini Live relay dials Google when the client connects and keeps the connection warm between takes.
 Google's connection is replaced after an error or cancel, and retired after 20 takes or 10 minutes.
 Audio is validated and counted in memory, never persisted, and neither audio nor transcripts are logged.
-Usage is recorded per take as `audio_input_ms` on provider `google`; takes are counted by `exec_api_dictation_takes_total` and time to the final text by `exec_api_dictation_finalize_seconds`.
+Gemini Live usage tracks `audio_input_ms` under provider `google`.
+OpenRouter takes use the inference ledger, including provider-reported usage
+when available.
+Takes are counted by `exec_api_dictation_takes_total` and time to final text by
+`exec_api_dictation_finalize_seconds`. For OpenRouter dictation,
+`exec_api_oss_openrouter_dictation_finalize_seconds` measures time from
+release to the terminal outcome, including timeouts.
+An OpenRouter take has 8 seconds plus half its audio length, counted from release, to finish.
+The desktop gives up 4 seconds after that, so the relay always answers first.
+A provider refusal of the key (HTTP 401 or 402) is reported to the desktop as the error code `key_rejected`, and every other provider failure as `upstream`.
+
+In self-hosted mode, the authenticated loopback `GET /v1/oss/providers`
+returns redacted configuration status and an opaque `ETag`. The desktop
+sends that tag with `If-Match` when updating keys. Each accepted update
+advances the tag. An out-of-date update receives HTTP 412 without changing
+the keys, and the desktop reloads the tag before a bounded retry.
 
 ## Inference Gateway
 

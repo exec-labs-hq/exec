@@ -189,6 +189,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
   });
   const pillError = resolvePillCallError(props.error, sessionState, live);
   const callError = !consoleVisible && pillError ? pillError.message : null;
+  const errorKind = pillError?.kind;
   const dockedUnconfigured = consoleVisible && pillError?.kind === 'voice_not_configured' && portalTarget !== null;
   const visibleError = (!consoleVisible && pillError) || (dockedUnconfigured ? pillError : null);
   const { onDismissError, onRetryVoice, onOpenPermissions, onOpenGeneralSettings } = props;
@@ -202,6 +203,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
   useEffect(() => { if (!visibleError) setErrorHeld(false); }, [visibleError]);
   const handlePillRetry = useCallback((): void => {
     if (visibleError) {
+      if (visibleError.kind === 'dictation_settings_syncing') return;
       const summary = pillErrorSummary(visibleError.message, visibleError.kind);
       if (summary.opensSettings) {
         if (onOpenGeneralSettings) onOpenGeneralSettings();
@@ -232,7 +234,7 @@ export function VoiceCallPillContainer(props: VoiceCallPillContainerProps): Reac
       : active && callError !== null
         ? {
           sessionState: 'error', muted: props.muted, destination: label, callError,
-          ...(pillError?.kind === 'voice_not_configured' ? { callErrorKind: 'voice_not_configured' as const } : {}),
+          ...(errorKind === 'voice_not_configured' || errorKind === 'dictation_settings_syncing' ? { callErrorKind: errorKind } : {}),
         }
         : null,
     {

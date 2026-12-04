@@ -150,6 +150,21 @@ test('renders configured .env and saved masked hints with source labels and repl
   expect(buttonByAriaLabel('Remove OpenRouter API key')).toBeDefined();
 });
 
+test('marks only the key dictation uses, and says when it is still being applied', async () => {
+  const both = { gemini: { configured: true, maskedHint: '****1234', source: 'saved' }, openrouter: { configured: true, maskedHint: '****9876', source: 'saved' } };
+  mocks.ossProvidersGet.mockResolvedValue({ ossMode: true, dictationSyncing: false, ...both });
+  await act(async () => root.render(<OssProvidersSettingsGroup />));
+  expect(host.textContent?.match(/Used for dictation/g)).toHaveLength(1);
+  expect(host.textContent).not.toContain('Applying for dictation');
+
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  mocks.ossProvidersGet.mockResolvedValue({ ossMode: true, revision: 2, dictationSyncing: true, ...both, gemini: { configured: false, maskedHint: null, source: 'none' } });
+  await act(async () => root.render(<OssProvidersSettingsGroup />));
+  expect(host.textContent).toContain('Applying for dictation');
+  expect(host.textContent).not.toContain('Used for dictation');
+});
+
 test('saves Gemini and OpenRouter keys independently, trims drafts, clears input, and shows Saved feedback', async () => {
   mocks.ossProvidersSave
     .mockResolvedValueOnce({
@@ -200,7 +215,7 @@ test('Show and Hide buttons toggle password visibility independently per provide
   await act(async () => buttonByAriaLabel('Show Google Gemini API key')?.click());
   expect(geminiInput.type).toBe('text');
   expect(openrouterInput.type).toBe('password');
-  expect(buttonByAriaLabel('Hide Google Gemini API key')?.getAttribute('aria-pressed')).toBe('true');
+  expect(buttonByAriaLabel('Hide Google Gemini API key')?.getAttribute('aria-pressed')).toBeNull();
 
   await act(async () => buttonByAriaLabel('Hide Google Gemini API key')?.click());
   expect(geminiInput.type).toBe('password');
@@ -227,7 +242,8 @@ test('removing an existing key sends null for that provider and updates status',
   // Nothing is removed until the person confirms, and the dialog says what stops.
   expect(mocks.ossProvidersSave).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain('Remove your OpenRouter API key?');
-  expect(document.body.textContent).toContain('Memory curation, session triage, and Studio generation stop right away');
+  expect(document.body.textContent).toContain('Memory curation and Studio generation will stop.');
+  expect(document.body.textContent).toContain('Dictation will continue using Gemini.');
   await act(async () => dialogButton('Remove key')?.click());
 
   expect(mocks.ossProvidersSave).toHaveBeenCalledWith({ openrouterApiKey: null });
@@ -245,7 +261,8 @@ test('cancelling the remove confirmation keeps the key and saves nothing', async
   await act(async () => root.render(<OssProvidersSettingsGroup />));
 
   await act(async () => buttonByAriaLabel('Remove Google Gemini API key')?.click());
-  expect(document.body.textContent).toContain('Live voice calls, dictation, and voice previews stop right away');
+  expect(document.body.textContent).toContain('Live voice calls and voice previews will stop.');
+  expect(document.body.textContent).toContain('Dictation will also stop.');
   await act(async () => dialogButton('Keep key')?.click());
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
 
@@ -255,10 +272,11 @@ test('cancelling the remove confirmation keeps the key and saves nothing', async
   expect(buttonByAriaLabel('Remove Google Gemini API key')).toBeDefined();
 });
 
-test('the provider rows say which voice features use which key', async () => {
-  await act(async () => root.render(<OssProvidersSettingsGroup />));
-  expect(host.textContent).toContain('GEMINI_API_KEY. Powers live push-to-talk voice calls');
-  expect(host.textContent).toContain('OPENROUTER_API_KEY. Powers Memory curation and session triage, plus Studio spoken clips, narration, music, sound effects, images, and captions');
+test('the provider rows describe capability and focus the requested key after loading', async () => {
+  await act(async () => root.render(<OssProvidersSettingsGroup focusProvider="gemini" />));
+  expect(host.textContent).toContain('Optional. Enables live voice calls, voice previews, and streaming dictation.');
+  expect(host.textContent).toContain('When OpenRouter is your only key, Exec also uses it for dictation.');
+  expect(document.activeElement?.id).toBe('oss-provider-key-gemini');
 });
 
 test('projects friendly SettingsError toast and preserves draft when saving fails', async () => {
@@ -271,6 +289,6 @@ test('projects friendly SettingsError toast and preserves draft when saving fail
 
   expect(geminiInput.value).toBe('bad-key');
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
-    'Enter a valid API key without line breaks',
+    'Enter an API key of up to 512 bytes',
   );
 });

@@ -17,6 +17,7 @@ use super::insert;
 use super::machine::Machine;
 use super::model::{Cue, Delivery, Effect, Event, Reason, Timer};
 use super::overlay::Overlay;
+use crate::oss::{dictation_readiness, DictationReadiness};
 use crate::voice_cues::{self, VoiceCue};
 use crate::voice_input::bridge::{VoiceInputBridge, WriteAcceptance};
 use crate::voice_input::history::capture::DictationTake;
@@ -26,6 +27,8 @@ use crate::BridgeSlot;
 mod delivery;
 #[path = "runner_feedback.rs"]
 mod feedback;
+#[path = "runner_route_gate.rs"]
+mod route_gate;
 use delivery::{accepted_recording, Message};
 use feedback::{notify, notify_copy_failed, record_delivery, record_ended};
 /// Events waiting for the worker. A person cannot outrun it: presses are far apart.
@@ -61,6 +64,7 @@ struct Worker {
     delivery: Option<Arc<AtomicBool>>,
     copying: Arc<AtomicBool>,
     history_take: Option<DictationTake>,
+    take_route: Option<u64>,
 }
 
 pub fn spawn(app: AppHandle, slot: Arc<BridgeSlot>, overlay: Arc<Overlay>) -> Handle {
@@ -75,6 +79,7 @@ pub fn spawn(app: AppHandle, slot: Arc<BridgeSlot>, overlay: Arc<Overlay>) -> Ha
         delivery: None,
         copying: Arc::new(AtomicBool::new(false)),
         history_take: None,
+        take_route: None,
     };
     let spawned = std::thread::Builder::new()
         .name("dictation".into())
@@ -112,6 +117,7 @@ impl Worker {
     }
 
     fn handle(&mut self, Message { event, recording }: Message) {
+        let event = self.check_take_route(event);
         let could_copy = self.machine.can_copy();
         let effects = self.machine.handle(event);
         if let Some(recording) = accepted_recording(recording, &effects) {
@@ -130,10 +136,15 @@ impl Worker {
         }
         if self.machine.is_idle() {
             self.history_take = None;
+            self.take_route = None;
         }
         // Timers of a phase that has ended are dead; dropping them keeps the list at a few entries.
         let epoch = self.machine.epoch();
         self.timers.retain(|armed| armed.epoch == epoch);
+    }
+
+    fn check_take_route(&self, event: Event) -> Event {
+        route_gate::gate(event, self.take_route, dictation_readiness(&self.app))
     }
 
     fn run(&mut self, effect: Effect) {
@@ -191,7 +202,14 @@ impl Worker {
         self.history_take = (!self.overlay.is_onboarding())
             .then(|| DictationTake::begin(&self.app, &take))
             .flatten();
-        let accepted = self.bridge().is_some_and(|bridge| {
+        let bridge = self.bridge();
+        // Recheck after focus lookup and host acquisition, just before opening the microphone.
+        let DictationReadiness::Ready(route) = dictation_readiness(&self.app) else {
+            let _ = self.tx.try_send(Message::input(Event::Escape));
+            return;
+        };
+        self.take_route = Some(route);
+        let accepted = bridge.is_some_and(|bridge| {
             bridge.dictation_start(take.clone(), language) != WriteAcceptance::Rejected
         });
         if !accepted {
@@ -221,6 +239,9 @@ impl Worker {
     }
 
     fn copy(&self, text: String) {
+        let Some(route) = self.take_route else {
+            return;
+        };
         let Some(lease) = super::copy_job::admit(&self.copying) else {
             return;
         };
@@ -229,7 +250,7 @@ impl Worker {
             .name("dictation-copy".into())
             .spawn(move || {
                 let _lease = lease;
-                if !insert::copy(&text) {
+                if super::provider::route_is_current(&app, route) && !insert::copy(&text) {
                     notify_copy_failed(&app);
                 }
             })
