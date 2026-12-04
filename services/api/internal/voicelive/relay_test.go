@@ -87,7 +87,7 @@ func TestOnlyPermittedEventsAreAcceptedAndIdleSessionsClose(t *testing.T) {
 	conn, ctx := dial(t, relayFor(t, &fakeUpstream{server: g.server}, func(c *Config) {
 		c.IdleTimeout = 120 * time.Millisecond
 	}))
-	send(t, conn, ctx, `{"type":"session.start","session":{"model":"gemini-3.8-live","audio":{"output":{"voice":"Puck"}}}}`)
+	send(t, conn, ctx, `{"type":"session.start","session":{"model":"gemini-4-live","audio":{"output":{"voice":"Puck"}}}}`)
 	g.waitFor(1)
 	g.push(`{"setupComplete":{}}`)
 	if frame := read(t, conn, ctx); frame["type"] != "session.started" {
@@ -133,7 +133,7 @@ func TestRelayOpenAndUpgradeFailuresLogClassifiedReasonCodesWithoutRawErrors(t *
 	}))
 	t.Cleanup(server.Close)
 	conn, ctx := dial(t, server)
-	send(t, conn, ctx, `{"type":"session.start","session":{"model":"gemini-3.8-live","audio":{"output":{"voice":"Puck"}}}}`)
+	send(t, conn, ctx, `{"type":"session.start","session":{"model":"gemini-4-live","audio":{"output":{"voice":"Puck"}}}}`)
 	frame := read(t, conn, ctx)
 	if frame["type"] != "error" {
 		t.Fatalf("frame = %v", frame)

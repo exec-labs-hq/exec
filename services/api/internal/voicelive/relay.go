@@ -1,5 +1,5 @@
 // Package voicelive connects authenticated desktop voice sessions to a server-owned
-// ProviderAdapter. Gemini 3.8 Live is the sole configured provider; frames are normalized into
+// ProviderAdapter. Gemini 4 Live is the sole configured provider; frames are normalized into
 // Exec's session.* voice contract while session limits and credentials stay on the server.
 package voicelive
 

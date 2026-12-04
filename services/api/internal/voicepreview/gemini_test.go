@@ -102,7 +102,7 @@ func fakeLive(t *testing.T, o *fakeOpts, hits *atomic.Int32) *httptest.Server {
 }
 
 func geminiHandler(srv *httptest.Server) *Handler {
-	return &Handler{Provider: "gemini", APIKey: "g-key", Model: "gemini-3.8-live",
+	return &Handler{Provider: "gemini", APIKey: "g-key", Model: "gemini-4-live",
 		UpstreamURL: "ws" + strings.TrimPrefix(srv.URL, "http")}
 }
 
@@ -134,7 +134,7 @@ func TestGeminiPreviewSetupAuthVoiceWavAndCache(t *testing.T) {
 	setup := (<-o.received)["setup"].(map[string]any)
 	gc := setup["generationConfig"].(map[string]any)
 	voice := gc["speechConfig"].(map[string]any)["voiceConfig"].(map[string]any)["prebuiltVoiceConfig"].(map[string]any)["voiceName"]
-	if setup["model"] != "models/gemini-3.8-live" || voice != "Puck" || gc["responseModalities"].([]any)[0] != "AUDIO" {
+	if setup["model"] != "models/gemini-4-live" || voice != "Puck" || gc["responseModalities"].([]any)[0] != "AUDIO" {
 		t.Fatalf("bad setup %v", setup)
 	}
 	cc := (<-o.received)["clientContent"].(map[string]any)

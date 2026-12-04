@@ -1,6 +1,6 @@
 # Gemini Live integration plan
 
-Use Gemini 3.8 Live (`gemini-3.8-live`) for Baymax speech through the existing authenticated API. Keep provider credentials on the server and native PCM16 mono at 24 kHz.
+Use Gemini 4 Live (`gemini-4-live`) for Baymax speech through the existing authenticated API. Keep provider credentials on the server and native PCM16 mono at 24 kHz.
 
 ## Invariants
 

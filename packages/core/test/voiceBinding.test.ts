@@ -7,9 +7,10 @@ import test from 'node:test';
 
 import { applyEnv, defaultConfig } from '../src/config.js';
 import { resolveBinding, resolveCallVoice } from '../src/voice-input/binding.js';
+import { normalizeVoiceModel } from '../src/voice/provider.js';
 import type { VoiceBinding } from '../src/voice-input/hostTypes.js';
 
-const defaults = (voice = 'Puck') => ({ model: 'gemini-3.8-live', voice });
+const defaults = (voice = 'Puck') => ({ model: 'gemini-4-live', voice });
 
 function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
   const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
@@ -63,8 +64,17 @@ test('an empty pick keeps what the call already had, and a rebind without a pick
   assert.equal(resolveBinding(first, { conversationId: 'c2' }, defaults()).voice, 'Kore');
 });
 
-test('legacy model names migrate to gemini-3.8-live while spokenReplies resolves independently of voice', () => {
+test('legacy model names migrate to gemini-4-live while spokenReplies resolves independently of voice', () => {
   const binding = resolveBinding(null, { conversationId: null, model: ' gpt-realtime-2 ', spokenReplies: undefined }, defaults('Aoede'));
-  assert.deepEqual(binding, { conversationId: null, model: 'gemini-3.8-live', voice: 'Aoede', spokenReplies: false });
-  assert.equal(resolveBinding(binding, { conversationId: null, spokenReplies: true }, defaults()).model, 'gemini-3.8-live');
+  assert.deepEqual(binding, { conversationId: null, model: 'gemini-4-live', voice: 'Aoede', spokenReplies: false });
+  assert.equal(resolveBinding(binding, { conversationId: null, spokenReplies: true }, defaults()).model, 'gemini-4-live');
+});
+
+test('the previous gemini-3.8-live pin, saved or in .env, migrates to gemini-4-live with or without a models/ prefix', () => {
+  for (const model of ['gemini-3.8-live', 'models/gemini-3.8-live', ' gemini-3.8-live ']) {
+    assert.equal(normalizeVoiceModel(model), 'gemini-4-live', model);
+  }
+  assert.equal(normalizeVoiceModel('models/gemini-4-live'), 'gemini-4-live');
+  assert.equal(normalizeVoiceModel('models/gpt-realtime'), 'gemini-4-live');
+  assert.equal(normalizeVoiceModel('gemini-9-future'), 'gemini-9-future', 'an unknown explicit value must still fail visibly');
 });

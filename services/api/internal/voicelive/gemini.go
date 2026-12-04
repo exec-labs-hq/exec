@@ -18,7 +18,10 @@ const (
 	ProviderGemini = "gemini"
 
 	// GeminiModel is the only Gemini Live model the relay serves.
-	GeminiModel = "gemini-3.8-live"
+	GeminiModel = "gemini-4-live"
+	// LegacyGeminiModel is the previous pin. Desktop builds and .env files written before the upgrade
+	// still name it, so it is accepted as an alias for GeminiModel instead of failing every call.
+	LegacyGeminiModel = "gemini-3.8-live"
 	// GeminiUpstreamURL is the official Gemini Live websocket endpoint. The key goes in a header, never the URL.
 	GeminiUpstreamURL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 	// DefaultGeminiVoice is used when the caller names no voice.
@@ -37,13 +40,23 @@ func (geminiAdapter) ServeSession(ctx context.Context, r *Relay, client *websock
 // GeminiVoices are the voices the relay serves for Gemini.
 var GeminiVoices = []string{"Puck", "Achird", "Zephyr", "Aoede", "Kore", "Fenrir", "Leda", "Charon", "Sulafat", "Vindemiatrix"}
 
+// canonicalModel trims a model name, drops the "models/" resource prefix and maps the previous
+// pin onto the current one. Anything else is returned unchanged so a wrong value is still refused.
+func canonicalModel(model string) string {
+	model = strings.TrimPrefix(strings.TrimSpace(model), "models/")
+	if model == LegacyGeminiModel {
+		return GeminiModel
+	}
+	return model
+}
+
 // GeminiConfig validates operator configuration for the Gemini relay and returns the effective
 // model and voice allowlist. The desktop pins GeminiModel, so any other model would be refused on
 // every call; a stale GPT-Live value is reported here instead. An empty allowlist means every
 // supported voice, and a restricted one must name only supported voices and include the default,
 // because a person who never picked a voice gets it. Nothing falls back to another provider.
 func GeminiConfig(model string, voices []string) (string, []string, error) {
-	model = strings.TrimPrefix(strings.TrimSpace(model), "models/")
+	model = canonicalModel(model)
 	if model == "" {
 		model = GeminiModel
 	}
@@ -94,7 +107,7 @@ func sanitizeGeminiStart(raw []byte, cfg Config) (geminiStart, error) {
 		return geminiStart{}, errStart
 	}
 	session := request.Session
-	if session.Model != "" && session.Model != cfg.Model && session.Model != "models/"+cfg.Model {
+	if requested := canonicalModel(session.Model); requested != "" && requested != cfg.Model {
 		return geminiStart{}, errors.New("that voice model is not available")
 	}
 	voice := session.Audio.Output.Voice

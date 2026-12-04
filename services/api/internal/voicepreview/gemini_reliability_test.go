@@ -24,7 +24,7 @@ func TestGeminiEmptyModelDefaultsToLiveModel(t *testing.T) {
 	if rec := call(h, `{"voice":"Puck"}`, true); rec.Code != 200 {
 		t.Fatalf("status %d", rec.Code)
 	}
-	if m := (<-o.received)["setup"].(map[string]any)["model"]; m != "models/gemini-3.8-live" {
+	if m := (<-o.received)["setup"].(map[string]any)["model"]; m != "models/gemini-4-live" {
 		t.Fatalf("model %v", m)
 	}
 }

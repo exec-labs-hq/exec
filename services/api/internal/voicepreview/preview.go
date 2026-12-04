@@ -1,7 +1,7 @@
 // Package voicepreview lets a signed-in person hear a spoken voice before choosing it.
 //
 // Why: the Settings voice picker plays a short sample of each voice. Synthesis runs behind a
-// provider Synthesizer adapter backed solely by Gemini 3.8 Live, the sample is fixed text, and
+// provider Synthesizer adapter backed solely by Gemini 4 Live, the sample is fixed text, and
 // each voice is synthesized once and served from memory, so the endpoint cannot be used to spend
 // the server key on arbitrary text or at volume.
 package voicepreview
@@ -39,7 +39,7 @@ type Synthesizer interface {
 // Handler serves POST /v1/voice/preview.
 //
 // Provider must be empty or ProviderGemini. APIKey is the Google key, Model is the Live model
-// ("gemini-3.8-live", with or without a "models/" prefix), and UpstreamURL optionally overrides
+// ("gemini-4-live", with or without a "models/" prefix), and UpstreamURL optionally overrides
 // the websocket endpoint in tests. Synthesizer may also be injected directly in tests.
 type Handler struct {
 	Provider string

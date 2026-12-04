@@ -9,7 +9,7 @@ impl Store {
         let live_model = std::env::var("EXEC_LIVE_MODEL")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "gemini-3.8-live".to_string());
+            .unwrap_or_else(|| "gemini-4-live".to_string());
         let live_voice = std::env::var("EXEC_LIVE_VOICE")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -54,7 +54,8 @@ impl Store {
             .execute(
                 "UPDATE model_profiles \
                  SET provider='google', model_id=?1, params_json=?2, updated_at=?3 \
-                 WHERE id='builtin:voice:fast' AND provider='openai'",
+                 WHERE id='builtin:voice:fast' \
+                   AND (provider='openai' OR model_id='gemini-3.8-live')",
                 params![&live_model, &voice_params, now],
             )
             .map_err(db_error)?;
@@ -126,11 +127,36 @@ mod tests {
             .expect("voice profile present");
         assert_eq!(profile.id, "builtin:voice:fast");
         assert_eq!(profile.provider, "google");
-        assert_eq!(profile.model_id, "gemini-3.8-live");
+        assert_eq!(profile.model_id, "gemini-4-live");
         assert!(
             profile.params_json.contains("Puck"),
             "expected params_json to contain Puck, got {}",
             profile.params_json
         );
+    }
+
+    #[test]
+    fn seed_default_model_profiles_moves_a_stored_gemini_3_8_voice_builtin_to_gemini_4() {
+        let store = Store::open_in_memory().expect("open store");
+        {
+            let connection = store.lock_connection().expect("lock connection");
+            connection
+                .execute(
+                    "UPDATE model_profiles SET model_id='gemini-3.8-live' \
+                     WHERE id='builtin:voice:fast'",
+                    [],
+                )
+                .expect("store the previous voice model");
+        }
+
+        store
+            .seed_default_model_profiles()
+            .expect("re-seed default model profiles");
+
+        let profile = store
+            .default_model_profile("user-1", "voice")
+            .expect("query default voice profile")
+            .expect("voice profile present");
+        assert_eq!(profile.model_id, "gemini-4-live");
     }
 }

@@ -98,7 +98,7 @@ test('the default policy is friendly and energetic, and states what Exec can do 
 test('a different voice keeps Exec identity and uses the Gemini live model', async () => {
   const frame = await sentStartFrame(undefined, 'Achird');
   assert.match(frame.session.instructions, /You are Exec,/);
-  assert.equal(frame.session.model, 'gemini-3.8-live');
+  assert.equal(frame.session.model, 'gemini-4-live');
   assert.doesNotMatch(frame.session.instructions, /SpawnThinking/);
   assert.match(frame.session.instructions, /Call the appropriate function directly/);
 });
