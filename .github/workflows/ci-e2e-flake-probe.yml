@@ -1,0 +1,73 @@
+name: ci-e2e-flake-probe
+
+# Diagnostic, never required. Finds why 20-personal-bots sometimes sees an unsaved tab and no save call:
+# 1. the instrumented replay, 20 times, one worker (isolated);
+# 2. only if all 20 pass, the original shard 4/4 twice with its usual two workers (under contention).
+on:
+  pull_request:
+    paths:
+      - .github/workflows/ci-e2e-flake-probe.yml
+      - apps/desktop/e2e/diagnostics/**
+      - apps/desktop/playwright.diagnostics.config.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  monaco-save:
+    name: Monaco save timing on hosted macOS Chromium
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      EXEC_E2E_PORT: 4279
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
+          npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
+
+      - name: Replay the save 20 times with one worker
+        id: isolated
+        continue-on-error: true
+        run: npx playwright test -c playwright.diagnostics.config.ts --project=chromium --repeat-each=20 --workers=1 --trace=on --reporter=list
+
+      - name: Original shard 4/4 twice with its usual workers
+        if: ${{ !cancelled() && steps.isolated.outcome == 'success' }}
+        run: npx playwright test --shard=4/4 --repeat-each=2 --reporter=list
+
+      - name: Upload traces and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monaco-save-evidence
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+          retention-days: 7
