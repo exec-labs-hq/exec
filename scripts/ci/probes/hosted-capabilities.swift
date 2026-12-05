@@ -162,6 +162,63 @@ func centrePixel(_ img: NSImage) -> String {
     report("webgl frame advance", .success(snaps.joined(separator: " || ")))
 }
 
+
+func solidBuffer(_ w: Int, _ h: Int, _ r: UInt8, _ g: UInt8, _ b: UInt8) -> CVPixelBuffer {
+    var pb: CVPixelBuffer?
+    CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pb)
+    CVPixelBufferLockBaseAddress(pb!, [])
+    let base = CVPixelBufferGetBaseAddress(pb!)!.assumingMemoryBound(to: UInt8.self), stride = CVPixelBufferGetBytesPerRow(pb!)
+    for y in 0..<h { for x in 0..<w { let p = base + y * stride + x * 4; p[0] = b; p[1] = g; p[2] = r; p[3] = 255 } }
+    CVPixelBufferUnlockBaseAddress(pb!, [])
+    return pb!
+}
+
+/// Encodes solid frames with the helper's own H.264 settings (Export.swift) and decodes one back, so a
+/// color shift can be pinned on the encoder instead of the frame source or the readback.
+func encoderRoundTrip(_ name: String, _ rgb: (UInt8, UInt8, UInt8), softwareOnly: Bool) async -> Result<String, Error> {
+    let (w, h) = (320, 240)
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("rt-\(name)-\(softwareOnly).mp4")
+    try? FileManager.default.removeItem(at: url)
+    do {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        var settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                                        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                                        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_500_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                                              AVVideoMaxKeyFrameIntervalDurationKey: 2.0, AVVideoExpectedSourceFrameRateKey: 30, AVVideoAllowFrameReorderingKey: true],
+        ]
+        if softwareOnly { settings[AVVideoEncoderSpecificationKey] = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: false] }
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? Msg(description: "startWriting false") }
+        writer.startSession(atSourceTime: .zero)
+        for i in 0..<45 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 5_000_000) }
+            adaptor.append(solidBuffer(w, h, rgb.0, rgb.1, rgb.2), withPresentationTime: CMTime(value: Int64(i), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? Msg(description: "status \(writer.status.rawValue)") }
+        let asset = AVURLAsset(url: url)
+        let out = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: CMTime(value: 600, timescale: 1000), duration: CMTime(value: 200, timescale: 1000))
+        reader.add(out)
+        guard reader.startReading(), let sample = out.copyNextSampleBuffer(), let pb = CMSampleBufferGetImageBuffer(sample) else { throw Msg(description: "no decoded sample") }
+        CVPixelBufferLockBaseAddress(pb, .readOnly); defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        let p = CVPixelBufferGetBaseAddress(pb)!.assumingMemoryBound(to: UInt8.self) + (h / 2) * CVPixelBufferGetBytesPerRow(pb) + (w / 2) * 4
+        var usingHardware = "unknown"
+        if let fmt = CMSampleBufferGetFormatDescription(sample), let ext = CMFormatDescriptionGetExtensions(fmt) as? [String: Any] {
+            usingHardware = "\(ext["FormatName"] ?? "h264")"
+        }
+        return .success("in(\(rgb.0),\(rgb.1),\(rgb.2)) -> decoded(\(p[2]),\(p[1]),\(p[0])) \(usingHardware)")
+    } catch { return .failure(error) }
+}
+
 @MainActor func main() async {
     let pi = ProcessInfo.processInfo
     print("INFO  cores=\(pi.activeProcessorCount) ramGB=\(pi.physicalMemory >> 30) os=\(pi.operatingSystemVersionString)")
@@ -175,6 +232,10 @@ func centrePixel(_ img: NSImage) -> String {
     report("AVAssetWriter hevc 1080p", await encode(.hevc, 1920, 1080))
     await webProbes()
     await colorProbes()
+    for (name, rgb) in [("red", (UInt8(255), UInt8(0), UInt8(0))), ("green", (0, 255, 0)), ("blue", (0, 0, 255))] {
+        report("encode+decode \(name) default encoder", await encoderRoundTrip(name, rgb, softwareOnly: false))
+        report("encode+decode \(name) software-only", await encoderRoundTrip(name, rgb, softwareOnly: true))
+    }
     await webglAdvanceProbe()
     exit(0)
 }
