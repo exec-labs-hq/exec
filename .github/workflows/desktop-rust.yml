@@ -182,6 +182,9 @@ jobs:
           hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run host, daemon, and memory crate tests
+        env:
+          # Diagnostic: export_revision_tests keeps its MP4 and frames here for the decode step below.
+          EXEC_CI_KEEP_ARTIFACTS: ${{ runner.temp }}/pixel-evidence
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
 
       # Runs even when the Rust tests fail, so one run reports both suites. Either failure fails the job.
@@ -189,6 +192,20 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: .
         run: node scripts/build/test-exec-media.mjs
+
+      - name: Decode kept export frames at each pixel-path stage
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: swiftc -O scripts/ci/probes/pixel-path.swift -o "$RUNNER_TEMP/pixel-path" && "$RUNNER_TEMP/pixel-path" "$RUNNER_TEMP/pixel-evidence" || true
+
+      - name: Upload export pixel evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pixel-evidence
+          path: ${{ runner.temp }}/pixel-evidence
+          if-no-files-found: ignore
+          retention-days: 7
 
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
