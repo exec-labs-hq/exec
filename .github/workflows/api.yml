@@ -14,7 +14,7 @@ concurrency:
 jobs:
   api:
     name: API Gateway (Go)
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
@@ -35,12 +35,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-
-      - name: Install isolated test database tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install postgresql@16
 
       - name: Check Go formatting (gofmt -s)
         run: |

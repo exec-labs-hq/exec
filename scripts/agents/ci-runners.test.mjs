@@ -8,14 +8,19 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse } = require('yaml');
 const names = ['api', 'core', 'desktop-rust', 'desktop-ui', 'studio', 'voice-audio'];
+// Measured on one commit (PR #56): Core (1,658 tests) and the Go API (680) have identical test IDs and
+// outcomes on Linux and macOS. Editor does not (21 WebKit preview tests skip on Linux), so every other
+// workflow stays on macOS until a comparison like that one proves a suite portable.
+const linuxSuites = new Set(['api', 'core']);
+const runnerFor = (name) => (linuxSuites.has(name) ? 'ubuntu-24.04' : 'macos-15');
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(`${root}.github/workflows/${name}.yml`, 'utf8')),
 ]));
 
 for (const name of names) {
-  test(`${name} runs on a free GitHub-hosted Mac and admits fork PRs`, () => {
+  test(`${name} runs on a free GitHub-hosted ${runnerFor(name) === 'macos-15' ? 'Mac' : 'Linux runner'} and admits fork PRs`, () => {
     for (const job of Object.values(workflows[name].jobs)) {
-      assert.equal(job['runs-on'], 'macos-15');
+      assert.equal(job['runs-on'], runnerFor(name));
       assert.equal(job.if, undefined, 'fork pull requests must run the same checks');
       assert.equal(job.services, undefined, 'macOS cannot run Actions service containers');
       assert.equal(job.container, undefined, 'macOS cannot run Actions job containers');
