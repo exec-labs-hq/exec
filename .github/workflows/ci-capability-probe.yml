@@ -1,0 +1,31 @@
+name: ci-capability-probe
+
+# Measures what a hosted macOS runner can do (GPU, video encode, WebGL). Output guides the
+# test design in docs/architecture/testing.md. Runs only when the probe itself changes, or on demand.
+on:
+  pull_request:
+    paths:
+      - scripts/ci/probes/**
+      - .github/workflows/ci-capability-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Hosted runner capabilities
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Measure capabilities
+        run: swiftc -O scripts/ci/probes/hosted-capabilities.swift -o "$RUNNER_TEMP/probe" && "$RUNNER_TEMP/probe"
+
+      - name: Recent GPU and display log lines
+        if: always()
+        run: system_profiler SPDisplaysDataType SPHardwareDataType | head -40
