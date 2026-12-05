@@ -60,7 +60,18 @@ jobs:
 
       - name: Run Editor package unit tests
         working-directory: packages/editor
+        env:
+          EXEC_BLOCK_PREVIEW_EVIDENCE_DIR: ${{ runner.temp }}/block-preview-evidence
         run: npm test
+
+      - name: Upload block preview evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: block-preview-evidence
+          path: ${{ runner.temp }}/block-preview-evidence
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

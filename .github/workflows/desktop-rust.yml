@@ -16,11 +16,13 @@ env:
   CARGO_BUILD_JOBS: 4
   RUST_TEST_THREADS: 4
 
+# Timeouts cover a cold build: a cancelled job never saves its Cargo cache, so a limit shorter than
+# the cold build means every later run is cold too.
 jobs:
   rust-lint:
     name: Desktop Host & Daemons - Lint & Format (Rust)
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
     defaults:
@@ -63,7 +65,7 @@ jobs:
   rust-domain-tests:
     name: Desktop Host & Daemons - Domain & Protocol Tests (Rust)
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -103,7 +105,7 @@ jobs:
   rust-host-daemon-tests:
     name: Desktop Host & Daemons - Host, Daemon & Memory Tests (Rust)
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
     defaults:
@@ -158,7 +160,7 @@ jobs:
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
