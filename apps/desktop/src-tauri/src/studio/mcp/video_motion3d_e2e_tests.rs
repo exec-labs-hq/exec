@@ -27,7 +27,6 @@ use support::{
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mixed_2d_and_3d_film_with_glb_and_music_renders_exports_and_reopens_offline() {
-    crate::studio::test_project::skip_without_gpu!();
     let fx = LiveHostFixture::spawn().await;
     let p = fx.open_ready_project("run_proof").await;
     let pid = &p.project_id;

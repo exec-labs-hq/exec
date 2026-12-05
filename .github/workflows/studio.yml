@@ -12,8 +12,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Hosted macOS runners are virtual machines with no usable GPU, so GPU-rendered tests skip there.
-  EXEC_CI_NO_GPU: "1"
 
 jobs:
   studio:

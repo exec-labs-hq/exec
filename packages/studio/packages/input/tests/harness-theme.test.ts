@@ -15,10 +15,7 @@ declare global {
 
 type HarnessWindow = Window;
 
-// The harness renders with a real GPU. Hosted CI runs in a virtual machine without one and sets this.
-const noGpu = process.env.EXEC_CI_NO_GPU === "1";
-
-test.skipIf(noGpu)(
+test(
   "real harness follows both Exec themes without changing its document or surface",
   { timeout: 45_000 },
   async () => {

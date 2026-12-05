@@ -153,7 +153,6 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 
 #[tokio::test]
 async fn revising_only_the_middle_scene_changes_only_the_middle_of_the_exported_cut() {
-    crate::studio::test_project::skip_without_gpu!();
     let exe = resolve_helper_binary().expect("staged exec-media binary must exist");
     let raw = std::env::temp_dir().join(format!("exec-e2e-rev-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&raw).unwrap();

@@ -291,21 +291,3 @@ The native tests compare the real 48 kHz stereo output pump against continuous r
 `test/integration/voicePlayback.native.ts` is run explicitly by `test:voice-integration`; pure Core tests keep their existing toolchain requirements. The workflow runs on pull requests and manual dispatch using the existing trusted macOS runner. A local pass does not mean that a remote CI run was dispatched.
 
 For actual UI and acoustic validation, complete implementation first, then use the isolated desktop QA skill. Select the pill with `python3 scripts/qa/control.py --dev capture --window companion`. Its controls and Open in Exec stay on the virtual display, and QA placement is not saved as the person's normal pill position. Automated PCM checks do not substitute for listening to the full microphone/speaker/provider path.
-
-## Tests that need a GPU
-
-Real video export, 3D motion rendering and the Canvas harness need a GPU-backed macOS session.
-GitHub-hosted macOS runners are virtual machines with a paravirtual GPU that cannot render them.
-On those runners the exports fail with errors such as `IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver`, and 3D frames come back identical.
-
-The hosted workflows (`desktop-rust`, `studio`) set `EXEC_CI_NO_GPU=1`, and these tests then skip:
-
-- Rust: tests that start with `skip_without_gpu!()` (`studio/test_project.rs`).
-- Studio: `packages/input/tests/harness-theme.test.ts`.
-
-Developers and `agent-verify` do not set the variable, so the tests always run on a real Mac.
-A green hosted run therefore does not cover them.
-Run them locally before merging changes to video export, Scene3D or the Canvas renderer.
-
-Golden-image tests that pass on a virtual machine stay on in CI.
-Their tolerance allows for rasterizer differences and is documented next to the constant (see `PREVIEW_CHANNEL_TOLERANCE` in `packages/editor/test/blocks/blocks-previews.test.ts`).

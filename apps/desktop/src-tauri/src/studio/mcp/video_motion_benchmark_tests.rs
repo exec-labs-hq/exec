@@ -121,7 +121,6 @@ async fn mp4_peaks(rig: &Rig<'_>, mp4: &Path) -> Vec<u8> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn glean_paced_61s_fifteen_shot_film_persists_renders_and_exports_with_music() {
-    crate::studio::test_project::skip_without_gpu!();
     let fx = LiveHostFixture::spawn().await;
     let p = fx.open_ready_project("run_proof").await;
     let pid = &p.project_id;

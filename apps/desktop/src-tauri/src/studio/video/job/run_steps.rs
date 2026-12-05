@@ -169,9 +169,12 @@ pub(super) async fn run_motion_captures(
         return Err(StepAbort::Failed(c, c.user_message().to_owned(), None));
     };
     let page_spec = build_capture_page_spec(page_in, resolved_sources)?;
-    let staged = stage_capture_page(job_dir, &page_spec).map_err(|_| {
+    let staged = stage_capture_page(job_dir, &page_spec).map_err(|e| {
+        // Both fields are fixed vocabulary, never user content, so they are safe to keep.
+        tracing::warn!(target: "studio-video", code = %e.code, "capture page staging failed");
         let c = JobErrorCode::WebkitFailed;
-        StepAbort::Failed(c, c.user_message().to_owned(), None)
+        let tail = format!("stage_capture_page: {} ({})", e.code, e.message);
+        StepAbort::Failed(c, c.user_message().to_owned(), Some(tail))
     })?;
     let total_motion_f: u64 = req
         .motion_spans

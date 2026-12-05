@@ -35,20 +35,3 @@ pub(crate) fn project(directory: PathBuf, generation: u64) -> Arc<Project> {
         watcher: Mutex::new(None),
     })
 }
-
-/// Real video export and 3D rendering need a GPU-backed macOS session. Hosted CI runs in a virtual
-/// machine whose paravirtual GPU cannot render them, so it sets `EXEC_CI_NO_GPU=1`. Developers and
-/// `agent-verify` do not set it, so these tests always run where they can.
-pub(crate) fn gpu_session() -> bool {
-    std::env::var_os("EXEC_CI_NO_GPU").is_none()
-}
-
-/// Ends a test early, as passed, when this machine has no GPU session (see `gpu_session`).
-macro_rules! skip_without_gpu {
-    () => {
-        if !$crate::studio::test_project::gpu_session() {
-            return;
-        }
-    };
-}
-pub(crate) use skip_without_gpu;

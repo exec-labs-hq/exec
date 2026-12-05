@@ -22,7 +22,6 @@ use crate::studio::video::{
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn approved_launch_board_revised_in_one_scene_reopens_and_exports_with_neighbours_intact() {
-    crate::studio::test_project::skip_without_gpu!();
     let fx = LiveHostFixture::spawn().await;
     let exe = resolve_helper_binary().expect("staged exec-media binary must exist");
     let p = fx.open_ready_project("run_proof").await;
