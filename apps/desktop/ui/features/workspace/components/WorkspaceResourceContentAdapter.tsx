@@ -123,7 +123,7 @@ export function WorkspaceResourceContentAdapter({
   if (tab.kind === 'edit') {
     return (
       <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading editor" />}>
-        <LazyCodeEditor tab={tab} worktreePath={worktreePath} bottomInset={bottomInset} onDiagnosticsChange={(hasErrors) => onEditDiagnosticsChange(tab, hasErrors)} onChange={(content) => onEditChange(tab, content)} onSave={() => onEditSave(tab)} />
+        <LazyCodeEditor tab={tab} worktreePath={worktreePath} bottomInset={bottomInset} onDiagnosticsChange={(hasErrors) => onEditDiagnosticsChange(tab, hasErrors)} onChange={(content) => onEditChange(tab, content)} onSave={(content) => onEditSave(content === undefined ? tab : { ...tab, content })} />
       </LazySurfaceBoundary>
     );
   }
@@ -193,7 +193,7 @@ export function WorkspaceResourceContentAdapter({
   if (!onDiffModeChange || !onDiffChange || !onDiffSave) return <ResourceUnsupported />;
   return (
     <LazySurfaceBoundary resetKeys={[tab.id]} fallback={<PaneLoadingFallback label="Loading diff" />}>
-      <LazyDiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={() => onDiffSave(tab)} />
+      <LazyDiffView tab={tab} bottomInset={bottomInset} onModeChange={(mode) => onDiffModeChange(tab, mode)} onChange={(content) => onDiffChange(tab, content)} onSave={(content) => onDiffSave(content === undefined ? tab : { ...tab, content })} />
     </LazySurfaceBoundary>
   );
 }

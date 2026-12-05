@@ -20,7 +20,7 @@ export interface DiffViewProps {
   bottomInset: number;
   onModeChange: (mode: 'diff' | 'edit') => void;
   onChange: (content: string) => void;
-  onSave: () => Promise<void>;
+  onSave: (content?: string) => Promise<void>;
 }
 
 /** Canonical Workspace surface for a saved diff tab. */

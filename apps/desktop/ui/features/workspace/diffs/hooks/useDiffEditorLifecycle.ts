@@ -7,7 +7,8 @@ import { defineExecMonacoTheme, EXEC_MONACO_THEME } from '../../documents/monaco
 
 interface UseDiffEditorLifecycleOptions {
   monaco: Monaco | null;
-  onSave: () => Promise<void>;
+  /** `content` is the editor's own text, which React may not have rendered yet when Cmd+S fires. */
+  onSave: (content?: string) => Promise<void>;
   setMonaco: (monaco: Monaco) => void;
   setSaveError: (error: string | null) => void;
   title: string;
@@ -41,7 +42,7 @@ export function useDiffEditorLifecycle({ monaco, onSave, setMonaco, setSaveError
     defineExecMonacoTheme(instance);
     editor.addCommand(instance.KeyMod.CtrlCmd | instance.KeyCode.KeyS, () => {
       setSaveError(null);
-      void saveRef.current().catch((error: unknown) =>
+      void saveRef.current(editor.getValue()).catch((error: unknown) =>
         setSaveError(errorMessage(error, `Couldn't save ${titleRef.current}. Try again.`)),
       );
     });
