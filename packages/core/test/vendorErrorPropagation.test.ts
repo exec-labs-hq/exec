@@ -61,6 +61,7 @@ test('Claude Code suppresses synthetic API-error assistant bubbles and emits dur
   const events: HarnessEvent[] = [];
   const adapter = new ClaudeCodeAdapter({
     emit: (_sid, ev) => events.push(ev.event),
+    executablePath: '/usr/local/bin/claude',
     detectFn: async () => ({
       installed: true,
       version: '2.1.112',
