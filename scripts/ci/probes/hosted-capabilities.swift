@@ -109,6 +109,59 @@ func pixelTransfer() -> Result<String, Error> {
     }
 }
 
+func centrePixel(_ img: NSImage) -> String {
+    guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return "no cgimage" }
+    let rep = NSBitmapImageRep(cgImage: cg)
+    let c = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)
+    guard let srgb = c?.usingColorSpace(NSColorSpace.sRGB) else { return "no color" }
+    return String(format: "sRGB(%.0f,%.0f,%.0f) imageSpace=%@", srgb.redComponent * 255, srgb.greenComponent * 255, srgb.blueComponent * 255, (cg.colorSpace?.name).map { $0 as String } ?? "unnamed")
+}
+
+/// The helper snapshots pages into video, so colors must survive the display's profile.
+@MainActor func colorProbes() async {
+    let screen = NSScreen.main
+    print("INFO  screenColorSpace=\(screen?.colorSpace?.localizedName ?? "none") scale=\(screen?.backingScaleFactor ?? 0)")
+    for (name, hex) in [("red", "#ff0000"), ("green", "#00ff00"), ("blue", "#0000ff")] {
+        let rect = NSRect(x: 0, y: 0, width: 200, height: 120)
+        let wv = WKWebView(frame: rect, configuration: WKWebViewConfiguration())
+        let win = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.contentView = wv
+        win.orderBack(nil)
+        wv.loadHTMLString("<body style='margin:0;background:\(hex)'></body>", baseURL: nil)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            wv.takeSnapshot(with: nil) { img, err in
+                if let img { report("snapshot \(name) \(hex)", .success(centrePixel(img))) }
+                else { report("snapshot \(name) \(hex)", .failure(err ?? Msg(description: "nil image"))) }
+                c.resume()
+            }
+        }
+        win.close()
+    }
+}
+
+/// Two WebGL frames that differ, read back at different times: does the GPU path advance?
+@MainActor func webglAdvanceProbe() async {
+    let rect = NSRect(x: 0, y: 0, width: 200, height: 120)
+    let wv = WKWebView(frame: rect, configuration: WKWebViewConfiguration())
+    let win = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+    win.contentView = wv
+    win.orderBack(nil)
+    wv.loadHTMLString("<body style='margin:0'><canvas id=g width=200 height=120></canvas><script>var gl=document.getElementById('g').getContext('webgl2');window.draw=function(r){gl.clearColor(r,0,1-r,1);gl.clear(gl.COLOR_BUFFER_BIT);var p=new Uint8Array(4);gl.readPixels(100,60,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return Array.from(p).join(',')}</script></body>", baseURL: nil)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    var snaps: [String] = []
+    for r in [0.2, 0.8] {
+        let readback = (try? await wv.evaluateJavaScript("window.draw(\(r))")).map { "\($0)" } ?? "error"
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let pixel: String = await withCheckedContinuation { c in
+            wv.takeSnapshot(with: nil) { img, _ in c.resume(returning: img.map(centrePixel) ?? "nil") }
+        }
+        snaps.append("readPixels=\(readback) snapshot=\(pixel)")
+    }
+    report("webgl frame advance", .success(snaps.joined(separator: " || ")))
+}
+
 @MainActor func main() async {
     let pi = ProcessInfo.processInfo
     print("INFO  cores=\(pi.activeProcessorCount) ramGB=\(pi.physicalMemory >> 30) os=\(pi.operatingSystemVersionString)")
@@ -121,7 +174,10 @@ func pixelTransfer() -> Result<String, Error> {
     report("AVAssetWriter h264 1080p", await encode(.h264, 1920, 1080))
     report("AVAssetWriter hevc 1080p", await encode(.hevc, 1920, 1080))
     await webProbes()
+    await colorProbes()
+    await webglAdvanceProbe()
     exit(0)
 }
+setvbuf(stdout, nil, _IOLBF, 0) // keep partial output if a probe crashes
 Task { await main() }
 RunLoop.main.run()
