@@ -19,8 +19,7 @@ env:
 jobs:
   rust-lint:
     name: Desktop Host & Daemons - Lint & Format (Rust)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 15
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
@@ -30,7 +29,7 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -63,8 +62,7 @@ jobs:
 
   rust-domain-tests:
     name: Desktop Host & Daemons - Domain & Protocol Tests (Rust)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 15
     defaults:
       run:
@@ -72,12 +70,12 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -104,8 +102,7 @@ jobs:
 
   rust-host-daemon-tests:
     name: Desktop Host & Daemons - Host, Daemon & Memory Tests (Rust)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 15
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
@@ -115,12 +112,12 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -160,8 +157,7 @@ jobs:
 
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 15
     defaults:
       run:
@@ -169,12 +165,12 @@ jobs:
         working-directory: apps/desktop/src-tauri
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 

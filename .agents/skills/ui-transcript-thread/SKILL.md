@@ -30,5 +30,5 @@ Contract doc: `docs/architecture/design-system.md` (Thread Transcript Primitives
 - `aria-expanded` is set only where that control is the row's disclosure.
 - Activity timeline uses `timeline: 'continue' | 'end'` for grouped calls.
 - Status dot tones come from `THREAD_ACTIVITY_STATUS` in `model/thread-primitives.ts`.
-- Scroll behavior is owned by `TranscriptViewport`. Do not add scroll handlers elsewhere (see `docs/transcript-stream-scroll-rca.md`).
+- Scroll behavior is owned by `TranscriptViewport`. Do not add scroll handlers elsewhere.
 - Stream updates must not remount long lists. Key by stable ids.

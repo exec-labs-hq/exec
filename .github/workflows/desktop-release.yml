@@ -20,7 +20,7 @@ jobs:
   release:
     name: Build, Sign & Publish macOS Release
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 60
     environment: Release
     permissions:
@@ -35,17 +35,17 @@ jobs:
         shell: bash
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: services/api/go.mod
           cache: false
@@ -176,6 +176,8 @@ jobs:
           set -euo pipefail
           notes_file="$RUNNER_TEMP/release-notes.md"
           printf '### macOS Installation (Apple Silicon)\n\nDownload `Exec_%s_aarch64.dmg` (Developer ID signed & notarized), open it, and drag **Exec** to **Applications**.\n' "$NEXT_VERSION" > "$notes_file"
+          # Stable, unversioned name so landing pages can link to /releases/latest/download/Exec-macOS-arm64.dmg
+          cp "desktop-build/Exec_${NEXT_VERSION}_aarch64.dmg" "desktop-build/Exec-macOS-arm64.dmg"
           gh release create "$RELEASE_TAG" \
             --draft \
             --target "$GITHUB_SHA" \
@@ -183,12 +185,13 @@ jobs:
             --notes-file "$notes_file" \
             --generate-notes \
             "desktop-build/Exec_${NEXT_VERSION}_aarch64.dmg" \
+            "desktop-build/Exec-macOS-arm64.dmg" \
             "desktop-build/Exec_${NEXT_VERSION}_aarch64.app.zip" \
             "desktop-build/latest.json" \
             "desktop-build/Exec_${NEXT_VERSION}_aarch64.dsyms.zip"
           asset_count="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length')"
-          if [[ "$asset_count" != "4" ]]; then
-            echo "::error::Expected 4 uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
+          if [[ "$asset_count" != "5" ]]; then
+            echo "::error::Expected 5 uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
             exit 1
           fi
           gh release edit "$RELEASE_TAG" --draft=false --latest

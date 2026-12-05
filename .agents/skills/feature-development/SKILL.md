@@ -19,7 +19,6 @@ Use when implementing planned features across any subsystem.
 ```
 
 ### 1. Specification Alignment
-- Inspect approved feature specs in `planning/features/` or PRDs.
 - Understand user intent before proposing changes.
 
 ### 2. Architectural Boundary Verification

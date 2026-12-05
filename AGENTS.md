@@ -118,7 +118,6 @@ Do not dump entire folders into your prompt. Read only the document relevant to 
 | **Metrics, usage data, and dashboards** | [`docs/architecture/metrics.md`](docs/architecture/metrics.md) and [`.agents/skills/metrics/SKILL.md`](.agents/skills/metrics/SKILL.md) |
 | **Copy, UX recovery, error states** | [`docs/architecture/error-ux.md`](docs/architecture/error-ux.md) and [`.agents/skills/error-toast/SKILL.md`](.agents/skills/error-toast/SKILL.md) |
 | **Verification gates & test suites** | [`docs/architecture/testing.md`](docs/architecture/testing.md) |
-| **External research & benchmarks** | [`docs/research/README.md`](docs/research/README.md) |
 
 ## Standard Agent Skills (`.agents/skills/`)
 

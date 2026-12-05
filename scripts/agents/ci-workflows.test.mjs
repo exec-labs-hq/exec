@@ -185,11 +185,10 @@ for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {
   });
 }
 
-test('desktop-e2e shards run on the self-hosted Mac with isolated ports', () => {
+test('desktop-e2e shards run on a hosted Mac with isolated ports', () => {
   const job = workflows['desktop-e2e'].jobs['desktop-e2e'];
-  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', 'exec-ci']);
-  assert.equal(job.if,
-    "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
+  assert.equal(job['runs-on'], 'macos-15');
+  assert.equal(job.if, undefined);
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
   assert.equal(job.env?.EXEC_E2E_PORT, '427${{ matrix.shard }}');
