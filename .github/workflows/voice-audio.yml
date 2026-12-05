@@ -99,6 +99,13 @@ jobs:
         working-directory: packages/engine
         run: cargo test --workspace --locked
 
+      - name: Install wake model test dependencies
+        working-directory: packages/engine/wake-up-model
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          ./.venv/bin/python -m pip install --disable-pip-version-check numpy==2.5.5
+
       - name: Run wake model and physical audio capture diagnostics tests
         run: |
           set -euo pipefail
