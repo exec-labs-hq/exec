@@ -45,6 +45,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Install native audio build dependencies
@@ -56,6 +57,12 @@ jobs:
       - name: Build tests once
         working-directory: packages/engine
         run: cargo test --locked -p exec-audiod --lib --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run the loopback test alone, 8 times
         working-directory: packages/engine
