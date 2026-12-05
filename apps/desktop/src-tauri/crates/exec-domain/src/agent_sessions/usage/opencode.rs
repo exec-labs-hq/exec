@@ -79,17 +79,18 @@ pub fn scan_opencode(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
         }
         Err(_) => return status(UsageSourceStatus::Unavailable),
     }
-    let Ok(connection) = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let Ok(mut connection) = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
     else {
         return status(UsageSourceStatus::Unavailable);
     };
-    if connection.busy_timeout(Duration::from_millis(500)).is_err() {
+    // Bound both lock waits and query execution.
+    if connection.busy_timeout(Duration::from_millis(500)).is_err()
+        || connection
+            .progress_handler(10_000, Some(move || Instant::now() >= deadline))
+            .is_err()
+    {
         return status(UsageSourceStatus::Unavailable);
     }
-    // Lock waits and query execution are separate failure modes. The database
-    // deadline must govern both, otherwise a pathological sort can hold the
-    // refresh worker past the product's finite-scan contract.
-    connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
     let tables = match existing_tables(&connection) {
         Ok(tables) => tables,
         Err(error) => return failed(&error, UsageSourceStatus::Unavailable),

@@ -2,7 +2,6 @@
  * The realtime session configuration, fixed and versioned in one place.
  *
  * Feature: 2026-07-27-realtime-voice-host (T7, T10).
- * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md, table 12.
  *
  * Every field here is a product decision with a rationale in the decision
  * record. Nothing that shapes the model's behaviour is set anywhere else, so a

@@ -1,8 +1,6 @@
 /**
  * The slice of the Codex app-server protocol that Exec uses.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * ## Provenance
  *
  * Every name here was read out of the installed Codex's own generated schema:

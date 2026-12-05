@@ -39,6 +39,7 @@ pub use entries::{
 };
 pub use handle::{read_regular_file, sha256_hex, HandleRead};
 pub use inspection::{inspect_file, language_for_path, EDITABLE_LIMIT};
+pub(crate) use library::directory::Directory;
 pub use library::{
     library_root, list_library_files, list_library_generations, LibraryFile, LibraryFiles,
     LibraryGeneration, LibraryGenerations,

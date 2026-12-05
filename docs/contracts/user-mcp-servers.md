@@ -44,7 +44,7 @@ Saving, disabling or removing configuration affects new chats and later resumpti
 
 ## Verification
 
-Focused tests cover public redaction, revision conflicts, retained credentials, explicit clearing, connection-type changes, native ownership, durable admission, restricted modes, vendor create/resume parity and credential-safe startup errors. An owned stdio/HTTP fixture probe exercises actual Codex discovery and tool calls without model execution. Verification evidence is under `planning/verification/external-mcp/user-servers/`.
+Focused tests cover public redaction, revision conflicts, retained credentials, explicit clearing, connection-type changes, native ownership, durable admission, restricted modes, vendor create/resume parity and credential-safe startup errors. An owned stdio/HTTP fixture probe exercises actual Codex discovery and tool calls without model execution.
 
 The existing Playwright settings suite now includes MCP connections in its all-tabs navigation. `14b-settings-mcp-servers.spec.ts` drives server creation, reopening, edits, credential omission/clearing, destination changes, toggles, removal, revision conflicts and failure recovery. `14c-settings-mcp-clients.spec.ts` drives folder-scoped approval, dependent and explicitly granted permissions, configuration selection/copying, reload persistence, disconnection and safe failure recovery. Both use the production renderer and finite IPC clients against the existing contract-validating in-memory host, in WebKit and Chromium. The normal `desktop-e2e` CI workflow discovers them automatically.
 

@@ -9,7 +9,7 @@
  *
  * Contracts:
  *   voice-input   microphone and transcription seam
- *   harness-host  Harness Host seam (planning/features/2026-07-30-harness-host.md)
+ *   harness-host  Harness Host seam
  *   exec-protocol daemon transport envelope and operation vocabulary
  */
 

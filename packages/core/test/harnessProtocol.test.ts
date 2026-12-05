@@ -1,8 +1,6 @@
 /**
  * Harness Host protocol contract tests.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T2).
- *
  * The golden fixture is shared with Rust
  * (`harness_host::protocol::tests::every_golden_inbound_frame_decodes_in_rust_too`),
  * so both implementations are checked against the same bytes. A contract that

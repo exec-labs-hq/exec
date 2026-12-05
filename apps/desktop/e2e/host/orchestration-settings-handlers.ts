@@ -274,6 +274,18 @@ export function registerOrchestrationAndSettingsHandlers(host: PlaywrightTauriHo
   host.registerHandler('keep_awake_supported', async () => false);
   host.registerHandler('set_keep_awake', async () => false);
   host.registerHandler('ui_log', async () => undefined);
+  let exportingDiagnostics = false;
+  host.registerHandler('diagnostics_export', async (_args, label) => {
+    if (label !== 'console') throw { code: 'forbidden', message: 'Open this action from Exec Console.', retryable: false } satisfies ServiceError;
+    if (exportingDiagnostics) throw { code: 'busy', message: 'A report is already being prepared.', retryable: true } satisfies ServiceError;
+    exportingDiagnostics = true;
+    try {
+      await Promise.resolve();
+      return { fileName: 'Exec-diagnostics-20261205-091203.zip', issueUrl: 'https://github.com/example/exec/issues/new?title=Bug+report' };
+    } finally {
+      exportingDiagnostics = false;
+    }
+  });
   host.registerHandler('metric_record', async () => undefined);
   let usageDataEnabled = false;
   host.registerHandler('metrics_enabled', async () => ({ enabled: usageDataEnabled, lockedByEnvironment: false }));

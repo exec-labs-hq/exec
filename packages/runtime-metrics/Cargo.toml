@@ -3,7 +3,7 @@ name = "exec-runtime-metrics"
 version = "0.1.0"
 edition = "2021"
 description = "The one metrics adapter every Exec Rust process records through"
-license = "UNLICENSED"
+license = "MIT"
 publish = false
 
 [dependencies]

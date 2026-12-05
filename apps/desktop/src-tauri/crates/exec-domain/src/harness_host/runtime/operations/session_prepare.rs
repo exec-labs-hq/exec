@@ -34,7 +34,7 @@ pub(crate) async fn prepare_session_send(
         // from the coding agent's own catalog, and this boundary only bounds it.
         effort,
         // `continuation_ticket` is a composed Agent sessions continuation, redeemed
-        // natively. See `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
+        // natively.
         //
         // The message text for a continuation is the native-composed handover to
         // somebody's prior session. It stays in native memory and the renderer

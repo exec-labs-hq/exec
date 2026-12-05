@@ -152,4 +152,3 @@ Rules for an adapter:
 - UI regressions cover checked edits, approval, archive/restore and explicit fresh-read recovery.
 - Git worktree fixtures verify each branch sees only its own note changes.
 - Recovery fixtures cover interrupted publication, scope moves, external edits and once-only effects.
-- The implementation evidence and acceptance checklist live in `planning/features/2026-10-08-memory-notes-and-exec-db.md`.

@@ -40,6 +40,10 @@ pub const VIDEO_TOOLS: [&str; 20] = [
     "video_media_import",
     "video_project_package",
 ];
+pub const RELAY_REQUEST_ID_PREFIX: &str = "exec-mcp:";
+pub const APP_READY_METHOD: &str = "exec-mcp/app-ready";
+pub const APP_PROVIDER_ID: &str = "app";
+
 pub const CREDENTIAL_SERVICE: &str = "com.exec.mcp.clients";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

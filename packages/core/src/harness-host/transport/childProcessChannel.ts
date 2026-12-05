@@ -1,8 +1,6 @@
 /**
  * A {@link JsonRpcChannel} backed by a child process's stdio.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * This is the only file in the Harness Host that starts a process, so it is the
  * only place the process-ownership rules need stating:
  *

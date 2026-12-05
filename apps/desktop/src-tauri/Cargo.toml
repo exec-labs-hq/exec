@@ -106,7 +106,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 uuid = { version = "1", features = ["v4"] }
 getrandom = "0.2"
 percent-encoding = "2"
-rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
 # Content addressing for the conversation ledger: item content hashes and
 # content-addressed artifact paths (feature 2026-07-30-worktree-conversation-ledger).
 sha2 = "0.10"
@@ -174,7 +174,7 @@ core-foundation = { version = "0.10", features = ["mac_os_10_8_features"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSControl", "NSCursor", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSSegmentedControl", "NSSound", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-graphics"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSHTTPCookie", "NSString", "NSURL", "NSUUID", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSProcessInfo", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSHTTPCookie", "NSString", "NSURL", "NSUUID", "objc2-core-foundation"] }
 # Built-in browser (src/browser/passwords/page.rs): each tab gets a WebKit
 # configuration carrying the saved-password script in an isolated script world,
 # so page code can never see or call it. Same crate wry already links.

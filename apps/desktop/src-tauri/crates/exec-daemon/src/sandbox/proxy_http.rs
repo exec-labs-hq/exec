@@ -86,6 +86,12 @@ pub(super) async fn handle_proxy_conn(
     {
         return write_status(&mut stream, 401, "invalid sandbox token").await;
     }
+    // Model calls and model listings are the only traffic the harnesses send.
+    let req_method = match method {
+        "GET" => reqwest::Method::GET,
+        "POST" => reqwest::Method::POST,
+        _ => return write_status(&mut stream, 405, "method not permitted").await,
+    };
     let mut body = buf.split_off(header_end);
     body.truncate(content_len);
     if body.len() < content_len {
@@ -95,24 +101,17 @@ pub(super) async fn handle_proxy_conn(
         body.resize(content_len, 0);
         stream.read_exact(&mut body[already_read..]).await?;
     }
-    if let Some(pinned) = config.pinned_model.as_deref() {
-        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&body) {
-            if json
-                .get("model")
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|m| m != pinned)
-            {
-                return write_status(&mut stream, 403, "model not permitted for this sandbox run")
-                    .await;
-            }
-        }
+    if let Some((code, message)) = config
+        .pinned_model
+        .as_deref()
+        .and_then(|pinned| pin_violation(&body, pinned))
+    {
+        return write_status(&mut stream, code, message).await;
     }
     let Some((target_url, auth_header)) = resolve_upstream(raw_path, config, creds) else {
         tracing::debug!(target: "sandbox", code = "proxy_route_unavailable", "sandbox proxy request refused");
         return write_status(&mut stream, 403, "route or credential unavailable").await;
     };
-    let req_method =
-        reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::POST);
     let mut builder = client
         .request(req_method, target_url)
         .header("Content-Type", content_type)
@@ -124,6 +123,22 @@ pub(super) async fn handle_proxy_conn(
     match builder.send().await {
         Ok(response) => forward_response(&mut stream, response).await,
         Err(_) => write_status(&mut stream, 502, "upstream unreachable").await,
+    }
+}
+
+/// Refuses a body that could carry a model other than the pinned one. A body
+/// that cannot be read as JSON is refused too, since it cannot be checked.
+fn pin_violation(body: &[u8], pinned: &str) -> Option<(u16, &'static str)> {
+    if body.is_empty() {
+        return None;
+    }
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return Some((400, "request body must be JSON for this sandbox run"));
+    };
+    match json.get("model") {
+        None => None,
+        Some(model) if model.as_str() == Some(pinned) => None,
+        Some(_) => Some((403, "model not permitted for this sandbox run")),
     }
 }
 

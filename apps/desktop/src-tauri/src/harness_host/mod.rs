@@ -1,8 +1,5 @@
 //! Harness Host module — the host side of the external coding-harness seam.
 //!
-//! Feature: `planning/features/2026-07-30-harness-host.md`.
-//! Decision: `planning/decisions/2026-07-30-harness-host-runtime-boundary.md`.
-//!
 //! Exec is not a coding agent. It hosts other people's coding harnesses. This
 //! module is the whole boundary between the desktop app and those harnesses:
 //!

@@ -1,0 +1,28 @@
+name: Bug report
+description: Something in Exec is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The fastest way to report is **Settings > Privacy & Data > Report a problem** inside Exec.
+        Exec opens a GitHub issue draft with version details and saves the diagnostics zip to Downloads.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Exec version and macOS version
+      placeholder: Exec 0.1.0, macOS 15.2
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Review the zip saved by **Report a problem** before attaching it. GitHub uploads it immediately, and anyone with the link can access public attachments.

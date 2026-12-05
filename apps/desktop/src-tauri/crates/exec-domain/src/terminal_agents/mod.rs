@@ -1,7 +1,5 @@
 //! Terminal agents: vendor-native coding CLIs that Exec can launch in a PTY.
 //!
-//! Feature: `planning/features/2026-09-07-chat-and-terminal-agents.md`.
-//!
 //! ## What this module owns
 //!
 //! - The compiled catalog of curated agents, with their exact launch argv.

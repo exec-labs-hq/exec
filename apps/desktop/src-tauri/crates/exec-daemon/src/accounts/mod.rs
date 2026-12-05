@@ -79,6 +79,10 @@ impl AccountAuthority {
             .and_then(oss_token::OssTokenCache::get)
     }
 
+    pub(crate) fn persisted_lease(data_root: &Path) -> Option<AccountLease> {
+        PersistedAccount::open(data_root).read().ok().flatten()
+    }
+
     pub fn permits(&self, user_id: &str) -> bool {
         self.require(user_id).is_ok()
     }

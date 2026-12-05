@@ -23,6 +23,9 @@ pub const APP_IPC_TIMEOUTS_TOTAL: &str = "exec_app_ipc_timeouts_total";
 /// Requests to reveal the running app when Accessibility setup needs manual recovery.
 pub const APP_ACCESSIBILITY_RECOVERY_TOTAL: &str = "exec_app_accessibility_recovery_total";
 
+/// Problem report exports by outcome. Refusal, busy, and unavailable Downloads are counted separately from preparation or save failures.
+pub const APP_DIAGNOSTICS_EXPORTS_TOTAL: &str = "exec_app_diagnostics_exports_total";
+
 /// Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.
 pub const APP_UNCLEAN_EXITS_TOTAL: &str = "exec_app_unclean_exits_total";
 
@@ -145,6 +148,7 @@ pub static DEFINITIONS: &[Definition] = &[
     Definition { name: APP_USAGE_SYNC_BATCHES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["synced", "retry", "retired"] }], buckets: &[] },
     Definition { name: APP_IPC_TIMEOUTS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_ACCESSIBILITY_RECOVERY_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["requested", "refused", "failed"] }], buckets: &[] },
+    Definition { name: APP_DIAGNOSTICS_EXPORTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "outcome", values: &["exported", "failed", "refused", "busy", "downloads_unavailable"] }], buckets: &[] },
     Definition { name: APP_UNCLEAN_EXITS_TOTAL, kind: Kind::Counter, labels: &[], buckets: &[] },
     Definition { name: APP_CHILD_RESTARTS_TOTAL, kind: Kind::Counter, labels: &[Label { name: "child", values: &["engine", "voice_input", "oss_api", "oss_postgres"] }], buckets: &[] },
     Definition { name: INSTRUCTIONS_SAVES_TOTAL, kind: Kind::Counter, labels: &[Label { name: "target", values: &["project", "canvas", "video"] }, Label { name: "outcome", values: &["saved", "refused", "failed"] }], buckets: &[] },

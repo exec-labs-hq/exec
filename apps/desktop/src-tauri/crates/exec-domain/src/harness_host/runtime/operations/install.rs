@@ -21,7 +21,7 @@ pub(super) enum InstallPlan {
     },
 }
 
-/// Verified 2026-11-16. Sources: docs/research/agent-installers.md.
+/// Verified 2026-11-16.
 /// Channels are npm latest or the vendor's stable/current script installer.
 /// Qualified terminal IDs deliberately exclude custom agent definitions.
 pub(super) fn install_plan_for_harness(harness_id: &str) -> Option<InstallPlan> {

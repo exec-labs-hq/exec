@@ -55,7 +55,7 @@ Exec supervises multiple background runtimes (`studio-host`, `harness-host`, `ex
 ## 7. Canvas Video Rows
 
 Canvas Video adds no resident process, timer or `requestAnimationFrame`. Every row has a probe or a test, and `bash scripts/agents/agent-verify --only video-perf` re-measures them (opt-in, never in `--with-build`).
-Evidence is written to `planning/verification/canvas-video/perf/<date>.json`.
+
 Report `phys_footprint` and RSS in separate columns and never sum them. A row that needs hardware or a session the run did not have is `unverified` with the reason, never a guess.
 
 | Row | Budget | Probe |

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Opt-in Canvas Video budget measurement (`agent-verify --only video-perf`), rows P1 to P16 of
-// planning/technical-prds/2026-11-17-canvas-video/10-performance-tests-acceptance.md.
+// Opt-in Canvas Video budget measurement (`agent-verify --only video-perf`), rows P1 to P16.
 // phys_footprint and RSS are separate columns and are never summed. A row that needs hardware or an
 // interactive packaged-app session this run did not have is `unverified` with the exact reason, never a guess.
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +13,7 @@ const args = process.argv.slice(2);
 const flag = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
 const soakN = Number(flag('--soak', '50'));
 const date = new Date().toISOString().slice(0, 10);
-const outDir = path.resolve(flag('--out', path.join(root, 'planning/verification/canvas-video/perf')));
+const outDir = path.resolve(flag('--out', path.join(root, '.qa-output/canvas-video-perf')));
 const helper = path.join(root, 'apps/desktop/src-tauri/resources/exec-media.app/Contents/MacOS/exec-media');
 const MB = 1024 * 1024;
 const rows = {};

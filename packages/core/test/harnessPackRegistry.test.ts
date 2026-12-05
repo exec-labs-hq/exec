@@ -1,8 +1,6 @@
 /**
  * The pack gate.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * The gate's job is to make enabling a pack a deliberate act. The failure it
  * prevents is a half-finished integration reaching a user because nobody
  * remembered it was compiled in.

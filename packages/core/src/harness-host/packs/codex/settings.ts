@@ -1,8 +1,6 @@
 /**
  * Codex detection and configuration targets.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * Detection answers one product question: can the user start a Codex session
  * right now, and if not, what is the single next thing they should do? Every
  * negative answer therefore carries a specific action rather than a diagnosis.

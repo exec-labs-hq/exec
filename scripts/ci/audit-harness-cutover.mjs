@@ -2,7 +2,6 @@
 /**
  * Harness Host cutover audit.
  *
- * Feature: planning/features/2026-07-30-harness-host.md
  *   T1  produce a zero-unknown dependency map before deleting anything.
  *   T10 prove no production coding path reaches the legacy runtime.
  *
@@ -354,7 +353,6 @@ function main() {
   }));
 
   const report = {
-    generatedFor: 'planning/features/2026-07-30-harness-host.md',
     legacyRoots: legacyFileCounts,
     legacyFiles: LEGACY_FILES,
     protectedPaths,

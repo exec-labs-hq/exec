@@ -250,6 +250,8 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'studio_selection_report':
       object({})(result, command);
       return;
+    case 'diagnostics_export':
+      object({ fileName: text, issueUrl: text })(result, command); return;
     case 'metrics_enabled':
     case 'set_metrics_enabled':
       object({ enabled: boolean, lockedByEnvironment: boolean })(result, command);

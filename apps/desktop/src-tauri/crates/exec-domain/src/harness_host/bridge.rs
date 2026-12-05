@@ -1,8 +1,5 @@
 //! Supervises the Harness Host child process and validates everything it says.
 //!
-//! Feature: `planning/features/2026-07-30-harness-host.md` (T3).
-//! Decision: `planning/decisions/2026-07-30-harness-host-runtime-boundary.md`.
-//!
 //! This is the trust boundary. Above it, TypeScript talks vendor protocols. Below
 //! it, Rust owns the process tree, the worktree allowlist, and durable history.
 //! The bridge's job is to make sure nothing crosses that line unchecked.

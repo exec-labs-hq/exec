@@ -1,8 +1,6 @@
 /**
  * The shared JSON-RPC transport.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4, reused by T5/T6/T8).
- *
  * Every test names the integration bug it prevents. The most important one is
  * `a_server_request_is_distinguished_from_a_notification`: getting that wrong is
  * how an agent integration hangs forever on an approval prompt.

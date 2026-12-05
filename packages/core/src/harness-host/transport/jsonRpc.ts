@@ -1,8 +1,6 @@
 /**
  * Line-delimited JSON-RPC 2.0 client for a supervised child process.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4, reused by T5/T6/T8).
- *
  * Codex's `app-server` and ACP agents speak framed JSON-RPC over stdio.
  * Pi RPC is strict JSONL with a different envelope and therefore uses the
  * sibling `jsonlRpc.ts` client over the same supervised process channel.

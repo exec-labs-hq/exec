@@ -99,10 +99,12 @@ pub(super) fn check_available_space(
         });
     }
 
-    if let Some(connection) = existing {
+    if let Some(mut connection) = existing {
         control.phase(MigrationPhase::CheckingConversations);
         control.check_cancelled()?;
-        control.install_interrupt_handler(&connection);
+        control
+            .install_interrupt_handler(&mut connection)
+            .map_err(MigrationError::Database)?;
         let quick_check = connection
             .query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
             .map_err(MigrationError::Database)?;

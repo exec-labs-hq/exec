@@ -22,6 +22,7 @@ invokeFinite<T>(commandName: string, payload?: Record<string, unknown>): Promise
 | **Voice** | `voice_*`, `onboarding_*` | `src-tauri/src/voice_input/`, `src-tauri/src/voice_settings/` | `ui/platform/tauri/voice.ts`, `ui/platform/tauri/voice-settings.ts`, `ui/platform/tauri/onboarding-voice.ts` |
 | **System permissions** | `permission_status`, `request_permission_setup`, `reveal_accessibility_app` | `src-tauri/src/permissions.rs`, `src-tauri/src/permissions/` | `ui/platform/tauri/permissions.ts` |
 | **Companion** | `companion_*` | `src-tauri/src/companion/` | `ui/platform/tauri/companion.ts` |
+| **Problem report** | `diagnostics_export` | `src-tauri/src/system/problem_report/` | `ui/platform/tauri/diagnostics.ts` |
 | **Metrics** | `metric_record`, `metrics_enabled`, `set_metrics_enabled` | `src-tauri/src/metrics/` | `ui/platform/metrics/`, `ui/platform/tauri/privacy.ts` |
 
 The project sidebar's local Git and hosted pull request commands follow the
@@ -66,6 +67,22 @@ Turning usage data off writes the `disabled` marker in the metrics directory and
 `metric_record {event: {name, labels?, value?}}` (strict fields, `value` defaults to `1`) is fire-and-forget from `ui/platform/metrics/` and deliberately bypasses `invokeFinite` so instrumentation never times out or reports on its own failure.
 Native admission accepts only primary webview callers (the Console and detached workspace windows, refusing embedded browser or untrusted webviews) and restricts `name` to renderer-origin catalog metrics (`exec_ui_*` and `exec_app_ipc_timeouts_total`).
 Any unknown, non-renderer, or invalid sample is counted as a refusal and dropped without returning an error to the caller.
+
+### Problem report
+
+`diagnostics_export {}` is a finite shell command for the Console's primary
+webview. It saves a redacted ZIP under 20 MB to Downloads with owner-only
+permissions, publishes the final filename after writing is complete, and returns
+`{fileName, issueUrl}`. The manifest records omissions. One native export can
+run at a time, even if the webview times out or remounts. ServiceError codes are
+`forbidden`, `busy`, `downloads_unavailable`, `prepare_failed` and `save_failed`.
+
+The Console opens the GitHub issue draft with only Exec version, build channel
+and macOS version prefilled. The ZIP stays on disk until the person attaches it.
+GitHub uploads the attachment immediately when added and attachments in public
+repositories are accessible without authentication. Submit publishes the issue.
+If opening the browser fails, the Console can retry with the saved draft link
+and ZIP. [GitHub attachment behavior](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)
 
 ### Accessibility recovery
 
@@ -1320,8 +1337,7 @@ calls `useCanvasAgent.start` or creates a `canvas_scoped` session. Canvas focus
 preserves the chat's selected agent, model, voice delivery and task lifecycle;
 the context carries the saved Canvas id, selection, placement and image model.
 Drafts must be published before chat submission. Conversation principals use
-the existing authorized `canvas_*` MCP path. See
-[Canvas composer routing](../architecture/canvas-composer.md).
+the existing authorized `canvas_*` MCP path.
 
 The restrictions below apply to the retained native scoped-session API, not the
 ordinary-chat picker. Scoped status, settlement and retirement remain available

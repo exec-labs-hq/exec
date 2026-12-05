@@ -38,7 +38,8 @@ pub fn scan_hermes(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             ..ProviderScan::default()
         };
     }
-    let connection = match Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    let mut connection = match Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    {
         Ok(connection) => connection,
         Err(_) => {
             return ProviderScan {
@@ -47,13 +48,16 @@ pub fn scan_hermes(home: &Path, cutoff_timestamp: i64) -> ProviderScan {
             }
         }
     };
-    if connection.busy_timeout(Duration::from_millis(500)).is_err() {
+    if connection.busy_timeout(Duration::from_millis(500)).is_err()
+        || connection
+            .progress_handler(10_000, Some(move || Instant::now() >= deadline))
+            .is_err()
+    {
         return ProviderScan {
             status: UsageSourceStatus::Unavailable,
             ..ProviderScan::default()
         };
     }
-    connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
 
     let summary_has_usage = match connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sessions WHERE \

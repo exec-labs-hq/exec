@@ -1,7 +1,5 @@
 //! Deadline policy for the Harness Host seam.
 //!
-//! Card A: `planning/features/2026-08-12-harness-request-admission-correctness.md`.
-//!
 //! The values are generated from `packages/core/src/harness-host/deadlines.ts`,
 //! which is canonical for both languages, and `npm run protocol:check` fails the
 //! build if this file drifts from the policy the renderer enforces. That matters

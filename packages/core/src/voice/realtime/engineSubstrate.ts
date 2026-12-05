@@ -2,7 +2,6 @@
  * EngineSubstrate - the exec-audiod side of the realtime transport.
  *
  * Feature: 2026-07-27-realtime-voice-host (T8).
- * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md, item 3.
  *
  * This is what "collapse dialogue.ts to transport" produces: exec-audiod stays a pure
  * audio substrate (device I/O, AEC, resampling, VAD gate) and this adapter maps

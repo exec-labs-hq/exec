@@ -7,7 +7,7 @@ import { afterEach, expect, test } from 'vitest'
 
 const script = fileURLToPath(new URL('../dev/qa.mjs', import.meta.url))
 const loader = fileURLToPath(new URL('./fixtures/qa-preflight-register.mjs', import.meta.url))
-const defaultBase = fileURLToPath(new URL('../../../../../planning/visual-qa/exec-canvas-input/', import.meta.url)).replace(/\/$/, '')
+const defaultBase = fileURLToPath(new URL('../../../../../.qa-output/exec-canvas-input/', import.meta.url)).replace(/\/$/, '')
 const temporary: string[] = []
 const allocations: string[] = []
 

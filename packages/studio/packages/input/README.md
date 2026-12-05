@@ -30,4 +30,4 @@ node packages/input/dev/qa.mjs
 
 This owns and closes its browser and local server. It uses a new browser profile,
 drives actual mouse/keyboard input, and saves screenshots/measurements under
-`planning/visual-qa/exec-canvas-input/`.
+`.qa-output/exec-canvas-input/` (git-ignored).

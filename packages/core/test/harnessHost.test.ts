@@ -1,8 +1,6 @@
 /**
  * Harness Host router behavior.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T3).
- *
  * Every test names the failure it prevents. The router is the component that
  * decides whether Exec stays honest about being a host rather than an agent, so
  * the first test is the one that proves the user's text is passed through
@@ -372,7 +370,6 @@ test('a created session is reported with its binding, capabilities, models, and 
  * its caller with no terminal response, and the renderer watchdog then reported
  * the whole application as unavailable.
  *
- * Card A: `planning/features/2026-08-12-harness-request-admission-correctness.md`.
  */
 test('a lower-numbered request id arriving later is still answered', async () => {
   const harness = setup();

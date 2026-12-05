@@ -20,7 +20,7 @@ pub(super) fn load_conversation_metadata(
     deadline: Instant,
 ) -> ConversationMetadataScan {
     let mut map = HashMap::new();
-    let conn = match Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
+    let mut conn = match Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(conn) => conn,
         Err(_) => {
             return ConversationMetadataScan {
@@ -32,13 +32,15 @@ pub(super) fn load_conversation_metadata(
     if conn
         .busy_timeout(std::time::Duration::from_millis(500))
         .is_err()
+        || conn
+            .progress_handler(10_000, Some(move || Instant::now() >= deadline))
+            .is_err()
     {
         return ConversationMetadataScan {
             updated_at: map,
             status: UsageSourceStatus::Unavailable,
         };
     }
-    conn.progress_handler(10_000, Some(move || Instant::now() >= deadline));
 
     let query = "SELECT CASE WHEN length(CAST(conversation_id AS BLOB)) BETWEEN 1 AND 128 THEN conversation_id END, \
                         CAST(strftime('%s', last_modified_time) AS INTEGER) \

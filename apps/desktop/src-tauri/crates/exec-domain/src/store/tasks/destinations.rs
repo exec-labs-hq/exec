@@ -40,10 +40,10 @@ impl Store {
         let cursor = cursor
             .map(|value| decode_cursor(value, query, matching))
             .transpose()?;
-        let db = self
+        let mut db = self
             .lock_connection()
             .map_err(|_| PersonalIdentityError::Failed)?;
-        let _deadline = QueryDeadline::start(&db);
+        let deadline = QueryDeadline::start(&mut db)?;
         let pattern = if matching == PersonalNameMatch::Prefix && !query.is_empty() {
             format!(
                 "{}%",
@@ -55,7 +55,7 @@ impl Store {
         } else {
             query.to_owned()
         };
-        let mut statement = db.prepare(&destination_sql(query, matching))?;
+        let mut statement = deadline.0.prepare(&destination_sql(query, matching))?;
         let mut rows = statement
             .query_map(
                 params![
@@ -141,21 +141,23 @@ fn decode_cursor(
 }
 
 /// The connection is locked throughout this scope, so this cannot replace another query's handler.
-struct QueryDeadline<'a>(&'a Connection);
+struct QueryDeadline<'a>(&'a mut Connection);
 
 impl<'a> QueryDeadline<'a> {
-    fn start(db: &'a Connection) -> Self {
+    fn start(db: &'a mut Connection) -> rusqlite::Result<Self> {
         let started = Instant::now();
         db.progress_handler(
             1_000,
             Some(move || started.elapsed() > Duration::from_millis(250)),
-        );
-        Self(db)
+        )?;
+        Ok(Self(db))
     }
 }
 
 impl Drop for QueryDeadline<'_> {
     fn drop(&mut self) {
-        self.0.progress_handler(0, None::<fn() -> bool>);
+        if self.0.progress_handler(0, None::<fn() -> bool>).is_err() {
+            tracing::warn!(target: "storage", code = "progress_cleanup_failed", "Could not clear the query deadline");
+        }
     }
 }

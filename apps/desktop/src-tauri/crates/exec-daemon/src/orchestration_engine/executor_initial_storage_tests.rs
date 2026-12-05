@@ -13,12 +13,13 @@ fn fault_after_binding(f: &Fixture) -> Arc<AtomicBool> {
     let updated = bound.clone();
     let denied = Arc::new(AtomicBool::new(false));
     let fault = denied.clone();
-    let db = f.h.store.lock_connection().unwrap();
+    let mut db = f.h.store.lock_connection().unwrap();
     db.update_hook(Some(move |action, _: &str, table: &str, _| {
         if action == Action::SQLITE_UPDATE && table == "conversations" {
             updated.store(true, Ordering::SeqCst);
         }
-    }));
+    }))
+    .unwrap();
     db.authorizer(Some(move |context: AuthContext<'_>| match context.action {
         AuthAction::Read {
             table_name: "orchestration_stop_operation_targets",
@@ -27,7 +28,8 @@ fn fault_after_binding(f: &Fixture) -> Arc<AtomicBool> {
             Authorization::Deny
         }
         _ => Authorization::Allow,
-    }));
+    }))
+    .unwrap();
     denied
 }
 

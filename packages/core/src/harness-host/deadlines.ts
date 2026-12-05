@@ -1,8 +1,6 @@
 /**
  * Deadline policy for the Harness Host seam. Canonical for both languages.
  *
- * Card A: `planning/features/2026-08-12-harness-request-admission-correctness.md`.
- *
  * Why this file exists
  * --------------------
  * The renderer used to bound a harness command at 45 s while the desktop bounded

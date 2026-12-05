@@ -8,6 +8,7 @@
 use std::io::{self, BufReader, Read, Write};
 use std::sync::Arc;
 
+use exec_mcp_protocol::external::{APP_PROVIDER_ID, APP_READY_METHOD, RELAY_REQUEST_ID_PREFIX};
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
 use exec_mcp_protocol::hello::HelloFrame;
 use exec_mcp_protocol::jsonrpc::{self, code, Incoming, Invalid};
@@ -193,6 +194,19 @@ fn handle(hub: &Hub, calls: &Arc<Calls>, bytes: &[u8]) {
                 outbox.send(jsonrpc::success(&id, json!({ "tools": tools })));
             }
             "tools/call" => calls.call(id, &params),
+            APP_READY_METHOD
+                if matches!(
+                    &calls.principal,
+                    Principal::ExternalClient(scope)
+                        if scope.policy.has("canvas") || scope.policy.has("video")
+                ) && id
+                    .as_str()
+                    .is_some_and(|id| id.starts_with(RELAY_REQUEST_ID_PREFIX))
+                    && calls.still_authorized() =>
+            {
+                let ready = hub.registry.has_provider(APP_PROVIDER_ID);
+                outbox.send(jsonrpc::success(&id, json!({ "ready": ready })));
+            }
             _ => {
                 outbox.send(jsonrpc::failure(
                     &id,

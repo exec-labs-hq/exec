@@ -2,9 +2,6 @@
  * Loops: the words, the derived state, and the boundaries the renderer must not
  * cross.
  *
- * Feature: `planning/features/2026-09-09-project-loops-foundation.md`.
- * Decision: `planning/decisions/2026-09-09-loop-authority-and-local-admission.md`.
- *
  * The behavioural assertions run real module code. The structural ones read
  * source, because part of what this feature guarantees is an absence - the
  * renderer never holds a path, never invents a status, and never claims work

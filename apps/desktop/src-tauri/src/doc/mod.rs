@@ -5,8 +5,6 @@
 //! repository roots exactly once, opens it, and hands back a capability. Every
 //! byte after that flows through `exec-doc://` from the descriptor that was open
 //! at validation time.
-//!
-//! See `planning/technical-prds/2026-09-06-workspace-document-viewers.md`.
 
 pub mod capability;
 pub mod classify;

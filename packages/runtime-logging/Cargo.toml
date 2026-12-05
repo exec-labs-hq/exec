@@ -3,7 +3,7 @@ name = "exec-runtime-logging"
 version = "0.1.0"
 edition = "2021"
 description = "The one structured-logging adapter every Exec Rust process initializes"
-license = "UNLICENSED"
+license = "MIT"
 publish = false
 
 [dependencies]

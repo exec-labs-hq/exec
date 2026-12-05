@@ -95,7 +95,6 @@ impl Store {
 
     /// Every active repository worktree in one repository family.
     ///
-    /// Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
     ///
     /// Agent sessions groups a repository and its linked worktrees, so it needs
     /// the whole family to decide which worktree a discovered session ran in

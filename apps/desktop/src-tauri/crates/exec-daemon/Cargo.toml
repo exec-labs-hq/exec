@@ -54,5 +54,5 @@ security-framework = "3"
 [dev-dependencies]
 exec-mcp = { path = "../exec-mcp" }
 exec-domain = { path = "../exec-domain", features = ["test-support"] }
-rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
 tokio = { version = "1", features = ["macros", "test-util"] }

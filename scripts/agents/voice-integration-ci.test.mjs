@@ -27,11 +27,11 @@ test('voice-audio splits lint, engine tests, sharded native loopback, and host r
 
   for (const jobId of expectedJobs) {
     const job = ci.jobs[jobId];
-    assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', 'exec-ci']);
+    assert.equal(job['runs-on'], 'macos-15');
     assert.ok(job['timeout-minutes'] <= 15, `${jobId} timeout should stay tight (<=15m)`);
     assert.ok(job.steps.some((step) => step.uses === './.github/actions/setup-rust'), `${jobId} must setup-rust`);
     assert.ok(job.steps.some((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? ''))),
-      `${jobId} must prepare isolated per-runner Cargo cache`);
+      `${jobId} must prepare the Cargo cache`);
     for (const step of job.steps) {
       assert.doesNotMatch(String(step.run ?? ''), /\bsource\s+<\(/,
         `${jobId}: macOS /bin/bash 3.2 cannot source process substitutions`);

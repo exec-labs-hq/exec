@@ -4,7 +4,6 @@
 
 This document is the architecture contract for delegated coding work in Exec.
 One path spawns a single worker or a swarm of up to 64 workers: the `orchestration_delegate` tool on the MCP hub.
-The authoritative specification is the Swarm package under `planning/technical-prds/2026-10-20-swarm/`.
 This page states the rules every change must preserve.
 
 ## Status

@@ -6,7 +6,7 @@ import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { allocateQaArtifacts } from './qa-artifacts.mjs'
 
-const evidenceBase = fileURLToPath(new URL('../../../../../planning/visual-qa/exec-canvas-input/', import.meta.url))
+const evidenceBase = fileURLToPath(new URL('../../../../../.qa-output/exec-canvas-input/', import.meta.url))
 const evidence = await allocateQaArtifacts(process.argv.slice(2), evidenceBase)
 console.error('Canvas QA artifacts:', evidence)
 const server = await createServer({configFile: fileURLToPath(new URL('./vite.config.ts', import.meta.url)), logLevel: 'error'})
