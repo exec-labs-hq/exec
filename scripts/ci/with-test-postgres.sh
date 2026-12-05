@@ -8,7 +8,11 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-pg_bin="$(brew --prefix postgresql@16)/bin"
+if [ -x /usr/lib/postgresql/16/bin/initdb ]; then
+  pg_bin=/usr/lib/postgresql/16/bin # Ubuntu runner images ship PostgreSQL 16 here
+else
+  pg_bin="$(brew --prefix postgresql@16)/bin"
+fi
 export PATH="$pg_bin:$PATH"
 pg_root="$(mktemp -d /tmp/exec-ci-postgres.XXXXXX)"
 chmod 700 "$pg_root"
