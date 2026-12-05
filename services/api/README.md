@@ -95,7 +95,7 @@ The service reads ordinary process environment variables:
 | `EXEC_LIVE_MODEL` / `EXEC_LIVE_ALLOWED_VOICES` | Voice model (`gemini-4-live`) and optional server voice allowlist |
 | `CLERK_SECRET_KEY` | Server-only Clerk API and session-verification key |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | Server-only signing secret for `/v1/webhooks/clerk`; optional only during local development |
-| `CLERK_AUTHORIZED_PARTIES` | Comma-separated allowlist for non-empty Clerk `azp` claims; defaults to packaged Tauri and local Vite origins |
+| `CLERK_AUTHORIZED_PARTIES` | Comma-separated allowlist for non-empty Clerk `azp` claims; defaults to the packaged Tauri origins, plus the local Vite origin when `ENV=development` |
 
 Recommended sources:
 

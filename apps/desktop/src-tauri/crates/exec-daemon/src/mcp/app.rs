@@ -19,7 +19,7 @@ mod provider;
 // [S9 provider] 1/2: crate-only re-export so the native-only daemon operations can name the retained record.
 pub(crate) use context::TrustedToolCall;
 
-const PROVIDER_ID: &str = "app";
+use exec_mcp_protocol::external::APP_PROVIDER_ID as PROVIDER_ID;
 /// A catalog larger than this is refused as malformed.
 const MAX_TOOLS: usize = 128;
 /// Tools that start work outliving their own call (contracts 13.9, background job authority).

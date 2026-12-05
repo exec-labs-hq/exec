@@ -84,9 +84,7 @@ No upstream updates applied.
   Four owning unit tests show one dark-transparent failure and three controls
   before repair, then four passes. The real CanvasKit browser test fails both
   dark passes before repair and passes dark/light/dark afterward, retaining
-  artwork/history. All three after screenshots were inspected. Provenance,
-  exact adaptation and focused evidence are retained under
-  `planning/verification/exec-canvas/s8-frame-title-contrast-2026-10-11/`.
+  artwork/history. All three after screenshots were inspected.
   Native theme proof and full parent verification remain pending.
 
 ## Applied browser composition in S7
@@ -103,10 +101,6 @@ plugin while preserving the existing Safari 13 / Chrome 105 targets.
 The Exec-authored input surface forwards optional `onViewportResize` through
 its existing mount/resize owner. It adds no observer or frame loop. Its owning
 resize regression covers coalescing, unchanged viewport state and retirement.
-The source-copy and adaptation manifests, browser boundary RED/GREEN and actual
-release-build evidence are retained under
-`planning/verification/exec-canvas/private-s7-build-2026-10-10/`.
-
 - S4: `scene-graph/src/images.ts` uses pure-browser SHA-1 (`@noble/hashes`) for native content-address agreement. A known-vector regression failed before the change.
 - Security dependency override: `image-size` 2.0.3 fixes GHSA-5p2g-fcmc-qvqq / GHSA-w3rx-r6r6-pgpr in copied core PPTX dependencies. A zero-sized ICNS worker regression exhausted its bounded heap before the patch. No PPTX or engine source was rewritten for this override.
 
@@ -152,8 +146,6 @@ keeps the existing upstream UndoManager.
   all four cached paint colors. Before repair one new test failed while four
   existing tests passed. After repair all five pass. The original editor state,
   undo, renderer and surface identities and allocation count are preserved.
-  Byte-copy provenance and focused RED/GREEN evidence are retained under
-  `planning/technical-prds/2026-10-06-exec-canvas/evidence/ruler-fallback-2026-10-10/`.
 
 ## Approved S8 Inspector and LayerTree helper extracts
 
@@ -261,9 +253,7 @@ and leaves other families and styles unchanged. The actual CanvasKit and browser
 registration regression files are `core/tests/canvas/fonts-lifetime.test.ts`
 and `core/tests/canvas/section-title-browser-font.test.ts`. Their unchanged final
 tests fail before repair (9 failures, 1 late-destroy control passes), then pass
-10/10. Exact baselines, upstream copies, patches, hashes and focused outputs are
-under `planning/verification/exec-canvas/continuation-2026-10-12-performance/font-lifetime/`.
-These prove deterministic lifetime release and bounded title registration;
+10/10. These prove deterministic lifetime release and bounded title registration;
 native startup/FPS and full parent verification remain separate.
 
 The separately retained `font-lifetime/provider-retirement/` regression proves
@@ -291,10 +281,7 @@ renderer retires; no startup/FPS or process RSS improvement is claimed.
 Contract14.2.16 and port-map section3 precede the one-line early return in
 `core/src/canvas/labels/cache.ts`. Its pinned upstream SHA-256 is
 `c946240d2c6a0248e648be87da881108fa5112857aab46acc11f6e662b6f36c3`;
-the prior fork differs only by the approved package import mapping. Exact
-upstream/baseline bytes and patches are retained in
-`planning/verification/exec-canvas/continuation-2026-10-12-performance/render-empty-labels/`.
-The same newly allocated empty result returns before the existing geometry
+the prior fork differs only by the approved package import mapping. The same newly allocated empty result returns before the existing geometry
 factory when there are no cached labels. All nonempty geometry, viewport,
 preview, metadata, invalidation and drawing statements remain unchanged.
 The real CanvasKit/editor owning regression fails before repair on four
@@ -310,10 +297,7 @@ substitutions in the already copied `sync/src/codec.ts`, derived from pinned
 `src/app/collab/node-codec.ts`. The new14-line Exec-authored
 `sync/src/clone-node-field.ts` returns only immutable scalar values directly;
 all compound/unsupported values retain the original structuredClone call.
-No copied normalization, field exclusion or override rule changes. Exact
-upstream/pre-fix bytes, the copied test-only differential baseline, surgical
-patches and hashes are retained in
-`planning/verification/exec-canvas/continuation-2026-10-12-performance/codec-primitive-cloning/`.
+No copied normalization, field exclusion or override rule changes.
 The identical actual-codec owning regression goes from1fail/4pass with232
 primitive serializer calls to5/5 passing and zero such calls. Compound
 ownership, typed buffers, cycles, boxed values, collections, scalar edge
@@ -328,9 +312,7 @@ Contract 14.2.20 and the port-map surface row precede this adaptation of
 paths now use the existing releaseWebGLContext owner instead of directly
 unregistering a context; the return-value comment names the correct owner.
 Presentation, success, resize, reusable-context and lifecycle logic are
-unchanged. Exact upstream/fork/vendor bytes, candidate patch, hashes and
-focused owning evidence are retained under
-`planning/verification/exec-canvas/continuation-2026-10-12-performance/gpu-initialization-retirement/`.
+unchanged.
 The actual surface/presentation/release functions have two retained-context
 assertion failures before repair and six passing controls; the identical eight
 owning cases pass after repair, with the unavailable Node WebGL allocation
@@ -349,9 +331,7 @@ actual sizing, clears them at destruction and preserves an existing surface
 when the same element, all sizes and wanted/actual presentation agree.
 Changed CSS, DPR, backing drift, canvas identity and presentation retain
 original sizing, viewport reporting, allocation, fallback and rendering.
-The original resize controls remain unchanged. Exact upstream/fork bytes,
-patches, hashes and actual CanvasKit owning evidence are retained under
-`planning/verification/exec-canvas/continuation-2026-10-12-performance/resize-same-size/`.
+The original resize controls remain unchanged.
 The actual observer/manager/renderer regression first fails on redundant
 surface replacement and its native Surface/Picture deletion, with unchanged
 rendered pixels and six passing controls; the identical eight owning cases

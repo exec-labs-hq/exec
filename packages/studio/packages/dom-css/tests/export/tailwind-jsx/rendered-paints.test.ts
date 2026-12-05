@@ -107,4 +107,4 @@ test('rendered image stacks preserve opacity, overlays and nested text Fill widt
   } finally {
     await browser.close()
   }
-})
+}, 90_000) // The first Chromium launch on a hosted runner can take over 30 seconds.

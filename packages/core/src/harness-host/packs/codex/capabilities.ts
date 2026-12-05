@@ -1,8 +1,6 @@
 /**
  * What Codex can do, and how its vocabulary maps onto Exec's UI events.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * Two responsibilities, both deliberately data rather than logic so they can be
  * read and reviewed without tracing code:
  *

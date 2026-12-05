@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${EXEC_API_POSTGRES_PASSWORD:-exec_dev_password}
       POSTGRES_DB: ${EXEC_API_POSTGRES_DB:-exec_dev}
     ports:
-      - "${EXEC_API_PG_PORT:-5433}:5432"
+      - "127.0.0.1:${EXEC_API_PG_PORT:-5433}:5432"
     volumes:
       - exec-api-pgdata:/var/lib/postgresql/data
     healthcheck:

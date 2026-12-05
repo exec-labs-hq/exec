@@ -10,7 +10,7 @@
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use exec_mcp_protocol::external::{valid_id, valid_toolsets, CREDENTIAL_SERVICE};
 use exec_mcp_protocol::tool::{ErrorCode, ToolError};
@@ -114,16 +114,22 @@ impl ExternalMode {
     /// Read the secret with a deadline so a locked keychain cannot hang startup. Fails closed,
     /// and a failure is never cached: unlocking the keychain recovers without a restart.
     pub(crate) fn credential(&self) -> Result<String, CredentialFailure> {
+        self.credential_until(Instant::now() + CREDENTIAL_TIMEOUT)
+    }
+
+    pub(crate) fn credential_until(&self, deadline: Instant) -> Result<String, CredentialFailure> {
         let mut cached = self.credential.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(secret) = cached.as_ref() {
             return Ok(secret.clone());
         }
-        let secret = self.read_credential()?;
+        let remaining =
+            crate::socket_deadline::remaining(deadline).map_err(|_| CredentialFailure::Timeout)?;
+        let secret = self.read_credential(CREDENTIAL_TIMEOUT.min(remaining))?;
         *cached = Some(secret.clone());
         Ok(secret)
     }
 
-    fn read_credential(&self) -> Result<String, CredentialFailure> {
+    fn read_credential(&self, timeout: Duration) -> Result<String, CredentialFailure> {
         // An earlier read that timed out is still blocked in the OS. Waiting on it again
         // would only stall this request, so report the same timeout immediately.
         if self.reading.swap(true, Ordering::SeqCst) {
@@ -144,12 +150,10 @@ impl ExternalMode {
             self.reading.store(false, Ordering::SeqCst);
             return Err(CredentialFailure::Unavailable);
         }
-        let secret = rx
-            .recv_timeout(CREDENTIAL_TIMEOUT)
-            .map_err(|error| match error {
-                mpsc::RecvTimeoutError::Timeout => CredentialFailure::Timeout,
-                mpsc::RecvTimeoutError::Disconnected => CredentialFailure::Unavailable,
-            })??;
+        let secret = rx.recv_timeout(timeout).map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => CredentialFailure::Timeout,
+            mpsc::RecvTimeoutError::Disconnected => CredentialFailure::Unavailable,
+        })??;
         if !valid_secret(&secret) {
             return Err(CredentialFailure::Invalid);
         }

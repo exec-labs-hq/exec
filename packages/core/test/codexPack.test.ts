@@ -1,8 +1,6 @@
 /**
  * The Codex pack, driven by protocol captured from a real `codex app-server`.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * `test/golden/codex/*.ndjson` was recorded from codex-cli 0.145.0 and then
  * redacted and trimmed to the fields the adapter reads. Replaying real vendor
  * bytes is what makes these tests evidence rather than a restatement of the

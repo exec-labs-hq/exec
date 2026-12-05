@@ -651,6 +651,12 @@
       "area": "store"
     },
     {
+      "name": "diagnostics_export",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "dictation_action",
       "scope": "shell",
       "lane": "shell",

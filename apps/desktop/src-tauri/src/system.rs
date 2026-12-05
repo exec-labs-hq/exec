@@ -1,6 +1,7 @@
 //! System and host identity queries.
 
 use serde::Serialize;
+pub(crate) mod problem_report;
 #[path = "system_voice.rs"]
 mod table;
 use table::{harness_host_pids, parse_rows, summarize};

@@ -3,7 +3,7 @@
 //! Layout observed on 2026-09-07:
 //!
 //! ```text
-//! ~/.claude/projects/-Users-abdulmaajith-Desktop-vox/<uuid>.jsonl
+//! ~/.claude/projects/-Users-me-code-project/<uuid>.jsonl
 //! {"type":"mode","mode":"normal","sessionId":"9ebff8c8-..."}
 //! {"type":"permission-mode",...}
 //! ... later records carry "cwd"

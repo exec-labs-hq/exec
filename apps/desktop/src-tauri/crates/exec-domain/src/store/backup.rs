@@ -1,8 +1,5 @@
 //! Consistent point-in-time backup of the local SQLite database.
 //!
-//! Feature: `planning/features/2026-07-30-worktree-conversation-ledger.md` (L0
-//! backup/restore drill, extended by L5).
-//!
 //! A scheduled backup refreshes a single, self-contained checkpoint. The
 //! source database and its WAL can share blocks with a copy-on-write clone on
 //! macOS. Other filesystems use SQLite to create a compact snapshot.

@@ -18,12 +18,14 @@ pub fn open_read_only(path: &Path, deadline: Instant) -> Result<Connection, Anti
         }
         Err(_) => return Err(AntigravityReadError::Unavailable),
     }
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| database_error(error, AntigravityReadError::Unavailable))?;
     connection
         .busy_timeout(DATABASE_BUSY_TIMEOUT)
         .map_err(|error| database_error(error, AntigravityReadError::Unavailable))?;
-    connection.progress_handler(10_000, Some(move || Instant::now() >= deadline));
+    connection
+        .progress_handler(10_000, Some(move || Instant::now() >= deadline))
+        .map_err(|error| database_error(error, AntigravityReadError::Unavailable))?;
     Ok(connection)
 }
 

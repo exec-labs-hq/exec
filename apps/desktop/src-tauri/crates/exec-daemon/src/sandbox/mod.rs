@@ -19,6 +19,8 @@ pub mod proxy;
 mod proxy_body;
 mod proxy_http;
 #[cfg(test)]
+mod proxy_policy_tests;
+#[cfg(test)]
 mod proxy_tests;
 mod relay_server;
 mod relay_socket;

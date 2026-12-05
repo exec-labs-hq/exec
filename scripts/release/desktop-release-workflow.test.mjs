@@ -146,11 +146,11 @@ test('desktop-release.yml enforces Release environment, main-only guard, Develop
   const job = workflow.jobs.release;
   assert.ok(job, 'expected release job');
   assert.equal(job.if, "github.ref == 'refs/heads/main'");
-  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', 'exec-ci']);
+  assert.equal(job['runs-on'], 'macos-15');
   assert.equal(job.environment, 'Release');
   assert.deepEqual(job.permissions, { contents: 'write' });
 
-  const checkout = job.steps.find((step) => step.uses === 'actions/checkout@v4');
+  const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
   assert.equal(checkout?.with?.['persist-credentials'], false);
 
   const signingStep = job.steps.find((step) => String(step.name).startsWith('Configure Developer ID signing'));
@@ -173,7 +173,7 @@ test('desktop-release.yml enforces Release environment, main-only guard, Develop
   const draftIdx = String(publishStep?.run).indexOf('gh release create "$RELEASE_TAG" \\\n  --draft');
   const countIdx = String(publishStep?.run).indexOf("gh release view \"$RELEASE_TAG\" --json assets --jq '.assets | length'");
   const promoteIdx = String(publishStep?.run).indexOf('gh release edit "$RELEASE_TAG" --draft=false --latest');
-  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify 4 assets -> promote latest');
+  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify 5 assets -> promote latest');
 
   const cleanupStep = job.steps.at(-1);
   assert.equal(cleanupStep?.if, 'always()');

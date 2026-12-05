@@ -1,8 +1,6 @@
 /**
  * The Harness Host router.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T3).
- *
  * One desktop starts one Harness Host process. This class is that process's whole
  * behavior: hold the pack registry, map an Exec conversation id to exactly one
  * adapter session, assign per-scope event sequences, and answer every request

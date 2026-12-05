@@ -69,6 +69,48 @@ Children inherit the external owner's toolset/effect/data ceiling and revocation
 
 Workers report to the durable Exec mailbox. External clients poll `orchestration_status`, wait and read reports. Generic MCP does not guarantee unsolicited model-turn injection into an IDE. An external swarm root does not confer Loop control; `loop_*` requires real Loop authority.
 
+## Starting Exec for Canvas tools
+
+On macOS an external stdio client with a saved `canvas` or `video` grant can
+start Exec in the background. The relay considers startup only after receiving
+the client's MCP `initialize` and then a `tools/list` or a `tools/call` in the
+requested Canvas or video scope. Initialization itself can be answered offline.
+
+- **Admission.** When execd is running but the native app is absent, execd
+  validates the persisted registration, credential digest, checkout, expiry and
+  effective toolsets. A valid grant awaiting the native principal receives
+  `exec_unavailable`. Unknown, expired, revoked and mismatched grants are
+  terminal refusals. If the installed socket is unavailable, the relay uses
+  the packaged sibling execd's read-only grant verification with the credential
+  on private stdin. An unavailable or invalid proof prevents launch. This
+  startup check confers no service access. Native sign-in and normal
+  authenticated external Hello remain required for tool access.
+- **Launch.** The relay resolves symlinks and only accepts a canonical
+  `Exec.app/Contents/MacOS/exec-mcp` executable. It launches that bundle
+  with `/usr/bin/open -g -a <Exec.app>` and bounds the launcher process
+  with the same deadline as the startup wait. Ordinary, per-run Canvas,
+  and non-macOS sessions never auto-launch.
+- **Readiness.** The relay completes MCP initialization replay before asking
+  the authenticated hub for native Canvas/video provider readiness. The app
+  publishes its provider after Studio state is managed. A tool excluded by
+  scope or effects remains unavailable even with the provider ready.
+- **Deadline.** Startup connect, writes, probes and launch share a 20-second
+  deadline. A full expiry starts a 60-second backoff. During backoff, a
+  subsequent request can check readiness with a single bounded probe and
+  cannot relaunch. If an authenticated hub link is available at the deadline,
+  the relay forwards the original list request and returns the hub's filtered
+  catalog. A reachable hub that is waiting for native sign-in or that refused
+  admission yields JSON-RPC -32000 with the corresponding message. A transient
+  disconnect preserves a verified sign-in status for the current response,
+  while launch still requires fresh proof. An unreachable hub with no verified
+  startup status yields the empty offline list. A Canvas/video invocation
+  still waiting for the provider returns retryable `provider_unavailable`.
+
+The startup wait occupies the relay's stdio request loop, so other requests
+from that client queue behind it for up to 20 seconds. Opening an IDE can
+trigger startup when the IDE automatically lists tools. The stub has no
+metrics sink for start or timeout counters.
+
 ## Revocation and lifecycle
 
 Revoke, expiry, account change, stop and disconnect fence new effects. Durable descendant-stop intent is recorded before cleanup; active/queued calls are cancelled and native effects recheck current authority after waits and before dispatch. Dropping a pending response alone is not cancellation. Real work/resource ownership is retained until actual settlement.

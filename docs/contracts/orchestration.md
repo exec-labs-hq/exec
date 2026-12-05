@@ -2,7 +2,6 @@
 
 This contract covers every surface that starts, steers, and observes delegated coding work: the MCP tools on `exec-mcp-hub` and the Console IPC operations.
 The architecture rules live in [`docs/architecture/delegation/README.md`](../architecture/delegation/README.md).
-The full specification is the Swarm package under `planning/technical-prds/2026-10-20-swarm/`.
 Tool wording for MCP clients is owned by [`docs/contracts/mcp.md`](mcp.md).
 
 ## Swarm switch

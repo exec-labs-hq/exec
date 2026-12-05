@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import * as video from '../../src/index.js';
@@ -134,6 +134,12 @@ for (const spec of EXPECTED_BLOCKS) {
       );
       const shipped = decodePngRgba(readFileSync(join(BLOCKS_DIR, spec.id, 'preview.png')));
       const diff = diffRgbaRatio(preview!, shipped);
+      // CI sets this so a mismatch on a different machine can be inspected, not guessed at.
+      const evidenceDir = process.env.EXEC_BLOCK_PREVIEW_EVIDENCE_DIR;
+      if (evidenceDir && diff.ratio > MAX_PREVIEW_DIFF_RATIO) {
+        mkdirSync(evidenceDir, { recursive: true });
+        writeFileSync(join(evidenceDir, `${spec.id}.actual.png`), encodePngRgba(preview!.width, preview!.height, preview!.rgba));
+      }
       assert.ok(
         diff.ratio <= MAX_PREVIEW_DIFF_RATIO,
         `${spec.id} shipped preview differed by ${(diff.ratio * 100).toFixed(3)}% (limit 0.5%)`,

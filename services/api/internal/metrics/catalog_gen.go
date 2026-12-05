@@ -86,6 +86,9 @@ const AppIPCTimeoutsTotal Name = "exec_app_ipc_timeouts_total"
 // Requests to reveal the running app when Accessibility setup needs manual recovery.
 const AppAccessibilityRecoveryTotal Name = "exec_app_accessibility_recovery_total"
 
+// Problem report exports by outcome. Refusal, busy, and unavailable Downloads are counted separately from preparation or save failures.
+const AppDiagnosticsExportsTotal Name = "exec_app_diagnostics_exports_total"
+
 // Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.
 const AppUncleanExitsTotal Name = "exec_app_unclean_exits_total"
 
@@ -229,6 +232,7 @@ var definitions = []Definition{
 	{Name: AppUsageSyncBatchesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Usage outbox batches by settlement. retired means local usage was destroyed.", Labels: []Label{{Name: "outcome", Values: []string{"synced", "retry", "retired"}}}},
 	{Name: AppIPCTimeoutsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Finite desktop commands that hit the 45 second watchdog.", Labels: []Label{}},
 	{Name: AppAccessibilityRecoveryTotal, Kind: Counter, Origin: OriginDesktop, Help: "Requests to reveal the running app when Accessibility setup needs manual recovery.", Labels: []Label{{Name: "outcome", Values: []string{"requested", "refused", "failed"}}}},
+	{Name: AppDiagnosticsExportsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Problem report exports by outcome. Refusal, busy, and unavailable Downloads are counted separately from preparation or save failures.", Labels: []Label{{Name: "outcome", Values: []string{"exported", "failed", "refused", "busy", "downloads_unavailable"}}}},
 	{Name: AppUncleanExitsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Launches that found the previous run ended without a clean quit: a crash, a force quit, or a shutdown. Crash-free rate is one minus this over launches.", Labels: []Label{}},
 	{Name: AppChildRestartsTotal, Kind: Counter, Origin: OriginDesktop, Help: "Recoveries of a supervised local process after it was lost.", Labels: []Label{{Name: "child", Values: []string{"engine", "voice_input", "oss_api", "oss_postgres"}}}},
 	{Name: InstructionsSavesTotal, Kind: Counter, Origin: OriginDesktop, Help: "Saves of agent instructions or a canvas or video style by what they belong to and how they ended. refused is a rule that stopped the save, failed is the disk or the app.", Labels: []Label{{Name: "target", Values: []string{"project", "canvas", "video"}}, {Name: "outcome", Values: []string{"saved", "refused", "failed"}}}},

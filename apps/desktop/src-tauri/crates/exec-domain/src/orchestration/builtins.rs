@@ -12,7 +12,6 @@
 //! user role fetched from the cloud travel the identical path from this point
 //! on. `resolve_role` picks the right source by id.
 //!
-//! Feature: `planning/features/2026-09-13-default-managed-chat-orchestration.md`.
 
 use std::collections::HashSet;
 

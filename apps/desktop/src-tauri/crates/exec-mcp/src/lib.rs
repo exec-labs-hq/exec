@@ -9,6 +9,7 @@
 //! session usable while Exec is closed or restarting. Agent configuration
 //! only ever names this program's path, so it cannot go stale.
 
+mod auto_launch;
 mod credential_helper;
 mod endpoint;
 mod external;
@@ -18,6 +19,7 @@ mod mode;
 mod offline;
 mod output;
 mod relay;
+mod socket_deadline;
 
 #[cfg(test)]
 mod external_handshake_tests;
@@ -54,5 +56,16 @@ pub fn run() -> Result<(), String> {
         .map_err(|reason| eprintln!("exec-mcp: {reason}; Exec's tools are unavailable"))
         .ok();
     let stdin = std::io::stdin();
-    relay::relay_with_mode(socket.as_deref(), stdin.lock(), std::io::stdout(), mode)
+    let auto_launch = auto_launch::AutoLaunch::for_mode(
+        &mode,
+        socket.as_deref(),
+        std::env::current_exe().ok().as_deref(),
+    );
+    relay::relay_with_launch(
+        socket.as_deref(),
+        stdin.lock(),
+        std::io::stdout(),
+        mode,
+        auto_launch,
+    )
 }

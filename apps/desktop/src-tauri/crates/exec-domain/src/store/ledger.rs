@@ -1,9 +1,5 @@
 //! The durable worktree conversation ledger.
 //!
-//! Feature: `planning/features/2026-07-30-worktree-conversation-ledger.md` (L1, L2).
-//! Technical PRD: `planning/technical-prds/2026-07-30-worktree-conversation-ledger.md`.
-//! Decision: `planning/decisions/2026-07-30-ledger-projection-strategy.md`.
-//!
 //! Schema lives in `migrations::MIGRATION_V1`. This module owns the *only*
 //! sanctioned write path into it. Nothing outside here may insert a
 //! `conversation_items` row, because the invariants that make the ledger

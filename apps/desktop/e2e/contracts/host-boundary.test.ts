@@ -80,3 +80,21 @@ it('cancels an in-flight owned command at teardown while still draining its task
   release();
   await expect(disposal).resolves.toBeUndefined();
 });
+
+it('keeps diagnostics export Console-only and reports concurrent work as busy', async () => {
+  const { PlaywrightTauriHost } = await import('../host/tauri-host.js');
+  const host = new PlaywrightTauriHost();
+  try {
+    await expect(host.invoke('auth', 'diagnostics_export')).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(host.invoke('browser-child', 'diagnostics_export')).rejects.toMatchObject({ code: 'forbidden' });
+    const [first, duplicate] = await Promise.allSettled([
+      host.invoke('console', 'diagnostics_export'),
+      host.invoke('console', 'diagnostics_export'),
+    ]);
+    expect(first).toMatchObject({
+      status: 'fulfilled',
+      value: { fileName: expect.stringMatching(/\.zip$/), issueUrl: expect.stringContaining('title=Bug+report') },
+    });
+    expect(duplicate).toMatchObject({ status: 'rejected', reason: { code: 'busy', retryable: true } });
+  } finally { await host.dispose(); }
+});

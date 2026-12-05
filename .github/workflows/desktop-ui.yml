@@ -14,8 +14,7 @@ concurrency:
 jobs:
   desktop-ui:
     name: Desktop UI (React + TypeScript)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 20
     defaults:
       run:
@@ -23,12 +22,12 @@ jobs:
         working-directory: apps/desktop
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -41,7 +40,7 @@ jobs:
           npm ci
 
       - name: Check CI workflow contracts
-        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-self-hosted.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
 
       - name: Lint Editor package (strict zero-warnings)
         working-directory: packages/editor
@@ -61,7 +60,18 @@ jobs:
 
       - name: Run Editor package unit tests
         working-directory: packages/editor
+        env:
+          EXEC_BLOCK_PREVIEW_EVIDENCE_DIR: ${{ runner.temp }}/block-preview-evidence
         run: npm test
+
+      - name: Upload block preview evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: block-preview-evidence
+          path: ${{ runner.temp }}/block-preview-evidence
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Lint (strict zero-warnings)
         run: npm run lint
@@ -70,7 +80,7 @@ jobs:
         run: npm run typecheck
 
       - name: Run UI unit and integration tests
-        # Two runners share this Mac. Studio integration tests also spawn a real host per fixture.
+        # Studio integration tests also spawn a real host per fixture, so keep the worker pool small.
         run: npm run test:ui -- --maxWorkers=4
 
       - name: Build production UI bundle

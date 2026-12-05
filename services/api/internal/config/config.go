@@ -117,8 +117,19 @@ func Load() Config {
 		}, Auth: Auth{
 			ClerkSecretKey:            os.Getenv("CLERK_SECRET_KEY"),
 			ClerkWebhookSigningSecret: os.Getenv("CLERK_WEBHOOK_SIGNING_SECRET"),
-			ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", "tauri://localhost,http://tauri.localhost,http://localhost:5173"),
+			ClerkAuthorizedParties:    csvValue("CLERK_AUTHORIZED_PARTIES", defaultAuthorizedParties(env)),
 		}}
+}
+
+// defaultAuthorizedParties lists the origins that may carry a Clerk token when
+// CLERK_AUTHORIZED_PARTIES is unset. The Vite dev origin is trusted only in
+// development, so a production deploy never accepts tokens minted for it.
+func defaultAuthorizedParties(env string) string {
+	const packaged = "tauri://localhost,http://tauri.localhost"
+	if env == "development" {
+		return packaged + ",http://localhost:5173"
+	}
+	return packaged
 }
 
 func loadGateway() Gateway {
@@ -224,8 +235,14 @@ func (c Config) Validate() error {
 		}
 	}
 	if c.MetricsAddr != "" {
-		if _, port, err := net.SplitHostPort(c.MetricsAddr); err != nil || port == "" {
+		host, port, err := net.SplitHostPort(c.MetricsAddr)
+		if err != nil || port == "" {
 			return errors.New("EXEC_METRICS_ADDR must be host:port, for example 127.0.0.1:9464")
+		}
+		// The endpoint has no authentication, so outside development it must be
+		// bound to a named interface rather than every interface.
+		if c.Env != "development" && (host == "" || net.ParseIP(host).IsUnspecified()) {
+			return errors.New("EXEC_METRICS_ADDR must name a private interface, for example 127.0.0.1:9464")
 		}
 	}
 	if len(c.Inference.Gateway.aliasErrors) > 0 {

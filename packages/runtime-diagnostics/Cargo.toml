@@ -3,7 +3,7 @@ name = "exec-runtime-diagnostics"
 version = "0.1.0"
 edition = "2021"
 description = "Generated, bounded local diagnostics for Exec Rust sidecars"
-license = "UNLICENSED"
+license = "MIT"
 build = "build.rs"
 
 [build-dependencies]

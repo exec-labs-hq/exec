@@ -8,6 +8,7 @@ pub mod agent_sessions;
 pub mod auth_session;
 pub mod cloud_api;
 pub mod common;
+pub mod diagnostics_bundle;
 pub mod event_sink;
 pub mod exec;
 pub mod execution_context;

@@ -61,8 +61,7 @@ Verification evidence:
 
 The dev harness is an unshipped real-engine surface with a 2,000-node fixture.
 Its benchmark counts render calls and reports fps/p95 render duration during
-five seconds of panning. Evidence is under
-`planning/visual-qa/exec-canvas-input/`. This is an isolated browser rendering;
+five seconds of panning. This is an isolated browser rendering;
 native WKWebView QA remains part of S14.
 
 ## S7 input prerequisites
@@ -147,8 +146,7 @@ The actual browser RED observed identical light floors and zero-radius buttons
 in both themes. GREEN follows dark -> light -> dark, with exact editor/state/
 undo/renderer/graph identities, authored document bytes, selection, viewport and
 history retained. Actual screenshot pixels and browser-computed radius are
-checked; no benchmark interactions or calculations changed. Evidence is under
-`planning/technical-prds/2026-10-06-exec-canvas/evidence/theme-radius-2026-10-10/`.
+checked; no benchmark interactions or calculations changed.
 
 The owning surface regression additionally exposed cached upstream ruler paints
 remaining customized after a null theme. A fresh omitted-theme baseline and

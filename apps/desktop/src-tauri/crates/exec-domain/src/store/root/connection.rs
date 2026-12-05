@@ -132,7 +132,7 @@ impl Store {
     }
 
     fn from_connection_controlled(
-        connection: Connection,
+        mut connection: Connection,
         control: Option<&migrations::MigrationControl>,
     ) -> Result<Self, String> {
         connection
@@ -151,8 +151,8 @@ impl Store {
             .pragma_update(None, "wal_autocheckpoint", 0)
             .map_err(db_error)?;
         match control {
-            Some(control) => migrations::run_controlled(&connection, control),
-            None => migrations::run(&connection),
+            Some(control) => migrations::run_controlled(&mut connection, control),
+            None => migrations::run(&mut connection),
         }
         .map_err(|error| error.to_string())?;
         let _ = crate::store::conversations::heal_attached_placeholder_titles(&connection);

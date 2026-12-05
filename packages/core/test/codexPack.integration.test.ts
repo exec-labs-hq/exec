@@ -1,7 +1,6 @@
 /**
  * The Codex pack against the real `codex` binary.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
  * Verification: *"Recorded protocol fixtures and real CLI manual QA."*
  *
  * `codexPack.test.ts` replays recorded bytes, which proves the mapping. This file

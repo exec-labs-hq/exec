@@ -1,5 +1,5 @@
 //! The hub has ONE authority. Conversation capabilities stay with the Store; Canvas capabilities are
-//! answered by the ephemeral registry. No hub trait method is added.
+//! answered by the ephemeral registry.
 
 use std::sync::Arc;
 
@@ -83,6 +83,15 @@ impl CapabilityAuthority for ComposedAuthority {
         token: &str,
     ) -> Option<exec_mcp_hub::ExternalScope> {
         self.external.as_ref()?.verify(request, token)
+    }
+    fn awaiting_external_native(
+        &self,
+        request: &exec_mcp_protocol::external::ExternalRequest,
+        token: &str,
+    ) -> bool {
+        self.external
+            .as_ref()
+            .is_some_and(|authority| authority.awaiting_native(request, token))
     }
     fn still_valid_external(&self, scope: &exec_mcp_hub::ExternalScope) -> bool {
         self.external

@@ -1,8 +1,6 @@
 /**
  * Harness Host process entry point.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T3).
- *
  * One desktop starts one of these. It is a thin, deliberately boring shell around
  * {@link HarnessHost}: read NDJSON from stdin, write NDJSON to stdout, put every
  * diagnostic on stderr. All routing logic lives in `host.ts`, which is why the

@@ -127,6 +127,3 @@ callbacks still require the manual checks above.
   TLS parity fixture runs separately.
 - Native auth tests cover corrupted-token recovery and lifecycle failures.
 - The production UI build and authentication release-safety gate are checked.
-
-The source comparison that motivated this approach is in
-[the Superset and ORCA research](../research/desktop-auth-superset-orca.md).

@@ -31,7 +31,7 @@ function parseEnvFile(envPath) {
   return Object.fromEntries(entries);
 }
 
-function runPrepare(root, cacheRoot, runnerName, extraEnv = {}) {
+function runPrepare(root, cacheRoot, extraEnv = {}) {
   const githubEnv = join(mkdtempSync(join(root, 'env-')), 'github-env');
   const env = {
     ...process.env,
@@ -39,11 +39,6 @@ function runPrepare(root, cacheRoot, runnerName, extraEnv = {}) {
     GITHUB_ENV: githubEnv,
     ...extraEnv,
   };
-  if (runnerName === undefined) {
-    delete env.RUNNER_NAME;
-  } else {
-    env.RUNNER_NAME = runnerName;
-  }
   const result = spawnSync('/bin/bash', [scriptPath], { encoding: 'utf8', env });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
@@ -55,52 +50,34 @@ test('EXEC_CI_CARGO_TARGET=engine points CARGO_TARGET_DIR at engine-target under
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cacheRoot = join(root, 'cache');
 
-  const engineExported = runPrepare(root, cacheRoot, 'exec-macos-arm64-2', {
+  const engineExported = runPrepare(root, cacheRoot, {
     EXEC_CI_CARGO_TARGET: 'engine',
   });
   assert.equal(engineExported.CARGO_TARGET_DIR, engineExported.EXEC_ENGINE_CARGO_TARGET_DIR);
   assert.notEqual(engineExported.CARGO_TARGET_DIR, engineExported.EXEC_SIDECAR_CARGO_TARGET_DIR);
 });
 
-test('separate RUNNER_NAME values produce disjoint target directories and disable incremental builds', (t) => {
+test('the default target is the desktop one and incremental builds are disabled', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cacheRoot = join(root, 'cache');
 
-  const runnerTwo = runPrepare(root, cacheRoot, 'exec-macos-arm64-2');
-  const runnerThree = runPrepare(root, cacheRoot, 'exec-macos-arm64-3');
+  const exported = runPrepare(root, cacheRoot);
 
-  assert.notEqual(runnerTwo.CARGO_TARGET_DIR, runnerThree.CARGO_TARGET_DIR);
-  assert.notEqual(runnerTwo.EXEC_ENGINE_CARGO_TARGET_DIR, runnerThree.EXEC_ENGINE_CARGO_TARGET_DIR);
-  assert.equal(runnerTwo.EXEC_SIDECAR_CARGO_TARGET_DIR, runnerTwo.CARGO_TARGET_DIR);
-  assert.equal(runnerTwo.CARGO_INCREMENTAL, '0');
-  assert.equal(runnerThree.CARGO_INCREMENTAL, '0');
-  assert.ok(existsSync(runnerTwo.CARGO_TARGET_DIR));
-  assert.ok(existsSync(runnerTwo.EXEC_ENGINE_CARGO_TARGET_DIR));
+  assert.equal(exported.EXEC_SIDECAR_CARGO_TARGET_DIR, exported.CARGO_TARGET_DIR);
+  assert.notEqual(exported.EXEC_ENGINE_CARGO_TARGET_DIR, exported.CARGO_TARGET_DIR);
+  assert.equal(exported.CARGO_INCREMENTAL, '0');
+  assert.ok(existsSync(exported.CARGO_TARGET_DIR));
+  assert.ok(existsSync(exported.EXEC_ENGINE_CARGO_TARGET_DIR));
 });
 
-test('unsafe RUNNER_NAME values are sanitized into a single safe directory inside EXEC_CI_CACHE_ROOT', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-sanitize-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cacheRoot = join(root, 'cache');
-
-  for (const unsafeName of ['../weird runner/name', '..', '///', '']) {
-    const exported = runPrepare(root, cacheRoot, unsafeName);
-    const runnerDir = dirname(exported.CARGO_TARGET_DIR);
-    assert.equal(dirname(runnerDir), resolve(cacheRoot, 'rust'));
-    assert.match(basename(runnerDir), /^[A-Za-z0-9._-]+$/);
-    assert.notEqual(basename(runnerDir), '.');
-    assert.notEqual(basename(runnerDir), '..');
-  }
-});
-
-test('daily GC preserves old .rlib/.dylib deps while pruning superseded hashed binaries and .dSYM bundles', (t) => {
+test('pruning preserves old .rlib/.dylib deps while pruning superseded hashed binaries and .dSYM bundles', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-gc-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cacheRoot = join(root, 'cache');
-  const runnerRoot = join(cacheRoot, 'rust', 'exec-macos-arm64-2');
-  const debugDeps = join(runnerRoot, 'desktop-target', 'debug', 'deps');
-  const releaseDeps = join(runnerRoot, 'desktop-target', 'aarch64-apple-darwin', 'release', 'deps');
+  const cacheDir = join(cacheRoot, 'rust');
+  const debugDeps = join(cacheDir, 'desktop-target', 'debug', 'deps');
+  const releaseDeps = join(cacheDir, 'desktop-target', 'aarch64-apple-darwin', 'release', 'deps');
   mkdirSync(debugDeps, { recursive: true });
   mkdirSync(releaseDeps, { recursive: true });
 
@@ -135,7 +112,7 @@ test('daily GC preserves old .rlib/.dylib deps while pruning superseded hashed b
   const orphanDsym = join(releaseDeps, 'execd-aaaaaaaaaaaaaaaa.dSYM');
   mkdirSync(orphanDsym, { recursive: true });
 
-  runPrepare(root, cacheRoot, 'exec-macos-arm64-2', { EXEC_CI_KEEP_BINS_PER_PREFIX: '2' });
+  runPrepare(root, cacheRoot, { EXEC_CI_KEEP_BINS_PER_PREFIX: '2' });
 
   assert.equal(existsSync(oldRlib), true, 'unchanged >7d .rlib must not be deleted');
   assert.equal(existsSync(oldRmeta), true, 'unchanged >7d .rmeta must not be deleted');
@@ -148,26 +125,18 @@ test('daily GC preserves old .rlib/.dylib deps while pruning superseded hashed b
   assert.equal(existsSync(join(releaseDeps, `integration-${hashes[2]}`)), true);
   assert.equal(existsSync(join(releaseDeps, `integration-${hashes[2]}.dSYM`)), true);
   assert.equal(existsSync(orphanDsym), false, 'orphan .dSYM must be swept');
-
-  // Same UTC day: GC must skip re-scanning until tomorrow.
-  const extraOldBin = join(releaseDeps, 'integration-0000000000000000');
-  writeFileSync(extraOldBin, 'bin');
-  chmodSync(extraOldBin, 0o755);
-  utimesSync(extraOldBin, tenDaysAgo, tenDaysAgo);
-  runPrepare(root, cacheRoot, 'exec-macos-arm64-2', { EXEC_CI_KEEP_BINS_PER_PREFIX: '2' });
-  assert.equal(existsSync(extraOldBin), true, 'GC must run at most once per UTC day');
 });
 
 test('exceeding EXEC_CI_MAX_RUST_CACHE_KB wipes and recreates target directories', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'exec-rust-cache-cap-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cacheRoot = join(root, 'cache');
-  const runnerRoot = join(cacheRoot, 'rust', 'exec-macos-arm64-2');
-  const bloatedFile = join(runnerRoot, 'desktop-target', 'build', 'bloated.bin');
+  const cacheDir = join(cacheRoot, 'rust');
+  const bloatedFile = join(cacheDir, 'desktop-target', 'build', 'bloated.bin');
   mkdirSync(dirname(bloatedFile), { recursive: true });
   writeFileSync(bloatedFile, Buffer.alloc(64 * 1024, 1));
 
-  const exported = runPrepare(root, cacheRoot, 'exec-macos-arm64-2', {
+  const exported = runPrepare(root, cacheRoot, {
     EXEC_CI_MAX_RUST_CACHE_KB: '16',
   });
 

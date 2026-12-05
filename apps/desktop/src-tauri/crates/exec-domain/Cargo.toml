@@ -23,7 +23,7 @@ base64 = "0.22"
 portable-pty = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 chrono-tz = "0.10.4"
-rusqlite = { version = "0.32", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
 sha2 = "0.10"
 tempfile = "3"
 getrandom = "0.2"
@@ -32,6 +32,8 @@ url = "2"
 bytes = "1"
 http-body = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+regex = "1"
 
 [build-dependencies]
 prettyplease = "0.2"

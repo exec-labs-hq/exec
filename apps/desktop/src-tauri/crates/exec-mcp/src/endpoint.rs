@@ -26,6 +26,11 @@ pub(crate) fn socket_path() -> Result<PathBuf, &'static str> {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn installed_socket_path() -> Option<PathBuf> {
+    Some(data_root(home_from_user_database()?).join(SOCKET_NAME))
+}
+
+#[cfg(target_os = "macos")]
 fn data_root(home: PathBuf) -> PathBuf {
     home.join("Library/Application Support").join(APP_DIRECTORY)
 }

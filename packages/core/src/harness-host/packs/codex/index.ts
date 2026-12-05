@@ -1,8 +1,6 @@
 /**
  * Codex pack public surface.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
- *
  * A pack is the unit of review: identity, capabilities, adapter, settings, and
  * fixtures ship together, and nothing outside this directory knows a Codex method
  * name. Adding a harness therefore never edits the host or the renderer.

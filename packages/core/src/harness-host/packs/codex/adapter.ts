@@ -1,7 +1,6 @@
 /**
  * The Codex pack.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
  * Protocol provenance: `./protocol.ts`.
  *
  * One `codex app-server` child per bound conversation, spoken to over

@@ -1,8 +1,6 @@
 /**
  * The contract every harness pack implements.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T2/T3).
- *
  * Deliberately small and capability-first. An adapter declines an operation by
  * *not declaring the capability*, never by faking it: there is no fallback that
  * turns an unavailable feature into a shell command, a generic prompt, or scraped

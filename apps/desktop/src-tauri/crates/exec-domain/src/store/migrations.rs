@@ -114,9 +114,9 @@ impl MigrationControl {
         (self.progress)(phase);
     }
 
-    fn install_interrupt_handler(&self, connection: &Connection) {
+    fn install_interrupt_handler(&self, connection: &mut Connection) -> rusqlite::Result<()> {
         let cancelled = self.cancelled.clone();
-        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Acquire)));
+        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Acquire)))
     }
 
     fn check_cancelled(&self) -> Result<(), MigrationError> {
@@ -132,12 +132,12 @@ impl MigrationControl {
 }
 
 /// Initialize an empty desktop schema and report the versions applied.
-pub fn run(connection: &Connection) -> Result<Vec<i64>, MigrationError> {
+pub fn run(connection: &mut Connection) -> Result<Vec<i64>, MigrationError> {
     run_controlled(connection, &MigrationControl::uncontrolled())
 }
 
 pub fn run_controlled(
-    connection: &Connection,
+    connection: &mut Connection,
     control: &MigrationControl,
 ) -> Result<Vec<i64>, MigrationError> {
     control.check_cancelled()?;
@@ -145,10 +145,10 @@ pub fn run_controlled(
         return Ok(Vec::new());
     }
 
-    control.install_interrupt_handler(connection);
+    control.install_interrupt_handler(connection)?;
     let result = initialize(connection, control);
-    connection.progress_handler(0, None::<fn() -> bool>);
-    result
+    let cleanup = connection.progress_handler(0, None::<fn() -> bool>);
+    result.and_then(|applied| cleanup.map(|()| applied).map_err(MigrationError::from))
 }
 
 fn initialize(

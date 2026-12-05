@@ -2,7 +2,6 @@
  * Realtime session rollover.
  *
  * Feature: 2026-07-27-realtime-voice-host (T11).
- * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md, item 13.
  *
  * A realtime session has two hard limits that are not the cost ceiling (there
  * is none): the client secret expires, and the context window fills. Both are

@@ -431,7 +431,7 @@ auth-release-check:
 	node scripts/ci/check-auth-release-safety.mjs
 
 # Harness Host cutover: fail if an entry point declared clean still reaches the
-# legacy coding loop. See planning/features/2026-07-30-harness-host.md (T1/T10).
+# legacy coding loop.
 harness-check:
 	node scripts/ci/audit-harness-cutover.mjs --gate
 
@@ -497,7 +497,7 @@ RUST_CRATES := $(TAURI) $(ENGINE) $(RUNTIME_DIAGNOSTICS)
 # Deliberately NOT in scope, do not add them:
 #   - source code of any kind
 #   - node_modules (restoring needs network + a clean lockfile)
-#   - .env, credentials, the SQLite database, planning/
+#   - .env, credentials, the SQLite database
 clean:
 	+@bash "$(ROOT)/scripts/dev/dev-stack.sh" clean "$(MAKE)" -f "$(abspath $(firstword $(MAKEFILE_LIST)))" clean-build-output
 

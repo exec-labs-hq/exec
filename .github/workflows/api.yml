@@ -14,8 +14,7 @@ concurrency:
 jobs:
   api:
     name: API Gateway (Go)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, exec-ci]
+    runs-on: macos-15
     timeout-minutes: 15
     defaults:
       run:
@@ -23,19 +22,17 @@ jobs:
         working-directory: services/api
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: services/api/go.mod
-          # Go caches already persist on this Mac outside the cleaned checkout.
-          cache: false
 
       - name: Setup Node.js for database lifecycle tests
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 

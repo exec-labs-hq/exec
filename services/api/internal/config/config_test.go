@@ -183,3 +183,43 @@ func TestListenAddrOverrideAndEphemeralPortValidation(t *testing.T) {
 		t.Fatal("commercial 0.0.0.0:0 must fail Validate")
 	}
 }
+
+func TestMetricsAddressOutsideDevelopmentMustNameAnInterface(t *testing.T) {
+	t.Parallel()
+	for _, addr := range []string{":9464", "0.0.0.0:9464", "[::]:9464"} {
+		if err := (Config{Env: "production", OSSMode: true, MetricsAddr: addr}).Validate(); err == nil {
+			t.Errorf("%q accepted in production", addr)
+		}
+	}
+	for _, addr := range []string{"127.0.0.1:9464", "10.0.0.5:9464", "[::1]:9464"} {
+		if err := (Config{Env: "production", OSSMode: true, MetricsAddr: addr}).Validate(); err != nil {
+			t.Errorf("%q refused in production: %v", addr, err)
+		}
+	}
+}
+
+func TestClerkAuthorizedPartiesDefaultsExcludeDevOriginOutsideDevelopment(t *testing.T) {
+	const devOrigin = "http://localhost:5173"
+	has := func(parties []string) bool {
+		for _, party := range parties {
+			if party == devOrigin {
+				return true
+			}
+		}
+		return false
+	}
+	t.Setenv("CLERK_AUTHORIZED_PARTIES", "")
+	t.Setenv("ENV", "production")
+	if has(Load().Auth.ClerkAuthorizedParties) {
+		t.Error("production default must not trust the Vite dev origin")
+	}
+	t.Setenv("ENV", "development")
+	if !has(Load().Auth.ClerkAuthorizedParties) {
+		t.Error("development default must keep the Vite dev origin")
+	}
+	t.Setenv("ENV", "production")
+	t.Setenv("CLERK_AUTHORIZED_PARTIES", "https://app.example.com")
+	if got := Load().Auth.ClerkAuthorizedParties; len(got) != 1 || got[0] != "https://app.example.com" {
+		t.Errorf("explicit value must win, got %v", got)
+	}
+}

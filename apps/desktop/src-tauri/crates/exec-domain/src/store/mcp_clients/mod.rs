@@ -1,5 +1,6 @@
 //! Account-owned external MCP registrations. Secrets never enter persistent rows.
 mod control;
+mod grant;
 mod lifecycle;
 mod registrations;
 mod sessions;

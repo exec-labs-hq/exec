@@ -173,8 +173,8 @@ enum Export {
 
         var videoDone = false; var audioDone = false; var videoEOF = false; var audioEOF = (audioOut == nil)
         var framesWritten = 0; var audioFramesWritten: Int64 = 0
-        var pendingVideoSB: CMSampleBuffer? = nil; var lastVideoSB: CMSampleBuffer? = nil
-        var markedVideoSB: CMSampleBuffer? = nil; var watermarkFailed = false
+        nonisolated(unsafe) var pendingVideoSB: CMSampleBuffer? = nil /* pump queue only */; nonisolated(unsafe) var lastVideoSB: CMSampleBuffer? = nil
+        nonisolated(unsafe) var markedVideoSB: CMSampleBuffer? = nil; var watermarkFailed = false
         var sumSq = 0.0; var appendFailed = false
 
         func finishVideo() {

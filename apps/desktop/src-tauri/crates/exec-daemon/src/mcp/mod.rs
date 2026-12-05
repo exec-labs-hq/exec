@@ -15,6 +15,7 @@ mod canvas_grants_authority;
 mod composed_authority;
 mod exec_ui;
 mod external;
+pub mod launch_check;
 mod listener;
 mod loops;
 mod orchestration;

@@ -1,0 +1,6 @@
+# Blank issues stay enabled on purpose: the in-app "Report a problem" link opens a pre-filled blank issue.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/exec-labs-hq/exec/security/advisories/new
+    about: Please report security problems privately, never in a public issue.

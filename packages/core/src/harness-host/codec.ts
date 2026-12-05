@@ -1,8 +1,6 @@
 /**
  * NDJSON codec for the Harness Host seam.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T2).
- *
  * The types in `protocol.ts` are erased at runtime, so this is where a line of
  * text becomes a trusted frame. It mirrors `harness_host/protocol.rs::decode` on
  * the Rust side: an unrecognised discriminant is a rejection, never a coercion

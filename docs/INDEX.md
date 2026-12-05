@@ -15,13 +15,6 @@ This index organizes the technical specifications, research documents, and archi
 
 ---
 
-## Research & Exploration
-
-- **[Agent Terminal Supervision](research/agent-terminal-supervision.md):** Architecture for supervising long-running terminal and sub-process agents.
-- **[Open Codex & Computer Use](research/open-codex-computer-use.md):** Interaction models for autonomous agent desktop integration.
-
----
-
 ## Subsystem Documentation
 
 - **[apps/desktop/README.md](../apps/desktop/README.md):** Desktop application setup, Vite development, and Tauri bundling.

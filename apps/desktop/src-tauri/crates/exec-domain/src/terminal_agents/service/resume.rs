@@ -5,7 +5,6 @@ impl TerminalAgentService {
     /// Resolve a curated agent into the command line that reopens one of its
     /// own previous sessions.
     ///
-    /// Feature: `planning/features/2026-09-07-filesystem-backed-agent-sessions.md`.
     ///
     /// This goes through `resolve_launch` first, so a resume inherits every
     /// check a fresh launch makes - platform, enablement, discovery, and

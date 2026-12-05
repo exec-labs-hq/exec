@@ -68,9 +68,14 @@ pub(crate) fn identify(
             .filter(|request| request.valid())
             .ok_or(EXTERNAL_REFUSED)?;
         let owner = authority.ok_or(EXTERNAL_REFUSED)?;
-        let scope = owner
-            .verify_external(request, token.as_deref().ok_or(EXTERNAL_REFUSED)?)
-            .ok_or(EXTERNAL_REFUSED)?;
+        let token = token.as_deref().ok_or(EXTERNAL_REFUSED)?;
+        let Some(scope) = owner.verify_external(request, token) else {
+            return if owner.awaiting_external_native(request, token) {
+                Err(EXTERNAL_WAITING)
+            } else {
+                Err(EXTERNAL_REFUSED)
+            };
+        };
         if !owner.still_valid_external(&scope) {
             // Verification may have allocated an owner just before revocation.
             // No session guard exists until identify succeeds.
@@ -124,6 +129,11 @@ const REFUSED: Rejection = (
 
 /// An app connected from outside Exec has no Exec agent to restart. Its connection was disconnected
 /// or expired, so the person has to approve a new one before the app can reconnect.
+const EXTERNAL_WAITING: Rejection = (
+    ErrorCode::ExecUnavailable,
+    "Exec is waiting for its desktop session. Open Exec, then try again.",
+);
+
 const EXTERNAL_REFUSED: Rejection = (
     ErrorCode::NotAllowed,
     "This connection is no longer active. Reconnect it in Exec settings, then restart your app.",

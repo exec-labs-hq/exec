@@ -1,7 +1,6 @@
 # Media helper integration
 
 `exec-media.app` is a short-lived macOS media helper invoked exclusively by Rust (`apps/desktop/src-tauri/src/studio/video/helper.rs`).
-Full specification: [14-exec-media-helper.md](../../../../planning/technical-prds/2026-11-17-canvas-video/14-exec-media-helper.md).
 
 ## Invocation contract
 

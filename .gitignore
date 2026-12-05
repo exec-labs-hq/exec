@@ -35,8 +35,8 @@ apps/desktop/.e2e-studio-host*/
 # NarrateBench + trace output; regenerated on every run.
 traces/
 *.log
-# AI-generated spec/planning workspace; local working state.
-planning/
+# Local QA and performance evidence output.
+.qa-output/
 # npm/yarn/pnpm debug dumps.
 npm-debug.log*
 yarn-debug.log*
@@ -74,3 +74,4 @@ Thumbs.db
 !.exec/memory/*.md
 temp/
 __pycache__
+todo.md

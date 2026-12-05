@@ -1,7 +1,5 @@
 //! L2 atomic ledger writer.
 //!
-//! Feature: `planning/features/2026-07-30-worktree-conversation-ledger.md` (L2).
-//!
 //! Each test names the corruption it prevents. The three the Technical PRD calls
 //! out explicitly are idempotency (a replayed native event), ordering (a gapless
 //! per-conversation sequence), and crash replay (zero or one complete item).
@@ -2672,7 +2670,6 @@ fn native_reconciliation_succeeded_settles_terminal_state_and_lifecycle() {
 
 // --- conversation browsing projection ----------------------------------------
 //
-// Feature: `planning/features/2026-08-13-conversation-history-and-agent-handoff.md` (T2).
 
 use crate::store::conversations::{ConversationListActivity, HarnessDisplayLabel};
 

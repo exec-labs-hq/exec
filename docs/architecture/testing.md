@@ -64,7 +64,6 @@ Studio once and stages `exec-media.app` (`node scripts/build/stage-exec-media.mj
 from the repository root. Tauri development refreshes both through `prepare-execd-dev`.
 The `npm --prefix packages/studio run host` command prepares Studio through `prehost`.
 CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
-Each self-hosted runner slot isolates persistent Cargo target directories under `EXEC_CI_CACHE_ROOT` (`CARGO_TARGET_DIR`, `EXEC_SIDECAR_CARGO_TARGET_DIR`, and `EXEC_ENGINE_CARGO_TARGET_DIR`) via `scripts/ci/prepare-rust-cache.sh`; sharing cached build outputs across same-repository pull requests is an accepted trade-off bounded by the fork admission guard (`github.event.pull_request.head.repo.full_name == github.repository`).
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.
 The `qa-native` gate compiles the real macOS QA input code and checks pending
 AppKit registration and process-local activation suppression without changing
@@ -143,12 +142,7 @@ Before starting any fix or feature, establish the baseline test counts.
 bash scripts/agents/agent-verify
 ```
 
-Known pre-existing failures as of 2026-07-25:
-- Core TS: 7 pre-existing failures (unrelated to reliability work).
-- Engine Rust: 2 pre-existing failures (clang linker on CLT 21 - workaround documented in [`docs/architecture/toolchain.md`](toolchain.md)).
-
 If your change increases the failure count, that is a regression.
-If your change decreases the failure count, document why.
 
 ## Fail-Then-Pass Pattern
 

@@ -100,6 +100,13 @@ The stub falls back to Exec's standard data directory when `EXEC_MCP_SOCKET` is 
   A managed conversation supplies `token` from `EXEC_MCP_TOKEN`; the hub verifies it before admitting the session. Unknown, expired, or revoked tokens fail closed. Tokenless sessions never receive Loop tools.
 - MCP versions: `2025-06-18`, `2025-03-26`, `2024-11-05`, negotiated; the newest is answered for an unknown one.
 - Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/cancelled`; the hub sends `notifications/tools/list_changed`.
+- The relay reserves string request IDs starting with `exec-mcp:` for its own
+  requests. It returns JSON-RPC `-32600` for an incoming request that uses that
+  prefix. Other string IDs and numeric IDs retain their normal behavior.
+- `exec-mcp/app-ready` is a private relay-to-hub method for an authenticated
+  external Canvas or video session. Its `{ready: boolean}` reply describes
+  provider readiness independently of the filtered tool catalog. See
+  [Starting Exec for Canvas tools](external-mcp.md#starting-exec-for-canvas-tools).
 - A success is text content (the value as JSON, also `structuredContent` when an object), then at most one `image` content item (`image/jpeg` or `image/png`, base64).
 - A tool failure is a `tools/call` result with `isError: true` and `structuredContent: {code, retryable, message, details?}`. `details`, when supplied, is a bounded object containing only recovery context safe for the calling agent.
   JSON-RPC errors are only for protocol faults (bad JSON, unknown method or tool, non-object arguments).
@@ -232,7 +239,7 @@ Arguments are decoded strictly: an unknown field is refused by name, and a wrong
 A refusal is a `tool_failed` error whose `details` hold the stable `code`, whether `retryable` is true, and any extra facts such as the `field` that was wrong or the `budgetLeft`.
 
 A session reads guidance when it connects: a `member` reads what every agent in a tree needs, and a `delegate` reads that and what a lead adds (`Provider::instructions_for`).
-The exact text is in `planning/technical-prds/2026-10-20-swarm/skills-ledger.md` and is pinned by a test.
+The exact text is pinned by a test.
 
 A worker in an isolated worktree is granted that worktree by the daemon's file authorizations (`authorize_studio_mcp`, `authorize_studio_worktrees`, and `authorize_studio_worktree` with `conversation_id`), and no other.
 It cannot name the chat's worktree, and the path is checked to sit under the daemon's own `.rsi` folder before it is granted.

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "command_count": 476,
+  "command_count": 477,
   "core_command_count": 254,
-  "shell_command_count": 222,
+  "shell_command_count": 223,
   "commands": [
     {
       "name": "agent_session_catalog_page",
@@ -675,6 +675,12 @@
       "scope": "core",
       "lane": "unary",
       "area": "store"
+    },
+    {
+      "name": "diagnostics_export",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
     },
     {
       "name": "dictation_action",

@@ -44,7 +44,7 @@ try {
         env: { ...process.env, VITE_CLERK_PUBLISHABLE_KEY: config.clerkKey, VITE_EXEC_OSS_MODE: config.ossMode ? 'true' : 'false' },
       });
       let timedOut = false;
-      const timeout = setTimeout(() => { timedOut = true; builder.kill('SIGKILL'); }, 240_000);
+      const timeout = setTimeout(() => { timedOut = true; builder.kill('SIGKILL'); }, 600_000);
       const settled = new Promise((resolve, reject) => {
         builder.once('error', reject);
         builder.once('close', (code, signal) => {

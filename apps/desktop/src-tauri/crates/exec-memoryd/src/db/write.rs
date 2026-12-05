@@ -26,13 +26,14 @@ pub struct DbHandle {
 }
 
 impl DbHandle {
-    pub fn new(db_path: impl Into<PathBuf>, conn: Connection) -> Self {
-        let db_path = db_path.into();
+    fn new(db_path: PathBuf, mut conn: Connection) -> Result<Self, MemoryProtocolError> {
         let file_database = conn.path().is_some();
         let identity = identity(&db_path).ok();
         let containment = Containment::new();
-        containment.install_fence(&conn);
-        Self {
+        containment
+            .install_fence(&mut conn)
+            .map_err(|error| MemoryProtocolError::Internal(error.to_string()))?;
+        Ok(Self {
             db_path,
             identity,
             file_database,
@@ -41,7 +42,7 @@ impl DbHandle {
             cancellation: Arc::new(crate::queue::cancellation::CancellationRegistry::new()),
             queue_wake: Arc::new(tokio::sync::Notify::new()),
             containment,
-        }
+        })
     }
 
     /// Stops new database work, interrupts what is running and waits up to `within` for it to end.
@@ -82,7 +83,7 @@ impl DbHandle {
         let p: PathBuf = db_path.into();
         let conn = open_database(&p)?;
         identity(&p).map_err(|e| MemoryProtocolError::Internal(e.to_string()))?;
-        Ok(Self::new(p, conn))
+        Self::new(p, conn)
     }
 
     pub fn db_path(&self) -> &Path {

@@ -204,11 +204,13 @@ async fn a_failed_scope_refresh_rolls_back_deletions_and_can_be_retried() {
                 Authorization::Deny
             }
             _ => Authorization::Allow,
-        }));
+        }))
+        .unwrap();
     });
     let failed = retrieve(&db, request("rollbacknew", 5), Some(b.clone())).await;
     db.with_writer(|conn| {
-        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+        conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+            .unwrap();
     });
     assert!(
         failed.is_err(),

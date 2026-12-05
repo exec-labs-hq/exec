@@ -38,7 +38,13 @@ fn exchange(mode: &RelayMode, reply: &'static str) -> (Result<(), Refusal>, Opti
         seen
     });
     let mut input = BufReader::new(relay_end.try_clone().unwrap());
-    let result = handshake(&relay_end, &mut input, &mut LineReader::default(), mode);
+    let result = handshake(
+        &relay_end,
+        &mut input,
+        &mut LineReader::default(),
+        mode,
+        std::time::Instant::now() + exec_mcp_protocol::limits::HELLO_TIMEOUT,
+    );
     let _ = relay_end.shutdown(std::net::Shutdown::Both);
     (result, hub.join().unwrap())
 }

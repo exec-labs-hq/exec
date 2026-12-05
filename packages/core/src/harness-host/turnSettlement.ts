@@ -1,9 +1,6 @@
 /**
  * Turn settlement policy for the Harness Host.
  *
- * Feature: `planning/features/2026-09-17-turn-settlement-invariant.md`.
- * Decision: `planning/decisions/2026-09-17-turn-settlement-and-hitl-authority.md`.
- *
  * The invariant this file exists to protect: **every admitted turn settles to
  * exactly one terminal state.** A turn that is admitted (`session.send`) but
  * never settled leaves a conversation stuck at `working` forever, with an

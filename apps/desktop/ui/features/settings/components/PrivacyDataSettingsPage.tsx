@@ -6,6 +6,7 @@ import { SettingsRowSkeleton } from '../../../components/skeletons/index.js';
 import { SettingsButton, SettingsEmpty, SettingsError, SettingsGroup, SettingsHeader, SettingsRow, SettingsStatus } from '../primitives/public.js';
 import { formatStorageBytes, sharingDescription, sharingLabel } from '../model/privacy-data.js';
 import { AutomaticBackupsRow } from './AutomaticBackupsRow.js';
+import { ReportProblemRow } from './ReportProblemRow.js';
 import { UsageDataRow } from './UsageDataRow.js';
 import { WorktreeCleanupRow } from './WorktreeCleanupRow.js';
 import { usePrivacyDataSettings } from './usePrivacyDataSettings.js';
@@ -52,6 +53,9 @@ export function PrivacyDataSettingsPage(): React.JSX.Element {
             />
           );
         })}
+      </SettingsGroup>
+      <SettingsGroup title="Troubleshooting" labelledBy="troubleshooting-heading">
+        <ReportProblemRow />
       </SettingsGroup>
       <AlertDialog
         isOpen={confirmReclaim}

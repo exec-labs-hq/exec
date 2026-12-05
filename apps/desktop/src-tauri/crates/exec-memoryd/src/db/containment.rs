@@ -152,7 +152,10 @@ pub fn changes_data(action: &AuthAction<'_>) -> bool {
 
 impl Containment {
     /// Installed once on the writer connection: denies data changes while stopped.
-    pub fn install_fence(self: &Arc<Self>, conn: &rusqlite::Connection) {
+    pub fn install_fence(
+        self: &Arc<Self>,
+        conn: &mut rusqlite::Connection,
+    ) -> rusqlite::Result<()> {
         let fence = self.clone();
         conn.authorizer(Some(move |context: AuthContext<'_>| {
             if fence.fenced.load(Ordering::SeqCst) && changes_data(&context.action) {
@@ -160,7 +163,7 @@ impl Containment {
             } else {
                 Authorization::Allow
             }
-        }));
+        }))
     }
 }
 

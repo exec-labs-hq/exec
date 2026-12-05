@@ -210,6 +210,7 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::metrics::commands::metric_record,
             crate::metrics::commands::metrics_enabled,
             crate::metrics::commands::set_metrics_enabled,
+            crate::system::problem_report::diagnostics_export,
             crate::system::get_process_resources,
             crate::keep_awake::keep_awake_supported,
             crate::keep_awake::set_keep_awake,

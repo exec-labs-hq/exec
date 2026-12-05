@@ -238,11 +238,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         daemon_supervisor::DaemonSupervisor::new(app.handle().clone(), auth_service.clone())
             .map_err(|_| std::io::Error::other("Exec could not prepare its local engine."))?;
     app.manage(supervisor.clone());
-    supervisor.start_in_background();
     let _ = ssh_hosts::install(app.handle(), auth_service.clone(), supervisor.clone())
         .map_err(|_| std::io::Error::other("Exec could not prepare SSH hosts."))?;
-    crate::usage_sync::install(app.handle().clone());
-    crate::metrics::install(app.handle().clone());
 
     let artifacts_state = artifacts::state::ArtifactState::new(
         app.handle().clone(),
@@ -251,11 +248,16 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     );
     app.manage(artifacts_state);
 
-    let canvas = studio::state::StudioState::new(app.handle().clone(), auth_service, supervisor)
-        .map_err(|_| std::io::Error::other("Exec could not prepare Canvas."))?;
+    let canvas =
+        studio::state::StudioState::new(app.handle().clone(), auth_service, supervisor.clone())
+            .map_err(|_| std::io::Error::other("Exec could not prepare Canvas."))?;
     if !app.manage(canvas) {
         return Err("Canvas state was already initialized".into());
     }
 
+    // The supervisor publishes the app's tool catalog when it connects.
+    supervisor.start_in_background();
+    crate::usage_sync::install(app.handle().clone());
+    crate::metrics::install(app.handle().clone());
     finish_application_setup(app.handle(), slot)
 }

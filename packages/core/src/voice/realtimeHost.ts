@@ -3,7 +3,6 @@
  * speech-to-speech behaviour lives.
  *
  * Feature: 2026-07-27-realtime-voice-host (T6).
- * Decision: planning/decisions/2026-07-27-realtime-voice-host-seam.md.
  *
  * Nothing provider-specific may leak past this interface. `GeminiRealtimeHost`
  * and the deterministic `FakeHost` implement it, so the

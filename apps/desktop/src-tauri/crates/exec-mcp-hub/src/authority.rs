@@ -64,6 +64,14 @@ pub trait CapabilityAuthority: Send + Sync {
     ) -> Option<crate::ExternalScope> {
         None
     }
+    /// A verified saved grant can wait for its native account without opening a session.
+    fn awaiting_external_native(
+        &self,
+        _request: &exec_mcp_protocol::external::ExternalRequest,
+        _token: &str,
+    ) -> bool {
+        false
+    }
     fn still_valid_external(&self, _scope: &crate::ExternalScope) -> bool {
         false
     }

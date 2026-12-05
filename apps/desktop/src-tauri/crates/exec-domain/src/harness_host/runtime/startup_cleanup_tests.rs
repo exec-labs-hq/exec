@@ -17,7 +17,7 @@ async fn failed_start(fault: &str) {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open_in_memory().unwrap());
     {
-        let db = store.lock_connection().unwrap();
+        let mut db = store.lock_connection().unwrap();
         db.execute_batch(
         "INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('user','one@example.com',1,1);",
     )
@@ -49,7 +49,8 @@ async fn failed_start(fault: &str) {
                     }
                     _ => rusqlite::hooks::Authorization::Allow,
                 },
-            ));
+            ))
+            .unwrap();
         }
     }
     let (bridge, requests) = crate::harness_host::bridge::scripted_ready_bridge(ready(

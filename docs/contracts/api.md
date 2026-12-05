@@ -34,7 +34,7 @@ The contract for what may be recorded is [`docs/architecture/metrics.md`](../arc
   An invalid sample is dropped and counted in `exec_metrics_rejected_total`, and the rest of the batch is kept.
 - A merged batch answers `204`, whatever happens to the activity record, so a client that gets `204` discards its deltas and any other answer means it keeps them.
 - `429 rate_limited` carries `Retry-After`.
-- Metrics are served for Prometheus on `EXEC_METRICS_ADDR` (a private `host:port`, unset by default), never on the public router.
+- Metrics are served for Prometheus on `EXEC_METRICS_ADDR` (a private `host:port`, unset by default; outside development a wildcard host such as `:9464` is refused), never on the public router.
 
 ## Voice Live relay
 

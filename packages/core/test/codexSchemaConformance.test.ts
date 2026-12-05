@@ -1,7 +1,6 @@
 /**
  * Does the installed Codex still speak the protocol this adapter assumes?
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T4).
  * Technical PRD: *"generates TypeScript schemas from the installed supported
  * Codex version during test/upgrade workflows and pins adapter compatibility by
  * version range. It does not hard-code unverified private method names."*

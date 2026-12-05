@@ -3,7 +3,7 @@
 //! Layout observed on 2026-09-07:
 //!
 //! ```text
-//! ~/.pi/agent/sessions/-Users-abdulmaajith-Desktop-vox/<file>
+//! ~/.pi/agent/sessions/-Users-me-code-project/<file>
 //! {"type":"session","version":3,"id":"01a07b5c-...","cwd":"/Users/.../vox"}
 //! ```
 //!

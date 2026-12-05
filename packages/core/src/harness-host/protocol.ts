@@ -4,10 +4,6 @@ import type { HarnessRuntimeEvent } from './runtimeEvent.js';
  * Harness Host protocol v1 — the NDJSON seam between the Tauri host and the
  * Harness Host process.
  *
- * Feature: `planning/features/2026-07-30-harness-host.md` (T2).
- * Technical PRD: `planning/technical-prds/2026-07-30-harness-host.md`.
- * Decision: `planning/decisions/2026-07-30-harness-host-runtime-boundary.md`.
- *
  * This file is the single source of truth. `npm run protocol` regenerates the
  * JSON Schema, the TypeScript types, and (through `build.rs` and typify) the Rust
  * types. Neither side hand-writes a message struct, so the two cannot drift.
