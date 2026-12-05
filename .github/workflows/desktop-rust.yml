@@ -172,10 +172,6 @@ jobs:
         working-directory: .
         run: node scripts/build/stage-exec-media.mjs
 
-      - name: Run Swift exec-media unit tests
-        working-directory: .
-        run: node scripts/build/test-exec-media.mjs
-
       - name: Compile host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness --no-run
 
@@ -187,6 +183,12 @@ jobs:
 
       - name: Run host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
+
+      # Runs even when the Rust tests fail, so one run reports both suites. Either failure fails the job.
+      - name: Run Swift exec-media unit tests
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: node scripts/build/test-exec-media.mjs
 
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
