@@ -187,7 +187,13 @@ fn credential_preflight_finishes_before_opening_the_hub_socket() {
     let missing =
         std::env::temp_dir().join(format!("exec-mcp-missing-{}.sock", std::process::id()));
     let output = crate::output::Output::new(std::io::sink());
-    assert!(crate::link::Link::open(&missing, &output, &mode).is_err());
+    assert!(crate::link::Link::open(
+        &missing,
+        &output,
+        &mode,
+        Instant::now() + Duration::from_secs(10)
+    )
+    .is_err());
     assert_eq!(store.0.load(Ordering::SeqCst), 1);
 }
 
@@ -195,7 +201,12 @@ fn credential_preflight_finishes_before_opening_the_hub_socket() {
 fn unavailable_credential_reports_a_safe_reason_before_socket_access() {
     let mode = crate::mode::RelayMode::External(mode(Fake(None, Duration::ZERO)));
     let output = crate::output::Output::new(std::io::sink());
-    let result = crate::link::Link::open(std::path::Path::new("/missing-mcp.sock"), &output, &mode);
+    let result = crate::link::Link::open(
+        std::path::Path::new("/missing-mcp.sock"),
+        &output,
+        &mode,
+        Instant::now() + Duration::from_secs(10),
+    );
     let Err(crate::link::Refusal::Rejected(error)) = result else {
         panic!("credential failure must be explicit")
     };

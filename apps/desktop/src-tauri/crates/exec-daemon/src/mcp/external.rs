@@ -1,7 +1,7 @@
 //! External admission uses the native account and exact registered checkout on every recheck.
 use crate::accounts::AccountAuthority;
 use crate::capabilities::SessionAuthority;
-use exec_domain::auth_session::AuthSessionPort;
+use exec_domain::auth_session::{AccountLease, AuthSessionPort};
 use exec_domain::store::mcp_clients::{ExternalSession, OpenExternalSession};
 use exec_domain::store::Store;
 use exec_domain::{Clock, SystemClock};
@@ -33,35 +33,13 @@ impl ExternalAuthority {
     }
 
     pub(super) fn verify(&self, request: &ExternalRequest, token: &str) -> Option<ExternalScope> {
-        if token.len() > 256 || !token.is_ascii() || !request.valid() {
-            return None;
-        }
         let account = self.accounts.current_account().ok()??;
         let principal = self.native.principal()?;
         if principal.user_id != account.user_id {
             return None;
         }
-        let workspace = std::path::Path::new(&request.workspace_path)
-            .canonicalize()
-            .ok()?;
-        let policy = ExternalPolicy {
-            toolsets: request.toolsets.clone(),
-            allow_write: !request.read_only,
-            allow_external: !request.read_only,
-            personal_memory: true,
-        };
-        let stored = self
-            .store
-            .open_external_session(OpenExternalSession {
-                connection_id: request.connection_id.clone(),
-                credential_hash: credential_hash(token),
-                user_id: account.user_id,
-                account_epoch: account.epoch,
-                workspace_path: workspace.to_str()?.to_owned(),
-                requested_policy: policy,
-                now_ms: self.clock.now_millis(),
-            })
-            .ok()?;
+        let request = open_request(request, token, account, self.clock.now_millis())?;
+        let stored = self.store.open_external_session(request).ok()?;
         if !crate::remote_tools::custom_mcp::permits_external_client(
             &self.store,
             &stored.user_id,
@@ -76,6 +54,32 @@ impl ExternalAuthority {
             return None;
         }
         Some(scope(stored))
+    }
+
+    pub(super) fn awaiting_native(&self, request: &ExternalRequest, token: &str) -> bool {
+        if self.native.principal().is_some() {
+            return false;
+        }
+        let Ok(Some(account)) = self.accounts.current_account() else {
+            return false;
+        };
+        let Some(request) = open_request(request, token, account, self.clock.now_millis()) else {
+            return false;
+        };
+        if !request.requested_policy.has("canvas") && !request.requested_policy.has("video") {
+            return false;
+        }
+        let Ok(grant) = self.store.verify_external_grant(&request) else {
+            return false;
+        };
+        crate::remote_tools::custom_mcp::permits_external_client(
+            &self.store,
+            &grant.user_id,
+            &grant.thread_id,
+            None,
+            &grant.connection_id,
+            "",
+        )
     }
 
     pub(super) fn valid(&self, expected: &ExternalScope) -> bool {
@@ -147,6 +151,35 @@ impl ExternalAuthority {
             .store
             .close_external_session(&scope.session_id, self.clock.now_millis());
     }
+}
+
+pub(super) fn open_request(
+    request: &ExternalRequest,
+    token: &str,
+    account: AccountLease,
+    now_ms: i64,
+) -> Option<OpenExternalSession> {
+    if token.is_empty()
+        || token.len() > 256
+        || !token.bytes().all(|b| b.is_ascii_graphic())
+        || !request.valid()
+    {
+        return None;
+    }
+    Some(OpenExternalSession {
+        connection_id: request.connection_id.clone(),
+        credential_hash: credential_hash(token),
+        user_id: account.user_id,
+        account_epoch: account.epoch,
+        workspace_path: request.workspace_path.clone(),
+        requested_policy: ExternalPolicy {
+            toolsets: request.toolsets.clone(),
+            allow_write: !request.read_only,
+            allow_external: !request.read_only,
+            personal_memory: true,
+        },
+        now_ms,
+    })
 }
 
 pub(crate) fn credential_hash(token: &str) -> String {

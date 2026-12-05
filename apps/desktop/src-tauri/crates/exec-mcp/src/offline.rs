@@ -18,6 +18,21 @@ pub(crate) fn exec_unavailable() -> ToolError {
     )
 }
 
+pub(crate) fn unverified_connection() -> ToolError {
+    ToolError::new(
+        ErrorCode::NotAllowed,
+        "Exec could not confirm this connection. Open Exec, then try again.",
+    )
+}
+
+/// Exec was asked to start for Canvas tools and had not finished when the wait ended.
+pub(crate) fn exec_starting() -> ToolError {
+    ToolError::new(
+        ErrorCode::ProviderUnavailable,
+        "Exec is starting. If it asks you to sign in, finish that first, then try again.",
+    )
+}
+
 /// The reply to request `method`, given why the hub is unavailable.
 pub(crate) fn answer(id: &Value, method: &str, params: &Value, why: &ToolError) -> Value {
     match method {

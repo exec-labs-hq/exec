@@ -31,6 +31,10 @@ struct Fixture {
 }
 impl Fixture {
     fn new(toolsets: &[&str]) -> Self {
+        Self::with_storage(toolsets, false)
+    }
+
+    fn with_storage(toolsets: &[&str], on_disk: bool) -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root
             .path()
@@ -39,7 +43,11 @@ impl Fixture {
             .to_str()
             .unwrap()
             .to_owned();
-        let store = Arc::new(Store::open_in_memory().unwrap());
+        let store = Arc::new(if on_disk {
+            Store::open(&root.path().join("exec.db")).unwrap()
+        } else {
+            Store::open_in_memory().unwrap()
+        });
         {
             let connection = store.lock_connection().unwrap();
             connection.execute_batch("INSERT INTO users(id,email,updated_at,last_seen_at) VALUES('u','u@test',1,1);
@@ -54,8 +62,15 @@ impl Fixture {
                 .execute("UPDATE repositories SET path=?1 WHERE id='p'", [&path])
                 .unwrap();
         }
-        let accounts = AccountAuthority::fixture(store.clone());
-        accounts.attest_fixture(Some("u"));
+        let accounts = if on_disk {
+            let path = root.path().canonicalize().unwrap();
+            crate::accounts::publish_native_account(&path, Some("u")).unwrap();
+            AccountAuthority::open(&path, store.clone())
+        } else {
+            let accounts = AccountAuthority::fixture(store.clone());
+            accounts.attest_fixture(Some("u"));
+            accounts
+        };
         let account = accounts.current_account().unwrap().unwrap();
         let native = SessionAuthority::new();
         native.bind(
@@ -169,3 +184,5 @@ fn swarm_admission_owns_a_real_passive_root_without_a_conversation() {
     f.authority.ended(&scope);
     assert!(!f.authority.valid(&scope));
 }
+
+mod launch_regressions;

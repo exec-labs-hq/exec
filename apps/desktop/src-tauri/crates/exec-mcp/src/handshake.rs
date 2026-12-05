@@ -2,13 +2,14 @@
 use crate::external::ExternalMode;
 use crate::link::Refusal;
 use crate::mode::RelayMode;
+use crate::socket_deadline::Writer;
 use exec_mcp_protocol::external::ExternalRequest;
 use exec_mcp_protocol::framing::{write_line, Line, LineReader};
 use exec_mcp_protocol::hello::{HelloFrame, PrincipalRestriction, HELLO_VERSION};
-use exec_mcp_protocol::limits::{HELLO_TIMEOUT, WRITE_TIMEOUT};
 use exec_mcp_protocol::tool::{ErrorCode, ToolError};
-use std::io::BufReader;
+use std::io::BufRead;
 use std::os::unix::net::UnixStream;
+use std::time::Instant;
 
 fn scope_refusal() -> Refusal {
     Refusal::Rejected(ToolError::new(
@@ -47,17 +48,12 @@ fn hello_from(
 
 pub(crate) fn handshake(
     stream: &UnixStream,
-    input: &mut BufReader<UnixStream>,
+    input: &mut impl BufRead,
     lines: &mut LineReader,
     mode: &RelayMode,
+    deadline: Instant,
 ) -> Result<(), Refusal> {
     let unreachable = |_| Refusal::Unreachable;
-    stream
-        .set_write_timeout(Some(WRITE_TIMEOUT))
-        .map_err(unreachable)?;
-    stream
-        .set_read_timeout(Some(HELLO_TIMEOUT))
-        .map_err(unreachable)?;
     let hello = match mode {
         RelayMode::External(external) => external_hello(external)?,
         _ => hello_from(
@@ -70,7 +66,7 @@ pub(crate) fn handshake(
             mode,
         ),
     };
-    write_line(&mut &*stream, &hello).map_err(unreachable)?;
+    write_line(&mut Writer(stream, deadline), &hello).map_err(unreachable)?;
     let Line::Message(reply) = lines.read(input).map_err(unreachable)? else {
         return Err(Refusal::Unreachable);
     };

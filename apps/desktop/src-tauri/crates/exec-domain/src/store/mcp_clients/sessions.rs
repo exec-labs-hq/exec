@@ -1,4 +1,4 @@
-use super::{registrations, ExternalSession, OpenExternalSession};
+use super::{grant, registrations, ExternalSession, OpenExternalSession};
 use crate::store::{db_error, Store};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -68,37 +68,7 @@ impl Store {
         let tx = guard
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        let client = registrations::client(&tx, &request.connection_id)?
-            .ok_or("Approve this connection in Exec Settings.")?;
-        let hash: String = tx
-            .query_row(
-                "SELECT credential_hash FROM mcp_clients WHERE connection_id=?1",
-                [&request.connection_id],
-                |r| r.get(0),
-            )
-            .map_err(db_error)?;
-        // The proof is fixed-length. Aggregate all byte differences before deciding.
-        let proof_valid = hash.len() == request.credential_hash.len()
-            && hash
-                .bytes()
-                .zip(request.credential_hash.bytes())
-                .fold(0u8, |a, (x, y)| a | (x ^ y))
-                == 0;
-        if !proof_valid
-            || client.user_id != request.user_id
-            || client.account_epoch != request.account_epoch
-            || client.revoked_at_ms.is_some()
-            || client.expires_at_ms <= request.now_ms
-            || client.workspace_path != path
-        {
-            return Err("Approve this connection again in Exec Settings.".into());
-        }
-        let owned:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM threads AS t JOIN repositories AS r ON r.id=t.repository_id
-            WHERE t.id=?1 AND r.id=?2 AND t.user_id=?3 AND r.user_id=?3 AND t.deleted_at IS NULL
-            AND r.deleted_at IS NULL AND t.state='active')",params![client.thread_id,client.project_id,client.user_id],|r|r.get(0)).map_err(db_error)?;
-        if !owned {
-            return Err("That checkout is unavailable.".into());
-        }
+        let client = grant::verify(&tx, &request, &path)?;
         let active:i64=tx.query_row("SELECT COUNT(*) FROM mcp_external_sessions WHERE connection_id=?1 AND ended_at_ms IS NULL AND expires_at_ms>?2",params![client.connection_id,request.now_ms],|r|r.get(0)).map_err(db_error)?;
         let global:i64=tx.query_row("SELECT COUNT(*) FROM mcp_external_sessions WHERE ended_at_ms IS NULL AND expires_at_ms>?1",[request.now_ms],|r|r.get(0)).map_err(db_error)?;
         if global >= 256 {
@@ -108,14 +78,6 @@ impl Store {
             return Err("This connection already has eight active sessions.".into());
         }
         let requested = request.requested_policy;
-        if requested.toolsets.is_empty()
-            || requested
-                .toolsets
-                .iter()
-                .any(|set| !client.policy.toolsets.contains(set))
-        {
-            return Err("This connection does not allow the requested tool groups.".into());
-        }
         let mut policy = client.policy.clone();
         policy.toolsets = requested.toolsets;
         policy.toolsets.sort();

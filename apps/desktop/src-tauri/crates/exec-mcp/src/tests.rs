@@ -13,7 +13,11 @@ use exec_mcp_hub::{Hub, Principal, Provider, ToolCall};
 use exec_mcp_protocol::tool::{Effect, ToolClass, ToolDescriptor, ToolOutcome};
 use serde_json::{json, Value};
 
-use crate::relay;
+use crate::auto_launch::AutoLaunch;
+use crate::mode::RelayMode;
+use crate::relay::relay_with_launch;
+
+mod launch;
 
 struct Echo;
 
@@ -49,19 +53,24 @@ impl Provider for Echo {
 
 /// A stand-in for execd: the real hub behind a real socket.
 struct FakeExec {
+    hub: Arc<Hub>,
     stop: Arc<AtomicBool>,
     sessions: Arc<Mutex<Vec<UnixStream>>>,
 }
 
 impl FakeExec {
     fn start(socket: &Path) -> Self {
+        Self::start_hub(socket, Hub::new())
+    }
+
+    fn start_hub(socket: &Path, hub: Arc<Hub>) -> Self {
         let listener = UnixListener::bind(socket).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let hub = Hub::new();
         hub.registry().register(Arc::new(Echo)).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let sessions = Arc::new(Mutex::new(Vec::new()));
         let (accepting, open) = (stop.clone(), sessions.clone());
+        let served = hub.clone();
         thread::spawn(move || {
             while !accepting.load(Ordering::Acquire) {
                 let Ok((stream, _)) = listener.accept() else {
@@ -74,7 +83,7 @@ impl FakeExec {
                     .unwrap();
                 open.lock().unwrap().push(stream.try_clone().unwrap());
                 let (hub, reader, closer) = (
-                    hub.clone(),
+                    served.clone(),
                     stream.try_clone().unwrap(),
                     stream.try_clone().unwrap(),
                 );
@@ -86,7 +95,11 @@ impl FakeExec {
                 });
             }
         });
-        Self { stop, sessions }
+        Self {
+            hub,
+            stop,
+            sessions,
+        }
     }
 
     /// Exec quits: no new sessions, and every open one is cut.
@@ -106,13 +119,25 @@ struct Agent {
 
 impl Agent {
     fn launch(socket: &Path) -> Self {
+        Self::launch_with(socket, RelayMode::Ordinary, None)
+    }
+
+    fn launch_with(socket: &Path, mode: RelayMode, auto_launch: Option<AutoLaunch>) -> Self {
         let (to_stub, stub_input) = UnixStream::pair().unwrap();
         let (stub_output, from_stub) = UnixStream::pair().unwrap();
         from_stub
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let socket = socket.to_path_buf();
-        thread::spawn(move || relay(Some(&socket), BufReader::new(stub_input), stub_output));
+        thread::spawn(move || {
+            relay_with_launch(
+                Some(&socket),
+                BufReader::new(stub_input),
+                stub_output,
+                mode,
+                auto_launch,
+            )
+        });
         Self {
             to_stub,
             from_stub: BufReader::new(from_stub),
@@ -246,4 +271,17 @@ fn when_exec_stops_mid_call_the_call_is_answered() {
         reply["result"]["structuredContent"]["code"],
         "exec_unavailable"
     );
+}
+
+#[test]
+fn launch_regression_reserved_client_id_gets_an_invalid_request() {
+    let mut agent = Agent::launch(&socket_path());
+    agent.send(json!({
+        "jsonrpc": "2.0",
+        "id": "exec-mcp:client-request",
+        "method": "ping",
+    }));
+    let reply = agent.receive();
+    assert_eq!(reply["id"], "exec-mcp:client-request");
+    assert_eq!(reply["error"]["code"], -32600);
 }
