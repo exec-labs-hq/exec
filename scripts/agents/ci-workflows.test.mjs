@@ -35,9 +35,16 @@ function cargoArgs(command) {
   return separator < 0 ? args : args.slice(0, separator);
 }
 
+const cacheWarmers = new Set(['desktop-rust', 'voice-audio']);
+
 for (const name of names) {
   test(`${name} runs on pull requests and manual dispatch without duplicate push runs`, () => {
-    assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, 'push duplicates the PR checks');
+    // Only the Rust workflows run on `main`, to save the caches that pull requests restore.
+    if (cacheWarmers.has(name)) {
+      assert.deepEqual(workflows[name].on.push, { branches: ['main'] });
+    } else {
+      assert.equal(Object.hasOwn(workflows[name].on, 'push'), false, 'push duplicates the PR checks');
+    }
     for (const event of ['pull_request', 'workflow_dispatch']) {
       assert.ok(Object.hasOwn(workflows[name].on, event), `${name} must handle ${event}`);
       const filters = workflows[name].on[event] ?? {};
@@ -108,7 +115,8 @@ test('desktop workspace clippy covers the remote harness', () => {
 test('desktop-rust tests every workspace package once with locked dependencies and remote harness', () => {
   const workspacePackages = desktopWorkspacePackages();
   assert.equal(workspacePackages.length, 11);
-  const testCommands = commands('desktop-rust', 'test');
+  // A `--no-run` step only compiles, so the test run that follows is what counts.
+  const testCommands = commands('desktop-rust', 'test').filter((command) => !/\s--no-run(?:\s|$)/u.test(command));
   assert.ok(testCommands.length > 0, 'desktop-rust must run cargo test');
   const counts = new Map(workspacePackages.map((pkg) => [pkg, 0]));
   let daemonHarnessTested = false;

@@ -2,6 +2,10 @@ name: desktop-rust
 
 on:
   pull_request:
+  # Only `main` saves the Rust caches that every pull request restores (GitHub never shares a
+  # pull request's cache with another one), so `main` must run these jobs after each merge.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +21,7 @@ env:
   RUST_TEST_THREADS: 4
 
 # Timeouts cover a cold build: a cancelled job never saves its Cargo cache, so a limit shorter than
-# the cold build means every later run is cold too.
+# the cold build means every later run is cold too. The cache is saved right after compiling.
 jobs:
   rust-lint:
     name: Desktop Host & Daemons - Lint & Format (Rust)
@@ -39,6 +43,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -49,6 +54,12 @@ jobs:
 
       - name: Lint workspace with Clippy (strict zero-warnings)
         run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Lint and test runtime-logging crate
         run: |
@@ -85,6 +96,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -98,6 +110,15 @@ jobs:
 
       - name: Install Core dependencies
         run: npm --prefix ../../../packages/core ci
+
+      - name: Compile domain and protocol crate tests
+        run: cargo test --locked -p exec-protocol -p exec-mcp-protocol -p exec-memory-protocol -p exec-fatal-record -p exec-mcp-hub -p exec-mcp -p exec-agent-sources -p exec-domain --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run domain and protocol crate tests
         run: cargo test --locked -p exec-protocol -p exec-mcp-protocol -p exec-memory-protocol -p exec-fatal-record -p exec-mcp-hub -p exec-mcp -p exec-agent-sources -p exec-domain
@@ -127,6 +148,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -154,6 +176,15 @@ jobs:
         working-directory: .
         run: node scripts/build/test-exec-media.mjs
 
+      - name: Compile host, daemon, and memory crate tests
+        run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
+
       - name: Run host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
 
@@ -180,6 +211,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -201,3 +233,9 @@ jobs:
           npm --prefix ../../../packages/editor ci
           # Linux runner archives are supplied at release packaging.
           npm --prefix ../ run prepare-execd-runtime
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}

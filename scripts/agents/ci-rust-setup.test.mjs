@@ -37,7 +37,7 @@ test('Rust setup pins the toolchain and restores the cache before the build cach
   assert.ok(toolchain, 'the action must install the pinned toolchain');
   assert.equal(toolchain.with.components, 'rustfmt, clippy');
   assert.match(toolchain.with.toolchain, /^\d+\.\d+\.\d+$/u, 'pin an exact toolchain version');
-  const restore = steps.find((step) => step.uses?.startsWith('actions/cache@'));
+  const restore = steps.find((step) => step.uses?.startsWith('actions/cache/restore@'));
   assert.ok(restore, 'the action must restore the Cargo build cache');
   assert.match(String(restore.with.key), /hashFiles\('\*\*\/Cargo\.lock'\)/u);
 });

@@ -1,0 +1,19 @@
+name: Save Rust build cache
+description: Save the Cargo build cache once the compile step has succeeded, so failing tests cannot prevent it.
+inputs:
+  key:
+    description: The cache-key output of setup-rust.
+    required: true
+  hit:
+    description: The cache-hit output of setup-rust.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Save Cargo build cache
+      # An exact hit is immutable, and saving over it only logs a conflict.
+      if: ${{ inputs.hit != 'true' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.cache/exec-ci/rust
+        key: ${{ inputs.key }}
