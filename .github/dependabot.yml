@@ -1,103 +1,46 @@
-# One grouped pull request per ecosystem per week. Every pull request runs the full macOS CI matrix,
-# and hosted macOS runners are limited, so updates must arrive in few, grouped pull requests.
+# One pull request per ecosystem per month, covering every directory of that ecosystem.
+# Every pull request runs the full CI matrix and hosted macOS runners are limited, so updates must arrive in few pull requests.
+# Dependabot cannot group across ecosystems, so four is the floor: npm, cargo, Go modules, GitHub Actions.
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /apps/desktop
+    directories:
+      - /apps/desktop
+      - /packages/core
+      - /packages/editor
+      - /packages/studio
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: monthly
+    open-pull-requests-limit: 1
     groups:
-      all:
+      npm:
         patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
 
-  - package-ecosystem: npm
-    directory: /packages/core
+  - package-ecosystem: cargo
+    directories:
+      - /apps/desktop/src-tauri
+      - /packages/engine
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: monthly
+    open-pull-requests-limit: 1
     groups:
-      all:
+      cargo:
         patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
-
-  - package-ecosystem: npm
-    directory: /packages/editor
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    groups:
-      all:
-        patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
-
-  - package-ecosystem: npm
-    directory: /packages/studio
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    groups:
-      all:
-        patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
 
   - package-ecosystem: gomod
     directory: /services/api
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: monthly
+    open-pull-requests-limit: 1
     groups:
-      all:
+      gomod:
         patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
-
-  - package-ecosystem: cargo
-    directory: /apps/desktop/src-tauri
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    groups:
-      all:
-        patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
-
-  - package-ecosystem: cargo
-    directory: /packages/engine
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
-    groups:
-      all:
-        patterns: ["*"]
-        applies-to: version-updates
-      security:
-        patterns: ["*"]
-        applies-to: security-updates
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 2
+      interval: monthly
+    open-pull-requests-limit: 1
     groups:
       actions:
         patterns: ["*"]
