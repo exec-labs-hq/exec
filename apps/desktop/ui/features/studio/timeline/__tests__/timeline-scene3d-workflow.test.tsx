@@ -72,9 +72,14 @@ describe('Scene3D timeline desktop UI workflow', () => {
     });
   };
   /** The 3D UI is React.lazy: wait for its chunk instead of sleeping. */
-  const chunkReady = (selector: string) => vi.waitFor(() => {
-    if (!container?.querySelector(selector) && !document.body.querySelector(selector)) throw new Error(`pending ${selector}`);
-  }, { timeout: 10_000, interval: 25 });
+  // The node can exist before React has run its passive effects, and the numeric fields attach their change
+  // listeners in an effect. Flushing here keeps a test from firing an event into a field that is not listening yet.
+  const chunkReady = async (selector: string) => {
+    await vi.waitFor(() => {
+      if (!container?.querySelector(selector) && !document.body.querySelector(selector)) throw new Error(`pending ${selector}`);
+    }, { timeout: 10_000, interval: 25 });
+    await act(async () => {});
+  };
   const click = (el: HTMLElement) => act(async () => {
     el.click();
     await Promise.resolve(); await Promise.resolve();
