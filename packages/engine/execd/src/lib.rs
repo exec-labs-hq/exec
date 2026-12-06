@@ -20,6 +20,7 @@ mod duplex;
 mod echo_accumulator;
 mod engine_log;
 mod loopback_clock;
+mod loopback_room;
 mod output;
 mod output_pump;
 mod playback;
@@ -30,6 +31,8 @@ mod ring;
 
 #[cfg(test)]
 mod loopback_clock_tests;
+#[cfg(test)]
+mod loopback_room_tests;
 #[cfg(test)]
 mod output_flush_tests;
 #[cfg(test)]

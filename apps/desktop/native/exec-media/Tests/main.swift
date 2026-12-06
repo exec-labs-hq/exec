@@ -39,6 +39,7 @@ do {
         + exportTests(fixtures: fixtures, exportFixtures: exportFixtures)
         + watermarkTests(jobDir: fixtures.jobDir, rootsDir: fixtures.rootsDir)
         + transitionTests(fixtures: fixtures, exportFixtures: exportFixtures)
+        + overlayColorTests(jobDir: fixtures.jobDir)
         + audioTests(fixtures: fixtures, exportFixtures: exportFixtures)
     var failed = 0
     for (name, body) in tests {
