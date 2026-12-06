@@ -4,6 +4,8 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+/// Wall-clock bound on one catalog scan; a slower scan reports `complete = false` instead of running on.
+pub const SCAN_BUDGET: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub struct CatalogEntry {
     pub note: Note,
@@ -23,11 +25,12 @@ pub struct Catalog {
 }
 impl Catalog {
     pub fn scan(lane: &Lane) -> Result<Self> {
-        Self::scan_cached(lane, &mut HashMap::new())
+        Self::scan_cached(lane, &mut HashMap::new(), SCAN_BUDGET)
     }
     pub(crate) fn scan_cached(
         lane: &Lane,
         cache: &mut HashMap<PathBuf, (String, Note)>,
+        budget: Duration,
     ) -> Result<Self> {
         lane.dir.revalidate()?;
         let start = Instant::now();
@@ -48,7 +51,7 @@ impl Catalog {
             if name == "MEMORY.md" || !name.ends_with(".md") {
                 continue;
             }
-            if bytes_read > 128 * 1024 * 1024 || start.elapsed() > Duration::from_secs(5) {
+            if bytes_read > 128 * 1024 * 1024 || start.elapsed() > budget {
                 catalog.complete = false;
                 break;
             }
