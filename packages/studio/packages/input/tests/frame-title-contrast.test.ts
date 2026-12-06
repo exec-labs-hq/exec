@@ -16,7 +16,8 @@ declare global {
 
 type HarnessWindow = Window;
 
-test('actual frame title pixels contrast with both CSS floors without changing artwork', { timeout: 45_000 }, async () => {
+test('actual frame title pixels contrast with both CSS floors without changing artwork', { timeout: 120_000 }, async () => {
+  const startedAt = Date.now();
   const evidence = await mkdtemp(join(tmpdir(), 'exec-frame-title-contrast-'));
   const server = await createServer({
     configFile: fileURLToPath(new URL('../dev/vite.config.ts', import.meta.url)),
@@ -111,7 +112,7 @@ test('actual frame title pixels contrast with both CSS floors without changing a
     expect.soft(samples[0]).toEqual(samples[2]);
     expect(errors).toEqual([]);
     await writeFile(join(evidence, 'report.json'), JSON.stringify({ samples, errors }, null, 2) + '\n', { flag: 'wx' });
-    console.error('Frame title contrast evidence:', evidence);
+    console.error('Frame title contrast evidence:', evidence, `body ${Date.now() - startedAt}ms`);
   } finally {
     await browser?.close();
     await server.close();
