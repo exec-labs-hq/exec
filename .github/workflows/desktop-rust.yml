@@ -2,6 +2,10 @@ name: desktop-rust
 
 on:
   pull_request:
+  # Only `main` saves the Rust caches that every pull request restores (GitHub never shares a
+  # pull request's cache with another one), so `main` must run these jobs after each merge.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +21,7 @@ env:
   RUST_TEST_THREADS: 4
 
 # Timeouts cover a cold build: a cancelled job never saves its Cargo cache, so a limit shorter than
-# the cold build means every later run is cold too.
+# the cold build means every later run is cold too. The cache is saved right after compiling.
 jobs:
   rust-lint:
     name: Desktop Host & Daemons - Lint & Format (Rust)
@@ -39,6 +43,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -49,6 +54,12 @@ jobs:
 
       - name: Lint workspace with Clippy (strict zero-warnings)
         run: cargo clippy --workspace --all-targets --locked --features exec-daemon/remote-test-harness -- -D warnings -D clippy::all
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Lint and test runtime-logging crate
         run: |
@@ -85,6 +96,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -98,6 +110,15 @@ jobs:
 
       - name: Install Core dependencies
         run: npm --prefix ../../../packages/core ci
+
+      - name: Compile domain and protocol crate tests
+        run: cargo test --locked -p exec-protocol -p exec-mcp-protocol -p exec-memory-protocol -p exec-fatal-record -p exec-mcp-hub -p exec-mcp -p exec-agent-sources -p exec-domain --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run domain and protocol crate tests
         run: cargo test --locked -p exec-protocol -p exec-mcp-protocol -p exec-memory-protocol -p exec-fatal-record -p exec-mcp-hub -p exec-mcp -p exec-agent-sources -p exec-domain
@@ -127,6 +148,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -150,12 +172,46 @@ jobs:
         working-directory: .
         run: node scripts/build/stage-exec-media.mjs
 
+      - name: Compile host, daemon, and memory crate tests
+        run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness --no-run
+
+      # tauri-codegen writes the generated Info.plist during compilation, which makes the next cargo
+      # invocation compile app-native a second time (81 s on a hosted runner).
+      - name: Backdate generated Tauri outputs so the test run does not recompile
+        working-directory: .
+        run: bash scripts/ci/age-generated-outputs.sh
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
+
+      - name: Run host, daemon, and memory crate tests
+        env:
+          # Diagnostic: export_revision_tests keeps its MP4 and frames here for the decode step below.
+          EXEC_CI_KEEP_ARTIFACTS: ${{ runner.temp }}/pixel-evidence
+        run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
+
+      # Runs even when the Rust tests fail, so one run reports both suites. Either failure fails the job.
       - name: Run Swift exec-media unit tests
+        if: ${{ !cancelled() }}
         working-directory: .
         run: node scripts/build/test-exec-media.mjs
 
-      - name: Run host, daemon, and memory crate tests
-        run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness
+      - name: Decode kept export frames at each pixel-path stage
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: swiftc -O scripts/ci/probes/pixel-path.swift -o "$RUNNER_TEMP/pixel-path" && "$RUNNER_TEMP/pixel-path" "$RUNNER_TEMP/pixel-evidence" || true
+
+      - name: Upload export pixel evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pixel-evidence
+          path: ${{ runner.temp }}/pixel-evidence
+          if-no-files-found: ignore
+          retention-days: 7
 
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
@@ -180,6 +236,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -201,3 +258,9 @@ jobs:
           npm --prefix ../../../packages/editor ci
           # Linux runner archives are supplied at release packaging.
           npm --prefix ../ run prepare-execd-runtime
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}

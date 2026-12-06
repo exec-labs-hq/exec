@@ -186,18 +186,24 @@ final class OverlayWriter {
         throw HelperError(code: .exportFailed, message: "Timed out waiting for overlay pixel buffer pool.")
     }
 
-    private static func selectCodec(
+    static func selectCodec(
         writer: AVAssetWriter,
         width: Int,
         height: Int,
         fps: Int,
         forceProRes: Bool
     ) -> (codec: OverlayCodec, settings: [String: Any]) {
+        let rec709: [String: String] = [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+        ]
         // ProRes 4444 (ap4h) is intra-frame only and rejects AVVideoMaxKeyFrameIntervalDurationKey.
         let proResSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.proRes4444,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: rec709,
         ]
         #if arch(x86_64)
         return (.prores4444, proResSettings)
@@ -209,6 +215,7 @@ final class OverlayWriter {
             AVVideoCodecKey: AVVideoCodecType.hevcWithAlpha,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: rec709,
             AVVideoCompressionPropertiesKey: [
                 AVVideoQualityKey: 0.8,
                 AVVideoMaxKeyFrameIntervalDurationKey: 2.0,

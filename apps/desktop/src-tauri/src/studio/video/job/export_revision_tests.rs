@@ -144,7 +144,9 @@ async fn centre_pixel(
     let bpp = u16::from_le_bytes(bytes[28..30].try_into().unwrap()) as usize / 8;
     let stride = (width * bpp).div_ceil(4) * 4;
     let p = offset + (height / 2) * stride + (width / 2) * bpp;
-    [bytes[p + 2], bytes[p + 1], bytes[p]]
+    let rgb = [bytes[p + 2], bytes[p + 1], bytes[p]];
+    super::pixel_evidence::keep(tag, at_ms, mp4, &png, &bmp, rgb);
+    rgb
 }
 
 fn near(a: [u8; 3], b: [u8; 3]) -> bool {

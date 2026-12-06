@@ -18,7 +18,8 @@ jobs:
   desktop-e2e:
     name: Desktop Browser UI Integration (Shard ${{ matrix.shard }}/4)
     runs-on: macos-15
-    timeout-minutes: 25
+    # Shard 1 measured 10.6 min of setup plus 14 min of tests on a hosted runner, so 25 min cut it off at its last test.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -67,3 +68,14 @@ jobs:
 
       - name: Run Playwright E2E shard ${{ matrix.shard }}/4
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+
+      - name: Upload Playwright traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-shard-${{ matrix.shard }}
+          path: |
+            apps/desktop/test-results
+            apps/desktop/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7

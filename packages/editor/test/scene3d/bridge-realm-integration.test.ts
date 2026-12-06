@@ -95,6 +95,8 @@ test('player preview compile -> motion3d-host-bridge -> wry exec-studio:// -> mo
   const renderedGate = createGate();
   const releasedGate = createGate();
   const contextAttrsSeen: Array<Record<string, unknown>> = [];
+  const copiedToScratch: unknown[] = [];
+  let bitmapFromWebglCanvas = 0;
   const drawnSlots = new Map<string, { w: number; h: number; draws: number }>();
   const slotCanvases = new Map<string, { width: number; height: number; getContext: (k: string) => unknown }>();
 
@@ -202,9 +204,10 @@ test('player preview compile -> motion3d-host-bridge -> wry exec-studio:// -> mo
         getElementById: () => null,
         body: { appendChild: () => {}, removeChild: () => {} },
         createElement: () => ({
-          width: 1, height: 1, parentNode: null as unknown,
+          width: 1, height: 1, parentNode: null as unknown, used2d: false,
           addEventListener: () => {},
-          getContext: (kind: string, attrs: Record<string, unknown>) => {
+          getContext(this: { used2d: boolean }, kind: string, attrs: Record<string, unknown>) {
+            if (kind === '2d') { this.used2d = true; return { clearRect: () => {}, drawImage: (src: unknown) => { copiedToScratch.push(src); } }; }
             if (kind !== 'webgl2') return null;
             contextAttrsSeen.push(attrs);
             return { isContextLost: () => false };
@@ -222,9 +225,11 @@ test('player preview compile -> motion3d-host-bridge -> wry exec-studio:// -> mo
             bootRealm({
               win: realmWin,
               doc: realmDoc,
-              createImageBitmap: async (src: { width?: number; height?: number }) => ({
-                width: src.width || 64, height: src.height || 64, close() {},
-              }),
+              createImageBitmap: async (src: { width?: number; height?: number; used2d?: boolean }) => {
+                // The bitmap must come from the 2D copy, never from the WebGL canvas itself (see snapshotGl in entry.js).
+                if (src.used2d === false) bitmapFromWebglCanvas += 1;
+                return { width: src.width || 64, height: src.height || 64, close() {} };
+              },
               parseModel: async (bytes: ArrayBuffer) => {
                 assert.equal(bytes.byteLength, glbBytes.byteLength);
                 const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#ffffff' }));
@@ -270,6 +275,8 @@ test('player preview compile -> motion3d-host-bridge -> wry exec-studio:// -> mo
     assert.ok((drawnSlots.get('m_eqGzXnXRadgN')?.draws ?? 0) >= 1, 'Device Orbit 3D rendered into slot canvas');
     assert.ok((drawnSlots.get('m_2pgf1mNt-RFq')?.draws ?? 0) >= 1, 'Cards in depth rendered into slot canvas');
     assert.equal(telemetryEvents.includes('frame_timeout'), false);
+    assert.ok(copiedToScratch.length >= 2, 'each frame is copied onto a 2D canvas before its bitmap is taken');
+    assert.equal(bitmapFromWebglCanvas, 0, 'a bitmap is never taken from the WebGL canvas directly');
 
     // Untrusted window spoofed message is ignored
     dispatchToPlayer({ source: {}, data: { source: 'exec-player', action: 'release-decoders' } });

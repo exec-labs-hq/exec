@@ -1,11 +1,20 @@
 name: Setup Rust
-description: Install the pinned Rust toolchain and restore the Cargo build cache.
+description: Install the pinned Rust toolchain and restore the Cargo build cache. Pair with save-rust-cache right after the compile step.
+outputs:
+  cache-key:
+    description: Exact key to pass to save-rust-cache.
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  cache-hit:
+    description: "'true' only when the exact key was restored, so there is nothing new to save."
+    value: ${{ steps.restore.outputs.cache-hit }}
 runs:
   using: composite
   steps:
     - name: Restore Cargo build cache
-      # prepare-rust-cache.sh points CARGO_TARGET_DIR at this directory.
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: restore
+      # prepare-rust-cache.sh points CARGO_TARGET_DIR at this directory. A pull request reads its own
+      # caches and those of `main`, never another pull request's, so `main` saves the shared copy.
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/exec-ci/rust
         key: rust-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/Cargo.lock') }}

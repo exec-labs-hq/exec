@@ -14,7 +14,8 @@ export interface CodeEditorProps {
   worktreePath: string | null;
   bottomInset: number;
   onChange: (content: string) => void;
-  onSave: () => Promise<void>;
+  /** `content` is the editor's own text when the shortcut fires, which React may not have rendered yet. */
+  onSave: (content?: string) => Promise<void>;
   onDiagnosticsChange: (hasErrors: boolean) => void;
 }
 
@@ -42,12 +43,13 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
     return () => observer.disconnect();
   }, [monaco]);
 
-  const save = async (): Promise<void> => {
-    if (!tab.dirty || tab.readOnly || saving) return;
+  const save = async (latest?: string): Promise<void> => {
+    const dirty = latest === undefined ? tab.dirty : latest !== tab.savedContent;
+    if (!dirty || tab.readOnly || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
-      await onSave();
+      await onSave(latest);
     } catch (error) {
       setSaveError(errorMessage(error, `Couldn't save ${tab.title}. Try again.`));
     } finally {
@@ -62,7 +64,8 @@ export function CodeEditor({ tab, worktreePath, bottomInset, onChange, onSave, o
     defineExecMonacoTheme(instance);
     // The ref keeps Cmd+S pointed at the latest React content rather than the
     // value captured on the editor's first mount.
-    editor.addCommand(instance.KeyMod.CtrlCmd | instance.KeyCode.KeyS, () => void saveRef.current());
+    // The editor's text, not the tab: the tab turns dirty only after the keystroke renders, 30 to 90 ms later on a slow machine.
+    editor.addCommand(instance.KeyMod.CtrlCmd | instance.KeyCode.KeyS, () => void saveRef.current(editor.getValue()));
 
     const reportDiagnostics = (): void => {
       const model = editor.getModel();

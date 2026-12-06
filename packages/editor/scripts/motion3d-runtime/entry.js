@@ -39,7 +39,18 @@ export function bootRealm(env = {}) {
   const residency = createResidency({ capacity: MAX_CONCURRENT_3D_CLIPS, dispose: (inst) => inst.dispose() });
   const post = (msg, xfer) => win.parent.postMessage({ source: 'exec-motion3d-realm', token, ...msg }, '*', xfer || []);
   const resident = () => residency.ids().map((id) => [id, residency.peek(id).revision]);
-  const releaseAll = () => { residency.clear(); store.clear(); budget.reset(); bufferBytes = 0; sizeKey = ''; };
+  const releaseAll = () => { residency.clear(); store.clear(); budget.reset(); bufferBytes = 0; sizeKey = ''; if (scratch) { scratch.width = 0; scratch.height = 0; } };
+  // createImageBitmap(webglCanvas) returned the first frame it ever saw on a hosted macOS runner (30 of 30 reads, any wait),
+  // while drawing the canvas onto a 2D canvas first was fresh every time. So the bitmap is taken from this 2D copy.
+  let scratch = null;
+  async function snapshotGl(w, h) {
+    if (!scratch) scratch = doc.createElement('canvas');
+    if (scratch.width !== w) scratch.width = w;
+    if (scratch.height !== h) scratch.height = h;
+    const c2d = scratch.getContext('2d');
+    c2d.clearRect(0, 0, w, h); c2d.drawImage(glCanvas, 0, 0);
+    return createImageBitmapFn(scratch);
+  }
 
   function ensureRenderer() {
     if (renderer && !contextLost && !renderer.getContext().isContextLost()) return true;
@@ -91,7 +102,7 @@ export function bootRealm(env = {}) {
         const cam = applyState(inst, st, width / Math.max(1, height));
         renderer.render(inst.scene, cam);
         if (contextLost || renderer.getContext().isContextLost()) { for (const b of out) b.bitmap.close(); contextLost = true; fail('context_loss'); return; }
-        const bitmap = await createImageBitmapFn(glCanvas);
+        const bitmap = await snapshotGl(width, height);
         out.push({ compId: req.compId, revision: req.revision, bitmap }); xfer.push(bitmap);
       }
     } catch (err) { for (const b of out) b.bitmap.close(); fail(err && err.message === 'resource_limit' ? 'resource_limit' : 'refused'); return; }

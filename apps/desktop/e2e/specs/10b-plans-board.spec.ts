@@ -55,6 +55,7 @@ function planMarkdown(item: ReturnType<typeof plan>, body: string, fileName = 'p
 }
 
 test('scaffolds a project and reads varied plans as their files move cards across lanes', async ({ page, tauriHost }, testInfo) => {
+  test.slow(); // Takes 47 s on a fast Mac against a 60 s budget, so a loaded runner times out without any fault.
   const visual = plan('EXE-1', 'Verify the visual QA campaign', 'feature', 'drafting', 'Capture the board at desktop and narrow widths.', 'Capture the light and dark board');
   const verification = plan('EXE-2', 'Verify the keyboard navigation fix', 'bug', 'planned', 'Cover focus movement and Escape.', 'Verify Escape closes the reader');
   const template = plan('EXE-3', 'Choose a shared verification template', 'decision', 'done', 'Record the checklist and evidence format.');

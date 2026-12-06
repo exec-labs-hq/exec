@@ -33,6 +33,46 @@ It puts the agents you already use in one desktop app, adds your voice as the ma
 
 **Supported agents:** Claude Code, Codex, Pi, OpenCode, Antigravity CLI, Copilot, Cursor, Grok Build, Kimi Code, Hermes, Muse Code, OMP, and any ACP-compatible agent.
 
+## What you can do
+
+### Talk to your agents
+Hold a key to speak a prompt, or dictate into any app on your Mac.
+Speech is captured by a native audio engine with echo cancellation and voice activity detection, so it works with speakers on.
+Voice and dictation history is kept locally.
+
+### Run many agents at once
+Start a task and Exec gives it its own Git worktree.
+Run several agents side by side, or a swarm that splits one job into parts.
+Each agent works in isolation, so one run never overwrites another.
+Review and merge the results from the same window.
+
+### Plan, loop and review
+- **Plans:** write a plan folder, then let an agent work through it step by step.
+- **Loops:** recurring runs that check, retry and report on their own.
+- **Reviews:** an agent reviews your worktree and records findings you can re-check later.
+
+### Work in one place
+Terminal, file browser, source control with diffs, an in-app browser, memory notes and usage tracking sit beside the conversation.
+You do not switch apps to see what an agent changed.
+
+### Design and edit video
+- **Exec Canvas** is a design surface agents can draw on through tools, and that you can edit by hand.
+- **Video editor** is a timeline with motion graphics blocks, captions and export.
+
+### Use Exec's tools from other editors
+Cursor, Antigravity and other MCP clients can call Exec's Canvas and video tools.
+If Exec is closed, the connection starts it in the background and waits for the tools to appear.
+Connections are approved per workspace and can be revoked at any time.
+
+## Privacy and your data
+
+- **Local first.** With `EXEC_OSS_MODE=true` no account is needed and nothing leaves your machine except calls you make to your own agent providers.
+- **Keys stay put.** Provider keys are stored in your macOS Keychain or local `.env`, never in the app bundle.
+- **Logs are redacted at the source.** Tokens, credentials and home paths are masked before they are written.
+- **You control usage data.** Turn it off in Settings, Privacy and Data, or set `DO_NOT_TRACK=1`.
+- **Report a problem.** Settings, Privacy and Data builds a redacted diagnostics zip in your Downloads folder and opens a GitHub issue.
+  Nothing is uploaded until you attach the file and press Submit.
+
 ## How it works
 
 ```mermaid
@@ -78,6 +118,26 @@ make dev                # Postgres, API, Vite and the desktop app
 ```
 
 Run `make help` for all targets, and `bash scripts/agents/agent-verify` before opening a pull request.
+
+## Project status
+
+Exec is early and moves fast.
+macOS on Apple Silicon is the supported platform today.
+The agent adapters track each vendor's CLI, so a vendor update can occasionally break an integration until it is patched.
+Bug reports with a diagnostics zip help the most.
+
+## Troubleshooting
+
+- **An agent shows "not installed".** Install its command line tool and make sure it is on your `PATH`, then reopen the agent picker.
+- **No microphone input.** Allow Exec in System Settings, Privacy and Security, Microphone.
+- **Something broke.** Use Settings, Privacy and Data, Report a problem.
+- **Build fails on audio dependencies.** Run `brew install cmake meson ninja pkg-config` and retry `make engine`.
+
+## Documentation
+
+- [Architecture overview](docs/ARCHITECTURE.md) and [documentation index](docs/INDEX.md)
+- [IPC contract](docs/contracts/ipc.md), [MCP contract](docs/contracts/mcp.md) and [external MCP clients](docs/contracts/external-mcp.md)
+- [Testing](docs/architecture/testing.md), [security](docs/architecture/security.md) and [design system](docs/architecture/design-system.md)
 
 ## Contributing
 

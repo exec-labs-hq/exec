@@ -2,6 +2,10 @@ name: voice-audio
 
 on:
   pull_request:
+  # Only `main` saves the Rust caches that every pull request restores (GitHub never shares a
+  # pull request's cache with another one), so `main` must run these jobs after each merge.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +39,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -53,6 +58,12 @@ jobs:
 
       - name: Lint audio engine with Clippy (strict zero-warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
   engine-tests:
     name: Voice & Audio - Engine & Wake Tests (Rust & Python)
@@ -73,6 +84,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -94,6 +106,16 @@ jobs:
           set -euo pipefail
           npm --prefix packages/core exec tsx -- packages/core/scripts/provision-wake-models.mts
           echo "EXEC_WAKE_MODEL_REQUIRED=1" >> "$GITHUB_ENV"
+
+      - name: Compile audio engine unit and integration tests
+        working-directory: packages/engine
+        run: cargo test --workspace --locked --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run audio engine unit and integration tests
         working-directory: packages/engine
@@ -135,6 +157,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -153,6 +176,12 @@ jobs:
 
       - name: Build exec-audiod binary in cached target directory
         run: cargo build --manifest-path packages/engine/Cargo.toml --locked --bin exec-audiod
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run native voice loopback shard ${{ matrix.shard }}/2
         env:
@@ -179,10 +208,20 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
         run: bash ../../../scripts/ci/prepare-rust-cache.sh
+
+      - name: Compile native voice call recording, cue, and companion tests
+        run: cargo test --locked -p app-native --bin app-native --no-run
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Run native voice call recording, cue, and companion tests
         run: cargo test --locked -p app-native --bin app-native -- voice_input::call_record voice_cues voice_input::talk_cues companion::state voice_keys

@@ -111,10 +111,24 @@ async fn mixed_2d_and_3d_film_with_glb_and_music_renders_exports_and_reopens_off
     let (_, _, px2) = decode_pixels(&seek_cap.frames[2]);
     assert_eq!((w0, h0), (640, 360));
     assert_eq!(px0, px2, "t=1.5s A -> B -> A must match pixel-for-pixel");
-    assert!(
-        px0.iter().zip(&px1).filter(|(a, b)| a != b).count() > 500,
-        "t=1.5s and t=2.5s must differ"
-    );
+    let differing = px0.iter().zip(&px1).filter(|(a, b)| a != b).count();
+    if let Some(root) = std::env::var_os("EXEC_CI_KEEP_ARTIFACTS") {
+        let dir = std::path::Path::new(&root).join("seek3d");
+        let _ = fs::create_dir_all(&dir);
+        for (i, f) in seek_cap.frames.iter().enumerate() {
+            let _ = fs::copy(f, dir.join(format!("frame{i}.png")));
+        }
+    }
+    if differing <= 500 {
+        // Evidence for a hosted-runner failure: is the scene blank, or only static?
+        let off_background = |px: &[[u8; 3]]| px.iter().filter(|p| **p != px[0]).count();
+        panic!(
+            "t=1.5s and t=2.5s must differ: {differing} pixels differ; off-background pixels {} and {}; corner {:?}",
+            off_background(&px0),
+            off_background(&px1),
+            px0[0]
+        );
+    }
 
     strict_top_level("video_project_package", json!({"canvas": pid})).unwrap();
     let pkg_stage = DuplicateStage::create_for_package(p.downloads.clone()).unwrap();

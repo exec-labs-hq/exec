@@ -16,6 +16,9 @@ import { decodePngRgba, diffRgbaRatio, encodePngRgba } from './png-rgba.js';
 
 const PREVIEW_HEIGHT = 180;
 const MAX_PREVIEW_DIFF_RATIO = 0.005;
+// Blurred gradients differ by a few levels between GPU and software rendering (aurora-curtain measured
+// at most 17 of 255 on a virtualized runner). A wrong color, shape or position differs by far more.
+const PREVIEW_CHANNEL_TOLERANCE = 24;
 
 let darwinExecMediaBin: string | null = null;
 let darwinExecMediaError: unknown = null;
@@ -133,7 +136,7 @@ for (const spec of EXPECTED_BLOCKS) {
         `${spec.id} should change between sampled frames`,
       );
       const shipped = decodePngRgba(readFileSync(join(BLOCKS_DIR, spec.id, 'preview.png')));
-      const diff = diffRgbaRatio(preview!, shipped);
+      const diff = diffRgbaRatio(preview!, shipped, PREVIEW_CHANNEL_TOLERANCE);
       // CI sets this so a mismatch on a different machine can be inspected, not guessed at.
       const evidenceDir = process.env.EXEC_BLOCK_PREVIEW_EVIDENCE_DIR;
       if (evidenceDir && diff.ratio > MAX_PREVIEW_DIFF_RATIO) {

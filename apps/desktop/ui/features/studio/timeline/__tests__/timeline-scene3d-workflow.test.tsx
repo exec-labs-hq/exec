@@ -72,14 +72,22 @@ describe('Scene3D timeline desktop UI workflow', () => {
     });
   };
   /** The 3D UI is React.lazy: wait for its chunk instead of sleeping. */
-  const chunkReady = (selector: string) => vi.waitFor(() => {
-    if (!container?.querySelector(selector) && !document.body.querySelector(selector)) throw new Error(`pending ${selector}`);
-  }, { timeout: 10_000, interval: 25 });
+  // The node can exist before React has run its passive effects, and the numeric fields attach their change
+  // listeners in an effect. Flushing here keeps a test from firing an event into a field that is not listening yet.
+  const chunkReady = async (selector: string) => {
+    await vi.waitFor(() => {
+      if (!container?.querySelector(selector) && !document.body.querySelector(selector)) throw new Error(`pending ${selector}`);
+    }, { timeout: 10_000, interval: 25 });
+    await act(async () => {});
+  };
   const click = (el: HTMLElement) => act(async () => {
     el.click();
     await Promise.resolve(); await Promise.resolve();
   });
-  const settlePatches = () => act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 300); }); });
+  // The inspector coalesces patches for PATCH_COALESCE_MS (250). A fixed 300 ms sleep left a 50 ms margin and
+  // failed on loaded runners, so wait for the call itself.
+  const waitFor = (assertion: () => void) => act(async () => { await vi.waitFor(assertion, { timeout: 5_000, interval: 25 }); });
+  const patchCalls = () => ipc.invoke.mock.calls.filter(([cmd]) => cmd === 'studio_motion3d_patch');
   const commitNumber = (el: HTMLInputElement, value: string) => act(async () => {
     el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await Promise.resolve();
   });
@@ -158,20 +166,18 @@ describe('Scene3D timeline desktop UI workflow', () => {
     expect(allScope.textContent).toBe('All 2 placements');
 
     await commitNumber(inspector.querySelector<HTMLInputElement>('input[aria-label="Camera FOV"]')!, '60');
-    await settlePatches();
-    expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
+    await waitFor(() => expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
       project_id: PROJECT_ID, client_id: 'insp-client', clip_id: 'c_3d_1', expected_version: expectedVersion,
       shared_scope: 'single', ops: [{ op: 'set_camera', patch: { fovDeg: 60 } }],
-    });
+    }));
 
     await click(allScope);
     expect(allScope.getAttribute('aria-checked')).toBe('true');
     await click(inspector.querySelector<HTMLButtonElement>('[data-cam-kind="orthographic"]')!);
-    await settlePatches();
-    expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
+    await waitFor(() => expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
       project_id: PROJECT_ID, client_id: 'insp-client', clip_id: 'c_3d_1', expected_version: expectedVersion,
       shared_scope: 'all', ops: [{ op: 'set_camera', patch: { kind: 'orthographic', orthoHeight: 5 } }],
-    });
+    }));
 
     await click(singleScope);
     const heroNodeBtn = [...inspector.querySelectorAll<HTMLButtonElement>('ul[aria-label="3D objects"] button')]
@@ -180,11 +186,10 @@ describe('Scene3D timeline desktop UI workflow', () => {
     expect(heroNodeBtn.getAttribute('aria-pressed')).toBe('true');
 
     await commitNumber(inspector.querySelector<HTMLInputElement>('input[aria-label="Material roughness"]')!, '0.15');
-    await settlePatches();
-    expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
+    await waitFor(() => expect(ipc.invoke).toHaveBeenLastCalledWith('studio_motion3d_patch', {
       project_id: PROJECT_ID, client_id: 'insp-client', clip_id: 'c_3d_1', expected_version: expectedVersion,
       shared_scope: 'single', ops: [{ op: 'set_material', materialId: 'mat_hero', patch: { roughness: 0.15 } }],
-    });
+    }));
 
     await click([...inspector.querySelectorAll<HTMLButtonElement>('button')].find((btn) => btn.textContent?.includes('Replace model'))!);
     const expectedKey = `model_${IMPORTED_GLB_HASH.slice(0, 8)}`;
@@ -248,9 +253,8 @@ describe('Scene3D timeline desktop UI workflow', () => {
     const before = ipc.invoke.mock.calls.filter(([cmd]) => cmd === 'studio_motion3d_patch').length;
     for (const value of ['50', '52', '54']) await commitNumber(fov, value);
     expect(ipc.invoke.mock.calls.filter(([cmd]) => cmd === 'studio_motion3d_patch')).toHaveLength(before);
-    await settlePatches();
-    const patches = ipc.invoke.mock.calls.filter(([cmd]) => cmd === 'studio_motion3d_patch');
-    expect(patches).toHaveLength(before + 1);
+    await waitFor(() => expect(patchCalls()).toHaveLength(before + 1));
+    const patches = patchCalls();
     expect((patches.at(-1)![1] as { ops: unknown[] }).ops).toHaveLength(3);
   });
 
