@@ -54,3 +54,21 @@ for (name, wait) in waits {
     }
     print("PROBE canvas-snapshot alpha=\(win.alphaValue) wait=\(name) stale=\(stale)/8 rafFired=\(rafOk)")
 }
+
+// Second question: does createImageBitmap(webglCanvas) right after a render return the colour just drawn?
+let glSetup = "const gc=document.createElement('canvas');gc.width=64;gc.height=64;document.body.appendChild(gc);const gl=gc.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:true,preserveDrawingBuffer:true});window.__gl=gl;"
+_ = js(glSetup + "return gl ? 1 : 0")
+let glWaits: [(String, String)] = [
+    ("none", ""), ("finish", "gl.finish();"), ("readPixels", "gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));"),
+    ("timeout50", "await new Promise(r=>setTimeout(r,50));"),
+]
+for (name, wait) in glWaits {
+    var stale = 0
+    for i in 0..<30 {
+        let col = i % 2 == 0 ? "1,0,0,1" : "0,0,1,1"
+        let want = i % 2 == 0 ? "red" : "blue"
+        let r = js("const gl=window.__gl; gl.clearColor(\(col)); gl.clear(gl.COLOR_BUFFER_BIT);" + wait + "const b=await createImageBitmap(gl.canvas);const o=document.createElement('canvas');o.width=1;o.height=1;const x=o.getContext('2d');x.drawImage(b,0,0,1,1);b.close();const d=x.getImageData(0,0,1,1).data;return d[0]>200&&d[2]<60?'red':(d[2]>200&&d[0]<60?'blue':'other');") as? String ?? "err"
+        if r != want { stale += 1 }
+    }
+    print("PROBE webgl-bitmap wait=\(name) stale=\(stale)/30")
+}
