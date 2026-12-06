@@ -6,8 +6,11 @@ use exec_memory_protocol::NoteReadRef;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
-    time::Instant,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    time::{Duration, Instant},
 };
 #[derive(Debug, Clone)]
 pub struct NoteRead {
@@ -22,6 +25,7 @@ pub struct NoteStore {
     pub(crate) tokens: ReadTokens,
     pub(crate) writes: Mutex<()>,
     parsed: Mutex<HashMap<PathBuf, (String, Note)>>,
+    scan_budget_ms: AtomicU64,
 }
 type Stores = HashMap<(PathBuf, PathBuf), (Arc<NoteStore>, Instant)>;
 static STORES: OnceLock<Mutex<Stores>> = OnceLock::new();
@@ -34,6 +38,7 @@ impl NoteStore {
             tokens: ReadTokens::default(),
             writes: Mutex::new(()),
             parsed: Mutex::new(HashMap::new()),
+            scan_budget_ms: AtomicU64::new(super::catalog::SCAN_BUDGET.as_millis() as u64),
         })
     }
     pub fn shared(notes_root: &Path, recovery_root: &Path) -> Result<Arc<Self>> {
@@ -70,7 +75,13 @@ impl NoteStore {
     }
     pub fn catalog(&self, lane: &Lane) -> Result<Catalog> {
         let mut cache = self.parsed.lock().map_err(|_| NoteError::Limit)?;
-        Catalog::scan_cached(lane, &mut cache)
+        let budget = Duration::from_millis(self.scan_budget_ms.load(Ordering::Relaxed));
+        Catalog::scan_cached(lane, &mut cache, budget)
+    }
+    /// Overrides the catalog scan bound for this store. Tests that check capacity, not speed, widen it so a slow disk cannot fail them.
+    pub fn set_scan_budget(&self, budget: Duration) {
+        self.scan_budget_ms
+            .store(budget.as_millis() as u64, Ordering::Relaxed);
     }
     pub fn get(&self, lane: &Lane, id: &str) -> Result<NoteRead> {
         super::format::valid_id(id)?;

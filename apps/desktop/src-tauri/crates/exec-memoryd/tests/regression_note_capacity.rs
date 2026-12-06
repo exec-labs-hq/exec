@@ -6,7 +6,7 @@ use exec_memoryd::{
     health::HealthTracker,
     server::dispatch::dispatch_op,
 };
-use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, sync::Arc, time::Instant};
+use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, sync::Arc, time::Duration, time::Instant};
 
 #[tokio::test]
 async fn ten_thousand_notes_keep_exact_old_reads_and_ranked_write_refs_usable() {
@@ -25,6 +25,8 @@ async fn ten_thousand_notes_keep_exact_old_reads_and_ranked_write_refs_usable() 
         )
         .unwrap();
         let store = note_access::store(conn).unwrap();
+        // This test checks capacity, not speed: the 5 s product bound is covered separately, and a loaded runner must not fail it.
+        store.set_scan_budget(Duration::from_secs(120));
         let lane = store.personal_lane().unwrap();
         let template = store.get(&lane, &record.id).unwrap().note;
         fs::remove_file(record.path.unwrap()).unwrap();

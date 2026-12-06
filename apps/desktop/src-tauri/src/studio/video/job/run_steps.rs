@@ -23,11 +23,32 @@ pub(super) enum StepAbort {
     Failed(JobErrorCode, String, Option<String>),
 }
 
+/// Fixed-vocabulary description of how the helper ended, kept when it wrote nothing to stderr (no paths, no free text).
+fn helper_end_label(err: &HelperError) -> String {
+    match err {
+        HelperError::StdoutLineLimitExceeded { .. } => "stdout_line_limit".to_owned(),
+        HelperError::InvalidResult { .. } => "invalid_result".to_owned(),
+        HelperError::ProcessFailed { exit_code, .. } => {
+            format!("process_failed exit={exit_code:?}")
+        }
+        _ => "other".to_owned(),
+    }
+}
+
+fn or_outcome(stderr_tail: String, outcome: String) -> String {
+    if stderr_tail.is_empty() {
+        outcome
+    } else {
+        stderr_tail
+    }
+}
+
 pub(super) fn map_helper_err(
     err: HelperError,
     clips: &[ClipLabelInput],
     was_capture: bool,
 ) -> StepAbort {
+    let label = helper_end_label(&err);
     match err {
         HelperError::Cancelled { .. } => StepAbort::Cancelled,
         HelperError::DeadlineExceeded { stderr_tail, .. } => StepAbort::Failed(
@@ -38,10 +59,14 @@ pub(super) fn map_helper_err(
         HelperError::HelperReported {
             code,
             message,
+            exit_code,
             stderr_tail,
-            ..
         } => {
             let job_code = JobErrorCode::from_helper_code(&code);
+            let stderr_tail = or_outcome(
+                stderr_tail,
+                format!("helper_reported code={code} exit={exit_code:?}"),
+            );
             let user_msg = if job_code == JobErrorCode::CorruptMedia {
                 clips
                     .iter()
@@ -58,6 +83,7 @@ pub(super) fn map_helper_err(
         HelperError::StdoutLineLimitExceeded { stderr_tail, .. }
         | HelperError::InvalidResult { stderr_tail, .. }
         | HelperError::ProcessFailed { stderr_tail, .. } => {
+            let stderr_tail = or_outcome(stderr_tail, format!("helper_ended {label}"));
             let code = if was_capture {
                 JobErrorCode::WebkitFailed
             } else {

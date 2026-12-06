@@ -145,6 +145,27 @@ fn catalog_keeps_archived_entries_beyond_the_rank_cap() {
         .is_ok());
 }
 #[test]
+fn catalog_scan_stops_at_its_budget_and_reports_incomplete() {
+    let (_temp, store, lane) = setup();
+    for index in 0..20 {
+        let mut note = super::tests_format::fixture();
+        note.scope = NoteScope::Personal;
+        note.id = format!("mem_{:08x}-d086-4870-abc6-725251e8a263", index);
+        fs::write(lane.path().join(note.filename()), render(&note).unwrap()).unwrap();
+    }
+    store.set_scan_budget(std::time::Duration::ZERO);
+    let cut = store.catalog(&lane).unwrap();
+    assert!(
+        !cut.complete,
+        "a spent budget must not claim a full catalog"
+    );
+    assert!(cut.entries.len() < 20);
+    store.set_scan_budget(std::time::Duration::from_secs(60));
+    let full = store.catalog(&lane).unwrap();
+    assert!(full.complete);
+    assert_eq!(full.entries.len(), 20);
+}
+#[test]
 fn duplicate_id_or_unreadable_file_blocks_dedupe_writes() {
     let (_temp, store, lane) = setup();
     let first = store
