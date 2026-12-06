@@ -73,3 +73,21 @@ for (name, wait) in glWaits {
     }
     print("PROBE webgl-bitmap wait=\(name) stale=\(stale)/30 first=\(seen)")
 }
+
+// Third question: which readback of the WebGL canvas is fresh on the hosted runner?
+let readers: [(String, String)] = [
+    ("drawImage2d", "const t=document.createElement('canvas');t.width=64;t.height=64;t.getContext('2d').drawImage(gl.canvas,0,0);const b=await createImageBitmap(t);"),
+    ("readPixels", "const px=new Uint8ClampedArray(64*64*4);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,px);const b=await createImageBitmap(new ImageData(px,64,64));"),
+    ("bitmaprenderer", "const t=document.createElement('canvas');t.width=64;t.height=64;const u=document.createElement('canvas');u.width=64;u.height=64;u.getContext('2d').drawImage(gl.canvas,0,0);const b=await createImageBitmap(u);"),
+]
+for (name, read) in readers {
+    var stale = 0; var seen: [String] = []
+    for i in 0..<30 {
+        let col = i % 2 == 0 ? "1,0,0,1" : "0,0,1,1"
+        let want = i % 2 == 0 ? "red" : "blue"
+        let r = js("const gl=window.__gl; gl.clearColor(\(col)); gl.clear(gl.COLOR_BUFFER_BIT);" + read + "const o=document.createElement('canvas');o.width=1;o.height=1;const x=o.getContext('2d');x.drawImage(b,0,0,1,1);b.close();const d=x.getImageData(0,0,1,1).data;return d[0]>200&&d[2]<60?'red':(d[2]>200&&d[0]<60?'blue':'other:'+Array.from(d).join(','));") as? String ?? "err"
+        if r != want { stale += 1 }
+        if seen.count < 4 { seen.append(r) }
+    }
+    print("PROBE webgl-read reader=\(name) stale=\(stale)/30 first=\(seen)")
+}
