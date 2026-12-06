@@ -80,7 +80,7 @@ export function bootBridge(win, doc, capturedScriptSrc = '') {
         if (!req || expectedRev.get(item.compId) !== item.revision || !cv) continue;
         resizeSlot(cv, req.width, req.height);
         const ctx2 = cv.getContext('2d');
-        if (ctx2) { ctx2.clearRect(0, 0, cv.width, cv.height); ctx2.drawImage(item.bitmap, 0, 0, cv.width, cv.height); if (isCapture) ctx2.getImageData(0, 0, 1, 1); }
+        if (ctx2) { ctx2.clearRect(0, 0, cv.width, cv.height); ctx2.drawImage(item.bitmap, 0, 0, cv.width, cv.height); }
       } finally { if (item && item.bitmap && typeof item.bitmap.close === 'function') item.bitmap.close(); }
     }
     committedTimeSec = tSec; committedVisKey = info.visKey;
