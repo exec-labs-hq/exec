@@ -105,7 +105,11 @@ export function CanvasTitle(
         <ChevronDown size={14} />
       </ChromeButton>
       {draft && !props.tab.readOnly ? (
-        <ChromeButton size="barIcon" aria-label={`Save canvas`} tooltip="Save" onClick={() => void actions.save()}>
+        <ChromeButton size="barIcon" aria-label={`Save canvas`} tooltip="Save"
+          // A press must not blur the title input: the blur swaps it for the Rename button, the bar reflows, and
+          // the release lands on a neighbour so the click never reaches Save. Commit the typed name here instead.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => { rename.commit(); void actions.save(); }}>
           <Save size={14} />
         </ChromeButton>
       ) : (

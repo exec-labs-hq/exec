@@ -175,6 +175,12 @@ jobs:
       - name: Compile host, daemon, and memory crate tests
         run: cargo test --locked -p app-native -p exec-daemon -p exec-memoryd --features exec-daemon/remote-test-harness --no-run
 
+      # tauri-codegen writes the generated Info.plist during compilation, which makes the next cargo
+      # invocation compile app-native a second time (81 s on a hosted runner).
+      - name: Backdate generated Tauri outputs so the test run does not recompile
+        working-directory: .
+        run: bash scripts/ci/age-generated-outputs.sh
+
       - name: Save Rust build cache
         uses: ./.github/actions/save-rust-cache
         with:

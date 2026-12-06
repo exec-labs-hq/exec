@@ -21,6 +21,8 @@ export function useRenameDraft(commit: (id: string, value: string) => void) {
     target,
     /** Ends editing without committing. */
     cancel: () => close(false),
+    /** Ends editing and commits the typed value now, for a control that must not wait for the blur. */
+    commit: () => close(true),
     begin(id: string, current: string) {
       settled.current = false;
       setValue(current);

@@ -21,7 +21,7 @@ for (const name of ['desktop-rust', 'voice-audio']) {
       assert.ok(save > 0, `${id} must save the Rust cache`);
       assert.equal(steps[save].with.key, '${{ steps.rust.outputs.cache-key }}');
       assert.equal(steps[save].with.hit, '${{ steps.rust.outputs.cache-hit }}');
-      const before = steps[save - 1].run ?? '';
+      const before = (steps[save - 1].run ?? '').includes('age-generated-outputs.sh') ? steps[save - 2].run ?? '' : steps[save - 1].run ?? '';
       assert.match(before, /cargo (?:test .*--no-run|build|clippy)|prepare-execd-runtime/, `${id}: save must follow compilation`);
       for (const step of steps.slice(0, save)) {
         assert.doesNotMatch(step.run ?? '', /cargo test(?!.*--no-run)/, `${id}: tests must run after the save`);
@@ -29,3 +29,11 @@ for (const name of ['desktop-rust', 'voice-audio']) {
     }
   });
 }
+
+test('the host job backdates generated Tauri outputs between compile and save, so tests do not recompile app-native', () => {
+  const steps = workflows['desktop-rust'].jobs['rust-host-daemon-tests'].steps;
+  const compile = steps.findIndex((step) => /cargo test .*-p app-native .*--no-run/.test(step.run ?? ''));
+  const age = steps.findIndex((step) => (step.run ?? '').includes('scripts/ci/age-generated-outputs.sh'));
+  const save = steps.findIndex((step) => step.uses === './.github/actions/save-rust-cache');
+  assert.ok(compile >= 0 && age === compile + 1 && save === age + 1, 'compile, then backdate, then save');
+});
