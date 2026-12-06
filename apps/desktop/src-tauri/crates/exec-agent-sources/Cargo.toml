@@ -13,7 +13,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2.0"
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 ruzstd = "0.9"
 
 [dev-dependencies]
