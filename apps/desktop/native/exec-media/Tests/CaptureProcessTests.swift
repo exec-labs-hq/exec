@@ -53,7 +53,15 @@ private func activeWebKitPIDs(responsibleFor targets: Set<pid_t>? = nil) -> Set<
     let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
     let pids = Set(text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) })
     guard let targets, let getResp = responsiblePidFn else { return pids }
-    return pids.filter { targets.contains(getResp($0)) }
+    return attributedPIDs(pids, to: targets, responsible: getResp)
+}
+
+/// The responsibility call returns -1 for a process that has already exited, so -1 means "unknown" and never matches a target.
+private func attributedPIDs(_ pids: Set<Int32>, to targets: Set<pid_t>, responsible: (pid_t) -> pid_t) -> Set<Int32> {
+    return pids.filter { pid in
+        let owner = responsible(pid)
+        return owner > 0 && targets.contains(owner)
+    }
 }
 
 private func parseFootprintAmountMB(after marker: String, in line: Substring) -> Double? {
@@ -146,6 +154,12 @@ private func verifyFootprintParser() throws {
     // Unrelated PIDs (different responsible pid) must never be attributed to a non-matching target.
     let unrelated = activeWebKitPIDs(responsibleFor: [-1])
     try require(unrelated.isEmpty, "expected zero WebKit PIDs attributed to invalid target pid, got \(unrelated)")
+
+    // A helper that exits between listing and lookup reports owner -1; it must not match a -1 target (this made the check flaky).
+    let exited = attributedPIDs([32430, 32432], to: [-1], responsible: { _ in -1 })
+    try require(exited.isEmpty, "expected exited helpers (owner -1) to match no target, got \(exited)")
+    let live = attributedPIDs([1, 2, 3], to: [100], responsible: { $0 == 2 ? 100 : 7 })
+    try require(live == [2], "expected only the helper owned by the target, got \(live)")
 }
 
 private func verifyCaptureSubprocessFootprint(fixtures: MediaFixtures, captureFixtures: CaptureFixtures) throws {
