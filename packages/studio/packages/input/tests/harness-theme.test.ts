@@ -17,8 +17,10 @@ type HarnessWindow = Window;
 
 test(
   "real harness follows both Exec themes without changing its document or surface",
-  { timeout: 45_000 },
+  // Hosted macOS runs take 33-39 s here with four workers sharing three cores, so 45 s left no margin.
+  { timeout: 120_000 },
   async () => {
+    const startedAt = Date.now();
     const evidence = await mkdtemp(join(tmpdir(), "exec-canvas-theme-"));
     const server = await createServer({
       configFile: fileURLToPath(
@@ -192,7 +194,7 @@ test(
         JSON.stringify(result, null, 2) + "\n",
         { flag: "wx" },
       );
-      console.error("Canvas theme evidence:", evidence);
+      console.error("Canvas theme evidence:", evidence, `body ${Date.now() - startedAt}ms`);
     } finally {
       await browser?.close();
       await server.close();
