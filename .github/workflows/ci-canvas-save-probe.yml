@@ -49,7 +49,7 @@ jobs:
           npm ci
 
       - name: Install Playwright WebKit with system libraries
-        run: npx playwright install --with-deps webkit
+        run: npx playwright install --with-deps webkit chromium
 
       - name: Replay 30 times with one worker
         run: npx playwright test -c playwright.diagnostics.config.ts e2e/diagnostics/canvas-save-order.spec.ts --project=webkit --repeat-each=30 --workers=1 --trace=on --reporter=list 2>&1 | tee "$RUNNER_TEMP/probe.log"
