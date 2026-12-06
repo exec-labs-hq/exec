@@ -38,7 +38,7 @@ webrtc-audio-processing-config = { version = "2.1", optional = true }
 # Pinned to an exact release candidate because rc-to-rc API breaks are routine;
 # the (default) `download-binaries` feature fetches the prebuilt onnxruntime
 # library at build time so no system install is needed.
-ort = { version = "=2.0.0-rc.12", features = ["download-binaries"] }
+ort = { version = "=2.0.0-rc.15", features = ["download-binaries"] }
 
 [dev-dependencies]
 # Golden-fixture tests decode base64-embedded PCM/feature blobs.
