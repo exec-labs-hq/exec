@@ -15,10 +15,10 @@ description = "Exec audio engine: full-duplex capture/playback with echo cancell
 
 [dependencies]
 # Cross-platform audio device I/O (CoreAudio / WASAPI / ALSA behind one API).
-cpal = "0.16"
+cpal = "0.18"
 # Lock-free single-producer/single-consumer ring buffers — the only safe way
 # to move samples in/out of real-time audio callbacks (no locks, no allocation).
-ringbuf = "0.4"
+ringbuf = "0.6"
 # JSON (de)serialization for the protocol's control messages.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,7 +27,7 @@ exec-runtime-diagnostics = { path = "../../runtime-diagnostics" }
 exec-runtime-logging = { path = "../../runtime-logging" }
 tracing = "0.1"
 # High-quality windowed-sinc resampling between device rates and 16 kHz.
-rubato = "0.16"
+rubato = "5.1"
 # WAV file reading/writing for --replay mode and tests.
 hound = "3"
 # WebRTC AudioProcessing (AEC3 + noise suppression + AGC). `bundled` compiles
@@ -38,11 +38,11 @@ webrtc-audio-processing-config = { version = "2.1", optional = true }
 # Pinned to an exact release candidate because rc-to-rc API breaks are routine;
 # the (default) `download-binaries` feature fetches the prebuilt onnxruntime
 # library at build time so no system install is needed.
-ort = { version = "=2.0.0-rc.12", features = ["download-binaries"] }
+ort = { version = "=2.0.0-rc.15", features = ["download-binaries"] }
 
 [dev-dependencies]
 # Golden-fixture tests decode base64-embedded PCM/feature blobs.
-base64 = "0.22"
+base64 = "0.23"
 
 [features]
 # webrtc-aec is on by default; disabling it falls back to a pass-through
