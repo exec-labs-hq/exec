@@ -31,6 +31,8 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # A release candidate: rc.15 changed Session::builder and no longer compiles exec-audiod. Upgrade it by hand.
+      - dependency-name: "ort"
     groups:
       cargo:
         patterns: ["*"]
