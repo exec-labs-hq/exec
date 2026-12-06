@@ -16,17 +16,17 @@ exec-runtime-metrics = { path = "../../../../../packages/runtime-metrics" }
 exec-mcp-protocol = { path = "../exec-mcp-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml_edit = "0.20.2"
+toml_edit = "0.25.12"
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "process", "io-util", "fs"] }
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
-portable-pty = "0.8"
+base64 = "0.23"
+portable-pty = "0.9"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 chrono-tz = "0.10.4"
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
 sha2 = "0.10"
 tempfile = "3"
-getrandom = "0.2"
+getrandom = "0.4"
 unicode-segmentation = "1.13"
 url = "2"
 bytes = "1"
@@ -36,11 +36,11 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 regex = "1"
 
 [build-dependencies]
-prettyplease = "0.2"
-schemars = "0.8"
+prettyplease = "0.3"
+schemars = "1.2"
 serde_json = "1"
-syn = { version = "2", features = ["full"] }
-typify = "0.4"
+syn = { version = "3", features = ["full"] }
+typify = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

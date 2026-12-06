@@ -73,11 +73,11 @@ debug = 0
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 cc = "1"
-typify = "0.4"
-schemars = "0.8"
+typify = "0.10"
+schemars = "1.2"
 serde_json = "1"
-syn = { version = "2", features = ["full"] }
-prettyplease = "0.2"
+syn = { version = "3", features = ["full"] }
+prettyplease = "0.3"
 
 [dependencies]
 tracing = "0.1"
@@ -104,9 +104,9 @@ keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync
 zeroize = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 uuid = { version = "1", features = ["v4"] }
-getrandom = "0.2"
+getrandom = "0.4"
 percent-encoding = "2"
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks"] }
 # Content addressing for the conversation ledger: item content hashes and
 # content-addressed artifact paths (feature 2026-07-30-worktree-conversation-ledger).
 sha2 = "0.10"
@@ -115,23 +115,23 @@ sha2 = "0.10"
 # derivation (HMAC-SHA1) and `aes` the vetted block cipher; the CBC chaining is
 # a plain XOR done in crypto.rs and covered by a round-trip test.
 ring = "0.17"
-aes = "0.8"
+aes = "0.9"
 # sync: watch channel for AppState broadcast; time: hold timer (400 ms) and
 # the Voice Input Host handshake timeout
 tokio = { version = "1", features = ["sync", "time", "rt-multi-thread", "macros", "net", "io-util", "process", "fs"] }
 # Real PTY terminal: portable-pty spawns a shell in a pseudo-terminal;
 # base64 encodes the raw byte stream for the Tauri event bridge.
-portable-pty = "0.8"
-base64 = "0.22"
+portable-pty = "0.9"
+base64 = "0.23"
 # translucent pill/console material on macOS (NSVisualEffectView)
-window-vibrancy = "0.6"
+window-vibrancy = "0.8"
 # Conversation titles are bounded by user-perceived characters. Rust chars are
 # code points, so truncating on them can split a flag, a family emoji, or an
 # accented letter. Unicode grapheme segmentation is the only correct boundary.
 unicode-segmentation = "1.13"
 unicode-normalization = "0.1"
 # Canvas watches owned project files and normalizes selected TTC/OTC font faces.
-notify = "8.2"
+notify = "9.0"
 ttf-parser = "0.25.1"
 exec-fatal-record = { path = "crates/exec-fatal-record" }
 exec-daemon = { path = "crates/exec-daemon" }
@@ -169,7 +169,7 @@ libc = "0.2"
 # whole event stream through its own callback model and adds an unmaintained
 # dependency for what is ~80 lines of tap code here).
 [target.'cfg(target_os = "macos")'.dependencies]
-core-graphics = { version = "0.24", features = ["elcapitan"] }
+core-graphics = { version = "0.25", features = ["elcapitan"] }
 core-foundation = { version = "0.10", features = ["mac_os_10_8_features"] }
 objc2 = "0.6"
 block2 = "0.6"
@@ -191,4 +191,4 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
