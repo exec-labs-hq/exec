@@ -28,6 +28,8 @@ mod reaper_tests;
 #[cfg(test)]
 mod run_cancel_tests;
 #[cfg(test)]
+mod run_steps_tests;
+#[cfg(test)]
 mod run_test_fixture;
 #[cfg(test)]
 mod run_tests;
