@@ -22,14 +22,14 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "@figma/plugin-typings": "^1.140.0",
-    "@types/node": "^25.9.9",
-    "ai": "^7.0.127",
+    "@figma/plugin-typings": "^1.143.0",
+    "@types/node": "^26.6.11",
+    "ai": "^7.0.188",
     "esbuild": "^0.28.2",
     "tsx": "^4.19.0",
     "typescript": "^7.0.2",
-    "vite": "8.1.4",
-    "vitest": "^4.1.0"
+    "vite": "8.4.1",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "image-size": "2.0.3"
