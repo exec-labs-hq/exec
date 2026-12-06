@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/ci-canvas-save-probe.yml
       - apps/desktop/e2e/diagnostics/canvas-save-order.spec.ts
+      - apps/desktop/e2e/diagnostics/voice-recovery-clear.spec.ts
   workflow_dispatch:
 
 permissions:
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   canvas-save:
-    name: Canvas save order on Linux WebKit
+    name: Canvas save order and voice toast on Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -53,9 +54,17 @@ jobs:
       - name: Replay 30 times with one worker
         run: npx playwright test -c playwright.diagnostics.config.ts e2e/diagnostics/canvas-save-order.spec.ts --project=webkit --repeat-each=30 --workers=1 --trace=on --reporter=list 2>&1 | tee "$RUNNER_TEMP/probe.log"
 
+      - name: Voice recovery toast, 30 runs with two workers on Linux Chromium
+        if: ${{ !cancelled() }}
+        run: npx playwright test -c playwright.diagnostics.config.ts e2e/diagnostics/voice-recovery-clear.spec.ts --project=chromium --repeat-each=30 --workers=2 --trace=on --reporter=list 2>&1 | tee "$RUNNER_TEMP/voice.log"
+
+      - name: Failed-save toast spec, 30 runs with two workers on Linux WebKit
+        if: ${{ !cancelled() }}
+        run: npx playwright test e2e/specs/06-files-editors-and-diffs.spec.ts:29 --project=webkit --repeat-each=30 --workers=2 --trace=on --reporter=list 2>&1 | tee "$RUNNER_TEMP/save-toast.log" | tail -15
+
       - name: Summarize the failing runs
         if: ${{ !cancelled() }}
-        run: grep -E "SAVE_ORDER" "$RUNNER_TEMP/probe.log" | sort | uniq -c | sort -rn | head -40 | cut -c1-900 || true
+        run: grep -hE "SAVE_ORDER|VOICE_PROBE" "$RUNNER_TEMP/probe.log" "$RUNNER_TEMP/voice.log" | sort | uniq -c | sort -rn | head -40 | cut -c1-1200 || true
 
       - name: Upload traces
         if: ${{ !cancelled() }}
