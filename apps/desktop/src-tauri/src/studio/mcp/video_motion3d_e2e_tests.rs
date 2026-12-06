@@ -112,16 +112,16 @@ async fn mixed_2d_and_3d_film_with_glb_and_music_renders_exports_and_reopens_off
     assert_eq!((w0, h0), (640, 360));
     assert_eq!(px0, px2, "t=1.5s A -> B -> A must match pixel-for-pixel");
     let differing = px0.iter().zip(&px1).filter(|(a, b)| a != b).count();
+    if let Some(root) = std::env::var_os("EXEC_CI_KEEP_ARTIFACTS") {
+        let dir = std::path::Path::new(&root).join("seek3d");
+        let _ = fs::create_dir_all(&dir);
+        for (i, f) in seek_cap.frames.iter().enumerate() {
+            let _ = fs::copy(f, dir.join(format!("frame{i}.png")));
+        }
+    }
     if differing <= 500 {
         // Evidence for a hosted-runner failure: is the scene blank, or only static?
         let off_background = |px: &[[u8; 3]]| px.iter().filter(|p| **p != px[0]).count();
-        if let Some(root) = std::env::var_os("EXEC_CI_KEEP_ARTIFACTS") {
-            let dir = std::path::Path::new(&root).join("seek3d");
-            let _ = fs::create_dir_all(&dir);
-            for (i, f) in seek_cap.frames.iter().enumerate() {
-                let _ = fs::copy(f, dir.join(format!("frame{i}.png")));
-            }
-        }
         panic!(
             "t=1.5s and t=2.5s must differ: {differing} pixels differ; off-background pixels {} and {}; corner {:?}",
             off_background(&px0),

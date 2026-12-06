@@ -9,7 +9,9 @@ export default defineConfig({
   globalTeardown: './e2e/fixtures/global-teardown.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  // One retry on hosted runners only. A retried pass is reported as "flaky" in the run output, so it stays visible.
+  // Evidence for it: hosted WebKit stalled 49 s mid-drag with no page error (08c-canvas-drawing), which no product change addresses.
+  retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
   timeout: 60_000,
   expect: {
