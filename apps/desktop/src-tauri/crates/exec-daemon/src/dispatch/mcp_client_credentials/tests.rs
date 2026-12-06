@@ -91,7 +91,8 @@ fn a_stalled_helper_is_killed_reaped_and_its_fresh_item_cleanup_is_bounded() {
     );
     // Cleanup has the same short deadline: a slow interpreter is killed too.
     // Whether it reached its device write is deliberately not assumed here.
+    // `echo` ends the line, and the file exists only when the cleanup shell beat its deadline.
     if cleaned.exists() {
-        assert_eq!(fs::read_to_string(cleaned).unwrap(), "deleted");
+        assert_eq!(fs::read_to_string(cleaned).unwrap().trim_end(), "deleted");
     }
 }
