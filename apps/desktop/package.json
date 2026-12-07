@@ -55,7 +55,7 @@
     "@xterm/xterm": "^6.0.0",
     "culori": "^4.0.2",
     "framer-motion": "^12.0.0",
-    "katex": "^0.16.47",
+    "katex": "^0.18.10",
     "lib0": "0.2.119",
     "lucide-react": "^0.562.0",
     "material-icon-theme": "^5.37.0",
@@ -77,9 +77,9 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.7.0",
-    "happy-dom": "20.11.2",
+    "happy-dom": "21.0.4",
     "typescript": "^5",
-    "vite": "^6",
+    "vite": "^6.4.6",
     "vite-plugin-top-level-await": "1.6.0",
     "vitest": "^5.0.1",
     "yaml": "2.9.0"
@@ -89,6 +89,8 @@
     "vite-plugin-top-level-await": {
       "@swc/core": "1.15.47",
       "@swc/wasm": "1.15.30"
-    }
+    },
+    "ws": "^8.23.1",
+    "image-size": "^2.3.0"
   }
 }

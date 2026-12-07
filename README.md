@@ -106,7 +106,17 @@ flowchart LR
 | `services/api` | Optional cloud API (Go, Postgres) |
 | `docs` | Architecture notes and contracts, start at [`docs/INDEX.md`](docs/INDEX.md) |
 
+## Install
+
+Download the latest DMG from [Releases](https://github.com/exec-labs-hq/exec/releases/latest): `Exec-macOS-arm64.dmg` for Apple Silicon.
+Exec is not notarized yet, so macOS asks you to confirm the first launch.
+Open the app once, then go to System Settings, Privacy & Security, and choose Open Anyway.
+Or run `xattr -dr com.apple.quarantine /Applications/Exec.app`.
+Later updates install from inside the app and skip this step.
+
 ## Getting started
+
+To build from source instead:
 
 Requires macOS, Node.js 20+, Rust stable, Go 1.25+, Docker, and `brew install cmake meson ninja pkg-config`.
 
@@ -122,7 +132,7 @@ Run `make help` for all targets, and `bash scripts/agents/agent-verify` before o
 ## Project status
 
 Exec is early and moves fast.
-macOS on Apple Silicon is the supported platform today.
+macOS on Apple Silicon is the supported platform today. Intel builds are not published yet.
 The agent adapters track each vendor's CLI, so a vendor update can occasionally break an integration until it is patched.
 Bug reports with a diagnostics zip help the most.
 
