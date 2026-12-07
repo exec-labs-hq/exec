@@ -221,6 +221,10 @@ test('the Intel release supplies a pinned static runtime and checks inference in
   const smoke = steps.find((step) => step.name === 'Smoke test the installed DMG');
   assert.match(smoke.run, /--intel-silero/);
   assert.match(smoke.run, /provision-models\.ts/);
-  assert.ok(steps.some((step) => step.if === "matrix.arch == 'x86_64'"
-    && step.run?.includes('shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys')));
+  const wake = steps.find((step) => step.name === 'Verify native Intel wake-word inference');
+  assert.equal(wake.if, "matrix.arch == 'x86_64'");
+  assert.equal(wake.env.EXEC_WAKE_MODEL_REQUIRED, '1');
+  assert.match(wake.run, /shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys/);
+  assert.match(wake.run, /grep -Fx "test \$wake_test \.\.\. ok"/,
+    'a stale cargo test filter must fail the wake-word check');
 });

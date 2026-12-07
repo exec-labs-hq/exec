@@ -169,8 +169,11 @@ jobs:
         if: matrix.arch == 'x86_64'
         run: |
           set -euo pipefail
-          echo "xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
-          echo "sdk=$(xcrun --sdk macosx --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+          xcode="$(xcodebuild -version | awk '/Build version/ {print $3}')"
+          sdk="$(xcrun --sdk macosx --show-sdk-build-version)"
+          test -n "$xcode"
+          test -n "$sdk"
+          printf 'xcode=%s\nsdk=%s\n' "$xcode" "$sdk" >> "$GITHUB_OUTPUT"
 
       - name: Restore Intel ONNX Runtime
         id: intel_ort_cache
@@ -291,10 +294,14 @@ jobs:
           set -euo pipefail
           npm --prefix packages/core exec -- tsx packages/core/scripts/provision-wake-models.mts
           export ORT_LIB_PATH="$EXEC_INTEL_ORT_LIB_DIR"
-          export MACOSX_DEPLOYMENT_TARGET="$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").bundle.macOS.minimumSystemVersion')"
+          MACOSX_DEPLOYMENT_TARGET="$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").bundle.macOS.minimumSystemVersion')"
+          export MACOSX_DEPLOYMENT_TARGET
+          wake_test=detect::wake_model::tests::shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys
+          wake_log="$RUNNER_TEMP/intel-wake-test.log"
           cargo test --manifest-path packages/engine/Cargo.toml --locked --release \
             --target x86_64-apple-darwin --target-dir "$EXEC_ENGINE_CARGO_TARGET_DIR" -p exec-audiod --lib \
-            shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys
+            -- "$wake_test" --exact --color never | tee "$wake_log"
+          grep -Fx "test $wake_test ... ok" "$wake_log" > /dev/null
 
       - name: Keep the DMG when the build or smoke test fails
         if: failure()
