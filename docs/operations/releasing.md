@@ -26,7 +26,7 @@ Do this after any change to the build, the Dependabot bumps, or the workflow its
 
 The Intel runner builds CPU-only ONNX Runtime 1.24.2 from pinned Microsoft source and caches the static archive by source, SDK, and build recipe.
 The audio engine links the archive into the executable. A clean Intel install needs no system ONNX Runtime.
-The Intel job verifies the installed app's architecture, replays a speech fixture through the installed audio engine, and runs the wake-word fixtures before Assemble can accept the artifacts.
+The Intel job verifies the installed app's architecture and bundled runtimes, replays a speech fixture through the installed audio engine, and runs the wake-word fixtures before Assemble can accept the artifacts.
 
 ## What a release contains
 

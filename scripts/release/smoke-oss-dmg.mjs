@@ -6,6 +6,7 @@ import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 
+import { verifyPackage as verifyInstalledExec } from '../build/verify-execd-package.mjs';
 import { verifyIntelAudio } from './smoke-intel-audio.mjs';
 import { describeExit, emergencyStop, lsof, ownedChild, run, startDaemon, stopDaemon, waitFor } from './smoke-oss-process.mjs';
 
@@ -243,6 +244,11 @@ async function main(argv) {
       await run('/usr/sbin/spctl', ['--assess', '--type', 'execute', app], 30_000);
     }
     if (intel) {
+      await verifyInstalledExec({
+        app,
+        architecture: 'x86_64',
+        signingMode: process.env.EXEC_REQUIRE_SIGNING === '1' ? 'release' : 'local',
+      });
       const config = JSON.parse(await readFile(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url)));
       await verifyIntelAudio({ app, root, model: argv[2], minimumSystemVersion: config.bundle.macOS.minimumSystemVersion });
       process.stdout.write('Intel package architecture, deployment target, and installed Silero replay passed.\n');
