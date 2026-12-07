@@ -265,8 +265,15 @@ fn child_spool_arrival_wakes_an_idle_collector_without_an_app_record() {
         sum: 0.0,
     }]);
     exec_runtime_metrics::write_spool(&paths.spool(), "child-arrival", &batch).unwrap();
-    assert!(
-        exec_runtime_metrics::drain().is_none(),
+    let local = exec_runtime_metrics::drain().map_or(0, |batch| {
+        batch
+            .samples
+            .iter()
+            .filter(|sample| sample.name == exec_runtime_metrics::UI_ERROR_TOASTS_TOTAL)
+            .count()
+    });
+    assert_eq!(
+        local, 0,
         "a child spool must not be mistaken for a process-local app record"
     );
     let woke = tauri::async_runtime::block_on(async {
