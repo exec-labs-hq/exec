@@ -63,9 +63,14 @@ pub(super) fn map_helper_err(
             stderr_tail,
         } => {
             let job_code = JobErrorCode::from_helper_code(&code);
+            let step = if job_code == JobErrorCode::WebkitFailed {
+                format!(" step={}", super::webkit_step::webkit_step_tag(&message))
+            } else {
+                String::new()
+            };
             let stderr_tail = or_outcome(
                 stderr_tail,
-                format!("helper_reported code={code} exit={exit_code:?}"),
+                format!("helper_reported code={code} exit={exit_code:?}{step}"),
             );
             let user_msg = if job_code == JobErrorCode::CorruptMedia {
                 clips
