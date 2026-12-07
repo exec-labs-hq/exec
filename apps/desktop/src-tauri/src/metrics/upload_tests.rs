@@ -25,6 +25,21 @@ fn drained_launches() -> Option<f64> {
     })
 }
 
+/// What the registry holds for one metric. The registry and its on/off switch are process-wide, and while a test here has
+/// recording on, any other test that reaches instrumented product code (video export, Motion 3D, the updater) records into
+/// it too, without taking the lock. So a test may only count its own metric, never everything in the registry.
+fn drained_samples(name: &str) -> Vec<Sample> {
+    exec_runtime_metrics::drain()
+        .map(|batch| {
+            batch
+                .samples
+                .into_iter()
+                .filter(|sample| sample.name == name)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[test]
 fn the_body_carries_the_batch_and_the_install_but_no_account() {
     let body = body("0b0a3a4e-95c1-4c0a-8d3e-0d5f4f7d1b11", "1.2.3", &launch());
@@ -101,8 +116,8 @@ fn completed_http_upload_leaves_the_registry_clean_without_dirtying_again() {
 
     assert_eq!(outcome, Flush::Settled);
     assert!(
-        exec_runtime_metrics::drain().is_none(),
-        "a completed upload must leave the registry completely clean"
+        drained_samples(exec_runtime_metrics::APP_LAUNCHES_TOTAL).is_empty(),
+        "a completed upload must leave none of its samples in the registry"
     );
     exec_runtime_metrics::set_enabled(false);
 }
@@ -166,14 +181,22 @@ fn flush_splits_over_256_series_and_reabsorbs_only_failed_chunks() {
     assert_eq!(total_recorded, 390);
 
     let seen_sizes = RefCell::new(Vec::new());
+    let seen_ours = RefCell::new(Vec::new());
     let call_idx = RefCell::new(0usize);
     let outcome = tauri::async_runtime::block_on(flush_with(
         spool.path(),
         "0b0a3a4e-95c1-4c0a-8d3e-0d5f4f7d1b11",
         true,
         |payload| {
-            let count = payload["samples"].as_array().unwrap().len();
-            seen_sizes.borrow_mut().push(count);
+            let samples = payload["samples"].as_array().unwrap();
+            seen_sizes.borrow_mut().push(samples.len());
+            let ours = samples
+                .iter()
+                .filter(|sample| {
+                    sample["n"] == exec_runtime_metrics::AGENT_SESSION_OPERATIONS_TOTAL
+                })
+                .count();
+            seen_ours.borrow_mut().push(ours);
             let idx = {
                 let mut c = call_idx.borrow_mut();
                 let current = *c;
@@ -184,6 +207,9 @@ fn flush_splits_over_256_series_and_reabsorbs_only_failed_chunks() {
                 if idx == 0 {
                     Ok(())
                 } else {
+                    // A sample from elsewhere in the process lands while the failed chunk is being re-absorbed.
+                    // Concurrent tests do this for real; recording it here makes the case deterministic.
+                    exec_runtime_metrics::inc(exec_runtime_metrics::APP_UNCLEAN_EXITS_TOTAL, &[]);
                     Err(ServiceError::new("cloud_unavailable", "busy", true))
                 }
             }
@@ -196,10 +222,15 @@ fn flush_splits_over_256_series_and_reabsorbs_only_failed_chunks() {
     assert!(sizes
         .iter()
         .all(|&n| n <= exec_runtime_metrics::MAX_BATCH_SAMPLES));
-    assert_eq!(sizes.iter().sum::<usize>(), 390);
+    let ours = seen_ours.into_inner();
+    assert_eq!(ours.iter().sum::<usize>(), 390);
 
-    let remaining = exec_runtime_metrics::drain().expect("failed second chunk re-absorbed");
-    assert_eq!(remaining.samples.len(), sizes[1]);
+    let remaining = drained_samples(exec_runtime_metrics::AGENT_SESSION_OPERATIONS_TOTAL);
+    assert_eq!(
+        remaining.len(),
+        ours[1],
+        "only the failed chunk's own samples come back"
+    );
     exec_runtime_metrics::set_enabled(false);
 }
 
@@ -227,7 +258,7 @@ fn opting_out_mid_flush_stops_sending_and_never_reabsorbs_failed_chunks() {
     assert_eq!(outcome, Flush::Idle);
     exec_runtime_metrics::set_enabled(true);
     assert!(
-        exec_runtime_metrics::drain().is_none(),
+        drained_samples(exec_runtime_metrics::APP_LAUNCHES_TOTAL).is_empty(),
         "opt-out during in-flight failure must not re-populate the registry"
     );
     exec_runtime_metrics::set_enabled(false);
