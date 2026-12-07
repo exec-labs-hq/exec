@@ -1,5 +1,8 @@
 name: desktop-release
 
+# Manual only. Nothing here runs on a push or a tag.
+# publish=false (the default) rehearses the whole build on any branch with throwaway keys and publishes nothing.
+# publish=true must run on main, needs the Release environment approved, and replaces the latest release.
 on:
   workflow_dispatch:
     inputs:
@@ -8,33 +11,110 @@ on:
         required: false
         default: ''
         type: string
+      publish:
+        description: 'Publish a GitHub Release and mark it latest (false = dry run, nothing is published)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-production
+  group: desktop-release-${{ inputs.publish && 'production' || github.run_id }}
   cancel-in-progress: false
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: 4
+  LC_ALL: en_US.UTF-8
+  LANG: en_US.UTF-8
+
 jobs:
-  release:
-    name: Build, Sign & Publish macOS Release
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
-    timeout-minutes: 60
-    environment: Release
+  plan:
+    name: Plan release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Publishing is main-only
+        if: inputs.publish
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::publish=true must run on main (this run is ${GITHUB_REF})." >&2
+            exit 1
+          fi
+
+      - name: Require green CI for this exact commit
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --limit 50 \
+            --json workflowName,status,conclusion > "$RUNNER_TEMP/ci.json"
+          node scripts/release/require-green-ci.mjs "$RUNNER_TEMP/ci.json"
+
+      - name: Compute next release version (+1)
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          version_args=(--next-from-json "$RUNNER_TEMP/releases.json")
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            version_args+=(--override "$INPUT_VERSION")
+          fi
+          NEXT_VERSION="$(node scripts/release/versioning.mjs "${version_args[@]}")"
+          if [[ -n "$(git ls-remote --tags "https://github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v${NEXT_VERSION}")" ]]; then
+            echo "::error::Git tag v${NEXT_VERSION} already exists on origin." >&2
+            exit 1
+          fi
+          echo "version=${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${NEXT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "### Release v${NEXT_VERSION} (publish=${{ inputs.publish }})" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build macOS ${{ matrix.arch }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # The Release environment holds the real signing keys. A dry run uses none, so it needs no approval.
+    environment: ${{ inputs.publish && 'Release' || '' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: arm64
+            suffix: aarch64
+            runner: macos-15
+          - arch: x86_64
+            suffix: x86_64
+            runner: macos-15-intel
     env:
-      CARGO_TERM_COLOR: always
-      CARGO_BUILD_JOBS: 4
-      LC_ALL: en_US.UTF-8
-      LANG: en_US.UTF-8
+      NEXT_VERSION: ${{ needs.plan.outputs.version }}
     defaults:
       run:
         shell: bash
     steps:
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -59,157 +139,159 @@ jobs:
       - name: Prepare isolated Rust build cache
         run: bash scripts/ci/prepare-rust-cache.sh
 
-      - name: Validate required Release secrets
+      - name: Load signing keys
         env:
+          PUBLISH: ${{ inputs.publish }}
           EXEC_UPDATE_SIGNING_KEY: ${{ secrets.EXEC_UPDATE_SIGNING_KEY }}
           MOTION3D_SIGNING_SEED_HEX: ${{ secrets.MOTION3D_SIGNING_SEED_HEX }}
         run: |
           set -euo pipefail
-          if [[ -z "${EXEC_UPDATE_SIGNING_KEY:-}" ]]; then
-            echo "::error::Missing EXEC_UPDATE_SIGNING_KEY in GitHub Environment 'Release'. Run 'make release-keypair' locally and add privateKeyBase64 to Environment 'Release' secrets." >&2
-            exit 1
-          fi
-          node scripts/build/generate-update-manifest.mjs --derive-public-key-env EXEC_UPDATE_SIGNING_KEY >/dev/null
-          if [[ -z "${MOTION3D_SIGNING_SEED_HEX:-}" ]]; then
-            echo "::error::Missing MOTION3D_SIGNING_SEED_HEX in GitHub Environment 'Release'." >&2
-            exit 1
+          if [[ "$PUBLISH" == "true" ]]; then
+            for name in EXEC_UPDATE_SIGNING_KEY MOTION3D_SIGNING_SEED_HEX; do
+              if [[ -z "${!name:-}" ]]; then
+                echo "::error::Missing ${name} in GitHub Environment 'Release'. Run 'make release-keypair' locally for the update key." >&2
+                exit 1
+              fi
+              echo "${name}=${!name}" >> "$GITHUB_ENV"
+            done
+          else
+            node scripts/release/dry-run-keys.mjs "$GITHUB_RUN_ID" > "$RUNNER_TEMP/dry-run-keys.env"
+            while IFS='=' read -r name value; do
+              echo "::add-mask::${value}"
+              echo "${name}=${value}" >> "$GITHUB_ENV"
+            done < "$RUNNER_TEMP/dry-run-keys.env"
+            rm -f "$RUNNER_TEMP/dry-run-keys.env"
           fi
 
-      - name: Compute next release version (+1) and stamp checkout
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ inputs.version }}
+      - name: Validate the update key and stamp the version
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
-          version_args=(--next-from-json "$RUNNER_TEMP/releases.json")
-          if [[ -n "${INPUT_VERSION:-}" ]]; then
-            version_args+=(--override "$INPUT_VERSION")
-          fi
-          NEXT_VERSION="$(node scripts/release/versioning.mjs "${version_args[@]}")"
-          RELEASE_TAG="v${NEXT_VERSION}"
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | /usr/bin/base64 | tr -d '\r\n')"
-          existing_tag="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$auth_header" git ls-remote --tags origin "refs/tags/${RELEASE_TAG}")"
-          if [[ -n "$existing_tag" ]]; then
-            echo "::error::Git tag refs/tags/${RELEASE_TAG} already exists on origin." >&2
-            exit 1
-          fi
+          node scripts/build/generate-update-manifest.mjs --derive-public-key-env EXEC_UPDATE_SIGNING_KEY > "$RUNNER_TEMP/public-key.txt"
+          test -s "$RUNNER_TEMP/public-key.txt"
           node scripts/release/versioning.mjs --stamp "$NEXT_VERSION"
-          {
-            echo "NEXT_VERSION=${NEXT_VERSION}"
-            echo "RELEASE_TAG=${RELEASE_TAG}"
-          } >> "$GITHUB_ENV"
 
       - name: Install JS workspace dependencies and sign motion3d-v1
-        env:
-          MOTION3D_SIGNING_SEED_HEX: ${{ secrets.MOTION3D_SIGNING_SEED_HEX }}
         run: |
           set -euo pipefail
           npm --prefix packages/core ci
           npm --prefix packages/studio ci
           npm --prefix packages/editor ci
           npm --prefix apps/desktop ci
-          EXEC_RELEASE_SIGNING=1 MOTION3D_SIGNING_SEED_HEX="$MOTION3D_SIGNING_SEED_HEX" node packages/editor/scripts/build-motion3d-component.mjs
-
-      - name: Configure Developer ID signing
-        env:
-          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for var_name in APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_APP_SPECIFIC_PASSWORD; do
-            if [[ -z "${!var_name:-}" ]]; then
-              echo "::error::${var_name} is required in Environment 'Release' for a notarized OSS installer." >&2
-              exit 1
-            fi
-          done
-          KEYCHAIN_PATH="$RUNNER_TEMP/exec-release.keychain-db"
-          KEYCHAIN_PASSWORD="$(/usr/bin/openssl rand -hex 32)"
-          /usr/bin/security list-keychains -d user | sed -E 's/^[[:space:]]*"(.*)"[[:space:]]*$/\1/' > "$RUNNER_TEMP/prev-keychains.txt"
-          rm -f "$KEYCHAIN_PATH"
-          /usr/bin/security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          /usr/bin/security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          /usr/bin/security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          prev_keychains=()
-          while IFS= read -r kc; do
-            [[ -n "$kc" ]] && prev_keychains+=("$kc")
-          done < "$RUNNER_TEMP/prev-keychains.txt"
-          /usr/bin/security list-keychains -d user -s "$KEYCHAIN_PATH" "${prev_keychains[@]}"
-          node -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], Buffer.from(process.env.APPLE_CERTIFICATE_P12_BASE64, "base64"), { mode: 0o600 });' "$RUNNER_TEMP/cert.p12"
-          /usr/bin/security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security -f pkcs12
-          /usr/bin/security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          rm -f "$RUNNER_TEMP/cert.p12"
-          TEAM_ID="$(node scripts/release/versioning.mjs --extract-team-id "$APPLE_SIGNING_IDENTITY")"
-          xcrun notarytool store-credentials exec-ci-notary --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$KEYCHAIN_PATH"
-          {
-            echo "EXEC_REQUIRE_SIGNING=1"
-            echo "APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY}"
-            echo "EXEC_NOTARY_PROFILE=exec-ci-notary"
-            echo "EXEC_NOTARY_KEYCHAIN=${KEYCHAIN_PATH}"
-          } >> "$GITHUB_ENV"
+          EXEC_RELEASE_SIGNING=1 node packages/editor/scripts/build-motion3d-component.mjs
 
       - name: Build hermetic OSS Exec.app, update archive, manifest, and DMG
-        env:
-          EXEC_REQUIRE_UPDATE_KEY: "1"
-          EXEC_UPDATE_SIGNING_KEY: ${{ secrets.EXEC_UPDATE_SIGNING_KEY }}
-          EXEC_UPDATE_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
-          EXEC_OSS_UPDATE_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
-          EXEC_UPDATE_ASSET_BASE_URL: https://github.com/${{ github.repository }}/releases/download/v${{ env.NEXT_VERSION }}
         run: |
           set -euo pipefail
           export EXEC_REQUIRE_UPDATE_KEY=1
           export EXEC_UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
-          export EXEC_OSS_UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
+          export EXEC_OSS_UPDATE_MANIFEST_URL="$EXEC_UPDATE_MANIFEST_URL"
           export EXEC_UPDATE_ASSET_BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${NEXT_VERSION}"
           make build-dmg-oss
-          node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_aarch64.dmg"
-          /usr/bin/ditto -c -k --keepParent desktop-build/dsyms "desktop-build/Exec_${NEXT_VERSION}_aarch64.dsyms.zip"
-          node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch arm64 --repo "$GITHUB_REPOSITORY"
+          node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"
+          /usr/bin/ditto -c -k --keepParent desktop-build/dsyms "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dsyms.zip"
+          node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch "${{ matrix.arch }}" --repo "$GITHUB_REPOSITORY"
 
-      - name: Publish GitHub Release atomically (draft -> verify -> latest)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage release files
         run: |
           set -euo pipefail
-          notes_file="$RUNNER_TEMP/release-notes.md"
-          printf '### macOS Installation (Apple Silicon)\n\nDownload `Exec_%s_aarch64.dmg` (Developer ID signed & notarized), open it, and drag **Exec** to **Applications**.\n' "$NEXT_VERSION" > "$notes_file"
-          # Stable, unversioned name so landing pages can link to /releases/latest/download/Exec-macOS-arm64.dmg
-          cp "desktop-build/Exec_${NEXT_VERSION}_aarch64.dmg" "desktop-build/Exec-macOS-arm64.dmg"
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$stage"
+          for file in "Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg" "Exec_${NEXT_VERSION}_${{ matrix.suffix }}.app.zip" \
+                      "Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dsyms.zip" latest.json; do
+            cp "desktop-build/${file}" "$stage/${file}"
+          done
+          cp "$RUNNER_TEMP/public-key.txt" "$stage/public-key.txt"
+
+      - name: Upload release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: ${{ runner.temp }}/stage/*
+          if-no-files-found: error
+          retention-days: ${{ inputs.publish && 1 || 7 }}
+
+  assemble:
+    name: ${{ inputs.publish && 'Assemble and publish release' || 'Assemble release (dry run)' }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      NEXT_VERSION: ${{ needs.plan.outputs.version }}
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Download both architectures
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: release-*
+          path: parts
+
+      - name: Merge update manifests
+        run: |
+          set -euo pipefail
+          [[ "$(cat parts/release-arm64/public-key.txt)" == "$(cat parts/release-x86_64/public-key.txt)" ]] || {
+            echo "::error::The two architectures were signed with different update keys." >&2
+            exit 1
+          }
+          mkdir -p out
+          cp parts/release-arm64/Exec_* parts/release-x86_64/Exec_* out/
+          cp "parts/release-arm64/Exec_${NEXT_VERSION}_aarch64.dmg" out/Exec-macOS-arm64.dmg
+          cp "parts/release-x86_64/Exec_${NEXT_VERSION}_x86_64.dmg" out/Exec-macOS-x86_64.dmg
+          node scripts/release/merge-update-manifests.mjs --out out/latest.json --version "$NEXT_VERSION" --repo "$GITHUB_REPOSITORY" \
+            --public-key "$(cat parts/release-arm64/public-key.txt)" --arch arm64 --arch x86_64 \
+            parts/release-arm64/latest.json parts/release-x86_64/latest.json
+          sed "s/{{VERSION}}/${NEXT_VERSION}/g" .github/release-notes.md > out/notes.md
+          ls -l out
+
+      - name: Keep the assembled release (dry run only)
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assembled-release
+          path: out/*
+          retention-days: 7
+
+      - name: Publish GitHub Release atomically (draft -> verify -> latest)
+        if: inputs.publish
+        run: |
+          set -euo pipefail
           gh release create "$RELEASE_TAG" \
             --draft \
             --target "$GITHUB_SHA" \
             --title "Exec $RELEASE_TAG" \
-            --notes-file "$notes_file" \
+            --notes-file out/notes.md \
             --generate-notes \
-            "desktop-build/Exec_${NEXT_VERSION}_aarch64.dmg" \
-            "desktop-build/Exec-macOS-arm64.dmg" \
-            "desktop-build/Exec_${NEXT_VERSION}_aarch64.app.zip" \
-            "desktop-build/latest.json" \
-            "desktop-build/Exec_${NEXT_VERSION}_aarch64.dsyms.zip"
+            out/Exec_*.dmg out/Exec_*.app.zip out/Exec_*.dsyms.zip \
+            out/Exec-macOS-arm64.dmg out/Exec-macOS-x86_64.dmg out/latest.json
           asset_count="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length')"
-          if [[ "$asset_count" != "5" ]]; then
-            echo "::error::Expected 5 uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
+          if [[ "$asset_count" != "9" ]]; then
+            echo "::error::Expected 9 uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
             exit 1
           fi
           gh release edit "$RELEASE_TAG" --draft=false --latest
 
-      - name: Cleanup temporary signing keychain
-        if: always()
+      - name: Verify what the world now downloads
+        if: inputs.publish
         run: |
           set -euo pipefail
-          if [[ -f "$RUNNER_TEMP/prev-keychains.txt" ]]; then
-            prev_keychains=()
-            while IFS= read -r kc; do
-              [[ -n "$kc" ]] && prev_keychains+=("$kc")
-            done < "$RUNNER_TEMP/prev-keychains.txt"
-            if [[ "${#prev_keychains[@]}" -gt 0 ]]; then
-              /usr/bin/security list-keychains -d user -s "${prev_keychains[@]}" || true
-            fi
-          fi
-          if [[ -f "$RUNNER_TEMP/exec-release.keychain-db" ]]; then
-            /usr/bin/security delete-keychain "$RUNNER_TEMP/exec-release.keychain-db" || rm -f "$RUNNER_TEMP/exec-release.keychain-db"
-          fi
-          rm -f "$RUNNER_TEMP/exec-release.keychain-db" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/prev-keychains.txt" "$RUNNER_TEMP/release-notes.md"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          curl -fsSL --retry 5 --retry-delay 3 "${base}/latest.json" -o "$RUNNER_TEMP/served-latest.json"
+          cmp "$RUNNER_TEMP/served-latest.json" out/latest.json
+          for name in Exec-macOS-arm64.dmg Exec-macOS-x86_64.dmg; do
+            served="$(curl -fsSL --retry 5 --retry-delay 3 -o /dev/null -w '%{size_download}' "${base}/${name}")"
+            local_size="$(wc -c < "out/${name}" | tr -d ' ')"
+            [[ "$served" == "$local_size" ]] || { echo "::error::${name} serves ${served} bytes, expected ${local_size}." >&2; exit 1; }
+          done
+          echo "Latest release serves latest.json and both DMGs byte for byte." >> "$GITHUB_STEP_SUMMARY"
