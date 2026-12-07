@@ -151,6 +151,7 @@ test('desktop-release.yml is manual, dry-runs by default, and publishes both arc
   ]);
   const buildRun = build.steps.map((step) => String(step.run ?? '')).join('\n');
   assert.doesNotMatch(buildRun, /APPLE_|notarytool|EXEC_REQUIRE_SIGNING/, 'there is no Apple Developer ID, so nothing may require one');
+  assert.match(buildRun, /brew install meson ninja cmake pkgconf/, 'the audio engine needs meson on a hosted runner');
   assert.match(buildRun, /make build-dmg-oss/);
   assert.match(buildRun, /smoke-oss-dmg\.mjs/);
   assert.match(buildRun, /verify-release-artifacts\.mjs/);
