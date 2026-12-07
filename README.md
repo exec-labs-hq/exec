@@ -118,7 +118,7 @@ Later updates install from inside the app and skip this step.
 
 To build from source instead:
 
-Requires macOS, Node.js 20+, Rust stable, Go 1.25+, Docker, and `brew install cmake meson ninja pkg-config`.
+Requires macOS, Node.js 20+, Rust stable, Go 1.26+, Docker, and `brew install cmake meson ninja pkg-config`.
 
 ```bash
 make install            # install dependencies

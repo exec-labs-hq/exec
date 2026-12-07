@@ -82,6 +82,9 @@ export function installFrameQueue() {
     return next;
   });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => callbacks.delete(id));
+  // happy-dom 21 implements Web Animations, which makes the Astryx Spinner schedule its own animation frame.
+  // That frame is not the Studio render loop this queue audits, so keep the Web Animations-free environment.
+  Object.defineProperty(Element.prototype, 'getAnimations', { value: undefined, configurable: true, writable: true });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(960);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(640);

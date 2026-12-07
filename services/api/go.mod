@@ -1,6 +1,6 @@
 module github.com/exec/api
 
-go 1.25.10
+go 1.26.11
 
 require (
 	github.com/OpenRouterTeam/go-sdk v0.8.32
