@@ -16,11 +16,14 @@ pub(super) fn tls_config(
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
         certified.signing_key.serialize_der(),
     ));
-    let tls =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()?
-            .with_no_client_auth()
-            .with_single_cert(vec![certificate.clone()], key)?;
+    // Test-only loopback endpoint with a self-signed cert: the ring provider's missing post-quantum groups (the rustls 0.23.48
+    // deprecation) do not matter here, and aws-lc-rs would add a C build dependency to the tests.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.clone()], key)?;
     Ok((
         RemoteTestEndpoint {
             url: "https://localhost:0".to_owned(),

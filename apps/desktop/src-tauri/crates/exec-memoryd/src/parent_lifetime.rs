@@ -18,7 +18,9 @@ pub async fn watch(shutdown: ShutdownCoordinator) -> io::Result<()> {
     {
         return Err(io::Error::last_os_error());
     }
-    let pipe = AsyncFd::new(fd)?;
+    // SAFETY: `fd` is an owned, open descriptor, and `AsyncFd` takes ownership, so it stays open and unchanged for the
+    // `AsyncFd`'s whole life, which is what `register` requires. (`AsyncFd::new` is deprecated as unsound for raw fds.)
+    let pipe = unsafe { AsyncFd::register(fd) }?;
     loop {
         let mut ready = pipe.readable().await?;
         match ready.try_io(|inner| {

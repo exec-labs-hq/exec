@@ -87,7 +87,11 @@ fn client_config(certificate: &[u8]) -> Result<ClientConfig, DaemonClientError> 
     roots
         .add(CertificateDer::from(certificate.to_vec()))
         .map_err(|error| DaemonClientError::transport(error.to_string()))?;
-    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    // Test-only loopback endpoint with a self-signed cert: the ring provider's missing post-quantum groups (the rustls 0.23.48
+    // deprecation) do not matter here, and aws-lc-rs would add a C build dependency to the tests.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| DaemonClientError::transport(error.to_string()))
         .map(|config| config.with_root_certificates(roots).with_no_client_auth())
