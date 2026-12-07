@@ -3,6 +3,8 @@
 # Dependabot cannot group across ecosystems, so four is the floor: npm, cargo, Go modules, GitHub Actions.
 # Semver-major bumps are excluded from npm and cargo: they need code changes (schemars 1.x broke exec-domain's build script),
 # so they are done by hand and never block a grouped update. Security updates ignore this rule.
+# Security updates ignore open-pull-requests-limit too, so each ecosystem also groups them: without that, every
+# advisory opens its own pull request and each one runs the full CI matrix.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -20,6 +22,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: cargo
     directories:
@@ -36,6 +41,9 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: gomod
     directory: /services/api
@@ -44,6 +52,9 @@ updates:
     open-pull-requests-limit: 1
     groups:
       gomod:
+        patterns: ["*"]
+      gomod-security:
+        applies-to: security-updates
         patterns: ["*"]
 
   - package-ecosystem: github-actions
@@ -58,4 +69,7 @@ updates:
         update-types: ["version-update:semver-major"]
     groups:
       actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
         patterns: ["*"]
