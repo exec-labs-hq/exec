@@ -71,6 +71,7 @@ const listeners = new Set<() => void>();
 let latestSnapshot: AppUpdateSnapshot | null = null;
 let snapshotEpoch = 0;
 let initialCheckStarted = false;
+let lastRecheckAttemptMs: number | null = null;
 let initialStatusInFlight: Promise<AppUpdateSnapshot> | null = null;
 let sharedListener: Promise<UnlistenFn> | null = null;
 
@@ -149,7 +150,10 @@ export function ensureInitialUpdateCheckOnce(): void {
   initialStatusInFlight = load;
   void load
     .then(async (status) => {
-      if (status.phase === 'idle') await appUpdateCheck();
+      if (status.phase === 'idle') {
+        lastRecheckAttemptMs = Date.now();
+        await appUpdateCheck();
+      }
     })
     .catch(() => undefined)
     .finally(() => {
@@ -183,14 +187,38 @@ export function hasActionableAppUpdate(snapshot: AppUpdateSnapshot): boolean {
     || snapshot.phase === 'verifying' || snapshot.phase === 'installing';
 }
 
-/** Lightweight hook for SettingsNavigation to stay synchronized with update availability. */
+/** A long-running session re-checks when the window regains focus after this long without a check. */
+export const APP_UPDATE_RECHECK_AFTER_MS = 6 * 60 * 60 * 1000;
+
+/** Pure rule: only a settled, unconfigured-free state is re-checked, and never more than once per window. */
+export function shouldRecheckAppUpdate(snapshot: AppUpdateSnapshot, lastAttemptMs: number | null, nowMs: number): boolean {
+  if (snapshot.phase !== 'idle' && snapshot.phase !== 'up_to_date') return false;
+  const last = Math.max(snapshot.checkedAtMs ?? 0, lastAttemptMs ?? 0);
+  return nowMs - last >= APP_UPDATE_RECHECK_AFTER_MS;
+}
+
+
+function recheckIfStale(): void {
+  if (inPreviewMode() || !shouldRecheckAppUpdate(getAppUpdateSnapshot(), lastRecheckAttemptMs, Date.now())) return;
+  lastRecheckAttemptMs = Date.now();
+  void appUpdateCheck().catch((error: unknown) => log.warn('background update check failed', { error }));
+}
+
+/**
+ * Keeps an update indicator in sync and checks for updates without Settings being open: once at startup,
+ * then on focus once the last check is stale. Event-driven, so an idle app runs no timer.
+ */
 export function useAppUpdateBadge(): boolean {
   const hasUpdate = useSyncExternalStore(
     subscribeAppUpdate,
     () => hasActionableAppUpdate(getAppUpdateSnapshot()),
     () => false,
   );
-  useEffect(() => { ensureInitialUpdateCheckOnce(); }, []);
+  useEffect(() => {
+    ensureInitialUpdateCheckOnce();
+    window.addEventListener('focus', recheckIfStale);
+    return () => window.removeEventListener('focus', recheckIfStale);
+  }, []);
   return hasUpdate;
 }
 
@@ -200,6 +228,7 @@ export function resetAppUpdaterForTests(): void {
   latestSnapshot = null;
   snapshotEpoch += 1;
   initialCheckStarted = false;
+  lastRecheckAttemptMs = null;
   initialStatusInFlight = null;
   if (sharedListener !== null) {
     const active = sharedListener;
