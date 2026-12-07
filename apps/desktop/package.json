@@ -55,7 +55,7 @@
     "@xterm/xterm": "^6.0.0",
     "culori": "^4.0.2",
     "framer-motion": "^12.0.0",
-    "katex": "^0.16.47",
+    "katex": "^0.18.2",
     "lib0": "0.2.119",
     "lucide-react": "^0.562.0",
     "material-icon-theme": "^5.37.0",
