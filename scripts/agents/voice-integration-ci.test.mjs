@@ -14,7 +14,7 @@ const workflow = () => parse(readFileSync(new URL('../../.github/workflows/voice
 
 test('voice-audio splits lint, engine tests, sharded native loopback, and host recording into parallel cached jobs', () => {
   const ci = workflow();
-  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.deepEqual(ci.permissions, { contents: 'read' });
   assert.equal(Number(ci.env.CARGO_BUILD_JOBS), 4);
   assert.equal(Number(ci.env.RUST_TEST_THREADS), 4);

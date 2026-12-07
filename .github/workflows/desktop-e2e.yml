@@ -17,7 +17,8 @@ env:
 jobs:
   desktop-e2e:
     name: Desktop Browser UI Integration (Shard ${{ matrix.shard }}/4)
-    runs-on: macos-15
+    # Linux: Playwright ships its own WebKit and Chromium, so the browser UI suite needs no Mac.
+    runs-on: ubuntu-24.04
     # Shard 1 measured 10.6 min of setup plus 14 min of tests on a hosted runner, so 25 min cut it off at its last test.
     timeout-minutes: 40
     strategy:
@@ -50,7 +51,7 @@ jobs:
           npm ci
 
       - name: Install Playwright WebKit & Chromium browsers
-        run: npx playwright install webkit chromium
+        run: npx playwright install --with-deps webkit chromium
 
       # Static checks and contract tests are shard-independent, so run them once
       # instead of once per shard.

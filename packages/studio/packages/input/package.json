@@ -15,6 +15,6 @@
     "@exec-studio/scene-graph": "*"
   },
   "devDependencies": {
-    "playwright": "1.65.2"
+    "playwright": "1.64.0"
   }
 }

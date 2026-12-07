@@ -254,6 +254,21 @@ A healthy startup shows:
 - This includes temporary terminal-browser, in-app browser, Chrome, and local preview sessions.
 - Never close a browser or tab that was already open before the test or otherwise belongs to the user.
 
+## Hosted CI runners
+
+Hosted Mac runners are scarce: a job that waits too long for one is cancelled and shows up as a red check although no test ran.
+So a suite runs on Linux unless it needs macOS.
+
+| Workflow job | Runner | Why |
+|---|---|---|
+| `api`, `core`, `desktop-ui` (app UI), `desktop-e2e` | `ubuntu-24.04` | Portable suites: Go, Node, happy-dom, and Playwright's own WebKit and Chromium |
+| `editor` | `macos-15` | WebKit preview tests and the `exec-media` helper |
+| `studio` | `macos-15` | Motion import tests probe media with `exec-media` (AVFoundation) |
+| `desktop-rust`, `voice-audio` | `macos-15` | Tauri, CoreAudio and AVFoundation code |
+
+`scripts/agents/ci-runners.test.mjs` pins the runner of every job.
+Move a job to Linux only after the same commit shows identical test IDs and outcomes on both.
+
 ## Playwright Browser UI Integration (`desktop-e2e`)
 
 The desktop application includes a standalone Playwright Browser UI Integration suite under `apps/desktop/e2e/` that drives the compiled Vite production bundle (`console.html` and `auth.html`) across both WebKit and Chromium against a contract-verified Tauri v2 IPC host (`PlaywrightTauriHost`) and the real bundled Studio host child process (`packages/studio/packages/host/dist/host.mjs`).

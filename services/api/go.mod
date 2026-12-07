@@ -3,7 +3,7 @@ module github.com/exec/api
 go 1.26.11
 
 require (
-	github.com/OpenRouterTeam/go-sdk v0.9.173
+	github.com/OpenRouterTeam/go-sdk v0.8.32
 	github.com/clerk/clerk-sdk-go/v2 v2.11.1
 	github.com/coder/websocket v1.8.16
 	github.com/go-chi/chi/v5 v5.5.0

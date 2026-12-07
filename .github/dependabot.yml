@@ -19,6 +19,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Exact-pinned: 6.5 removed TextLayer.update({ onBefore }), which the PDF viewer uses to clear stale text spans.
+      # Upgrade it by hand together with ui/features/workspace/documents/pdf/runtime/session-pages.ts.
+      - dependency-name: "pdfjs-dist"
+      # Pre-1.0 design system: 0.7 changes toast and dialog behavior and breaks 99 UI tests. Upgrade by hand.
+      - dependency-name: "@astryxdesign/*"
     groups:
       npm:
         patterns: ["*"]
@@ -50,6 +55,10 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 1
+    ignore:
+      # Pre-1.0 SDK whose minors break the API: v0.9.x no longer compiles internal/inference/providers/openrouter
+      # (OptionalNullable fields, renamed components). Upgrade it by hand together with that package.
+      - dependency-name: "github.com/OpenRouterTeam/go-sdk"
     groups:
       gomod:
         patterns: ["*"]

@@ -1,5 +1,5 @@
-github.com/OpenRouterTeam/go-sdk v0.9.173 h1:TVK2SoJ0gc16GvFA+iUoQVlXohkPX9VNZmPRYIdsefA=
-github.com/OpenRouterTeam/go-sdk v0.9.173/go.mod h1:4a0ze9dCIvO81DQGO5ZmCZsHLCmglMwwp8pZfKkEicE=
+github.com/OpenRouterTeam/go-sdk v0.8.32 h1:IQwUkYzimYzKpFA9V/zK6o3VP1j4rdXgvhRPNwnuWHQ=
+github.com/OpenRouterTeam/go-sdk v0.8.32/go.mod h1:8vFtUZ9I2YiDntYbck42wQhrx9DsJN5PHbViaHwTkXc=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
