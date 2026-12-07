@@ -1,0 +1,162 @@
+name: linux-probe
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/linux-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  studio:
+    name: Probe Studio on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/studio
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../core ci
+          npm --prefix ../../apps/desktop ci
+          npm --prefix ../editor ci
+          npm ci
+
+      # The canvas harness tests drive a real browser and compile the desktop
+      # stylesheet, which imports @astryxdesign from the desktop dependencies.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Lint (strict zero-warnings)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build project references
+        run: npm run build
+
+      - name: Run unit and integration tests
+        run: npm test
+
+  e2e:
+    name: Probe E2E ${{ matrix.shard }}/4 on Linux
+    runs-on: ubuntu-24.04
+    # Shard 1 measured 10.6 min of setup plus 14 min of tests on a hosted runner, so 25 min cut it off at its last test.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      EXEC_E2E_PORT: 427${{ matrix.shard }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
+          npm ci
+
+      - name: Install Playwright WebKit & Chromium browsers
+        run: npx playwright install --with-deps webkit chromium
+
+      # Static checks and contract tests are shard-independent, so run them once
+      # instead of once per shard.
+      - name: Typecheck E2E harness
+        if: matrix.shard == 1
+        run: npm run typecheck:e2e
+
+      - name: Lint E2E harness
+        if: matrix.shard == 1
+        run: npm run lint:e2e
+
+      - name: Verify E2E IPC & DTO contracts
+        if: matrix.shard == 1
+        run: npm run test:e2e:contracts
+
+      - name: Run Playwright E2E shard ${{ matrix.shard }}/4
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+
+      - name: Upload Playwright traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: probe-playwright-shard-${{ matrix.shard }}
+          path: |
+            apps/desktop/test-results
+            apps/desktop/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ui:
+    name: Probe Desktop UI on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
+          npm ci
+
+      - name: Lint (strict zero-warnings)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run UI unit and integration tests
+        run: npm run test:ui -- --maxWorkers=4
+
+      - name: Build production UI bundle
+        run: npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir
