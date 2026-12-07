@@ -76,7 +76,7 @@ fn temporary_store_webview(app: &AppHandle, data_store: [u8; 16]) -> Result<Webv
                     tauri::Url::parse("about:blank").map_err(|error| error.to_string())?,
                 ),
             )
-            .data_store_identifier(data_store)
+            .profile_identifier(data_store)
             .focused(false),
             LogicalPosition::new(0.0, 0.0),
             LogicalSize::new(0.0, 0.0),

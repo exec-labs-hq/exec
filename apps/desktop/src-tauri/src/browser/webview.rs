@@ -229,7 +229,7 @@ fn open_page(
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(target))
         // Every tab of a profile shares that profile's persistent cookie jar,
         // apart from the app's session store. See BROWSER_DATA_STORE_ID.
-        .data_store_identifier(data_store)
+        .profile_identifier(data_store)
         .user_agent(BROWSER_USER_AGENT)
         // Titles change after load too (YouTube sets its own), so the tab
         // follows every change. The loading bar keeps its current state.
