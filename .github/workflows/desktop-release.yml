@@ -156,9 +156,11 @@ jobs:
             done
           else
             node scripts/release/dry-run-keys.mjs "$GITHUB_RUN_ID" > "$RUNNER_TEMP/dry-run-keys.env"
-            while IFS='=' read -r name value; do
+            # Split on the first "=" only: a base64 value ends in "=" and must keep it.
+            while IFS= read -r line; do
+              value="${line#*=}"
               echo "::add-mask::${value}"
-              echo "${name}=${value}" >> "$GITHUB_ENV"
+              echo "$line" >> "$GITHUB_ENV"
             done < "$RUNNER_TEMP/dry-run-keys.env"
             rm -f "$RUNNER_TEMP/dry-run-keys.env"
           fi
