@@ -207,3 +207,20 @@ test('Makefile and hermetic env honor CARGO_TARGET_DIR, notarize Commercial buil
     '/tmp/sidecar-target/aarch64-apple-darwin/release',
   );
 });
+
+test('the Intel release supplies a pinned static runtime and checks inference in the installed DMG', () => {
+  const { build } = parseYaml(readFileSync(workflowPath, 'utf8')).jobs;
+  const steps = build.steps;
+  const provision = steps.find((step) => step.name === 'Prepare Intel ONNX Runtime');
+  assert.ok(provision, 'Intel must provision ONNX Runtime before building the bundle');
+  assert.equal(provision.if, "matrix.arch == 'x86_64'");
+  assert.match(build.env.EXEC_INTEL_ORT_SOURCE, /^[0-9a-f]{40}$/);
+  assert.match(provision.run, /build-intel-onnxruntime\.sh/);
+  assert.match(provision.run, /EXEC_INTEL_ORT_LIB_DIR=.*GITHUB_ENV/);
+  assert.ok(steps.indexOf(provision) < steps.findIndex((step) => step.run?.includes('make build-dmg-oss')));
+  const smoke = steps.find((step) => step.name === 'Smoke test the installed DMG');
+  assert.match(smoke.run, /--intel-silero/);
+  assert.match(smoke.run, /provision-models\.ts/);
+  assert.ok(steps.some((step) => step.if === "matrix.arch == 'x86_64'"
+    && step.run?.includes('shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys')));
+});

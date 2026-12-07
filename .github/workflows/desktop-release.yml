@@ -17,7 +17,7 @@ on:
         default: false
         type: boolean
       intel:
-        description: 'Also build Intel. Blocked: ONNX Runtime has no x86_64 macOS build, so this fails until it is compiled from source.'
+        description: 'Also build and verify the native Intel installer'
         required: false
         default: false
         type: boolean
@@ -127,6 +127,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       NEXT_VERSION: ${{ needs.plan.outputs.version }}
+      EXEC_INTEL_ORT_SOURCE: '058787ceead760166e3c50a0a4cba8a833a6f53f' # microsoft/onnxruntime v1.24.2, matching ort rc.12
     defaults:
       run:
         shell: bash
@@ -162,6 +163,53 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: brew install meson ninja cmake pkgconf
+
+      - name: Identify Intel ONNX Runtime build tools
+        id: intel_sdk
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          echo "xcode=$(xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+          echo "sdk=$(xcrun --sdk macosx --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Intel ONNX Runtime
+        id: intel_ort_cache
+        if: matrix.arch == 'x86_64'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/exec-intel-ort
+          key: ort-macos-${{ runner.arch }}-${{ env.EXEC_INTEL_ORT_SOURCE }}-${{ steps.intel_sdk.outputs.xcode }}-${{ steps.intel_sdk.outputs.sdk }}-${{ hashFiles('scripts/build/*intel-onnxruntime*', 'apps/desktop/src-tauri/tauri.conf.json') }}
+
+      - name: Checkout pinned Microsoft ONNX Runtime
+        if: matrix.arch == 'x86_64' && steps.intel_ort_cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: microsoft/onnxruntime
+          ref: ${{ env.EXEC_INTEL_ORT_SOURCE }}
+          path: .release-onnxruntime
+          persist-credentials: false
+
+      - name: Prepare Intel ONNX Runtime
+        if: matrix.arch == 'x86_64'
+        env:
+          CACHE_HIT: ${{ steps.intel_ort_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/exec-intel-ort"
+          if [[ "$CACHE_HIT" != 'true' ]]; then
+            bash scripts/build/build-intel-onnxruntime.sh "$GITHUB_WORKSPACE/.release-onnxruntime" "$library"
+          fi
+          test "$(lipo -archs "$library/libonnxruntime.a")" = x86_64
+          test -s "$library/LICENSE"
+          test -s "$library/ThirdPartyNotices.txt"
+          echo "EXEC_INTEL_ORT_LIB_DIR=$library" >> "$GITHUB_ENV"
+
+      - name: Save Intel ONNX Runtime
+        if: matrix.arch == 'x86_64' && steps.intel_ort_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/exec-intel-ort
+          key: ${{ steps.intel_ort_cache.outputs.cache-primary-key }}
 
       - name: Load signing keys
         env:
@@ -222,7 +270,31 @@ jobs:
           node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch "${{ matrix.arch }}" --repo "$GITHUB_REPOSITORY"
 
       - name: Smoke test the installed DMG
-        run: node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          args=("desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg")
+          if [[ "$PACKAGE_ARCH" == 'x86_64' ]]; then
+            export EXEC_PRIVATE_ROOT="$RUNNER_TEMP/exec-intel-smoke-models"
+            npm --prefix packages/core exec -- tsx packages/core/scripts/provision-models.ts
+            args+=(--intel-silero "$EXEC_PRIVATE_ROOT/models/silero_vad.onnx")
+          fi
+          node scripts/release/smoke-oss-dmg.mjs "${args[@]}"
+
+      - name: Verify native Intel wake-word inference
+        if: matrix.arch == 'x86_64'
+        env:
+          EXEC_WAKE_MODEL_REQUIRED: '1'
+          ORT_PREFER_DYNAMIC_LINK: '0'
+        run: |
+          set -euo pipefail
+          npm --prefix packages/core exec -- tsx packages/core/scripts/provision-wake-models.mts
+          export ORT_LIB_PATH="$EXEC_INTEL_ORT_LIB_DIR"
+          export MACOSX_DEPLOYMENT_TARGET="$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").bundle.macOS.minimumSystemVersion')"
+          cargo test --manifest-path packages/engine/Cargo.toml --locked --release \
+            --target x86_64-apple-darwin --target-dir "$EXEC_ENGINE_CARGO_TARGET_DIR" -p exec-audiod --lib \
+            shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys
 
       - name: Keep the DMG when the build or smoke test fails
         if: failure()
