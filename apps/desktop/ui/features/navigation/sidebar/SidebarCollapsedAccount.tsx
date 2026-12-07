@@ -3,11 +3,13 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { useRef, useState } from 'react';
 
 import { useAppUser } from '../../../platform/auth/useAppUser.js';
+import { useAppUpdateBadge } from '../../../platform/tauri/updater.js';
 
 import { ProfileGlyph } from '../../../components/icons/index.js';
 import type { MenuPosition } from '../../../components/menu/PopoverMenu.js';
 import { AccountPopoverMenu } from './AccountPopoverMenu.js';
 import { ACTION_ROW_COLLAPSED, type SidebarShortcuts } from './model.js';
+import { UpdateDot } from './UpdateDot.js';
 
 /** Collapsed 52px rail account trigger: opens the portaled AccountPopoverMenu directly in 1 click. */
 export function SidebarCollapsedAccount({
@@ -18,6 +20,7 @@ export function SidebarCollapsedAccount({
   shortcuts?: SidebarShortcuts;
 }): React.JSX.Element {
   const { user } = useAppUser();
+  const hasUpdate = useAppUpdateBadge();
   const [target, setTarget] = useState<MenuPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const open = target !== null;
@@ -28,7 +31,7 @@ export function SidebarCollapsedAccount({
         <button
           ref={triggerRef}
           type="button"
-          aria-label="Account and settings"
+          aria-label={hasUpdate ? 'Account and settings, update available' : 'Account and settings'}
           aria-haspopup="menu"
           aria-expanded={open}
           data-testid="account-menu-trigger"
@@ -46,6 +49,7 @@ export function SidebarCollapsedAccount({
           ) : (
             <Icon icon={ProfileGlyph} size="sm" color="inherit" />
           )}
+          {hasUpdate && <UpdateDot />}
         </button>
       </Tooltip>
       {target && (
