@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      intel:
+        description: 'Also build Intel. Blocked: ONNX Runtime has no x86_64 macOS build, so this fails until it is compiled from source.'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -41,6 +46,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      matrix: ${{ steps.targets.outputs.matrix }}
+      archs: ${{ steps.targets.outputs.archs }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -69,6 +76,22 @@ jobs:
           gh run list --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --limit 50 \
             --json workflowName,status,conclusion > "$RUNNER_TEMP/ci.json"
           node scripts/release/require-green-ci.mjs "$RUNNER_TEMP/ci.json"
+
+      - name: Choose architectures
+        id: targets
+        env:
+          INTEL: ${{ inputs.intel }}
+        run: |
+          set -euo pipefail
+          arm='{"arch":"arm64","suffix":"aarch64","runner":"macos-15"}'
+          intel='{"arch":"x86_64","suffix":"x86_64","runner":"macos-15-intel"}'
+          if [[ "$INTEL" == "true" ]]; then
+            echo "matrix={\"include\":[${arm},${intel}]}" >> "$GITHUB_OUTPUT"
+            echo "archs=arm64 x86_64" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"include\":[${arm}]}" >> "$GITHUB_OUTPUT"
+            echo "archs=arm64" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Compute next release version (+1)
         id: version
@@ -99,15 +122,9 @@ jobs:
     # The Release environment holds the real signing keys. A dry run uses none, so it needs no approval.
     environment: ${{ inputs.publish && 'Release' || '' }}
     strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - arch: arm64
-            suffix: aarch64
-            runner: macos-15
-          - arch: x86_64
-            suffix: x86_64
-            runner: macos-15-intel
+      # One architecture failing must not hide the other's result. Publishing still needs both to succeed.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       NEXT_VERSION: ${{ needs.plan.outputs.version }}
     defaults:
@@ -253,19 +270,25 @@ jobs:
           path: parts
 
       - name: Merge update manifests
+        env:
+          ARCHS: ${{ needs.plan.outputs.archs }}
         run: |
           set -euo pipefail
-          [[ "$(cat parts/release-arm64/public-key.txt)" == "$(cat parts/release-x86_64/public-key.txt)" ]] || {
-            echo "::error::The two architectures were signed with different update keys." >&2
-            exit 1
-          }
           mkdir -p out
-          cp parts/release-arm64/Exec_* parts/release-x86_64/Exec_* out/
-          cp "parts/release-arm64/Exec_${NEXT_VERSION}_aarch64.dmg" out/Exec-macOS-arm64.dmg
-          cp "parts/release-x86_64/Exec_${NEXT_VERSION}_x86_64.dmg" out/Exec-macOS-x86_64.dmg
-          node scripts/release/merge-update-manifests.mjs --out out/latest.json --version "$NEXT_VERSION" --repo "$GITHUB_REPOSITORY" \
-            --public-key "$(cat parts/release-arm64/public-key.txt)" --arch arm64 --arch x86_64 \
-            parts/release-arm64/latest.json parts/release-x86_64/latest.json
+          merge_args=()
+          first_key=""
+          for arch in $ARCHS; do
+            suffix="$([[ "$arch" == "arm64" ]] && echo aarch64 || echo x86_64)"
+            part="parts/release-${arch}"
+            key="$(cat "${part}/public-key.txt")"
+            [[ -z "$first_key" ]] && first_key="$key"
+            [[ "$key" == "$first_key" ]] || { echo "::error::The architectures were signed with different update keys." >&2; exit 1; }
+            cp "${part}"/Exec_* out/
+            cp "${part}/Exec_${NEXT_VERSION}_${suffix}.dmg" "out/Exec-macOS-${arch}.dmg"
+            merge_args+=(--arch "$arch" "${part}/latest.json")
+          done
+          node scripts/release/merge-update-manifests.mjs --out out/latest.json --version "$NEXT_VERSION" \
+            --repo "$GITHUB_REPOSITORY" --public-key "$first_key" "${merge_args[@]}"
           sed "s/{{VERSION}}/${NEXT_VERSION}/g" .github/release-notes.md > out/notes.md
           ls -l out
 
@@ -287,11 +310,11 @@ jobs:
             --title "Exec $RELEASE_TAG" \
             --notes-file out/notes.md \
             --generate-notes \
-            out/Exec_*.dmg out/Exec_*.app.zip out/Exec_*.dsyms.zip \
-            out/Exec-macOS-arm64.dmg out/Exec-macOS-x86_64.dmg out/latest.json
+            out/Exec_*.dmg out/Exec_*.app.zip out/Exec_*.dsyms.zip out/Exec-macOS-*.dmg out/latest.json
+          expected="$(find out -type f \( -name 'Exec*' -o -name latest.json \) | wc -l | tr -d ' ')"
           asset_count="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length')"
-          if [[ "$asset_count" != "9" ]]; then
-            echo "::error::Expected 9 uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
+          if [[ "$asset_count" != "$expected" ]]; then
+            echo "::error::Expected ${expected} uploaded assets on draft release ${RELEASE_TAG}, found ${asset_count}." >&2
             exit 1
           fi
           gh release edit "$RELEASE_TAG" --draft=false --latest
@@ -303,9 +326,10 @@ jobs:
           base="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
           curl -fsSL --retry 5 --retry-delay 3 "${base}/latest.json" -o "$RUNNER_TEMP/served-latest.json"
           cmp "$RUNNER_TEMP/served-latest.json" out/latest.json
-          for name in Exec-macOS-arm64.dmg Exec-macOS-x86_64.dmg; do
+          for file in out/Exec-macOS-*.dmg; do
+            name="$(basename "$file")"
             served="$(curl -fsSL --retry 5 --retry-delay 3 -o /dev/null -w '%{size_download}' "${base}/${name}")"
-            local_size="$(wc -c < "out/${name}" | tr -d ' ')"
+            local_size="$(wc -c < "$file" | tr -d ' ')"
             [[ "$served" == "$local_size" ]] || { echo "::error::${name} serves ${served} bytes, expected ${local_size}." >&2; exit 1; }
           done
           echo "Latest release serves latest.json and both DMGs byte for byte." >> "$GITHUB_STEP_SUMMARY"

@@ -145,10 +145,12 @@ test('desktop-release.yml is manual, dry-runs by default, and publishes both arc
   assert.equal(plan.steps.find((step) => String(step.name).startsWith('Require green CI'))?.if, 'inputs.publish');
 
   assert.equal(build.environment, "${{ inputs.publish && 'Release' || '' }}", 'only a publish run touches the Release environment');
-  assert.deepEqual(build.strategy.matrix.include.map((entry) => [entry.arch, entry.suffix, entry.runner]), [
-    ['arm64', 'aarch64', 'macos-15'],
-    ['x86_64', 'x86_64', 'macos-15-intel'],
-  ]);
+  assert.equal(build.strategy['fail-fast'], false, 'one architecture failing must not hide the other');
+  assert.equal(build.strategy.matrix, '${{ fromJSON(needs.plan.outputs.matrix) }}');
+  assert.equal(workflow.on.workflow_dispatch.inputs.intel.default, false, 'Intel is opt-in until ONNX Runtime builds for it');
+  const targets = plan.steps.find((step) => step.id === 'targets').run;
+  assert.match(targets, /"arch":"arm64","suffix":"aarch64","runner":"macos-15"/);
+  assert.match(targets, /"arch":"x86_64","suffix":"x86_64","runner":"macos-15-intel"/);
   const buildRun = build.steps.map((step) => String(step.run ?? '')).join('\n');
   assert.doesNotMatch(buildRun, /APPLE_|notarytool|EXEC_REQUIRE_SIGNING/, 'there is no Apple Developer ID, so nothing may require one');
   assert.match(buildRun, /brew install meson ninja cmake pkgconf/, 'the audio engine needs meson on a hosted runner');
@@ -160,15 +162,16 @@ test('desktop-release.yml is manual, dry-runs by default, and publishes both arc
   assert.equal(checkout?.with?.['persist-credentials'], false);
 
   const assembleRun = assemble.steps.map((step) => String(step.run ?? '')).join('\n');
-  assert.match(assembleRun, /merge-update-manifests\.mjs.*--arch arm64 --arch x86_64/s);
+  assert.match(assembleRun, /merge-update-manifests\.mjs.*merge_args/s);
+  assert.match(assembleRun, /--arch "\$arch"/);
   const publish = assemble.steps.find((step) => String(step.name).startsWith('Publish GitHub Release atomically'));
   assert.equal(publish?.if, 'inputs.publish');
   const draftIdx = publish.run.indexOf('--draft');
   const countIdx = publish.run.indexOf("gh release view \"$RELEASE_TAG\" --json assets --jq '.assets | length'");
   const promoteIdx = publish.run.indexOf('gh release edit "$RELEASE_TAG" --draft=false --latest');
-  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify 9 assets -> promote latest');
-  assert.match(publish.run, /"\$asset_count" != "9"/);
-  for (const name of ['Exec-macOS-arm64.dmg', 'Exec-macOS-x86_64.dmg', 'latest.json']) assert.ok(publish.run.includes(name), name);
+  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify every asset -> promote latest');
+  assert.match(publish.run, /"\$asset_count" != "\$expected"/);
+  for (const name of ['out/Exec-macOS-*.dmg', 'out/latest.json']) assert.ok(publish.run.includes(name), name);
   const verify = assemble.steps.find((step) => String(step.name).startsWith('Verify what the world now downloads'));
   assert.match(verify.run, /releases\/latest\/download/);
   assert.ok(assemble.steps.indexOf(publish) < assemble.steps.indexOf(verify));
