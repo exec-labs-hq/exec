@@ -241,6 +241,17 @@ private func verifyCaptureSubprocessFootprint(fixtures: MediaFixtures, captureFi
     try require(peakWebKitMB > 0.0 && peakWebKitMB < 330.0, "WebKit helpers phys_footprint \(peakWebKitMB) MB out of (0, 330) MB budget")
 }
 
+/// Blocks until `count` newline-terminated lines have been read, or the stream ends (the helper exited).
+private func awaitProgressLines(_ count: Int, from handle: FileHandle) -> Bool {
+    var lines = 0
+    while lines < count {
+        let byte = handle.readData(ofLength: 1)
+        if byte.isEmpty { return false }
+        if byte[byte.startIndex] == 0x0A { lines += 1 }
+    }
+    return true
+}
+
 private func verifyCaptureSigtermCancel(fixtures: MediaFixtures, captureFixtures: CaptureFixtures) throws {
     guard let bin = ProcessInfo.processInfo.environment["EXEC_MEDIA_BIN"], !bin.isEmpty else { return }
     let fm = FileManager.default
@@ -269,7 +280,10 @@ private func verifyCaptureSigtermCancel(fixtures: MediaFixtures, captureFixtures
     proc.standardInput = FileHandle.nullDevice
     proc.standardOutput = pipe
     try proc.run()
-    _ = pipe.fileHandleForReading.readData(ofLength: 1)
+    // The first progress line is written before the overlay encoder starts. AVFoundation encoder startup cannot be
+    // interrupted and takes about 0.4 s idle and over 2 s on a loaded runner, so signalling then times that startup, not the
+    // cancel. The second progress line is only written from the frame loop, which is the code this test is about.
+    try require(awaitProgressLines(2, from: pipe.fileHandleForReading), "capture ended before its frame loop started")
     let sigStart = Date()
     kill(proc.processIdentifier, SIGTERM)
     proc.waitUntilExit()
