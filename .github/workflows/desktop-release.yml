@@ -218,9 +218,20 @@ jobs:
           export EXEC_OSS_UPDATE_MANIFEST_URL="$EXEC_UPDATE_MANIFEST_URL"
           export EXEC_UPDATE_ASSET_BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${NEXT_VERSION}"
           make build-dmg-oss
-          node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"
           /usr/bin/ditto -c -k --keepParent desktop-build/dsyms "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dsyms.zip"
           node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch "${{ matrix.arch }}" --repo "$GITHUB_REPOSITORY"
+
+      - name: Smoke test the installed DMG
+        run: node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"
+
+      - name: Keep the DMG when the build or smoke test fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: failed-dmg-${{ matrix.arch }}
+          path: desktop-build/*.dmg
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Stage release files
         run: |

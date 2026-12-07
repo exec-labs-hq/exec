@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const systemPath = '/usr/bin:/bin:/usr/sbin:/sbin';
 const shutdownTimeout = 45_000;
+const STDERR_TAIL_BYTES = 4096;
 
 export async function run(binary, args, timeout = 15_000) {
   return execute(binary, args, {
@@ -45,12 +46,21 @@ export function startDaemon(executable, root, dataRoot) {
       PATH: systemPath,
       LC_ALL: 'C',
     },
-    stdio: 'ignore',
+    // stderr is kept (bounded) so a startup failure names its cause instead of only an exit code.
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
-  const state = { child, executable, exit: null };
+  const state = { child, executable, exit: null, stderrTail: '' };
+  child.stderr.on('data', (chunk) => { state.stderrTail = (state.stderrTail + chunk).slice(-STDERR_TAIL_BYTES); });
   child.once('error', (error) => { state.exit = { error }; });
   child.once('exit', (code, signal) => { state.exit = { code, signal }; });
   return state;
+}
+
+/** A one-line cause for a daemon that exited: how it ended, then the tail of what it printed. */
+export function describeExit(daemon) {
+  const how = daemon.exit?.code ?? daemon.exit?.signal ?? daemon.exit?.error?.code;
+  const said = daemon.stderrTail?.trim();
+  return said ? `${how}; stderr: ${said}` : `${how}`;
 }
 
 export async function waitFor(description, timeout, probe, check = () => {}) {
