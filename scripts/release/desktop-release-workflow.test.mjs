@@ -127,58 +127,54 @@ test('verifyReleaseArtifacts accepts valid Ed25519 release bundle and rejects ta
   );
 });
 
-test('desktop-release.yml enforces Release environment, main-only guard, Developer ID distribution, and atomic publish', () => {
+test('desktop-release.yml is manual, dry-runs by default, and publishes both architectures only from main with the Release environment', () => {
   const workflow = parseYaml(readFileSync(workflowPath, 'utf8'));
   assert.equal(workflow.name, 'desktop-release');
-  assert.equal(Object.hasOwn(workflow.on, 'push'), false);
-  assert.deepEqual(workflow.on.workflow_dispatch.inputs.version, {
-    description: 'Optional explicit X.Y.Z override (leave blank for automatic +1)',
-    required: false,
-    default: '',
-    type: 'string',
-  });
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'], 'releases are manual: no push, tag, or schedule trigger');
+  assert.equal(workflow.on.workflow_dispatch.inputs.publish.default, false, 'the default must never publish');
+  assert.equal(workflow.on.workflow_dispatch.inputs.publish.type, 'boolean');
   assert.deepEqual(workflow.permissions, { contents: 'read' });
-  assert.deepEqual(workflow.concurrency, {
-    group: 'desktop-release-production',
-    'cancel-in-progress': false,
-  });
+  assert.match(workflow.concurrency.group, /inputs\.publish && 'production' \|\| github\.run_id/);
+  assert.equal(workflow.concurrency['cancel-in-progress'], false);
 
-  const job = workflow.jobs.release;
-  assert.ok(job, 'expected release job');
-  assert.equal(job.if, "github.ref == 'refs/heads/main'");
-  assert.equal(job['runs-on'], 'macos-15');
-  assert.equal(job.environment, 'Release');
-  assert.deepEqual(job.permissions, { contents: 'write' });
+  const { plan, build, assemble } = workflow.jobs;
+  assert.deepEqual(Object.keys(workflow.jobs), ['plan', 'build', 'assemble']);
+  const planRun = plan.steps.map((step) => String(step.run ?? '')).join('\n');
+  assert.match(planRun, /publish=true must run on main/);
+  assert.match(planRun, /require-green-ci\.mjs/);
+  assert.equal(plan.steps.find((step) => String(step.name).startsWith('Require green CI'))?.if, 'inputs.publish');
 
-  const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(build.environment, "${{ inputs.publish && 'Release' || '' }}", 'only a publish run touches the Release environment');
+  assert.equal(build.strategy['fail-fast'], false, 'one architecture failing must not hide the other');
+  assert.equal(build.strategy.matrix, '${{ fromJSON(needs.plan.outputs.matrix) }}');
+  assert.equal(workflow.on.workflow_dispatch.inputs.intel.default, false, 'Intel is opt-in until ONNX Runtime builds for it');
+  const targets = plan.steps.find((step) => step.id === 'targets').run;
+  assert.match(targets, /"arch":"arm64","suffix":"aarch64","runner":"macos-15"/);
+  assert.match(targets, /"arch":"x86_64","suffix":"x86_64","runner":"macos-15-intel"/);
+  const buildRun = build.steps.map((step) => String(step.run ?? '')).join('\n');
+  assert.doesNotMatch(buildRun, /APPLE_|notarytool|EXEC_REQUIRE_SIGNING/, 'there is no Apple Developer ID, so nothing may require one');
+  assert.match(buildRun, /brew install meson ninja cmake pkgconf/, 'the audio engine needs meson on a hosted runner');
+  assert.match(buildRun, /make build-dmg-oss/);
+  assert.match(buildRun, /smoke-oss-dmg\.mjs/, 'the packaged DMG must boot before it can ship');
+  assert.match(buildRun, /verify-release-artifacts\.mjs/);
+  assert.match(buildRun, /dry-run-keys\.mjs/);
+  const checkout = build.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
   assert.equal(checkout?.with?.['persist-credentials'], false);
 
-  const signingStep = job.steps.find((step) => String(step.name).startsWith('Configure Developer ID signing'));
-  assert.match(String(signingStep?.run), /EXEC_REQUIRE_SIGNING=1/);
-  assert.match(String(signingStep?.run), /APPLE_CERTIFICATE_P12_BASE64.*APPLE_CERTIFICATE_PASSWORD/);
-  assert.doesNotMatch(String(signingStep?.run), /RELEASE_SIGNING_MODE|exit 0/);
-  assert.match(String(signingStep?.run), /notarytool store-credentials exec-ci-notary/);
-
-  const buildStep = job.steps.find((step) => String(step.name).startsWith('Build hermetic OSS Exec.app'));
-  const makefile = readFileSync(new URL('../../Makefile', import.meta.url), 'utf8');
-  const ossAppTarget = makefile.slice(makefile.indexOf('\ndesktop-app-oss:'), makefile.indexOf('\nbuild-dmg:'));
-  assert.match(ossAppTarget, /build-oss-postgres\.sh.*\$\$EXEC_OSS_POSTGRES_PREFIX/);
-  assert.match(String(buildStep?.run), /make build-dmg-oss/);
-  assert.match(String(buildStep?.run), /smoke-oss-dmg\.mjs/);
-  assert.match(String(buildStep?.run), /verify-release-artifacts\.mjs/);
-
-  const publishStep = job.steps.find((step) => String(step.name).startsWith('Publish GitHub Release atomically'));
-  assert.ok(job.steps.indexOf(buildStep) < job.steps.indexOf(publishStep));
-  assert.doesNotMatch(String(publishStep?.run), /xattr|indie/);
-  const draftIdx = String(publishStep?.run).indexOf('gh release create "$RELEASE_TAG" \\\n  --draft');
-  const countIdx = String(publishStep?.run).indexOf("gh release view \"$RELEASE_TAG\" --json assets --jq '.assets | length'");
-  const promoteIdx = String(publishStep?.run).indexOf('gh release edit "$RELEASE_TAG" --draft=false --latest');
-  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify 5 assets -> promote latest');
-
-  const cleanupStep = job.steps.at(-1);
-  assert.equal(cleanupStep?.if, 'always()');
-  assert.match(String(cleanupStep?.run), /prev-keychains\.txt/);
-  assert.match(String(cleanupStep?.run), /exec-release\.keychain-db/);
+  const assembleRun = assemble.steps.map((step) => String(step.run ?? '')).join('\n');
+  assert.match(assembleRun, /merge-update-manifests\.mjs.*merge_args/s);
+  assert.match(assembleRun, /--arch "\$arch"/);
+  const publish = assemble.steps.find((step) => String(step.name).startsWith('Publish GitHub Release atomically'));
+  assert.equal(publish?.if, 'inputs.publish');
+  const draftIdx = publish.run.indexOf('--draft');
+  const countIdx = publish.run.indexOf("gh release view \"$RELEASE_TAG\" --json assets --jq '.assets | length'");
+  const promoteIdx = publish.run.indexOf('gh release edit "$RELEASE_TAG" --draft=false --latest');
+  assert.ok(draftIdx >= 0 && countIdx > draftIdx && promoteIdx > countIdx, 'must draft -> verify every asset -> promote latest');
+  assert.match(publish.run, /"\$asset_count" != "\$expected"/);
+  for (const name of ['out/Exec-macOS-*.dmg', 'out/latest.json']) assert.ok(publish.run.includes(name), name);
+  const verify = assemble.steps.find((step) => String(step.name).startsWith('Verify what the world now downloads'));
+  assert.match(verify.run, /releases\/latest\/download/);
+  assert.ok(assemble.steps.indexOf(publish) < assemble.steps.indexOf(verify));
 });
 
 test('Makefile and hermetic env honor CARGO_TARGET_DIR, notarize Commercial builds, and do not require Linux runners for OSS notary releases', () => {

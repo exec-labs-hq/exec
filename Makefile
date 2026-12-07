@@ -341,7 +341,7 @@ desktop-app-oss:
 	if [ ! -d "$$source_app" ]; then echo "Exec.app was not produced where expected."; exit 1; fi; \
 	$(OSS_SANITIZED_ENV) node "$(ROOT)/scripts/build/safe-dotenv.mjs" --verify-oss-dist "$(DESKTOP)/dist"; \
 	if [ -z "$${EXEC_OSS_POSTGRES_PREFIX:-}" ]; then \
-		pg_build="$$(mktemp -d "$${TMPDIR:-/tmp}/exec-oss-postgres.XXXXXX")"; \
+		pg_build="$$(mktemp -d "$${TMPDIR:-/tmp}/exec-oss-pg.XXXXXX")"; \
 		trap 'rm -rf "$$pg_build"' EXIT; \
 		export EXEC_OSS_POSTGRES_PREFIX="$$pg_build/install"; \
 		$(OSS_SANITIZED_ENV) bash "$(ROOT)/scripts/build/build-oss-postgres.sh" "$$EXEC_OSS_POSTGRES_PREFIX"; \

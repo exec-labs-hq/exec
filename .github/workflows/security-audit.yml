@@ -1,0 +1,73 @@
+name: security-audit
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - "**/Cargo.lock"
+      - "services/api/go.mod"
+      - "services/api/go.sum"
+      - ".github/workflows/security-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cargo-audit:
+    name: Rust advisories (cargo audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+
+      # RUSTSEC-2026-0293 (ringbuf): only reachable when a queued element's Drop panics.
+      # The audio rings hold f32 and i16 samples, which have no Drop, so it cannot trigger.
+      # Unmaintained-crate notices are warnings and stay visible but do not fail the job.
+      - name: Audit every shipped lockfile
+        run: |
+          status=0
+          for lock in \
+            apps/desktop/src-tauri/Cargo.lock \
+            packages/engine/Cargo.lock \
+            packages/runtime-logging/Cargo.lock \
+            packages/runtime-diagnostics/Cargo.lock \
+            packages/runtime-metrics/Cargo.lock \
+            apps/desktop/src-tauri/crates/exec-domain/fixtures/non-tauri-adapter/Cargo.lock; do
+            echo "== $lock"
+            cargo audit -f "$lock" --ignore RUSTSEC-2026-0293 || status=1
+          done
+          exit "$status"
+
+  govulncheck:
+    name: Go vulnerabilities (govulncheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/api
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: services/api/go.mod
+
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

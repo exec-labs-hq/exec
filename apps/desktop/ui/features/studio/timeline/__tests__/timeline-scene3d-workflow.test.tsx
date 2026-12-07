@@ -265,7 +265,7 @@ describe('Scene3D timeline desktop UI workflow', () => {
       setMetricTransportForTests((ev) => recorded.push(ev)),
       onToastDispatchedForTest((ev) => toasts.push({ body: ev.body, uniqueID: ev.uniqueID })),
     );
-    function TelemetryProbe() { const hostRef = useRef<HTMLDivElement | null>(null); useMotion3DTelemetry(hostRef); return <div ref={hostRef}><iframe title="realm" /></div>; }
+    function TelemetryProbe() { const hostRef = useRef<HTMLDivElement | null>(null); useMotion3DTelemetry(hostRef); return <div ref={hostRef}><iframe title="realm" srcDoc="<!doctype html>" /></div>; }
 
     await renderNode(<TelemetryProbe />);
     const hostedFrame = document.querySelector('iframe')!;

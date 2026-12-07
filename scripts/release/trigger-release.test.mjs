@@ -136,7 +136,7 @@ test('triggerRelease previews +1 patch bump and dispatches workflow_dispatch wit
   assert.match(out.read(), /Review deployments -> Approve/);
   assert.deepEqual(
     calls.find((c) => c[0] === 'gh' && c[1] === 'workflow'),
-    ['gh', 'workflow', 'run', 'desktop-release.yml', '--repo', 'exec-org/vox', '--ref', 'main'],
+    ['gh', 'workflow', 'run', 'desktop-release.yml', '--repo', 'exec-org/vox', '--ref', 'main', '-f', 'publish=true'],
   );
 });
 
@@ -207,7 +207,7 @@ test('triggerRelease forwards explicit --version input and rejects non-monotonic
   assert.equal(result.nextVersion, '0.2.0');
   assert.deepEqual(
     calls.find((c) => c[0] === 'gh' && c[1] === 'workflow'),
-    ['gh', 'workflow', 'run', 'desktop-release.yml', '--repo', 'exec-org/vox', '--ref', 'main', '-f', 'version=0.2.0'],
+    ['gh', 'workflow', 'run', 'desktop-release.yml', '--repo', 'exec-org/vox', '--ref', 'main', '-f', 'publish=true', '-f', 'version=0.2.0'],
   );
 
   const stale = createFakeRunner();

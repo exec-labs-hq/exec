@@ -186,7 +186,7 @@ export async function triggerRelease(
   }
 
   const dispatchArgs = [
-    'workflow', 'run', workflow, '--repo', repo, '--ref', ref,
+    'workflow', 'run', workflow, '--repo', repo, '--ref', ref, '-f', 'publish=true',
     ...(version ? ['-f', `version=${version}`] : []),
   ];
   await runCommand('gh', dispatchArgs, { cwd });

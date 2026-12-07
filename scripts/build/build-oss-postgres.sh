@@ -6,6 +6,16 @@ if [[ "$prefix" != /* || -e "$prefix" || -L "$prefix" ]]; then
   echo "Provide a new absolute PostgreSQL output prefix." >&2
   exit 1
 fi
+# PostgreSQL adds a /postgresql subdirectory to its share and lib paths unless the install prefix already contains
+# "postgres" or "pgsql". Those paths are compiled into the binaries, and the bundle (oss-postgres-relocate.mjs)
+# always lays files out under share/postgresql and lib/postgresql. A prefix with either word makes initdb look for
+# share/postgres.bki in the wrong place, and the packaged app has no database.
+case "$prefix" in
+  *postgres* | *pgsql*)
+    echo "The PostgreSQL prefix must not contain 'postgres' or 'pgsql' (got $prefix): the compiled-in share and lib paths would not match the bundle layout." >&2
+    exit 1
+    ;;
+esac
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 pin="$root/scripts/build/oss-postgres-pin.json"
 version="$(node -p 'require(process.argv[1]).version' "$pin")"

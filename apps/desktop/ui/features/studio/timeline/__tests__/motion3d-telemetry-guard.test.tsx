@@ -35,10 +35,10 @@ describe('3D telemetry guard', () => {
   it('ignores messages from frames that are not hosted inside the observed element', async () => {
     const recorded: string[] = [];
     cleanups.push(setMetricTransportForTests((ev) => recorded.push(`${ev.name}:${ev.labels.event ?? ''}`)));
-    function Probe() { const ref = useRef<HTMLDivElement | null>(null); useMotion3DTelemetry(ref); return <div ref={ref}><iframe title="realm" /></div>; }
+    function Probe() { const ref = useRef<HTMLDivElement | null>(null); useMotion3DTelemetry(ref); return <div ref={ref}><iframe title="realm" srcDoc="<!doctype html>" /></div>; }
     container = document.createElement('div'); document.body.append(container); root = createRoot(container);
     await act(async () => { root!.render(<Probe />); });
-    const foreign = document.createElement('iframe'); document.body.append(foreign); cleanups.push(() => foreign.remove());
+    const foreign = document.createElement('iframe'); foreign.srcdoc = '<!doctype html>'; document.body.append(foreign); cleanups.push(() => foreign.remove());
     const send = (source: Window | null) => act(async () => { window.dispatchEvent(new MessageEvent('message', { source, data: payload('gpu_unavailable') })); });
     await send(foreign.contentWindow);
     await send(null);

@@ -6,7 +6,7 @@ import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 
-import { emergencyStop, lsof, ownedChild, run, startDaemon, stopDaemon, waitFor } from './smoke-oss-process.mjs';
+import { describeExit, emergencyStop, lsof, ownedChild, run, startDaemon, stopDaemon, waitFor } from './smoke-oss-process.mjs';
 
 const startupTimeout = 75_000;
 const settingsPath = '/v1/orchestration/settings';
@@ -78,7 +78,7 @@ function checkedSettings(result) {
 async function ready(daemon, data, minimumEpoch = 1) {
   return waitFor('authenticated bundled API', startupTimeout, async () => {
     if (daemon.exit) {
-      throw new Error(`execd exited during startup (${daemon.exit.code ?? daemon.exit.signal ?? daemon.exit.error?.code})`);
+      throw new Error(`execd exited during startup (${describeExit(daemon)})`);
     }
     let record;
     let token;
@@ -209,8 +209,8 @@ async function detach(root, mount) {
 
 async function main(argv) {
   assert.equal(argv.length, 1, 'usage: node scripts/release/smoke-oss-dmg.mjs <Exec.dmg>');
-  assert.ok(process.platform === 'darwin' && process.arch === 'arm64' && process.getuid() !== 0,
-    'run the OSS DMG smoke as a non-root user on Apple Silicon macOS');
+  assert.ok(process.platform === 'darwin' && ['arm64', 'x64'].includes(process.arch) && process.getuid() !== 0,
+    'run the OSS DMG smoke as a non-root user on macOS');
   const dmg = await realpath(argv[0]);
   assert.ok((await lstat(dmg)).isFile(), 'expected a DMG file');
   const root = await realpath(await mkdtemp('/tmp/exec-dmg-smoke-'));
