@@ -42,6 +42,9 @@ jobs:
       - name: Check CI workflow contracts
         run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
 
+      - name: Tauri npm packages match the Rust crates
+        run: node ../../scripts/ci/check-tauri-alignment.mjs
+
       - name: Lint Editor package (strict zero-warnings)
         working-directory: packages/editor
         run: npm run lint
