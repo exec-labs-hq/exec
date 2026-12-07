@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Throwaway signing material for release dry-runs, so a build can be rehearsed from any branch without secrets.
-// The values derive from the run id, so every job of one run agrees on them. Nothing built with them ships:
-// the keys are not the release keys, and a dry-run never publishes.
+// Throwaway update-signing key for release dry-runs, so a build can be rehearsed from any branch without secrets.
+// It derives from the run id, so both architecture jobs of one run agree on it. Nothing built with it ships:
+// it is not the release key, and a dry-run never publishes. (The Motion3D key is pinned in the repo, so a dry-run
+// signs that component with the public dev key instead.)
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,7 +12,6 @@ export function dryRunKeys(runId) {
   const digest = (label) => createHash('sha256').update(`exec-release-dry-run:${label}:${runId}`).digest();
   return {
     EXEC_UPDATE_SIGNING_KEY: digest('update').toString('base64'),
-    MOTION3D_SIGNING_SEED_HEX: digest('motion3d').toString('hex'),
   };
 }
 

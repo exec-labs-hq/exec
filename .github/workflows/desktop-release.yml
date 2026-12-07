@@ -179,7 +179,12 @@ jobs:
           npm --prefix packages/studio ci
           npm --prefix packages/editor ci
           npm --prefix apps/desktop ci
-          EXEC_RELEASE_SIGNING=1 node packages/editor/scripts/build-motion3d-component.mjs
+          if [[ "${{ inputs.publish }}" == "true" ]]; then
+            EXEC_RELEASE_SIGNING=1 node packages/editor/scripts/build-motion3d-component.mjs
+          else
+            # The release verifier key is pinned in the repo, so a dry run can only sign with the public dev key.
+            node packages/editor/scripts/build-motion3d-component.mjs --dev-sign
+          fi
 
       - name: Build hermetic OSS Exec.app, update archive, manifest, and DMG
         run: |

@@ -8,7 +8,7 @@ test('dry-run keys are valid, stable per run, and different between runs', () =>
   const a = dryRunKeys('123');
   assert.deepEqual(a, dryRunKeys('123'));
   assert.notDeepEqual(a, dryRunKeys('124'));
-  assert.match(a.MOTION3D_SIGNING_SEED_HEX, /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(a), ['EXEC_UPDATE_SIGNING_KEY']);
   assert.equal(derivePublicKeyFromEnv('EXEC_UPDATE_SIGNING_KEY', a).length, 44);
   assert.throws(() => dryRunKeys('abc'), /numeric run id/);
 });
