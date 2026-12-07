@@ -4,16 +4,15 @@ go 1.25.10
 
 require (
 	github.com/OpenRouterTeam/go-sdk v0.8.32
-	github.com/clerk/clerk-sdk-go/v2 v2.7.0
+	github.com/clerk/clerk-sdk-go/v2 v2.11.1
 	github.com/coder/websocket v1.8.15
-	github.com/go-chi/chi/v5 v5.2.3
-	github.com/go-jose/go-jose/v3 v3.0.5
+	github.com/go-chi/chi/v5 v5.5.0
+	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.7.6
+	github.com/jackc/pgx/v5 v5.9.2
 	github.com/pressly/goose/v3 v3.24.3
 	github.com/prometheus/client_golang v1.23.2
 	github.com/svix/svix-webhooks v1.99.1
-	golang.org/x/net v0.45.0
 	gorm.io/driver/postgres v1.6.0
 	gorm.io/gorm v1.31.1
 )
@@ -36,9 +35,8 @@ require (
 	github.com/spyzhov/ajson v0.8.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.2 // indirect
-	golang.org/x/crypto v0.43.0 // indirect
-	golang.org/x/sync v0.17.0 // indirect
-	golang.org/x/sys v0.37.0 // indirect
-	golang.org/x/text v0.30.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
+	golang.org/x/sys v0.45.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 )
