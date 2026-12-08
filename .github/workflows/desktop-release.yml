@@ -293,8 +293,16 @@ jobs:
         timeout-minutes: 60
         run: |
           set -euo pipefail
+          # Same build-time environment as `make build-dmg-oss`. Any difference makes Cargo recompile the
+          # app crate in the real build, which cost about 17 minutes.
+          export EXEC_REQUIRE_UPDATE_KEY=1
           export EXEC_UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
           export EXEC_OSS_UPDATE_MANIFEST_URL="$EXEC_UPDATE_MANIFEST_URL"
+          export EXEC_UPDATE_ASSET_BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${NEXT_VERSION}"
+          if [[ -z "${EXEC_UPDATE_PUBLIC_KEY:-}" && -n "${EXEC_UPDATE_SIGNING_KEY:-}" ]]; then
+            EXEC_UPDATE_PUBLIC_KEY="$(node scripts/build/generate-update-manifest.mjs --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"
+            export EXEC_UPDATE_PUBLIC_KEY
+          fi
           cd apps/desktop
           cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'
           node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- node_modules/.bin/tauri build --no-bundle --no-sign --config "$cfg"
