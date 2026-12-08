@@ -150,12 +150,12 @@ test('desktop-release.yml is manual, dry-runs by default, and publishes both arc
   assert.equal(build.strategy.matrix, '${{ fromJSON(needs.plan.outputs.matrix) }}');
   assert.equal(workflow.on.workflow_dispatch.inputs.intel, undefined, 'Intel is always built, never opt-in');
   const names = build.steps.map((step) => step.name);
-  assert.ok(names.indexOf('Save Rust build cache') > names.indexOf('Compile the app and bundled runtimes (warms the Rust cache)'));
+  assert.ok(names.indexOf('Save Rust build cache') > names.indexOf('Compile the bundled runtimes (warms the Rust cache)'));
   assert.ok(names.indexOf('Save Rust build cache') < names.indexOf('Build hermetic OSS Exec.app, update archive, manifest, and DMG'), 'the cache must be saved before the step that can time out');
   assert.equal(build.steps.find((step) => step.name === 'Prepare isolated Rust build cache').env.EXEC_CI_MAX_RUST_CACHE_KB, '12582912', 'the default cap wipes the release cache on restore');
   assert.equal(build.steps.find((step) => step.id === 'rust').with['key-version'], '${{ github.run_id }}'.replace(/^/, '-'), 'every run must save its own cache');
   assert.equal(build.steps[0].with['fetch-depth'], 0, 'the cached commit must be diffable against HEAD');
-  assert.ok(names.indexOf('Match source file times to the cached build') < names.indexOf('Compile the app and bundled runtimes (warms the Rust cache)'));
+  assert.ok(names.indexOf('Match source file times to the cached build') < names.indexOf('Compile the bundled runtimes (warms the Rust cache)'));
   assert.ok(names.indexOf('Record the commit this cache was built from') < names.indexOf('Save Rust build cache'));
   assert.equal(build.steps.find((step) => step.id === 'rust').with['key-suffix'], '-${{ matrix.arch }}', 'architectures must not share a Rust cache');
   const targets = plan.steps.find((step) => step.id === 'targets').run;

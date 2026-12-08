@@ -285,27 +285,17 @@ jobs:
             node packages/editor/scripts/build-motion3d-component.mjs --dev-sign
           fi
 
-      - name: Compile the app and bundled runtimes (warms the Rust cache)
+      - name: Compile the bundled runtimes (warms the Rust cache)
         id: warm
         continue-on-error: true
-        # The cold compile is most of the job. This step has its own limit, and the cache is saved even
-        # when it runs out, so every run keeps its progress and the next one finishes the rest.
+        # The sidecars and exec-audiod are most of a cold build. The app crate is not compiled here: it embeds
+        # the frontend bundle, which the real build regenerates, so Cargo always recompiles it there.
+        # This step has its own limit, and the cache is saved even when it runs out, so a run keeps its progress.
         timeout-minutes: 60
         run: |
           set -euo pipefail
-          # Same build-time environment as `make build-dmg-oss`. Any difference makes Cargo recompile the
-          # app crate in the real build, which cost about 17 minutes.
-          export EXEC_REQUIRE_UPDATE_KEY=1
-          export EXEC_UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
-          export EXEC_OSS_UPDATE_MANIFEST_URL="$EXEC_UPDATE_MANIFEST_URL"
-          export EXEC_UPDATE_ASSET_BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${NEXT_VERSION}"
-          if [[ -z "${EXEC_UPDATE_PUBLIC_KEY:-}" && -n "${EXEC_UPDATE_SIGNING_KEY:-}" ]]; then
-            EXEC_UPDATE_PUBLIC_KEY="$(node scripts/build/generate-update-manifest.mjs --derive-public-key-env EXEC_UPDATE_SIGNING_KEY)"
-            export EXEC_UPDATE_PUBLIC_KEY
-          fi
           cd apps/desktop
-          cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'
-          node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- node_modules/.bin/tauri build --no-bundle --no-sign --config "$cfg"
+          node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- npm run prepare-execd-runtime
 
       - name: Record the commit this cache was built from
         if: ${{ always() && steps.warm.outcome != 'skipped' }}
