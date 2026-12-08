@@ -56,6 +56,10 @@
             "integration_id": 15368
           },
           {
+            "context": "Editor (TypeScript, macOS)",
+            "integration_id": 15368
+          },
+          {
             "context": "Studio (TypeScript)",
             "integration_id": 15368
           },

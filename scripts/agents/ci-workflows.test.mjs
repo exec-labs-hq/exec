@@ -193,9 +193,9 @@ for (const name of ['core', 'desktop-e2e', 'desktop-ui', 'studio']) {
   });
 }
 
-test('desktop-e2e shards run on a hosted Mac with isolated ports', () => {
+test('desktop-e2e shards run on Linux with isolated ports', () => {
   const job = workflows['desktop-e2e'].jobs['desktop-e2e'];
-  assert.equal(job['runs-on'], 'macos-15');
+  assert.equal(job['runs-on'], 'ubuntu-24.04');
   assert.equal(job.if, undefined);
   assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3, 4]);
   assert.equal(job.strategy['fail-fast'], false);
@@ -257,7 +257,7 @@ test('native CI prepares the real Studio host, motion3d-v1 component, and exec-m
 });
 
 test('desktop-ui CI installs packages/editor dependencies and runs Editor lint, typecheck, vendor, and unit tests', () => {
-  const jobSteps = workflows['desktop-ui'].jobs['desktop-ui'].steps;
+  const jobSteps = workflows['desktop-ui'].jobs.editor.steps;
   const install = jobSteps.find((step) => String(step.run ?? '').includes('npm --prefix ../../packages/editor ci'));
   assert.ok(install, 'desktop-ui must install packages/editor dependencies');
   const stageMedia = jobSteps.findIndex((step) => step.run === 'node scripts/build/stage-exec-media.mjs' && step['working-directory'] === '.');

@@ -1,3 +1,5 @@
+import { guardToastExit } from './toast-exit-guard.js';
+
 const TOP_LAYER_BLOCKER_SELECTOR = 'dialog[open], [data-core-recovery-overlay]';
 const MANUAL_POPOVER_SELECTOR = '[popover="manual"]:not([data-core-recovery-overlay])';
 const OBSERVED_ADDED_SELECTOR = 'dialog[open], [data-core-recovery-overlay], [data-toast-id]';
@@ -49,5 +51,6 @@ export function observeToastTopLayer(
     if (needsPromotion) promoteToastViewports(doc);
   });
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-  return () => observer.disconnect();
+  const releaseExitGuard = guardToastExit(doc);
+  return () => { observer.disconnect(); releaseExitGuard(); };
 }

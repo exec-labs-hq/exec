@@ -14,7 +14,8 @@ concurrency:
 jobs:
   desktop-ui:
     name: Desktop UI (React + TypeScript)
-    runs-on: macos-15
+    # Linux: the app UI suite (happy-dom, no native media) is portable and runs in a fraction of the Mac queue time.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
@@ -44,6 +45,47 @@ jobs:
 
       - name: Tauri npm packages match the Rust crates
         run: node ../../scripts/ci/check-tauri-alignment.mjs
+
+      - name: Lint (strict zero-warnings)
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run UI unit and integration tests
+        # Studio integration tests also spawn a real host per fixture, so keep the worker pool small.
+        run: npm run test:ui -- --maxWorkers=4
+
+      - name: Build production UI bundle
+        run: npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir
+
+  editor:
+    name: Editor (TypeScript, macOS)
+    # macOS only: Editor preview tests drive WebKit and the exec-media helper.
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix ../../packages/core ci
+          npm --prefix ../../packages/studio ci
+          npm --prefix ../../packages/editor ci
+          npm ci
 
       - name: Lint Editor package (strict zero-warnings)
         working-directory: packages/editor
@@ -75,16 +117,3 @@ jobs:
           path: ${{ runner.temp }}/block-preview-evidence
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Lint (strict zero-warnings)
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run UI unit and integration tests
-        # Studio integration tests also spawn a real host per fixture, so keep the worker pool small.
-        run: npm run test:ui -- --maxWorkers=4
-
-      - name: Build production UI bundle
-        run: npm run bundle -- --outDir "$RUNNER_TEMP/exec-desktop-dist" --emptyOutDir
