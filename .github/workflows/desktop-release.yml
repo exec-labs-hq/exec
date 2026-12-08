@@ -138,6 +138,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # The Rust cache remembers the commit it was built from, so its files can be diffed against HEAD.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -158,10 +160,18 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           key-suffix: -${{ matrix.arch }}
-          key-version: -app1
+          # Unique per run: an exact key is immutable, so a fixed one would skip every later save.
+          key-version: -${{ github.run_id }}
 
       - name: Prepare isolated Rust build cache
+        env:
+          # The default 4 GiB cap wipes this cache on restore. A full app build is larger, and wiping it is
+          # what made every run start from scratch.
+          EXEC_CI_MAX_RUST_CACHE_KB: '12582912'
         run: bash scripts/ci/prepare-rust-cache.sh
+
+      - name: Match source file times to the cached build
+        run: bash scripts/ci/sync-rust-source-times.sh restore
 
       - name: Install native audio build tools
         # webrtc-audio-processing-sys builds with meson. A hosted runner does not ship it.
@@ -288,6 +298,10 @@ jobs:
           cd apps/desktop
           cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'
           node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- node_modules/.bin/tauri build --no-bundle --no-sign --config "$cfg"
+
+      - name: Record the commit this cache was built from
+        if: ${{ always() && steps.warm.outcome != 'skipped' }}
+        run: bash scripts/ci/sync-rust-source-times.sh record
 
       - name: Save Rust build cache
         if: ${{ always() && steps.warm.outcome != 'skipped' }}
