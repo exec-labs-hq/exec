@@ -108,7 +108,7 @@ flowchart LR
 
 ## Install
 
-Download the latest DMG from [Releases](https://github.com/exec-labs-hq/exec/releases/latest): `Exec-macOS-arm64.dmg` for Apple Silicon.
+Download the latest DMG from [Releases](https://github.com/exec-labs-hq/exec/releases/latest): `Exec-macOS-arm64.dmg` for Apple Silicon or `Exec-macOS-x86_64.dmg` for Intel.
 Exec is not notarized yet, so macOS asks you to confirm the first launch.
 Open the app once, then go to System Settings, Privacy & Security, and choose Open Anyway.
 Or run `xattr -dr com.apple.quarantine /Applications/Exec.app`.
@@ -132,7 +132,7 @@ Run `make help` for all targets, and `bash scripts/agents/agent-verify` before o
 ## Project status
 
 Exec is early and moves fast.
-macOS on Apple Silicon is the supported platform today. Intel builds are not published yet.
+macOS on Apple Silicon and Intel is supported. The Intel build is verified in CI on a native Intel runner.
 The agent adapters track each vendor's CLI, so a vendor update can occasionally break an integration until it is patched.
 Bug reports with a diagnostics zip help the most.
 

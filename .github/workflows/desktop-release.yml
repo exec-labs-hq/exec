@@ -16,11 +16,6 @@ on:
         required: false
         default: false
         type: boolean
-      intel:
-        description: 'Also build and verify the native Intel installer'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -79,19 +74,13 @@ jobs:
 
       - name: Choose architectures
         id: targets
-        env:
-          INTEL: ${{ inputs.intel }}
+        # Both architectures are always built, and publishing needs both to succeed.
         run: |
           set -euo pipefail
           arm='{"arch":"arm64","suffix":"aarch64","runner":"macos-15"}'
           intel='{"arch":"x86_64","suffix":"x86_64","runner":"macos-15-intel"}'
-          if [[ "$INTEL" == "true" ]]; then
-            echo "matrix={\"include\":[${arm},${intel}]}" >> "$GITHUB_OUTPUT"
-            echo "archs=arm64 x86_64" >> "$GITHUB_OUTPUT"
-          else
-            echo "matrix={\"include\":[${arm}]}" >> "$GITHUB_OUTPUT"
-            echo "archs=arm64" >> "$GITHUB_OUTPUT"
-          fi
+          echo "matrix={\"include\":[${arm},${intel}]}" >> "$GITHUB_OUTPUT"
+          echo "archs=arm64 x86_64" >> "$GITHUB_OUTPUT"
 
       - name: Compute next release version (+1)
         id: version

@@ -19,7 +19,7 @@ A publish run must be on `main`, needs green CI for that exact commit, and waits
 ## Rehearse without publishing
 
 Run desktop-release from any branch with publish left unticked.
-Select `intel` to include the Intel installer in the rehearsal.
+Every run builds both the Apple Silicon and Intel installers, and a publish run needs both to pass.
 Each architecture signs its update archive with a throwaway key, and Assemble verifies the signatures, merges the manifest, and uploads the result as an artifact.
 Nothing is published and the real keys are never read.
 Do this after any change to the build, the Dependabot bumps, or the workflow itself.
