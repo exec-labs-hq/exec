@@ -1,0 +1,20 @@
+name: Changed suites
+description: Sets `run` to false when a pull request or push cannot affect the given macOS suite, so its jobs are skipped.
+inputs:
+  suite:
+    description: A suite name from scripts/ci/ci-paths.json.
+    required: true
+outputs:
+  run:
+    description: '"true" when the suite must run (also when the change cannot be determined).'
+    value: ${{ steps.decide.outputs.run }}
+runs:
+  using: composite
+  steps:
+    - name: Decide from the changed files
+      id: decide
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        BEFORE_SHA: ${{ github.event.before }}
+      run: node scripts/ci/changed-suites.mjs "$SUITE"

@@ -12,6 +12,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Linux and instant: decides from the changed files whether the macOS jobs below are needed at all.
+  changes:
+    name: Editor - Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.suite.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Two commits: a pull request's merge commit and its base, which is all the diff needs.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether editor is affected
+        id: suite
+        uses: ./.github/actions/changed-suites
+        with:
+          suite: editor
+
   desktop-ui:
     name: Desktop UI (React + TypeScript)
     # Linux: the app UI suite (happy-dom, no native media) is portable and runs in a fraction of the Mac queue time.
@@ -41,7 +62,7 @@ jobs:
           npm ci
 
       - name: Check CI workflow contracts
-        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs ../../scripts/agents/ci-gates.test.mjs ../../scripts/ci/changed-suites.test.mjs
 
       - name: Tauri npm packages match the Rust crates
         run: node ../../scripts/ci/check-tauri-alignment.mjs
@@ -63,6 +84,8 @@ jobs:
     name: Editor (TypeScript, macOS)
     # macOS only: Editor preview tests drive WebKit and the exec-media helper.
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -117,3 +140,32 @@ jobs:
           path: ${{ runner.temp }}/block-preview-evidence
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one required check for this workflow. A skipped (unaffected) job counts as passed, and a job
+  # that failed or was cancelled while waiting for a Mac does not. Matrix jobs cannot be required directly
+  # because a skipped matrix job reports under its unexpanded name.
+  gate:
+    name: Editor gate
+    if: ${{ always() }}
+    needs: [changes, editor]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Editor job to have passed
+        env:
+          RUN: ${{ needs.changes.outputs.run }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          for result in $RESULTS; do
+            if [ "$result" = "success" ]; then
+              continue
+            fi
+            # Skipping is only right when the change cannot affect this suite.
+            if [ "$result" = "skipped" ] && [ "$RUN" != "true" ]; then
+              continue
+            fi
+            echo "A job finished as $result."
+            exit 1
+          done
+          echo "Every job passed or was correctly skipped."

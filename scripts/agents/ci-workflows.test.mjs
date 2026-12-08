@@ -226,7 +226,10 @@ test('protected branches ruleset matches every core CI job context', () => {
   }
   const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
   const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
-  const jobNames = coreNames.flatMap((name) => Object.values(workflows[name].jobs).map((job) => job.name));
+  // Hosted Mac jobs are required through their workflow's Linux `gate`, never directly: a skipped job does not
+  // report under the name a ruleset knows. `changes` only feeds the gate.
+  const jobNames = coreNames.flatMap((name) => Object.entries(workflows[name].jobs)
+    .filter(([id, job]) => job['runs-on'] !== 'macos-15' && id !== 'changes').map(([, job]) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });
 
