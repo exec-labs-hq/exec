@@ -11,6 +11,12 @@ on:
         required: false
         default: ''
         type: string
+      archs:
+        description: 'Rehearsal only: which architectures to build (arm64, x86_64, or both). A publish run always builds both.'
+        required: false
+        default: 'both'
+        type: choice
+        options: [both, x86_64, arm64]
       publish:
         description: 'Publish a GitHub Release and mark it latest (false = dry run, nothing is published)'
         required: false
@@ -74,13 +80,20 @@ jobs:
 
       - name: Choose architectures
         id: targets
-        # Both architectures are always built, and publishing needs both to succeed.
+        env:
+          ONLY: ${{ inputs.archs }}
+          PUBLISH: ${{ inputs.publish }}
+        # A publish run always builds both. A rehearsal may build one to iterate faster.
         run: |
           set -euo pipefail
           arm='{"arch":"arm64","suffix":"aarch64","runner":"macos-15"}'
           intel='{"arch":"x86_64","suffix":"x86_64","runner":"macos-15-intel"}'
-          echo "matrix={\"include\":[${arm},${intel}]}" >> "$GITHUB_OUTPUT"
-          echo "archs=arm64 x86_64" >> "$GITHUB_OUTPUT"
+          [[ "$PUBLISH" == "true" ]] && ONLY=both
+          case "$ONLY" in
+            x86_64) echo "matrix={\"include\":[${intel}]}" >> "$GITHUB_OUTPUT"; echo "archs=x86_64" >> "$GITHUB_OUTPUT" ;;
+            arm64) echo "matrix={\"include\":[${arm}]}" >> "$GITHUB_OUTPUT"; echo "archs=arm64" >> "$GITHUB_OUTPUT" ;;
+            *) echo "matrix={\"include\":[${arm},${intel}]}" >> "$GITHUB_OUTPUT"; echo "archs=arm64 x86_64" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Compute next release version (+1)
         id: version
@@ -145,6 +158,7 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           key-suffix: -${{ matrix.arch }}
+          key-version: -app1
 
       - name: Prepare isolated Rust build cache
         run: bash scripts/ci/prepare-rust-cache.sh
@@ -261,15 +275,22 @@ jobs:
             node packages/editor/scripts/build-motion3d-component.mjs --dev-sign
           fi
 
-      - name: Compile the bundled runtimes (warms the Rust cache)
-        # The cold compile of the sidecars and exec-audiod is most of the job. Saving the cache right
-        # after it means a later failure or timeout cannot throw that work away.
+      - name: Compile the app and bundled runtimes (warms the Rust cache)
+        id: warm
+        continue-on-error: true
+        # The cold compile is most of the job. This step has its own limit, and the cache is saved even
+        # when it runs out, so every run keeps its progress and the next one finishes the rest.
+        timeout-minutes: 60
         run: |
           set -euo pipefail
+          export EXEC_UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/latest.json"
+          export EXEC_OSS_UPDATE_MANIFEST_URL="$EXEC_UPDATE_MANIFEST_URL"
           cd apps/desktop
-          node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- npm run prepare-execd-runtime
+          cfg='{"build":{"beforeBuildCommand":"npm run prepare-execd-runtime && node ../../scripts/build/stage-linux-runner-resources.mjs --development && npm run typecheck && npm run bundle -- --mode oss"}}'
+          node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- node_modules/.bin/tauri build --no-bundle --no-sign --config "$cfg"
 
       - name: Save Rust build cache
+        if: ${{ always() && steps.warm.outcome != 'skipped' }}
         uses: ./.github/actions/save-rust-cache
         with:
           key: ${{ steps.rust.outputs.cache-key }}
