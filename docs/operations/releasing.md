@@ -19,9 +19,15 @@ A publish run must be on `main`, needs green CI for that exact commit, and waits
 ## Rehearse without publishing
 
 Run desktop-release from any branch with publish left unticked.
-It builds Apple Silicon and Intel, signs with a throwaway key, merges the manifest, and uploads the result as an artifact.
+Select `intel` to include the Intel installer in the rehearsal.
+Each architecture signs its update archive with a throwaway key, and Assemble verifies the signatures, merges the manifest, and uploads the result as an artifact.
 Nothing is published and the real keys are never read.
 Do this after any change to the build, the Dependabot bumps, or the workflow itself.
+
+The Intel runner builds CPU-only ONNX Runtime 1.24.2 from pinned Microsoft source and caches the static archive by source, SDK, and build recipe.
+The audio engine links the archive into the executable. A clean Intel install needs no system ONNX Runtime.
+The Intel job verifies the running Node executable against the pinned distribution before compiling Rust. Packaging reuses that exact executable after checking its checksum and system library dependencies.
+The Intel job verifies the installed app's architecture and bundled runtimes, replays a speech fixture through the installed audio engine, and runs the wake-word fixtures before Assemble can accept the artifacts.
 
 ## What a release contains
 

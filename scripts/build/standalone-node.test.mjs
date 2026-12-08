@@ -8,7 +8,7 @@ import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 
 import { ustarHeader } from './node-archive.mjs';
-import { selectStandaloneNode } from './standalone-node.mjs';
+import { DARWIN_NODE_TARGETS, selectStandaloneNode } from './standalone-node.mjs';
 
 const SYSTEM_OTOOL_OUTPUT = (exe, arch = 'arm64') => `${exe} (architecture ${arch}):
 \t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 4424.1.255)
@@ -52,6 +52,32 @@ function createOtoolRunner(brewNode, oldNode = null) {
   };
 }
 
+test('hermetic Intel builds use a pinned running Node and reject an ambient replacement', async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'exec-standalone-intel-pinned-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const runtime = await writeExecutable(path.join(root, 'node'));
+  const options = {
+    architecture: 'x64', hostArch: 'x64', execPath: runtime, searchPath: root,
+    hermetic: true, allowDownload: false,
+  };
+  await assert.rejects(selectStandaloneNode({ ...options, runCommand: createOtoolRunner() }), /Install a standalone x64 Node/);
+
+  const probes = [];
+  const resolved = await selectStandaloneNode({
+    ...options,
+    hashRunningNode: async (file) => {
+      assert.equal(file, runtime);
+      return { sha256: DARWIN_NODE_TARGETS.x64.binarySha256 };
+    },
+    runCommand: async (command, args) => {
+      probes.push(command);
+      return createOtoolRunner()(command, args);
+    },
+  });
+  assert.equal(resolved, runtime);
+  assert.deepEqual(probes, ['/usr/bin/otool', runtime]);
+});
+
 test('falls back to SHA-256-pinned cached Darwin standalone Node when ambient Node links Homebrew dylibs, then serves warm cache offline', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'exec-standalone-node-')));
   try {
@@ -64,6 +90,7 @@ test('falls back to SHA-256-pinned cached Darwin standalone Node when ambient No
 
     const resolved = await selectStandaloneNode({
       architecture: 'arm64',
+      hostArch: 'arm64',
       execPath: brewNode,
       searchPath: `${path.dirname(brewNode)}${path.delimiter}${path.dirname(oldNode)}`,
       cacheDir,
@@ -83,6 +110,7 @@ test('falls back to SHA-256-pinned cached Darwin standalone Node when ambient No
 
     const warmResolved = await selectStandaloneNode({
       architecture: 'arm64',
+      hostArch: 'arm64',
       execPath: brewNode,
       searchPath: path.dirname(brewNode),
       cacheDir,

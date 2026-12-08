@@ -19,6 +19,7 @@ import {
   verifyReleaseArtifacts,
 } from './verify-release-artifacts.mjs';
 import { resolveDesktopDsymFallbackDir } from '../build/sign-app-bundle.mjs';
+import { PINNED_NODE_VERSION } from '../build/node-archive.mjs';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse: parseYaml } = require('yaml');
@@ -206,4 +207,34 @@ test('Makefile and hermetic env honor CARGO_TARGET_DIR, notarize Commercial buil
     }),
     '/tmp/sidecar-target/aarch64-apple-darwin/release',
   );
+});
+
+test('the Intel release supplies a pinned static runtime and checks inference in the installed DMG', () => {
+  const { build } = parseYaml(readFileSync(workflowPath, 'utf8')).jobs;
+  const steps = build.steps;
+  const setupNode = steps.find((step) => step.name === 'Setup Node.js');
+  assert.ok(setupNode.with['node-version'].includes(`matrix.arch == 'x86_64' && '${PINNED_NODE_VERSION}'`));
+  const standaloneNode = steps.find((step) => step.name === 'Prepare pinned Intel Node runtime');
+  assert.ok(standaloneNode, 'Intel must verify the pinned standalone Node before the native build');
+  assert.equal(standaloneNode.if, "matrix.arch == 'x86_64'");
+  assert.match(standaloneNode.run, /selectStandaloneNode\(\{ architecture: 'x64', hermetic: true, allowDownload: false \}\)/);
+  assert.ok(steps.indexOf(standaloneNode) < steps.findIndex((step) => step.name === 'Prepare Intel ONNX Runtime'));
+  const provision = steps.find((step) => step.name === 'Prepare Intel ONNX Runtime');
+  assert.ok(provision, 'Intel must provision ONNX Runtime before building the bundle');
+  assert.equal(provision.if, "matrix.arch == 'x86_64'");
+  assert.match(build.env.EXEC_INTEL_ORT_SOURCE, /^[0-9a-f]{40}$/);
+  assert.match(provision.run, /build-intel-onnxruntime\.sh/);
+  assert.match(provision.run, /EXEC_INTEL_ORT_LIB_DIR=.*GITHUB_ENV/);
+  assert.ok(steps.indexOf(provision) < steps.findIndex((step) => step.run?.includes('make build-dmg-oss')));
+  const smoke = steps.find((step) => step.name === 'Smoke test the installed DMG');
+  assert.match(smoke.run, /--intel-silero/);
+  assert.match(smoke.run, /provision-models\.ts/);
+  const installedSmoke = readFileSync(new URL('./smoke-oss-dmg.mjs', import.meta.url), 'utf8');
+  assert.match(installedSmoke, /if \(intel\) \{\s*await verifyInstalledExec\(\{\s*app,\s*architecture: 'x86_64',/);
+  const wake = steps.find((step) => step.name === 'Verify native Intel wake-word inference');
+  assert.equal(wake.if, "matrix.arch == 'x86_64'");
+  assert.equal(wake.env.EXEC_WAKE_MODEL_REQUIRED, '1');
+  assert.match(wake.run, /shipped_wake_pipeline_wakes_on_hey_exec_and_stays_silent_on_decoys/);
+  assert.match(wake.run, /grep -Fx "test \$wake_test \.\.\. ok"/,
+    'a stale cargo test filter must fail the wake-word check');
 });

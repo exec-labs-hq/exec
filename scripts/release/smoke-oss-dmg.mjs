@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { appendFile, copyFile, lstat, mkdir, mkdtemp, open, readlink, realpath, rename, rm, rmdir } from 'node:fs/promises';
+import { appendFile, copyFile, lstat, mkdir, mkdtemp, open, readFile, readlink, realpath, rename, rm, rmdir } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import path from 'node:path';
 
+import { verifyPackage as verifyInstalledExec } from '../build/verify-execd-package.mjs';
+import { verifyIntelAudio } from './smoke-intel-audio.mjs';
 import { describeExit, emergencyStop, lsof, ownedChild, run, startDaemon, stopDaemon, waitFor } from './smoke-oss-process.mjs';
 
 const startupTimeout = 75_000;
@@ -208,9 +210,12 @@ async function detach(root, mount) {
 }
 
 async function main(argv) {
-  assert.equal(argv.length, 1, 'usage: node scripts/release/smoke-oss-dmg.mjs <Exec.dmg>');
+  const intel = argv.length === 3 && argv[1] === '--intel-silero';
+  assert.ok(argv.length === 1 || intel, 'usage: node scripts/release/smoke-oss-dmg.mjs <Exec.dmg> [--intel-silero <model>]');
+  if (intel) assert.ok(path.isAbsolute(argv[2]), 'Specify an absolute Silero model path.');
   assert.ok(process.platform === 'darwin' && ['arm64', 'x64'].includes(process.arch) && process.getuid() !== 0,
     'run the OSS DMG smoke as a non-root user on macOS');
+  if (intel) assert.equal(process.arch, 'x64', 'Intel audio smoke requires an x64 Node runtime.');
   const dmg = await realpath(argv[0]);
   assert.ok((await lstat(dmg)).isFile(), 'expected a DMG file');
   const root = await realpath(await mkdtemp('/tmp/exec-dmg-smoke-'));
@@ -237,6 +242,16 @@ async function main(argv) {
     await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], 30_000);
     if (process.env.EXEC_REQUIRE_SIGNING === '1') {
       await run('/usr/sbin/spctl', ['--assess', '--type', 'execute', app], 30_000);
+    }
+    if (intel) {
+      await verifyInstalledExec({
+        app,
+        architecture: 'x86_64',
+        signingMode: process.env.EXEC_REQUIRE_SIGNING === '1' ? 'release' : 'local',
+      });
+      const config = JSON.parse(await readFile(new URL('../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url)));
+      await verifyIntelAudio({ app, root, model: argv[2], minimumSystemVersion: config.bundle.macOS.minimumSystemVersion });
+      process.stdout.write('Intel package architecture, deployment target, and installed Silero replay passed.\n');
     }
     const runtime = path.join(app, 'Contents/Resources/oss-runtime');
     // Current packages brand the daemon Exec. app-native is the GUI entry point.

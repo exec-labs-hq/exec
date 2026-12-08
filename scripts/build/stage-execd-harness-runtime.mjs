@@ -4,8 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile as execFileCallback } from 'node:child_process';
+import { audioEngineEnvironment, stageAudioEngineNotices } from './audio-engine-environment.mjs';
 import { selectStandaloneNode } from './standalone-node.mjs';
 import { stageStudioRuntime, studioRuntimeBuildPlan } from './stage-studio-runtime.mjs';
+
+export { audioEngineEnvironment } from './audio-engine-environment.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -111,15 +114,6 @@ export function audioEngineBuildPlan(root, target, environment = {}) {
     ],
     source: path.join(targetDir ?? path.join(root, 'packages', 'engine', 'target'), target, 'release', 'exec-audiod'),
   };
-}
-
-export function audioEngineEnvironment(environment = process.env) {
-  const configured = environment.EXEC_ENGINE_CARGO_TARGET_DIR;
-  if (typeof configured === 'string' && configured.trim().length > 0) {
-    return environment;
-  }
-  const { CARGO_TARGET_DIR: _ignored, ...sanitized } = environment;
-  return sanitized;
 }
 
 async function run(command, args, cwd, env = process.env) {
@@ -263,12 +257,13 @@ export async function stageHarnessRuntime(target, {
   await acquireStageLock(paths);
   try {
     await ensureHostBuildDependencies(root, runCommand);
-    await runCommand(audioEngine.command, audioEngine.args, root, audioEngineEnvironment(environment));
+    await runCommand(audioEngine.command, audioEngine.args, root, audioEngineEnvironment(environment, target));
     const coreBuildArgs = ['--prefix', paths.core, 'run', 'build', ...(coreDistDirectory ? ['--', '--outDir', coreDistDirectory] : [])];
     await runCommand('npm', coreBuildArgs, root);
     await runCommand(studio.command, studio.args, root);
     await rm(paths.temporary, REMOVE_OPTIONS);
     await copyRuntimeFiles(paths, resolvedRuntime, audioEngine.source, coreDistDirectory ?? path.join(paths.core, 'dist'));
+    await stageAudioEngineNotices(paths.temporary, environment, target);
     await stageStudioRuntime(root, paths.temporary, studioDistDirectory);
     await replaceRuntimeDirectory(paths);
   } catch (error) {
@@ -284,7 +279,7 @@ async function main() {
   const { target, ...options } = parseRuntimeCliArguments(process.argv.slice(2));
   const runtimePath = await selectStandaloneNode({
     explicitPath: options.runtimePath, architecture: MACOS_TARGETS[target],
-    ...(process.env.EXEC_OSS_HERMETIC === '1' ? { execPath: null, searchPath: '' } : {}),
+    hermetic: process.env.EXEC_OSS_HERMETIC === '1',
   });
   const destination = await stageHarnessRuntime(target, { ...options, runtimePath });
   console.log(`Staged Core, Studio and exec-audiod runtime for ${target}: ${destination}`);

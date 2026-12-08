@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/p
 import os from 'node:os';
 import test from 'node:test';
 import path from 'node:path';
+import { buildHermeticOssEnvironment } from './safe-dotenv.mjs';
 
 import {
   MACOS_TARGETS,
@@ -107,6 +108,17 @@ test('audioEngineBuildPlan honors EXEC_ENGINE_CARGO_TARGET_DIR and ignores ambie
     PATH: '/usr/bin', CARGO_TARGET_DIR: '/cache/src-tauri-target', EXEC_ENGINE_CARGO_TARGET_DIR: '/cache/engine-target',
   });
   assert.equal(explicitEnv.EXEC_ENGINE_CARGO_TARGET_DIR, '/cache/engine-target');
+});
+
+test('only Intel audio Cargo receives the explicit static ONNX Runtime from the OSS build', () => {
+  const environment = buildHermeticOssEnvironment({
+    EXEC_INTEL_ORT_LIB_DIR: '/cache/intel-ort', ORT_LIB_PATH: '/unexpected/ort', ORT_PREFER_DYNAMIC_LINK: '1',
+  });
+  assert.equal(environment.ORT_LIB_PATH ?? environment.ORT_PREFER_DYNAMIC_LINK, undefined);
+  assert.deepEqual(audioEngineEnvironment(environment, armTarget), environment);
+  assert.equal(audioEngineEnvironment(environment, intelTarget).ORT_LIB_PATH, '/cache/intel-ort');
+  assert.equal(audioEngineEnvironment(environment, intelTarget).ORT_PREFER_DYNAMIC_LINK, '0');
+  assert.throws(() => audioEngineEnvironment({ EXEC_INTEL_ORT_LIB_DIR: 'relative' }, intelTarget), /absolute/);
 });
 
 test('Tauri maps the generated runtime, notification helper and media helper to stable bundle resource paths', async () => {
