@@ -152,7 +152,10 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust
         uses: ./.github/actions/setup-rust
+        with:
+          key-suffix: -${{ matrix.arch }}
 
       - name: Prepare isolated Rust build cache
         run: bash scripts/ci/prepare-rust-cache.sh
@@ -268,6 +271,20 @@ jobs:
             # The release verifier key is pinned in the repo, so a dry run can only sign with the public dev key.
             node packages/editor/scripts/build-motion3d-component.mjs --dev-sign
           fi
+
+      - name: Compile the bundled runtimes (warms the Rust cache)
+        # The cold compile of the sidecars and exec-audiod is most of the job. Saving the cache right
+        # after it means a later failure or timeout cannot throw that work away.
+        run: |
+          set -euo pipefail
+          cd apps/desktop
+          node ../../scripts/build/safe-dotenv.mjs --hermetic-oss -- npm run prepare-execd-runtime
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust.outputs.cache-key }}
+          hit: ${{ steps.rust.outputs.cache-hit }}
 
       - name: Build hermetic OSS Exec.app, update archive, manifest, and DMG
         run: |
