@@ -19,6 +19,7 @@ import {
   verifyReleaseArtifacts,
 } from './verify-release-artifacts.mjs';
 import { resolveDesktopDsymFallbackDir } from '../build/sign-app-bundle.mjs';
+import { PINNED_NODE_VERSION } from '../build/node-archive.mjs';
 
 const require = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
 const { parse: parseYaml } = require('yaml');
@@ -211,6 +212,13 @@ test('Makefile and hermetic env honor CARGO_TARGET_DIR, notarize Commercial buil
 test('the Intel release supplies a pinned static runtime and checks inference in the installed DMG', () => {
   const { build } = parseYaml(readFileSync(workflowPath, 'utf8')).jobs;
   const steps = build.steps;
+  const setupNode = steps.find((step) => step.name === 'Setup Node.js');
+  assert.ok(setupNode.with['node-version'].includes(`matrix.arch == 'x86_64' && '${PINNED_NODE_VERSION}'`));
+  const standaloneNode = steps.find((step) => step.name === 'Prepare pinned Intel Node runtime');
+  assert.ok(standaloneNode, 'Intel must verify the pinned standalone Node before the native build');
+  assert.equal(standaloneNode.if, "matrix.arch == 'x86_64'");
+  assert.match(standaloneNode.run, /selectStandaloneNode\(\{ architecture: 'x64', hermetic: true, allowDownload: false \}\)/);
+  assert.ok(steps.indexOf(standaloneNode) < steps.findIndex((step) => step.name === 'Prepare Intel ONNX Runtime'));
   const provision = steps.find((step) => step.name === 'Prepare Intel ONNX Runtime');
   assert.ok(provision, 'Intel must provision ONNX Runtime before building the bundle');
   assert.equal(provision.if, "matrix.arch == 'x86_64'");

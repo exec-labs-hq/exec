@@ -30,6 +30,7 @@ export const DARWIN_NODE_TARGETS = Object.freeze({
     machArch: 'x86_64',
     nodeArch: 'x64',
     tarSha256: 'c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422',
+    binarySha256: '25cc84c694014b6c97991915ce3916c331344d7f8f15f73544ae59c05b0778db',
   }),
 });
 
@@ -218,6 +219,8 @@ export async function selectStandaloneNode({
   maxArchiveBytes,
   hostArch = process.arch,
   runCommand = defaultRun,
+  hermetic = false,
+  hashRunningNode = sha256File,
 } = {}) {
   const spec = resolveDarwinNodeTarget(architecture);
   if (explicitPath !== undefined && explicitPath !== null) {
@@ -235,7 +238,15 @@ export async function selectStandaloneNode({
     return verifyNode(envRuntime, spec, { hostArch, runCommand });
   }
 
-  const candidates = new Set([
+  // An already-running Intel executable can enter a hermetic bundle only if
+  // its bytes match the official pinned distribution.
+  if (hermetic && spec.binarySha256 && execPath) {
+    const runningNode = await realpath(execPath);
+    if ((await hashRunningNode(runningNode)).sha256 === spec.binarySha256) {
+      return verifyNode(runningNode, spec, { hostArch, runCommand });
+    }
+  }
+  const candidates = hermetic ? [] : new Set([
     ...(execPath ? [execPath] : []),
     ...searchPath.split(path.delimiter).filter(path.isAbsolute).map((dir) => path.join(dir, 'node')),
   ]);
