@@ -6,6 +6,10 @@ on:
   # pull request's cache with another one), so `main` must run these jobs after each merge.
   push:
     branches: [main]
+  # Hosted caches expire after 7 days unused, and the jobs below are skipped for changes they cannot affect,
+  # so a weekly run keeps the `main` caches that pull requests restore.
+  schedule:
+    - cron: '17 5 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -23,9 +27,32 @@ env:
 # Timeouts cover a cold build: a cancelled job never saves its Cargo cache, so a limit shorter than
 # the cold build means every later run is cold too. The cache is saved right after compiling.
 jobs:
+  # Linux and instant: decides from the changed files whether the macOS jobs below are needed at all.
+  changes:
+    name: Desktop Host & Daemons - Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.suite.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Two commits: a pull request's merge commit and its base, which is all the diff needs.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether desktop-rust is affected
+        id: suite
+        uses: ./.github/actions/changed-suites
+        with:
+          suite: desktop-rust
+
   rust-lint:
     name: Desktop Host & Daemons - Lint & Format (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 30
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
@@ -76,6 +103,8 @@ jobs:
   rust-domain-tests:
     name: Desktop Host & Daemons - Domain & Protocol Tests (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 30
     defaults:
       run:
@@ -126,6 +155,8 @@ jobs:
   rust-host-daemon-tests:
     name: Desktop Host & Daemons - Host, Daemon & Memory Tests (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 60
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'
@@ -216,6 +247,8 @@ jobs:
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -264,3 +297,32 @@ jobs:
         with:
           key: ${{ steps.rust.outputs.cache-key }}
           hit: ${{ steps.rust.outputs.cache-hit }}
+
+  # The one required check for this workflow. A skipped (unaffected) job counts as passed, and a job
+  # that failed or was cancelled while waiting for a Mac does not. Matrix jobs cannot be required directly
+  # because a skipped matrix job reports under its unexpanded name.
+  gate:
+    name: Desktop Host & Daemons gate
+    if: ${{ always() }}
+    needs: [changes, rust-lint, rust-domain-tests, rust-host-daemon-tests, rust-sidecars]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Rust job to have passed
+        env:
+          RUN: ${{ needs.changes.outputs.run }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          for result in $RESULTS; do
+            if [ "$result" = "success" ]; then
+              continue
+            fi
+            # Skipping is only right when the change cannot affect this suite.
+            if [ "$result" = "skipped" ] && [ "$RUN" != "true" ]; then
+              continue
+            fi
+            echo "A job finished as $result."
+            exit 1
+          done
+          echo "Every job passed or was correctly skipped."

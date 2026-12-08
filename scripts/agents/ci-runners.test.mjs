@@ -15,7 +15,11 @@ const names = ['api', 'core', 'desktop-e2e', 'desktop-rust', 'desktop-ui', 'stud
 // because hosted Mac runners are scarce and jobs that wait too long are cancelled. The Editor job stays on a Mac:
 // its WebKit preview tests and the exec-media helper need macOS.
 const linuxSuites = new Set(['api', 'core', 'desktop-e2e']);
-const runnerFor = (name, job) => (linuxSuites.has(name) || (name === 'desktop-ui' && job === 'desktop-ui') ? 'ubuntu-24.04' : 'macos-15');
+// `changes` and `gate` only decide and aggregate, so they are Linux in every workflow.
+const linuxJobs = new Set(['changes', 'gate']);
+const runnerFor = (name, job) => (linuxSuites.has(name) || linuxJobs.has(job) || (name === 'desktop-ui' && job === 'desktop-ui') ? 'ubuntu-24.04' : 'macos-15');
+// Fork pull requests run the same checks. The only `if`s are the change check's skip and the gate's `always()`.
+const allowedIf = new Set([undefined, "${{ needs.changes.outputs.run == 'true' }}", '${{ always() }}']);
 const workflows = Object.fromEntries(names.map((name) => [name,
   parse(readFileSync(`${root}.github/workflows/${name}.yml`, 'utf8')),
 ]));
@@ -24,7 +28,7 @@ for (const name of names) {
   test(`${name} runs on the right free GitHub-hosted runner and admits fork PRs`, () => {
     for (const [jobId, job] of Object.entries(workflows[name].jobs)) {
       assert.equal(job['runs-on'], runnerFor(name, jobId));
-      assert.equal(job.if, undefined, 'fork pull requests must run the same checks');
+      assert.ok(allowedIf.has(job.if), `unexpected job condition: ${job.if}`);
       assert.equal(job.services, undefined, 'macOS cannot run Actions service containers');
       assert.equal(job.container, undefined, 'macOS cannot run Actions job containers');
       for (const step of job.steps) {

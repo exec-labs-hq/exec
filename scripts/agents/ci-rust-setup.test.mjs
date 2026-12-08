@@ -15,7 +15,8 @@ function setup() {
 for (const name of ['desktop-rust', 'voice-audio']) {
   test(`${name} sets up Rust, prepares the build cache, and bounds parallel build resources in every job`, () => {
     const workflow = parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
-    const jobs = Object.entries(workflow.jobs);
+    // The Linux `changes` and `gate` jobs build nothing.
+    const jobs = Object.entries(workflow.jobs).filter(([, job]) => job['runs-on'] === 'macos-15');
     assert.ok(jobs.length > 0, `${name} must define at least one job`);
     for (const [jobId, job] of jobs) {
       const jobSteps = job.steps ?? [];

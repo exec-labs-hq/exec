@@ -6,6 +6,10 @@ on:
   # pull request's cache with another one), so `main` must run these jobs after each merge.
   push:
     branches: [main]
+  # Hosted caches expire after 7 days unused, and the jobs below are skipped for changes they cannot affect,
+  # so a weekly run keeps the `main` caches that pull requests restore.
+  schedule:
+    - cron: '17 5 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -21,9 +25,32 @@ env:
   RUST_TEST_THREADS: 4
 
 jobs:
+  # Linux and instant: decides from the changed files whether the macOS jobs below are needed at all.
+  changes:
+    name: Voice & Audio - Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.suite.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Two commits: a pull request's merge commit and its base, which is all the diff needs.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether voice-audio is affected
+        id: suite
+        uses: ./.github/actions/changed-suites
+        with:
+          suite: voice-audio
+
   engine-lint:
     name: Voice & Audio - Engine Lint & Format (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 10
     defaults:
       run:
@@ -68,6 +95,8 @@ jobs:
   engine-tests:
     name: Voice & Audio - Engine & Wake Tests (Rust & Python)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -137,6 +166,8 @@ jobs:
   voice-integration:
     name: Voice & Audio - Native Loopback (Shard ${{ matrix.shard }}/2)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -191,6 +222,8 @@ jobs:
   voice-host-tests:
     name: Voice & Audio - Host Recording & Cues (Rust)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 15
     env:
       TAURI_CONFIG: '{"bundle":{"externalBin":[],"resources":{"resources/exec-harness":null,"resources/exec-notify.app":null,"resources/exec-media.app":null,"resources/linux-runner":null}}}'

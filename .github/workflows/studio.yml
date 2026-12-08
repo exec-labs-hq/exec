@@ -12,9 +12,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Linux and instant: decides from the changed files whether the macOS jobs below are needed at all.
+  changes:
+    name: Studio - Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.suite.outputs.run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Two commits: a pull request's merge commit and its base, which is all the diff needs.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Decide whether studio is affected
+        id: suite
+        uses: ./.github/actions/changed-suites
+        with:
+          suite: studio
+
   studio:
     name: Studio (TypeScript)
     runs-on: macos-15
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -55,3 +78,32 @@ jobs:
 
       - name: Run unit and integration tests
         run: npm test
+
+  # The one required check for this workflow. A skipped (unaffected) job counts as passed, and a job
+  # that failed or was cancelled while waiting for a Mac does not. Matrix jobs cannot be required directly
+  # because a skipped matrix job reports under its unexpanded name.
+  gate:
+    name: Studio gate
+    if: ${{ always() }}
+    needs: [changes, studio]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Studio job to have passed
+        env:
+          RUN: ${{ needs.changes.outputs.run }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          for result in $RESULTS; do
+            if [ "$result" = "success" ]; then
+              continue
+            fi
+            # Skipping is only right when the change cannot affect this suite.
+            if [ "$result" = "skipped" ] && [ "$RUN" != "true" ]; then
+              continue
+            fi
+            echo "A job finished as $result."
+            exit 1
+          done
+          echo "Every job passed or was correctly skipped."

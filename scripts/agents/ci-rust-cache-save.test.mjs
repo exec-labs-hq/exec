@@ -13,7 +13,7 @@ const workflows = Object.fromEntries(['desktop-rust', 'voice-audio'].map((name) 
 
 for (const name of ['desktop-rust', 'voice-audio']) {
   test(`${name} saves the Rust cache right after each compile step, never after tests`, () => {
-    for (const [id, job] of Object.entries(workflows[name].jobs)) {
+    for (const [id, job] of Object.entries(workflows[name].jobs).filter(([, entry]) => entry['runs-on'] === 'macos-15')) {
       const steps = job.steps;
       const setup = steps.find((step) => step.uses === './.github/actions/setup-rust');
       assert.equal(setup?.id, 'rust', `${id} must expose the cache key`);

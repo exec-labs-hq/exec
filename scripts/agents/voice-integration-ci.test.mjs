@@ -14,7 +14,7 @@ const workflow = () => parse(readFileSync(new URL('../../.github/workflows/voice
 
 test('voice-audio splits lint, engine tests, sharded native loopback, and host recording into parallel cached jobs', () => {
   const ci = workflow();
-  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(ci.on).sort(), ['pull_request', 'push', 'schedule', 'workflow_dispatch']);
   assert.deepEqual(ci.permissions, { contents: 'read' });
   assert.equal(Number(ci.env.CARGO_BUILD_JOBS), 4);
   assert.equal(Number(ci.env.RUST_TEST_THREADS), 4);
@@ -23,7 +23,7 @@ test('voice-audio splits lint, engine tests, sharded native loopback, and host r
     'CI jobs must run directly rather than serializing on agent-verify machine lock');
 
   const expectedJobs = ['engine-lint', 'engine-tests', 'voice-integration', 'voice-host-tests'];
-  assert.deepEqual(Object.keys(ci.jobs), expectedJobs);
+  assert.deepEqual(Object.keys(ci.jobs), ['changes', ...expectedJobs]);
 
   for (const jobId of expectedJobs) {
     const job = ci.jobs[jobId];

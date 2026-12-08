@@ -1,0 +1,46 @@
+{
+  "common": [
+    "docs/ARCHITECTURE.md",
+    "docs/INDEX.md",
+    "docs/agent-context/**",
+    "docs/architecture/**",
+    "docs/assets/**",
+    "docs/operations/**",
+    "docs/research/**",
+    "README.md",
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".github/CODEOWNERS",
+    ".github/ISSUE_TEMPLATE/**",
+    ".github/dependabot.yml",
+    ".github/pull_request_template.md",
+    ".github/rulesets/**",
+    ".github/workflows/**",
+    "**/*.go",
+    "services/api/go.mod",
+    "services/api/go.sum",
+    "services/api/migrations/**"
+  ],
+  "suites": {
+    "desktop-rust": {
+      "workflow": ".github/workflows/desktop-rust.yml",
+      "ignore": []
+    },
+    "voice-audio": {
+      "workflow": ".github/workflows/voice-audio.yml",
+      "ignore": ["apps/desktop/ui/**", "apps/desktop/e2e/**", "packages/studio/**", "packages/editor/**"]
+    },
+    "studio": {
+      "workflow": ".github/workflows/studio.yml",
+      "ignore": ["packages/engine/**"]
+    },
+    "editor": {
+      "workflow": ".github/workflows/desktop-ui.yml",
+      "ignore": ["packages/engine/**"]
+    }
+  }
+}

@@ -269,6 +269,26 @@ So a suite runs on Linux unless it needs macOS.
 `scripts/agents/ci-runners.test.mjs` pins the runner of every job.
 Move a job to Linux only after the same commit shows identical test IDs and outcomes on both.
 
+### Skipping unaffected macOS jobs
+
+Hosted Mac runners queue for 40 minutes at the median, so a change that cannot affect a macOS suite must not wait for one.
+Every macOS workflow (`desktop-rust`, `voice-audio`, `studio`, and the Editor job in `desktop-ui`) starts with a Linux `changes` job.
+It runs `scripts/ci/changed-suites.mjs`, which reads the changed files and the exclusion lists in `scripts/ci/ci-paths.json`, and sets `run`.
+Each macOS job is skipped when `run` is `false`.
+
+- The lists are exclusions, so a path they do not name runs the suite. A new directory is covered by default.
+- Anything the script cannot work out (a schedule, a manual run, a missing commit, a git error) runs the suite.
+- Add an ignore only after checking that no test of the suite reads that path. The Rust tests read `docs/contracts`, `apps/desktop/e2e/contracts`, `apps/desktop/ui` and `services/api/internal/http/auth-completion`, so those are never ignored for them.
+- The workflows keep no `paths:` filter. A workflow skipped by a filter never reports, and a required check that never reports blocks the merge.
+
+A skipped job satisfies a required check, but a skipped matrix job reports under its unexpanded name.
+So the ruleset requires one Linux `gate` job per workflow (`Desktop Host & Daemons gate`, `Studio gate`, `Editor gate`), never a macOS job directly.
+The gate fails when any job failed or was cancelled while waiting for a Mac, and when a job was skipped although the suite is affected.
+`voice-audio` is not a required check, so it has no gate.
+
+`desktop-rust` and `voice-audio` also run on `main` and weekly.
+Only `main` saves the Rust caches that pull requests restore, and GitHub evicts a cache unused for 7 days.
+
 ## Playwright Browser UI Integration (`desktop-e2e`)
 
 The desktop application includes a standalone Playwright Browser UI Integration suite under `apps/desktop/e2e/` that drives the compiled Vite production bundle (`console.html` and `auth.html`) across both WebKit and Chromium against a contract-verified Tauri v2 IPC host (`PlaywrightTauriHost`) and the real bundled Studio host child process (`packages/studio/packages/host/dist/host.mjs`).
