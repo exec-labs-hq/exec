@@ -285,6 +285,7 @@ A skipped job satisfies a required check, but a skipped matrix job reports under
 So the ruleset requires one Linux `gate` job per workflow (`Desktop Host & Daemons gate`, `Studio gate`, `Editor gate`), never a macOS job directly.
 The gate fails when any job failed or was cancelled while waiting for a Mac, and when a job was skipped although the suite is affected.
 `voice-audio` is not a required check, so it has no gate.
+After changing a gate name or a required check, run `scripts/github/apply-branch-ruleset.sh` once the new check has reported on a pull request.
 
 `desktop-rust` and `voice-audio` also run on `main` and weekly.
 Only `main` saves the Rust caches that pull requests restore, and GitHub evicts a cache unused for 7 days.
