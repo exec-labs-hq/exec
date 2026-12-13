@@ -40,6 +40,8 @@ pub(super) fn handler() -> Box<tauri::ipc::InvokeHandler<tauri::Wry>> {
             crate::voice_input::dictation::dictation_action,
             crate::voice_input::onboarding::onboarding_dictation_gesture,
             crate::voice_input::onboarding::onboarding_voice_gesture,
+            crate::onboarding_store::onboarding_state_get,
+            crate::onboarding_store::onboarding_state_mark_done,
             crate::companion::commands::companion_sync,
             crate::companion::commands::companion_state,
             crate::companion::commands::companion_corner,

@@ -84,6 +84,10 @@ pub(super) const EVENTS: &[(&str, &str)] = &[
         "onboarding_not_saved",
         "onboarding completion could not be saved",
     ),
+    (
+        "onboarding_state_not_loaded",
+        "onboarding state could not be read from native store",
+    ),
     ("pane_fault", "pane fault"),
     (
         "personal_bot_create_failed",

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   pause: vi.fn<(paused: boolean, lease?: number) => Promise<void>>(),
   endSession: vi.fn<() => Promise<void>>(),
   dictationAct: vi.fn<(action: 'dismiss' | 'retry') => Promise<void>>(),
+  onboardingStateGet: vi.fn<(accountId: string) => Promise<{ completed: boolean } | null>>(),
 }));
 
 vi.mock('@clerk/react', () => ({
@@ -43,6 +44,9 @@ vi.mock('@clerk/react', () => ({
 vi.mock('../../../platform/tauri/voice-settings.js', () => ({ voiceKeysPause: mocks.pause }));
 vi.mock('../../../platform/tauri/voice.js', () => ({ endSession: mocks.endSession }));
 vi.mock('../../../platform/tauri/dictation.js', () => ({ dictationAct: mocks.dictationAct }));
+vi.mock('../../../platform/tauri/onboarding-state.js', () => ({
+  onboardingStateGet: (accountId: string) => mocks.onboardingStateGet(accountId),
+}));
 
 vi.mock('../screens/OnboardingScreen.js', () => ({
   OnboardingScreen: (props: OnboardingScreenProps): React.JSX.Element => {
@@ -104,6 +108,7 @@ beforeEach(() => {
   mocks.pause.mockReset().mockResolvedValue(undefined);
   mocks.endSession.mockReset().mockResolvedValue(undefined);
   mocks.dictationAct.mockReset().mockResolvedValue(undefined);
+  mocks.onboardingStateGet.mockReset().mockResolvedValue(null);
   onBotCreated.mockReset();
   resetVoiceLeaseForTest();
   host = document.createElement('div');
@@ -213,4 +218,29 @@ test('steps aside without marking localStorage done when OnboardingScreen throws
   expect(host.querySelector('[data-testid="onboarding-active"]')?.textContent).toBe('false');
   expect(host.querySelector('[data-testid="voice-unlocked"]')?.textContent).toBe('true');
   expect(window.localStorage.getItem('exec.onboarding.v1:user_crash')).toBeNull();
+});
+
+test('clears stale localStorage and opens onboarding when native app_data_dir store reports unfinished', async () => {
+  window.localStorage.setItem('exec.onboarding.v1:user_stale', 'done');
+  mocks.onboardingStateGet.mockResolvedValue({ completed: false });
+  mocks.clerkUser = makeClerkUser({ id: 'user_stale' });
+
+  await renderGate();
+
+  expect(mocks.onboardingStateGet).toHaveBeenCalledWith('user_stale');
+  expect(window.localStorage.getItem('exec.onboarding.v1:user_stale')).toBeNull();
+  expect(host.querySelector('[data-testid="onboarding-screen"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid="onboarding-active"]')?.textContent).toBe('true');
+});
+
+test('hydrates localStorage and keeps onboarding closed when native app_data_dir store reports completed', async () => {
+  mocks.onboardingStateGet.mockResolvedValue({ completed: true });
+  mocks.clerkUser = makeClerkUser({ id: 'user_returning' });
+
+  await renderGate();
+
+  expect(mocks.onboardingStateGet).toHaveBeenCalledWith('user_returning');
+  expect(window.localStorage.getItem('exec.onboarding.v1:user_returning')).toBe('done');
+  expect(host.querySelector('[data-testid="onboarding-screen"]')).toBeNull();
+  expect(host.querySelector('[data-testid="onboarding-active"]')?.textContent).toBe('false');
 });
