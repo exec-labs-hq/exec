@@ -64,6 +64,7 @@ cd "$scratch/onnxruntime"
 # without duplicate protobuf/absl symbol collisions.
 ./build.sh \
   --config Release \
+  --cmake_generator Xcode \
   --update --build \
   --parallel "${CARGO_BUILD_JOBS:-4}" \
   --skip_tests \
