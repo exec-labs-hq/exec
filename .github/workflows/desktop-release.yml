@@ -151,6 +151,7 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust-cache
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
@@ -252,6 +253,12 @@ jobs:
           make build-dmg-oss
           /usr/bin/ditto -c -k --keepParent desktop-build/dsyms "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dsyms.zip"
           node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch "${{ matrix.arch }}" --repo "$GITHUB_REPOSITORY"
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust-cache.outputs.cache-key }}
+          hit: ${{ steps.rust-cache.outputs.cache-hit }}
 
       - name: Smoke test the installed DMG
         run: node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"
