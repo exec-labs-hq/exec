@@ -17,9 +17,9 @@ on:
         default: false
         type: boolean
       intel:
-        description: 'Also build Intel. Blocked: ONNX Runtime has no x86_64 macOS build, so this fails until it is compiled from source.'
+        description: 'Also build Intel (x86_64) macOS DMG and update archive.'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -151,17 +151,50 @@ jobs:
         run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
       - name: Setup Rust toolchain
+        id: rust-cache
         uses: ./.github/actions/setup-rust
 
       - name: Prepare isolated Rust build cache
         run: bash scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build tools
-        # webrtc-audio-processing-sys builds with meson. A hosted runner does not ship it.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install meson ninja cmake pkgconf
+        # cmake, ninja, and pkg-config are preinstalled on hosted macOS runners;
+        # only meson is missing. Installing meson/ninja into a venv avoids
+        # Homebrew building bottles from source on macos-15-intel (15+ min saved).
+        run: |
+          set -euo pipefail
+          if ! command -v meson >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            python3 -m venv "$RUNNER_TEMP/build-tools-venv"
+            "$RUNNER_TEMP/build-tools-venv/bin/pip" install --quiet meson ninja
+            echo "$RUNNER_TEMP/build-tools-venv/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/build-tools-venv/bin:$PATH"
+          fi
+          for tool in meson ninja cmake pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || { echo "::error::Missing required build tool: $tool" >&2; exit 1; }
+          done
+
+      - name: Restore cached ONNX Runtime static library (Intel x86_64)
+        id: ort-cache
+        if: matrix.arch == 'x86_64'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/exec-ci/ort-x86_64
+          key: ort-static-x86_64-${{ hashFiles('scripts/build/ort-x86_64-pin.json', 'scripts/build/build-ort-macos-x86_64.sh') }}
+
+      - name: Build ONNX Runtime static library from source (Intel x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          ort_dir="${HOME}/.cache/exec-ci/ort-x86_64"
+          bash scripts/build/build-ort-macos-x86_64.sh "$ort_dir"
+          echo "ORT_LIB_PATH=${ort_dir}" >> "$GITHUB_ENV"
+
+      - name: Save cached ONNX Runtime static library (Intel x86_64)
+        if: matrix.arch == 'x86_64' && steps.ort-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/exec-ci/ort-x86_64
+          key: ${{ steps.ort-cache.outputs.cache-primary-key }}
 
       - name: Load signing keys
         env:
@@ -220,6 +253,12 @@ jobs:
           make build-dmg-oss
           /usr/bin/ditto -c -k --keepParent desktop-build/dsyms "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dsyms.zip"
           node scripts/release/verify-release-artifacts.mjs --out-dir desktop-build --version "$NEXT_VERSION" --arch "${{ matrix.arch }}" --repo "$GITHUB_REPOSITORY"
+
+      - name: Save Rust build cache
+        uses: ./.github/actions/save-rust-cache
+        with:
+          key: ${{ steps.rust-cache.outputs.cache-key }}
+          hit: ${{ steps.rust-cache.outputs.cache-hit }}
 
       - name: Smoke test the installed DMG
         run: node scripts/release/smoke-oss-dmg.mjs "desktop-build/Exec_${NEXT_VERSION}_${{ matrix.suffix }}.dmg"

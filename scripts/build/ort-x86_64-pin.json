@@ -1,0 +1,8 @@
+{
+  "version": "1.24.2",
+  "gitTag": "v1.24.2",
+  "ortCrateVersion": "2.0.0-rc.12",
+  "deploymentTarget": "12.3",
+  "repoUrl": "https://github.com/microsoft/onnxruntime.git",
+  "cacheVersion": "v1"
+}

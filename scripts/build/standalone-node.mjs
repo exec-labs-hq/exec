@@ -75,7 +75,7 @@ async function verifyNode(candidate, spec, { hostArch = process.arch, runCommand
     throw new Error(`Expected a regular executable at ${executable}`);
   }
   await access(executable, constants.X_OK);
-  const { stdout } = await runCommand('/usr/bin/otool', ['-arch', spec.machArch, '-L', executable], { timeout: 5000 });
+  const { stdout } = await runCommand('/usr/bin/otool', ['-arch', spec.machArch, '-L', executable], { timeout: 30_000 });
   const libraries = stdout.split('\n')
     .filter((line) => /^\s+\S/.test(line))
     .map((line) => line.trim().split(' (compatibility version ')[0]);
@@ -84,7 +84,7 @@ async function verifyNode(candidate, spec, { hostArch = process.arch, runCommand
   }
   const normalizedHostArch = hostArch === 'x86_64' ? 'x64' : hostArch;
   if (spec.nodeArch === normalizedHostArch) {
-    const { stdout: version } = await runCommand(executable, ['--version'], { timeout: 5000 });
+    const { stdout: version } = await runCommand(executable, ['--version'], { timeout: 30_000 });
     if (Number(version.match(/^v(\d+)\./)?.[1] ?? 0) < MIN_NODE_MAJOR) {
       throw new Error(`Node must be version ${MIN_NODE_MAJOR} or newer.`);
     }
