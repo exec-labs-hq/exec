@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createLogger } from '../../../platform/logging/index.js';
 import { metrics } from '../../../platform/metrics/index.js';
 import { isOssMode } from '../../../platform/oss/oss-mode.js';
+import { onboardingStateMarkDone } from '../../../platform/tauri/onboarding-state.js';
 import { browserStorage, rememberOnboardingFinished } from '../model/onboarding-storage.js';
 import { onboardingStepsForMode, type OnboardingStepId } from '../model/steps.js';
 
@@ -42,6 +43,9 @@ export function useOnboardingFlow(accountId: string, onClose: () => void): Onboa
     if (!rememberOnboardingFinished(browserStorage(), accountId)) {
       log.warn('onboarding completion could not be saved');
     }
+    void onboardingStateMarkDone(accountId).catch(() => {
+      log.warn('onboarding completion could not be saved');
+    });
     log.info('onboarding ended', { outcome, step });
     onClose();
   }, [accountId, onClose, step]);

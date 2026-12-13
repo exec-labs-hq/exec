@@ -281,19 +281,12 @@ export function validateCommandResponse(command: string, result: unknown): void 
     case 'voice_settings_set':
       voiceSettingsView(result, command);
       return;
-    case 'voice_history_list':
-      voiceHistoryPage(result, command);
-      return;
-    case 'voice_history_status':
-      object({ enabled: boolean, hasEntries: boolean })(result, command);
-      return;
-    case 'onboarding_voice_gesture':
-      onboardingGestureResult(true)(result, command);
-      return;
-    case 'onboarding_dictation_gesture':
-      onboardingGestureResult(false)(result, command);
-      return;
-    default:
-      return;
+    case 'voice_history_list': voiceHistoryPage(result, command); return;
+    case 'voice_history_status': object({ enabled: boolean, hasEntries: boolean })(result, command); return;
+    case 'onboarding_voice_gesture': onboardingGestureResult(true)(result, command); return;
+    case 'onboarding_dictation_gesture': onboardingGestureResult(false)(result, command); return;
+    case 'onboarding_state_get':
+    case 'onboarding_state_mark_done': object({ completed: boolean })(result, command); return;
+    default: return;
   }
 }

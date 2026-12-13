@@ -1485,6 +1485,18 @@
       "area": "voice"
     },
     {
+      "name": "onboarding_state_get",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
+      "name": "onboarding_state_mark_done",
+      "scope": "shell",
+      "lane": "shell",
+      "area": "shell"
+    },
+    {
       "name": "onboarding_voice_gesture",
       "scope": "shell",
       "lane": "shell",

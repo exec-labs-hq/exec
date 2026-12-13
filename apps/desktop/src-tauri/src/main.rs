@@ -52,9 +52,9 @@ mod studio;
 mod harness_host;
 mod hotkey;
 mod instance_lock;
-// Shared bounded NDJSON writer for supervised child processes.
 mod ipc;
 mod ndjson;
+mod onboarding_store;
 mod operation;
 // macOS privacy-grant deep links + screen-grant detection.
 mod keep_awake;

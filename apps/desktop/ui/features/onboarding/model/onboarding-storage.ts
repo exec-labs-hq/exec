@@ -9,6 +9,7 @@
 export interface OnboardingStoragePort {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
+  removeItem?: (key: string) => void;
 }
 
 const KEY_PREFIX = 'exec.onboarding.v1:';
@@ -46,6 +47,16 @@ export function rememberOnboardingFinished(storage: OnboardingStoragePort | null
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Remove a stale local cache entry when the durable backend store reports onboarding unfinished. */
+export function clearOnboardingFinished(storage: OnboardingStoragePort | null, accountId: string): void {
+  if (storage === null || typeof storage.removeItem !== 'function') return;
+  try {
+    storage.removeItem(keyFor(accountId));
+  } catch {
+    // Best-effort cache cleanup; authoritative state lives in the native store.
   }
 }
 

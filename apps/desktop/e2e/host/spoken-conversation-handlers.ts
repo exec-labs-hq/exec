@@ -85,10 +85,28 @@ export function registerSpokenConversationHandlers(host: PlaywrightTauriHost): v
   });
 
   const onboardingState = { holding: false, locked: false, bound: false, screenShared: false };
+  const completedOnboardingAccounts = new Set<string>(
+    host.state.onboardingCompleted ? [host.state.fapi.userId, 'user_osslocal'] : [],
+  );
   let dictationHolding = false;
   let onboardingTakeSeq = 0;
   let onboardingTurnSpoken = false;
   const ONBOARDING_SESSION = 'onboarding-voice';
+
+  host.registerHandler('onboarding_state_get', async (args, label) => {
+    consoleOnly(label);
+    const accountId = typeof args.account_id === 'string' ? args.account_id.trim() : '';
+    if (!accountId) throw invalidArguments('Invalid account identifier.');
+    return { completed: completedOnboardingAccounts.has(accountId) };
+  });
+
+  host.registerHandler('onboarding_state_mark_done', async (args, label) => {
+    consoleOnly(label);
+    const accountId = typeof args.account_id === 'string' ? args.account_id.trim() : '';
+    if (!accountId) throw invalidArguments('Invalid account identifier.');
+    completedOnboardingAccounts.add(accountId);
+    return { completed: true };
+  });
 
   host.registerHandler('voice_keys_pause', async (args, label) => {
     consoleOnly(label);

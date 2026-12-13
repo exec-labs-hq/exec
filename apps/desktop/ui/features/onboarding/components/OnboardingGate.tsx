@@ -2,12 +2,22 @@ import { useAppUser } from '../../../platform/auth/useAppUser.js';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { bumpLazyRetryEpoch, lazyWithRetry } from '../../../components/LazySurface.js';
+import { createLogger } from '../../../platform/logging/index.js';
 import type { PersonalBotIdentity } from '../../../platform/tauri/harness/personal-identity.js';
+import { onboardingStateGet } from '../../../platform/tauri/onboarding-state.js';
 import type { OnboardingAccount } from '../model/account.js';
-import { browserStorage, hasFinishedOnboarding, onboardingForced } from '../model/onboarding-storage.js';
+import {
+  browserStorage,
+  clearOnboardingFinished,
+  hasFinishedOnboarding,
+  onboardingForced,
+  rememberOnboardingFinished,
+} from '../model/onboarding-storage.js';
 import { useVoiceUnlock } from '../runtime/useOnboardingHold.js';
 import type { OnboardingScreenProps } from '../screens/OnboardingScreen.js';
 import { OnboardingErrorBoundary } from './OnboardingErrorBoundary.js';
+
+const log = createLogger('onboarding');
 
 // The screen, its pictures, and its copy load only for someone who will see them.
 const OnboardingScreen = lazyWithRetry<OnboardingScreenProps>(async () => ({
@@ -33,12 +43,45 @@ export function OnboardingGate({ onBotCreated }: { onBotCreated: (identity: Pers
     };
   }, [user]);
   const accountId = account?.id ?? null;
+  const forced = onboardingForced(import.meta.env);
   const [finishedAccountId, setFinishedAccountId] = useState<string | null>(null);
   const [dismissedAccountId, setDismissedAccountId] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<{ accountId: string; completed: boolean } | null>(null);
 
+  // Reconcile the WebKit localStorage fast cache with the authoritative Rust store in app_data_dir.
+  useEffect(() => {
+    if (accountId === null || forced) return undefined;
+    let cancelled = false;
+    void onboardingStateGet(accountId).then(
+      (status) => {
+        if (cancelled || status === null) return;
+        const storage = browserStorage();
+        if (status.completed) {
+          rememberOnboardingFinished(storage, accountId);
+        } else {
+          clearOnboardingFinished(storage, accountId);
+        }
+        setBackendStatus({ accountId, completed: status.completed });
+      },
+      () => {
+        if (!cancelled) {
+          log.warn('onboarding state could not be read from native store');
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, forced]);
+
+  const authoritativeCompleted = backendStatus?.accountId === accountId ? backendStatus.completed : null;
   const finished = account !== null && (
     finishedAccountId === account.id
-    || (!onboardingForced(import.meta.env) && hasFinishedOnboarding(browserStorage(), account.id))
+    || (!forced && (
+      authoritativeCompleted !== null
+        ? authoritativeCompleted
+        : hasFinishedOnboarding(browserStorage(), account.id)
+    ))
   );
   const open = account !== null && !finished && dismissedAccountId !== account.id;
 
