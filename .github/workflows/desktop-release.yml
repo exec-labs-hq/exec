@@ -157,11 +157,20 @@ jobs:
         run: bash scripts/ci/prepare-rust-cache.sh
 
       - name: Install native audio build tools
-        # webrtc-audio-processing-sys builds with meson. A hosted runner does not ship it.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install meson ninja cmake pkgconf
+        # cmake, ninja, and pkg-config are preinstalled on hosted macOS runners;
+        # only meson is missing. Installing meson/ninja into a venv avoids
+        # Homebrew building bottles from source on macos-15-intel (15+ min saved).
+        run: |
+          set -euo pipefail
+          if ! command -v meson >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            python3 -m venv "$RUNNER_TEMP/build-tools-venv"
+            "$RUNNER_TEMP/build-tools-venv/bin/pip" install --quiet meson ninja
+            echo "$RUNNER_TEMP/build-tools-venv/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/build-tools-venv/bin:$PATH"
+          fi
+          for tool in meson ninja cmake pkg-config; do
+            command -v "$tool" >/dev/null 2>&1 || { echo "::error::Missing required build tool: $tool" >&2; exit 1; }
+          done
 
       - name: Restore cached ONNX Runtime static library (Intel x86_64)
         id: ort-cache
