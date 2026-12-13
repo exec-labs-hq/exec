@@ -3,6 +3,8 @@
 mod bundle_swap;
 mod installability;
 mod installer;
+#[cfg(test)]
+mod intel_manifest_tests;
 mod manifest;
 pub(crate) mod pipeline;
 #[cfg(test)]

@@ -58,9 +58,11 @@ else
     "$desktop_target/debug/deps" \
     "$desktop_target/release/deps" \
     "$desktop_target/aarch64-apple-darwin/release/deps" \
+    "$desktop_target/x86_64-apple-darwin/release/deps" \
     "$engine_target/debug/deps" \
     "$engine_target/release/deps" \
-    "$engine_target/aarch64-apple-darwin/release/deps"; do
+    "$engine_target/aarch64-apple-darwin/release/deps" \
+    "$engine_target/x86_64-apple-darwin/release/deps"; do
     prune_deps_dir "$deps_dir"
   done
 fi
