@@ -13,8 +13,9 @@ import { delimiter, dirname, join } from 'node:path';
 import { PROCESS_GROUP_GRACE_MS, terminateProcessGroup, type GroupTermination } from './terminateProcessGroup.js';
 
 const ENV_MARKER_PREFIX = '__EXEC_SHELL_ENV_START__=';
-const SHELL_CACHE_TTL_MS = 30_000;
-/** Empty and failed probes use the same TTL so per-key lookups never re-probe. */
+/** Keep a successful login-shell snapshot warm across turns; explicit invalidation still forces a re-probe. */
+const SHELL_CACHE_TTL_MS = 10 * 60_000;
+/** Empty and failed probes use a shorter TTL so a transient shell failure retries sooner without hammering. */
 const EMPTY_CACHE_TTL_MS = 30_000;
 const PROBE_TIMEOUT_MS = 3_500;
 const PROBE_MAX_BYTES = 1_048_576;
