@@ -23,6 +23,12 @@ fn commercial_packaged_console_preserves_login_service_and_privacy_attribution()
     assert!(spec.plist.contains("<key>KeepAlive</key><true/>"));
     assert!(spec
         .plist
+        .contains("<key>ProcessType</key><string>Interactive</string>"));
+    assert!(!spec
+        .plist
+        .contains("<key>ProcessType</key><string>Background</string>"));
+    assert!(spec
+        .plist
         .contains("<key>ExitTimeOut</key><integer>25</integer>"));
     assert!(spec.plist.contains(
         "<key>AssociatedBundleIdentifiers</key><array><string>com.exec.app</string></array>"

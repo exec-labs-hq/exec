@@ -37,13 +37,6 @@ struct CaptureRequest {
     let jobs: [CaptureJob]
     let mode: String?
 
-    var hasOverlayJob: Bool {
-        for job in jobs {
-            if case .overlay = job { return true }
-        }
-        return false
-    }
-
     var allowedOutputDirs: [String] {
         if let outDir { return [jobDir, outDir] }
         return [jobDir]

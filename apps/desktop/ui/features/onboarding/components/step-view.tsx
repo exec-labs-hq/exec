@@ -44,8 +44,8 @@ export interface StepView {
   /** True when the right-hand stage accepts pointer dragging (the lanyard ID card). */
   draggableScene?: boolean;
   /**
-   * The words for a way past a required step, or null when there is none. Offered only where a
-   * required step could otherwise be a dead end: no agent to run a bot, or an install that keeps failing.
+   * The words for a way past a step, or null when there is none. Offered only where a step
+   * allows continuing without completing an optional or unavailable action (such as API keys or bot creation).
    */
   skip: string | null;
 }
@@ -103,7 +103,7 @@ export function stepView({
     title: step === 'welcome' ? welcomeTitle(copy.title, account.firstName) : copy.title,
     description: copy.description,
     primary: primaryFor(step, creation, agents, ossKeys),
-    skip: skipFor(step, creation, agents, ossKeys),
+    skip: skipFor(step, creation, ossKeys),
   };
   if (isKeyStep(step)) {
     const settingOn = step === 'dictation' ? voiceKeys.dictationOn : voiceKeys.voiceOn;

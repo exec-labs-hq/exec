@@ -38,6 +38,8 @@ impl LaunchSpec {
         let home = xml(&home.to_string_lossy());
         // launchd starts execd independently. Associate its Developer ID-signed
         // executable with the same-team app for macOS privacy attribution.
+        // ProcessType=Interactive avoids macOS QOS_CLASS_BACKGROUND / IOPOL_THROTTLE
+        // disk I/O throttling on execd and its child processes (git worktrees, agents, builds).
         let plist = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -48,7 +50,7 @@ impl LaunchSpec {
 <key>EnvironmentVariables</key><dict><key>EXEC_MCP_COMMAND</key><string>{mcp}</string><key>EXEC_MCP_SOCKET</key><string>{socket}</string><key>HOME</key><string>{home}</string><key>PATH</key><string>{search_path}</string><key>EXEC_DAEMON_BUILD_ID</key><string>{build}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
-<key>ProcessType</key><string>Background</string>
+<key>ProcessType</key><string>Interactive</string>
 <key>ThrottleInterval</key><integer>10</integer><key>ExitTimeOut</key><integer>{exit_seconds}</integer>
 </dict></plist>
 "#,

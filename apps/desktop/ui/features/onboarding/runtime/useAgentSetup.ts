@@ -155,7 +155,7 @@ export function useAgentSetup(active: boolean) {
 
   const cancelInstall = useCallback((id: string): void => {
     clearTimer(id);
-    patch(id, { busy: null, message: 'Install check stopped. Try again or continue.' });
+    patch(id, { busy: null, message: 'Install check stopped. Try again when ready.' });
   }, [clearTimer, patch]);
 
   const signIn = useCallback(async (id: string, targetId: string): Promise<void> => {

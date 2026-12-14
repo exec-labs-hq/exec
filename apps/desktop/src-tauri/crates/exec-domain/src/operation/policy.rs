@@ -56,6 +56,16 @@ pub const WORKTREE: OperationPolicy = OperationPolicy {
     cleanup_timeout: Duration::from_secs(5),
 };
 
+/// Best-effort single-branch refresh before `git worktree add`. A slow or
+/// unreachable remote must not stall workspace creation for a full minute when
+/// the local tracking ref is already available.
+pub const WORKTREE_FETCH: OperationPolicy = OperationPolicy {
+    inactivity_timeout: Duration::from_secs(10),
+    hard_timeout: Duration::from_secs(15),
+    cancel_grace: Duration::from_secs(2),
+    cleanup_timeout: Duration::from_secs(5),
+};
+
 /// One vendor-owned browser or device authorization flow.
 ///
 /// It is intentionally separate from finite file operations: a person may need

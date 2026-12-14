@@ -55,13 +55,19 @@ pub(super) async fn resolve_worktree_base(
         ));
     }
 
+    let refspec = format!("refs/heads/{default_branch}:refs/remotes/origin/{default_branch}");
     if let Err(failure) = git_command(
         operations,
         operation_id,
         Some(repository),
-        vec!["fetch".into(), "origin".into()],
+        vec![
+            "fetch".into(),
+            "--no-tags".into(),
+            "origin".into(),
+            refspec.into(),
+        ],
         Some(cancellation.clone()),
-        policy::WORKTREE,
+        policy::WORKTREE_FETCH,
         "fetch_default_branch",
         "Checking for the latest default branch…",
     )

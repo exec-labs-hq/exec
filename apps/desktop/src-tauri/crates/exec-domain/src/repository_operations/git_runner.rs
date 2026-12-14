@@ -11,6 +11,7 @@ pub(super) async fn git_command(
     phase: &'static str,
     message: &'static str,
 ) -> Result<process::ProcessOutput, ProcessFailure> {
+    let _ = operations.progress(operation_id, phase, message);
     let mut all_args = Vec::new();
     if let Some(repo) = repo {
         all_args.push(OsString::from("-C"));

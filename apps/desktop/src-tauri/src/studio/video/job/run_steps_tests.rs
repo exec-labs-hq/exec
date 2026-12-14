@@ -39,6 +39,22 @@ fn real_stderr_is_kept_untouched() {
 }
 
 #[test]
+fn helper_reported_keeps_structured_code_alongside_framework_stderr() {
+    let tail = tail_of(HelperError::HelperReported {
+        code: "export_failed".into(),
+        message: "free text that must not be kept".into(),
+        exit_code: Some(3),
+        stderr_tail: "IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver\n".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        tail,
+        "IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver\nhelper_reported code=export_failed exit=Some(3)"
+    );
+    assert!(!tail.contains("free text"));
+}
+
+#[test]
 fn a_silent_webkit_failure_names_the_step_it_gave_up_on() {
     for (message, step) in [
         ("Motion page failed to load in time.", "page_load"),

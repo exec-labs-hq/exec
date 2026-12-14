@@ -202,6 +202,8 @@ pub(super) fn create_worktree(
     git(
         Some(repository),
         &[
+            "-c",
+            "checkout.workers=0",
             "worktree",
             "add",
             "-b",

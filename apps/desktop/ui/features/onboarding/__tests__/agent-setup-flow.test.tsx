@@ -54,7 +54,7 @@ const mount = async (active = true): Promise<void> => { await act(async () => ro
 beforeEach(() => { vi.clearAllMocks(); host = document.createElement('div'); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 
-test('offers install and an explicit skip when no coding agent is installed', async () => {
+test('offers install and requires a working coding agent with no skip button', async () => {
   mocks.inventory.mockResolvedValue({ items: [agent()] });
   mocks.install.mockResolvedValue(undefined);
   document.body.append(host);
@@ -65,14 +65,15 @@ test('offers install and an explicit skip when no coding agent is installed', as
   await act(async () => form.requestSubmit());
   expect(host.querySelector('h1')?.textContent).toBe('Set up a coding agent');
   expect(form.textContent).toContain('Not installed');
+  expect(form.textContent).toContain('Configure at least one coding agent to continue.');
   expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
   const button = (name: string) => Array.from(form.querySelectorAll('button')).find((item) => item.textContent === name);
+  expect(button('Skip for now')).toBeUndefined();
+  expect(button('Continue anyway')).toBeUndefined();
   await act(async () => button('Install')?.click());
   expect(mocks.install).toHaveBeenCalledWith('antigravity_cli');
-  const skip = button('Skip for now');
-  expect(skip).toBeDefined();
-  await act(async () => skip?.click());
-  expect(host.querySelector('h1')?.textContent).toBe('Name your bot');
+  await act(async () => form.requestSubmit());
+  expect(host.querySelector('h1')?.textContent).toBe('Set up a coding agent');
 });
 
 test('nothing is read while the step is not showing', async () => {

@@ -86,10 +86,7 @@ const onBotCreated = vi.fn<(identity: PersonalBotIdentity) => void>();
 
 const stepForm = (): HTMLFormElement => host.querySelector<HTMLFormElement>('section form')!;
 const submitButton = (): HTMLButtonElement => stepForm().querySelector<HTMLButtonElement>('button[type="submit"]')!;
-const skipButton = (): HTMLButtonElement | null =>
-  [...stepForm().querySelectorAll<HTMLButtonElement>('button[type="button"]')].find(
-    (btn) => btn.textContent === 'Skip for now',
-  ) ?? null;
+const skipButton = (): HTMLButtonElement | null => practiceAction('Skip for now') ?? null;
 const headingText = (): string => host.querySelector('section h1')?.textContent ?? '';
 const keyInput = (provider: 'gemini' | 'openrouter'): HTMLInputElement =>
   stepForm().querySelector<HTMLInputElement>(`input[id$="-${provider}"]`)!;
@@ -173,7 +170,7 @@ test('preserves exact 13-step Commercial flow without oss_keys when OSS mode is 
   expect(headingText()).toBe('You are all set');
 });
 
-test('opens OnboardingGate with oss_keys at Step 2, supports Skip for now on agents, and uses Open-source mode card fallback', async () => {
+test('opens OnboardingGate with oss_keys at Step 2, requires a ready coding agent on agents, and uses Open-source mode card fallback', async () => {
   setOssModeForTests(true);
   expect(OSS_ONBOARDING_STEPS).toHaveLength(14);
   expect(OSS_ONBOARDING_STEPS[1]).toBe('oss_keys');
@@ -190,13 +187,14 @@ test('opens OnboardingGate with oss_keys at Step 2, supports Skip for now on age
   await advanceSteps(3);
   expect(headingText()).toBe('Set up a coding agent');
   expect(submitButton().disabled).toBe(true);
-  expect(skipButton()?.textContent).toBe('Skip for now');
-  await act(async () => { skipButton()!.click(); });
+  expect(skipButton()).toBeNull();
+  expect(practiceAction('Continue anyway')).toBeUndefined();
+  agentSetup.satisfied = true;
+  await act(async () => { root.render(<OnboardingGate onBotCreated={onBotCreated} />); });
+  expect(submitButton().disabled).toBe(false);
+  await advanceSteps(1);
   expect(headingText()).toBe('Name your bot');
-  const noBotSkip = [...stepForm().querySelectorAll<HTMLButtonElement>('button[type="button"]')].find(
-    (btn) => btn.textContent === 'Continue without a bot',
-  )!;
-  await act(async () => { noBotSkip.click(); });
+  await act(async () => { practiceAction('Continue without a bot')!.click(); });
   await advanceSteps(8);
   expect(headingText()).toBe('You are all set');
   expect(host.querySelector('aside')?.textContent).toContain('Open-source mode');

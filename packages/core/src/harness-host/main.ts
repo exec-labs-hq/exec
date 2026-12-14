@@ -36,6 +36,8 @@ import type { AdapterEventSink, FlowControlledAdapterEventSink } from './adapter
 import type { HarnessHostToHost } from './protocol.js';
 import { HARNESS_RATE_TRACE_PATH_ENV, HarnessRateTraceWriter } from './rateTrace.js';
 import { HARNESS_TURN_WATCHDOG_TICK_MS } from './deadlines.js';
+import { loadAcpSdk } from './transport/acpSdk.js';
+import { prepareLoginShellEnvironment } from './transport/loginShellEnv.js';
 import { configureProcessDiagnostics, DiagnosticRecorder } from '../diagnostics/recorder.js';
 import { closeProcessLogger, createProcessLogger } from '../logging/index.js';
 import { createProcessMetrics } from '../metrics/index.js';
@@ -151,6 +153,9 @@ for (const id of unknown) {
   transport.log('harness pack gate names an unknown pack');
 }
 transport.log('harness packs loaded');
+// Pre-warm login-shell environment and ACP SDK off the first-prompt hot path.
+void prepareLoginShellEnvironment();
+void loadAcpSdk().catch(() => undefined);
 
 function createRateTrace(): HarnessRateTraceWriter | undefined {
   const path = process.env[HARNESS_RATE_TRACE_PATH_ENV];
