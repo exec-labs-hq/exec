@@ -283,3 +283,14 @@ async fn finish_stdout(
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) async fn acquire_heavy_test_slot() -> tokio::sync::OwnedSemaphorePermit {
+    static SEM: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::OnceLock::new();
+    SEM.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(1)))
+        .clone()
+        .acquire_owned()
+        .await
+        .expect("heavy media test semaphore closed")
+}

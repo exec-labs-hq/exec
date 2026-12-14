@@ -87,6 +87,7 @@ pub(super) fn build_e2e_capture_html(width: u32, height: u32, duration_sec: f64)
 
 #[tokio::test]
 async fn real_exec_media_end_to_end_export_probe_viewer_handle_and_crash_reaper() {
+    let _heavy_slot = crate::studio::video::helper::acquire_heavy_test_slot().await;
     let exe = resolve_helper_binary().expect("staged exec-media binary must exist");
     let raw_root = std::env::temp_dir().join(format!("exec-e2e-exp-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&raw_root).unwrap();

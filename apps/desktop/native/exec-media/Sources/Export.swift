@@ -149,7 +149,7 @@ enum Export {
         writer.startSession(atSourceTime: .zero)
         guard reader.startReading() else {
             writer.cancelWriting()
-            throw HelperError(code: .corruptMedia, message: "Could not decode source media for export.")
+            throw ExportVerify.mapReaderOrWriterError(reader: reader, writer: writer, framesWritten: nil, phase: "start")
         }
 
         progress.emit(phase: .encode, pct: 0, force: true)
@@ -266,8 +266,7 @@ enum Export {
         }
         if appendFailed || reader.status == .failed || writer.status == .failed {
             writer.cancelWriting()
-            if let wErr = writer.error { throw ExportVerify.mapWriteError(wErr, fallback: "Video encoding failed.") }
-            throw HelperError(code: .corruptMedia, message: "Source media decoding failed during export.")
+            throw ExportVerify.mapReaderOrWriterError(reader: reader, writer: writer, framesWritten: framesWritten, phase: "pump")
         }
 
         writer.endSession(atSourceTime: CMTime(value: Int64(durationF), timescale: Int32(fps)))

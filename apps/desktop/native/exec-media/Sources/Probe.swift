@@ -47,7 +47,7 @@ private enum ContainerCheck {
 }
 
 enum Probe {
-    private static let loadTimeoutSeconds: TimeInterval = 10.0
+    private static let loadTimeoutSeconds: TimeInterval = 30.0
     private static let bmffBoxTypes: Set<String> = ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot", "uuid"]
 
     static func run(_ request: ProbeRequest) throws -> ProbeResult {
