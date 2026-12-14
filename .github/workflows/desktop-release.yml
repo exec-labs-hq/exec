@@ -118,7 +118,7 @@ jobs:
     name: Build macOS ${{ matrix.arch }}
     needs: plan
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     # The Release environment holds the real signing keys. A dry run uses none, so it needs no approval.
     environment: ${{ inputs.publish && 'Release' || '' }}
     strategy:
