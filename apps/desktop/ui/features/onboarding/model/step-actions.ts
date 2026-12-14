@@ -44,11 +44,8 @@ export function primaryFor(step: OnboardingStepId, creation: BotCreation, agents
   return { label: 'Continue', disabled: false };
 }
 
-export function skipFor(step: OnboardingStepId, creation: BotCreation, agents: AgentSetup, ossKeys?: OnboardingOssKeysState): string | null {
+export function skipFor(step: OnboardingStepId, creation: BotCreation, ossKeys?: OnboardingOssKeysState): string | null {
   if (step === 'oss_keys') return ossKeys?.hasDrafts ? 'Skip for now' : null;
-  if (step === 'agents' && agents.loaded && !agents.satisfied) {
-    return agents.failed ? 'Continue anyway' : 'Skip for now';
-  }
   if (step === 'bot' && creation.blocker === 'no_agent') return 'Continue without a bot';
   if (step === 'ready' && !creation.created && !creation.saving) {
     const hasDraftBot = creation.draft.title.trim() !== '';

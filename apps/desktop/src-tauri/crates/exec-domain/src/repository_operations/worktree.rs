@@ -135,6 +135,8 @@ pub async fn start_create_worktree(
             &id,
             Some(&repo),
             vec![
+                "-c".into(),
+                "checkout.workers=0".into(),
                 "worktree".into(),
                 "add".into(),
                 "-b".into(),

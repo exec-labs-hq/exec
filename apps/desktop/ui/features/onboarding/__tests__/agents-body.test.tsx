@@ -11,8 +11,8 @@ vi.mock('../../agents/public.js', () => ({ HarnessIcon: () => null }));
 
 const row = (id: string, phase: AgentRow['phase'], over: Partial<AgentRow> = {}): AgentRow =>
   ({ id, name: id, phase, signInTargetId: 'login', isDefault: false, ...over });
-function setup(rows: AgentRow[], entries: Record<string, Entry> = {}, loaded = true, loadFailed = false): AgentSetup {
-  return { rows, loaded, loadFailed, satisfied: false, failed: loadFailed, busy: (r: AgentRow) => entries[r.id]?.busy ?? null,
+function setup(rows: AgentRow[], entries: Record<string, Entry> = {}, loaded = true, loadFailed = false, satisfied = false): AgentSetup {
+  return { rows, loaded, loadFailed, satisfied, failed: loadFailed, busy: (r: AgentRow) => entries[r.id]?.busy ?? null,
     entry: (id: string) => entries[id] ?? IDLE, refresh: vi.fn(), install: vi.fn(), signIn: vi.fn(), test: vi.fn() } as unknown as AgentSetup;
 }
 let host: HTMLDivElement; let root: ReturnType<typeof createRoot>;
@@ -41,8 +41,15 @@ test('each phase offers the next action, and the default is labelled', async () 
 
 test('a working agent shows its reply time and model, and the Settings note is always there', async () => {
   const check = { ok: true, latencyMs: 1400, modelUsed: 'gemini-3.1-pro-low' } as Entry['check'];
-  await show(setup([row('codex', 'ready')], { codex: { busy: null, message: null, check } }));
+  await show(setup([row('codex', 'ready')], { codex: { busy: null, message: null, check } }, true, false, true));
   expect(host.textContent).toContain('Replied in 1.4 s with gemini-3.1-pro-low.');
+  expect(host.textContent).toContain('One working agent is ready.');
+  expect(host.textContent).toContain('Settings > Agents');
+});
+
+test('shows a clear requirement note when no coding agent is ready yet', async () => {
+  await show(setup([row('antigravity_cli', 'install', { isDefault: true })]));
+  expect(host.querySelector('[role="note"]')?.textContent).toContain('Configure at least one coding agent to continue.');
   expect(host.textContent).toContain('Settings > Agents');
 });
 

@@ -1,7 +1,7 @@
 import { Icon } from '@astryxdesign/core/Icon';
 
 import { ErrorNotice } from '../../../components/ErrorNotice.js';
-import { CheckGlyph } from '../../../components/icons/index.js';
+import { CheckGlyph, InfoGlyph } from '../../../components/icons/index.js';
 import { HarnessIcon } from '../../agents/public.js';
 import { formatLatency, type AgentRow } from '../model/agent-setup.js';
 import type { AgentSetup } from '../runtime/useAgentSetup.js';
@@ -49,7 +49,34 @@ function Actions({ row, setup }: { row: AgentRow; setup: AgentSetup }): React.JS
   );
 }
 
-/** The few agents setup offers, each walked from install to a live reply. One working agent is enough to go on. */
+function AgentRequirementNote({ satisfied }: { satisfied: boolean }): React.JSX.Element {
+  if (satisfied) {
+    return (
+      <p className="flex items-start gap-2 type-hint normal-case tracking-normal text-muted-foreground">
+        <span className="mt-0.5 flex shrink-0 text-success">
+          <Icon icon={CheckGlyph} size="xsm" color="inherit" />
+        </span>
+        <span>One working agent is ready. You can set up the others anytime in Settings &gt; Agents.</span>
+      </p>
+    );
+  }
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-2.5 rounded-card border border-border bg-muted/40 px-3 py-2.5"
+    >
+      <span className="mt-0.5 flex shrink-0 text-muted-foreground">
+        <Icon icon={InfoGlyph} size="xsm" color="inherit" />
+      </span>
+      <p className="type-hint normal-case tracking-normal text-muted-foreground">
+        <span className="font-medium text-foreground">Configure at least one coding agent to continue.</span>{' '}
+        Install, sign in, and test one above. You can add others anytime in Settings &gt; Agents.
+      </p>
+    </div>
+  );
+}
+
+/** The few agents setup offers, each walked from install to a live reply. At least one working agent is required. */
 export function AgentsStepBody({ setup }: { setup: AgentSetup }): React.JSX.Element {
   if (!setup.loaded) return <p role="status" className="type-caption text-muted-foreground">Looking for coding agents...</p>;
   if (setup.rows.length === 0) {
@@ -59,7 +86,7 @@ export function AgentsStepBody({ setup }: { setup: AgentSetup }): React.JSX.Elem
         ? 'A coding agent is already ready to use.'
         : 'Exec found no coding agents to set up here.';
     return (
-      <>
+      <div className="flex flex-col gap-3">
         {setup.loadFailed && (
           <ErrorNotice
             title="Couldn't check coding agents"
@@ -71,7 +98,8 @@ export function AgentsStepBody({ setup }: { setup: AgentSetup }): React.JSX.Elem
           <p role="status" className="type-caption text-muted-foreground">{message}</p>
           {!setup.satisfied && <button type="button" onClick={() => void setup.refresh()} className={quiet}>Try again</button>}
         </div>
-      </>
+        {!setup.satisfied && <AgentRequirementNote satisfied={false} />}
+      </div>
     );
   }
   return (
@@ -91,9 +119,7 @@ export function AgentsStepBody({ setup }: { setup: AgentSetup }): React.JSX.Elem
           </li>
         ))}
       </ul>
-      <p className="type-hint normal-case tracking-normal text-muted-foreground">
-        One working agent is enough for now. You can set up the others any time in Settings &gt; Agents.
-      </p>
+      <AgentRequirementNote satisfied={setup.satisfied} />
     </div>
   );
 }
