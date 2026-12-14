@@ -44,7 +44,7 @@ final class OverlayWriter {
         do {
             writer = try AVAssetWriter(outputURL: partURL, fileType: .mov)
         } catch {
-            throw Derive.mapWriteError(error, fallback: "Could not create overlay writer.")
+            throw ExportVerify.mapWriteError(error, fallback: "Could not create overlay writer.")
         }
 
         let selected = Self.selectCodec(writer: writer, width: width, height: height, fps: fps, forceProRes: forceProRes)
@@ -71,7 +71,7 @@ final class OverlayWriter {
         guard writer.startWriting() else {
             let err = writer.error
             unlink(partURL.path)
-            throw Derive.mapWriteError(err, fallback: "Could not start writing overlay.")
+            throw ExportVerify.mapWriteError(err, fallback: "Could not start writing overlay.")
         }
         writer.startSession(atSourceTime: .zero)
     }
@@ -112,7 +112,7 @@ final class OverlayWriter {
         try waitUntilReadyForMediaData()
         let pts = CMTime(value: CMTimeValue(frameOffset), timescale: CMTimeScale(fps))
         guard adaptor.append(pixelBuffer, withPresentationTime: pts), writer.status != .failed else {
-            throw Derive.mapWriteError(writer.error, fallback: "Failed to append overlay frame.")
+            throw ExportVerify.mapWriteError(writer.error, fallback: "Failed to append overlay frame.")
         }
     }
 
@@ -124,7 +124,7 @@ final class OverlayWriter {
 
         var done = false
         writer.finishWriting { done = true }
-        let deadline = Date().addingTimeInterval(30.0)
+        let deadline = Date().addingTimeInterval(60.0)
         while !done && Date() < deadline {
             try Cancel.check()
             autoreleasepool {
@@ -134,7 +134,7 @@ final class OverlayWriter {
         guard done, writer.status == .completed else {
             let err = writer.error
             abortIfNeeded()
-            throw Derive.mapWriteError(err, fallback: "Overlay encoding failed.")
+            throw ExportVerify.mapWriteError(err, fallback: "Overlay encoding failed.")
         }
 
         try Cancel.check()
@@ -145,11 +145,11 @@ final class OverlayWriter {
     }
 
     private func waitUntilReadyForMediaData() throws {
-        let deadline = Date().addingTimeInterval(15.0)
+        let deadline = Date().addingTimeInterval(30.0)
         while !input.isReadyForMoreMediaData {
             try Cancel.check()
             if writer.status == .failed {
-                throw Derive.mapWriteError(writer.error, fallback: "Overlay writer entered a failed state.")
+                throw ExportVerify.mapWriteError(writer.error, fallback: "Overlay writer entered a failed state.")
             }
             guard Date() < deadline else {
                 throw HelperError(code: .exportFailed, message: "Overlay encoder stalled waiting for back pressure.")
@@ -167,7 +167,7 @@ final class OverlayWriter {
         let aux: CFDictionary = [
             kCVPixelBufferPoolAllocationThresholdKey as String: Self.maxPoolBuffers,
         ] as CFDictionary
-        let deadline = Date().addingTimeInterval(15.0)
+        let deadline = Date().addingTimeInterval(30.0)
         while Date() < deadline {
             try Cancel.check()
             var pb: CVPixelBuffer?

@@ -104,7 +104,7 @@ enum CLI {
                 result = try AudioExtract.run(try RequestParser.decodeAudioExtract(data))
             case .capture:
                 let req = try RequestParser.decodeCapture(data)
-                pthread_set_qos_class_self_np(req.hasOverlayJob ? QOS_CLASS_BACKGROUND : QOS_CLASS_UTILITY, 0)
+                pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0)
                 result = try Capture.run(req)
             case .check:
                 let req = try RequestParser.decodeCheck(data)

@@ -35,14 +35,6 @@ fn helper_end_label(err: &HelperError) -> String {
     }
 }
 
-fn or_outcome(stderr_tail: String, outcome: String) -> String {
-    if stderr_tail.is_empty() {
-        outcome
-    } else {
-        stderr_tail
-    }
-}
-
 pub(super) fn map_helper_err(
     err: HelperError,
     clips: &[ClipLabelInput],
@@ -68,10 +60,14 @@ pub(super) fn map_helper_err(
             } else {
                 String::new()
             };
-            let stderr_tail = or_outcome(
-                stderr_tail,
-                format!("helper_reported code={code} exit={exit_code:?}{step}"),
-            );
+            let stderr_tail = if stderr_tail.trim_end().is_empty() {
+                format!("helper_reported code={code} exit={exit_code:?}{step}")
+            } else {
+                format!(
+                    "{}\nhelper_reported code={code} exit={exit_code:?}{step}",
+                    stderr_tail.trim_end()
+                )
+            };
             let user_msg = if job_code == JobErrorCode::CorruptMedia {
                 clips
                     .iter()
@@ -88,7 +84,11 @@ pub(super) fn map_helper_err(
         HelperError::StdoutLineLimitExceeded { stderr_tail, .. }
         | HelperError::InvalidResult { stderr_tail, .. }
         | HelperError::ProcessFailed { stderr_tail, .. } => {
-            let stderr_tail = or_outcome(stderr_tail, format!("helper_ended {label}"));
+            let stderr_tail = if stderr_tail.is_empty() {
+                format!("helper_ended {label}")
+            } else {
+                stderr_tail
+            };
             let code = if was_capture {
                 JobErrorCode::WebkitFailed
             } else {
