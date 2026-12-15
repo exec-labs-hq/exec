@@ -37,7 +37,7 @@ Hold left **Option** anywhere on your Mac to talk to your agent, or add left **C
 
 </td>
 <td width="50%">
-  <a href="docs/ARCHITECTURE.md"><picture><source srcset="docs/assets/readme-features/voice.webp" type="image/webp"><img src="docs/assets/readme-features/voice.poster.jpg" alt="Holding left Option on macOS triggers Exec's companion voice call pill while the agent fixes and verifies the issue" width="100%" /></picture></a>
+  <a href="docs/ARCHITECTURE.md"><img src="docs/assets/readme-features/voice.gif" alt="Holding left Option on macOS triggers Exec's companion voice call pill while the agent fixes and verifies the issue" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -51,7 +51,7 @@ Hold left **Control** in any editor, browser, or terminal on your Mac and speak.
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/desktop.md"><picture><source srcset="docs/assets/readme-features/dictation.webp" type="image/webp"><img src="docs/assets/readme-features/dictation.poster.jpg" alt="Holding left Control dictates technical instructions directly into the prompt input" width="100%" /></picture></a>
+  <a href="docs/architecture/desktop.md"><img src="docs/assets/readme-features/dictation.gif" alt="Holding left Control dictates technical instructions directly into the prompt input" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -65,7 +65,7 @@ Run Claude Code, Codex, Pi, OpenCode, Antigravity CLI, Cursor, Copilot and more 
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/system.md"><picture><source srcset="docs/assets/readme-features/agents.webp" type="image/webp"><img src="docs/assets/readme-features/agents.poster.jpg" alt="Claude Code, Codex and Pi tabs running concurrently across isolated Git worktrees" width="100%" /></picture></a>
+  <a href="docs/architecture/system.md"><img src="docs/assets/readme-features/agents.gif" alt="Claude Code, Codex and Pi tabs running concurrently across isolated Git worktrees" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -79,7 +79,7 @@ Hand a complex job to one coordinator agent. It splits the work across multiple 
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/delegation/README.md"><picture><source srcset="docs/assets/readme-features/swarm.webp" type="image/webp"><img src="docs/assets/readme-features/swarm.poster.jpg" alt="A coordinator agent splitting a checkout task across four worker harnesses in isolated worktrees" width="100%" /></picture></a>
+  <a href="docs/architecture/delegation/README.md"><img src="docs/assets/readme-features/swarm.gif" alt="A coordinator agent splitting a checkout task across four worker harnesses in isolated worktrees" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -93,7 +93,7 @@ Run standing agents outside any repository on recurring schedules or on demand. 
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/loops-and-plans.md"><picture><source srcset="docs/assets/readme-features/bots.webp" type="image/webp"><img src="docs/assets/readme-features/bots.poster.jpg" alt="Personal background bots running inbox triage, standup and release checks independently" width="100%" /></picture></a>
+  <a href="docs/architecture/loops-and-plans.md"><img src="docs/assets/readme-features/bots.gif" alt="Personal background bots running inbox triage, standup and release checks independently" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -107,7 +107,7 @@ Design screens beside your conversation on an infinite programmable canvas. Agen
 
 </td>
 <td width="50%">
-  <a href="docs/contracts/external-mcp.md"><picture><source srcset="docs/assets/readme-features/canvas.webp" type="image/webp"><img src="docs/assets/readme-features/canvas.poster.jpg" alt="Split view with chat on the left and editable mobile checkout screens drawn on Exec Canvas on the right" width="100%" /></picture></a>
+  <a href="docs/contracts/external-mcp.md"><img src="docs/assets/readme-features/canvas.gif" alt="Split view with chat on the left and editable mobile checkout screens drawn on Exec Canvas on the right" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -121,7 +121,7 @@ Cut product videos and motion graphics with an AI editor chat docked directly ov
 
 </td>
 <td width="50%">
-  <a href="docs/contracts/external-mcp.md"><picture><source srcset="docs/assets/readme-features/editor.webp" type="image/webp"><img src="docs/assets/readme-features/editor.poster.jpg" alt="Exec multi-track video timeline playing a launch teaser assembled by editor chat" width="100%" /></picture></a>
+  <a href="docs/contracts/external-mcp.md"><img src="docs/assets/readme-features/editor.gif" alt="Exec multi-track video timeline playing a launch teaser assembled by editor chat" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -135,7 +135,7 @@ Agents open your running app in the built-in browser to verify fixes, switch vie
 
 </td>
 <td width="50%">
-  <a href="docs/contracts/mcp.md"><picture><source srcset="docs/assets/readme-features/browser.webp" type="image/webp"><img src="docs/assets/readme-features/browser.poster.jpg" alt="In-app browser verifying responsive checkout layout at mobile width alongside DOM inspection" width="100%" /></picture></a>
+  <a href="docs/contracts/mcp.md"><img src="docs/assets/readme-features/browser.gif" alt="In-app browser verifying responsive checkout layout at mobile width alongside DOM inspection" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -149,7 +149,7 @@ Run raw CLI harnesses and local dev servers inside full PTY terminals that share
 
 </td>
 <td width="50%">
-  <a href="docs/contracts/ipc.md"><picture><source srcset="docs/assets/readme-features/terminal.webp" type="image/webp"><img src="docs/assets/readme-features/terminal.poster.jpg" alt="Codex CLI running inside a native PTY terminal tab sharing the worktree with chat tabs" width="100%" /></picture></a>
+  <a href="docs/contracts/ipc.md"><img src="docs/assets/readme-features/terminal.gif" alt="Codex CLI running inside a native PTY terminal tab sharing the worktree with chat tabs" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -163,7 +163,7 @@ Track every task on a visual board backed directly by Markdown plan files in you
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/loops-and-plans.md"><picture><source srcset="docs/assets/readme-features/plans.webp" type="image/webp"><img src="docs/assets/readme-features/plans.poster.jpg" alt="Plans board tracking work across Building, In review and Done columns backed by Markdown checklists" width="100%" /></picture></a>
+  <a href="docs/architecture/loops-and-plans.md"><img src="docs/assets/readme-features/plans.gif" alt="Plans board tracking work across Building, In review and Done columns backed by Markdown checklists" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -177,7 +177,7 @@ Agents save project and personal lessons as plain Markdown notes (`~/exec/memory
 
 </td>
 <td width="50%">
-  <a href="docs/architecture/memory.md"><picture><source srcset="docs/assets/readme-features/memory.webp" type="image/webp"><img src="docs/assets/readme-features/memory.poster.jpg" alt="Local Memory view showing searchable project lessons and pending agent memory previews" width="100%" /></picture></a>
+  <a href="docs/architecture/memory.md"><img src="docs/assets/readme-features/memory.gif" alt="Local Memory view showing searchable project lessons and pending agent memory previews" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -191,7 +191,7 @@ Schedule recurring checks or long-running goals so an agent investigates, retrie
 
 </td>
 <td width="50%">
-  <a href="docs/contracts/loops.md"><picture><source srcset="docs/assets/readme-features/loops.webp" type="image/webp"><img src="docs/assets/readme-features/loops.poster.jpg" alt="Loops console tracking recurring autonomous runs with Achieved and Needs you states" width="100%" /></picture></a>
+  <a href="docs/contracts/loops.md"><img src="docs/assets/readme-features/loops.gif" alt="Loops console tracking recurring autonomous runs with Achieved and Needs you states" width="100%" /></a>
 </td>
 </tr>
 </table>
@@ -213,13 +213,13 @@ Bring your own agents — managed chat adapters and curated terminal CLIs run si
 
 <p>
   <a href="https://docs.anthropic.com/en/docs/claude-code/getting-started"><kbd><img src="docs/assets/harnesses/claude-code.png" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
-  <a href="https://help.openai.com/en/articles/11096431"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="assets/harnesses/codex-dark.png" /><img src="assets/harnesses/codex.png" alt="Codex" width="16" valign="middle" /></picture> Codex</kbd></a> &nbsp;
+  <a href="https://help.openai.com/en/articles/11096431"><kbd><img src="assets/harnesses/codex.png" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
   <a href="https://pi.dev/docs/latest/quickstart"><kbd><img src="assets/harnesses/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://opencode.ai/docs/"><kbd><img src="docs/assets/harnesses/opencode.png" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://antigravity.google/docs/getting-started?tab=cli"><kbd><img src="assets/harnesses/antigravity-cli.png" alt="Antigravity" width="16" valign="middle" /> Antigravity</kbd></a> &nbsp;
   <a href="https://docs.cursor.com/en/cli/overview"><kbd><img src="docs/assets/harnesses/cursor.png" alt="Cursor" width="16" valign="middle" /> Cursor</kbd></a> &nbsp;
-  <a href="https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="assets/harnesses/copilot-dark.png" /><img src="assets/harnesses/copilot.png" alt="GitHub Copilot" width="16" valign="middle" /></picture> GitHub Copilot</kbd></a> &nbsp;
-  <a href="https://docs.x.ai/build/overview"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="assets/harnesses/grok-build-dark.svg" /><img src="assets/harnesses/grok-build.svg" alt="Grok Build" width="16" valign="middle" /></picture> Grok Build</kbd></a> &nbsp;
+  <a href="https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"><kbd><img src="assets/harnesses/copilot.png" alt="GitHub Copilot" width="16" valign="middle" /> GitHub Copilot</kbd></a> &nbsp;
+  <a href="https://docs.x.ai/build/overview"><kbd><img src="assets/harnesses/grok-build.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html"><kbd><img src="docs/assets/harnesses/kimi-code.png" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://hermes-agent.nousresearch.com/docs/user-guide/cli"><kbd><img src="docs/assets/harnesses/hermes.png" alt="Hermes" width="16" valign="middle" /> Hermes</kbd></a> &nbsp;
   <a href="https://dev.meta.ai/docs/muse-code"><kbd><img src="assets/harnesses/muse-code.png" alt="Muse Code" width="16" valign="middle" /> Muse Code</kbd></a> &nbsp;
