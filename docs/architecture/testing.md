@@ -63,7 +63,7 @@ Studio once and stages `exec-media.app` (`node scripts/build/stage-exec-media.mj
 `cargo test` of the real Canvas/Video host on a fresh clone, first run `npm --prefix packages/studio run bundle:host` and `node scripts/build/stage-exec-media.mjs`
 from the repository root. Tauri development refreshes both through `prepare-execd-dev`.
 The `npm --prefix packages/studio run host` command prepares Studio through `prehost`.
-CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
+CI's `desktop-rust` workflow splits verification into three parallel jobs (`rust-lint-and-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), keeping lint and domain tests off the sidecar packaging path without oversubscribing hosted macOS runners.
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.
 The `qa-native` gate compiles the real macOS QA input code and checks pending
 AppKit registration and process-local activation suppression without changing
@@ -315,7 +315,7 @@ npm --prefix apps/desktop run test:e2e:contracts
 
 ## Voice audio integration
 
-CI splits `.github/workflows/voice-audio.yml` into parallel cached jobs (`engine-lint`, `engine-tests`, 2-way matrix-sharded `voice-integration`, and `voice-host-tests`) backed by `scripts/ci/prepare-rust-cache.sh` and `packages/core/scripts/run-voice-integration-shard.mjs`. Run the hardware-free voice regression locally with `agent-verify`:
+CI splits `.github/workflows/voice-audio.yml` into three parallel cached jobs (`engine-lint-and-tests`, `voice-integration`, and `voice-host-tests`) backed by `scripts/ci/prepare-rust-cache.sh` and `packages/core/scripts/run-voice-integration-shard.mjs`. Run the hardware-free voice regression locally with `agent-verify`:
 
 ```bash
 bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools

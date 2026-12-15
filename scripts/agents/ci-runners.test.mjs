@@ -60,3 +60,27 @@ test('desktop UI uses a bounded parallel worker pool', () => {
   const budget = Number(command?.match(/\s--maxWorkers=(\d+)$/u)?.[1]);
   assert.ok(budget >= 2 && budget <= 4, 'keep file parallelism within the hosted runner budget');
 });
+
+function matrixFanout(name, jobId, strategy) {
+  if (!strategy?.matrix) return 1;
+  const { matrix } = strategy;
+  assert.ok(matrix && typeof matrix === 'object' && !Array.isArray(matrix),
+    `${name}.${jobId}: matrix must be a static object so runner fanout can be budgeted`);
+  assert.equal(matrix.include, undefined, `${name}.${jobId}: update matrixFanout before adding matrix.include`);
+  assert.equal(matrix.exclude, undefined, `${name}.${jobId}: update matrixFanout before adding matrix.exclude`);
+  const axes = Object.values(matrix);
+  assert.ok(axes.length > 0 && axes.every((axis) => Array.isArray(axis) && axis.length > 0),
+    `${name}.${jobId}: every matrix axis must be a non-empty array`);
+  return axes.reduce((product, axis) => product * axis.length, 1);
+}
+
+test('peak concurrent macOS runner burst across PR workflows stays bounded to prevent queue starvation', () => {
+  let macRunners = 0;
+  for (const name of names) {
+    for (const [jobId, job] of Object.entries(workflows[name].jobs)) {
+      if (job['runs-on'] !== 'macos-15') continue;
+      macRunners += matrixFanout(name, jobId, job.strategy);
+    }
+  }
+  assert.ok(macRunners <= 8, `expected <= 8 concurrent macos-15 runners across PR workflows, got ${macRunners}`);
+});

@@ -46,58 +46,12 @@ jobs:
         with:
           suite: voice-audio
 
-  engine-lint:
-    name: Voice & Audio - Engine Lint & Format (Rust)
+  engine-lint-and-tests:
+    name: Voice & Audio - Engine Lint, Format & Wake Tests (Rust & Python)
     runs-on: macos-15
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-        working-directory: packages/engine
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-
-      - name: Locate macOS Clang runtime libraries
-        run: echo "LIBRARY_PATH=$(clang -print-resource-dir)/lib/darwin:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-
-      - name: Setup Rust toolchain
-        id: rust
-        uses: ./.github/actions/setup-rust
-
-      - name: Prepare isolated Rust build cache
-        env:
-          EXEC_CI_CARGO_TARGET: engine
-        run: bash ../../scripts/ci/prepare-rust-cache.sh
-
-      - name: Install native audio build dependencies
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install meson ninja cmake pkgconf
-
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
-
-      - name: Lint audio engine with Clippy (strict zero-warnings)
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all
-
-      - name: Save Rust build cache
-        uses: ./.github/actions/save-rust-cache
-        with:
-          key: ${{ steps.rust.outputs.cache-key }}
-          hit: ${{ steps.rust.outputs.cache-hit }}
-
-  engine-tests:
-    name: Voice & Audio - Engine & Wake Tests (Rust & Python)
-    runs-on: macos-15
-    needs: changes
-    if: ${{ needs.changes.outputs.run == 'true' }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -126,6 +80,14 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: brew install meson ninja cmake pkgconf
+
+      - name: Check Rust formatting
+        working-directory: packages/engine
+        run: cargo fmt --all -- --check
+
+      - name: Lint audio engine with Clippy (strict zero-warnings)
+        working-directory: packages/engine
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all
 
       - name: Install Core dependencies
         run: npm --prefix packages/core ci
@@ -164,15 +126,11 @@ jobs:
           (cd packages/engine/wake-up-model && PY="./.venv/bin/python"; [ -x "$PY" ] || PY="python3"; PYTHONDONTWRITEBYTECODE=1 "$PY" -m unittest discover -s . -p "test_*.py")
 
   voice-integration:
-    name: Voice & Audio - Native Loopback (Shard ${{ matrix.shard }}/2)
+    name: Voice & Audio - Native Loopback
     runs-on: macos-15
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -214,10 +172,10 @@ jobs:
           key: ${{ steps.rust.outputs.cache-key }}
           hit: ${{ steps.rust.outputs.cache-hit }}
 
-      - name: Run native voice loopback shard ${{ matrix.shard }}/2
+      - name: Run native voice loopback suites
         env:
           EXEC_SKIP_ENGINE_REBUILD: 1
-        run: npm --prefix packages/core run test:voice-integration:shard -- --shard=${{ matrix.shard }}/2
+        run: npm --prefix packages/core run test:voice-integration:shard -- --shard=1/1
 
   voice-host-tests:
     name: Voice & Audio - Host Recording & Cues (Rust)
