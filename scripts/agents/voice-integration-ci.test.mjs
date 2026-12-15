@@ -22,7 +22,7 @@ test('voice-audio runs consolidated cached engine, loopback, and host recording 
   assert.doesNotMatch(JSON.stringify(ci), /scripts\/agents\/agent-verify/,
     'CI jobs must run directly rather than serializing on agent-verify machine lock');
 
-  const expectedJobs = ['engine-lint-and-tests', 'voice-integration', 'voice-host-tests'];
+  const expectedJobs = ['engine-and-voice-integration', 'voice-host-tests'];
   assert.deepEqual(Object.keys(ci.jobs), ['changes', ...expectedJobs]);
 
   for (const jobId of expectedJobs) {
@@ -38,21 +38,19 @@ test('voice-audio runs consolidated cached engine, loopback, and host recording 
     }
   }
 
-  for (const engineJobId of ['engine-lint-and-tests', 'voice-integration']) {
-    const cacheStep = ci.jobs[engineJobId].steps.find((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? '')));
-    assert.equal(cacheStep?.env?.EXEC_CI_CARGO_TARGET, 'engine',
-      `${engineJobId} must select the isolated engine Cargo target cache`);
-  }
+  const engineJob = ci.jobs['engine-and-voice-integration'];
+  const cacheStep = engineJob.steps.find((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? '')));
+  assert.equal(cacheStep?.env?.EXEC_CI_CARGO_TARGET, 'engine',
+    'engine-and-voice-integration must select the isolated engine Cargo target cache');
 
-  // Native loopback runs all discovered suites in one runner to avoid 2-way Mac queue contention.
-  const integration = ci.jobs['voice-integration'];
-  assert.equal(integration.strategy, undefined, 'voice-integration should run in a single runner');
-  const shardStep = integration.steps.find((step) => String(step.run ?? '').includes('test:voice-integration:shard'));
-  assert.ok(shardStep, 'voice-integration must run the auto-discovering shard runner');
+  // Native loopback runs all discovered suites in one runner to avoid Mac queue contention.
+  assert.equal(engineJob.strategy, undefined, 'engine-and-voice-integration should run in a single runner');
+  const shardStep = engineJob.steps.find((step) => String(step.run ?? '').includes('test:voice-integration:shard'));
+  assert.ok(shardStep, 'engine-and-voice-integration must run the auto-discovering shard runner');
   assert.match(shardStep.run, /--shard=1\/1/);
 
   // Engine lint & tests coverage
-  const engineRuns = ci.jobs['engine-lint-and-tests'].steps.map((s) => String(s.run ?? '')).join('\n');
+  const engineRuns = engineJob.steps.map((s) => String(s.run ?? '')).join('\n');
   assert.match(engineRuns, /cargo fmt --all -- --check/);
   assert.match(engineRuns, /cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::all/);
   assert.match(engineRuns, /cargo test --workspace --locked/);

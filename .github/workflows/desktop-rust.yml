@@ -217,7 +217,9 @@ jobs:
   rust-sidecars:
     name: Desktop Host & Daemons - Sidecars & Runtime Bundle (Rust)
     runs-on: macos-15
-    needs: changes
+    # Runs after rust-lint-and-domain-tests so desktop-rust uses at most 2 concurrent Mac runners
+    # (leaving capacity for Editor/Studio within GitHub's 3-Mac pool) while staying under the 20m host-test critical path.
+    needs: [changes, rust-lint-and-domain-tests]
     if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 60
     defaults:

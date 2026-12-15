@@ -38,7 +38,8 @@ for (const [name, { suite, gate }] of Object.entries(gated)) {
     const macJobs = Object.entries(jobs).filter(([, job]) => job['runs-on'] === 'macos-15');
     assert.ok(macJobs.length > 0);
     for (const [id, job] of macJobs) {
-      assert.equal(job.needs, 'changes', `${name}.${id}`);
+      const deps = Array.isArray(job.needs) ? job.needs : [job.needs];
+      assert.ok(deps.includes('changes'), `${name}.${id} must depend on changes`);
       assert.equal(job.if, RUN_ONLY_IF_AFFECTED, `${name}.${id}`);
     }
   });

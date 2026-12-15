@@ -74,13 +74,41 @@ function matrixFanout(name, jobId, strategy) {
   return axes.reduce((product, axis) => product * axis.length, 1);
 }
 
+function peakConcurrentMacRunners(name, jobs) {
+  const macIds = Object.entries(jobs).filter(([, job]) => job['runs-on'] === 'macos-15').map(([id]) => id);
+  const macSet = new Set(macIds);
+  const ancestors = new Map();
+  const ancestorsOf = (id, trail = new Set()) => {
+    if (ancestors.has(id)) return ancestors.get(id);
+    assert.ok(!trail.has(id), `${name}: cycle in job needs involving ${id}`);
+    trail.add(id);
+    const deps = (Array.isArray(jobs[id].needs) ? jobs[id].needs : [jobs[id].needs]).filter((dep) => macSet.has(dep));
+    const result = new Set(deps);
+    for (const dep of deps) for (const anc of ancestorsOf(dep, trail)) result.add(anc);
+    ancestors.set(id, result);
+    return result;
+  };
+  for (const id of macIds) ancestorsOf(id);
+  const weights = macIds.map((id) => matrixFanout(name, id, jobs[id].strategy));
+  // Exact maximum-weight antichain: the true peak number of macOS jobs that can execute concurrently in the DAG.
+  let best = 0;
+  const search = (index, chosen, total) => {
+    if (total > best) best = total;
+    if (index === macIds.length) return;
+    const id = macIds[index];
+    const independent = chosen.every((other) => !ancestors.get(id).has(other) && !ancestors.get(other).has(id));
+    if (independent) search(index + 1, [...chosen, id], total + weights[index]);
+    search(index + 1, chosen, total);
+  };
+  search(0, [], 0);
+  return best;
+}
+
 test('peak concurrent macOS runner burst across PR workflows stays bounded to prevent queue starvation', () => {
-  let macRunners = 0;
+  let concurrentMacRunners = 0;
   for (const name of names) {
-    for (const [jobId, job] of Object.entries(workflows[name].jobs)) {
-      if (job['runs-on'] !== 'macos-15') continue;
-      macRunners += matrixFanout(name, jobId, job.strategy);
-    }
+    concurrentMacRunners += peakConcurrentMacRunners(name, workflows[name].jobs);
   }
-  assert.ok(macRunners <= 8, `expected <= 8 concurrent macos-15 runners across PR workflows, got ${macRunners}`);
+  assert.ok(concurrentMacRunners <= 5,
+    `expected <= 5 peak concurrent macos-15 runners across PR workflows, got ${concurrentMacRunners}`);
 });
