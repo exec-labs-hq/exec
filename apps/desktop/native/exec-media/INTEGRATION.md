@@ -27,4 +27,4 @@ node scripts/build/verify-exec-media-package.mjs --app <Exec.app> --architecture
 
 - Compiled with `swiftc -swift-version 5 -warnings-as-errors -O -target <arch>-apple-macosx12.0` against system Swift runtime only.
 - Stripped before signing (`strip -x` during helper build; excluded from the outer bundle strip pass in `sign-app-bundle.mjs`).
-- Nested at `Exec.app/Contents/Resources/exec-media.app` and signed with identifier `com.exec.app.exec-media` sharing the release team of `Exec.app`.
+- Nested at `Exec.app/Contents/Helpers/exec-media.app` and signed with identifier `com.exec.app.exec-media` sharing the release team of `Exec.app`.

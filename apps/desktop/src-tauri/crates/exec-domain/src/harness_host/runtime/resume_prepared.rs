@@ -42,6 +42,7 @@ pub(super) async fn resume_prepared(
         user_id.clone(),
         conversation_id.clone(),
         &binding,
+        native_caller.clone(),
     )
     .await?
     {

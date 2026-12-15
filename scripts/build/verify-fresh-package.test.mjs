@@ -235,14 +235,15 @@ test('manifest verifier and archiveBundleDsyms pair all 6 Rust dSYMs before stri
       ...manifest.binaries.slice(1),
     ],
   };
-  await assert.rejects(
-    verifyPackagedAppAgainstManifest(app, badHashManifest, { staleSentinels: ['/assets/console-stale.js'] }),
-    /stale workspace asset/,
-  );
-
-  await writeFile(path.join(mediaResources, 'exec-export-watermark.png'), 'tampered');
+  await assert.rejects(verifyPackagedAppAgainstManifest(app, badHashManifest, { staleSentinels: ['/assets/console-stale.js'] }), /stale workspace asset/);
+  const packagedMediaResources = path.join(app, 'Contents/Helpers/exec-media.app/Contents/Resources');
+  const watermarkSrc = path.join(repoRoot, 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png');
+  await writeFile(path.join(packagedMediaResources, 'exec-export-watermark.png'), 'tampered');
   await assert.rejects(verifyPackagedAppAgainstManifest(app, manifest), /Packaged exec-media watermark/);
-  await copyFile(path.join(repoRoot, 'apps/desktop/native/exec-media/Resources/exec-export-watermark.png'), path.join(mediaResources, 'exec-export-watermark.png'));
+  await copyFile(watermarkSrc, path.join(packagedMediaResources, 'exec-export-watermark.png'));
+  await mkdir(path.join(app, 'Contents/Resources/exec-media.app'), { recursive: true });
+  await assert.rejects(verifyPackagedAppAgainstManifest(app, manifest), /must not exist under Contents\/Resources/);
+  await rm(path.join(app, 'Contents/Resources/exec-media.app'), { recursive: true, force: true });
   await writeFile(path.join(harness, 'core/dist/main.js'), 'export const v = "stale";\n');
   await assert.rejects(verifyPackagedAppAgainstManifest(app, manifest), /Packaged Core dist bytes/);
 });
@@ -288,12 +289,6 @@ test('verifySlice1BundleCeilings enforces Core and Studio file and byte ceilings
   for (const coreFileCount of [5, 7]) {
     assert.throws(() => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreFileCount } }), /Core file count/);
   }
-  assert.throws(
-    () => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreLogicalBytes: SLICE1_BUNDLE_CEILINGS.maxCoreLogicalBytes + 1 } }),
-    /Core logical size/,
-  );
-  assert.throws(
-    () => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, studioLogicalBytes: SLICE1_BUNDLE_CEILINGS.maxStudioLogicalBytes + 1 } }),
-    /Studio logical size/,
-  );
+  assert.throws(() => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, coreLogicalBytes: SLICE1_BUNDLE_CEILINGS.maxCoreLogicalBytes + 1 } }), /Core logical size/);
+  assert.throws(() => verifySlice1BundleCeilings({ ...valid, bundleMetrics: { ...valid.bundleMetrics, studioLogicalBytes: SLICE1_BUNDLE_CEILINGS.maxStudioLogicalBytes + 1 } }), /Studio logical size/);
 });

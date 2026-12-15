@@ -5,6 +5,7 @@ import type {
   HarnessModel,
 } from '../../../../../../../packages/core/src/harness-host/protocol.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
+import { errorMessage } from '../../../../platform/tauri/operations.js';
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import { defaultModel } from '../model/selection.js';
 
@@ -12,6 +13,22 @@ export interface ComposerTargetSwitch {
   readonly harnessId: string | null;
   readonly modelId: string | null;
   readonly label: string;
+}
+
+export function keepChatErrorMessage(reason: unknown): string {
+  const code = typeof reason === 'object' && reason !== null && 'code' in reason && typeof reason.code === 'string'
+    ? reason.code
+    : null;
+  if (code === 'conversation_busy') {
+    return 'Wait for the current response to finish, then try switching again. Your draft is kept.';
+  }
+  if (code === 'harness_unavailable') {
+    return 'That coding agent is unavailable right now. Your draft is kept.';
+  }
+  if (code === 'invalid_model') {
+    return 'That model is unavailable for this agent. Choose another model to try again. Your draft is kept.';
+  }
+  return errorMessage(reason, 'Your draft is kept. Choose an agent or model to try again.');
 }
 
 type StringSetter = Dispatch<SetStateAction<string | null>>;
@@ -31,6 +48,7 @@ interface ComposerTargetActionOptions {
   models: HarnessModel[];
   modelsByHarness: Record<string, HarnessModel[]>;
   onClearCommands: () => void;
+  onClearKeepChatError?: () => void;
   onModelChange?: (modelId: string | null) => void;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   setArmedSwitch: SwitchSetter;
@@ -57,6 +75,7 @@ export function composerTargetActions({
   models,
   modelsByHarness,
   onClearCommands,
+  onClearKeepChatError,
   onModelChange,
   onSelectionChange,
   setArmedSwitch,
@@ -81,7 +100,10 @@ export function composerTargetActions({
       return;
     }
     if (boundConversation) {
-      setPendingSwitch({ harnessId: nextHarnessId, modelId: defaultModel(next), label: next.displayName });
+      onClearKeepChatError?.();
+      const available = modelsByHarness[nextHarnessId] ?? next.models ?? [];
+      const nextModel = available.find((model) => model.isDefault)?.id ?? available[0]?.id ?? defaultModel(next);
+      setPendingSwitch({ harnessId: nextHarnessId, modelId: nextModel, label: next.displayName });
       return;
     }
     setPickedTerminalAgent(null);
@@ -114,6 +136,7 @@ export function composerTargetActions({
     if (boundConversation) {
       if (nextModelId !== currentSelectedModel) {
         const label = models.find((model) => model.id === nextModelId)?.displayName ?? nextModelId ?? 'its default model';
+        onClearKeepChatError?.();
         setPendingSwitch({ harnessId: null, modelId: nextModelId, label });
       }
       return;
@@ -136,18 +159,43 @@ export function composerTargetActions({
     onModelChange?.(next.modelId);
     onSelectionChange?.(next.harnessId ?? currentHarnessId, next.modelId);
     onClearCommands();
+    onClearKeepChatError?.();
     setPendingSwitch(null);
     setArmedSwitch(next);
   };
-  const keepThisChat = (): void => {
+  const cancelSwitch = (): void => {
     setPendingSwitch(null);
     setArmedSwitch(null);
     setPickedHarnessId(activeHarnessId);
     setModelId(activeModelId);
+    syncedHarnessRef.current = activeHarnessId;
+    syncedModelRef.current = activeModelId;
     onModelChange?.(activeModelId);
     onSelectionChange?.(activeHarnessId, activeModelId);
     onClearCommands();
+    onClearKeepChatError?.();
+  };
+  const applyKeepChatSwitch = (nextHarnessId: string, nextModelId: string | null): void => {
+    setPickedTerminalAgent(null);
+    setPickedHarnessId(nextHarnessId);
+    syncedHarnessRef.current = nextHarnessId;
+    setModelId(nextModelId);
+    syncedModelRef.current = nextModelId;
+    onSelectionChange?.(nextHarnessId, nextModelId);
+    onClearCommands();
+    onClearKeepChatError?.();
+    setPendingSwitch(null);
+    setArmedSwitch(null);
+    destination?.onSelectConversation();
   };
 
-  return { chooseHarness, chooseModel, chooseTerminalAgent, confirmSwitch, keepThisChat };
+  return {
+    applyKeepChatSwitch,
+    cancelSwitch,
+    chooseHarness,
+    chooseModel,
+    chooseTerminalAgent,
+    confirmSwitch,
+    keepThisChat: cancelSwitch,
+  };
 }

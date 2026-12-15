@@ -22,6 +22,27 @@ pub(super) fn page(
     )?)
 }
 
+pub(super) fn engine_update(
+    services: &Services,
+    user_id: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, ServiceError> {
+    let args: EngineUpdateArgs = decode(payload)?;
+    to_json(
+        &services
+            .runtime
+            .block_on(operations::conversation_engine::update(
+                services.harness.clone(),
+                user_id,
+                operations::conversation_engine::ConversationEngineUpdate {
+                    conversation_id: args.conversation_id,
+                    harness_id: args.harness_id,
+                    model_id: args.model_id,
+                },
+            ))?,
+    )
+}
+
 pub(super) fn rename(
     services: &Services,
     user_id: String,
@@ -172,6 +193,15 @@ struct PageArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct EngineUpdateArgs {
+    conversation_id: String,
+    harness_id: String,
+    #[serde(default)]
+    model_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 struct RenameArgs {
     conversation_id: String,
     title: String,
@@ -221,44 +251,5 @@ struct ItemArgs {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{decode, SnapshotArgs, VoiceDigestArgs};
-
-    #[test]
-    fn desktop_conversation_snapshots_use_the_established_snake_case_keys() {
-        let args: SnapshotArgs = decode(serde_json::json!({
-            "conversation_id": "conversation-1",
-            "after_sequence": 42,
-            "before_sequence": null,
-            "limit": 100,
-        }))
-        .expect("the desktop conversation snapshot must decode");
-
-        assert_eq!(args.conversation_id, "conversation-1");
-        assert_eq!(args.after_sequence, Some(42));
-        assert!(decode::<SnapshotArgs>(serde_json::json!({
-            "conversationId": "conversation-1"
-        }))
-        .is_err());
-    }
-
-    // Wrong outcome: a caller naming whose tasks to read. The person always comes from the authenticated
-    // transport, so a payload carrying one is refused rather than trusted.
-    #[test]
-    fn the_voice_digest_takes_only_an_optional_task_name_and_never_a_person() {
-        assert_eq!(
-            decode::<VoiceDigestArgs>(serde_json::json!({}))
-                .unwrap()
-                .about,
-            None
-        );
-        let named = decode::<VoiceDigestArgs>(serde_json::json!({ "about": "billing" })).unwrap();
-        assert_eq!(named.about.as_deref(), Some("billing"));
-        for smuggled in [
-            serde_json::json!({ "user_id": "someone-else" }),
-            serde_json::json!({ "about": "x", "limit": 500 }),
-        ] {
-            assert!(decode::<VoiceDigestArgs>(smuggled).is_err());
-        }
-    }
-}
+#[path = "conversations_tests.rs"]
+mod tests;

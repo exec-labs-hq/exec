@@ -55,6 +55,8 @@ export interface PresentationView {
 export interface TargetView {
   aimedTerminalAgent: TerminalPromptAgent | null;
   armedSwitch: ComposerTargetSwitch | null;
+  canKeepChatInPlace: boolean;
+  cancelSwitch: () => void;
   chooseHarness: (harnessId: string) => void;
   chooseModel: (modelId: string) => void;
   chooseTerminalAgent: (agent: TerminalPromptAgent) => void;
@@ -65,6 +67,7 @@ export interface TargetView {
   harnessId: string | null;
   inventory: HarnessInventoryItem[];
   inventoryStatus: string;
+  keepChatPending: boolean;
   keepThisChat: () => void;
   loadModels: (harnessId: string, force?: boolean) => void;
   models: HarnessModel[];

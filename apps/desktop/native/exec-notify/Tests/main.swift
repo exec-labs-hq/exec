@@ -130,6 +130,28 @@ let tests: [(String, () throws -> Void)] = [
     ("ad hoc binary has no release peer authority", {
         try require(refused { _ = try PeerTrust() }, "unsigned test acquired release authority")
     }),
+    ("enclosing console lookup requires Helpers and rejects Resources", {
+        let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+            .appendingPathComponent("exec-notify-console-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let console = root.appendingPathComponent("Exec.app", isDirectory: true)
+        let contents = console.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>com.exec.app</string>
+        </dict></plist>
+        """
+        try Data(plist.utf8).write(to: contents.appendingPathComponent("Info.plist"))
+        let helper = contents.appendingPathComponent("Helpers/exec-notify.app", isDirectory: true)
+        let legacy = contents.appendingPathComponent("Resources/exec-notify.app", isDirectory: true)
+        try require(ConsoleActivation.enclosingConsole(helper: helper)?.standardizedFileURL
+                    == console.standardizedFileURL, "Helpers bundle must resolve enclosing Console")
+        try require(ConsoleActivation.enclosingConsole(helper: legacy) == nil,
+                    "Resources bundle must be rejected")
+    }),
 ]
 
 var failed = 0

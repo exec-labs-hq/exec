@@ -10,7 +10,7 @@ import {
 } from './package-size-delta.mjs';
 
 const APP_NATIVE_REL = 'Contents/MacOS/app-native';
-const EXEC_MEDIA_REL = 'Contents/Resources/exec-media.app/Contents/MacOS/exec-media';
+const EXEC_MEDIA_REL = 'Contents/Helpers/exec-media.app/Contents/MacOS/exec-media';
 
 function makeManifest({
   architecture = 'arm64',

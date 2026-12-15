@@ -90,8 +90,8 @@ export function useHarnessThreadView({
     scrollToBottom: liveTail.scrollToBottom,
   });
   const visibleTails = useMemo(
-    () => visibleDeltaTails(sync.deltaTails, sync.items, conversationId),
-    [conversationId, sync.deltaTails, sync.items],
+    () => visibleDeltaTails(sync.deltaTails, sync.items, conversationId, sync.turns),
+    [conversationId, sync.deltaTails, sync.items, sync.turns],
   );
 
   useEffect(() => {

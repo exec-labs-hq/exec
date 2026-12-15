@@ -4,7 +4,7 @@ import path from 'node:path';
 export const MAX_EXEC_MEDIA_LOGICAL_BYTES = 512 * 1024;
 
 const APP_NATIVE_REL_PATH = 'Contents/MacOS/app-native';
-const EXEC_MEDIA_REL_PATH = 'Contents/Resources/exec-media.app/Contents/MacOS/exec-media';
+const EXEC_MEDIA_REL_PATH = 'Contents/Helpers/exec-media.app/Contents/MacOS/exec-media';
 const FORBIDDEN_ASSET_SUBSTRINGS = Object.freeze([
   'motion3d-runtime', 'three.min', 'three.module', 'product-orbit.glb',
 ]);

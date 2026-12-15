@@ -30,17 +30,21 @@ export function useManagedConversationResume({
     resume = Promise.resolve()
       .then(() => resumeHarnessSession(conversationId))
       .then((ready) => {
-        harnessReadyByConversation.current[conversationId] = ready;
-        setConversationResumeStates((current) => {
-          const next = { ...current };
-          delete next[conversationId];
-          return next;
-        });
+        if (pendingHarnessResumeByConversation.current[conversationId] === resume) {
+          harnessReadyByConversation.current[conversationId] = ready;
+          setConversationResumeStates((current) => {
+            const next = { ...current };
+            delete next[conversationId];
+            return next;
+          });
+        }
         return ready;
       })
       .catch((error: unknown) => {
-        delete harnessReadyByConversation.current[conversationId];
-        setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+        if (pendingHarnessResumeByConversation.current[conversationId] === resume) {
+          delete harnessReadyByConversation.current[conversationId];
+          setConversationResumeStates((current) => ({ ...current, [conversationId]: 'failed' }));
+        }
         throw error;
       })
       .finally(() => {

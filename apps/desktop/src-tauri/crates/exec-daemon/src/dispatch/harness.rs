@@ -24,6 +24,7 @@ pub(super) fn supports(name: &str) -> bool {
     matches!(
         name,
         "harness_artifact_read_range"
+            | "harness_conversation_engine_update"
             | "harness_conversation_open"
             | "harness_conversation_rename"
             | "harness_personal_identity_get"
@@ -63,6 +64,9 @@ pub(super) fn dispatch(
         "harness_models" => discovery::models(services, user_id, payload),
         "harness_transcript_integrity" => discovery::transcript_integrity(services, user_id),
         "harness_thread_conversation_page" => conversations::page(services, user_id, payload),
+        "harness_conversation_engine_update" => {
+            conversations::engine_update(services, user_id, payload)
+        }
         "harness_conversation_rename" => conversations::rename(services, user_id, payload),
         "harness_personal_identity_get" => personal::get(services, user_id, payload),
         "harness_personal_identity_update" => personal::update(services, user_id, payload),

@@ -20,6 +20,7 @@ vi.mock('../../../../features/conversations/composer/components/public.js', () =
 vi.mock('../../../../features/conversations/public.js', () => ({
   useEnsureHarnessSession: () => ({ ensureHarnessSession: vi.fn(), startFreshHarnessSession: vi.fn() }),
   useSubmitHarnessText: () => ({ submitHarnessText: vi.fn() }),
+  useUpdateConversationEngine: () => ({ updateConversationEngine: vi.fn() }),
 }));
 vi.mock('../../../../features/intelligent-ui/public.js', () => ({
   useLessonVoice: () => ({ teaching: { begin: async () => undefined, settled: async () => undefined, finish: async () => undefined }, progress: null, stop: () => undefined }),

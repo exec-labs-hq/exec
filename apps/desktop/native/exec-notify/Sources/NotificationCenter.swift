@@ -65,7 +65,7 @@ enum ConsoleActivation {
     static func enclosingConsole(helper: URL) -> URL? {
         let console = helper.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        guard helper.deletingLastPathComponent().lastPathComponent == "Resources",
+        guard helper.deletingLastPathComponent().lastPathComponent == "Helpers",
               helper.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "Contents",
               console.pathExtension == "app",
               Bundle(url: console)?.bundleIdentifier == "com.exec.app" else { return nil }
