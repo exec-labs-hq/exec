@@ -156,7 +156,7 @@ test.describe('Universal Managed Chat Agents & Curated Terminal Agents', () => {
 
     await page.getByRole('button', { name: /^Selected agent:/ }).click();
     await page.getByRole('listbox', { name: 'Choose coding agent' }).getByRole('option', { name: 'Antigravity', exact: true }).click();
-    await expect(page.getByText('Start a new chat with Antigravity?', { exact: true })).toBeVisible();
+    await expect(page.getByText('Switch to Antigravity?', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
 
     await expect(page.getByRole('button', { name: 'Selected agent: Antigravity' })).toBeVisible();
