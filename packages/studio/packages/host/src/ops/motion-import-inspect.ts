@@ -5,8 +5,8 @@ import { isAbsolute, join } from 'node:path';
 import { readText } from '@exec-studio/project/files';
 import { computeVisibleBeatRanges, isSupportedFps, quantizeRangeToFrames, type Fps, type ParamDef } from 'exec-video/model';
 import {
-  analyzeHyperframesProject, isMotionImportError, MotionImportError, normalizeHyperframesLocalPath,
-  type GraphDiagnosticCode, type HyperframesProjectAnalysis,
+  analyzeMotionProject, isMotionImportError, MotionImportError, normalizeMotionLocalPath,
+  type GraphDiagnosticCode, type MotionProjectAnalysis,
 } from 'exec-video/motion';
 import { parseMotionGuide, type MotionGuide } from 'exec-video/templates';
 import { HostError } from '../errors';
@@ -53,7 +53,7 @@ export type AnalyzedMotionImport =
   | { kind: 'package'; sourceRoot: string; rootStat: BigIntStats; plan: MotionImportPlan }
   | MotionImportErrorResult
   | {
-    kind: 'ready'; sourceRoot: string; rootStat: BigIntStats; analysis: HyperframesProjectAnalysis; plan: MotionImportPlan;
+    kind: 'ready'; sourceRoot: string; rootStat: BigIntStats; analysis: MotionProjectAnalysis; plan: MotionImportPlan;
     fragments: Map<string, ImportFragment>; assetHashes: Map<string, string>; renderedFallback?: { relativePath: string };
   };
 
@@ -118,7 +118,7 @@ async function findRenderedFallback(sourceRoot: string, rootStat: BigIntStats, c
   return undefined;
 }
 
-function buildPlan(analysis: HyperframesProjectAnalysis, fps: Fps, snapshotHash: string, renderedFallback?: { relativePath: string }): MotionImportPlan {
+function buildPlan(analysis: MotionProjectAnalysis, fps: Fps, snapshotHash: string, renderedFallback?: { relativePath: string }): MotionImportPlan {
   const controlMap = new Map<string, { def: ParamDef; count: number; hasOverride: boolean }>();
   const usedDefs = new Set<string>();
   const placements = analysis.placements.map((p) => {
@@ -179,7 +179,7 @@ export async function analyzeMotionImportDirectory(
   const fail = (err: Omit<MotionImportErrorResult, 'kind' | 'renderedFallback'>): MotionImportErrorResult => ({
     kind: 'error', ...err, ...(renderedFallback ? { renderedFallback } : {}),
   });
-  let analysis = await analyzeHyperframesProject({
+  let analysis = await analyzeMotionProject({
     readFile: async (relPath) => {
       checkLive();
       await verifyDirectoryIdentity(sourceDirectory, rootStat);
@@ -214,7 +214,7 @@ export async function analyzeMotionImportDirectory(
 
   const assets = new Map<string, { kind: 'image' | 'audio' | 'font'; relPath: string; sceneId?: string }>();
   const addAsset = (raw: string, kind: 'image' | 'audio' | 'font', sceneId?: string) => {
-    const relPath = normalizeHyperframesLocalPath(raw, `${kind} path`, 'HyperFrames import');
+    const relPath = normalizeMotionLocalPath(raw, `${kind} path`, 'Motion import');
     const key = `${kind}:${relPath}`;
     if (!assets.has(key)) assets.set(key, { kind, relPath, sceneId });
   };

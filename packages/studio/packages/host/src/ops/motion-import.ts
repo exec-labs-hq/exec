@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { atomicWrite, writeOnce } from '@exec-studio/project/files';
 import { computeImageHash } from '@exec-studio/scene-graph';
 import { boundaryToFrame, quantizeRangeToFrames, type Fps, type ParamDef, type ParamValue, type SourceRef, type TimelineOp } from 'exec-video/model';
-import { isMotionImportError, MotionImportError, normalizeHyperframesLocalPath, type HyperframesPlacement, type HyperframesSoundtrack, type MotionFinding } from 'exec-video/motion';
+import { isMotionImportError, MotionImportError, normalizeMotionLocalPath, type MotionPlacement, type MotionSoundtrack, type MotionFinding } from 'exec-video/motion';
 import { HostError } from '../errors';
 import { loadSession } from '../session-load';
 import { validateMotionParams } from './motion-contract';
@@ -25,7 +25,7 @@ export { inspectMotionGuide, inspectMotionImport, type MotionImportErrorReason, 
 const ACTOR = 'agent:motion-import';
 const BATCH_CHUNK = 60;
 const sourceGroupId = (sourcePath: string) => `grp_${createHash('sha1').update(sourcePath, 'utf8').digest('hex').slice(0, 16)}`;
-const localPath = (path: string) => normalizeHyperframesLocalPath(path, 'path', 'HyperFrames import');
+const localPath = (path: string) => normalizeMotionLocalPath(path, 'path', 'Motion import');
 type ReadyImport = Extract<AnalyzedMotionImport, { kind: 'ready' }>;
 interface WrittenDef { source: { hash: string; ext: 'html'; bytes: number }; paramDefs: ParamDef[]; imageParams: Record<string, string>; fontAssets: Record<string, SourceRef>; }
 
@@ -112,7 +112,7 @@ async function writeImportedProject(
       ...(analysis.rootBackground ? { background: analysis.rootBackground } : {}),
     }];
     const motionClipIds: string[] = [];
-    const motionLanes = packLanes<HyperframesPlacement>(analysis.placements, (p) => quantizeRangeToFrames(p.startSeconds, p.durationSeconds, fps));
+    const motionLanes = packLanes<MotionPlacement>(analysis.placements, (p) => quantizeRangeToFrames(p.startSeconds, p.durationSeconds, fps));
     if (motionLanes.some((lane) => lane.some(({ durF }) => durF < 1))) throw new MotionImportError('invalid', 'A scene is shorter than one frame.');
     let motionTracks = 0, overlayTracks = 0;
     for (const lane of motionLanes) {
@@ -145,7 +145,7 @@ async function writeImportedProject(
 
     if (analysis.soundtracks.length > 0) {
       const importedAudio = new Map<string, { hash: string; ext: string; durationMs: number }>();
-      const audioLanes = packLanes<HyperframesSoundtrack>(analysis.soundtracks, (s) => quantizeRangeToFrames(s.startSeconds, s.durationSeconds, fps));
+      const audioLanes = packLanes<MotionSoundtrack>(analysis.soundtracks, (s) => quantizeRangeToFrames(s.startSeconds, s.durationSeconds, fps));
       let musicIdx = 0;
       for (const lane of audioLanes) {
         const trackId = allocUniqueId('music', usedIds, 'music');
@@ -180,7 +180,7 @@ async function writeImportedProject(
     }
     for (const [relPath, text] of Object.entries(analysis.sourcesRead)) {
       checkLive();
-      await atomicWrite(projectDir, `source/hyperframes/${localPath(relPath)}`, text);
+      await atomicWrite(projectDir, `source/html-motion/${localPath(relPath)}`, text);
     }
     checkLive();
     finished = true;
@@ -235,10 +235,10 @@ export async function prepareMotionImport(
   }
 }
 
-export async function importHyperframesProject(options: { sourceDirectory: string; workspace: string; title?: string }) {
+export async function importHtmlMotionProject(options: { sourceDirectory: string; workspace: string; title?: string }) {
   const analyzed = await analyzeMotionImportDirectory(options.sourceDirectory);
   if (analyzed.kind === 'error') throw new Error(analyzed.message);
-  if (analyzed.kind === 'guide' || analyzed.kind === 'package') throw new Error('Choose a HyperFrames project folder.');
+  if (analyzed.kind === 'guide' || analyzed.kind === 'package') throw new Error('Choose a motion project folder.');
   const title = (options.title ?? analyzed.plan.title).trim();
   if (!title || title.length > 256) throw new Error('Use a project title of 1 to 256 characters.');
   await verifyDirectoryIdentity(options.workspace);

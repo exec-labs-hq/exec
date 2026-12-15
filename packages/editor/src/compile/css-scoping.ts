@@ -1,4 +1,4 @@
-import { stripCssComments } from '../motion/import-hyperframes-helpers.js';
+import { stripCssComments } from '../motion/import-html-motion-helpers.js';
 import { escapeCssAttributeValue, escapeCssIdentifier, replaceSelectorIdTokens } from './selector-id-tokens.js';
 
 export const URL_HASH_REF_RE = /(url\(\s*)(["']?)#([^"')\s]+)\2(\s*\))/gi;

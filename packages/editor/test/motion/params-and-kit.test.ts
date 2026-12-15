@@ -275,5 +275,5 @@ test('compile() inlines motion fragments with scoped CSS, namespaced IDs/SVG IDs
   assert.equal(res1.html.includes('$H'), false);
 
   const hfLint = await lintHyperframeHtml(res1.html, { host: 'studio' });
-  assert.equal(hfLint.errorCount, 0, `HyperFrames lint errors: ${JSON.stringify(hfLint.findings)}`);
+  assert.equal(hfLint.errorCount, 0, `Composition lint errors: ${JSON.stringify(hfLint.findings)}`);
 });

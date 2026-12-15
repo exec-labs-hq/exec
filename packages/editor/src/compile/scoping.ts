@@ -10,7 +10,7 @@
 import { canonicalJson } from '../model/plan.js';
 import type { MotionClip, ParamValue, SourceRef } from '../model/types.js';
 import { scanMotionHtml, type ScannedBlock } from '../motion/html-scan.js';
-import { RESERVED_PARAM_KEYS } from '../motion/import-hyperframes-helpers.js';
+import { RESERVED_PARAM_KEYS } from '../motion/import-html-motion-helpers.js';
 import { escapeHtmlAttr, escapeSingleQuotedAttr } from './brand.js';
 import { scopeCssToComposition, URL_HASH_REF_RE } from './css-scoping.js';
 import { aliasFontFamiliesInMarkup, aliasManagedFonts } from './font-alias.js';

@@ -3,14 +3,14 @@ import {
   type DomLikeDocument,
   type DomLikeElement,
   MotionImportError,
-  normalizeHyperframesLocalPath,
+  normalizeMotionLocalPath,
   type MotionImportReason,
-} from './import-hyperframes-helpers.js';
+} from './import-html-motion-helpers.js';
 
 /**
- * Static classifier for a HyperFrames root index.html. Nothing is executed or fetched.
+ * Static classifier for an HTML motion root index.html. Nothing is executed or fetched.
  */
-export interface HyperframesEntry {
+export interface HtmlMotionEntry {
   sourcePath: string;
   width: number;
   height: number;
@@ -50,7 +50,7 @@ const AUDIO_ATTRS: Readonly<Record<string, true>> = {
 };
 
 function fail(message: string, reason: MotionImportReason = 'invalid'): never {
-  throw new MotionImportError(reason, `HyperFrames entry: ${message}`);
+  throw new MotionImportError(reason, `Motion entry: ${message}`);
 }
 function num(raw: string | null, name: string): number {
   const text = (raw ?? '').trim();
@@ -87,14 +87,14 @@ function checkAttrs(
 }
 
 function localPath(raw: string | null, label: string): string {
-  return normalizeHyperframesLocalPath(raw, label, 'HyperFrames entry');
+  return normalizeMotionLocalPath(raw, label, 'Motion entry');
 }
 
 export function isGsapScriptSrc(rawSrc: string): boolean {
   const url = rawSrc.trim();
   if (GSAP_CDN_RE.test(url)) return true;
   try {
-    return GSAP_FILE_RE.test(normalizeHyperframesLocalPath(url, 'script src', 'HyperFrames entry'));
+    return GSAP_FILE_RE.test(normalizeMotionLocalPath(url, 'script src', 'Motion entry'));
   } catch {
     return false;
   }
@@ -151,7 +151,7 @@ function checkScripts(doc: DomLikeDocument): void {
   }
 }
 
-export function parseHyperframesEntry(html: string): HyperframesEntry | undefined {
+export function parseHtmlMotionEntry(html: string): HtmlMotionEntry | undefined {
   const { document } = parseHTML(html) as unknown as { document: DomLikeDocument };
   const mounts = Array.from(document.querySelectorAll('[data-composition-src]'));
   if (mounts.length === 0) return undefined;
@@ -214,7 +214,7 @@ export function parseHyperframesEntry(html: string): HyperframesEntry | undefine
     }
   }
 
-  const entry: HyperframesEntry = {
+  const entry: HtmlMotionEntry = {
     sourcePath,
     width,
     height,

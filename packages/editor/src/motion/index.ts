@@ -12,46 +12,46 @@ export {
 } from './params.js';
 export { sanitizeMotionHtml } from './sanitize.js';
 export {
-  convertHyperframesCss,
-  convertHyperframesMotion,
-  type ConvertHyperframesOptions,
-  type HyperframesMotionImport,
-} from './import-hyperframes.js';
+  convertHtmlMotionCss,
+  convertHtmlMotion,
+  type ConvertHtmlMotionOptions,
+  type HtmlMotionImport,
+} from './import-html-motion.js';
 export {
   filterVariableOverridesForBoundDefs,
   parseVariableOverridesJson,
-  validateHyperframesControls,
-  type BoundHyperframesControl,
+  validateMotionControls,
+  type BoundMotionControl,
   type ControlValidationResult,
-  type HyperframesControlBindingKind,
-  type UnboundHyperframesVariable,
-} from './import-hyperframes-controls.js';
+  type MotionControlBindingKind,
+  type UnboundMotionVariable,
+} from './import-html-motion-controls.js';
 export {
   isGsapScriptSrc,
   isIgnorableRootTimelineScript,
-  parseHyperframesEntry,
-  type HyperframesEntry,
-} from './import-hyperframes-entry.js';
+  parseHtmlMotionEntry,
+  type HtmlMotionEntry,
+} from './import-html-motion-entry.js';
 export {
-  analyzeHyperframesProject,
+  analyzeMotionProject,
   DEFAULT_GRAPH_LIMITS,
-  type AnalyzeHyperframesProjectOptions,
+  type AnalyzeMotionProjectOptions,
   type GraphDiagnostic,
   type GraphDiagnosticCode,
   type GraphLimits,
-  type HyperframesPlacement,
-  type HyperframesProjectAnalysis,
-  type HyperframesSoundtrack,
-  type HyperframesSourceDefinition,
-} from './import-hyperframes-graph.js';
+  type MotionPlacement,
+  type MotionProjectAnalysis,
+  type MotionSoundtrack,
+  type MotionSourceDefinition,
+} from './import-html-motion-graph.js';
 export {
   isMotionImportError,
   MotionImportError,
-  normalizeHyperframesLocalPath,
+  normalizeMotionLocalPath,
   RESERVED_PARAM_KEYS,
   sanitizeDisplayName,
   type MotionImportReason,
-} from './import-hyperframes-helpers.js';
+} from './import-html-motion-helpers.js';
 export {
   lineAtOffset,
   MAX_MOTION_DOM_DEPTH,

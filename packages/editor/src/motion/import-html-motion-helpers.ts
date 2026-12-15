@@ -52,14 +52,14 @@ export function sanitizeDisplayName(raw: string, fallback = 'Motion'): string {
 }
 
 /**
- * Shared HyperFrames URL-style relative path decoder and containment validator.
+ * Shared HTML motion URL-style relative path decoder and containment validator.
  * Decodes percent-encoding once at the format boundary, then rejects traversal,
  * control characters, queries/hashes, schemes, and hidden dot-segments.
  */
-export function normalizeHyperframesLocalPath(
+export function normalizeMotionLocalPath(
   raw: string | null,
   label: string,
-  prefix = 'HyperFrames import',
+  prefix = 'Motion import',
 ): string {
   const value = (raw ?? '').trim();
   if (!value) {
@@ -256,7 +256,7 @@ export interface DomLikeDocument {
 }
 function serializeNode(node: DomLikeNode, depth: number): string {
   if (depth > MAX_MOTION_DOM_DEPTH + 4) {
-    throw new MotionImportError('invalid', 'HyperFrames import: DOM nesting depth exceeds limit.');
+    throw new MotionImportError('invalid', 'Motion import: DOM nesting depth exceeds limit.');
   }
   if (node.nodeType === 8) return ''; // Drop HTML comment nodes
   if (node.nodeType === 3) return escapeTextNode(node.nodeValue ?? '');

@@ -32,7 +32,7 @@ afterEach(async () => {
 describe('PlayerSurface sandbox and CSP security', () => {
   it('mounts <hyperframes-player sandbox-origin> with <iframe sandbox="allow-scripts"> and never allow-same-origin', async () => {
     if (!customElements.get('hyperframes-player')) {
-      class FakeHyperframesPlayer extends HTMLElement {
+      class FakeVideoPlayer extends HTMLElement {
         readonly iframe = document.createElement('iframe');
         constructor() {
           super();
@@ -48,7 +48,7 @@ describe('PlayerSurface sandbox and CSP security', () => {
           return this.iframe;
         }
       }
-      customElements.define('hyperframes-player', FakeHyperframesPlayer);
+      customElements.define('hyperframes-player', FakeVideoPlayer);
     }
 
     container = document.createElement('div');

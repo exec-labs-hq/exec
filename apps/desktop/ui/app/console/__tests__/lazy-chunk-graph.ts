@@ -42,7 +42,7 @@ export const FORBIDDEN_EAGER_SPECIFIERS: ReadonlyArray<ForbiddenSpecifierRule> =
     pattern: /^(exec-video|@exec-studio\/video)(\/|$)|packages\/editor\/(src|dist)(\/|$)/,
   },
   {
-    label: 'HyperFrames player runtime',
+    label: 'Video player runtime',
     pattern: /^@hyperframes\/(player|core)(\/|$)/,
   },
   {

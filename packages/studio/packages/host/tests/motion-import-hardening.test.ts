@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { importHyperframesProject, inspectMotionImport, prepareMotionImport } from '../src/ops/motion-import';
+import { importHtmlMotionProject, inspectMotionImport, prepareMotionImport } from '../src/ops/motion-import';
 import { importMotionFont, importMotionMedia, StaleImportSourceError } from '../src/ops/motion-import-media';
 import { packLanes } from '../src/ops/motion-import-plan';
 import { HostRuntime } from '../src';
@@ -71,7 +71,7 @@ it('handles collapsed ranges, source groups and lane packing', async () => {
   if (plan.kind !== 'plan') throw new Error('plan');
   expect(plan.plan.placements).toHaveLength(3);
   expect(plan.plan.warnings.map((w) => w.code)).toContain('collapsed_placement');
-  const { projectDir } = await importHyperframesProject({ sourceDirectory, workspace, title: 'Hard' });
+  const { projectDir } = await importHtmlMotionProject({ sourceDirectory, workspace, title: 'Hard' });
   const runtime = new HostRuntime({ emit: () => undefined });
   try {
     const { projectId } = await runtime.dispatch('project.open', {
@@ -101,7 +101,7 @@ it('closes the rendered fallback to non-regular entries and finds a real MP4', a
 
 it('persists the imported background on reopen', async () => {
   const { root, sourceDirectory, workspace } = await fixture(mount('a'), ['a'], '[data-composition-id="demo"]{background:#112233}');
-  const { projectDir } = await importHyperframesProject({ sourceDirectory, workspace, title: 'Bg' });
+  const { projectDir } = await importHtmlMotionProject({ sourceDirectory, workspace, title: 'Bg' });
   const runtime = new HostRuntime({ emit: () => undefined });
   try {
     const { projectId } = await runtime.dispatch('project.open', {
@@ -124,7 +124,7 @@ it('reports a 33-lane project at inspection, not at write', async () => {
 it('does not replace an existing empty directory when publishing from the CLI', async () => {
   const { sourceDirectory, workspace } = await fixture(mount('a'), ['a']);
   await mkdir(join(workspace, 'editor', 'keep'), { recursive: true });
-  const { projectDir } = await importHyperframesProject({ sourceDirectory, workspace, title: 'keep' });
+  const { projectDir } = await importHtmlMotionProject({ sourceDirectory, workspace, title: 'keep' });
   expect(projectDir).not.toBe(join(workspace, 'editor', 'keep'));
   expect(await readdir(join(workspace, 'editor', 'keep'))).toEqual([]);
 });

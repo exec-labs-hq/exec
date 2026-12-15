@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { MotionClip, Timeline } from 'exec-video/model';
 import { afterEach, expect, it } from 'vitest';
 import { HostRuntime } from '../src';
-import { importHyperframesProject, type MotionImportPlan } from '../src/ops/motion-import';
+import { importHtmlMotionProject, type MotionImportPlan } from '../src/ops/motion-import';
 
 const folders: string[] = [];
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXVQAAAAASUVORK5CYII=', 'base64');
@@ -91,12 +91,12 @@ afterEach(async () => {
   await Promise.all(folders.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-it('imports a HyperFrames scene and saves an editable control and media for reopen', async () => {
+it('imports an HTML motion scene and saves an editable control and media for reopen', async () => {
   const { root, sourceDirectory, workspace } = await fixture();
   await writeFile(join(sourceDirectory, 'index.html'), wrapper(MOUNT));
   await writeFile(join(sourceDirectory, 'scenes', 'product.html'), COMPOSITION);
-  const { projectDir, clipId } = await importHyperframesProject({ sourceDirectory, workspace, title: 'Product demo' });
-  expect(await readFile(join(projectDir, 'source/hyperframes/scenes/product.html'), 'utf8')).toBe(COMPOSITION);
+  const { projectDir, clipId } = await importHtmlMotionProject({ sourceDirectory, workspace, title: 'Product demo' });
+  expect(await readFile(join(projectDir, 'source/html-motion/scenes/product.html'), 'utf8')).toBe(COMPOSITION);
   await withReopened(root, projectDir, async (runtime, projectId) => {
     const timeline = await runtime.dispatch('timeline.read', { projectId }) as { durationF: number; clips: MotionClip[] };
     expect(timeline.durationF).toBe(60);
@@ -159,7 +159,7 @@ it('imports a multi-composition project with repeated scene, playback-start, ove
     }) as { kind: string; projectId: string; snapshotHash: string };
     expect(prepared).toMatchObject({ kind: 'project', snapshotHash: inspected.plan.snapshotHash });
     const projectDir = join(stageDirectory, 'project');
-    expect(await readFile(join(projectDir, 'source/hyperframes/scenes/card.html'), 'utf8')).toContain('card');
+    expect(await readFile(join(projectDir, 'source/html-motion/scenes/card.html'), 'utf8')).toContain('card');
     await withReopened(root, projectDir, async (rt, projectId) => {
       const tl = await rt.dispatch('timeline.read', { projectId }) as Timeline;
       expect(tl.tracks.filter((t) => t.kind === 'motion')).toHaveLength(2);
@@ -243,7 +243,7 @@ it('fails unsafe asset references without leaving a partial project and opens mo
   await writeFile(join(root, 'outside.png'), PIXEL);
   await symlink(join(root, 'outside.png'), join(sourceDirectory, 'assets', 'outside.png'));
   await writeFile(join(sourceDirectory, 'index.html'), COMPOSITION.replace('product.png', 'outside.png'));
-  await expect(importHyperframesProject({ sourceDirectory, workspace })).rejects.toThrow('unsafe');
+  await expect(importHtmlMotionProject({ sourceDirectory, workspace })).rejects.toThrow('unsafe');
   await expect(readdir(join(workspace, 'editor'))).rejects.toMatchObject({ code: 'ENOENT' });
 
   const guideDir = await mkdtemp(join(root, 'guide-src-'));
