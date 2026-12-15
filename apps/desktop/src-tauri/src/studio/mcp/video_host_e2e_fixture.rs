@@ -65,10 +65,12 @@ pub(in crate::studio::mcp) struct LiveHostFixture {
     pub(in crate::studio::mcp) root: PathBuf,
     conn: Arc<Connection>,
     seq: AtomicU64,
+    _heavy_slot: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl LiveHostFixture {
     pub(in crate::studio::mcp) async fn spawn() -> Self {
+        let heavy_slot = crate::studio::video::helper::acquire_heavy_test_slot().await;
         let raw = std::env::temp_dir().join(format!("exec-video-mcp-e2e-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&raw).unwrap();
         let root = raw.canonicalize().unwrap();
@@ -94,6 +96,7 @@ impl LiveHostFixture {
             root,
             conn,
             seq: AtomicU64::new(2),
+            _heavy_slot: heavy_slot,
         }
     }
 

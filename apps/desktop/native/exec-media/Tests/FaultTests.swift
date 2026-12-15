@@ -1,3 +1,4 @@
+import AVFoundation
 import Darwin
 import Foundation
 
@@ -171,6 +172,16 @@ func faultTests(fixtures: MediaFixtures) -> [(String, () throws -> Void)] {
                 let deniedObj = try JSONSerialization.jsonObject(with: Data(contentsOf: deniedRes)) as? [String: Any]
                 try require(deniedObj?["code"] as? String == "path_denied", "expected path_denied code")
             }
+        }),
+        ("export reader/writer error mapper classifies non-failed reader as export_failed, not corrupt_media", {
+            let asset = AVURLAsset(url: fixtures.h264)
+            let reader = try AVAssetReader(asset: asset)
+            let writer = try AVAssetWriter(
+                outputURL: fixtures.jobDir.appendingPathComponent("map-err-\(UUID().uuidString).mp4"),
+                fileType: .mp4
+            )
+            let err = ExportVerify.mapReaderOrWriterError(reader: reader, writer: writer, framesWritten: 0, phase: "pump")
+            try require(err.code == .exportFailed, "expected export_failed when reader.status != .failed, got \(err.code)")
         }),
     ]
 }

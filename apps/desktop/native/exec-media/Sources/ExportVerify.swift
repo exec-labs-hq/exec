@@ -155,4 +155,20 @@ enum ExportVerify {
         }
         return HelperError(code: .exportFailed, message: fallback)
     }
+
+    static func mapReaderOrWriterError(
+        reader: AVAssetReader, writer: AVAssetWriter, framesWritten: Int?, phase: String
+    ) -> HelperError {
+        if reader.status == .failed {
+            if let rErr = reader.error as NSError? {
+                let countPart = framesWritten.map { " frames=\($0)" } ?? ""
+                fputs("reader_failed phase=\(phase) domain=\(rErr.domain) code=\(rErr.code)\(countPart)\n", stderr)
+            }
+            return HelperError(code: .corruptMedia, message: "Source media decoding failed during export.")
+        }
+        if let wErr = writer.error {
+            return mapWriteError(wErr, fallback: "Video encoding failed.")
+        }
+        return HelperError(code: .exportFailed, message: "Video encoding failed during export.")
+    }
 }
