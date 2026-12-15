@@ -40,8 +40,8 @@ export const PACKAGED_MACHO_BINARIES = Object.freeze([
   'Contents/MacOS/exec-mcp',
   'Contents/MacOS/exec-memoryd',
   'Contents/MacOS/exec-memory-ingest',
-  'Contents/Resources/exec-notify.app/Contents/MacOS/exec-notify',
-  'Contents/Resources/exec-media.app/Contents/MacOS/exec-media',
+  'Contents/Helpers/exec-notify.app/Contents/MacOS/exec-notify',
+  'Contents/Helpers/exec-media.app/Contents/MacOS/exec-media',
   'Contents/Resources/exec-harness/node',
   'Contents/Resources/exec-harness/engine/target/release/exec-audiod',
 ]);
@@ -80,9 +80,9 @@ export async function createPackageManifest({
 
   const contents = path.join(app, 'Contents');
   const ossRuntimeDir = await detectOssRuntimeDir(contents);
-  const notifyPlist = path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist');
-  const mediaPlist = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist');
-  const mediaWatermark = path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png');
+  const notifyPlist = path.join(contents, 'Helpers', 'exec-notify.app', 'Contents', 'Info.plist');
+  const mediaPlist = path.join(contents, 'Helpers', 'exec-media.app', 'Contents', 'Info.plist');
+  const mediaWatermark = path.join(contents, 'Helpers', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png');
   const [sourceWatermark, stagedWatermark] = await Promise.all([
     hashFile(path.join(repoRoot, MEDIA_WATERMARK_SOURCE)),
     hashFile(mediaWatermark),
@@ -123,8 +123,8 @@ export async function createPackageManifest({
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
     hashDirectoryTree(path.join(contents, 'MacOS')),
-    hashDirectoryTree(path.join(contents, 'Resources', 'exec-notify.app')),
-    hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
+    hashDirectoryTree(path.join(contents, 'Helpers', 'exec-notify.app')),
+    hashDirectoryTree(path.join(contents, 'Helpers', 'exec-media.app')),
     ossRuntimeDir ? hashDirectoryTree(ossRuntimeDir) : Promise.resolve(null),
   ]);
   const nodeDigest = await hashFile(path.join(contents, 'Resources', 'exec-harness', 'node'));
@@ -195,13 +195,18 @@ export async function createPackageManifest({
 export async function verifyPackagedAppAgainstManifest(app, manifest, { staleSentinels = [], baselineManifest } = {}) {
   const contents = path.join(app, 'Contents');
   await verifyRecordedLinuxRunnerResources(contents, manifest.inputs.linuxRunnerResources, hashDirectoryTree);
+  for (const helper of ['exec-notify.app', 'exec-media.app']) {
+    const legacy = path.join(contents, 'Resources', helper);
+    const meta = await lstat(legacy).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+    if (meta) throw new Error(`Legacy helper bundle must not exist under Contents/Resources: ${helper}`);
+  }
   const [packagedCoreDist, packagedStudio, packagedNotifyPlist, packagedMediaPlist, packagedMediaWatermark, packagedMediaTree] = await Promise.all([
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'core', 'dist')),
     hashDirectoryTree(path.join(contents, 'Resources', 'exec-harness', 'studio')),
-    hashFile(path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'Info.plist')),
-    hashFile(path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Info.plist')),
-    hashFile(path.join(contents, 'Resources', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png')),
-    hashDirectoryTree(path.join(contents, 'Resources', 'exec-media.app')),
+    hashFile(path.join(contents, 'Helpers', 'exec-notify.app', 'Contents', 'Info.plist')),
+    hashFile(path.join(contents, 'Helpers', 'exec-media.app', 'Contents', 'Info.plist')),
+    hashFile(path.join(contents, 'Helpers', 'exec-media.app', 'Contents', 'Resources', 'exec-export-watermark.png')),
+    hashDirectoryTree(path.join(contents, 'Helpers', 'exec-media.app')),
   ]);
   if (packagedCoreDist.treeSha256 !== manifest.inputs.harnessCoreDist.treeSha256) throw new Error('Packaged Core dist bytes do not match the isolated build manifest.');
   if (packagedStudio.treeSha256 !== manifest.inputs.studioRuntime.treeSha256) throw new Error('Packaged Studio runtime bytes do not match the isolated build manifest.');

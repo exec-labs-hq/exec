@@ -3,6 +3,7 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { ChatWorkspaceTab } from '../../../entities/workspace-tab/model/types.js';
 import type { WorkspaceTabsState } from '../../../entities/workspace-tab/model/state.js';
 import { getHarnessModels } from '../../../platform/tauri/harness/catalog.js';
+import { updateHarnessConversationEngine } from '../../../platform/tauri/harness/conversations.js';
 import {
   interruptHarnessSession,
   invokeHarnessCommand,
@@ -50,6 +51,22 @@ export function StandaloneChatComposer({ tab, working, setTabs, onSent }: Standa
     return ready.current;
   }, [sessionId, tab.harnessId, tab.selectedModelId]);
 
+  const handleKeepChatEngineChange = useCallback(async (
+    conversationId: string,
+    selection: { harnessId: string; modelId: string | null },
+  ): Promise<void> => {
+    const updated = await updateHarnessConversationEngine(conversationId, selection.harnessId, selection.modelId);
+    ready.current = null;
+    setTabs((current) => ({
+      ...current,
+      tabs: current.tabs.map((item) => (
+        item.kind === 'chat' && item.sessionId === conversationId
+          ? { ...item, harnessId: updated.harnessId, selectedModelId: updated.selectedModelId }
+          : item
+      )),
+    }));
+  }, [setTabs]);
+
   return (
     <div className="shrink-0 px-4 pb-3 sm:px-6">
       <div className="mx-auto flex w-full max-w-[820px] flex-col items-center">
@@ -66,6 +83,7 @@ export function StandaloneChatComposer({ tab, working, setTabs, onSent }: Standa
             return (await getHarnessModels(tab.threadId, harnessId)).models;
           }}
           onEnsureSession={ensureSession}
+          onKeepChatEngineChange={handleKeepChatEngineChange}
           onSubmitText={submitHarnessText}
           onModelChange={(selectedModelId) => setTabs((current) => ({
             ...current,

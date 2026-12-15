@@ -159,6 +159,8 @@ export interface HarnessComposerProps {
   onModelChange?: (modelId: string | null) => void;
   /** Native-owned engine changes that preserve a personal bot's conversation and history. */
   onEngineChange?: (conversationId: string, selection: { harnessId: string; modelId: string | null }) => Promise<void>;
+  /** In-place engine update when keeping a bound project chat while switching coding agent or model. */
+  onKeepChatEngineChange?: (conversationId: string, selection: { harnessId: string; modelId: string | null }) => Promise<void>;
   /** Invalidates pending engine UI when its account or other owning scope changes. */
   engineChangeScope?: string | null;
   /** The talk button, named for the voice in use. Absent when voice is off, which hides it. */

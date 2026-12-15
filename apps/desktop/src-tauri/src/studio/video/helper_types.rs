@@ -177,16 +177,8 @@ pub enum HelperError {
 
 pub fn resolve_helper_binary() -> Result<PathBuf, HelperError> {
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(macos) = exe
-            .parent()
-            .filter(|dir| dir.file_name().is_some_and(|name| name == "MacOS"))
-        {
-            if let Some(contents) = macos.parent() {
-                let bundled = contents.join("Resources/exec-media.app/Contents/MacOS/exec-media");
-                if is_regular_file(&bundled) {
-                    return Ok(bundled);
-                }
-            }
+        if let Some(bundled) = bundled_helper_for_exe(&exe) {
+            return Ok(bundled);
         }
     }
     let dev_candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -197,6 +189,15 @@ pub fn resolve_helper_binary() -> Result<PathBuf, HelperError> {
     Err(HelperError::Unavailable(
         "Media processing is unavailable in this build.".into(),
     ))
+}
+
+fn bundled_helper_for_exe(exe: &Path) -> Option<PathBuf> {
+    let macos = exe
+        .parent()
+        .filter(|dir| dir.file_name().is_some_and(|name| name == "MacOS"))?;
+    let contents = macos.parent()?;
+    let bundled = contents.join("Helpers/exec-media.app/Contents/MacOS/exec-media");
+    is_regular_file(&bundled).then_some(bundled)
 }
 
 fn is_regular_file(path: &Path) -> bool {
@@ -259,4 +260,26 @@ pub(crate) fn interpret_exit(
         exit_code,
         stderr_tail,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_helper_for_exe_uses_helpers_directory_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("Exec.app/Contents");
+        let exe = contents.join("MacOS/Exec");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        let legacy = contents.join("Resources/exec-media.app/Contents/MacOS/exec-media");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, b"").unwrap();
+        assert_eq!(bundled_helper_for_exe(&exe), None);
+
+        let helper = contents.join("Helpers/exec-media.app/Contents/MacOS/exec-media");
+        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        std::fs::write(&helper, b"").unwrap();
+        assert_eq!(bundled_helper_for_exe(&exe), Some(helper));
+    }
 }

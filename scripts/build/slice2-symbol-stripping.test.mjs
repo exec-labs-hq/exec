@@ -74,8 +74,20 @@ test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars
 
   assert.equal(await readFile(path.join(macos, 'Exec'), 'utf8'), 'SIDECAR:execd');
   assert.equal(existsSync(path.join(macos, 'execd')), false);
+  const helpersDir = path.join(app, 'Contents/Helpers');
+  assert.equal(await readFile(path.join(helpersDir, 'exec-notify.app/Contents/MacOS/exec-notify'), 'utf8'), 'NOTIFY');
+  assert.equal(await readFile(path.join(helpersDir, 'exec-media.app/Contents/MacOS/exec-media'), 'utf8'), 'MEDIA');
+  assert.equal(existsSync(path.join(app, 'Contents/Resources/exec-notify.app')), false);
+  assert.equal(existsSync(path.join(app, 'Contents/Resources/exec-media.app')), false);
   assert.ok(events.some(([cmd, ...args]) => cmd === '/usr/bin/codesign'
     && args.includes('com.exec.app.execd') && args.at(-1) === path.join(macos, 'Exec')));
+  const notifySignIdx = events.findIndex(([c, ...a]) => c === '/usr/bin/codesign'
+    && a.includes('com.exec.app.exec-notify') && a.at(-1) === path.join(helpersDir, 'exec-notify.app'));
+  const mediaSignIdx = events.findIndex(([c, ...a]) => c === '/usr/bin/codesign'
+    && a.includes('com.exec.app.exec-media') && a.at(-1) === path.join(helpersDir, 'exec-media.app'));
+  const appSignIdx = events.findIndex(([c, ...a]) => c === '/usr/bin/codesign'
+    && a.includes('com.exec.app') && a.at(-1) === app);
+  assert.ok(notifySignIdx >= 0 && mediaSignIdx > notifySignIdx && appSignIdx > mediaSignIdx);
 
   const stripCalls = events.filter(([cmd]) => cmd === '/usr/bin/strip');
   assert.equal(stripCalls.length, 7);
@@ -116,6 +128,15 @@ test('signPackagedAppBundle retains dynamic symbols and strips separate sidecars
     inodes.add(meta.ino);
   }
   assert.equal(inodes.size, 4);
+
+  // Idempotent re-sign when already relocated and overwrites stale Helpers on fresh Resources drop.
+  await signPackagedAppBundle(app, { mode: 'local', identity: '-', entitlementsPath, run: async () => ({ stdout: '' }) });
+  assert.equal(await readFile(path.join(helpersDir, 'exec-notify.app/Contents/MacOS/exec-notify'), 'utf8'), 'NOTIFY');
+  await mkdir(notify, { recursive: true });
+  await writeFile(path.join(notify, 'exec-notify'), 'NOTIFY_V2');
+  await signPackagedAppBundle(app, { mode: 'local', identity: '-', entitlementsPath, run: async () => ({ stdout: '' }) });
+  assert.equal(await readFile(path.join(helpersDir, 'exec-notify.app/Contents/MacOS/exec-notify'), 'utf8'), 'NOTIFY_V2');
+  assert.equal(existsSync(path.join(app, 'Contents/Resources/exec-notify.app')), false);
 
   // Symlinked or hardlinked sidecars must fail closed (REV-003).
   await rm(path.join(macos, 'exec-mcp'));

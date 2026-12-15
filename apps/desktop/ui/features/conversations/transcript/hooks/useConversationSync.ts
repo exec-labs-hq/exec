@@ -48,7 +48,14 @@ export function useConversationSync({
   const lastSequence = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
-  const { deltaTails, setDeltaTails, resetDeltaTails, seedDeltaTails, consumeDeltaEvent } = useDeltaTailStream(conversationId, itemsRef);
+  const {
+    deltaTails,
+    setDeltaTails,
+    resetDeltaTails,
+    retireTurnDeltaTails,
+    seedDeltaTails,
+    consumeDeltaEvent,
+  } = useDeltaTailStream(conversationId, itemsRef);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const subagentTasksRef = useRef(subagentTasks);
@@ -95,7 +102,7 @@ export function useConversationSync({
           lastSequence.current = lastHarnessLedgerSequence(snapshot.items, 0);
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
-          if (snapshot.binding.state !== 'working') {
+          if (atLatestRef.current && snapshot.binding.state !== 'working' && !refreshQueued) {
             clearConversationLiveTailBuffer(conversationId);
             resetDeltaTails();
           }
@@ -118,11 +125,16 @@ export function useConversationSync({
             setTurns((current) => mergeHarnessLedgerTurns(current, snapshot.turns));
           }
           setSubagentTasks(snapshot.tasks ?? []);
+          setHarnessId(snapshot.binding.harnessId);
           const nextSequence = lastHarnessLedgerSequence(snapshot.items, lastSequence.current);
           hasMore = nextSequence > lastSequence.current && nextSequence < snapshot.binding.lastSequence;
           lastSequence.current = nextSequence;
           setState(snapshot.binding.state);
           notifyStateChange(snapshot.binding.state);
+          if (atLatestRef.current && snapshot.binding.state !== 'working' && !refreshQueued) {
+            clearConversationLiveTailBuffer(conversationId);
+            resetDeltaTails();
+          }
         }
         if (!cancelled) {
           const tail = await getHarnessConversationPageBefore(conversationId, null);
@@ -139,6 +151,10 @@ export function useConversationSync({
             setTurns((current) => mergeHarnessLedgerTurns(current, tail.turns));
           }
           setSubagentTasks(tail.tasks ?? []);
+          if (atLatestRef.current && tail.binding.state !== 'working' && !refreshQueued) {
+            clearConversationLiveTailBuffer(conversationId);
+            resetDeltaTails();
+          }
           setError(null);
         }
       } catch (reason) {
@@ -180,6 +196,9 @@ export function useConversationSync({
       );
       if (event.sessionId !== conversationId) return;
       if (consumeDeltaEvent(event, conversationId, () => cancelled)) return;
+      if (!cancelled && atLatestRef.current && event.event.kind === 'turn' && event.event.status !== 'started') {
+        retireTurnDeltaTails(event.execTurnId);
+      }
       scheduleRefresh();
     }));
     track(onHarnessResynchronise((sessionId) => {

@@ -98,7 +98,7 @@ export function verifySlice2BundleCeilings(manifest) {
     (sum, relativePath) => sum + byPath.get(relativePath).byteLength,
     0,
   );
-  const mediaBinary = byPath.get('Contents/Resources/exec-media.app/Contents/MacOS/exec-media');
+  const mediaBinary = byPath.get('Contents/Helpers/exec-media.app/Contents/MacOS/exec-media');
   if (!mediaBinary || mediaBinary.byteLength <= 0 || !manifest.inputs?.mediaApp?.treeSha256 || !manifest.inputs?.mediaApp?.watermarkSha256) {
     throw new Error('Missing packaged exec-media binary, tree hash, or watermark digest in manifest.');
   }

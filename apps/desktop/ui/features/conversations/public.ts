@@ -8,6 +8,7 @@ export { useActiveChatThreadBinding } from './runtime/useActiveChatThreadBinding
 export { useOpenSavedConversation } from './workspace/useOpenSavedConversation.js';
 export { useThreadConversationNavigation } from './workspace/useThreadConversationNavigation.js';
 export { useEnsureHarnessSession } from './workspace/useEnsureHarnessSession.js';
+export { useUpdateConversationEngine } from './workspace/useUpdateConversationEngine.js';
 export { useSubmitHarnessText } from './workspace/useSubmitHarnessText.js';
 export { resolveSessionTarget, type SessionTargetRequest } from './model/session-target.js';
 export { usePromptDestination } from './composer/hooks/usePromptDestination.js';

@@ -225,3 +225,20 @@ async fn malformed_permission_readiness_fails_closed_before_claim() {
     assert_eq!(helper.submissions(), 0);
     helper.join();
 }
+
+#[test]
+fn resolve_helper_bundle_uses_helpers_directory_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let contents = dir.path().join("Exec.app/Contents");
+    let exe = contents.join("MacOS/execd");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(contents.join("Resources/exec-notify.app")).unwrap();
+    assert_eq!(resolve_helper_bundle(&exe), None);
+
+    let helpers_bundle = contents.join("Helpers/exec-notify.app");
+    std::fs::create_dir_all(&helpers_bundle).unwrap();
+    assert_eq!(
+        resolve_helper_bundle(&exe).unwrap().canonicalize().unwrap(),
+        helpers_bundle.canonicalize().unwrap()
+    );
+}

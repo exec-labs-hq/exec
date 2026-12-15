@@ -121,13 +121,38 @@ async fn start_bound_inner(
             Some(run_id) => {
                 recover_loop_planning_environment(&runtime, &user_id, &thread_id, run_id).await?
             }
+            None if capability.is_none() => {
+                recover_planning_environment(&runtime, &user_id, &conversation_id).await?
+            }
             None => None,
         },
     };
 
     let explicit_grant = capability.is_some();
+    let awaiting_plan_approval = if planning_request.is_some() {
+        true
+    } else if !explicit_grant {
+        let store = runtime.store.clone();
+        let (owner, thread, chat) = (user_id.clone(), thread_id.clone(), conversation_id.clone());
+        run_ledger(move || {
+            let is_plan = store
+                .has_plan_session(&owner, &chat)
+                .map_err(LedgerError::Database)?;
+            if !is_plan {
+                return Ok(false);
+            }
+            let has_run = store
+                .control_run_for_conversation(&owner, &thread, &chat)
+                .map_err(LedgerError::Database)?
+                .is_some();
+            Ok(!has_run)
+        })
+        .await?
+    } else {
+        false
+    };
     // An interactive grant may fail after allocating its control root.
-    *allocated_control = !explicit_grant && planning_request.is_none();
+    *allocated_control = !explicit_grant && !awaiting_plan_approval;
     let (mcp_token, allocated) = prepare_conversation_capability(
         runtime.store.clone(),
         user_id.clone(),
@@ -136,7 +161,7 @@ async fn start_bound_inner(
         harness_id.clone(),
         title.clone(),
         scope.is_repository_thread,
-        planning_request.is_some(),
+        awaiting_plan_approval,
         capability,
     )
     .await?;

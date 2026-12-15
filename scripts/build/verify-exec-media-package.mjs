@@ -29,10 +29,12 @@ export function signingIdentity(output, expectedIdentifier) {
 
 export function packagePaths(app) {
   const contents = path.join(path.resolve(app), 'Contents');
-  const helper = path.join(contents, 'Resources/exec-media.app');
+  const helper = path.join(contents, 'Helpers/exec-media.app');
+  const legacyHelper = path.join(contents, 'Resources/exec-media.app');
   const resources = path.join(helper, 'Contents/Resources');
   return {
     helper,
+    legacyHelper,
     binary: path.join(helper, 'Contents/MacOS/exec-media'),
     plist: path.join(helper, 'Contents/Info.plist'),
     resources,
@@ -55,13 +57,21 @@ export function parseArguments(args) {
   return options;
 }
 
+export async function assertLegacyMediaHelperAbsent(legacyHelperPath) {
+  const meta = await lstat(legacyHelperPath).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (meta) {
+    throw new Error(`Media helper must not exist under Contents/Resources: ${legacyHelperPath}`);
+  }
+}
+
 export async function verifyMediaHelperMetadata(plistPath) {
   const { stdout: plistText } = await run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plistPath], { timeout: 5_000 });
   const plist = JSON.parse(plistText);
   if (
     plist.CFBundleIdentifier !== 'com.exec.app.exec-media'
     || plist.CFBundleExecutable !== 'exec-media'
-    || plist.LSUIElement !== true
+    || plist.LSBackgroundOnly !== true
+    || plist.LSUIElement === true
     || plist.LSMinimumSystemVersion !== '12.0'
   ) {
     throw new Error('Media helper bundle metadata does not match its contract.');
@@ -172,6 +182,7 @@ export async function verifyPackagedExecMediaProbe(mediaBinary, timeoutMs = 15_0
 
 export async function verify(options) {
   const paths = packagePaths(options.app);
+  await assertLegacyMediaHelperAbsent(paths.legacyHelper);
   for (const item of [paths.helper, paths.binary, paths.plist, paths.resources, paths.watermark, paths.daemon]) {
     const metadata = await lstat(item);
     if (metadata.isSymbolicLink()) throw new Error('Media package paths must not be symlinks.');

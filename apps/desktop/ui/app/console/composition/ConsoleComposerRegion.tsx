@@ -172,6 +172,7 @@ export function ConsoleComposerRegion({ ports, editorChat, taskPanel = ports.tas
           return (await getHarnessModels(workspace.activeThread.id, harnessId)).models;
         },
         onEnsureSession: composer.ensureHarnessSession,
+        ...(!delegatedChat ? { onKeepChatEngineChange: composer.updateConversationEngine } : {}),
         onSubmitText: async (...args) => {
           await shell.recordThreadUse(args[3].binding.threadId);
           return composer.submitHarnessText(...args);

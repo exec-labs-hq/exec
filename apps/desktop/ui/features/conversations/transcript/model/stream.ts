@@ -1,5 +1,5 @@
 import type { HarnessEventEnvelope } from '../../../../../../../packages/core/src/harness-host/protocol.js';
-import type { HarnessLedgerItem } from '../../../../entities/harness/model/ledger.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../entities/harness/model/ledger.js';
 import { savedReasoningItemIds } from './reasoning.js';
 
 export interface TurnDeltaTail {
@@ -98,6 +98,7 @@ const EMPTY_ITEM_IDS: ReadonlySet<string> = new Set<string>();
 const assistantIdByItem = new WeakMap<HarnessLedgerItem, string | null>();
 const assistantIdsByItems = new WeakMap<readonly HarnessLedgerItem[], ReadonlySet<string>>();
 const reasoningIdsByItems = new WeakMap<readonly HarnessLedgerItem[], ReadonlySet<string>>();
+const settledTurnIdsByTurns = new WeakMap<readonly HarnessLedgerTurn[], ReadonlySet<string>>();
 
 function assistantItemIdOf(item: HarnessLedgerItem): string | null {
   if (item.kind !== 'assistant_message' || !item.payloadJson) return null;
@@ -156,18 +157,33 @@ function cachedSavedReasoningItemIds(items: readonly HarnessLedgerItem[]): Reado
   return ids;
 }
 
+function settledTurnIds(turns: readonly HarnessLedgerTurn[]): ReadonlySet<string> {
+  if (turns.length === 0) return EMPTY_ITEM_IDS;
+  const cached = settledTurnIdsByTurns.get(turns);
+  if (cached !== undefined) return cached;
+  const ids = new Set<string>();
+  for (const turn of turns) {
+    if (turn.terminalState !== null) ids.add(turn.id);
+  }
+  settledTurnIdsByTurns.set(turns, ids);
+  return ids;
+}
+
 export function visibleDeltaTails(
   tails: readonly TurnDeltaTail[],
   items: readonly HarnessLedgerItem[],
   conversationId: string,
+  turns: readonly HarnessLedgerTurn[] = [],
 ): TurnDeltaTail[] {
   const saved = savedAssistantItemIds(items);
+  const settled = settledTurnIds(turns);
   // Only needed while reasoning is live, and memoized per items array reference.
   const reasoned = tails.some((tail) => tail.reasoning)
     ? cachedSavedReasoningItemIds(items)
     : EMPTY_ITEM_IDS;
   return tails.filter((tail) => {
     if (tail.conversationId !== conversationId) return false;
+    if (settled.has(tail.execTurnId)) return false;
     // Live reasoning ends when its own saved text arrives, or once the turn's answer is saved.
     if (tail.reasoning) {
       return !reasoned.has(tail.itemId)

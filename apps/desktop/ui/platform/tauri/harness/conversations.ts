@@ -2,6 +2,7 @@ import {
   CONVERSATION_PAGE_SIZE,
   type ConversationListItem,
   type ConversationListPage,
+  type HarnessConversationBinding,
   type HarnessConversationSnapshot,
 } from '../../../entities/harness/model/conversation.js';
 import { invokeFinite } from '../client.js';
@@ -72,3 +73,16 @@ export const restoreHarnessConversation = (threadId: string): Promise<HarnessCon
     ? Promise.resolve(null)
     : invokeFinite<{ conversation: HarnessConversationSnapshot | null }>('harness_thread_restore', { thread_id: threadId })
       .then(({ conversation }) => conversation);
+
+export const updateHarnessConversationEngine = (
+  conversationId: string,
+  harnessId: string,
+  modelId: string | null,
+): Promise<HarnessConversationBinding> =>
+  isBrowserPreview
+    ? Promise.reject(new Error('Changing coding agents is unavailable in the browser preview.'))
+    : invokeFinite<HarnessConversationBinding>('harness_conversation_engine_update', {
+      conversation_id: conversationId,
+      harness_id: harnessId,
+      model_id: modelId,
+    });

@@ -11,6 +11,7 @@ pub(super) async fn start_if_unstarted(
     user: String,
     conversation: String,
     binding: &ConversationBinding,
+    native_caller: Option<UserMcpCaller>,
 ) -> Result<Option<SessionReadyResult>, ServiceError> {
     if binding.native_session_id.is_some() {
         return Ok(None);
@@ -22,22 +23,30 @@ pub(super) async fn start_if_unstarted(
     }
     let store = runtime.store.clone();
     let (owner, id) = (user.clone(), conversation.clone());
-    let configured = run_ledger(move || {
+    let configured: Option<bool> = run_ledger(move || {
+        use rusqlite::OptionalExtension;
         let db = store.lock_connection().map_err(LedgerError::Database)?;
         db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM conversations WHERE id=?1 AND user_id=?2 \
-            AND purpose='personal' AND (bot_engine_context_sequence IS NOT NULL OR \
-            (bot_creation_hash IS NOT NULL \
-            AND NOT EXISTS(SELECT 1 FROM conversation_turns WHERE conversation_id=?1))))",
+            "SELECT purpose IS 'personal' FROM conversations WHERE id=?1 AND user_id=?2 \
+            AND deleted_at IS NULL AND archived_at IS NULL AND ( \
+              (purpose='personal' AND (bot_engine_context_sequence IS NOT NULL OR \
+                (bot_creation_hash IS NOT NULL \
+                 AND NOT EXISTS(SELECT 1 FROM conversation_turns WHERE conversation_id=?1)))) \
+              OR (purpose IS NULL AND EXISTS( \
+                SELECT 1 FROM conversation_items \
+                WHERE conversation_id=?1 AND source='host' AND kind='state' \
+                  AND json_extract(payload_json, '$.kind')='engine_changed')) \
+            )",
             [&id, &owner],
             |row| row.get::<_, bool>(0),
         )
+        .optional()
         .map_err(Into::into)
     })
     .await?;
-    if !configured {
+    let Some(is_personal) = configured else {
         return Ok(None);
-    }
+    };
     if runtime
         .current_session_ids(&user)?
         .iter()
@@ -57,7 +66,11 @@ pub(super) async fn start_if_unstarted(
         if binding.state != "failed" {
             return Err(ServiceError::new(
                 "harness_starting",
-                "This bot is still starting. Try again shortly.",
+                if is_personal {
+                    "This bot is still starting. Try again shortly."
+                } else {
+                    "This coding agent is still starting. Try again shortly."
+                },
                 true,
             ));
         }
@@ -69,23 +82,25 @@ pub(super) async fn start_if_unstarted(
     }
     if binding.state == "failed" {
         close_failed_startup(&runtime, &user, &conversation).await?;
-        let store = runtime.store.clone();
-        let (owner, thread, id) = (
-            user.clone(),
-            binding.thread_id.clone(),
-            conversation.clone(),
-        );
-        run_ledger(move || {
-            store
-                .retry_unstarted_personal_control_run(
-                    &owner,
-                    &thread,
-                    &id,
-                    chrono::Utc::now().timestamp_millis(),
-                )
-                .map_err(LedgerError::Database)
-        })
-        .await?;
+        if is_personal {
+            let store = runtime.store.clone();
+            let (owner, thread, id) = (
+                user.clone(),
+                binding.thread_id.clone(),
+                conversation.clone(),
+            );
+            run_ledger(move || {
+                store
+                    .retry_unstarted_personal_control_run(
+                        &owner,
+                        &thread,
+                        &id,
+                        chrono::Utc::now().timestamp_millis(),
+                    )
+                    .map_err(LedgerError::Database)
+            })
+            .await?;
+        }
     }
     let scope = owned_execution_scope(
         runtime.store.clone(),
@@ -106,9 +121,13 @@ pub(super) async fn start_if_unstarted(
             conversation_id: conversation,
             planning_request: None,
             capability: None,
-            user_mcp_caller: None,
+            user_mcp_caller: native_caller,
         },
     )
     .await
     .map(Some)
 }
+
+#[cfg(test)]
+#[path = "personal_draft_start_tests.rs"]
+mod tests;

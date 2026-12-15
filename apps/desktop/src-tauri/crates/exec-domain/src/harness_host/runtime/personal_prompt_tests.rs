@@ -116,3 +116,42 @@ fn foreign_and_project_conversations_never_receive_personal_profile_context() {
     );
     assert!(!folder.join("AGENTS.md").exists());
 }
+
+#[test]
+fn switched_project_conversation_receives_conversation_history_handoff_and_respects_bound() {
+    let store = crate::store::tests::store_with_conversation();
+    store
+        .append_item(AppendItem {
+            id: "u1",
+            conversation_id: "conversation-1",
+            user_id: "user-1",
+            source: ItemSource::User,
+            kind: ItemKind::UserMessage,
+            native_event_id: None,
+            turn_id: None,
+            parent_item_id: None,
+            content_origin: ContentOrigin::HumanProvided,
+            rights_basis: "user_authored",
+            text_content: Some("Prior project context"),
+            payload_json: None,
+            now: 1,
+        })
+        .unwrap();
+    store
+        .update_conversation_engine("user-1", "conversation-1", "copilot", None, 2)
+        .unwrap();
+
+    let applied = text(apply(&store, "user-1", send("conversation-1", "Continue")).unwrap());
+    assert!(applied.contains("<exec_conversation_history>"));
+    assert!(applied.contains("Prior project context"));
+    assert!(applied.ends_with("User request:\nContinue"));
+
+    let oversized = send(
+        "conversation-1",
+        &"x".repeat(crate::store::ledger::MAX_TEXT_BYTES),
+    );
+    assert_eq!(
+        apply(&store, "user-1", oversized).unwrap_err().code,
+        "task_too_large"
+    );
+}
