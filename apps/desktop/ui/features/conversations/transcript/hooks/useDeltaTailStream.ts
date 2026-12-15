@@ -23,6 +23,7 @@ export interface DeltaTailStream {
   deltaTails: TurnDeltaTail[];
   setDeltaTails: Dispatch<SetStateAction<TurnDeltaTail[]>>;
   resetDeltaTails: () => void;
+  retireTurnDeltaTails: (execTurnId?: string | null) => void;
   seedDeltaTails: (forConversationId: string) => void;
   consumeDeltaEvent: (
     event: HarnessEventEnvelope,
@@ -57,6 +58,25 @@ export function useDeltaTailStream(
     cancelPendingCommit();
     setDeltaTails([]);
   }, [cancelPendingCommit]);
+
+  const retireTurnDeltaTails = useCallback((execTurnId?: string | null): void => {
+    if (!execTurnId) {
+      resetDeltaTails();
+      return;
+    }
+    if (pendingDeltasRef.current.length > 0) {
+      pendingDeltasRef.current = pendingDeltasRef.current.filter((fragment) => fragment.execTurnId !== execTurnId);
+      if (pendingDeltasRef.current.length === 0 && commitHandleRef.current !== null) {
+        window.cancelAnimationFrame(commitHandleRef.current);
+        commitHandleRef.current = null;
+      }
+    }
+    setDeltaTails((current) => (
+      current.some((tail) => tail.execTurnId === execTurnId)
+        ? current.filter((tail) => tail.execTurnId !== execTurnId)
+        : current
+    ));
+  }, [resetDeltaTails]);
 
   const seedDeltaTails = useCallback((forConversationId: string): void => {
     cancelPendingCommit();
@@ -99,5 +119,5 @@ export function useDeltaTailStream(
     [itemsRef],
   );
 
-  return { deltaTails, setDeltaTails, resetDeltaTails, seedDeltaTails, consumeDeltaEvent };
+  return { deltaTails, setDeltaTails, resetDeltaTails, retireTurnDeltaTails, seedDeltaTails, consumeDeltaEvent };
 }

@@ -58,6 +58,7 @@ export function useHarnessComposerController(props: HarnessComposerProps) {
       apply: props.onEngineChange, scope: props.engineChangeScope,
       blocked: props.isWorking || props.isUnavailable || rawSubmitting,
     } : undefined,
+    onKeepChatEngineChange: props.documentTarget ? undefined : props.onKeepChatEngineChange,
     onSelectionChange: props.onSelectionChange, onTerminalAgentChange: props.onTerminalAgentChange,
     releaseTerminalAgent: captureMode && homeWorkMode === 'plan',
     selectedRepositoryId, terminalAgents: props.terminalAgents ?? [],

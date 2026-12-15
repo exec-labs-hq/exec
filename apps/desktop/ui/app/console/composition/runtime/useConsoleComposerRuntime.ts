@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import {
   useEnsureHarnessSession,
   useSubmitHarnessText,
+  useUpdateConversationEngine,
 } from '../../../../features/conversations/public.js';
 import {
   resolveSessionTarget,
@@ -58,6 +59,12 @@ export function useConsoleComposerRuntime({
     composerOwnerTab: conversation.composerOwnerTab,
     harnessReadyByConversation: root.harnessReadyByConversation,
     resumeManagedConversation: conversation.resumeManagedConversation,
+    setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
+    setWorkspaceTabs: workspace.setWorkspaceTabs,
+  });
+  const { updateConversationEngine } = useUpdateConversationEngine({
+    harnessReadyByConversation: root.harnessReadyByConversation,
+    pendingHarnessResumeByConversation: root.pendingHarnessResumeByConversation,
     setRestoredConversationSnapshots: root.setRestoredConversationSnapshots,
     setWorkspaceTabs: workspace.setWorkspaceTabs,
   });
@@ -224,6 +231,7 @@ export function useConsoleComposerRuntime({
     startFreshHarnessSession,
     startHomeLoop,
     submitHarnessText,
+    updateConversationEngine,
     taskComposerRuntime,
     lesson: { progress: lesson.progress, stop: lesson.stop },
     topBarFileName: activeFileTab?.title ?? null,

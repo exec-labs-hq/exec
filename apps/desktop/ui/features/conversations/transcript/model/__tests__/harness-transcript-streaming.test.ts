@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 
-import type { HarnessLedgerItem } from '../../../../../entities/harness/model/ledger.js';
+import type { HarnessLedgerItem, HarnessLedgerTurn } from '../../../../../entities/harness/model/ledger.js';
 import {
   applyDeltaFragments,
   appendTurnDeltaTail,
@@ -183,4 +183,69 @@ test('turnIdOfMessageKey stays in lockstep with assistantMessageKey and liveTail
   assert.equal(turnIdOfMessageKey(tailKey), 'turn-uuid-42');
   assert.equal(turnIdOfMessageKey(`${settledKey}#0/0`), 'turn-uuid-42');
   assert.equal(turnIdOfMessageKey(assistantMessageKey(item({ id: 'x', kind: 'assistant_message', turnId: null }))), null);
+});
+
+function turn(
+  id: string,
+  terminalState: HarnessLedgerTurn['terminalState'],
+  ordinal = 1,
+): HarnessLedgerTurn {
+  return {
+    id,
+    userItemId: `user-${id}`,
+    ordinal,
+    lifecycleState: terminalState ? 'settled' : 'active',
+    terminalState,
+    terminalAssistantContract: 'required',
+    outputDisposition: terminalState ? 'present' : null,
+    integrityState: null,
+    integrityCode: null,
+    integrityCategory: null,
+    integrityEventId: null,
+    integrityDetail: null,
+    settledAt: terminalState ? 10 : null,
+    completedAt: terminalState ? 10 : null,
+  };
+}
+
+test('visibleDeltaTails retires unmatched tails once their turn settles, even when other messages are saved', () => {
+  const savedEarlier = [item({
+    id: 'canonical:earlier',
+    kind: 'assistant_message',
+    sequence: 2,
+    turnId: 'turn-0',
+    textContent: 'Earlier reply',
+    payloadJson: JSON.stringify({ kind: 'item_upsert', itemId: 'msg-earlier' }),
+  })];
+
+  const terminalStates: Array<NonNullable<HarnessLedgerTurn['terminalState']>> = [
+    'completed',
+    'failed',
+    'interrupted',
+    'cancelled',
+  ];
+  for (const terminalState of terminalStates) {
+    const turnId = `turn-${terminalState}`;
+    const tails = applyDeltaFragments([], 'conversation-1', [
+      { execTurnId: turnId, itemId: `orphan-${terminalState}`, text: 'orphaned live tail' },
+      { execTurnId: turnId, itemId: `reason-${terminalState}`, reasoning: true, text: 'orphaned reasoning' },
+    ], () => 0);
+
+    assert.deepEqual(
+      visibleDeltaTails(tails, savedEarlier, 'conversation-1', [turn(turnId, terminalState)]),
+      [],
+      `settled turn (${terminalState}) must retire unmatched live tails`,
+    );
+  }
+
+  // Active/unsettled turns must still keep their live tail visible when an earlier turn is saved.
+  const activeTails = applyDeltaFragments([], 'conversation-1', [
+    { execTurnId: 'turn-active', itemId: 'msg-active', text: 'still streaming' },
+    { execTurnId: 'turn-unlisted', itemId: 'msg-unlisted', text: 'turn not yet in ledger' },
+  ], () => 0);
+  assert.deepEqual(
+    visibleDeltaTails(activeTails, savedEarlier, 'conversation-1', [turn('turn-active', null)]).map((t) => t.itemId),
+    ['msg-active', 'msg-unlisted'],
+    'unsettled and not-yet-persisted turns remain visible while streaming',
+  );
 });

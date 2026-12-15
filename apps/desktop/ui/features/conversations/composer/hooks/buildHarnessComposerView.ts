@@ -75,8 +75,15 @@ export function buildHarnessComposerView(input: BuildHarnessComposerViewInput) {
       pinnedHostId, selectedHostId: props.selectedHostId, onHostChange: props.onHostChange,
     },
     statusStrip: {
-      armedSwitch: scopedTarget ? null : target.armedSwitch, layout, onConfirmSwitch: target.confirmSwitch,
-      onDismissError, onKeepThisChat: target.keepThisChat, onRetry,
+      armedSwitch: scopedTarget ? null : target.armedSwitch,
+      canKeepChatInPlace: target.canKeepChatInPlace,
+      keepChatPending: target.keepChatPending,
+      layout,
+      onCancelSwitch: target.cancelSwitch,
+      onConfirmSwitch: target.confirmSwitch,
+      onDismissError,
+      onKeepThisChat: target.keepThisChat,
+      onRetry,
       pendingSwitch: scopedTarget ? null : target.pendingSwitch,
       offlineHostNotice,
       sendError: interrupt.failure

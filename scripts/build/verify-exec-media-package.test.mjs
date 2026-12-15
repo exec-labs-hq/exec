@@ -6,6 +6,7 @@ import test from 'node:test';
 import { build, EXEC_MEDIA_BUILD_TIMEOUT_MS, parseArguments as buildArguments } from './build-exec-media.mjs';
 import { stageOptions } from './stage-exec-media.mjs';
 import {
+  assertLegacyMediaHelperAbsent,
   MAX_MEDIA_LOGICAL_BYTES,
   packagePaths,
   parseArguments,
@@ -44,12 +45,43 @@ test('stage options enforce release signing identity and default to Resources/ex
   assert.equal(rel.identity, 'Developer ID fixture');
 });
 
-test('helper remains nested in the enclosing Console bundle with watermark resource path', () => {
+test('helper remains nested in the enclosing Console bundle under Contents/Helpers with watermark resource path', () => {
   const paths = packagePaths('/tmp/Exec.app');
-  assert.equal(paths.helper, '/tmp/Exec.app/Contents/Resources/exec-media.app');
-  assert.equal(paths.binary, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/MacOS/exec-media');
-  assert.equal(paths.watermark, '/tmp/Exec.app/Contents/Resources/exec-media.app/Contents/Resources/exec-export-watermark.png');
+  assert.equal(paths.helper, '/tmp/Exec.app/Contents/Helpers/exec-media.app');
+  assert.equal(paths.legacyHelper, '/tmp/Exec.app/Contents/Resources/exec-media.app');
+  assert.equal(paths.binary, '/tmp/Exec.app/Contents/Helpers/exec-media.app/Contents/MacOS/exec-media');
+  assert.equal(paths.watermark, '/tmp/Exec.app/Contents/Helpers/exec-media.app/Contents/Resources/exec-export-watermark.png');
   assert.equal(paths.daemon, '/tmp/Exec.app/Contents/MacOS/Exec');
+});
+
+test('media helper metadata requires LSBackgroundOnly and rejects LSUIElement and legacy Resources placement', async (t) => {
+  if (process.platform !== 'darwin') return;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'exec-media-meta-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const plistPath = path.join(dir, 'Info.plist');
+  const makePlist = (extra) => [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist version="1.0"><dict>',
+    '<key>CFBundleIdentifier</key><string>com.exec.app.exec-media</string>',
+    '<key>CFBundleExecutable</key><string>exec-media</string>',
+    '<key>LSMinimumSystemVersion</key><string>12.0</string>',
+    extra,
+    '</dict></plist>',
+  ].join('\n');
+
+  await writeFile(plistPath, makePlist('<key>LSBackgroundOnly</key><true/>'));
+  await assert.doesNotReject(() => verifyMediaHelperMetadata(plistPath));
+
+  await writeFile(plistPath, makePlist('<key>LSUIElement</key><true/>'));
+  await assert.rejects(() => verifyMediaHelperMetadata(plistPath), /metadata does not match/);
+
+  await writeFile(plistPath, makePlist('<key>LSBackgroundOnly</key><true/><key>LSUIElement</key><true/>'));
+  await assert.rejects(() => verifyMediaHelperMetadata(plistPath), /metadata does not match/);
+
+  const legacyPath = path.join(dir, 'Exec.app/Contents/Resources/exec-media.app');
+  await assert.doesNotReject(() => assertLegacyMediaHelperAbsent(legacyPath));
+  await mkdir(legacyPath, { recursive: true });
+  await assert.rejects(() => assertLegacyMediaHelperAbsent(legacyPath), /must not exist under Contents\/Resources/);
 });
 
 test('ad hoc absent team and wrong identifiers fail the release gate', () => {

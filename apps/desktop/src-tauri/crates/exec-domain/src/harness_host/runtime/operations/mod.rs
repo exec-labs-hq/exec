@@ -4,6 +4,7 @@ pub mod artifacts;
 pub mod canvas;
 pub mod connection_check;
 mod connection_check_classify;
+pub mod conversation_engine;
 pub mod conversations;
 pub mod credentials;
 pub mod diagnostics;

@@ -105,11 +105,13 @@ export function packagePaths(app, mainExecutable) {
   const harnessCore = path.join(harness, 'core');
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
   const daemon = path.join(macos, MACOS_DAEMON_FILENAME);
-  const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
+  const helpers = path.join(contents, 'Helpers');
+  const notifyApp = path.join(helpers, 'exec-notify.app');
+  const mediaApp = path.join(helpers, 'exec-media.app');
   const mediaBinary = path.join(mediaApp, 'Contents', 'MacOS', 'exec-media');
   return {
     daemon,
-    notifyApp: path.join(contents, 'Resources', 'exec-notify.app'),
+    notifyApp,
     mediaApp,
     mediaBinary,
     harnessCore,
@@ -122,7 +124,7 @@ export function packagePaths(app, mainExecutable) {
       path.join(macos, 'exec-mcp'),
       path.join(macos, 'exec-memoryd'),
       path.join(macos, 'exec-memory-ingest'),
-      path.join(contents, 'Resources', 'exec-notify.app', 'Contents', 'MacOS', 'exec-notify'),
+      path.join(notifyApp, 'Contents', 'MacOS', 'exec-notify'),
       mediaBinary,
       path.join(harness, 'node'),
       engine,
@@ -265,6 +267,8 @@ export async function verifyPackage({
   await assertRegularFile(paths.piExtensionEntrypoint);
   await assertRegularFile(paths.studioHostEntrypoint);
   await assertPathAbsent(paths.harnessDependencies, 'Contents/Resources/exec-harness/core/node_modules');
+  await assertPathAbsent(path.join(app, 'Contents', 'Resources', 'exec-notify.app'), 'Contents/Resources/exec-notify.app');
+  await assertPathAbsent(path.join(app, 'Contents', 'Resources', 'exec-media.app'), 'Contents/Resources/exec-media.app');
   await verifyPackagedOssRuntimeIfPresent(app, architecture, signingMode);
   await verifyMediaHelperMetadata(path.join(paths.mediaApp, 'Contents', 'Info.plist'));
   await verifyMediaHelperResources(paths.mediaApp);

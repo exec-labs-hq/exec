@@ -39,6 +39,19 @@ pub(super) fn apply(
             ));
         }
         text.insert_str(0, &context);
+    } else {
+        let history = super::personal_history::project_context(store, user, id)?;
+        if !history.is_empty() {
+            let context = format!("{history}User request:\n");
+            if context.len().saturating_add(text.len()) > crate::store::ledger::MAX_TEXT_BYTES {
+                return Err(ServiceError::new(
+                    "task_too_large",
+                    "This task is too large to send as one message.",
+                    false,
+                ));
+            }
+            text.insert_str(0, &context);
+        }
     }
     Ok(request)
 }

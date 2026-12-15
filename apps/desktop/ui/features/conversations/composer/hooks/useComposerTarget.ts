@@ -6,9 +6,10 @@ import { rememberHarnessModels, useRememberedHarnessModels } from '../runtime/ha
 import type { PromptDestinationOptions } from '../model/prompt-destination.js';
 import type { TerminalPromptAgent } from '../../../terminal/public.js';
 import { defaultModel, resolveHarnessId, selectionKey } from '../model/selection.js';
-import { composerTargetActions, type ComposerTargetSwitch } from './composer-target-actions.js';
+import { composerTargetActions, keepChatErrorMessage, type ComposerTargetSwitch } from './composer-target-actions.js';
 import { useComposerChatSelectionSync } from './useComposerChatSelectionSync.js';
 import { useComposerEngineChange, type ComposerEngineChange } from './useComposerEngineChange.js';
+import type { ComposerSendError } from './useComposerSubmissionState.js';
 
 interface UseComposerTargetOptions {
   activeConversationId: string | null;
@@ -21,6 +22,7 @@ interface UseComposerTargetOptions {
   onLoadModels: (harnessId: string) => Promise<HarnessModel[]>;
   onModelChange?: (modelId: string | null) => void;
   engineChange?: ComposerEngineChange;
+  onKeepChatEngineChange?: (conversationId: string, selection: { harnessId: string; modelId: string | null }) => Promise<void>;
   onSelectionChange?: (harnessId: string | null, modelId: string | null) => void;
   onTerminalAgentChange?: (agent: TerminalPromptAgent | null) => void;
   releaseTerminalAgent: boolean;
@@ -52,6 +54,7 @@ export function useComposerTarget({
   onLoadModels,
   onModelChange,
   engineChange,
+  onKeepChatEngineChange,
   onSelectionChange,
   onTerminalAgentChange,
   releaseTerminalAgent,
@@ -187,24 +190,84 @@ export function useComposerTarget({
     if (releaseTerminalAgent) setPickedTerminalAgent(null);
   }, [releaseTerminalAgent]);
 
+  const keepChatKey = JSON.stringify([onKeepChatEngineChange !== undefined, activeConversationId]);
+  const keepChatEpochRef = useRef({ key: keepChatKey });
+  const keepChatTicketRef = useRef<object | null>(null);
+  if (keepChatEpochRef.current.key !== keepChatKey) {
+    keepChatEpochRef.current = { key: keepChatKey };
+    keepChatTicketRef.current = null;
+  }
+  const keepChatOwner = keepChatEpochRef.current;
+  const keepChatMountedRef = useRef(true);
+  useEffect(() => {
+    keepChatMountedRef.current = true;
+    return () => { keepChatMountedRef.current = false; };
+  }, []);
+  const [keepChatState, setKeepChatState] = useState<{ owner: object; busy: boolean; error: ComposerSendError | null } | null>(null);
+  const keepChatPending = keepChatState?.owner === keepChatOwner && keepChatState.busy;
+  const keepChatError = keepChatState?.owner === keepChatOwner ? keepChatState.error : null;
+  const clearKeepChatError = () => setKeepChatState((current) => (
+    current?.owner === keepChatOwner ? { ...current, error: null } : current
+  ));
+
   const actions = composerTargetActions({
     activeHarnessId, activeModelId, boundConversation, currentHarnessId: harnessId,
     currentModelId: modelId, currentSelectedModel: selectedModel, currentTerminalAgent: terminalAgent,
-    destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands, onModelChange: reportedModelChange,
+    destination: scopedTarget ? undefined : destination, dismissPicker, inventory, models, modelsByHarness, onClearCommands,
+    onClearKeepChatError: clearKeepChatError, onModelChange: reportedModelChange,
     onSelectionChange, setArmedSwitch, setModelId, setPendingSwitch, setPickedHarnessId,
     setPickedTerminalAgent, syncedHarnessRef, syncedModelRef,
   });
+  const canKeepChatInPlace = onKeepChatEngineChange !== undefined && boundConversation && !inPlace;
+  const keepThisChat = (): void => {
+    if (!canKeepChatInPlace || !pendingSwitch || !activeConversationId) {
+      actions.cancelSwitch();
+      return;
+    }
+    if (keepChatTicketRef.current || keepChatPending) return;
+    const nextHarnessId = pendingSwitch.harnessId ?? activeHarnessId;
+    if (!nextHarnessId) {
+      actions.cancelSwitch();
+      return;
+    }
+    const nextModelId = pendingSwitch.modelId;
+    const ticket = {};
+    keepChatTicketRef.current = ticket;
+    setKeepChatState({ owner: keepChatOwner, busy: true, error: null });
+    const isActive = () =>
+      keepChatMountedRef.current && keepChatEpochRef.current === keepChatOwner && keepChatTicketRef.current === ticket;
+    void onKeepChatEngineChange(activeConversationId, { harnessId: nextHarnessId, modelId: nextModelId })
+      .then(() => {
+        if (!isActive()) return;
+        actions.applyKeepChatSwitch(nextHarnessId, nextModelId);
+        setKeepChatState({ owner: keepChatOwner, busy: false, error: null });
+      })
+      .catch((reason: unknown) => {
+        if (!isActive()) return;
+        setKeepChatState({
+          owner: keepChatOwner,
+          busy: false,
+          error: { title: "Couldn't switch coding agent", text: '', message: keepChatErrorMessage(reason) },
+        });
+      })
+      .finally(() => {
+        if (isActive()) keepChatTicketRef.current = null;
+      });
+  };
   const engine = useComposerEngineChange({ config: inPlace ? engineChange : undefined,
     conversationId: activeConversationId, harnessId: activeHarnessId, modelId: activeModelId,
     dismissPicker, clearCommands: onClearCommands });
 
   return {
     aimedTerminalAgent, armedSwitch: inPlace ? null : armedSwitch, boundConversation, ...actions,
+    canKeepChatInPlace, keepChatPending, keepThisChat,
     chooseHarness: inPlace ? engine.chooseHarness : actions.chooseHarness,
     chooseModel: inPlace ? engine.chooseModel : actions.chooseModel,
     clearPendingSwitch: () => setPendingSwitch(null), harness, harnessId,
-    engineChanging: engine.changing, engineChangeDisabled: engine.disabled,
-    engineError: engine.error, clearEngineError: engine.clearError, nativeDefault: inPlace,
+    engineChanging: engine.changing || keepChatPending, engineChangeDisabled: engine.disabled || keepChatPending,
+    engineError: engine.error ?? keepChatError,
+    clearEngineError: () => { engine.clearError(); clearKeepChatError(); },
+    nativeDefault: inPlace,
     inventory, inventoryStatus, loadModels, modelId: inPlace ? activeModelId : modelId, models,
     modelsLoadError: harnessId ? (modelsLoadErrors[harnessId] ?? null) : null,
     modelsLoadFailed: modelsLoadFailedFor === harnessId,

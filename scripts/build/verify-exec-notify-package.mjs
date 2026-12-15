@@ -19,9 +19,15 @@ export function signingIdentity(output, expectedIdentifier) {
 
 export function packagePaths(app) {
   const contents = path.join(path.resolve(app), 'Contents');
-  const helper = path.join(contents, 'Resources/exec-notify.app');
-  return { helper, binary: path.join(helper, 'Contents/MacOS/exec-notify'),
-    plist: path.join(helper, 'Contents/Info.plist'), daemon: path.join(contents, 'MacOS', MACOS_DAEMON_FILENAME) };
+  const helper = path.join(contents, 'Helpers/exec-notify.app');
+  const legacyHelper = path.join(contents, 'Resources/exec-notify.app');
+  return {
+    helper,
+    legacyHelper,
+    binary: path.join(helper, 'Contents/MacOS/exec-notify'),
+    plist: path.join(helper, 'Contents/Info.plist'),
+    daemon: path.join(contents, 'MacOS', MACOS_DAEMON_FILENAME),
+  };
 }
 
 export function parseArguments(args) {
@@ -38,18 +44,35 @@ export function parseArguments(args) {
   return options;
 }
 
+export async function assertLegacyNotifyHelperAbsent(legacyHelperPath) {
+  const meta = await lstat(legacyHelperPath).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (meta) {
+    throw new Error(`Notification helper must not exist under Contents/Resources: ${legacyHelperPath}`);
+  }
+}
+
+export async function verifyNotifyHelperMetadata(plistPath) {
+  const { stdout: plistText } = await run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plistPath], { timeout: 5000 });
+  const plist = JSON.parse(plistText);
+  if (
+    plist.CFBundleIdentifier !== 'com.exec.app.exec-notify'
+    || plist.CFBundleExecutable !== 'exec-notify'
+    || plist.LSBackgroundOnly !== true
+    || plist.LSUIElement === true
+    || plist.LSMinimumSystemVersion !== '12.0'
+  ) {
+    throw new Error('Notification helper bundle metadata does not match its contract.');
+  }
+}
+
 export async function verify(options) {
   const paths = packagePaths(options.app);
+  await assertLegacyNotifyHelperAbsent(paths.legacyHelper);
   for (const item of [paths.helper, paths.binary, paths.plist, paths.daemon]) {
     const metadata = await lstat(item);
     if (metadata.isSymbolicLink()) throw new Error('Notification package paths must not be symlinks.');
   }
-  const { stdout: plistText } = await run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', paths.plist], { timeout: 5000 });
-  const plist = JSON.parse(plistText);
-  if (plist.CFBundleIdentifier !== 'com.exec.app.exec-notify' || plist.CFBundleExecutable !== 'exec-notify'
-    || plist.LSUIElement !== true || plist.LSMinimumSystemVersion !== '12.0') {
-    throw new Error('Notification helper bundle metadata does not match its contract.');
-  }
+  await verifyNotifyHelperMetadata(paths.plist);
   const { stdout: architectures } = await run('/usr/bin/lipo', ['-archs', paths.binary], { timeout: 5000 });
   if (!architectures.trim().split(/\s+/).includes(options.architecture)) throw new Error('Helper architecture missing.');
   let team;

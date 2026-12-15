@@ -16,17 +16,19 @@ impl DaemonNotificationDelivery {
     pub fn new(home: &std::path::Path, accounts: Arc<AccountAuthority>) -> Self {
         let helper = std::env::current_exe()
             .ok()
-            .and_then(|exe| {
-                exe.parent()
-                    .map(|dir| dir.join("../Resources/exec-notify.app"))
-            })
-            .filter(|path| path.is_dir());
+            .and_then(|exe| resolve_helper_bundle(&exe));
         Self {
             client: helper.map(|path| Arc::new(NativeNotificationClient::new(path, home))),
             available: Arc::new(HelperReadiness::default()),
             accounts,
         }
     }
+}
+
+fn resolve_helper_bundle(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    exe.parent()
+        .map(|dir| dir.join("../Helpers/exec-notify.app"))
+        .filter(|path| path.is_dir())
 }
 impl LoopNotificationDelivery for DaemonNotificationDelivery {
     fn deliver<'a>(

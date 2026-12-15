@@ -30,6 +30,7 @@ mod current_item_insert;
 mod current_item_upsert;
 mod current_item_validation;
 mod domain;
+mod engine;
 mod harness_event_outbox;
 mod harness_events;
 mod hash;
@@ -56,6 +57,8 @@ mod voice_digest_model;
 
 #[cfg(test)]
 mod archived_history_tests;
+#[cfg(test)]
+mod engine_tests;
 #[cfg(test)]
 mod harness_event_outbox_tests;
 #[cfg(test)]

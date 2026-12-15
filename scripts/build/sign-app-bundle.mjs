@@ -1,5 +1,5 @@
 import { execFile as execFileCallback } from 'node:child_process';
-import { lstat } from 'node:fs/promises';
+import { lstat, mkdir, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -85,6 +85,30 @@ async function assertSeparateRegularBinary(pathname, seenInodes) {
   }
 }
 
+async function relocateBundledHelper(contents, helperName) {
+  const legacyPath = path.join(contents, 'Resources', helperName);
+  const helpersDir = path.join(contents, 'Helpers');
+  const targetPath = path.join(helpersDir, helperName);
+  const legacyMeta = await lstat(legacyPath).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (legacyMeta) {
+    if (!legacyMeta.isDirectory() || legacyMeta.isSymbolicLink()) {
+      throw new Error(`Expected helper bundle directory at ${legacyPath}`);
+    }
+    await mkdir(helpersDir, { recursive: true });
+    await rm(targetPath, { recursive: true, force: true });
+    await rename(legacyPath, targetPath);
+  }
+  const leftover = await lstat(legacyPath).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (leftover) {
+    throw new Error(`Helper bundle was not relocated from Resources: ${legacyPath}`);
+  }
+  const targetMeta = await lstat(targetPath).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
+  if (!targetMeta || !targetMeta.isDirectory() || targetMeta.isSymbolicLink()) {
+    throw new Error(`Expected helper bundle directory at ${targetPath}`);
+  }
+  return targetPath;
+}
+
 async function signOssRuntimeIfPresent(ossRuntimeDir, { mode, stripSymbols, stripStep, signStep }) {
   const meta = await lstat(ossRuntimeDir).catch((err) => (err.code === 'ENOENT' ? null : Promise.reject(err)));
   if (!meta) return;
@@ -138,8 +162,6 @@ export async function signPackagedAppBundle(app, {
   const harness = path.join(contents, 'Resources', 'exec-harness');
   const engine = path.join(harness, 'engine', 'target', 'release', 'exec-audiod');
   const nodeBin = path.join(harness, 'node');
-  const notifyApp = path.join(contents, 'Resources', 'exec-notify.app');
-  const mediaApp = path.join(contents, 'Resources', 'exec-media.app');
   const ossRuntimeDir = path.join(contents, 'Resources', 'oss-runtime');
   if (mainExecutable.toLowerCase() === MACOS_DAEMON_FILENAME.toLowerCase()) {
     throw new Error('The app executable and background executable must have distinct names.');
@@ -148,12 +170,14 @@ export async function signPackagedAppBundle(app, {
   const daemonBin = path.join(macos, MACOS_DAEMON_FILENAME);
   const seenMacosInodes = new Set();
 
-  const { rename } = await import('node:fs/promises');
   try {
     await rename(path.join(macos, 'execd'), daemonBin);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+
+  const notifyApp = await relocateBundledHelper(contents, 'exec-notify.app');
+  const mediaApp = await relocateBundledHelper(contents, 'exec-media.app');
 
   const stripStep = (targetPath, flags = ['-x']) => run(
     '/usr/bin/strip', [...flags, targetPath], { timeout: 60_000 },

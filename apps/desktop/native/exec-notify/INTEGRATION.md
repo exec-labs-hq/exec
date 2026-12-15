@@ -51,7 +51,7 @@ Build one helper per target architecture before bundling and sign it with the sa
 node scripts/build/build-exec-notify.mjs --output <staging>/exec-notify.app --architecture arm64 --identity <Developer ID identity>
 ```
 
-Copy the complete app into `Exec.app/Contents/Resources/exec-notify.app`.
+Copy the complete app into `Exec.app/Contents/Helpers/exec-notify.app`.
 For Tauri's resource map, add `resources/exec-notify.app` -> `exec-notify.app` and stage the built helper there.
 Sign the daemon binary with identifier `com.exec.app.execd`, the helper with `com.exec.app.exec-notify`, and Console with `com.exec.app`.
 All three must share a nonempty release TeamIdentifier and satisfy Apple's signing anchor.

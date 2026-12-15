@@ -92,8 +92,9 @@ import {
 import { deliveryClassForEvent } from '../../rateTrace.js';
 import { reasoningUpsert } from '../../reasoning.js';
 import {
-  claudeReasoningBlocks,
+  claudeAssistantBlocks,
   claudeStreamReasoning,
+  claudeStreamTextItemId,
   newClaudeReasoningTracker,
   type ClaudeReasoningTracker,
 } from './reasoning.js';
@@ -583,20 +584,21 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
     if (message.type === 'stream_event') {
       const event = message.event as unknown as Record<string, unknown>;
+      const stream = typeof message.parent_tool_use_id === 'string' ? message.parent_tool_use_id : '';
       const delta = asObject(event.delta);
       if (
         event.type === 'content_block_delta' &&
         delta?.type === 'text_delta' &&
         typeof delta.text === 'string'
       ) {
-        this.emit(session, this.nextEventId(session, `delta:${String(message.uuid)}`), {
+        const itemId = claudeStreamTextItemId(session.reasoning, stream, event, String(message.uuid));
+        this.emit(session, this.nextEventId(session, `delta:${itemId}`), {
           kind: 'message_delta',
-          itemId: String(message.uuid),
+          itemId,
           text: delta.text,
         });
         return;
       }
-      const stream = typeof message.parent_tool_use_id === 'string' ? message.parent_tool_use_id : '';
       const reasoning = claudeStreamReasoning(session.reasoning, stream, event);
       if (reasoning.delta) {
         this.emit(session, this.nextEventId(session, `reasoning:${reasoning.delta.itemId}`), reasoning.delta);
@@ -666,9 +668,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const native = asObject(message.message);
     const content = Array.isArray(native?.content) ? native.content : [];
     const messageId = typeof native?.id === 'string' && native.id !== '' ? native.id : null;
-    // Saved thinking supersedes its live deltas. Only a v2 transcript has a durable item.
-    // Counted before the uuid guard below, so a block that is skipped still holds its index.
-    const thinking = claudeReasoningBlocks(session.reasoning, messageId, content);
+    // Saved thinking and text supersede their live deltas. Counted before the uuid guard below,
+    // so a block that is skipped still holds its index for later blocks of the same API message.
+    const { thinking, text: textBlocks, joinedText } = claudeAssistantBlocks(
+      session.reasoning, messageId, itemId, content,
+    );
     if (!itemId) return;
     if (session.transcriptProtocol === 'v2') {
       for (const block of thinking) {
@@ -679,43 +683,36 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         if (upsert) await this.emitDurable(session, `upsert:${canonicalKey}:1`, upsert);
       }
     }
-    const text = content
-      .map((block) => asObject(block))
-      .filter(
-        (block): block is Record<string, unknown> =>
-          block !== null && block.type === 'text' && typeof block.text === 'string',
-      )
-      .map((block) => block.text as string)
-      .join('');
     if (
       message.is_api_error_message === true
       || (native?.model === '<synthetic>' && typeof message.error === 'string')
     ) {
-      session.pendingTurnError = text || String(message.error ?? '');
+      session.pendingTurnError = joinedText || String(message.error ?? '');
       return;
     }
-    if (text !== '') {
+    for (const block of textBlocks) {
       if (session.transcriptProtocol === 'v2') {
-        const prepared = [prepareTextBlock('text', 'assistant.text', text, 1)];
-        await this.emitDurable(session, `upsert:message/${itemId}:1`, itemUpsert({
-          canonicalKey: `message/${itemId}`,
-          nativeItemId: itemId,
+        const canonicalKey = `message/${block.itemId}`;
+        const prepared = [prepareTextBlock('text', 'assistant.text', block.text, 1)];
+        await this.emitDurable(session, `upsert:${canonicalKey}:1`, itemUpsert({
+          canonicalKey,
+          nativeItemId: block.itemId,
           parentCanonicalKey,
           revision: 1,
           semanticType: 'assistant.message',
           normalizedStatus: 'succeeded',
-          blocks: inlinePreparedBlocks(`message/${itemId}`, prepared),
+          blocks: inlinePreparedBlocks(canonicalKey, prepared),
         }));
         await persistPreparedArtifacts(
           this.options.content,
           session,
           session.activeExecTurnId,
-          `message/${itemId}`,
+          canonicalKey,
           prepared,
         );
       } else {
-        await this.emitDurable(session, `message:${itemId}:completed`, {
-          kind: 'message_completed', itemId, text,
+        await this.emitDurable(session, `message:${block.itemId}:completed`, {
+          kind: 'message_completed', itemId: block.itemId, text: block.text,
         });
       }
     }
