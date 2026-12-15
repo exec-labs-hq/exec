@@ -77,7 +77,7 @@ function literalMask(src: string): Uint8Array {
 
 interface ScriptInfo { cleanScript: string; mask: Uint8Array; holders: Set<string>; destructured: Set<string> }
 
-const GV = String.raw`(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*getVariables\s*(?:\?\.\s*)?\(\s*\)(?:\s*(?:\|\||\?\?)\s*\{\s*\})?\s*(?=[;,\n)]|$)`;
+const GV = String.raw`(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*getVariables\s*(?:\?\.\s*)?\(\s*\)\s*(?:(?:\|\||\?\?)\s*\{\s*\}\s*)?(?=[;,\n)]|$)`;
 
 function codeExec(re: RegExp, text: string, mask: Uint8Array): RegExpExecArray[] {
   const out: RegExpExecArray[] = [];
@@ -97,8 +97,8 @@ function analyzeScriptVariableReads(script: string): ScriptInfo {
   const destructured = new Set<string>();
   for (const m of codeExec(new RegExp(String.raw`(?:(?:const|let|var)\s+|(?<![.\w$]))([A-Za-z_$][\w$]*)\s*=(?!=)\s*${GV}`), cleanScript, mask)) if (m[1]) holders.add(m[1]);
   for (const m of codeExec(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*(?:\|\||\?\?)/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) holders.add(m[1]);
-  for (const m of codeExec(new RegExp(String.raw`(?:const|let|var)\s*\{([^}]+)\}\s*=\s*${GV}`), cleanScript, mask)) if (m[1]) collectDestructuredNames(m[1], destructured);
-  for (const m of codeExec(/(?:const|let|var)\s*\{([^}]+)\}\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\b/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) collectDestructuredNames(m[1], destructured);
+  for (const m of codeExec(new RegExp(String.raw`(?:const|let|var)\s*\{([^{}]+)\}\s*=\s*${GV}`), cleanScript, mask)) if (m[1]) collectDestructuredNames(m[1], destructured);
+  for (const m of codeExec(/(?:const|let|var)\s*\{([^{}]+)\}\s*=(?:\s*\(\s*|\s*)([A-Za-z_$][\w$]*)\b/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) collectDestructuredNames(m[1], destructured);
   return { cleanScript, mask, holders, destructured };
 }
 

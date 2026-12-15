@@ -190,13 +190,30 @@ export function replaceCssUrlsOutsideComments(
     if (
       (ch === 'u' || ch === 'U') &&
       (i === 0 || !/[A-Za-z0-9_-]/.test(css[i - 1]!)) &&
-      /^url\s*\(/i.test(css.slice(i))
+      css.slice(i, i + 4).toLowerCase() === 'url('
     ) {
-      const urlRe = /^url\(\s*(['"]?)([^'")]*)\1\s*\)/i;
-      const m = urlRe.exec(css.slice(i));
-      if (m) {
-        out += replacer(m[0], m[1] ?? '', m[2] ?? '');
-        i += m[0].length;
+      let j = i + 4;
+      while (j < css.length && /\s/.test(css[j]!)) j += 1;
+      const q = css[j] === '"' || css[j] === "'" ? css[j]! : '';
+      if (q) j += 1;
+      const valStart = j;
+      while (j < css.length && css[j] !== "'" && css[j] !== '"' && css[j] !== ')') j += 1;
+      const valEnd = j;
+      if (q) {
+        if (css[j] === q) {
+          j += 1;
+          while (j < css.length && /\s/.test(css[j]!)) j += 1;
+          if (css[j] === ')') {
+            const full = css.slice(i, j + 1);
+            out += replacer(full, q, css.slice(valStart, valEnd));
+            i = j + 1;
+            continue;
+          }
+        }
+      } else if (css[j] === ')') {
+        const full = css.slice(i, j + 1);
+        out += replacer(full, '', css.slice(valStart, valEnd));
+        i = j + 1;
         continue;
       }
     }

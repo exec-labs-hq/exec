@@ -51,8 +51,20 @@ function positiveInt(raw: string | null, name: string, fallback?: number): numbe
   return value;
 }
 
+function stripCssStrings(css: string): string {
+  let out = '';
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i]!;
+    if (ch !== '"' && ch !== "'") { out += ch; continue; }
+    let j = i + 1;
+    while (j < css.length && css[j] !== ch) j += css[j] === '\\' ? 2 : 1;
+    if (j < css.length) { out += '""'; i = j; } else { out += css.slice(i); break; }
+  }
+  return out;
+}
+
 export function convertHtmlMotionCss(css: string, where: string, fonts?: Record<string, string>, managedFonts = true): string {
-  const withoutStrings = stripCssComments(css).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  const withoutStrings = stripCssStrings(stripCssComments(css));
   if (/@import\b/i.test(withoutStrings)) fail(`${where} uses @import; include styles inline.`, 'unsupported');
   if (/@(?:charset|namespace|layer)\b/i.test(withoutStrings)) fail(`${where} uses unsupported CSS at-rules.`, 'unsupported');
   return replaceCssUrlsOutsideComments(css, (match, _quote: string, url: string) => {
