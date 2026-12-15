@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
@@ -14,9 +14,13 @@ function usedActions(file) {
 }
 
 test('every external action is pinned to a full commit SHA', () => {
+  const actionFiles = readdirSync(new URL('actions/', github), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `actions/${entry.name}/action.yml`)
+    .filter((file) => existsSync(new URL(file, github)));
   const files = [
     ...readdirSync(new URL('workflows/', github)).map((name) => `workflows/${name}`),
-    'actions/setup-rust/action.yml',
+    ...actionFiles,
   ];
   const unpinned = files
     .flatMap((file) => usedActions(file).map((uses) => ({ file, uses })))

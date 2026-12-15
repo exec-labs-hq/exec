@@ -62,7 +62,7 @@ jobs:
           npm ci
 
       - name: Check CI workflow contracts
-        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs ../../scripts/agents/ci-gates.test.mjs ../../scripts/ci/changed-suites.test.mjs ../../scripts/ci/prune-gh-caches.test.mjs
+        run: node --test ../../scripts/agents/ci-workflows.test.mjs ../../scripts/agents/ci-runners.test.mjs ../../scripts/agents/ci-rust-setup.test.mjs ../../scripts/agents/ci-rust-cache-save.test.mjs ../../scripts/agents/ci-action-pins.test.mjs ../../scripts/agents/ci-gates.test.mjs ../../scripts/agents/voice-integration-ci.test.mjs ../../scripts/ci/changed-suites.test.mjs ../../scripts/ci/prune-gh-caches.test.mjs
 
       - name: Tauri npm packages match the Rust crates
         run: node ../../scripts/ci/check-tauri-alignment.mjs
@@ -83,8 +83,9 @@ jobs:
   editor:
     name: Editor (TypeScript, macOS)
     # macOS only: Editor preview tests drive WebKit and the exec-media helper.
+    # Runs after desktop-ui (already required, ~6m on Linux) so t=0 Mac bursts stay within <= 3 runners.
     runs-on: macos-15
-    needs: changes
+    needs: [changes, desktop-ui]
     if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 20
     defaults:

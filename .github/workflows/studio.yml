@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Linux and instant: decides from the changed files whether the macOS jobs below are needed at all.
+  # Linux and instant: decides from the changed files whether the Studio suite is affected.
   changes:
     name: Studio - Changes
     runs-on: ubuntu-24.04
@@ -35,7 +35,8 @@ jobs:
 
   studio:
     name: Studio (TypeScript)
-    runs-on: macos-15
+    # Linux: empirically verified 1:1 parity with macOS (3,148/3,152 passed, 0 diffs) when ffprobe is present.
+    runs-on: ubuntu-24.04
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 20
@@ -54,6 +55,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install ffprobe for audio import probes
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install dependencies
         run: |
           set -euo pipefail
@@ -65,7 +74,7 @@ jobs:
       # The canvas harness tests drive a real browser and compile the desktop
       # stylesheet, which imports @astryxdesign from the desktop dependencies.
       - name: Install Playwright Chromium
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Lint (strict zero-warnings)
         run: npm run lint

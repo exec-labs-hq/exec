@@ -63,7 +63,7 @@ Studio once and stages `exec-media.app` (`node scripts/build/stage-exec-media.mj
 `cargo test` of the real Canvas/Video host on a fresh clone, first run `npm --prefix packages/studio run bundle:host` and `node scripts/build/stage-exec-media.mjs`
 from the repository root. Tauri development refreshes both through `prepare-execd-dev`.
 The `npm --prefix packages/studio run host` command prepares Studio through `prehost`.
-CI's `desktop-rust` workflow splits verification into four parallel jobs (`rust-lint`, `rust-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), so lint and test jobs never wait on sidecar packaging.
+CI's `desktop-rust` workflow splits verification into three jobs (`rust-lint-and-domain-tests`, `rust-host-daemon-tests`, and `rust-sidecars`), chaining `rust-sidecars` after `rust-lint-and-domain-tests` so desktop-rust uses at most two concurrent hosted macOS runners while staying within the host-test critical path.
 In `crates/exec-memoryd`, integration tests compile into one `integration` target (`tests/mod.rs` with `autotests = false`), and `every_integration_test_file_is_wired_into_mod_rs` fails if a new `tests/*.rs` file is omitted from `tests/mod.rs`.
 The `qa-native` gate compiles the real macOS QA input code and checks pending
 AppKit registration and process-local activation suppression without changing
@@ -269,12 +269,12 @@ So a suite runs on Linux unless it needs macOS.
 `scripts/agents/ci-runners.test.mjs` pins the runner of every job.
 Move a job to Linux only after the same commit shows identical test IDs and outcomes on both.
 
-### Skipping unaffected macOS jobs
+### Skipping unaffected gated jobs
 
-Hosted Mac runners queue for 40 minutes at the median, so a change that cannot affect a macOS suite must not wait for one.
-Every macOS workflow (`desktop-rust`, `voice-audio`, `studio`, and the Editor job in `desktop-ui`) starts with a Linux `changes` job.
+Hosted Mac runners have tight concurrency limits, so a change that cannot affect a macOS or heavy browser suite must not wait for one.
+Every gated workflow (`desktop-rust`, `voice-audio`, `studio`, and the Editor job in `desktop-ui`, which runs after `desktop-ui` to bound peak `macos-15` demand) starts with a Linux `changes` job.
 It runs `scripts/ci/changed-suites.mjs`, which reads the changed files and the exclusion lists in `scripts/ci/ci-paths.json`, and sets `run`.
-Each macOS job is skipped when `run` is `false`.
+Each gated job is skipped when `run` is `false`. (`Studio` runs on `ubuntu-24.04` with `ffprobe` after verifying identical test IDs and outcomes on macOS and Linux, while staying behind `changes` and `Studio gate`.)
 
 - The lists are exclusions, so a path they do not name runs the suite. A new directory is covered by default.
 - Anything the script cannot work out (a schedule, a manual run, a missing commit, a git error) runs the suite.
@@ -315,7 +315,7 @@ npm --prefix apps/desktop run test:e2e:contracts
 
 ## Voice audio integration
 
-CI splits `.github/workflows/voice-audio.yml` into parallel cached jobs (`engine-lint`, `engine-tests`, 2-way matrix-sharded `voice-integration`, and `voice-host-tests`) backed by `scripts/ci/prepare-rust-cache.sh` and `packages/core/scripts/run-voice-integration-shard.mjs`. Run the hardware-free voice regression locally with `agent-verify`:
+CI runs `.github/workflows/voice-audio.yml` in two chained cached jobs (`engine-and-voice-integration` followed by `voice-host-tests`) backed by `scripts/ci/prepare-rust-cache.sh` and `packages/core/scripts/run-voice-integration-shard.mjs` so voice-audio uses at most one hosted macOS runner at a time. Run the hardware-free voice regression locally with `agent-verify`:
 
 ```bash
 bash scripts/agents/agent-verify --only engine-fmt,engine-test,engine-clippy,voice-integration,voice-recording,voice-tools

@@ -175,7 +175,7 @@ test('TAURI_CONFIG matches across desktop-rust CI jobs, agent-verify, and pre-co
   assert.ok(verifyConfig, 'agent-verify without_packaging_inputs must define TAURI_CONFIG');
   assert.deepEqual(JSON.parse(verifyConfig), expected);
 
-  for (const jobId of ['rust-lint', 'rust-host-daemon-tests']) {
+  for (const jobId of ['rust-lint-and-domain-tests', 'rust-host-daemon-tests']) {
     const jobConfig = workflows['desktop-rust'].jobs[jobId]?.env?.TAURI_CONFIG;
     assert.ok(jobConfig, `desktop-rust.${jobId} must define TAURI_CONFIG`);
     assert.deepEqual(JSON.parse(jobConfig), expected, `desktop-rust.${jobId} TAURI_CONFIG drifted`);
@@ -226,10 +226,10 @@ test('protected branches ruleset matches every core CI job context', () => {
   }
   const statusRule = ruleset.rules.find((rule) => rule.type === 'required_status_checks');
   const contexts = new Set(statusRule.parameters.required_status_checks.map((check) => check.context));
-  // Hosted Mac jobs are required through their workflow's Linux `gate`, never directly: a skipped job does not
-  // report under the name a ruleset knows. `changes` only feeds the gate.
+  // Gated jobs (macOS or change-filtered Linux like Studio) are required through their workflow's Linux `gate`,
+  // never directly: a skipped job does not report under the name a ruleset knows. `changes` only feeds the gate.
   const jobNames = coreNames.flatMap((name) => Object.entries(workflows[name].jobs)
-    .filter(([id, job]) => job['runs-on'] !== 'macos-15' && id !== 'changes').map(([, job]) => job.name));
+    .filter(([id, job]) => job.if !== "${{ needs.changes.outputs.run == 'true' }}" && id !== 'changes').map(([, job]) => job.name));
   assert.deepEqual(contexts, new Set(jobNames));
 });
 
@@ -275,13 +275,13 @@ test('desktop-ui CI installs packages/editor dependencies and runs Editor lint, 
 });
 
 test('desktop-rust and core CI enforce runtime-metrics and metrics-contract checks', () => {
-  const rustLintRuns = workflows['desktop-rust'].jobs['rust-lint'].steps.map((step) => String(step.run ?? '')).join('\n');
+  const rustLintRuns = workflows['desktop-rust'].jobs['rust-lint-and-domain-tests'].steps.map((step) => String(step.run ?? '')).join('\n');
   for (const expected of [
     'cargo fmt --manifest-path ../../../packages/runtime-metrics/Cargo.toml --all -- --check',
     'cargo clippy --manifest-path ../../../packages/runtime-metrics/Cargo.toml --all-targets --locked -- -D warnings',
     'cargo test --manifest-path ../../../packages/runtime-metrics/Cargo.toml --locked',
   ]) {
-    assert.ok(rustLintRuns.includes(expected), `desktop-rust.rust-lint must run "${expected}"`);
+    assert.ok(rustLintRuns.includes(expected), `desktop-rust.rust-lint-and-domain-tests must run "${expected}"`);
   }
 
   const coreMetricsStep = workflows.core.jobs.core.steps.find((step) =>

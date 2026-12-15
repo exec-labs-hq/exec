@@ -23,7 +23,10 @@
     "**/*.go",
     "services/api/go.mod",
     "services/api/go.sum",
-    "services/api/migrations/**"
+    "services/api/migrations/**",
+    "scripts/ci/cache-eviction-plan.mjs",
+    "scripts/ci/prune-gh-caches.mjs",
+    "scripts/ci/prune-gh-caches.test.mjs"
   ],
   "suites": {
     "desktop-rust": {

@@ -130,13 +130,11 @@ func TestMissingBlobsOnReplayFailLoudlyAndNeverBuyAgain(t *testing.T) {
 func TestAPartialBatchKeepsItsImagesInTheStoreAndReplaysWithoutRepurchase(t *testing.T) {
 	var calls atomic.Int32
 	provider := pngProvider(&calls)
-	generate := provider.Generate
-	provider.Generate = func(ctx context.Context, r inference.ImageRequest) (inference.ImageResult, error) {
-		if calls.Load() >= 1 {
-			calls.Add(1)
-			return inference.ImageResult{}, &inference.Error{Kind: inference.KindQuotaExceeded}
+	provider.Generate = func(context.Context, inference.ImageRequest) (inference.ImageResult, error) {
+		if calls.Add(1) == 1 {
+			return inference.ImageResult{Images: []inference.ImageData{{MediaType: "image/png", B64: inferencetest.PNG}}, Usage: inference.Usage{Cost: "0.13"}}, nil
 		}
-		return generate(ctx, r)
+		return inference.ImageResult{}, &inference.Error{Kind: inference.KindQuotaExceeded}
 	}
 	idem, blobs := &inferencetest.IdempotencyStore{}, &inferencetest.MediaBlobs{}
 	gateway := blobGateway(t, provider, idem, blobs)
