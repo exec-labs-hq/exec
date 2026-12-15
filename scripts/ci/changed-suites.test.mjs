@@ -22,7 +22,7 @@ test('globs: ** crosses directories, * and ? stay in one segment, dots are liter
 
 test('docs, community files, Go code, cache-cleanup scripts, and other workflows never wake a Mac', () => {
   for (const suite of Object.keys(config.suites)) {
-    assert.equal(needs(suite, 'docs/architecture/testing.md', 'README.md', 'services/api/internal/db/pool.go',
+    assert.equal(needs(suite, 'docs/architecture/testing.md', 'docs/readme/README.ja.md', 'README.md', 'services/api/internal/db/pool.go',
       '.github/workflows/api.yml', '.github/CODEOWNERS', 'scripts/ci/cache-eviction-plan.mjs',
       'scripts/ci/prune-gh-caches.mjs', 'scripts/ci/prune-gh-caches.test.mjs'), false, suite);
   }

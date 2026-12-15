@@ -6,6 +6,7 @@
     "docs/architecture/**",
     "docs/assets/**",
     "docs/operations/**",
+    "docs/readme/**",
     "docs/research/**",
     "README.md",
     "LICENSE",
