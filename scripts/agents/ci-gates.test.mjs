@@ -24,7 +24,14 @@ const workflow = (name) => parse(read(`.github/workflows/${name}.yml`));
 const RUN_ONLY_IF_AFFECTED = "${{ needs.changes.outputs.run == 'true' }}";
 
 for (const [name, { suite, gate }] of Object.entries(gated)) {
-  test(`${name}: every macOS job waits for the Linux change check and is skipped when unaffected`, () => {
+  const isStructuralGated = (id, job) => {
+    if (id === 'changes' || (gate && id === 'gate')) return false;
+    if (job['runs-on'] === 'macos-15') return true;
+    return !(job.if === undefined && required.includes(job.name));
+  };
+  const gatedEntries = (jobs) => Object.entries(jobs).filter(([id, job]) => isStructuralGated(id, job));
+
+  test(`${name}: every gated job waits for the Linux change check and is skipped when unaffected`, () => {
     const { jobs } = workflow(name);
     const changes = jobs.changes;
     assert.equal(changes['runs-on'], 'ubuntu-24.04');
@@ -35,9 +42,9 @@ for (const [name, { suite, gate }] of Object.entries(gated)) {
     assert.equal(decide.with.suite, suite);
     assert.ok(paths.suites[suite], `${suite} must exist in scripts/ci/ci-paths.json`);
     assert.ok(existsSync(`${root}${paths.suites[suite].workflow}`));
-    const macJobs = Object.entries(jobs).filter(([, job]) => job['runs-on'] === 'macos-15');
-    assert.ok(macJobs.length > 0);
-    for (const [id, job] of macJobs) {
+    const scopedJobs = gatedEntries(jobs);
+    assert.ok(scopedJobs.length > 0);
+    for (const [id, job] of scopedJobs) {
       const deps = Array.isArray(job.needs) ? job.needs : [job.needs];
       assert.ok(deps.includes('changes'), `${name}.${id} must depend on changes`);
       assert.equal(job.if, RUN_ONLY_IF_AFFECTED, `${name}.${id}`);
@@ -49,12 +56,12 @@ for (const [name, { suite, gate }] of Object.entries(gated)) {
   });
 
   if (gate) {
-    test(`${name}: the required gate runs always, on Linux, and waits for every other job`, () => {
+    test(`${name}: the required gate runs always, on Linux, and waits for every gated job`, () => {
       const { jobs } = workflow(name);
       assert.equal(jobs.gate.name, gate);
       assert.equal(jobs.gate['runs-on'], 'ubuntu-24.04');
       assert.equal(jobs.gate.if, '${{ always() }}');
-      const gatedJobs = Object.keys(jobs).filter((id) => jobs[id]['runs-on'] === 'macos-15');
+      const gatedJobs = gatedEntries(jobs).map(([id]) => id);
       assert.deepEqual([...jobs.gate.needs].sort(), ['changes', ...gatedJobs].sort());
     });
   }
@@ -69,6 +76,8 @@ test('the ruleset requires the gates and Linux jobs, never a skippable macOS job
     const found = names.get(context);
     assert.ok(found, `required check "${context}" does not match any job name`);
     assert.equal(found.job['runs-on'], 'ubuntu-24.04', `"${context}" must not wait for a hosted Mac directly`);
+    assert.ok(found.job.if === undefined || found.job.if === '${{ always() }}',
+      `"${context}" must not use a conditional skip filter`);
     assert.equal(found.job.strategy, undefined, `"${context}" must not be a matrix job`);
   }
   for (const { gate } of Object.values(gated)) {

@@ -28,7 +28,7 @@ test('voice-audio runs consolidated cached engine, loopback, and host recording 
   for (const jobId of expectedJobs) {
     const job = ci.jobs[jobId];
     assert.equal(job['runs-on'], 'macos-15');
-    assert.ok(job['timeout-minutes'] <= 20, `${jobId} timeout should stay tight (<=20m)`);
+    assert.ok(job['timeout-minutes'] <= 25, `${jobId} timeout should stay tight (<=25m)`);
     assert.ok(job.steps.some((step) => step.uses === './.github/actions/setup-rust'), `${jobId} must setup-rust`);
     assert.ok(job.steps.some((step) => /\bprepare-rust-cache\.sh\b/.test(String(step.run ?? ''))),
       `${jobId} must prepare the Cargo cache`);

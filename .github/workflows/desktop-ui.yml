@@ -83,8 +83,9 @@ jobs:
   editor:
     name: Editor (TypeScript, macOS)
     # macOS only: Editor preview tests drive WebKit and the exec-media helper.
+    # Runs after desktop-ui (already required, ~6m on Linux) so t=0 Mac bursts stay within <= 3 runners.
     runs-on: macos-15
-    needs: changes
+    needs: [changes, desktop-ui]
     if: ${{ needs.changes.outputs.run == 'true' }}
     timeout-minutes: 20
     defaults:

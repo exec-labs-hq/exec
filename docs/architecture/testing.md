@@ -269,12 +269,12 @@ So a suite runs on Linux unless it needs macOS.
 `scripts/agents/ci-runners.test.mjs` pins the runner of every job.
 Move a job to Linux only after the same commit shows identical test IDs and outcomes on both.
 
-### Skipping unaffected macOS jobs
+### Skipping unaffected gated jobs
 
-Hosted Mac runners queue for 40 minutes at the median, so a change that cannot affect a macOS suite must not wait for one.
-Every macOS workflow (`desktop-rust`, `voice-audio`, `studio`, and the Editor job in `desktop-ui`) starts with a Linux `changes` job.
+Hosted Mac runners have tight concurrency limits, so a change that cannot affect a macOS or heavy browser suite must not wait for one.
+Every gated workflow (`desktop-rust`, `voice-audio`, `studio`, and the Editor job in `desktop-ui`, which runs after `desktop-ui` to bound peak `macos-15` demand) starts with a Linux `changes` job.
 It runs `scripts/ci/changed-suites.mjs`, which reads the changed files and the exclusion lists in `scripts/ci/ci-paths.json`, and sets `run`.
-Each macOS job is skipped when `run` is `false`.
+Each gated job is skipped when `run` is `false`. (`Studio` runs on `ubuntu-24.04` with `ffprobe` after verifying identical test IDs and outcomes on macOS and Linux, while staying behind `changes` and `Studio gate`.)
 
 - The lists are exclusions, so a path they do not name runs the suite. A new directory is covered by default.
 - Anything the script cannot work out (a schedule, a manual run, a missing commit, a git error) runs the suite.
