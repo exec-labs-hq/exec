@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  analyzeHyperframesProject,
-  convertHyperframesMotion,
-  parseHyperframesEntry,
+  analyzeMotionProject,
+  convertHtmlMotion,
+  parseHtmlMotionEntry,
   sanitizeMotionHtml,
 } from '../src/motion/index.js';
 
@@ -33,7 +33,7 @@ function makeScene(id: string, opts: { dur?: number; body?: string; style?: stri
 test('single-scene self-contained and single-mount wrapper with managed fonts and backward compat', async () => {
   const vars = JSON.stringify([{ id: 'headline', type: 'string', default: 'Launch' }]);
   const selfContained = makeScene('solo', { dur: 4, vars });
-  const soloRes = await analyzeHyperframesProject({ readFile: makeFiles({ 'index.html': selfContained }) });
+  const soloRes = await analyzeMotionProject({ readFile: makeFiles({ 'index.html': selfContained }) });
   assert.equal(soloRes.ok, true);
   assert.equal(soloRes.placements.length, 1);
   assert.equal(soloRes.placements[0]!.sourcePath, 'index.html');
@@ -49,9 +49,9 @@ test('single-scene self-contained and single-mount wrapper with managed fonts an
     </div>
     <script>window.__timelines['root'] = gsap.timeline({ paused: true });</script>
   </body></html>`;
-  const legacyEntry = parseHyperframesEntry(wrapperHtml.replace(/<style>[\s\S]*?<\/style>/, ''));
+  const legacyEntry = parseHtmlMotionEntry(wrapperHtml.replace(/<style>[\s\S]*?<\/style>/, ''));
   assert.equal(legacyEntry?.sourcePath, 'scenes/solo.html');
-  const wrapRes = await analyzeHyperframesProject({
+  const wrapRes = await analyzeMotionProject({
     readFile: makeFiles({ 'index.html': wrapperHtml, 'scenes/solo.html': makeScene('solo', { dur: 4 }) }),
   });
   assert.equal(wrapRes.ok, true);
@@ -85,7 +85,7 @@ test('multi-composition project deduplicates shared sources, overlapping tracks,
     }),
     'scenes/outro.html': makeScene('outro', { dur: 4, style: '.end { color: var(--p-accent); }' }),
   };
-  const res = await analyzeHyperframesProject({ readFile: makeFiles(files) });
+  const res = await analyzeMotionProject({ readFile: makeFiles(files) });
   assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   assert.equal(Object.keys(res.definitions).length, 3);
   assert.equal(res.placements.length, 4);
@@ -153,7 +153,7 @@ test('glean-shaped project: split placements, root watermark overlay, soundtrack
     <script>window.__timelines['glean-root'] = gsap.timeline({paused:true}).to({t:0},{t:61,duration:61,ease:'none'});</script>
   </body></html>`;
 
-  const res = await analyzeHyperframesProject({
+  const res = await analyzeMotionProject({
     readFile: makeFiles({ 'index.html': indexHtml, 'compositions/film.html': childHtml }),
   });
   assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
@@ -198,26 +198,26 @@ test('glean-shaped project: split placements, root watermark overlay, soundtrack
   assert.equal(sanitizeMotionHtml(wmDef.html).ok, true);
 
   // Backward compatibility check: allowTimedBeats: false rejects timed beats.
-  assert.throws(() => convertHyperframesMotion(childHtml, { allowTimedBeats: false }), /Timed child elements/);
+  assert.throws(() => convertHtmlMotion(childHtml, { allowTimedBeats: false }), /Timed child elements/);
 });
 
 test('error diagnostics: missing file, path traversal, cycle, nested composition, playback rate, video, duplicate IDs', async () => {
   const wrap = (inner: string) =>
     `<!doctype html><html><body><div data-composition-id="root" data-width="1280" data-height="720" data-fps="30" data-duration="10">${inner}</div></body></html>`;
 
-  const missing = await analyzeHyperframesProject({
+  const missing = await analyzeMotionProject({
     readFile: makeFiles({ 'index.html': wrap('<div data-composition-src="scenes/nope.html" data-start="0" data-duration="5"></div>') }),
   });
   assert.equal(missing.ok, false);
   assert.ok(missing.diagnostics.some((d) => d.code === 'missing_file' && d.relativePath === 'scenes/nope.html'));
 
-  const escape = await analyzeHyperframesProject({
+  const escape = await analyzeMotionProject({
     readFile: makeFiles({ 'index.html': wrap('<div data-composition-src="../secret.html" data-start="0" data-duration="5"></div>') }),
   });
   assert.equal(escape.ok, false);
   assert.ok(escape.diagnostics.some((d) => d.code === 'path_escape' && d.relativePath === '../secret.html'));
 
-  const cycle = await analyzeHyperframesProject({
+  const cycle = await analyzeMotionProject({
     readFile: makeFiles({
       'index.html': wrap('<div data-composition-src="a.html" data-start="0" data-duration="5"></div>'),
       'a.html': '<div data-composition-id="a" data-width="1280" data-height="720" data-duration="5"><div data-composition-src="b.html"></div></div>',
@@ -229,7 +229,7 @@ test('error diagnostics: missing file, path traversal, cycle, nested composition
   const cycleDiag = cycle.diagnostics.find((d) => d.code === 'cycle');
   assert.ok(cycleDiag && cycleDiag.message.includes('a.html') && cycleDiag.message.includes('b.html'));
 
-  const rateAndVideo = await analyzeHyperframesProject({
+  const rateAndVideo = await analyzeMotionProject({
     readFile: makeFiles({
       'index.html': wrap(`
         <div id="dup" data-composition-src="scenes/ok.html" data-start="0" data-duration="5" data-playback-rate="1.5"></div>

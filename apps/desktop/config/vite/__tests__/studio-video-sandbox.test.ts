@@ -47,7 +47,7 @@ test('the guarded child keeps its local DOM and skips the frameElement getter on
 
 test('rejects an unknown version shape instead of silently dropping a guard', () => {
   const differentSource = Buffer.from('/* vendor source changed */');
-  expect(() => guardStudioVideoSandbox('player.js', differentSource)).toThrow(/pinned HyperFrames sandbox guards/);
+  expect(() => guardStudioVideoSandbox('player.js', differentSource)).toThrow(/pinned video player sandbox guards/);
   expect(guardStudioVideoSandbox('gsap.min.js', differentSource)).toBe(differentSource);
 });
 

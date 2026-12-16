@@ -4,15 +4,15 @@ import {
   MotionImportError,
   RESERVED_PARAM_KEYS,
   stripCssComments,
-} from './import-hyperframes-helpers.js';
+} from './import-html-motion-helpers.js';
 
-export type HyperframesControlBindingKind = 'markup' | 'script' | 'css';
-export interface UnboundHyperframesVariable { key: string; label: string; type: ParamDef['type']; reason: 'unbound'; }
-export interface BoundHyperframesControl { def: ParamDef; bindings: HyperframesControlBindingKind[]; }
+export type MotionControlBindingKind = 'markup' | 'script' | 'css';
+export interface UnboundMotionVariable { key: string; label: string; type: ParamDef['type']; reason: 'unbound'; }
+export interface BoundMotionControl { def: ParamDef; bindings: MotionControlBindingKind[]; }
 export interface ControlValidationResult {
   boundDefs: ParamDef[];
-  boundControls: BoundHyperframesControl[];
-  unboundVariables: UnboundHyperframesVariable[];
+  boundControls: BoundMotionControl[];
+  unboundVariables: UnboundMotionVariable[];
   binder: string;
 }
 
@@ -77,7 +77,7 @@ function literalMask(src: string): Uint8Array {
 
 interface ScriptInfo { cleanScript: string; mask: Uint8Array; holders: Set<string>; destructured: Set<string> }
 
-const GV = String.raw`(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*getVariables\s*(?:\?\.\s*)?\(\s*\)(?:\s*(?:\|\||\?\?)\s*\{\s*\})?\s*(?=[;,\n)]|$)`;
+const GV = String.raw`(?:[A-Za-z_$][\w$]*\s*(?:\?\.|\.)\s*)*getVariables\s*(?:\?\.\s*)?\(\s*\)\s*(?:(?:\|\||\?\?)\s*\{\s*\}\s*)?(?=[;,\n)]|$)`;
 
 function codeExec(re: RegExp, text: string, mask: Uint8Array): RegExpExecArray[] {
   const out: RegExpExecArray[] = [];
@@ -97,8 +97,8 @@ function analyzeScriptVariableReads(script: string): ScriptInfo {
   const destructured = new Set<string>();
   for (const m of codeExec(new RegExp(String.raw`(?:(?:const|let|var)\s+|(?<![.\w$]))([A-Za-z_$][\w$]*)\s*=(?!=)\s*${GV}`), cleanScript, mask)) if (m[1]) holders.add(m[1]);
   for (const m of codeExec(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\s*(?:\|\||\?\?)/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) holders.add(m[1]);
-  for (const m of codeExec(new RegExp(String.raw`(?:const|let|var)\s*\{([^}]+)\}\s*=\s*${GV}`), cleanScript, mask)) if (m[1]) collectDestructuredNames(m[1], destructured);
-  for (const m of codeExec(/(?:const|let|var)\s*\{([^}]+)\}\s*=\s*\(?\s*([A-Za-z_$][\w$]*)\b/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) collectDestructuredNames(m[1], destructured);
+  for (const m of codeExec(new RegExp(String.raw`(?:const|let|var)\s*\{([^{}]+)\}\s*=\s*${GV}`), cleanScript, mask)) if (m[1]) collectDestructuredNames(m[1], destructured);
+  for (const m of codeExec(/(?:const|let|var)\s*\{([^{}]+)\}\s*=(?:\s*\(\s*|\s*)([A-Za-z_$][\w$]*)\b/, cleanScript, mask)) if (m[1] && m[2] && holders.has(m[2])) collectDestructuredNames(m[1], destructured);
   return { cleanScript, mask, holders, destructured };
 }
 
@@ -121,7 +121,7 @@ function isKeyReadInScript(key: string, info: ScriptInfo): boolean {
   return false;
 }
 
-export function validateHyperframesControls(params: {
+export function validateMotionControls(params: {
   root: DomLikeElement; defs: ParamDef[]; styles: readonly string[];
   inlineStyles: readonly string[]; script: string; slotKeys: readonly string[];
 }): ControlValidationResult {
@@ -133,10 +133,10 @@ export function validateHyperframesControls(params: {
       const key = el.getAttribute(attr) ?? '';
       const def = defs.find((d) => d.key === key);
       if (!def || def.type !== type) {
-        throw new MotionImportError('invalid', `HyperFrames import: ${attr}="${key}" needs a declared ${type === 'text' ? 'string' : 'color'} variable.`);
+        throw new MotionImportError('invalid', `Motion import: ${attr}="${key}" needs a declared ${type === 'text' ? 'string' : 'color'} variable.`);
       }
       if (type === 'text' && el.children.length > 0) {
-        throw new MotionImportError('invalid', `HyperFrames import: ${attr}="${key}" is on an element with child elements.`);
+        throw new MotionImportError('invalid', `Motion import: ${attr}="${key}" is on an element with child elements.`);
       }
       set.add(key);
     }
@@ -145,11 +145,11 @@ export function validateHyperframesControls(params: {
   const allCss = stripCssComments([...styles, ...inlineStyles].join('\n'));
   const scriptInfo = analyzeScriptVariableReads(script);
   const boundDefs: ParamDef[] = [];
-  const boundControls: BoundHyperframesControl[] = [];
-  const unboundVariables: UnboundHyperframesVariable[] = [];
+  const boundControls: BoundMotionControl[] = [];
+  const unboundVariables: UnboundMotionVariable[] = [];
   for (const def of defs) {
     if (def.type === 'image') { boundDefs.push(def); boundControls.push({ def, bindings: ['markup'] }); continue; }
-    const bindings: HyperframesControlBindingKind[] = [];
+    const bindings: MotionControlBindingKind[] = [];
     if (textBound.has(def.key) || colorBound.has(def.key)) bindings.push('markup');
     if (isKeyReadInScript(def.key, scriptInfo)) bindings.push('script');
     const esc = def.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -184,15 +184,15 @@ export function parseVariableOverridesJson(raw: string | null | undefined, label
   if (raw === undefined || raw === null || raw.trim() === '') return out;
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch {
-    throw new MotionImportError('invalid', `HyperFrames import: ${label} is not valid JSON.`);
+    throw new MotionImportError('invalid', `Motion import: ${label} is not valid JSON.`);
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new MotionImportError('invalid', `HyperFrames import: ${label} must be a JSON object.`);
+    throw new MotionImportError('invalid', `Motion import: ${label} must be a JSON object.`);
   }
   for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
     if (Object.hasOwn(RESERVED_PARAM_KEYS, key)) continue;
     if (typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val)) || typeof val === 'boolean') out[key] = val;
-    else throw new MotionImportError('invalid', `HyperFrames import: ${label}["${key}"] must be a string, number, or boolean.`);
+    else throw new MotionImportError('invalid', `Motion import: ${label}["${key}"] must be a string, number, or boolean.`);
   }
   return out;
 }
@@ -235,16 +235,16 @@ export function parseLegacyMountDefaults(raw: string | null): Record<string, unk
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   if (raw === null || raw.trim() === '') return out;
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw new MotionImportError('invalid', 'HyperFrames import: mount data-composition-variables is not valid JSON.'); }
+  try { parsed = JSON.parse(raw); } catch { throw new MotionImportError('invalid', 'Motion import: mount data-composition-variables is not valid JSON.'); }
   const put = (key: unknown, val: unknown) => { if (typeof key === 'string' && key !== '' && !Object.hasOwn(RESERVED_PARAM_KEYS, key)) out[key] = val; };
   if (Array.isArray(parsed)) {
     for (const item of parsed) {
-      if (!item || typeof item !== 'object') throw new MotionImportError('invalid', 'HyperFrames import: mount variable override must be an object.');
+      if (!item || typeof item !== 'object') throw new MotionImportError('invalid', 'Motion import: mount variable override must be an object.');
       const rec = item as Record<string, unknown>;
       put(rec.id, 'default' in rec ? rec.default : rec.value);
     }
   } else if (parsed && typeof parsed === 'object') {
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) put(k, v);
-  } else throw new MotionImportError('invalid', 'HyperFrames import: mount data-composition-variables must be a JSON array or object.');
+  } else throw new MotionImportError('invalid', 'Motion import: mount data-composition-variables must be a JSON array or object.');
   return out;
 }

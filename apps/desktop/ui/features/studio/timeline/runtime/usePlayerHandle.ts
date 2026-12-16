@@ -136,7 +136,7 @@ export async function probeSandboxIsolation(ports: SandboxProbePorts): Promise<S
   return { parentBlocked, topBlocked, storageBlocked, fetchBlocked };
 }
 
-export interface HyperframesPlayerElement extends HTMLElement {
+export interface VideoPlayerElement extends HTMLElement {
   readonly iframeElement?: HTMLIFrameElement;
   readonly ready?: boolean;
   play?: () => void;
@@ -147,7 +147,7 @@ export interface HyperframesPlayerElement extends HTMLElement {
 }
 
 export interface PlayerHandle {
-  readonly attachElement: (el: HyperframesPlayerElement | null) => void;
+  readonly attachElement: (el: VideoPlayerElement | null) => void;
   readonly syncPlayback: (playing: boolean, timeSeconds: number) => void;
   readonly syncWindow: (timeSeconds: number) => void;
   readonly seekSeconds: (timeSeconds: number) => void;
@@ -155,7 +155,7 @@ export interface PlayerHandle {
 }
 
 export function usePlayerHandle(onReleased?: (reason: DecoderReleaseReason) => void): PlayerHandle {
-  const playerRef = useRef<HyperframesPlayerElement | null>(null);
+  const playerRef = useRef<VideoPlayerElement | null>(null);
   const onReleasedRef = useRef(onReleased);
   onReleasedRef.current = onReleased;
 
@@ -165,7 +165,7 @@ export function usePlayerHandle(onReleased?: (reason: DecoderReleaseReason) => v
     try { win?.postMessage({ source: 'exec-player', ...payload }, '*'); } catch {}
   }, []);
 
-  const attachElement = useCallback((el: HyperframesPlayerElement | null) => { playerRef.current = el; }, []);
+  const attachElement = useCallback((el: VideoPlayerElement | null) => { playerRef.current = el; }, []);
   const syncWindow = useCallback((timeSeconds: number) => { postToBridge({ action: 'sync-window', timeSeconds }); }, [postToBridge]);
 
   const seekSeconds = useCallback((timeSeconds: number) => {

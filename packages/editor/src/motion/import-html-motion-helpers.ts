@@ -52,14 +52,14 @@ export function sanitizeDisplayName(raw: string, fallback = 'Motion'): string {
 }
 
 /**
- * Shared HyperFrames URL-style relative path decoder and containment validator.
+ * Shared HTML motion URL-style relative path decoder and containment validator.
  * Decodes percent-encoding once at the format boundary, then rejects traversal,
  * control characters, queries/hashes, schemes, and hidden dot-segments.
  */
-export function normalizeHyperframesLocalPath(
+export function normalizeMotionLocalPath(
   raw: string | null,
   label: string,
-  prefix = 'HyperFrames import',
+  prefix = 'Motion import',
 ): string {
   const value = (raw ?? '').trim();
   if (!value) {
@@ -190,13 +190,30 @@ export function replaceCssUrlsOutsideComments(
     if (
       (ch === 'u' || ch === 'U') &&
       (i === 0 || !/[A-Za-z0-9_-]/.test(css[i - 1]!)) &&
-      /^url\s*\(/i.test(css.slice(i))
+      css.slice(i, i + 4).toLowerCase() === 'url('
     ) {
-      const urlRe = /^url\(\s*(['"]?)([^'")]*)\1\s*\)/i;
-      const m = urlRe.exec(css.slice(i));
-      if (m) {
-        out += replacer(m[0], m[1] ?? '', m[2] ?? '');
-        i += m[0].length;
+      let j = i + 4;
+      while (j < css.length && /\s/.test(css[j]!)) j += 1;
+      const q = css[j] === '"' || css[j] === "'" ? css[j]! : '';
+      if (q) j += 1;
+      const valStart = j;
+      while (j < css.length && css[j] !== "'" && css[j] !== '"' && css[j] !== ')') j += 1;
+      const valEnd = j;
+      if (q) {
+        if (css[j] === q) {
+          j += 1;
+          while (j < css.length && /\s/.test(css[j]!)) j += 1;
+          if (css[j] === ')') {
+            const full = css.slice(i, j + 1);
+            out += replacer(full, q, css.slice(valStart, valEnd));
+            i = j + 1;
+            continue;
+          }
+        }
+      } else if (css[j] === ')') {
+        const full = css.slice(i, j + 1);
+        out += replacer(full, '', css.slice(valStart, valEnd));
+        i = j + 1;
         continue;
       }
     }
@@ -256,7 +273,7 @@ export interface DomLikeDocument {
 }
 function serializeNode(node: DomLikeNode, depth: number): string {
   if (depth > MAX_MOTION_DOM_DEPTH + 4) {
-    throw new MotionImportError('invalid', 'HyperFrames import: DOM nesting depth exceeds limit.');
+    throw new MotionImportError('invalid', 'Motion import: DOM nesting depth exceeds limit.');
   }
   if (node.nodeType === 8) return ''; // Drop HTML comment nodes
   if (node.nodeType === 3) return escapeTextNode(node.nodeValue ?? '');

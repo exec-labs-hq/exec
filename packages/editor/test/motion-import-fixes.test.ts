@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
-import { analyzeHyperframesProject, buildExecKitSource } from '../src/motion/index.js';
-import { validateHyperframesControls } from '../src/motion/import-hyperframes-controls.js';
+import { analyzeMotionProject, buildExecKitSource } from '../src/motion/index.js';
+import { validateMotionControls } from '../src/motion/import-html-motion-controls.js';
 import { scopeCssToComposition } from '../src/compile/css-scoping.js';
 import { buildBaseCss } from '../src/compile/render-document.js';
 import { isCssColor, quantizeRangeToFrames, validate, type Timeline } from '../src/index.js';
@@ -25,7 +25,7 @@ test('REV-021 collapsed sub-frame ranges report zero duration and never share a 
 
 test('REV-022/026/029 graph: source window end, overlay/soundtrack caps, legacy mount defaults', async () => {
   const vars = JSON.stringify([{ id: 'headline', type: 'string', default: 'Base' }]);
-  const mk = (extra: string) => analyzeHyperframesProject({
+  const mk = (extra: string) => analyzeMotionProject({
     readFile: files({ 'index.html': wrap(extra), 'scenes/a.html': scene('a', 4, vars) }), limits: { maxPlacements: 2 },
   });
   const fit = await mk('<div data-composition-src="scenes/a.html" data-start="0" data-duration="2" data-playback-start="2"></div>');
@@ -36,7 +36,7 @@ test('REV-022/026/029 graph: source window end, overlay/soundtrack caps, legacy 
   assert.ok(overlays.diagnostics.some((d) => d.code === 'size_limit'));
   const audio = await mk('<div data-composition-src="scenes/a.html" data-start="0" data-duration="2"></div><audio src="a.wav" data-start="0"></audio><audio src="b.wav" data-start="0"></audio><audio src="c.wav" data-start="0"></audio>');
   assert.ok(audio.diagnostics.some((d) => d.code === 'size_limit'));
-  const legacy = await analyzeHyperframesProject({ readFile: files({
+  const legacy = await analyzeMotionProject({ readFile: files({
     'index.html': wrap(`<div id="m1" data-composition-src="scenes/a.html" data-start="0" data-duration="3" data-composition-variables='{"headline":"One"}'></div>
       <div id="m2" data-composition-src="scenes/a.html" data-start="3" data-duration="3" data-composition-variables='[{"id":"headline","default":"Two"}]'></div>`),
     'scenes/a.html': scene('a', 4, vars),
@@ -48,7 +48,7 @@ test('REV-022/026/029 graph: source window end, overlay/soundtrack caps, legacy 
 test('REV-035 string literals are not variable reads, real lookups are', () => {
   const { document } = parseHTML('<div id="r"></div>');
   const defs = ['headline', 'real'].map((key) => ({ key, type: 'text' as const, label: key, default: 'x' }));
-  const run = (script: string) => validateHyperframesControls({
+  const run = (script: string) => validateMotionControls({
     root: document.getElementById('r') as never, defs, styles: [], inlineStyles: [], slotKeys: [], script,
   }).boundDefs.map((d) => d.key);
   assert.deepEqual(run(`el.textContent = "ExecKit.param('headline')"; const n = \`\${ExecKit.param('real', '')}\`; foo(getVariables()).headline;`), ['real']);

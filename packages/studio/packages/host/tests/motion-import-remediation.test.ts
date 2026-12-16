@@ -1,7 +1,7 @@
 import { compile, scopeCssToComposition } from 'exec-video/compile';
 import { lintMotionFragment } from 'exec-video/lint';
 import { buildTimelinePlan, type MotionClip } from 'exec-video/model';
-import { convertHyperframesMotion, sanitizeMotionHtml } from 'exec-video/motion';
+import { convertHtmlMotion, sanitizeMotionHtml } from 'exec-video/motion';
 import { describe, expect, it } from 'vitest';
 
 describe('REV-001 & REV-002: Compiler, attribute serialization, comment stripping, and template interpolation scanning', () => {
@@ -18,7 +18,7 @@ describe('REV-001 & REV-002: Compiler, attribute serialization, comment strippin
       </script>
     </body></html>`;
 
-    const converted = convertHyperframesMotion(maliciousScene);
+    const converted = convertHtmlMotion(maliciousScene);
     expect(converted.html).not.toContain('<!--real comment-->');
     expect(converted.html).toContain('&lt;!--');
     expect(converted.html).toContain('&gt;&lt;svg onload=alert(1)&gt;');
@@ -90,7 +90,7 @@ describe('REV-005, REV-006, REV-010, REV-011: Layout, variables, CSS comments, a
         window.__timelines["bare"] = tl;
       </script>
     </body></html>`;
-    const bareConverted = convertHyperframesMotion(bareScene);
+    const bareConverted = convertHtmlMotion(bareScene);
     expect(bareConverted.html).toMatch(/<div data-composition-id="\$ID" data-width="\$W" data-height="\$H">\s*<p class="child">Bare<\/p>\s*<\/div>/);
 
     const styledRootScene = `<!doctype html><html><head><style>
@@ -108,7 +108,7 @@ describe('REV-005, REV-006, REV-010, REV-011: Layout, variables, CSS comments, a
         window.__timelines["styled"] = tl;
       </script>
     </body></html>`;
-    const styledConverted = convertHyperframesMotion(styledRootScene);
+    const styledConverted = convertHtmlMotion(styledRootScene);
     expect(styledConverted.html).toContain('#root { width: 100%; height: 100%; position: relative; box-sizing: border-box; }');
     const lintFindings = lintMotionFragment(styledConverted.html, { durationSec: 2, fps: 30 });
     expect(lintFindings.filter((f) => f.level === 'error')).toEqual([]);
@@ -145,7 +145,7 @@ describe('REV-005, REV-006, REV-010, REV-011: Layout, variables, CSS comments, a
       </script>
     </body></html>`;
 
-    const converted = convertHyperframesMotion(sceneHtml, {
+    const converted = convertHtmlMotion(sceneHtml, {
       inheritedVariables: wrapperVars,
       mountOverrides: { dailyPrompt: 'Mount override prompt' },
     });
@@ -172,6 +172,6 @@ describe('REV-005, REV-006, REV-010, REV-011: Layout, variables, CSS comments, a
         window.__timelines["bad-js"] = tl;
       </script>
     </body></html>`;
-    expect(() => convertHyperframesMotion(asyncScene)).toThrow(/not supported in the Exec motion preview/);
+    expect(() => convertHtmlMotion(asyncScene)).toThrow(/not supported in the Exec motion preview/);
   });
 });

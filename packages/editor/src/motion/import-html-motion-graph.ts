@@ -1,13 +1,13 @@
 import { parseHTML } from 'linkedom';
 import { isCssColor } from '../model/css-color.js';
 import type { MotionBeat, ParamDef, ParamValue } from '../model/types.js';
-import { filterVariableOverridesForBoundDefs, parseLegacyMountDefaults, parseVariableOverridesJson, type UnboundHyperframesVariable } from './import-hyperframes-controls.js';
-import { isGsapScriptSrc, isIgnorableRootTimelineScript } from './import-hyperframes-entry.js';
+import { filterVariableOverridesForBoundDefs, parseLegacyMountDefaults, parseVariableOverridesJson, type UnboundMotionVariable } from './import-html-motion-controls.js';
+import { isGsapScriptSrc, isIgnorableRootTimelineScript } from './import-html-motion-entry.js';
 import {
   type DomLikeDocument, type DomLikeElement, escapeAttrValue, MotionImportError,
-  normalizeHyperframesLocalPath, sanitizeDisplayName, serializeSafeChildNodes, stripCssComments,
-} from './import-hyperframes-helpers.js';
-import { convertHyperframesCss, convertHyperframesMotion } from './import-hyperframes.js';
+  normalizeMotionLocalPath, sanitizeDisplayName, serializeSafeChildNodes, stripCssComments,
+} from './import-html-motion-helpers.js';
+import { convertHtmlMotionCss, convertHtmlMotion } from './import-html-motion.js';
 import { utf8ByteLength } from './types.js';
 
 export interface GraphLimits { readonly maxNodes: number; readonly maxDepth: number; readonly maxPlacements: number; readonly maxTotalSourceBytes: number; readonly maxAssets: number; readonly maxBeats: number; }
@@ -18,23 +18,23 @@ export type GraphDiagnosticCode =
   | 'duplicate_id' | 'path_escape' | 'size_limit' | 'depth_limit' | 'node_limit'
   | 'invalid_source' | 'unsupported_font' | 'unbound_variable' | 'invalid_override';
 export interface GraphDiagnostic { severity: 'error' | 'warning'; code: GraphDiagnosticCode; message: string; sceneId?: string; relativePath?: string; recoverable?: boolean; }
-export interface HyperframesSourceDefinition {
+export interface MotionSourceDefinition {
   sourcePath: string; kind: 'composition' | 'root_overlay'; compositionId: string; title: string;
   html: string; width: number; height: number; fps: number; durationSeconds: number;
-  paramDefs: ParamDef[]; unboundVariables: UnboundHyperframesVariable[]; assets: Record<string, string>; fonts: Record<string, string>; beats: MotionBeat[];
+  paramDefs: ParamDef[]; unboundVariables: UnboundMotionVariable[]; assets: Record<string, string>; fonts: Record<string, string>; beats: MotionBeat[];
 }
-export interface HyperframesPlacement {
+export interface MotionPlacement {
   id: string; authoredId: string; name: string; kind: 'composition' | 'root_overlay'; sourcePath: string;
   startSeconds: number; durationSeconds: number; sourceInSeconds: number; trackIndex: number; scope: 'full' | 'overlay';
   variableOverrides: Record<string, ParamValue>; beats: MotionBeat[]; sharedSource: boolean;
 }
-export interface HyperframesSoundtrack { id: string; path: string; startSeconds: number; durationSeconds: number; explicitDuration: boolean; volume: number; trackIndex: number; }
-export interface HyperframesProjectAnalysis {
+export interface MotionSoundtrack { id: string; path: string; startSeconds: number; durationSeconds: number; explicitDuration: boolean; volume: number; trackIndex: number; }
+export interface MotionProjectAnalysis {
   ok: boolean; entryPath: string; title: string; canvas: { width: number; height: number; fps: number; durationSeconds: number };
-  rootBackground?: string; definitions: Record<string, HyperframesSourceDefinition>; placements: HyperframesPlacement[];
-  soundtracks: HyperframesSoundtrack[]; diagnostics: GraphDiagnostic[]; sourcesRead: Record<string, string>;
+  rootBackground?: string; definitions: Record<string, MotionSourceDefinition>; placements: MotionPlacement[];
+  soundtracks: MotionSoundtrack[]; diagnostics: GraphDiagnostic[]; sourcesRead: Record<string, string>;
 }
-export interface AnalyzeHyperframesProjectOptions { readonly readFile: (relPath: string) => Promise<string | undefined>; readonly entryPath?: string; readonly limits?: Partial<GraphLimits>; }
+export interface AnalyzeMotionProjectOptions { readonly readFile: (relPath: string) => Promise<string | undefined>; readonly entryPath?: string; readonly limits?: Partial<GraphLimits>; }
 
 const AUDIO_EXT_RE = /\.(?:wav|mp3|m4a|aac|aiff|ogg)$/i;
 const SCENE_EXT_RE = /\.html?$/i;
@@ -72,7 +72,7 @@ function extractRootBackground(blocks: ReadonlyArray<{ header: string; body: str
 function buildRootOverlayDefinition(
   el: DomLikeElement, id: string, rootBlocks: ReadonlyArray<{ header: string; body: string }>,
   canvas: { width: number; height: number; fps: number }, durationSeconds: number, entryPath: string,
-): HyperframesSourceDefinition {
+): MotionSourceDefinition {
   const ids = new Set<string>(), classes = new Set<string>();
   for (const node of [el, ...Array.from(el.querySelectorAll('*'))]) {
     const nid = (node.getAttribute('id') ?? '').trim();
@@ -89,7 +89,7 @@ function buildRootOverlayDefinition(
     return matched.length > 0 ? [`${matched.join(', ')} {\n${body}\n}`] : [];
   });
   const fonts: Record<string, string> = {};
-  const css = convertHyperframesCss(cssBlocks.join('\n'), '<style>', fonts, true).trim();
+  const css = convertHtmlMotionCss(cssBlocks.join('\n'), '<style>', fonts, true).trim();
   const attrs = Array.from(el.attributes)
     .filter((a) => !['data-start', 'data-duration', 'data-track-index', 'data-playback-start', 'data-media-start'].includes(a.name.toLowerCase()))
     .map((a) => { const v = a.name.toLowerCase() === 'class' ? a.value.split(/\s+/).filter((c) => c && c !== 'clip').join(' ') : a.value; return v || a.name.toLowerCase() !== 'class' ? ` ${a.name}="${escapeAttrValue(v)}"` : ''; }).join('');
@@ -103,14 +103,14 @@ function buildRootOverlayDefinition(
 
 const parseNum = (raw: string | null, fallback: number): number => (raw === null || raw.trim() === '' ? fallback : Number.isFinite(Number(raw)) ? Number(raw) : NaN);
 
-export async function analyzeHyperframesProject(options: AnalyzeHyperframesProjectOptions): Promise<HyperframesProjectAnalysis> {
+export async function analyzeMotionProject(options: AnalyzeMotionProjectOptions): Promise<MotionProjectAnalysis> {
   const limits: GraphLimits = { ...DEFAULT_GRAPH_LIMITS, ...options.limits }, entryPath = options.entryPath ?? 'index.html';
-  const diagnostics: GraphDiagnostic[] = [], sourcesRead: Record<string, string> = {}, definitions: Record<string, HyperframesSourceDefinition> = {};
-  const placements: HyperframesPlacement[] = [], soundtracks: HyperframesSoundtrack[] = [];
+  const diagnostics: GraphDiagnostic[] = [], sourcesRead: Record<string, string> = {}, definitions: Record<string, MotionSourceDefinition> = {};
+  const placements: MotionPlacement[] = [], soundtracks: MotionSoundtrack[] = [];
   let totalBytes = 0, nodesRead = 0, totalAssets = 0;
   const bg: { current?: string } = {};
   const emptyCanvas = { width: 1920, height: 1080, fps: 30, durationSeconds: 0 };
-  const result = (title = 'Motion', canvas = emptyCanvas): HyperframesProjectAnalysis => ({
+  const result = (title = 'Motion', canvas = emptyCanvas): MotionProjectAnalysis => ({
     ok: diagnostics.every((d) => d.severity !== 'error') && placements.length > 0,
     entryPath, title, canvas, ...(bg.current ? { rootBackground: bg.current } : {}), definitions, placements, soundtracks, diagnostics, sourcesRead,
   });
@@ -118,7 +118,7 @@ export async function analyzeHyperframesProject(options: AnalyzeHyperframesProje
     diagnostics.push({ severity: 'error', code, message, ...(relativePath ? { relativePath } : {}), ...(sceneId ? { sceneId } : {}) });
   };
   const normPath = (raw: string | null, label: string, sceneId?: string): string | undefined => {
-    try { return normalizeHyperframesLocalPath(raw, label, 'HyperFrames graph'); } catch (err) {
+    try { return normalizeMotionLocalPath(raw, label, 'Motion graph'); } catch (err) {
       const t = (raw ?? '').trim();
       const esc = /(?:^|\/)\.\.(?:\/|$)|^\/|^[A-Za-z]:|\\|\/\./.test(t) || (err instanceof MotionImportError && /stay inside|relative to|hidden/.test(err.message));
       pushErr(esc ? 'path_escape' : 'invalid_source', err instanceof Error ? err.message : `Invalid ${label}.`, t, sceneId);
@@ -143,7 +143,7 @@ export async function analyzeHyperframesProject(options: AnalyzeHyperframesProje
   if (document.querySelectorAll('[data-composition-src]').length === 0) {
     if (document.querySelector('video, audio')) { pushErr('embedded_media', 'Embedded <video> or <audio> inside a single composition is not supported.', entryPath); return result(); }
     try {
-      const c = convertHyperframesMotion(entryHtml, { allowTimedBeats: true, managedFonts: true });
+      const c = convertHtmlMotion(entryHtml, { allowTimedBeats: true, managedFonts: true });
       if (c.beats.length > limits.maxBeats) pushErr('size_limit', `Composition exceeds max ${limits.maxBeats} beats.`, entryPath);
       if (Object.keys(c.assets).length + Object.keys(c.fonts).length > limits.maxAssets) pushErr('size_limit', `Project exceeds max ${limits.maxAssets} assets.`, entryPath);
       definitions[entryPath] = { sourcePath: entryPath, kind: 'composition', ...c };
@@ -195,7 +195,7 @@ export async function analyzeHyperframesProject(options: AnalyzeHyperframesProje
     if (cdoc.querySelector('video, audio')) { pushErr('embedded_media', `Embedded <video> or <audio> inside "${relPath}" is not supported.`, relPath); return; }
     if (depth !== 1) return;
     try {
-      const c = convertHyperframesMotion(html, { inheritedVariables, allowTimedBeats: true, managedFonts: true, fallbackCanvas: canvas });
+      const c = convertHtmlMotion(html, { inheritedVariables, allowTimedBeats: true, managedFonts: true, fallbackCanvas: canvas });
       if (c.beats.length > limits.maxBeats) pushErr('size_limit', `"${relPath}" exceeds max ${limits.maxBeats} beats.`, relPath);
       totalAssets += Object.keys(c.assets).length + Object.keys(c.fonts).length;
       if (totalAssets > limits.maxAssets) pushErr('size_limit', `Project exceeds max ${limits.maxAssets} total assets.`, relPath);
@@ -213,7 +213,7 @@ export async function analyzeHyperframesProject(options: AnalyzeHyperframesProje
     usedIds.add(id);
     return id;
   };
-  const pendingMounts: Array<{ placement: HyperframesPlacement; rawOverrides: Record<string, unknown> }> = [];
+  const pendingMounts: Array<{ placement: MotionPlacement; rawOverrides: Record<string, unknown> }> = [];
   for (const el of Array.from(root.children)) {
     const tag = el.localName.toLowerCase();
     if (tag === 'script' || tag === 'style') continue;
@@ -236,7 +236,7 @@ export async function analyzeHyperframesProject(options: AnalyzeHyperframesProje
       if (!sourcePath) { if (explicitId) claimId(explicitId, 'scene'); continue; }
       if (sourcePath === entryPath) { pushErr('cycle', `Cycle detected: ${entryPath} -> ${entryPath}`, sourcePath); continue; }
       const id = claimId(explicitId, (sourcePath.split('/').pop() ?? 'scene').replace(/\.[^.]+$/, ''), sourcePath);
-      const placement: HyperframesPlacement = { id, authoredId: explicitId || id, name: sanitizeDisplayName((el.getAttribute('data-name') ?? '').trim() || id, id), kind: 'composition', sourcePath, startSeconds: Math.max(0, startSeconds), durationSeconds: Math.max(0, durSeconds), sourceInSeconds: Math.max(0, sourceInSeconds), trackIndex: Number.isInteger(trackIndex) && trackIndex >= 0 ? trackIndex : 0, scope: 'full', variableOverrides: {}, beats: [], sharedSource: false };
+      const placement: MotionPlacement = { id, authoredId: explicitId || id, name: sanitizeDisplayName((el.getAttribute('data-name') ?? '').trim() || id, id), kind: 'composition', sourcePath, startSeconds: Math.max(0, startSeconds), durationSeconds: Math.max(0, durSeconds), sourceInSeconds: Math.max(0, sourceInSeconds), trackIndex: Number.isInteger(trackIndex) && trackIndex >= 0 ? trackIndex : 0, scope: 'full', variableOverrides: {}, beats: [], sharedSource: false };
       placements.push(placement); pendingMounts.push({ placement, rawOverrides });
       await visitChild(sourcePath, 1, [entryPath, sourcePath]);
     } else if (tag === 'audio') {

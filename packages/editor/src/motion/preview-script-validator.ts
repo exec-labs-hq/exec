@@ -1,4 +1,4 @@
-import { MotionImportError } from './import-hyperframes-helpers.js';
+import { MotionImportError } from './import-html-motion-helpers.js';
 
 const REGEX_KW: Readonly<Record<string, true>> = {
   return: true, throw: true, case: true, typeof: true, void: true, in: true, of: true, else: true, new: true, delete: true,
@@ -270,7 +270,7 @@ export function validatePreviewMotionScript(src: string): void {
     const detail = err instanceof Error ? err.message : 'Unsupported syntax';
     throw new MotionImportError(
       'unsupported',
-      `HyperFrames import: Script uses JavaScript syntax that is not supported in the Exec motion preview (${detail}).`,
+      `Motion import: Script uses JavaScript syntax that is not supported in the Exec motion preview (${detail}).`,
     );
   }
 }

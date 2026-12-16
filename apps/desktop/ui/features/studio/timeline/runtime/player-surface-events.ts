@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { createSurfaceVisibilityController, type SurfaceVisibilityController } from '@exec-studio/input/surface/suspension';
 import type { Fps } from 'exec-video/model';
-import type { HyperframesPlayerElement, PlayerHandle } from './usePlayerHandle.js';
+import type { VideoPlayerElement, PlayerHandle } from './usePlayerHandle.js';
 import { recordMotion3DTelemetry } from './useMotion3DTelemetry.js';
 
 export interface PlayerSurfaceEvents {
@@ -12,7 +12,7 @@ export interface PlayerSurfaceEvents {
 }
 
 export function bindPlayerSurfaceEvents(
-  el: HyperframesPlayerElement, fps: Fps, callbacks: () => PlayerSurfaceEvents, onCompositionReady: () => void,
+  el: VideoPlayerElement, fps: Fps, callbacks: () => PlayerSurfaceEvents, onCompositionReady: () => void,
 ): () => void {
   const onTimeUpdate = (event: Event) => {
     const t = (event as CustomEvent<{ currentTime?: number }>).detail?.currentTime;
@@ -99,7 +99,7 @@ export function failedSceneCount(data: unknown, renderId: string | null): number
 
 export function usePlayerFrameMessages(
   hostRef: RefObject<HTMLDivElement | null>,
-  elementRef: RefObject<HyperframesPlayerElement | null>,
+  elementRef: RefObject<VideoPlayerElement | null>,
   renderIdRef: RefObject<string | null>,
   onFailedScenes: (count: number) => void,
 ): void {

@@ -1,5 +1,5 @@
 import { MAX_DURATION_SEC, MAX_MOTION_SOURCE_BYTES, MAX_TOTAL_MOTION_BYTES, MAX_TRACKS, quantizeRangeToFrames, type Fps } from 'exec-video/model';
-import type { HyperframesProjectAnalysis, MotionFinding } from 'exec-video/motion';
+import type { MotionProjectAnalysis, MotionFinding } from 'exec-video/motion';
 import { lintMotionFragment, sanitizeMotionHtml } from './motion-contract';
 
 export interface Lane<T> { item: T; startF: number; durF: number }
@@ -42,7 +42,7 @@ export function splitCollapsed<T extends { id: string; startSeconds: number; dur
  * Sanitizes and lints every distinct generated fragment and checks the packed track budget.
  * Shared by inspect and prepare so the review never offers a plan the writer would refuse.
  */
-export function validateImportPlan(analysis: HyperframesProjectAnalysis, fps: Fps):
+export function validateImportPlan(analysis: MotionProjectAnalysis, fps: Fps):
   | { ok: true; fragments: Map<string, ImportFragment> }
   | { ok: false; reason: 'invalid' | 'unsupported'; message: string; sceneId?: string } {
   if (!analysis.title.trim() || analysis.title.length > 256) {

@@ -4,7 +4,7 @@ import {
   isSafeParamKey,
   MotionImportError,
   type MotionImportReason,
-} from './import-hyperframes-helpers.js';
+} from './import-html-motion-helpers.js';
 import { humanizeParamLabel } from './params.js';
 
 const MAX_PARAM_DEFS = 64;
@@ -21,7 +21,7 @@ const SIMPLE_TYPES: Readonly<Record<string, ParamDef['type']>> = {
 };
 
 function fail(message: string, reason: MotionImportReason = 'invalid'): never {
-  throw new MotionImportError(reason, `HyperFrames import: ${message}`);
+  throw new MotionImportError(reason, `Motion import: ${message}`);
 }
 
 export function jsLiteral(value: unknown): string {
@@ -127,14 +127,14 @@ function coerceOverrideValue(def: ParamDef, raw: unknown): ParamValue {
   return raw;
 }
 
-export interface HyperframesVariableOptions {
+export interface MotionVariableOptions {
   readonly inheritedVariables?: string | null;
   readonly childVariables?: string | null;
   readonly mountVariables?: string | null;
   readonly mountOverrides?: Readonly<Record<string, string>>;
 }
 
-export function mergeHyperframesVariables(options: HyperframesVariableOptions): ParamDef[] {
+export function mergeMotionVariables(options: MotionVariableOptions): ParamDef[] {
   const inherited = parseVariables(options.inheritedVariables ?? null);
   const child = parseVariables(options.childVariables ?? null);
   const byKey = new Map<string, ParamDef>();
@@ -183,7 +183,7 @@ export function mergeHyperframesVariables(options: HyperframesVariableOptions): 
   return [...byKey.values()];
 }
 
-export function bindHyperframesVariables(params: {
+export function bindMotionVariables(params: {
   root: DomLikeElement;
   defs: ParamDef[];
   styles: readonly string[];

@@ -2,26 +2,26 @@ import { parseHTML } from 'linkedom';
 import { fontAliasProblems } from '../compile/font-alias.js';
 import { escapeCssIdentifier } from '../compile/selector-id-tokens.js';
 import type { MotionBeat, ParamDef } from '../model/types.js';
-import { validateHyperframesControls, type UnboundHyperframesVariable } from './import-hyperframes-controls.js';
-import { isGsapScriptSrc } from './import-hyperframes-entry.js';
+import { validateMotionControls, type UnboundMotionVariable } from './import-html-motion-controls.js';
+import { isGsapScriptSrc } from './import-html-motion-entry.js';
 import {
   type DomLikeDocument, type DomLikeElement, escapeAttrValue, isSafeParamKey,
-  MotionImportError, normalizeHyperframesLocalPath, replaceCssUrlsOutsideComments,
+  MotionImportError, normalizeMotionLocalPath, replaceCssUrlsOutsideComments,
   sanitizeDisplayName, serializeSafeChildNodes, stripCssComments, type MotionImportReason,
-} from './import-hyperframes-helpers.js';
-import { mergeHyperframesVariables, type HyperframesVariableOptions } from './import-hyperframes-vars.js';
+} from './import-html-motion-helpers.js';
+import { mergeMotionVariables, type MotionVariableOptions } from './import-html-motion-vars.js';
 import { humanizeParamLabel } from './params.js';
 import { validatePreviewMotionScript } from './preview-script-validator.js';
 
-export interface HyperframesMotionImport {
+export interface HtmlMotionImport {
   html: string; compositionId: string; title: string;
   width: number; height: number; fps: number; durationSeconds: number;
-  paramDefs: ParamDef[]; unboundVariables: UnboundHyperframesVariable[];
+  paramDefs: ParamDef[]; unboundVariables: UnboundMotionVariable[];
   assets: Record<string, string>; fonts: Record<string, string>;
   beats: MotionBeat[];
 }
 
-export interface ConvertHyperframesOptions extends HyperframesVariableOptions {
+export interface ConvertHtmlMotionOptions extends MotionVariableOptions {
   readonly validatePreviewSyntax?: boolean;
   readonly managedFonts?: boolean;
   readonly allowTimedBeats?: boolean;
@@ -35,7 +35,7 @@ const PAUSED_TIMELINE_RE = /\bgsap\s*\.\s*timeline\s*\(\s*\{[^}]*\bpaused\s*:\s*
 const FORBIDDEN_TAGS = ['video', 'audio', 'source', 'track', 'iframe', 'object', 'embed', 'link', 'base', 'form', 'canvas'];
 
 function fail(message: string, reason: MotionImportReason = 'invalid'): never {
-  throw new MotionImportError(reason, `HyperFrames import: ${message}`);
+  throw new MotionImportError(reason, `Motion import: ${message}`);
 }
 
 function positiveNumber(raw: string | null, name: string, fallback?: number): number {
@@ -51,8 +51,20 @@ function positiveInt(raw: string | null, name: string, fallback?: number): numbe
   return value;
 }
 
-export function convertHyperframesCss(css: string, where: string, fonts?: Record<string, string>, managedFonts = true): string {
-  const withoutStrings = stripCssComments(css).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+function stripCssStrings(css: string): string {
+  let out = '';
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i]!;
+    if (ch !== '"' && ch !== "'") { out += ch; continue; }
+    let j = i + 1;
+    while (j < css.length && css[j] !== ch) j += css[j] === '\\' ? 2 : 1;
+    if (j < css.length) { out += '""'; i = j; } else { out += css.slice(i); break; }
+  }
+  return out;
+}
+
+export function convertHtmlMotionCss(css: string, where: string, fonts?: Record<string, string>, managedFonts = true): string {
+  const withoutStrings = stripCssStrings(stripCssComments(css));
   if (/@import\b/i.test(withoutStrings)) fail(`${where} uses @import; include styles inline.`, 'unsupported');
   if (/@(?:charset|namespace|layer)\b/i.test(withoutStrings)) fail(`${where} uses unsupported CSS at-rules.`, 'unsupported');
   return replaceCssUrlsOutsideComments(css, (match, _quote: string, url: string) => {
@@ -60,7 +72,7 @@ export function convertHyperframesCss(css: string, where: string, fonts?: Record
     if (target.startsWith('#') || /^data:(?:image\/(?:png|jpeg|gif|webp|avif)|font\/woff2);/i.test(target)) return match;
     let path: string;
     try {
-      path = normalizeHyperframesLocalPath(target, `${where} url()`, 'HyperFrames import');
+      path = normalizeMotionLocalPath(target, `${where} url()`, 'Motion import');
     } catch (err) {
       if (err instanceof MotionImportError && err.reason === 'unsupported') {
         return fail(`${where} references an unsupported CSS asset. Use a local WOFF2 font or inline image.`, 'unsupported');
@@ -86,7 +98,7 @@ function checkAttributes(el: DomLikeElement, inlineStyles: string[]): void {
   for (const attr of Array.from(el.attributes)) {
     const name = attr.name.toLowerCase();
     if (name.startsWith('on')) fail(`<${el.localName}> has inline handler ${name}.`, 'invalid');
-    if (name === 'style') inlineStyles.push(convertHyperframesCss(attr.value, 'an inline style'));
+    if (name === 'style') inlineStyles.push(convertHtmlMotionCss(attr.value, 'an inline style'));
     if (name === 'srcset') fail('srcset is not supported.', 'unsupported');
     if (name === 'data-composition-src' || name === 'data-composition-file') fail('nested compositions are not supported.', 'unsupported');
     const isRef = name === 'href' || name === 'xlink:href' || (name === 'src' && el.localName !== 'img');
@@ -105,7 +117,7 @@ function bindImages(root: DomLikeElement, defs: ParamDef[], assets: Record<strin
     if (/^data:image\/(?:png|jpeg|gif|webp|avif)[;,]/i.test(src)) continue;
     let path: string;
     try {
-      path = normalizeHyperframesLocalPath(src, 'image src', 'HyperFrames import');
+      path = normalizeMotionLocalPath(src, 'image src', 'Motion import');
     } catch (err) {
       if (err instanceof MotionImportError && err.reason === 'unsupported') fail('Images must use a project-local PNG, JPEG, GIF, or WebP path.', 'unsupported');
       throw err;
@@ -187,7 +199,7 @@ function collectScripts(doc: DomLikeDocument, compositionId: string, validatePre
   return { timeline };
 }
 
-export function convertHyperframesMotion(html: string, options: ConvertHyperframesOptions = {}): HyperframesMotionImport {
+export function convertHtmlMotion(html: string, options: ConvertHtmlMotionOptions = {}): HtmlMotionImport {
   if ((html.match(/<template\b/gi) ?? []).length > 1) fail('nested or multiple <template> elements are not supported.', 'unsupported');
   const tplMatch = /<template\b[^>]*>([\s\S]*)<\/template>/i.exec(html);
   const innerHtml = tplMatch ? (tplMatch[1] ?? '') : html;
@@ -212,7 +224,7 @@ export function convertHyperframesMotion(html: string, options: ConvertHyperfram
   const fps = positiveInt(root.getAttribute('data-fps'), 'data-fps', fb?.fps ?? 30);
   const durationSeconds = positiveNumber(root.getAttribute('data-duration'), 'data-duration', fb?.durationSeconds);
   const childVariables = root.getAttribute('data-composition-variables') ?? document.documentElement.getAttribute('data-composition-variables');
-  const mergedDefs = mergeHyperframesVariables({
+  const mergedDefs = mergeMotionVariables({
     inheritedVariables: options.inheritedVariables, childVariables, mountVariables: options.mountVariables, mountOverrides: options.mountOverrides,
   });
 
@@ -220,7 +232,7 @@ export function convertHyperframesMotion(html: string, options: ConvertHyperfram
   const allowTimedBeats = options.allowTimedBeats !== false;
   const fonts: Record<string, string> = {};
   const styles = Array.from(document.querySelectorAll('style')).map((style) => {
-    const converted = convertHyperframesCss(style.textContent ?? '', '<style>', fonts, managedFonts);
+    const converted = convertHtmlMotionCss(style.textContent ?? '', '<style>', fonts, managedFonts);
     style.remove();
     return converted.trim();
   });
@@ -251,7 +263,7 @@ export function convertHyperframesMotion(html: string, options: ConvertHyperfram
 
   const assets: Record<string, string> = {};
   const slotKeys = bindImages(root, mergedDefs, assets);
-  const { boundDefs, unboundVariables, binder } = validateHyperframesControls({
+  const { boundDefs, unboundVariables, binder } = validateMotionControls({
     root, defs: mergedDefs, styles, inlineStyles, script: timeline, slotKeys,
   });
 

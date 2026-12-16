@@ -33,7 +33,7 @@ function MetaPill({ label }: { label: string }) {
   );
 }
 
-/** Preflight review modal for importing multi-scene HyperFrames motion projects. */
+/** Preflight review modal for importing multi-scene HTML motion projects. */
 export function MotionImportReviewDialog({ phase, plan, onConfirm, onImportRendered, onCancel }: MotionImportReviewDialogProps) {
   const scenesHeading = useId();
   const soundtrackHeading = useId();

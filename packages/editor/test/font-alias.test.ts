@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderMotionClip } from '../src/compile/index.js';
-import { convertHyperframesMotion } from '../src/motion/index.js';
-import { analyzeHyperframesProject } from '../src/motion/index.js';
+import { convertHtmlMotion } from '../src/motion/index.js';
+import { analyzeMotionProject } from '../src/motion/index.js';
 import { makeMotionClip } from './compile/fixtures.js';
 
 const scene = (id: string, file: string, extra = '', script = '') => `<!doctype html><html><head><style>
@@ -15,7 +15,7 @@ const scene = (id: string, file: string, extra = '', script = '') => `<!doctype 
   <script>const tl = gsap.timeline({ paused: true }); tl.to("#stage", { opacity: 1, duration: 1 }, 0); ${script} window.__timelines['${id}'] = tl;</script></body></html>`;
 
 function render(id: string, file: string, hash: string) {
-  const imported = convertHyperframesMotion(scene(id, file));
+  const imported = convertHtmlMotion(scene(id, file));
   const clip = makeMotionClip({ id, assets: { __font_0: { hash, ext: 'woff2' } } });
   const out = renderMotionClip({ clip, startSec: 0, durSec: 4, mediaStartSec: 0, trackIndex: 0, width: 1280, height: 720, fragmentHtml: imported.html, resolveMedia: (s) => `media/${s.hash}.${s.ext}` });
   return out;
@@ -43,10 +43,10 @@ test('REV-007 unsupported font patterns fail preflight with a typed diagnostic',
     ['', 'const c = document.createElement("canvas").getContext("2d"); c.font = "20px Inter";'],
     ['@font-face { font-family: Inter; src: local("Inter"); }', ''],
   ] as const) {
-    const res = await analyzeHyperframesProject({ readFile: async (p) => (p === 'index.html' ? scene('s', 'fonts/a.woff2', extra, script) : undefined) });
+    const res = await analyzeMotionProject({ readFile: async (p) => (p === 'index.html' ? scene('s', 'fonts/a.woff2', extra, script) : undefined) });
     assert.equal(res.ok, false);
     assert.ok(res.diagnostics.some((d) => d.code === 'unsupported_font'), `${extra}${script}`);
   }
-  const ok = await analyzeHyperframesProject({ readFile: async (p) => (p === 'index.html' ? scene('s', 'fonts/a.woff2') : undefined) });
+  const ok = await analyzeMotionProject({ readFile: async (p) => (p === 'index.html' ? scene('s', 'fonts/a.woff2') : undefined) });
   assert.equal(ok.ok, true);
 });

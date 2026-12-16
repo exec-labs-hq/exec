@@ -2,7 +2,7 @@ import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PlayerSurface, { resetPlayerScriptLoaderForTests } from '../components/PlayerSurface.js';
-import type { HyperframesPlayerElement } from '../runtime/usePlayerHandle.js';
+import type { VideoPlayerElement } from '../runtime/usePlayerHandle.js';
 import { usePlayhead } from '../runtime/usePlayhead.js';
 
 const PROJECT_ID = 'cp_11111111-1111-1111-1111-111111111111';
@@ -147,7 +147,7 @@ describe('PlayerSurface async lease reload and playback seek discipline', () => 
       root!.render(<PlayerSurface {...{ html, playing, frame, ensureScriptLoaded, onPlayerSeconds }} planHash="same" fps={30} muted />);
     });
     await render('<body>Skeleton</body>', true, 0);
-    const player = container.querySelector('hyperframes-player') as HyperframesPlayerElement;
+    const player = container.querySelector('hyperframes-player') as VideoPlayerElement;
     const play = (player.play = vi.fn());
     const seek = (player.seek = vi.fn());
     Object.defineProperty(player, 'ready', { value: false, configurable: true });

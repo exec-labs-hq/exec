@@ -72,7 +72,7 @@ export function motionImportError(cause: unknown, folder?: string): MotionImport
       return retryError('Folder changed during import', 'Files in this folder changed before import finished. Review it again.', folder);
     case 'motion_import_unsupported':
     case 'motion_import_scene_count':
-      return { title: 'Unsupported motion project', description: safeImportDetail(msg, 'Choose a saved Exec project, a HyperFrames project with local assets, or a motion.md guide package.'), actionLabel: 'Choose another folder' };
+      return { title: 'Unsupported motion project', description: safeImportDetail(msg, 'Choose a saved Exec project, an HTML motion project with local assets, or a motion.md guide package.'), actionLabel: 'Choose another folder' };
     case 'motion_import_missing':
       return { title: 'No motion project in this folder', description: 'Choose a saved .exec-motion folder, an index.html project, or a motion.md guide package.', actionLabel: 'Choose another folder' };
     case 'motion_import_invalid':

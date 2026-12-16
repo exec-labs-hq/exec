@@ -1,4 +1,4 @@
-/** Guard the optional same-origin fast paths in HyperFrames 0.9.46's desktop browser assets. */
+/** Guard the optional same-origin fast paths in the vendored video player desktop browser assets. */
 type Edit = readonly [needle: string, replacement: string, occurrences: number];
 
 const opaque = (frame: string) => `${frame}.hasAttribute("sandbox")&&!${frame}.sandbox.contains("allow-same-origin")`;
@@ -24,7 +24,7 @@ export function guardStudioVideoSandbox(name: string, bytes: Buffer): Buffer {
   let source = bytes.toString('utf8');
   for (const [needle, replacement, count] of edits) {
     const parts = source.split(needle);
-    if (parts.length - 1 !== count) throw new Error(`Update the pinned HyperFrames sandbox guards for ${name}.`);
+    if (parts.length - 1 !== count) throw new Error(`Update the pinned video player sandbox guards for ${name}.`);
     source = parts.join(replacement);
   }
   return Buffer.from(source);

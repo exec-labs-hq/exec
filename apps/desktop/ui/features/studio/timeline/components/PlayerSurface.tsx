@@ -5,7 +5,7 @@ import { bindPlayerSurfaceEvents, usePlayerFrameMessages, usePlayerVisibility } 
 import { useIdleRelease } from '../runtime/useIdleRelease.js';
 import {
   buildPlayerSrcdoc, holdsDecoders, loadPlayerVendorScript, resetPlayerScriptLoaderForTests,
-  usePlayerHandle, type DecoderReleaseReason, type HyperframesPlayerElement,
+  usePlayerHandle, type DecoderReleaseReason, type VideoPlayerElement,
 } from '../runtime/usePlayerHandle.js';
 
 export { loadPlayerVendorScript, resetPlayerScriptLoaderForTests };
@@ -36,7 +36,7 @@ export default function PlayerSurface({
   ensureScriptLoaded, onPlayerSeconds, onPlayerEnded, onDecodersReleased, interactivePreview, onPlaybackError, onReadyChange,
 }: PlayerSurfaceProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const elementRef = useRef<HyperframesPlayerElement | null>(null);
+  const elementRef = useRef<VideoPlayerElement | null>(null);
   const destroyedRef = useRef(false), releasedRef = useRef(false), wasPlayingRef = useRef(false);
   const awaitingReadyRef = useRef(false), bufferingRef = useRef(false);
   const lastLoadedHtmlRef = useRef<string | null>(null), lastPlannedHtmlRef = useRef<string | null>(null);
@@ -86,7 +86,7 @@ export default function PlayerSurface({
     }, [forgetRender, handle, html]),
   });
 
-  const setPlayerElement = useCallback((el: HyperframesPlayerElement | null) => {
+  const setPlayerElement = useCallback((el: VideoPlayerElement | null) => {
     elementRef.current = el;
     handle.attachElement(el);
     if (!el) return;

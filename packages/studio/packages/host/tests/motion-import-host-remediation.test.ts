@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MotionClip } from 'exec-video/model';
-import { convertHyperframesMotion, parseHyperframesEntry } from 'exec-video/motion';
+import { convertHtmlMotion, parseHtmlMotionEntry } from 'exec-video/motion';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HostRuntime } from '../src';
 
@@ -116,7 +116,7 @@ describe('REV-003, REV-004, REV-008, REV-015, REV-016, REV-017, REV-020, REV-021
 
   it('rejects reserved parameter keys (__proto__, constructor, prototype) and standalone motion.md without manifest.json', async () => {
     expect(() =>
-      convertHyperframesMotion(`<!doctype html><html data-composition-variables='[{"id":"__proto__","type":"string","default":"x"}]'><body>
+      convertHtmlMotion(`<!doctype html><html data-composition-variables='[{"id":"__proto__","type":"string","default":"x"}]'><body>
         <div data-composition-id="p" data-width="640" data-height="360" data-duration="2"></div>
         <script>const tl = gsap.timeline({ paused: true }); window.__timelines["p"] = tl;</script>
       </body></html>`),
@@ -173,7 +173,7 @@ describe('REV-003, REV-004, REV-008, REV-015, REV-016, REV-017, REV-020, REV-021
     }
 
     expect(() =>
-      parseHyperframesEntry(`<!doctype html><html><body>
+      parseHtmlMotionEntry(`<!doctype html><html><body>
         <div data-composition-id="r" data-width="640" data-height="360" data-duration="2" data-fps="30">
           <div class="clip" data-composition-id="s" data-composition-src="scene.html" data-start="0.5" data-duration="1.5"></div>
         </div>

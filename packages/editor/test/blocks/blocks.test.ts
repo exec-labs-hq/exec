@@ -220,7 +220,7 @@ for (const spec of EXPECTED_BLOCKS) {
       assert.equal(compiled1.html.includes('$H'), false);
 
       const hf = await lintHyperframeHtml(compiled1.html, { host: 'studio' });
-      assert.equal(hf.errorCount, 0, `${spec.id} (${w}x${h}) HyperFrames lint errors: ${JSON.stringify(hf.findings)}`);
+      assert.equal(hf.errorCount, 0, `${spec.id} (${w}x${h}) Composition lint errors: ${JSON.stringify(hf.findings)}`);
 
       const dom = runCompiledMotionInDom(compiled1.html, (spec.defaultMs / 1000) * 0.5);
       assert.equal(dom.timelineRegistered, true);
