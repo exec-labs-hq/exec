@@ -13,8 +13,8 @@
   "dependencies": {
     "@exec-studio/core": "*",
     "@exec-studio/scene-graph": "*",
-    "es-toolkit": "^1.52.0",
-    "valibot": "^1.5.0",
+    "es-toolkit": "^1.53.2",
+    "valibot": "^1.6.0",
     "yjs": "^13.6.32"
   }
 }
